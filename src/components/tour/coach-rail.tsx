@@ -55,6 +55,11 @@ export const CoachRail = forwardRef<
     /** Desktop: shrunk to a one-line pill because the card would sit on the anchor. */
     collapsed: boolean;
     onToggleCollapsed: () => void;
+    /** Phone: the panel shows only its title row. */
+    phoneCollapsed: boolean;
+    onTogglePhoneCollapsed: () => void;
+    /** An opaque card instead of glass, for pages whose background is dark (the sky). */
+    solid: boolean;
     phoneRef: React.Ref<HTMLDivElement>;
   }
 >(function CoachRail(
@@ -63,12 +68,16 @@ export const CoachRail = forwardRef<
     flipped,
     collapsed: desktopCollapsed,
     onToggleCollapsed,
+    phoneCollapsed: collapsed,
+    onTogglePhoneCollapsed,
+    solid,
     phoneRef,
     ...props
   },
   desktopRef,
 ) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Glass over the dark sky left grey text on grey; there the card is a plain surface.
+  const surface = solid ? "border border-border bg-card shadow-xl" : "liquid-glass";
   return (
     <>
       {/* Positioning and glass live on different elements on purpose: `.liquid-glass` is
@@ -88,7 +97,8 @@ export const CoachRail = forwardRef<
       >
         <div
           className={cn(
-            "liquid-glass flex max-h-[min(60dvh,32rem)] flex-col overflow-y-auto rounded-2xl",
+            surface,
+            "flex max-h-[min(60dvh,32rem)] flex-col overflow-y-auto rounded-2xl",
             desktopCollapsed ? "w-auto max-w-[24rem] p-1.5" : "w-[20rem] p-4",
           )}
         >
@@ -145,12 +155,12 @@ export const CoachRail = forwardRef<
           "bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)]",
         )}
       >
-        <div className="liquid-glass rounded-2xl">
+        <div className={cn(surface, "rounded-2xl")}>
           <button
             type="button"
             className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left"
             aria-expanded={!collapsed}
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={onTogglePhoneCollapsed}
           >
             <span className="min-w-0 truncate text-sm">
               <span className="tabular-nums text-muted-foreground">

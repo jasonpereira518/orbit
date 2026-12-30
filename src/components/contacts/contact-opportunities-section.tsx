@@ -14,8 +14,10 @@
  * an empty section with an affordance is worth the space, an empty section without one is not.
  */
 import { useState, useTransition } from "react";
+import { Field } from "@/components/ui/field";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
@@ -55,6 +57,7 @@ import {
   OPPORTUNITY_STATUSES,
   isOpenOpportunityStatus,
   opportunityKindLabel,
+  opportunityStatusLabel,
 } from "@/lib/opportunity-kinds";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +93,7 @@ function toneFor(status: string) {
 function dueLabel(due: Date | string | null) {
   if (!due) return null;
   const d = new Date(due);
-  return Number.isNaN(d.getTime()) ? null : format(d, "MMM d, yyyy");
+  return Number.isNaN(d.getTime()) ? null : formatDay(d);
 }
 
 function isoOf(due: Date | string | null) {
@@ -123,6 +126,7 @@ export function ContactOpportunitiesSection({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const [pending, start] = useTransition();
+  const [labelError, setLabelError] = useState<string | null>(null);
 
   const open = opportunities.filter((o) => isOpenOpportunityStatus(o.status));
   const closed = opportunities.filter((o) => !isOpenOpportunityStatus(o.status));
@@ -132,7 +136,7 @@ export function ContactOpportunitiesSection({
     if (!draft) return;
     const label = draft.label.trim();
     if (!label) {
-      toast.error("Give the opportunity a short label");
+      setLabelError("Give the opportunity a short label");
       return;
     }
     start(async () => {
@@ -215,8 +219,9 @@ export function ContactOpportunitiesSection({
         <CardContent className="space-y-3">
           {visible.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nothing tracked yet. Opportunities Orbit finds in your notes land here — or add
-              one by hand.
+              {opportunities.length > 0
+                ? "Nothing open right now."
+                : "Nothing tracked yet. Opportunities Orbit finds in your notes land here — or add one by hand."}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -240,8 +245,7 @@ export function ContactOpportunitiesSection({
                               STATUS_CLASS[toneFor(o.status)]
                             )}
                           >
-                            {OPPORTUNITY_STATUSES.find((s) => s.value === o.status)?.label ??
-                              "Open"}
+                            {opportunityStatusLabel(o.status)}
                           </span>
                           {due && (
                             <span className="text-xs text-muted-foreground">Due {due}</span>
@@ -352,31 +356,37 @@ export function ContactOpportunitiesSection({
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="opportunity-label">What is it?</Label>
+            <Field label="What is it?" required error={labelError}>
               <Input
-                id="opportunity-label"
                 value={draft?.label ?? ""}
                 placeholder="could forward my resume to the infra team"
-                onChange={(e) =>
-                  setDraft((d) => (d ? { ...d, label: e.target.value } : d))
-                }
+                onChange={(e) => {
+                  setLabelError(null);
+                  setDraft((d) => (d ? { ...d, label: e.target.value } : d));
+                }}
               />
-            </div>
+            </Field>
             <div className="space-y-1.5">
               <Label htmlFor="opportunity-due">Due (optional)</Label>
-              <Input
+              <DatePickerButton
                 id="opportunity-due"
-                type="date"
-                value={draft?.dueDateIso ?? ""}
-                onChange={(e) =>
-                  setDraft((d) => (d ? { ...d, dueDateIso: e.target.value } : d))
-                }
+                className="w-full justify-start font-normal"
+                placeholder="No due date"
+                value={draft?.dueDateIso || null}
+                onSelect={(ymd) => setDraft((d) => (d ? { ...d, dueDateIso: ymd } : d))}
+                onClear={() => setDraft((d) => (d ? { ...d, dueDateIso: "" } : d))}
               />
             </div>
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setDraft(null)} disabled={pending}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDraft(null);
+                setLabelError(null);
+              }}
+              disabled={pending}
+            >
               Cancel
             </Button>
             <Button onClick={save} disabled={pending}>

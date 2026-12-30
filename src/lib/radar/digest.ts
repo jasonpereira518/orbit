@@ -31,6 +31,7 @@ import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { isValidTimeZone } from "@/lib/reminder-due-bucket";
 import { buildRadarDigestEmail, type DigestContent } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
+import { liveFindSql } from "@/lib/radar/opportunity-score";
 import type { RadarReason, RecommendationKind } from "@/lib/radar/types";
 
 /** People shown in the email; the rest are counted. */
@@ -240,8 +241,11 @@ export const resendDeliver: DigestDeliver = async (message) => {
   }
 };
 
-/** What one person's email says, or null when they no longer have a card to mention. */
-export async function loadDigestContent(userId: string): Promise<DigestContent | null> {
+/**
+ * What one person's email says, or null when they no longer have a card to mention. An event is
+ * named by its day in `timeZone`, theirs.
+ */
+export async function loadDigestContent(userId: string, timeZone = "UTC"): Promise<DigestContent | null> {
   const db = await getDb();
   const rows = rowsOf<{
     id: string;
@@ -273,34 +277,48 @@ export async function loadDigestContent(userId: string): Promise<DigestContent |
        LIMIT ${RADAR_DIGEST_TOP}
     `)
   );
-  if (rows.length === 0) return null;
-  // The Opportunities lane's finds, counted. A failure here costs the email its one line, never the email.
-  // Loaded here, not at the top: the app layout imports this file (`captureRadarTimeZone`), and a
-  // static import would pull contact resolution, search and the AI module into every page's
-  // server graph (`smoke-server-graph`).
   const { listOpenOpportunities } = await import("@/lib/radar/opportunity-actions");
   const finds = await listOpenOpportunities(userId, new Date(), 20).catch(() => []);
-  const events = finds.filter((f) => f.kind === "event");
+  // The next one, not the best-scored one: the email names it by its day.
+  const events = finds.filter((f) => f.kind === "event" && f.startsAt).sort((a, b) => a.startsAt!.localeCompare(b.startsAt!));
+  const recPeople = rows.map((r) => ({
+    id: r.id,
+    name: (r.preferred_name ?? "").trim() || r.full_name,
+    kind: r.kind,
+    company: r.company?.trim() || null,
+    line: digestLineFor(r.why, r.reasons ?? []),
+    hasDraft: r.has_draft === true,
+    today: r.bucket === "today",
+  }));
+  const findRoom = Math.max(0, RADAR_DIGEST_TOP - recPeople.length);
+  const findRows = finds
+    .filter((f) => f.bucket === "today" || findRoom > 0)
+    .slice(0, Math.max(findRoom, 1))
+    .map((f) => ({
+      id: f.id,
+      name: f.title,
+      kind: "opportunity" as const,
+      company: f.introducer ? `via ${f.introducer.name}` : null,
+      line: f.aiNote?.why || f.why || "Opportunity found on Radar",
+      hasDraft: Boolean(f.draft),
+      today: f.bucket === "today",
+      find: true,
+    }));
+  const combinedPeople = [...recPeople, ...findRows].slice(0, RADAR_DIGEST_TOP);
+  if (combinedPeople.length === 0) return null;
   return {
-    total: Number(rows[0].total),
-    drafts: Number(rows[0].drafts),
+    total: Number(rows[0]?.total ?? 0),
+    drafts: Number(rows[0]?.drafts ?? 0),
     finds: finds.length
       ? {
           events: events.length,
           people: finds.filter((f) => f.kind === "person").length,
           programs: finds.filter((f) => f.kind === "program").length,
-          nextEvent: events[0]?.startsAt ? { title: events[0].title, startsAt: events[0].startsAt } : null,
+          nextEvent: events[0] ? { title: events[0].title, startsAt: events[0].startsAt! } : null,
+          timeZone,
         }
       : null,
-    people: rows.map((r) => ({
-      id: r.id,
-      name: (r.preferred_name ?? "").trim() || r.full_name,
-      kind: r.kind,
-      company: r.company?.trim() || null,
-      line: digestLineFor(r.why, r.reasons ?? []),
-      hasDraft: r.has_draft === true,
-      today: r.bucket === "today",
-    })),
+    people: combinedPeople,
   };
 }
 
@@ -333,12 +351,12 @@ async function eligibleBatch(
   week: string,
   after: string,
   now: Date
-): Promise<Array<{ user_id: string; email: string }>> {
+): Promise<Array<{ user_id: string; email: string; tz: string }>> {
   const db = await getDb();
   const activeSince = new Date(now.getTime() - RADAR_DIGEST_ACTIVE_DAYS * DAY_MS).toISOString();
-  return rowsOf<{ user_id: string; email: string }>(
+  return rowsOf<{ user_id: string; email: string; tz: string }>(
     await db.execute(sql`
-      SELECT s.user_id, s.email
+      SELECT s.user_id, s.email, coalesce(s.radar_digest_tz, 'UTC') AS tz
         FROM user_settings s
        WHERE s.radar_digest_enabled = 1
          AND s.radar_paused = 0
@@ -349,16 +367,23 @@ async function eligibleBatch(
          AND s.radar_digest_last_week IS DISTINCT FROM ${week}
          AND s.last_active_at > ${activeSince}::timestamptz
          AND s.user_id > ${after}
-         AND EXISTS (
-           SELECT 1 FROM recommendations r
-            WHERE r.user_id = s.user_id AND r.status = 'pending'
-              AND r.bucket IN ('today', 'soon') AND r.expires_at > now()
+         AND (
+           EXISTS (
+             SELECT 1 FROM recommendations r
+              WHERE r.user_id = s.user_id AND r.status = 'pending'
+                AND r.bucket IN ('today', 'soon') AND r.expires_at > now()
+           )
+           OR EXISTS (
+             SELECT 1 FROM radar_opportunities o
+              WHERE o.user_id = s.user_id AND o.status IN ('found', 'pending')
+                AND ${liveFindSql("o", new Date()).bucket} = 'today' AND coalesce(o.expires_at, o.starts_at) > now()
+           )
          )
-         -- The week's plan exists: the email is about it, so it waits for the Monday build
-         -- (the pass reaches accounts 25 at a time; a plan from last week is not this week's).
+         -- The week's plan exists: the email is about it, so it waits for a recent Radar build.
          AND EXISTS (
            SELECT 1 FROM radar_runs rr
-            WHERE rr.user_id = s.user_id AND rr.status = 'ok' AND rr.stats ->> 'mode' = 'weekly'
+            WHERE rr.user_id = s.user_id AND rr.status = 'ok'
+              AND rr.stats ->> 'mode' IN ('weekly', 'reactive')
               AND rr.started_at > now() - interval '6 days'
          )
        ORDER BY s.user_id
@@ -435,7 +460,7 @@ export async function sendRadarDigests(
         const claim = await claimRadarDigestWeek(person.user_id, week, hashRadarDigestToken(token));
         if (!claim) continue;
         stats.claimed++;
-        const content = await loadDigestContent(person.user_id);
+        const content = await loadDigestContent(person.user_id, person.tz);
         if (!content) {
           stats.empty++;
           continue;

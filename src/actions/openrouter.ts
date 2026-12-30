@@ -4,6 +4,9 @@ import { recordAccountAudit } from "@/lib/account-audit";
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/auth";
+import { parseInput } from "@/lib/action";
+import { startOpenRouterConnectInputSchema } from "@/lib/connectors/action-input";
+import { UserFacingError } from "@/lib/errors";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { clearApiKey } from "@/actions/settings";
 import {
@@ -24,9 +27,12 @@ import {
  * *this* verifier instead, which fails. The verifier is the load-bearing secret, which is
  * why it rides encrypted in the state cookie rather than plainly.
  */
-export async function startOpenRouterConnect(input: {
+export async function startOpenRouterConnect(rawInput: {
   returnTo?: string;
 }): Promise<{ url: string }> {
+  const parsed = parseInput(startOpenRouterConnectInputSchema, rawInput, "openrouter.startOpenRouterConnect");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requireUserId();
   const verifier = createVerifier();
   const challenge = challengeFor(verifier);

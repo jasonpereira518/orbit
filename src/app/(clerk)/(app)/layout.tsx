@@ -102,7 +102,12 @@ export default async function AppLayout({
   // The user's zone for everything that runs without a browser in front of it (MCP, capture
   // jobs, cron): `PresenceHeartbeat` keeps the cookie on this browser's zone, and the saved
   // copy follows it here. Compared in memory first, so a settled zone costs no statement.
-  const browserTz = (await cookies()).get(TZ_COOKIE)?.value;
+  const cookieJar = await cookies();
+  const browserTz = cookieJar.get(TZ_COOKIE)?.value;
+  // Set by onboarding's "Enter orbit" for the one load that follows it. Read by its literal
+  // name and handed on raw: AppShell's OrbitArrival validates it (orbit-scene.tsx), so this
+  // layout's budgeted server graph (scripts/smoke-server-graph.ts) doesn't grow.
+  const arrivalCookie = cookieJar.get("orbit_arrival")?.value ?? null;
   if (isValidTimeZone(browserTz) && browserTz !== settings.radarDigestTz) {
     after(() => captureRadarTimeZone(userId, browserTz).catch(() => undefined));
   }
@@ -159,10 +164,11 @@ export default async function AppLayout({
   // first bytes on a whole-network company/school scan (~120 ms DB at 25k). Serve empty on
   // miss and fill the memo in `after()` so the next navigation has colors.
   const brandHit = peekOrgBrandColors(userId);
-  const [{ plan, canUseMeetings }, visibility, linkedinReminder] = await Promise.all([
+  const [{ plan, canUseMeetings }, visibility, linkedinReminder, planConfig] = await Promise.all([
     getEntitlements(userId),
     resolveSurfaceVisibility(userId),
     getLinkedInReminderState(userId, settings),
+    getEffectivePlanConfig(),
   ]);
   const brandColors = brandHit ?? EMPTY_ORG_BRAND_COLORS;
   // The server-component realm has its own copy of the registry; the client component below
@@ -180,7 +186,6 @@ export default async function AppLayout({
 
   // Whether included AI can run on this deployment at all — see ViewerPlanProvider.
   const includedAiAvailable = Object.values(managedKeysConfigured()).some(Boolean);
-  const planConfig = await getEffectivePlanConfig();
   const aiReason = aiDenialFromSettings(userId, settings, planConfig);
   const creditsResetAt = planConfig[plan].monthlyCredits ? creditPeriodFor(settings).end.toISOString() : null;
   // The one-time "your AI credits are here" screen. Free: answered from the row already read.
@@ -217,6 +222,8 @@ export default async function AppLayout({
       viewingAsUser={visibility.viewingAsUser}
       linkedinReminder={{ ...linkedinReminder, email: settings.email ?? null }}
       creditsIntroDue={creditsIntroDue}
+      arrivalCookie={arrivalCookie}
+      sidebarCollapsed={cookieJar.get("orbit_sidebar")?.value === "closed"}
       radarOn={radarIsOnFromSettings(settings.radarEnabledAt, settings.radarPaused)}
       tour={{
         active: tourRailVisible(settings),

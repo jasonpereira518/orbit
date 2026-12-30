@@ -1,5 +1,7 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
@@ -11,7 +13,6 @@ import { confirmBulkCapture, parseBulkCaptureNotes } from "@/actions/capture";
 import { logInteraction } from "@/actions/contacts";
 import { undoNoteBatch } from "@/actions/note-batches";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FIELD_BARE,
@@ -306,7 +307,7 @@ export function LogInteractionSheet({
     >
       <SheetContent className="flex flex-col overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Log an interaction</SheetTitle>
+          <SheetTitle>Log interaction</SheetTitle>
         </SheetHeader>
 
         {/* `px-4` matches the header's own inset — without it the fields sat flush against
@@ -359,12 +360,11 @@ export function LogInteractionSheet({
           <div className="space-y-2">
             <Label htmlFor="log-interaction-date">When</Label>
             <div className="flex items-center gap-2">
-              <Input
+              <DatePickerButton
                 id="log-interaction-date"
-                type="date"
-                className="flex-1"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                className="flex-1 justify-start font-normal"
+                value={date || null}
+                onSelect={setDate}
               />
               <Button
                 type="button"
@@ -393,6 +393,7 @@ export function LogInteractionSheet({
                 a menu hanging above a nine-row field is the first thing to go off the top. */}
             <div className="relative">
               <MentionComposer
+                {...tourAnchor("contact.note")}
                 className={FIELD_SHELL}
                 textareaRef={notesRef}
                 value={notes}
@@ -420,6 +421,7 @@ export function LogInteractionSheet({
           </div>
 
           <Button
+            {...tourAnchor("contact.log-save")}
             ref={submitRef}
             type="button"
             className="w-full"

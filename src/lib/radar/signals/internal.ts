@@ -13,13 +13,14 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { EVIDENCE_FLOOR } from "@/lib/closeness-evidence";
-import { attendedEventFilter } from "@/lib/events/store";
+import { attendedEventFilter, dayOnlyEventEnd } from "@/lib/events/store";
 import { AI_DERIVED_SOURCE } from "@/lib/interaction-provenance";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import { ENCOUNTER_TYPES, metContactSql } from "@/lib/met-contact";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isCongratsWorthy } from "@/lib/job-changes";
-import { OPEN_OPPORTUNITY_STATUSES } from "@/lib/opportunity-kinds";
+import { OPEN_OPPORTUNITY_STATUSES, PROMISE_OVERDUE_DAYS } from "@/lib/opportunity-kinds";
 import { LINKEDIN_QUIET_MAX_DAYS } from "@/lib/outreach-thresholds";
 import { RADAR_WINDOWS, type RadarTier } from "@/lib/radar/score";
 import type { RadarSignal } from "@/lib/radar/types";
@@ -36,8 +37,6 @@ const PREP_AHEAD_DAYS = RADAR_WINDOWS.prepAhead;
 const POST_EVENT_DAYS = 14;
 /** Action items older than this are archaeology, not a loop to close. */
 const ACTION_ITEM_MAX_DAYS = 180;
-/** How overdue an opportunity can be and still be worth raising. */
-const OPPORTUNITY_OVERDUE_DAYS = 30;
 /** A brief's next step older than this is likely stale. */
 const BRIEF_MAX_DAYS = 60;
 
@@ -53,7 +52,8 @@ function asDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export async function produceInternalSignals(userId: string, now: Date): Promise<RadarSignal[]> {
+/** `tz` is the user's zone, when the caller is already reading it. */
+export async function produceInternalSignals(userId: string, now: Date, tz: Promise<string> = viewerTimeZone(userId)): Promise<RadarSignal[]> {
   const db = await getDb();
   const [messages, meetings, events, items, opportunities, briefs, jobs, moves, threads, encounters] = await Promise.all([
     // LinkedIn threads, one row per contact whose latest message is in the window. Direction
@@ -85,8 +85,8 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
        ORDER BY contact_id, interaction_date ASC
     `),
     // Events the user attended or will attend, with the contacts linked to their rosters.
-    db.execute(sql`
-      SELECT e.id, a.contact_id, e.title, e.starts_at, e.ends_at
+    tz.then(async (zone) => db.execute(sql`
+      SELECT e.id, a.contact_id, e.title, e.starts_at, COALESCE(${dayOnlyEventEnd(zone)}, e.ends_at) AS ends_at
         FROM events e
         JOIN event_attendees a ON a.event_id = e.id AND a.user_id = e.user_id
        WHERE e.user_id = ${userId}
@@ -94,7 +94,7 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
          AND ${attendedEventFilter()}
          AND e.starts_at >= ${daysBefore(now, POST_EVENT_DAYS)}
          AND e.starts_at <= ${daysAfter(now, PREP_AHEAD_DAYS)}
-    `),
+    `)),
     // Open action items per contact: how many, the oldest, and what the oldest says.
     db.execute(sql`
       SELECT contact_id,
@@ -118,7 +118,7 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
        WHERE user_id = ${userId}
          AND status IN (${sql.join(OPEN_OPPORTUNITY_STATUSES.map((status) => sql`${status}`), sql`, `)})
          AND due_date IS NOT NULL
-         AND due_date >= ${daysBefore(now, OPPORTUNITY_OVERDUE_DAYS)}
+         AND due_date >= ${daysBefore(now, PROMISE_OVERDUE_DAYS)}
          AND due_date <= ${daysAfter(now, PREP_AHEAD_DAYS)}
        ORDER BY contact_id, due_date ASC
     `),
@@ -351,10 +351,8 @@ export async function loadCandidates(userId: string, signalContactIds: readonly 
          AND ${metContactSql(sql`contacts.id`, userId)}
          AND (
            id = ANY(${idArray})
-           -- Silence alone is a reason only for someone with a stated rhythm or an inner-circle
-           -- tie with real evidence (the scorer's dormancy rule); everyone else needs a signal.
            OR cadence_days IS NOT NULL
-           OR (closeness_tier = 'inner' AND closeness_evidence >= ${EVIDENCE_FLOOR})
+           OR (closeness_tier IN ('inner', 'mid') AND closeness_evidence >= ${EVIDENCE_FLOOR})
          )
        ORDER BY (id = ANY(${idArray})) DESC, closeness DESC NULLS LAST, id
        LIMIT ${RADAR_CANDIDATE_CAP}
@@ -380,4 +378,55 @@ export async function loadCandidates(userId: string, signalContactIds: readonly 
     cadenceDays: r.cadence_days === null ? null : Number(r.cadence_days),
     cadencePhrase: r.cadence_phrase,
   }));
+}
+
+export type PersonalCadence = { medianDays: number; gapCount: number };
+
+/**
+ * Computes observed median interaction gaps (in days) over the last 24 months for contacts
+ * with at least 3 distinct interaction gaps (`>= 1` day apart). One bounded SQL query.
+ */
+export async function loadPersonalCadence(
+  userId: string,
+  now: Date
+): Promise<Map<string, PersonalCadence>> {
+  const db = await getDb();
+  const since = daysBefore(now, 730);
+  const rows = rowsOf<{ contact_id: string; dates: Array<string | Date> }>(
+    await db.execute(sql`
+      SELECT contact_id,
+             array_agg(interaction_date ORDER BY interaction_date ASC) AS dates
+        FROM interactions
+       WHERE user_id = ${userId}
+         AND interaction_date >= ${since}
+         AND interaction_date <= ${now}
+         AND interaction_type IN (${sql.join(ENCOUNTER_TYPES.map((t) => sql`${t}`), sql`, `)}, 'linkedin_message', 'email', 'message')
+         AND (source IS NULL OR source <> ${AI_DERIVED_SOURCE})
+       GROUP BY contact_id
+      HAVING count(*) >= 4
+       LIMIT 2000
+    `)
+  );
+
+  const out = new Map<string, PersonalCadence>();
+  for (const r of rows) {
+    const times = (r.dates ?? [])
+      .map((d) => asDate(d)?.getTime() ?? NaN)
+      .filter((t) => !Number.isNaN(t))
+      .sort((a, b) => a - b);
+    const gaps: number[] = [];
+    for (let i = 1; i < times.length; i++) {
+      const gapDays = (times[i] - times[i - 1]) / DAY_MS;
+      if (gapDays >= 1) gaps.push(gapDays);
+    }
+    if (gaps.length < 3) continue;
+    gaps.sort((a, b) => a - b);
+    const mid = Math.floor(gaps.length / 2);
+    const medianDays = gaps.length % 2 === 1 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
+    out.set(r.contact_id, {
+      medianDays: Math.max(7, Math.min(365, Math.round(medianDays))),
+      gapCount: gaps.length,
+    });
+  }
+  return out;
 }

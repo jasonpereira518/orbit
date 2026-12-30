@@ -32,7 +32,7 @@ export function CampaignInsights({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-2xl border border-border/70 bg-card p-4">
+      <div className="panel p-4">
         <h3 className="text-sm font-medium text-ink">By channel</h3>
         <div className="mt-3 space-y-2">
           {channelBreakdown.length === 0 ? (
@@ -56,7 +56,7 @@ export function CampaignInsights({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-border/70 bg-card p-4">
+      <div className="panel p-4">
         <h3 className="text-sm font-medium text-ink">By step</h3>
         {followUpShare != null && (
           <p className="mt-1 text-xs text-muted-foreground">

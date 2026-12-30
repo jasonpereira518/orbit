@@ -1,14 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { onReconnect, useConnectivity } from "@/lib/connectivity-store";
-import { isNetworkError } from "@/lib/errors";
+import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError } from "@/lib/errors";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/sentry-lazy";
 import { reportErrorShown } from "@/lib/client-events";
+
+// Loaded only when an error screen shows: this boundary is in every page's first load. If the
+// chunk can't be fetched (offline is one of the two screens here) the screen does without it.
+const OrbitArt = lazy(() =>
+  import("@/components/brand/orbit-art").then(
+    (m) => ({ default: m.OrbitArt }),
+    () => ({ default: (() => null) as unknown as typeof import("@/components/brand/orbit-art").OrbitArt }),
+  ),
+);
 
 /**
  * The one error boundary body, shared by every route group's `error.tsx`.
@@ -38,6 +47,9 @@ export function ErrorFallback({
   // not reported as a fault (a train tunnel is not a Sentry event), and retried by itself
   // the moment the connection is back.
   const offline = status !== "online" || isNetworkError(error);
+  // Orbit's own database is refusing queries: every page is down, so "this page failed" would be
+  // wrong, and the digest is a fixed marker rather than a reference worth quoting.
+  const outage = !offline && isDatabaseOutage(error) ? DATABASE_OUTAGE_SCREEN : null;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The page under the pointer just vanished: put keyboard and screen-reader focus on the
@@ -66,10 +78,15 @@ export function ErrorFallback({
   return (
     <div
       role="alert"
+      // Quiet page: the "How was …?" prompt stays away (`meeting-note-card.tsx`).
+      data-page-fault
       className="mx-auto flex min-h-[50dvh] max-w-lg flex-col items-center justify-center gap-4 px-6 py-16 text-center"
     >
+      <Suspense fallback={<span className="mb-1 size-24" />}>
+        <OrbitArt name={offline ? "satellite" : "asteroid"} size={96} className="mb-1" />
+      </Suspense>
       <p className="text-sm font-medium text-ink">
-        {offline ? "No connection" : "Something went wrong"}
+        {offline ? "No connection" : outage ? outage.label : "Something went wrong"}
       </p>
       <h1
         ref={headingRef}
@@ -80,14 +97,18 @@ export function ErrorFallback({
           ? status === "unreachable"
             ? "Can’t reach Orbit"
             : "You’re offline"
-          : "We hit a snag"}
+          : outage
+            ? outage.title
+            : "We hit a snag"}
       </h1>
       <p className="text-muted-foreground">
         {offline
           ? "This page needs a connection to load. It’ll try again on its own as soon as you’re back."
-          : "This page failed to load. You can try again or head back."}
+          : outage
+            ? outage.body
+            : "This page failed to load. You can try again or head back."}
       </p>
-      {error.digest ? (
+      {error.digest && !outage ? (
         <p className="text-xs text-muted-foreground">Reference: {error.digest}</p>
       ) : null}
       <div className="mt-2 flex flex-wrap items-center justify-center gap-2">

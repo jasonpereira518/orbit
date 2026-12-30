@@ -94,6 +94,7 @@ export async function startVoiceSession(
     timeZone,
     cosmo ? opts.pointCatalog : undefined,
     cosmo ? opts.actions : undefined,
+    provider,
   );
   // Where the person is, in Orbit's own words (built by the route; nothing verbatim from the browser).
   if (opts.screen) instructions += `\nScreen when the call started: ${opts.screen.slice(0, 1200)}`;
@@ -118,12 +119,15 @@ export async function startVoiceSession(
     })
     .returning();
   try {
+    // Lazy: it reaches the database (the reload trap). Never throws.
+    const { loadVoiceSpeech } = await import("./pronunciation");
     const credentials = await voiceCredentials(
       provider,
       instructions,
       state.config,
       () => requireVoiceSession(userId, session.id),
       opts.opener ?? COSMO_GREETING,
+      await loadVoiceSpeech(userId),
     );
     // A provider/configuration change during preflight must never issue stale credentials.
     await requireVoiceSession(userId, session.id);
@@ -220,7 +224,12 @@ export async function callVoiceTool(
     throw new UserFacingError(
       "This voice session has reached its lookup limit. Start a new conversation",
     );
-  const sink = voiceSink(session.scope, session.timeZone);
+  // A call in a temporary chat keeps nothing for later chats, as typed turns there don't.
+  const thread = await db.query.chatThreads.findFirst({
+    where: and(eq(chatThreads.id, session.threadId), eq(chatThreads.userId, userId)),
+    columns: { temporaryUntil: true },
+  });
+  const sink = voiceSink(session.scope, session.timeZone, Boolean(thread?.temporaryUntil));
   const tool = (await voiceToolsFor(userId, sink)).find(
     (t) => t.name === toolName,
   );
@@ -247,7 +256,11 @@ export async function callVoiceTool(
   // never replaced by an error — a dossier or a busy day used to come back as nothing at all.
   // Every date also as a person says it ("next Monday at 10 AM"), in the call's time zone.
   const { withSpokenDates } = await import("@/lib/user-clock");
-  const result = fitForVoice(withSpokenDates(full, session.timeZone || "UTC"), VOICE_RESULT_CHARS);
+  let spoken = withSpokenDates(full, session.timeZone || "UTC");
+  // Deepgram says a name the way Orbit guessed when the agent writes its `sayAs` (lazy: the DB).
+  if (session.provider === "deepgram")
+    spoken = await (await import("./pronunciation")).withSayAsFields(userId, spoken);
+  const result = fitForVoice(spoken, VOICE_RESULT_CHARS);
   // Only records actually returned to the agent may widen its proposal scope.
   const encoded = JSON.stringify({ untrusted_crm_data: result });
   await requireVoiceSession(userId, sessionId);

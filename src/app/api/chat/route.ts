@@ -21,6 +21,7 @@ import {
   discardUnansweredQuestion,
   persistAssistantTurn,
   supersedeDanglingQuestion,
+  touchThread,
   trackChatAnswerFailed,
   readTurnSteers,
   wasTurnStopped,
@@ -31,6 +32,7 @@ import { generateChatTitle, settleWithin, TITLE_GRACE_MS } from "@/lib/chat-titl
 import { formatSse, type ChatStreamEvent } from "@/lib/chat-stream-protocol";
 import { labelAnswer } from "@/lib/chat-abstention";
 import { citedIds, stripUnresolvedMarkers } from "@/lib/chat-evidence";
+import { pinCitations } from "@/lib/chat-evidence-snippet";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { friendlyError } from "@/lib/errors";
 import { traced } from "@/lib/perf-trace";
@@ -274,6 +276,9 @@ export async function POST(request: Request) {
             })
             .returning();
           persistedUserMessageId = userRow?.id ?? null;
+          // A new question sorts its chat to the top now, so one left answering in the
+          // background is not buried below the chat opened after it.
+          if (!versionTarget) await touchThread(userId, threadId).catch(() => {});
         }
 
         // Name a NEW conversation from its first message. Started here, once retrieval is done,
@@ -383,6 +388,15 @@ export async function POST(request: Request) {
           {
             people: new Set(Object.keys(blocks.people)),
             lists: new Set(Object.keys(blocks.lists)),
+            // The cards below read their rows by id when drawn; these are the ids the prompt
+            // showed, so an invented one is dropped like any other.
+            meetings: new Set(ctx.calendar?.eventIds ?? []),
+            reminders: new Set(ctx.reminderTitles?.keys() ?? []),
+            companies: new Map(
+              Object.entries(blocks.lists)
+                .filter(([, l]) => l.kind === "company")
+                .map(([key, l]) => [key, l.label])
+            ),
           }
         );
         const cited = citedIds(cleanAnswer);
@@ -440,7 +454,12 @@ export async function POST(request: Request) {
 
         // A beat for a title that is nearly there, never longer: if it is not ready the thread
         // is named the old way (the first message, cut short) rather than holding the answer.
-        const title = await settleWithin(titlePromise, TITLE_GRACE_MS);
+        // Beside it, the place of the words each cited source was shown, so a chip opens those
+        // words and not the start of the note. Nothing is saved without a thread.
+        const [title, pinnedEvidence] = await Promise.all([
+          settleWithin(titlePromise, TITLE_GRACE_MS),
+          threadId ? settleWithin(pinCitations(userId, cleanAnswer, citedEvidence, result.shown), TITLE_GRACE_MS) : null,
+        ]);
         // Once, for both the row and the `done` event, so a reload shows the chips this did.
         const followUps = deriveFollowUps({
           question: ctx.q,
@@ -472,7 +491,7 @@ export async function POST(request: Request) {
           recommendations,
           activity: steps.snapshot(),
           title,
-          evidence: citedEvidence,
+          evidence: pinnedEvidence ?? citedEvidence,
           proposedActions,
           followUps,
           // Labelled on the text with its blocks still as directives, so a people or list

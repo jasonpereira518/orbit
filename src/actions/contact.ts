@@ -1,9 +1,11 @@
 "use server";
 
 import { headers } from "next/headers";
+import { parseInput } from "@/lib/action";
+import { messageRefusal } from "@/lib/message-refusal";
 import { clientIpFrom } from "@/lib/client-ip";
 import { contactInboxConfig, submitContactMessageCore } from "@/lib/contact-message-submit";
-import type { ContactInput, ContactResult } from "@/lib/contact-message";
+import { contactMessageInputSchema, type ContactInput, type ContactResult } from "@/lib/contact-message";
 
 /**
  * Whether the contact form can actually deliver. The page hides the form when this is
@@ -13,7 +15,12 @@ export async function isContactFormEnabled() {
   return contactInboxConfig() !== null;
 }
 
-/** The request-reading half; everything else is in `lib/contact-message-submit.ts`. */
+/**
+ * The request-reading half; everything else is in `lib/contact-message-submit.ts`. The shape
+ * is checked first, so a malformed post never reaches the per-IP limiter or the mailer.
+ */
 export async function submitContactMessage(input: ContactInput): Promise<ContactResult> {
-  return submitContactMessageCore(input, { ip: clientIpFrom(await headers()) });
+  const parsed = parseInput(contactMessageInputSchema, input, "contact.submitContactMessage");
+  if (!parsed.ok) return messageRefusal(parsed.error);
+  return submitContactMessageCore(parsed.value, { ip: clientIpFrom(await headers()) });
 }

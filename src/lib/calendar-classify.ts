@@ -1,7 +1,7 @@
 import type { ParsedCalendarEvent } from "@/lib/calendar-import";
 import { isEventPlatformInvite } from "@/lib/events/discovery/from-calendar";
 import { displayNameFor } from "@/lib/names/from-identifier";
-
+import { nameKey } from "@/lib/names/key";
 
 const NETWORKING_TITLE =
   /\b(1\s*[:/.-]?\s*1|one[-\s]?on[-\s]?one|coffee|catch[-\s]?up|catchup|intro(duction)?|networking|coffee chat|get to know|office hours|informational|mentor|meet(?:ing)?\s+with|chat\s+with|lunch\s+with|dinner\s+with|sync\s+with|call\s+with|walk\s+with|zoom\s+with|hang\s+with)\b/i;
@@ -9,8 +9,13 @@ const NETWORKING_TITLE =
 const EXCLUDE_TITLE =
   /\b(all[\s-]?hands|stand[\s-]?up|standup|sprint|retro(spective)?|planning|all team|team meeting|staff meeting|interview panel|focus time|ooo|out of office|pto|vacation|holiday|birthday|block|hold|busy|doctor|dentist|flight|travel|commute|gym|workout|haircut)\b/i;
 
-const PERSON_NAME =
-  /^[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}$/;
+/** A word of a name: "José", "McDonald", "O'Neil", "Smith-Jones", and not "NYC". */
+const WORD = String.raw`\p{Lu}(?:\p{Ll}|['’-]?\p{Lu}(?=\p{Ll}))+`;
+const upTo = (more: number) => String.raw`(${WORD}(?:\s+${WORD}){0,${more}})`;
+/** The name ends here, and is not the first part of one: "Anna" of "Anna O'Neil", "Maya" of "Maya's team". */
+const ENDS = String.raw`(?!\p{L}|['’-]\p{L}|\s+\p{Lu}['’]?\p{Ll})`;
+
+const PERSON_NAME = new RegExp(`^${upTo(3)}$`, "u");
 
 export type EventClassification = {
   keep: boolean;
@@ -66,21 +71,31 @@ export function counterpartsOf(
   return counterparts;
 }
 
+/**
+ * The calendar owner's own answer: what the source reported as theirs, else the answer on their
+ * own line. An .ics invite to several people carries every guest's `PARTSTAT`, and only the
+ * address says which one is the owner's.
+ */
+export function ownResponse(event: ParsedCalendarEvent, selfEmails: string[] = []): string | null {
+  if (event.selfResponse) return event.selfResponse;
+  const self = new Set(selfEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const answers = event.attendees.flatMap((a) => (a.partstat && self.has(a.email.toLowerCase()) ? [a.partstat] : []));
+  // Invited at two addresses, they may decline one and go by the other.
+  return answers.find((a) => /^(accepted|tentative)$/i.test(a)) ?? answers.find((a) => /^declined$/i.test(a)) ?? answers[0] ?? null;
+}
+
 /** Pull guest names/emails from DESCRIPTION when ATTENDEE is missing (Google ICS). */
-export function peopleFromDescription(description: string): Array<{
-  name: string;
-  email: string;
-}> {
+export function peopleFromDescription(description: string): EventPerson[] {
   if (!description.trim()) return [];
 
-  const people: Array<{ name: string; email: string }> = [];
+  const people: EventPerson[] = [];
   const seen = new Set<string>();
 
-  const add = (name: string, email: string) => {
+  const add = (name: string, email: string, knownOnly = !email) => {
     const key = (email || name).toLowerCase();
     if (!key || seen.has(key)) return;
     seen.add(key);
-    people.push({ name: displayNameFor({ name, email }), email });
+    people.push({ name: displayNameFor({ name, email }), email, knownOnly });
   };
 
   // "Guests: Jane Doe <jane@x.com>, Bob <bob@y.com>"
@@ -104,10 +119,48 @@ export function peopleFromDescription(description: string): Array<{
 
   // mailto: links scattered in the description
   for (const match of description.matchAll(/mailto:([\w.+-]+@[\w.-]+)/gi)) {
-    add("", match[1].toLowerCase());
+    add("", match[1].toLowerCase(), true);
   }
 
   return people;
+}
+
+function describedPeople(event: ParsedCalendarEvent, selfEmails: string[]) {
+  const self = new Set(selfEmails.map((e) => e.trim().toLowerCase()));
+  return peopleFromDescription(event.description || "").filter((p) => !p.email || !self.has(p.email.toLowerCase()));
+}
+
+export type EventPerson = {
+  name: string;
+  email: string;
+  /**
+   * Too little to make a contact of: a name alone, off the title or a guest list, or an address
+   * the description only links to. "1:1 Weekly Sync" names nobody, and a contact made from a
+   * name alone would be made again after each rename, merge or delete.
+   */
+  knownOnly?: boolean;
+};
+
+/**
+ * Who an event was with, for every calendar that logs meetings: its guests, else the people its
+ * description lists, else the one its title names. The last two are all a Google calendar link
+ * has, and `classifyCalendarEvent` keeps events on them. Never the user, whose own name on an
+ * address Orbit has not seen is still theirs.
+ */
+export function peopleOnEvent(
+  event: ParsedCalendarEvent,
+  selfEmails: string[] = [],
+  ownName: string | null = null
+): EventPerson[] {
+  const own = nameKey(ownName ?? "");
+  const others = (people: EventPerson[]) =>
+    people.filter((p) => !own || (nameKey(p.name) !== own && !(p.knownOnly && own.startsWith(`${nameKey(p.name)} `))));
+  const listed = others(counterpartsOf(event, selfEmails));
+  if (listed.length > 0) return listed;
+  const described = others(describedPeople(event, selfEmails));
+  if (described.length > 0) return described;
+  const name = nameFromNetworkingTitle(event.summary || "");
+  return others(name ? [{ name, email: "", knownOnly: true }] : []);
 }
 
 /**
@@ -121,14 +174,7 @@ export function classifyCalendarEvent(
 ): EventClassification {
   const title = (event.summary || "").trim();
   const fromAttendees = counterpartsOf(event, selfEmails);
-  const fromDescription = peopleFromDescription(event.description || "").filter(
-    (p) => {
-      const email = p.email.toLowerCase();
-      return !email || !selfEmails.some((s) => s.toLowerCase() === email);
-    }
-  );
-  const counterparts =
-    fromAttendees.length > 0 ? fromAttendees : fromDescription;
+  const counterparts = fromAttendees.length > 0 ? fromAttendees : describedPeople(event, selfEmails);
   const count = counterparts.length;
   const minutes = durationMinutes(event);
   const titleName = nameFromNetworkingTitle(title);
@@ -153,7 +199,7 @@ export function classifyCalendarEvent(
   // The user's own answer. A meeting they declined did not happen for them, and a cancelled
   // one did not happen at all — both used to be kept on title and attendee count alone,
   // creating the contact, logging the meeting and scheduling a follow-up.
-  const response = (event.selfResponse || "").toLowerCase();
+  const response = (ownResponse(event, selfEmails) || "").toLowerCase();
   if (response === "declined") {
     return { keep: false, reason: "You declined it", kind: "skip", counterpartCount: count };
   }
@@ -242,6 +288,19 @@ export function classifyCalendarEvent(
   };
 }
 
+const NAME_IN_TITLE = [
+  // "Coffee with Jane Doe", "Meeting with Jane", "Call with Jane D"
+  new RegExp(String.raw`\b(?:with|\/|<>)\s+${upTo(3)}${ENDS}`, "u"),
+  // "1:1 Jane Doe", "1-1 Jane Doe"
+  new RegExp(String.raw`\b1\s*[:\/.\-]?\s*1\s+${upTo(3)}${ENDS}`, "u"),
+  // "Jane Doe 1:1"
+  new RegExp(String.raw`^${upTo(3)}\s+1\s*[:\/.\-]?\s*1\b`, "u"),
+  // "Jane Doe <> Jason" / "Jane / Jason"
+  new RegExp(String.raw`^${upTo(1)}\s*[<>\/\|]+\s*\p{Lu}`, "u"),
+  // "Call: Jane Doe" / "Sync - Jane Doe"
+  new RegExp(String.raw`^(?:[Cc]all|[Ss]ync|[Cc]hat|[Mm]eet(?:ing)?|[Zz]oom|[Ii]ntro)\s*[:\-–—]\s*${upTo(3)}${ENDS}`, "u"),
+];
+
 /**
  * Extract a person name from titles when attendees are missing
  * (common with Google Calendar ICS).
@@ -253,20 +312,7 @@ export function nameFromNetworkingTitle(summary: string): string | null {
     .trim();
   if (!cleaned || EXCLUDE_TITLE.test(cleaned)) return null;
 
-  const patterns = [
-    // "Coffee with Jane Doe", "Meeting with Jane", "Call with Jane D"
-    /\b(?:with|\/|<>)\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\b/,
-    // "1:1 Jane Doe", "1-1 Jane Doe"
-    /\b1\s*[:/.-]?\s*1\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\b/i,
-    // "Jane Doe 1:1"
-    /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\s+1\s*[:/.-]?\s*1\b/i,
-    // "Jane Doe <> Jason" / "Jane / Jason"
-    /^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s*[<>/|]+\s*[A-Z]/,
-    // "Call: Jane Doe" / "Sync - Jane Doe"
-    /^(?:call|sync|chat|meet(?:ing)?|zoom|intro)\s*[:\-–—]\s*([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3})\b/i,
-  ];
-
-  for (const pattern of patterns) {
+  for (const pattern of NAME_IN_TITLE) {
     const match = cleaned.match(pattern);
     if (match?.[1] && !EXCLUDE_TITLE.test(match[1])) {
       return match[1].trim();

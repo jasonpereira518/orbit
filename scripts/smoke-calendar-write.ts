@@ -7,6 +7,8 @@
  * `sendUpdates=none` and no attendees, the event stored in `calendar_events`, the reminder
  * linked by `calendar_event_key`, and Undo removing both. A provider refusal never fails the
  * meeting. Outlook goes to Graph in UTC. The adding of an Orbit-only meeting later links it.
+ * A Radar card's Add to calendar writes the same way, only when something may write, and its
+ * Undo takes the event back.
  *
  * PGlite, demo mode, `fetch` faked. Run: npx tsx scripts/smoke-calendar-write.ts
  */
@@ -16,11 +18,22 @@ delete process.env.CLERK_SECRET_KEY;
 
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { calendarEvents, calendarSources, gmailConnections, outlookConnections, reminders } from "../src/db/schema";
+import {
+  calendarEvents,
+  calendarSources,
+  contacts,
+  gmailConnections,
+  outlookConnections,
+  recommendationFeedback,
+  recommendations,
+  reminders,
+} from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
 import { addReminderMeetingToCalendar, calendarWriteState } from "../src/lib/calendar-write";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { MICROSOFT_SCOPES } from "../src/lib/microsoft-scopes";
+import { restoreRecommendationForUser } from "../src/lib/radar/actions-core";
+import { confirmCalendarInviteFromRecommendation, prepareSuggestedCalendarInvite } from "../src/lib/radar/invites";
 import { chatWriteNamed, runUndo, type UndoStep } from "../src/lib/tools/chat-writes";
 
 const USER = "smoke-calendar-write";
@@ -60,6 +73,7 @@ async function clear() {
   await db.delete(calendarEvents).where(eq(calendarEvents.userId, USER));
   await db.delete(calendarSources).where(eq(calendarSources.userId, USER));
   await db.delete(reminders).where(eq(reminders.userId, USER));
+  await db.delete(contacts).where(eq(contacts.userId, USER));
   await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
   await db.delete(outlookConnections).where(eq(outlookConnections.userId, USER));
 }
@@ -160,6 +174,86 @@ async function main() {
       threw = true;
     }
     check("…once", threw);
+  }
+
+  console.log("\nA Radar card's Add to calendar");
+  {
+    const now = Date.now();
+    const [dana] = await db.insert(contacts).values({ userId: USER, fullName: "Dana Whitfield", email: "dana@northwind-labs.io" }).returning();
+    const invite = prepareSuggestedCalendarInvite({ fullName: dana!.fullName, email: dana!.email }, "Owes you a reply", new Date(now), "America/New_York");
+    const [made] = await db
+      .insert(recommendations)
+      .values({ userId: USER, contactId: dana!.id, kind: "reach_out", score: 70, bucket: "today", expiresAt: new Date(now + 14 * 86_400_000), inputsHash: "x", suggestedCalendarInvite: invite })
+      .returning();
+    const id = made!.id;
+    const card = async () => (await db.query.recommendations.findFirst({ where: eq(recommendations.id, id) }))!;
+    const feedback = () => db.select().from(recommendationFeedback).where(eq(recommendationFeedback.recommendationId, id));
+    const onCalendar = () => db.select().from(calendarEvents).where(and(eq(calendarEvents.userId, USER), eq(calendarEvents.title, invite.title)));
+    const scopes = (granted: string) => db.update(gmailConnections).set({ scopes: granted }).where(eq(gmailConnections.userId, USER));
+    const readOnly = `${GOOGLE_SCOPES.email} ${GOOGLE_SCOPES.calendar}`;
+    const before = calls.length;
+
+    await db.update(gmailConnections).set({ status: "needs_reauth" }).where(eq(gmailConnections.userId, USER));
+    const none = await confirmCalendarInviteFromRecommendation(USER, id);
+    check("no calendar: it says to connect one, and claims nothing", !none.ok && !none.grant && /connect/i.test(none.message), JSON.stringify(none));
+    await db.update(gmailConnections).set({ status: "active" }).where(eq(gmailConnections.userId, USER));
+    await scopes(readOnly);
+    const grant = await confirmCalendarInviteFromRecommendation(USER, id);
+    check("a calendar Orbit may only read: it says which one to ask", !grant.ok && grant.grant === "google", JSON.stringify(grant));
+    check("either way the card is still there", (await card()).status === "pending" && (await feedback()).length === 0 && calls.length === before, (await card()).status);
+
+    await scopes(`${readOnly} ${GOOGLE_SCOPES.calendarWrite}`);
+    const added = await confirmCalendarInviteFromRecommendation(USER, id);
+    check("with access it is added once", added.ok && calls.length === before + 1 && (await onCalendar()).length === 1, JSON.stringify(added));
+    check("and doesn't call it an invite: nobody is emailed", !/invite/i.test(added.message ?? ""), added.message);
+    const again = await confirmCalendarInviteFromRecommendation(USER, id);
+    check("a second press adds no second meeting", !again.ok && calls.length === before + 1, JSON.stringify(again));
+
+    const undone = await restoreRecommendationForUser(USER, id);
+    const back = await card();
+    check("Undo brings the card back", undone.restored && back.status === "pending" && back.suggestedCalendarInvite?.status === "suggested", JSON.stringify(back.suggestedCalendarInvite));
+    check("and takes the meeting off the calendar", calls.at(-1)?.method === "DELETE" && (await onCalendar()).length === 0);
+    check("and forgets that it was accepted", (await feedback()).length === 0, JSON.stringify(await feedback()));
+
+    const posts = () => calls.filter((c) => c.method === "POST").length;
+    const start = posts();
+    const twice = await Promise.all([confirmCalendarInviteFromRecommendation(USER, id), confirmCalendarInviteFromRecommendation(USER, id)]);
+    check("two presses at once add one meeting", twice.filter((r) => r.ok).length === 1 && posts() === start + 1, JSON.stringify(twice));
+    await restoreRecommendationForUser(USER, id);
+    failNext = true;
+    const refusedAdd = await confirmCalendarInviteFromRecommendation(USER, id);
+    check("a calendar that refuses leaves the card to try again", !refusedAdd.ok && (await card()).status === "pending", (await card()).status);
+
+    // Radar has raised the person again since: that card stands, and the meeting still comes off.
+    await confirmCalendarInviteFromRecommendation(USER, id);
+    const [newer] = await db
+      .insert(recommendations)
+      .values({ userId: USER, contactId: dana!.id, kind: "reach_out", score: 70, bucket: "today", expiresAt: new Date(now + 14 * 86_400_000), inputsHash: "y" })
+      .returning();
+    const beside = await restoreRecommendationForUser(USER, id);
+    const old = await card();
+    check(
+      "with a newer card there, Undo still takes the meeting off and forgets the press",
+      beside.restored && (await onCalendar()).length === 0 && !old.suggestedCalendarInvite?.calendarEventKey && (await feedback()).length === 0,
+      JSON.stringify([beside, old.status, old.suggestedCalendarInvite?.calendarEventKey, (await feedback()).length])
+    );
+    await db.delete(recommendations).where(eq(recommendations.id, newer!.id));
+    await restoreRecommendationForUser(USER, id);
+
+    // Nothing left to remove it with: the event isn't in Orbit yet, and the connection has run out.
+    await confirmCalendarInviteFromRecommendation(USER, id);
+    await db.delete(calendarEvents).where(eq(calendarEvents.userId, USER));
+    await db.update(gmailConnections).set({ status: "needs_reauth" }).where(eq(gmailConnections.userId, USER));
+    const cut = await restoreRecommendationForUser(USER, id).then(() => "undone", () => "refused");
+    check("an Undo that can't reach the calendar isn't reported as done", cut === "refused" && (await card()).status === "accepted", `${cut} ${(await card()).status}`);
+    await db.update(gmailConnections).set({ status: "active" }).where(eq(gmailConnections.userId, USER));
+    await restoreRecommendationForUser(USER, id);
+
+    await confirmCalendarInviteFromRecommendation(USER, id);
+    failNext = true;
+    const stuck = await restoreRecommendationForUser(USER, id).then(() => "undone", () => "refused");
+    check("an Undo the calendar refuses isn't reported as done", stuck === "refused" && (await card()).status === "accepted", `${stuck} ${(await card()).status}`);
+    await db.delete(contacts).where(eq(contacts.userId, USER));
   }
 
   console.log("\nOutlook");

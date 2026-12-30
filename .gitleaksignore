@@ -11,3 +11,7 @@
 # which quoted the import. Each entry covers one line in one commit.
 30ee4f8bf01ed5c5eaa59eb209873fe0a4c204a4:src/lib/chat-draft-block.ts:linkedin-client-secret:19
 5472e9dbed6b1a204b27f1adf30852ef99e06f1f:.gitleaksignore:linkedin-client-secret:8
+
+# The same kind of fake web-push key in the batch-1 action-input smoke (a public sample P-256
+# key and auth value, not a credential), replaced in the next commit by keys the test builds.
+b681bd6ba0919f3b4b43febfc2594f739d1a91b5:scripts/smoke-action-input-events-settings-radar.ts:generic-api-key:270

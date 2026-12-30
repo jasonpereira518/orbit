@@ -107,6 +107,9 @@ export const AI_OPERATIONS = {
   // A real name for a contact saved under a handle ("jsmith42"), when the address book and
   // the handle itself say nothing. A few words out; `@/lib/contact-name-sweep`.
   "contact.name_guess": { label: "Contacts: reading names from handles", tier: "fast", thinking: "minimal", background: true },
+  // How Cosmo should say contacts' names: broad American IPA for up to 25 names a call, only for
+  // the ones a US English voice would get wrong. Unattended, a few words out each; same sweep.
+  "contact.name_pronounce": { label: "Contacts: how Cosmo says names", tier: "fast", thinking: "minimal", background: true },
   // Reading a feedback report for the operator: a one-line summary, a kind, a severity and an
   // earlier report it repeats. Runs on the OPERATOR's account, never the reporter's — see
   // `src/lib/feedback-triage.ts`. Unattended and a few dozen tokens out, so the fast tier.
@@ -228,6 +231,10 @@ export const AI_OPERATIONS = {
     thinking: "minimal",
     background: true,
   },
+  // Radar v3: async batch strategist (scores, angles, why, opener) + Jev candidate/connect gates.
+  "radar.analyst": { label: "Radar: strategist batch review", tier: "fast", background: true },
+  "radar.candidate.worthy": { label: "Radar: candidate gate (decision model)", tier: "decision", background: true },
+  "radar.connect.gate": { label: "Radar: connect gate (decision model)", tier: "decision", background: true },
 } as const satisfies Record<string, OperationSpec>;
 
 export type AiOperationId = keyof typeof AI_OPERATIONS;

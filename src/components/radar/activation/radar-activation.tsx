@@ -1,5 +1,7 @@
 "use client";
 
+import { OrbitLoader } from "@/components/brand/orbit-loader";
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -78,9 +80,7 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
       <div ref={heroRef} className="relative h-[22rem] sm:h-[26rem]">
         <ActivationHeroCanvas nodes={nodes} hidden={phase === "landing"} />
         {phase === "landing" && (
-          <p role="status" className="absolute inset-0 flex items-center justify-center font-heading text-lg text-muted-foreground">
-            Building your first plan…
-          </p>
+          <OrbitLoader size="lg" label="Building your first plan…" className="absolute inset-0 justify-center" />
         )}
       </div>
       <div className="space-y-3 px-6 py-6 text-center">
@@ -88,8 +88,8 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
           Radar watches your network so you don’t have to
         </h2>
         <p className="mx-auto max-w-md text-sm text-muted-foreground">
-          Turn it on and Radar reads your notes, checks who’s moved, and builds a short plan each week of who to reach
-          out to and why.
+          Turn it on and Radar reads your Orbit notes, checks who’s moved, and builds a short plan each week of who to
+          reach out to and why.
           {small && " Radar gets sharper as you add people."}
         </p>
         <p className="mx-auto max-w-md text-xs text-muted-foreground">
@@ -99,6 +99,8 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
         <Button
           type="button"
           size="lg"
+          {...tourAnchor("radar.turn-on")}
+          data-cosmo-avoid
           onClick={turnOn}
           disabled={phase !== "off"}
           className="bg-[#f2c94c] text-[#0B1220] hover:bg-[#f5d36b] active:scale-[0.97]"

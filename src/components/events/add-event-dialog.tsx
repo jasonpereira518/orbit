@@ -11,6 +11,9 @@
  * The date is sent only for a bare name or when the user changed it: a link's page knows the
  * real date, and today's default must not overwrite it. Attendee lists are never fetched.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { Field } from "@/components/ui/field";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus } from "lucide-react";
@@ -47,17 +50,19 @@ export function AddEventDialog() {
   const [entry, setEntry] = useState("");
   const [date, setDate] = useState(todayYmd);
   const [dateTouched, setDateTouched] = useState(false);
+  const [entryError, setEntryError] = useState<string | null>(null);
 
   function reset() {
     setEntry("");
     setDate(todayYmd());
     setDateTouched(false);
+    setEntryError(null);
   }
 
   function submit() {
     const value = entry.trim();
     if (!value) {
-      toast.error("Give the event a name, or paste its link");
+      setEntryError("Give the event a name, or paste its link");
       return;
     }
     const isLink = looksLikeLink(value);
@@ -92,7 +97,7 @@ export function AddEventDialog() {
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>
+      <Button {...tourAnchor("events.add")} onClick={() => setOpen(true)}>
         <Plus className="size-4" aria-hidden />
         Add event
       </Button>
@@ -114,28 +119,31 @@ export function AddEventDialog() {
               submit();
             }}
           >
-            <div>
-              <Label htmlFor="event-entry">Event name or link</Label>
+            <Field label="Event name or link" required error={entryError}>
               <Input
-                id="event-entry"
                 value={entry}
-                onChange={(e) => setEntry(e.target.value)}
+                onChange={(e) => {
+                  setEntry(e.target.value);
+                  setEntryError(null);
+                }}
                 placeholder="Founders mixer, or https://partiful.com/e/…"
-                className="mt-1"
                 autoFocus
               />
-            </div>
+            </Field>
             <div>
               <Label htmlFor="event-date">Date</Label>
-              <Input
+              <DatePickerButton
                 id="event-date"
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
+                value={date || null}
+                onSelect={(ymd) => {
+                  setDate(ymd);
                   setDateTouched(true);
                 }}
-                className="mt-1"
+                onClear={() => {
+                  setDate("");
+                  setDateTouched(true);
+                }}
+                className="mt-1 w-full justify-start font-normal"
               />
             </div>
             <DialogFooter>

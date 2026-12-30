@@ -21,6 +21,7 @@ import type { WebSource } from "../src/lib/ai";
 import { EventPageError } from "../src/lib/events/fetch-page";
 import type { EventPageDetails } from "../src/lib/events/parse-page";
 import { getRecommendedUpcomingEvents } from "../src/lib/events/recommendations";
+import { isDayOnly } from "../src/lib/radar/find-day";
 import { purgeOldRadarFinds, runRadarWebForUser, type RadarWebSearch } from "../src/lib/radar/opportunities";
 import { consumeBucket, RATE_LIMITS } from "../src/lib/rate-limit";
 import { orgKeysFor } from "../src/lib/warm-paths";
@@ -49,7 +50,7 @@ function fakeSearch() {
         json: JSON.stringify({
           events: [
             { title: "Austin Fintech Meetup", url: "https://www.meetup.com/austin-fintech/events/1", startsAt: inDays(6), venue: "Capital Factory", why: "Fintech founders, your goal" },
-            { title: "Builders Night", url: "https://lu.ma/builders-night", startsAt: inDays(9), venue: null, why: "Early-stage builders" },
+            { title: "Builders Night", url: "https://lu.ma/builders-night", startsAt: inDays(9).slice(0, 10), venue: null, why: "Early-stage builders" },
             { title: "Last month's mixer", url: "https://example.com/past", startsAt: inDays(-20), venue: null, why: "Old" },
             { title: "Invented summit", url: "https://made-up.example.com/summit", startsAt: inDays(4), venue: null, why: "Never cited" },
             { title: "Page says it already happened", url: "https://example.com/moved", startsAt: inDays(3), venue: null, why: "Stale listing" },
@@ -144,6 +145,12 @@ run(async () => {
     t.check("the cited future event is kept", byUrl.has("https://www.meetup.com/austin-fintech/events/1"), JSON.stringify(stats));
     t.check("…with the date read from its own page", byUrl.get("https://www.meetup.com/austin-fintech/events/1")?.startsAt?.toISOString() === inDays(7));
     t.check("a Luma event stands on its citation and is never fetched", byUrl.has("https://lu.ma/builders-night") && !f.fetched.some((u) => u.includes("lu.ma")));
+    const nyDay = byUrl.get("https://lu.ma/builders-night")?.startsAt?.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    t.check("…and a bare date is that date in New York too, not the evening before", nyDay === inDays(9).slice(0, 10), nyDay);
+    t.check("…and says it has no time", isDayOnly(byUrl.get("https://lu.ma/builders-night")!.startsAt!) && !isDayOnly(new Date(inDays(9))));
+    const [searched] = await db.select({ career: userSettings.careerProfile }).from(userSettings).where(eq(userSettings.userId, PRO));
+    const city = (searched?.career?.city ?? searched?.career?.profile?.location ?? "").trim();
+    t.check("…and an event remembers the city it was found for", Boolean(city) && rows.filter((r) => r.kind === "event").every((r) => r.evidence[0]?.city === city), city);
     t.check("a past event is dropped", !byUrl.has("https://example.com/past"));
     t.check("an uncited link is dropped", ![...byUrl.keys()].some((u) => u?.includes("made-up")));
     t.check("an event whose own page says it already happened is dropped", !byUrl.has("https://example.com/moved"));
@@ -195,7 +202,12 @@ run(async () => {
 
     const free = fakeSearch();
     await runRadarWebForUser(FREE, { search: free.search, fetchPage: f.fetchPage, now: NOW });
-    t.check("Free gets its one event search, and no people or programs", free.asked.join() === "event", free.asked.join());
+    t.check("Free gets a 1-pass taste of event, person, and program searches", [...free.asked].sort().join() === "event,person,program", free.asked.join());
+
+    const forced = fakeSearch();
+    await runRadarWebForUser(PRO, { search: forced.search, fetchPage: f.fetchPage, now: NOW, force: true });
+    t.check("force: true runs an immediate web rescan before 7 days elapse", forced.asked.includes("event") && forced.asked.includes("person"), forced.asked.join());
+    t.check("opportunities receive unified baseScore, bucket, and playType", rows.every((r) => r.score > 0 && (r.bucket === "today" || r.bucket === "soon" || r.bucket === "later") && r.playType !== null));
 
     const off = fakeSearch();
     const offStats = await runRadarWebForUser(OFF, { search: off.search, fetchPage: f.fetchPage, now: NOW });

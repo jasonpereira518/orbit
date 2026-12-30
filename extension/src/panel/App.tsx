@@ -33,6 +33,22 @@ export function App() {
   const [forceCreate, setForceCreate] = useState(false);
   const [sealed, setSealed] = useState(false);
   const [signInClicked, setSignInClicked] = useState(false);
+  // "Add to Orbit" ends in the known-contact view rising in under the closed seal (`arrived`).
+  // A new page resets both; any ordinary resolve ends the rise, so it plays once.
+  const [arrived, setArrived] = useState(false);
+  const pageUrl = state.page?.url ?? null;
+  const [seen, setSeen] = useState({ url: pageUrl, settling: state.settling, resolving: state.resolving });
+  if (seen.url !== pageUrl || seen.settling !== state.settling || seen.resolving !== state.resolving) {
+    if (seen.url !== pageUrl) {
+      setSealed(false);
+      setArrived(false);
+    } else if (state.resolving) {
+      setArrived(false);
+    } else if (seen.settling && !state.settling) {
+      setArrived(true);
+    }
+    setSeen({ url: pageUrl, settling: state.settling, resolving: state.resolving });
+  }
 
   const contact = state.resolved?.contact ?? null;
   // Offline with prior data for *this same page* (usePanel only keeps
@@ -241,6 +257,7 @@ export function App() {
           state={state}
           api={api}
           onChanged={() => void refresh()}
+          arrived={arrived}
         />
       );
     }
@@ -268,24 +285,37 @@ export function App() {
         api={api}
         onDirtyChange={setDirty}
         onSaved={() => {
-          // The Seal: the ring closes around the avatar, then the panel
-          // converges on the known-contact view for the person just added.
-          // The user should feel they've arrived at knowing this person, not
-          // that they received a receipt.
+          // The Seal: the ring closes around the avatar while the panel stays
+          // put, dimmed, and re-reads the person; then the known-contact view
+          // rises in under it. The user should feel they've arrived at knowing
+          // this person, not that they received a receipt.
           setSealed(true);
           setForceCreate(false);
-          window.setTimeout(() => void refresh(), 200);
+          void refresh({ quiet: true });
         }}
       />
     );
   };
+
+  const content = body();
+  const main = content ? (
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      style={{
+        opacity: state.settling ? 0.6 : 1,
+        transition: "opacity var(--transition-duration-base, 180ms) var(--ease-house, cubic-bezier(0.22, 1, 0.36, 1))",
+      }}
+    >
+      {content}
+    </div>
+  ) : null;
 
   return (
     <>
       <PanelHeader />
       <IdentityZone page={state.page} sealed={sealed} stale={staleOffline} />
       {verdict()}
-      {body()}
+      {main}
       {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
       {state.page && isScanPage(state.page) && state.me && (
         <ScanPageView api={api} enabled={state.me.capabilities.radarCaptureLinkedinActivity === true} />

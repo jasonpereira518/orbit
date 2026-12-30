@@ -21,6 +21,7 @@ import { POST as workHistoryResearch } from "../src/app/api/work-history/researc
 import { POST as workHistorySweep } from "../src/app/api/work-history/sweep/route";
 import { POST as monthlyUpkeep } from "../src/app/api/contacts/monthly-upkeep/route";
 import { POST as nameSweep } from "../src/app/api/contacts/name-sweep/route";
+import { POST as closenessRecalibrate } from "../src/app/api/closeness/recalibrate/route";
 import { POST as emailIntelSweep } from "../src/app/api/email-intel/sweep/route";
 import { POST as timelineBackfill } from "../src/app/api/linkedin/timeline-events/backfill/route";
 import { POST as runCaptureJob } from "../src/app/api/capture/jobs/[id]/run/route";
@@ -139,6 +140,8 @@ async function main() {
   check("contacts/monthly-upkeep → 401", monthly.status === 401, `got ${monthly.status}`);
   const names = await nameSweep(req());
   check("contacts/name-sweep → 401", names.status === 401, `got ${names.status}`);
+  const recal = await closenessRecalibrate(req());
+  check("closeness/recalibrate → 401", recal.status === 401, `got ${recal.status}`);
   const emailIntel = await emailIntelSweep(req());
   check("email-intel/sweep → 401", emailIntel.status === 401, `got ${emailIntel.status}`);
   const tl = await timelineBackfill(req());

@@ -214,6 +214,8 @@ export function validateDigest(
     workingOn: answer.working_on,
     summary: answer.summary,
     topics: answer.topics,
+    needs: answer.needs ?? [],
+    offers: answer.offers ?? [],
     facts,
     dated,
     undated,

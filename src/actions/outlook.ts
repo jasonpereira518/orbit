@@ -6,6 +6,12 @@ import { consumeDailyCap } from "@/lib/rate-limit";
 import { canConnect, refusedConnectUrl } from "@/lib/connection-limits";
 import { and, desc, eq } from "drizzle-orm";
 import { safeReturnPath } from "@/lib/safe-return-path";
+import { parseInput } from "@/lib/action";
+import {
+  disconnectInputSchema,
+  recruiterScanInputSchema,
+  startOutlookOAuthInputSchema,
+} from "@/lib/connectors/action-input";
 import { cookies } from "next/headers";
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
@@ -138,13 +144,16 @@ export async function getOutlookConnectionStatus(): Promise<OutlookConnectionSta
   };
 }
 
-export async function startOutlookOAuth(input: {
+export async function startOutlookOAuth(rawInput: {
   /** One purpose — the way every feature button asks. */
   purpose?: MicrosoftPurpose;
   /** Several at once — what Connect sends (`MICROSOFT_CONNECT_PURPOSES`). */
   purposes?: readonly MicrosoftPurpose[];
   returnTo?: string;
 }): Promise<{ url: string }> {
+  const parsed = parseInput(startOutlookOAuthInputSchema, rawInput, "outlook.startOutlookOAuth");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const purposes = input.purposes ?? (input.purpose ? [input.purpose] : []);
   if (purposes.length === 0 || !purposes.every(isMicrosoftPurpose)) {
     throw new Error("Unknown Microsoft connection purpose");
@@ -258,7 +267,10 @@ async function setOutlookLane(
  * delegated token (`revokeSignInSessions` would sign the user out of every app). The
  * disconnect dialog links the user to their Microsoft account to remove the grant there.
  */
-export async function disconnectOutlook(opts: { alsoDelete?: boolean } = {}) {
+export async function disconnectOutlook(rawOpts: { alsoDelete?: boolean } = {}) {
+  const parsed = parseInput(disconnectInputSchema, rawOpts, "outlook.disconnectOutlook");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const opts = parsed.value;
   const userId = await requireUserId();
   // Nothing is stored to disconnect, and `alsoDelete` would purge the seeded workspace.
   if (await isDemoWorkspace(userId)) return;
@@ -335,9 +347,12 @@ function toScanStatus(row: typeof imports.$inferSelect): OutlookScanStatus {
  * only polls. Mirrors `startGmailRecruiterScan`, including returning the messages written
  * for a person as data — a thrown message reaches the browser as a digest in production.
  */
-export async function startOutlookRecruiterScan(opts?: {
+export async function startOutlookRecruiterScan(rawOpts?: {
   cycle?: RecruitingCycle;
 }): Promise<ActionResult<{ importId: string }>> {
+  const parsed = parseInput(recruiterScanInputSchema, rawOpts, "outlook.startOutlookRecruiterScan");
+  if (!parsed.ok) return parsed;
+  const opts = parsed.value;
   return asActionResult(async () => {
     const userId = await requireRecruitersUser();
     await consumeDailyCap("importDaily", userId);

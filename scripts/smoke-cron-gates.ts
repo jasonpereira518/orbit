@@ -57,6 +57,7 @@ import { POST as syncRun } from "../src/app/api/sync/run/route";
 import { POST as speechUsage } from "../src/app/api/ops/speech-usage/route";
 import { POST as avatarsEncode } from "../src/app/api/avatars/encode/route";
 import { POST as avatarsLinkedinQueue } from "../src/app/api/avatars/linkedin-queue/route";
+import { POST as avatarsSweep } from "../src/app/api/contacts/avatar-sweep/route";
 
 const API_DIR = "src/app/api";
 const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
@@ -119,6 +120,7 @@ const COVERED_BY_INTERNAL_AUTH = new Set([
   "work-history/sweep",
   "contacts/monthly-upkeep",
   "contacts/name-sweep",
+  "closeness/recalibrate",
   "email-intel/sweep",
   "linkedin/timeline-events/backfill",
   "capture/jobs/[id]/run",
@@ -146,6 +148,7 @@ const DYNAMIC: Record<string, Handler> = {
   "ops/weekly-digest": weeklyDigest,
   "avatars/encode": avatarsEncode,
   "avatars/linkedin-queue": avatarsLinkedinQueue,
+  "contacts/avatar-sweep": avatarsSweep,
 };
 
 // --- Static analysis ---------------------------------------------------------------------------

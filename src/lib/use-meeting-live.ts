@@ -114,7 +114,14 @@ export type MeetingLiveHandle = {
    * seconds spent creating the session and minting a token are still streamed. Called from
    * the click that starts the recorder, before any frame arrives.
    */
-  reset: () => void;
+  reset: (resume?: { speakerOffset: number }) => void;
+  /**
+   * The person said who a voice is. Later sentences from it, and any not yet sent, carry the
+   * name; the server renames what it already has (`relabelSpeaker`). With `seqs` it is an
+   * Undo, called as (name, original): just those unsent lines go back, and the voice stops
+   * being renamed.
+   */
+  relabel: (from: string, to: string, seqs?: ReadonlySet<number>) => void;
   /** The session now exists: open the connection. Called once per recording. */
   start: (sessionId: string) => void;
   /** Every 16 kHz frame from the recorder. */
@@ -192,6 +199,8 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
   const labelledAtRef = useRef(0);
   /** Speakers heard on earlier connections of this recording, so a reconnect numbers on from them. */
   const speakerOffsetRef = useRef(0);
+  /** Voices the person named this recording: recorder label → their name, or "you". */
+  const renamesRef = useRef(new Map<string, string>());
   /** The first seq this connection posted: the server relabels "you" from here on, never earlier. */
   const connectionFromSeqRef = useRef<number | null>(null);
   /** A "you" claim not yet delivered, and the last one the server took. */
@@ -274,7 +283,8 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
    */
   const postBatch = useCallback(async (): Promise<boolean> => {
     const sessionId = sessionRef.current;
-    const segments = batchRef.current;
+    const renames = renamesRef.current;
+    const segments = batchRef.current.map((seg) => ({ ...seg, speaker: renameIn(renames, seg.speaker) }));
     const you = pendingYouRef.current;
     if (!sessionId || (segments.length === 0 && !you)) return true;
     batchRef.current = [];
@@ -391,6 +401,7 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
         const src = cb.current.loudness().audioSource?.(base + result.startMs, base + result.endMs);
         if (src === "microphone") speaker = "you";
       }
+      speaker = renameIn(renamesRef.current, speaker);
 
       let text = result.text.trim();
       const prev = batchRef.current[batchRef.current.length - 1];
@@ -547,9 +558,7 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
       // Deepgram numbers speakers per connection, so evidence from the old one would label
       // the wrong people. Start again, numbering on from the voices already heard so a new
       // voice never inherits an old label; sentences already posted keep theirs.
-      speakerOffsetRef.current += new Set(
-        wordsRef.current.flatMap((w) => (w.speaker === null ? [] : [w.speaker])),
-      ).size;
+      speakerOffsetRef.current += distinctSpeakers(wordsRef.current);
       wordsRef.current = [];
       labelsRef.current = new Map();
       labelledAtRef.current = 0;
@@ -621,7 +630,20 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
     connectRef.current = (reconnect) => void connect(reconnect);
   });
 
-  const reset = useCallback(() => {
+  const relabel = useCallback((from: string, to: string, seqs?: ReadonlySet<number>) => {
+    if (!seqs) renamesRef.current.set(from, to);
+    else if (renamesRef.current.get(to) === from) renamesRef.current.delete(to);
+    batchRef.current = batchRef.current.map((seg) =>
+      seg.speaker === from && (!seqs || seqs.has(seg.seq)) ? { ...seg, speaker: to } : seg,
+    );
+  }, []);
+
+  const reset = useCallback((resume?: { speakerOffset: number }) => {
+    // A resumed meeting numbers its voices on from every label it already used — this
+    // recording's own, or the stored ones after a reload — so a rename by label never
+    // reaches a different person. A new meeting starts from 0.
+    const continued = speakerOffsetRef.current + distinctSpeakers(wordsRef.current);
+    const speakerOffset = resume ? Math.max(resume.speakerOffset, continued) : 0;
     close();
     sessionRef.current = null;
     attemptRef.current = 0;
@@ -631,7 +653,8 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
     wordsRef.current = [];
     labelsRef.current = new Map();
     labelledAtRef.current = 0;
-    speakerOffsetRef.current = 0;
+    speakerOffsetRef.current = speakerOffset;
+    renamesRef.current = new Map();
     connectionFromSeqRef.current = null;
     pendingYouRef.current = null;
     sentYouRef.current = null;
@@ -721,7 +744,15 @@ export function useMeetingLive(options: UseMeetingLiveOptions): MeetingLiveHandl
     close();
   }, [clearTimers, close, flushBatch, needChunks]);
 
-  return { status, interim, reset, start, pushFrame, offerChunk, finish, close };
+  return { status, interim, reset, relabel, start, pushFrame, offerChunk, finish, close };
+}
+
+function distinctSpeakers(words: readonly LiveWord[]): number {
+  return new Set(words.flatMap((w) => (w.speaker === null ? [] : [w.speaker]))).size;
+}
+
+function renameIn(renames: ReadonlyMap<string, string>, label: string | null): string | null {
+  return (label && renames.get(label)) ?? label;
 }
 
 /** Which of Deepgram's speakers said most of this sentence. */

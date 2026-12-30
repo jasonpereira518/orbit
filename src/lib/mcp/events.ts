@@ -98,8 +98,3 @@ export function trackMcpToolCalled(input: {
     reportError(err, { where: "mcp.track_tool_called", level: "warning" });
   }
 }
-
-/** Test seam. */
-export function resetMcpAnnounced() {
-  announced.clear();
-}

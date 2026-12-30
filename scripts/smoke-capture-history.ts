@@ -119,9 +119,25 @@ function pureChecks() {
     title({ head: "Notes from “Design crit” with Sarah Chen, Marcus Lee:\nwent well", names }) === "Design crit"
   );
   check("  or a Granola header", title({ head: "Meeting: Investor update\n\nWhen: today", names }) === "Investor update");
-  check("  but not the seed's untitled stand-in", title({ head: "Notes from “the meeting”:\n", names: ["Ana"] }) === "Chat with Ana");
-  check("then who it was with, two named and the rest counted", title({ names }) === "Chat with Sarah Chen / Marcus Lee +1 more", String(title({ names })));
-  check("  two people, no count", title({ names: ["A", "B"] }) === "Chat with A / B");
+  check("  but not the seed's untitled stand-in", title({ head: "Notes from “the meeting”:\n", names: ["Ana"] }) === "Note · Ana");
+  check("then who it was with, two named and the rest counted", title({ names }) === "Note · Sarah Chen / Marcus Lee +1 more", String(title({ names })));
+  check("  two people, no count", title({ names: ["A", "B"] }) === "Note · A / B");
+  // The 2026-11-27 audit (CAPTURE-10): every capture read "Chat with …", whatever it was.
+  const placed = (head: string, who = "Dana Whitlock") => String(title({ head, names: [who] }));
+  check(
+    "a note that says where you met is titled by the place",
+    placed("Met Dana Whitlock at the UNC career fair today, she's a PM at Stripe. Follow up in two weeks.") === "UNC career fair · Dana Whitlock",
+    placed("Met Dana Whitlock at the UNC career fair today, she's a PM at Stripe. Follow up in two weeks.")
+  );
+  check(
+    "  the place stops where the sentence moves on",
+    placed("Also met Leo Marquez at the Figma booth who wants intros to designers", "Leo Marquez") === "Figma booth · Leo Marquez",
+    placed("Also met Leo Marquez at the Figma booth who wants intros to designers", "Leo Marquez")
+  );
+  check("  and starts with a capital", placed("We met at a coffee shop near campus.") === "Coffee shop near campus · Dana Whitlock", placed("We met at a coffee shop near campus."));
+  check("  a time is not a place", placed("Met Dana at 3pm to talk about the APM program") === "Note · Dana Whitlock", placed("Met Dana at 3pm to talk about the APM program"));
+  check("  'at length' is not a place", placed("Talked with Dana at length about the APM program") === "Note · Dana Whitlock", placed("Talked with Dana at length about the APM program"));
+  check("  a place alone does not title a capture with nobody in it", title({ head: "Met at the UNC career fair.", reminders: [{ title: "Board review" }] }) === "Board review");
   check("a dates-only capture is titled by its first reminder", title({ reminders: [{ title: " Board review " }] }) === "Board review");
   check("nothing to title → null", title({}) === null);
 
@@ -318,7 +334,7 @@ async function main() {
   check("  with its attendees", g.names.join() === "Ana Ruiz");
   const ph = details.items.find((i) => i.id === phoneBatch!.id)!;
   check("a batch saved by a phone job reads as phone", ph.method === "phone", ph.method);
-  check("  titled by who it was with", ph.title === "Chat with Ana Ruiz", String(ph.title));
+  check("  titled by who it was with", ph.title === "Note · Ana Ruiz", String(ph.title));
   check("a job that saved a batch is not also pending", !details.pending.length, JSON.stringify(details.pending));
 
   console.log("\nUnsaved extractions");

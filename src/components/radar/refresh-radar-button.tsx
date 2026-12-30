@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -27,6 +28,7 @@ export function RefreshRadarButton({
         {busy ? `Refreshing Radar, ${Math.floor(pct / 25) * 25}% done` : ""}
       </span>
       <Button
+        {...tourAnchor("radar.refresh")}
         type="button"
         size="sm"
         variant="outline"

@@ -11,7 +11,7 @@ import { after } from "next/server";
 import { requireUserId } from "@/lib/auth";
 import { actionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
-import { beginChatImportSchema } from "@/lib/chat-import-input";
+import { beginChatImportSchema, chatAppendRowsInputSchema, chatPreviewInputSchema } from "@/lib/chat-import-input";
 import {
   appendStagedRows,
   beginStaging,
@@ -36,11 +36,13 @@ async function failure(err: unknown, fallback: string, where: string): Promise<R
 }
 
 export async function previewChatConversations(
-  convs: ChatPreviewConversation[],
+  rawConvs: ChatPreviewConversation[],
 ): Promise<ChatPreviewResult | Refusal> {
+  const parsed = parseInput(chatPreviewInputSchema, rawConvs, "chat-imports.preview");
+  if (!parsed.ok) return refusal(parsed.error);
   const userId = await requireUserId();
   try {
-    return await buildChatPreview(userId, convs);
+    return await buildChatPreview(userId, parsed.value);
   } catch (err) {
     return failure(err, "Couldn’t match those chats — try again", "chat-imports.preview");
   }
@@ -64,11 +66,13 @@ export async function beginChatImport(input: {
 export async function appendChatRows(
   importId: string,
   startIndex: number,
-  rows: unknown[],
+  rawRows: unknown[],
 ): Promise<{ appended: number } | Refusal> {
+  const parsed = parseInput(chatAppendRowsInputSchema, rawRows, "chat-imports.append");
+  if (!parsed.ok) return refusal(parsed.error);
   const userId = await requireUserId();
   try {
-    return await appendStagedRows(userId, importId, startIndex, rows);
+    return await appendStagedRows(userId, importId, startIndex, parsed.value);
   } catch (err) {
     return failure(err, "Couldn’t upload that part of the import — start the import again", "chat-imports.append");
   }

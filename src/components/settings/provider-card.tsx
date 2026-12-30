@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -57,30 +57,25 @@ export function ClearKeyButton({
   children: React.ReactNode;
 } & Pick<React.ComponentProps<typeof Button>, "variant" | "aria-label" | "aria-describedby">) {
   const [confirming, setConfirming] = useState(false);
-  const focus = useConfirmFocus(confirming ? "clear" : null);
-  if (confirming) {
-    return (
-      <span className="flex flex-wrap items-center gap-2">
-        <span role="status" className="text-xs text-muted-foreground">
-          {resetsSearch
-            ? "Search moves to another provider and re-indexes your contacts"
-            : `AI stops using your ${label} key`}
-        </span>
-        <Button ref={focus.confirmRef("clear")} type="button" size="sm" variant="destructive"
-          disabled={disabled} onClick={() => { setConfirming(false); onConfirm(); }}>
-          Clear key
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-          Cancel
-        </Button>
-      </span>
-    );
-  }
   return (
-    <Button ref={focus.triggerRef("clear")} type="button" size="sm" disabled={disabled}
-      {...trigger} onClick={() => setConfirming(true)}>
-      {children}
-    </Button>
+    <>
+      <Button type="button" size="sm" disabled={disabled} {...trigger} onClick={() => setConfirming(true)}>
+        {children}
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Clear your ${label} key?`}
+        description={
+          resetsSearch
+            ? "Search moves to another provider and re-indexes your contacts."
+            : `AI stops using your ${label} key.`
+        }
+        confirmLabel="Clear key"
+        destructive
+        onConfirm={onConfirm}
+      />
+    </>
   );
 }
 

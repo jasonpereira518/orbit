@@ -12,6 +12,7 @@ import { useRef, useState } from "react";
 import type { UserGoal } from "@/db/schema";
 import { friendlyError } from "@/lib/errors";
 import { SettingsSection } from "@/components/settings/settings-section";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
   const router = useRouter();
@@ -29,7 +30,10 @@ export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
     >
 
       {goals.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No goals yet.</p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="rocket" size={48} />
+          <p className="text-sm text-muted-foreground">No goals yet.</p>
+        </div>
       ) : (
         <ul className="space-y-2">
           {goals.map((g) => (

@@ -32,6 +32,7 @@ import {
   type RemindersPageFilters,
 } from "@/lib/reminders-page";
 import { isUuid } from "@/lib/input/ids";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -183,13 +184,16 @@ export async function queryRemindersPage(
 
   const conds = filterConditions(userId, filters, opts.inboxId, today);
   const cursor = decodeCursor(filters.cursor, done);
+  const todayFirst = !filters.listId && filters.view === "today";
+  const todayRank = sql`case when ${dueDay} = ${today}::date then 0 else 1 end`;
   const withCursor = [...conds];
   if (cursor?.v === "a") {
     withCursor.push(sql`(
+      ${todayFirst ? sql`${todayRank},` : sql.empty()}
       coalesce(${dueDay}, ${INFINITE_DAY}),
       coalesce(${reminders.dueDate}, ${INFINITE_TS}),
       ${reminders.id}
-    ) > (${cursor.d}::date, ${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
+    ) > (${todayFirst ? sql`${cursor.d === today ? 0 : 1}::int,` : sql.empty()}${cursor.d}::date, ${cursor.t}::timestamptz, ${cursor.id}::uuid)`);
   } else if (cursor?.v === "d") {
     withCursor.push(
       sql`(${reminders.createdAt}, ${reminders.id}) < (${cursor.c}::timestamptz, ${cursor.id}::uuid)`
@@ -199,6 +203,7 @@ export async function queryRemindersPage(
   const orderBy = done
     ? [sql`${reminders.createdAt} desc`, sql`${reminders.id} desc`]
     : [
+        ...(todayFirst ? [todayRank] : []),
         sql`coalesce(${dueDay}, ${INFINITE_DAY}) asc`,
         sql`coalesce(${reminders.dueDate}, ${INFINITE_TS}) asc`,
         sql`${reminders.id} asc`,
@@ -260,6 +265,8 @@ export async function queryRemindersPage(
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const last = page[page.length - 1];
+  const touches = page.flatMap((r) => (r.contactId ? [{ id: r.contactId, lastInteractionAt: r.contactLastTouch }] : []));
+  const lastTouchOf = new Map((await withShownLastTouch(userId, touches)).map((t) => [t.id, t.lastInteractionAt]));
 
   const items: ReminderRow[] = page.map((r) => ({
     id: r.id,
@@ -287,7 +294,7 @@ export async function queryRemindersPage(
       : null,
     contactEmail: r.contactEmail ?? null,
     contactPhone: r.contactPhone ?? null,
-    contactLastTouch: r.contactLastTouch ? r.contactLastTouch.toISOString() : null,
+    contactLastTouch: (r.contactId && lastTouchOf.get(r.contactId)?.toISOString()) || null,
     noteBatchId: r.noteBatchId,
     sourceExcerpt: r.sourceExcerpt,
     rawDatePhrase: r.rawDatePhrase,

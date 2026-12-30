@@ -1,11 +1,11 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { History, X } from "lucide-react";
-import { addDays, format } from "date-fns";
 import { longRelativeLabel } from "@/lib/relative-date";
 import { toast } from "@/lib/toast";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
@@ -51,6 +51,8 @@ import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import type { SaveNoteBatchOutput } from "@/lib/note-batch-save";
 import {
   pickLockedParticipant,
+  windowDueDate,
+  windowFromToday,
   withLockedSeedPerson,
   type PreviewMention,
 } from "@/lib/note-batches";
@@ -982,7 +984,7 @@ export function BulkNotesPanel({
           {...(compact ? {} : dropProps)}
           className={cn(
             "space-y-3 transition-colors",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6 space-y-4",
+            !compact && "panel p-6 space-y-4",
             !compact && dragging && "border-dashed border-import-scan bg-import-scan/5"
           )}
         >
@@ -1337,7 +1339,7 @@ export function BulkNotesPanel({
         <div
           className={cn(
             "space-y-4",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6"
+            !compact && "panel p-6"
           )}
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1415,8 +1417,9 @@ export function BulkNotesPanel({
           {(() => {
             const itemCount = accepted.reduce((n, i) => n + i.parsed.action_items.length, 0);
             if (itemCount === 0) return null;
+            const anchorDay = new Date(`${anchorIso}T12:00:00`);
             const dueLabel = anchorIso
-              ? format(addDays(new Date(`${anchorIso}T12:00:00`), 14), "MMM d")
+              ? formatDay(windowFromToday(windowDueDate(anchorDay), anchorDay, new Date()))
               : "in 2 weeks";
             return (
               <p className="text-xs text-muted-foreground">
@@ -1502,7 +1505,7 @@ function PersonReviewCard({
   return (
     <div
       className={cn(
-        "space-y-3 rounded-2xl border border-border/70 bg-card shadow-sm",
+        "space-y-3 panel shadow-sm",
         compact ? "p-3.5" : "p-5 space-y-4"
       )}
     >

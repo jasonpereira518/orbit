@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { companyBrandText } from "@/lib/company-brand";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import Link from "next/link";
@@ -118,6 +119,7 @@ export function GoalsSummary({
           }}
         >
           <Input
+            {...tourAnchor("dashboard.goal")}
             placeholder="Add a goal…"
             aria-label="New goal"
             value={text}

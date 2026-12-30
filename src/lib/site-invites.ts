@@ -318,7 +318,8 @@ async function markLedgerEmailed(inviteId: string): Promise<void> {
 }
 
 /** The planet this address was given on the waitlist, or the home planet for a direct invite. */
-async function planetForInvitee(email: string): Promise<WelcomePlanet> {
+export async function planetForInvitee(email: string | null): Promise<WelcomePlanet> {
+  if (!email) return DEFAULT_INVITE_PLANET;
   try {
     const db = await getDb();
     const row = await db.query.interestListSignups.findFirst({

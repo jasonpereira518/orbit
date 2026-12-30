@@ -1,5 +1,7 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { formatDay } from "@/lib/dates";
 import { useMemo, useState, useTransition } from "react";
 import { CalendarClock, ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
 import { loadMeetingTranscript, type MeetingTranscriptView } from "@/actions/meetings";
@@ -60,7 +62,7 @@ export function MeetingSummaryCard({
   const date = new Date(meeting.startedAtIso);
   const dateLabel = Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    : formatDay(date);
   const selectable = Boolean(items && onItemsChange);
 
   const list = (kind: MeetingItemKind) =>
@@ -86,7 +88,7 @@ export function MeetingSummaryCard({
 
   return (
     <section
-      className={cn("space-y-4 rounded-2xl border border-border/70 bg-card p-5", className)}
+      className={cn("space-y-4 panel p-5", className)}
       aria-label="Meeting summary"
     >
       <header className="space-y-1">
@@ -141,7 +143,7 @@ export function MeetingSummaryCard({
                 <span
                   className={cn(
                     "size-1.5 rounded-full shrink-0",
-                    a.covered ? "bg-emerald-500" : "bg-muted-foreground/40"
+                    a.covered ? "bg-success" : "bg-muted-foreground/40"
                   )}
                 />
                 <span className={cn(a.covered ? "text-foreground font-medium" : "text-muted-foreground line-through")}>
@@ -279,7 +281,7 @@ function TranscriptDisclosure({ sessionId }: { sessionId: string }) {
       </button>
       {open && (
         <div className="mt-3 max-h-96 space-y-3 overflow-y-auto pr-1 text-sm">
-          {pending && <p className="text-muted-foreground">Loading…</p>}
+          {pending && <ListSkeleton rows={4} label="Loading the transcript" />}
           {error && <p className="text-destructive">{error}</p>}
           {paragraphs.map((p, i) => (
             <div key={i} className="space-y-1">

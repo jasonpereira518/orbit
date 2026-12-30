@@ -15,9 +15,15 @@
  */
 import {
   addToDuplicateIndex,
+  bothNotes,
   findDuplicateCandidatesIndexed,
   identityKeysFor,
+  clearlyDifferentPeople,
+  isRoleEmail,
+  linkedinSlug,
+  phoneTail,
 } from "@/lib/duplicates";
+import { companyKey } from "@/lib/company-family";
 import {
   bulkMergeContactsForUser,
   createContactsBulkForUser,
@@ -56,22 +62,41 @@ function emptyStats(): PeopleIngestStats {
 }
 
 /**
- * Identity key used to collapse duplicate person entries *within a single batch*.
- *
- * Same precedence as `participantIdentityKey` in `ingest/events.ts`. This is only about
- * "are these two rows the same person" within the rows just handed to `ingestPeople` —
- * cross-batch matching is the duplicate index's job.
+ * What an entry can be told by *within a single batch*, the surest first: a profile, an address,
+ * a handle, or a number or second address under the same name, which a couple may share.
+ * Cross-batch matching is the duplicate index's job. A name alone is not among them: see
+ * `sameNamesake`.
  */
-function personIdentityKey(p: PersonRecord): string | null {
-  const linkedin = p.linkedinUrl?.trim().toLowerCase();
-  if (linkedin) return `li:${linkedin}`;
-  const email = p.email?.trim().toLowerCase();
-  if (email) return `em:${email}`;
-  const handle = p.xHandle?.trim().toLowerCase();
-  if (handle) return `hd:${handle}`;
-  const name = p.fullName?.trim().toLowerCase().replace(/\s+/g, " ");
-  if (name) return `nm:${name}`;
-  return null;
+function personKeys(p: PersonRecord): string[] {
+  const of = (kind: string, values: Array<string | null | undefined>) =>
+    values.flatMap((value) => (value?.trim() ? [`${kind}:${value.trim().toLowerCase()}`] : []));
+  const name = sameName(p.fullName);
+  const numbers = [p.phone, ...(p.otherPhones ?? [])].map(phoneTail).filter((digits) => digits.length >= 7);
+  return [
+    ...of("li", [profileOf(p.linkedinUrl)]),
+    ...of("em", isRoleEmail(p.email) ? [] : [p.email]),
+    ...of("hd", [p.xHandle]),
+    ...of(`${name}|em`, [p.email, ...(p.otherEmails ?? [])]),
+    ...of(`${name}|ph`, numbers),
+  ];
+}
+
+/** One profile, however its link is written. */
+const profileOf = (url: string | null | undefined) => linkedinSlug(url) || url?.trim().toLowerCase();
+
+const sameName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
+
+/**
+ * Whether two entries with one name, and nothing stronger to go by, are one person. An address
+ * book holds several Mikes with only a number each, and folding them lost all but the first. The
+ * same number or employer says yes, as it does across batches; a different one says no.
+ */
+function sameNamesake(a: Partial<ContactInput>, b: Partial<ContactInput>): boolean {
+  const [phoneA, phoneB] = [phoneTail(a.phone), phoneTail(b.phone)];
+  if (phoneA && phoneA === phoneB) return true;
+  const [companyA, companyB] = [companyKey(a.company), companyKey(b.company)];
+  if (companyA && companyB) return companyA === companyB;
+  return !(phoneA && phoneB);
 }
 
 /**
@@ -97,7 +122,7 @@ export function completenessScore(p: PersonRecord): number {
   );
 }
 
-/** First-non-empty wins — enrichment fills blanks, matching `bulkMergeContactsForUser`'s COALESCE. */
+/** First-non-empty wins, but for the notes — enrichment fills blanks, matching `bulkMergeContactsForUser`'s COALESCE. */
 function foldPersonInput(
   into: Partial<ContactInput>,
   extra: Partial<ContactInput>
@@ -111,7 +136,7 @@ function foldPersonInput(
     company: into.company ?? extra.company,
     title: into.title ?? extra.title,
     location: into.location ?? extra.location,
-    notes: into.notes ?? extra.notes,
+    notes: bothNotes(into.notes, extra.notes),
   };
 }
 
@@ -159,10 +184,11 @@ export async function ingestPeople(
   const toCreate: ContactInput[] = [];
   const createScores: number[] = [];
   const createIndexByKey = new Map<string, number>();
+  const createIndexesByName = new Map<string, number[]>();
   const mergeByContactId = new Map<string, Partial<ContactInput>>();
   // Second emails and phones, claimed as identifiers once the contact exists (PR 6).
   const extraClaims: Array<{ contactId: string; keys: ReturnType<typeof identityKeysFor> }> = [];
-  const extrasByEmail = new Map<string, ReturnType<typeof identityKeysFor>>();
+  const createExtras: Array<ReturnType<typeof identityKeysFor>> = [];
 
   for (const person of people) {
     const name = person.fullName?.trim();
@@ -205,13 +231,25 @@ export async function ingestPeople(
     if (!ctx.options.createsContacts) continue;
 
     // Already queued to be created earlier in this same batch — fold in, do not re-create.
-    const key = personIdentityKey(person);
-    const pending = key === null ? undefined : createIndexByKey.get(key);
+    const keys = personKeys(person);
+    const nameOnly = !(person.linkedinUrl?.trim() || person.email?.trim() || person.xHandle?.trim());
+    const incoming = toContactInput(person, ctx.options.source);
+    const nameKey = sameName(name);
+    // Two profiles are two people, whatever else they share, and so are two names on one address.
+    const mayBe = (i: number | undefined) => {
+      if (i === undefined) return false;
+      const [theirs, ours] = [profileOf(toCreate[i].linkedinUrl), profileOf(incoming.linkedinUrl)];
+      return theirs && ours ? theirs === ours : !clearlyDifferentPeople(toCreate[i].fullName, name);
+    };
+    const pending =
+      keys.map((key) => createIndexByKey.get(key)).find(mayBe) ??
+      (nameOnly ? createIndexesByName.get(nameKey)?.find((i) => sameNamesake(toCreate[i], incoming)) : undefined);
+    const remember = (at: number) => keys.forEach((key) => createIndexByKey.has(key) || createIndexByKey.set(key, at));
     if (pending !== undefined) {
-      toCreate[pending] = foldPersonInput(
-        toCreate[pending],
-        toContactInput(person, ctx.options.source)
-      ) as ContactInput;
+      toCreate[pending] = foldPersonInput(toCreate[pending], incoming) as ContactInput;
+      // An address or number the first entry did not have is a second one of theirs.
+      createExtras[pending].push(...identityKeysFor({ email: person.email, phone: person.phone }), ...extraKeys);
+      remember(pending);
       // The folded record knows more than either row did on its own.
       createScores[pending] = Math.max(createScores[pending], completenessScore(person));
       continue;
@@ -223,14 +261,17 @@ export async function ingestPeople(
 
     // Tags belong on the create path only: a matched contact's tags are the user's to manage.
     const input: ContactInput = {
-      ...toContactInput(person, ctx.options.source),
+      ...incoming,
       tagNames: ctx.options.tagNames,
     };
-    if (key !== null) createIndexByKey.set(key, toCreate.length);
-    if (extraKeys.length && input.email) extrasByEmail.set(input.email.toLowerCase(), extraKeys);
+    remember(toCreate.length);
+    if (nameOnly) createIndexesByName.set(nameKey, [...(createIndexesByName.get(nameKey) ?? []), toCreate.length]);
     toCreate.push(input);
+    createExtras.push(extraKeys);
     createScores.push(completenessScore(person));
   }
+
+  const extrasByEmail = new Map(toCreate.flatMap(({ email }, i) => (email && createExtras[i].length ? [[email.toLowerCase(), createExtras[i]]] : [])));
 
   // The plan's contact cap is applied here, AFTER the whole batch has been seen, so that when it
   // bites the people who are kept are the best-described ones rather than whoever the provider
@@ -272,6 +313,7 @@ export async function ingestPeople(
         email: contact.email,
         linkedinUrl: contact.linkedinUrl,
         xHandle: contact.xHandle,
+        phone: contact.phone,
         company: contact.company,
         title: contact.title,
       });

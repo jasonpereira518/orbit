@@ -40,7 +40,7 @@ import { geminiThinking, translatingProviderErrors } from "@/lib/ai";
 import { modelForOperation } from "@/lib/ai-models";
 import type { AiOperationId } from "@/lib/ai-operations";
 import { aiOperationThinking } from "@/lib/ai-operations";
-import { anthropicAcceptsTemperature, anthropicEffort } from "@/lib/ai-providers";
+import { anthropicAcceptsTemperature, anthropicEffort, anthropicMaxTokens } from "@/lib/ai-providers";
 import { readAnthropicText, readGeminiRound, readOpenAiRound } from "@/lib/ai-tools-stream";
 import { openaiCompletionOptions } from "@/lib/ai-request-options";
 import { aiProviderLabel } from "@/lib/errors";
@@ -150,7 +150,7 @@ export function anthropicRoundParams(p: {
 }) {
   return {
     model: p.model,
-    max_tokens: p.maxOutputTokens,
+    max_tokens: anthropicMaxTokens(p.model, p.maxOutputTokens),
     ...(anthropicAcceptsTemperature(p.model) ? { temperature: p.temperature } : {}),
     system: [{ type: "text" as const, text: p.system, cache_control: { type: "ephemeral" as const } }],
     cache_control: { type: "ephemeral" as const },
@@ -175,14 +175,24 @@ export async function createToolDriver(input: DriverInput): Promise<ToolDriver> 
     kind: "completion" as const,
     keyOwner,
   };
-  /** Every round is its own usage row, so a multi-round answer's cost is visible per call. */
-  const metered = <T>(signal: AbortSignal, work: (report: Parameters<Parameters<typeof withUsage>[1]>[0]) => Promise<T>) =>
-    runOnGrant(
+  /**
+   * Every round is its own usage row, so a multi-round answer's cost is visible per call.
+   *
+   * Each usage row settles (and releases) one credit hold, but the grant placed only one. So
+   * every round after the first places its own: otherwise a four-round answer released three
+   * holds belonging to other answers running at the same time, and the account could spend past
+   * its balance while they finished. Out of credits mid-answer refuses that round (the hard stop).
+   */
+  let rounds = 0;
+  const metered = async <T>(signal: AbortSignal, work: (report: Parameters<Parameters<typeof withUsage>[1]>[0]) => Promise<T>) => {
+    if (rounds++ > 0) await access.holdStep(grant);
+    return runOnGrant(
       grant,
       withUsage(usage, (report) => translatingProviderErrors(aiProviderLabel(provider), () => work(report)), {
         cancelSignal: input.cancelSignal ?? signal,
       })
     );
+  };
 
   if (provider === "anthropic") {
     const client = await anthropicClient(grant);
@@ -220,7 +230,10 @@ export async function createToolDriver(input: DriverInput): Promise<ToolDriver> 
         });
         // The assistant turn goes back verbatim: Anthropic requires every `tool_use` block to
         // be answered by a `tool_result` in the next user turn, keyed by its id.
-        messages.push({ role: "assistant", content: response.content });
+        // A turn with no words and no calls stays out: an empty message is refused next round.
+        if (response.content.some((b) => b.type === "text" || b.type === "tool_use")) {
+          messages.push({ role: "assistant", content: response.content });
+        }
         return {
           calls: response.content.flatMap((b) =>
             b.type === "tool_use" ? [{ id: b.id, name: b.name, args: b.input }] : []
@@ -290,7 +303,7 @@ export async function createToolDriver(input: DriverInput): Promise<ToolDriver> 
             }
             return read;
           });
-          messages.push(round.message);
+          if (round.text || round.calls.length) messages.push(round.message);
           return { calls: round.calls, text: round.text };
         }
         const response = await metered(signal, async (report) => {
@@ -372,7 +385,7 @@ export async function createToolDriver(input: DriverInput): Promise<ToolDriver> 
           if (read.last) report(tokensFromGemini(read.last));
           return read;
         });
-        if (round.content.parts?.length) contents.push(round.content);
+        if (round.text || round.calls.length) contents.push(round.content);
         return { calls: round.calls, text: round.text };
       }
       const response = await metered(signal, async (report) => {

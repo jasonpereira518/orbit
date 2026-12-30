@@ -31,6 +31,13 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { CLOUD_NOTES_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive, requireReleasedSurface } from "@/lib/surface-visibility";
 import { getEntitlements } from "@/lib/entitlements";
+import { parseInput } from "@/lib/action";
+import {
+  cloudNoteThumbnailsInputSchema,
+  extractCloudNotesInputSchema,
+  listCloudNoteFilesInputSchema,
+  previewCloudNoteInputSchema,
+} from "@/lib/cloud-notes/action-input";
 
 export type CloudDriveState = {
   provider: CloudProvider;
@@ -130,11 +137,14 @@ export async function getCloudNotesState(): Promise<CloudNotesState> {
 }
 
 /** One page of the picker: recent docs, or docs whose name matches `query`. */
-export async function listCloudNoteFiles(input: {
+export async function listCloudNoteFiles(rawInput: {
   provider: CloudProvider;
   query?: string;
   pageToken?: string | null;
 }): Promise<ActionResult<{ files: PickerFile[]; next: string | null }>> {
+  const parsed = parseInput(listCloudNoteFilesInputSchema, rawInput, "cloud-notes.listCloudNoteFiles");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireCloudNotesUser();
   return asActionResult(async () => {
     const provider = parseProvider(input.provider);
@@ -183,10 +193,13 @@ function parseFileRef(value: unknown): { id: string; name: string } {
  * First-page thumbnails for one page of the picker, keyed by file id. A doc whose thumbnail
  * can't be had maps to null — the card keeps its icon — so one bad doc never fails the page.
  */
-export async function cloudNoteThumbnails(input: {
+export async function cloudNoteThumbnails(rawInput: {
   provider: CloudProvider;
   files: { id: string; name: string }[];
 }): Promise<ActionResult<Record<string, string | null>>> {
+  const parsed = parseInput(cloudNoteThumbnailsInputSchema, rawInput, "cloud-notes.cloudNoteThumbnails");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireCloudNotesUser();
   return asActionResult(async () => {
     const provider = parseProvider(input.provider);
@@ -214,10 +227,13 @@ export async function cloudNoteThumbnails(input: {
  * The opening of one doc, for the picker's peek. Read on demand and never stored — nothing
  * here reaches capture or a model.
  */
-export async function previewCloudNote(input: {
+export async function previewCloudNote(rawInput: {
   provider: CloudProvider;
   file: { id: string; name: string };
 }): Promise<ActionResult<{ text: string; truncated: boolean }>> {
+  const parsed = parseInput(previewCloudNoteInputSchema, rawInput, "cloud-notes.previewCloudNote");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireCloudNotesUser();
   return asActionResult(async () => {
     const provider = parseProvider(input.provider);
@@ -235,11 +251,14 @@ export async function previewCloudNote(input: {
  * Read the picked docs and queue each as a capture job under one batch, to review on /capture.
  * Nothing reaches contacts until the person accepts the cards.
  */
-export async function extractCloudNotes(input: {
+export async function extractCloudNotes(rawInput: {
   provider: CloudProvider;
   files: { id: string; name: string; webUrl?: string | null; modifiedTime?: string | null }[];
   batchGroupId: string;
 }): Promise<ActionResult<CloudExtractResult>> {
+  const parsed = parseInput(extractCloudNotesInputSchema, rawInput, "cloud-notes.extractCloudNotes");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireCloudNotesUser();
   return asActionResult(async () => {
     const provider = parseProvider(input.provider);

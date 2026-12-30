@@ -2,7 +2,7 @@
 
 import { useState, type Dispatch } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Plus, Search } from "lucide-react";
+import { Moon, Plus, Search, Settings } from "lucide-react";
 import { APP_NAV_CORE, APP_NAV_EXTRAS, type AppNavItem } from "@/components/layout/app-nav";
 import { cn } from "@/lib/utils";
 import { useDemo } from "./demo-context";
@@ -120,13 +120,18 @@ export function DemoSidebar({ state, dispatch }: { state: DemoState; dispatch: D
             <p className="font-[family-name:var(--font-display)] text-lg text-sidebar-primary">Orbit</p>
             <p className="text-2xs text-muted-foreground">Network tracker</p>
           </div>
+        </div>
+
+        <div className="px-3 pb-2">
           <button
             type="button"
             aria-label="Search your network"
             onClick={() => dispatch({ type: "overlay", overlay: "palette" })}
-            className="inline-flex size-8 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground"
+            className="flex h-9 w-full items-center gap-2 rounded-full border border-border/70 bg-white/[0.06] pl-[0.6875rem] pr-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
-            <Search className="size-3.5" />
+            <Search className="size-4 shrink-0" />
+            <span>Search</span>
+            <kbd className="ml-auto rounded-md border border-border/70 px-1.5 py-px font-sans text-2xs">⌘K</kbd>
           </button>
         </div>
 
@@ -151,11 +156,25 @@ export function DemoSidebar({ state, dispatch }: { state: DemoState; dispatch: D
           <ul className="space-y-0.5">{shown(APP_NAV_EXTRAS).map(item)}</ul>
         </nav>
 
-        <div className="flex items-center gap-2.5 border-t border-white/10 px-4 py-3">
-          <span className="inline-flex size-7 items-center justify-center rounded-full bg-tier-lifetime/20 text-2xs font-medium text-tier-lifetime">
-            You
+        {/* The real bottom bar's shape (app-sidebar.tsx), with nothing behind it. */}
+        <div className="mx-3 mb-3 flex items-center gap-1 rounded-2xl bg-white/[0.06] p-1.5 ring-1 ring-white/10">
+          <span className="flex min-w-0 flex-1 items-center gap-2 p-0.5">
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-tier-lifetime/20 text-2xs font-medium text-tier-lifetime">
+              You
+            </span>
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-medium">Demo account</span>
+              <span className="block truncate text-2xs text-muted-foreground">Demo mode</span>
+            </span>
           </span>
-          <span className="text-xs text-muted-foreground">Account</span>
+          <span aria-hidden="true" className="flex shrink-0 items-center gap-1 text-muted-foreground">
+            <span className="inline-flex size-8 items-center justify-center">
+              <Settings className="size-4" />
+            </span>
+            <span className="inline-flex size-8 items-center justify-center">
+              <Moon className="size-4" />
+            </span>
+          </span>
         </div>
       </div>
     </aside>

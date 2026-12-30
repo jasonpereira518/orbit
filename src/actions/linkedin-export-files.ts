@@ -19,9 +19,12 @@ import { reportError } from "@/lib/report-error";
 import { runImportJobById } from "@/lib/import-job-dispatch";
 import { applyExportExtras } from "@/lib/linkedin-export-apply";
 import { fillFromStoredExport } from "@/lib/linkedin-export-facts";
+import { parseInput } from "@/lib/action";
 import {
   appendExportFiles,
+  appendExportFilesInputSchema,
   beginExport,
+  exportUploadCountsInputSchema,
   deleteExportFiles,
   finishExportUpload,
   listExportFiles,
@@ -52,12 +55,14 @@ export async function beginLinkedInExport(fileName: string): Promise<{ importId:
 
 export async function appendLinkedInExportFiles(
   importId: string,
-  files: ExportFileUpload[],
+  rawFiles: ExportFileUpload[],
 ): Promise<{ saved: number } | Refusal> {
+  const parsed = parseInput(appendExportFilesInputSchema, rawFiles, "linkedin-export-files.append");
+  if (!parsed.ok) return refusal(parsed.error);
   const userId = await requireUserId();
   if (!isImportId(importId)) return refusal(TRY_AGAIN);
   try {
-    return await appendExportFiles(userId, importId, files);
+    return await appendExportFiles(userId, importId, parsed.value);
   } catch (err) {
     return failure(err, TRY_AGAIN, "linkedin-export-files.append");
   }
@@ -69,12 +74,14 @@ export async function appendLinkedInExportFiles(
  */
 export async function startLinkedInExport(
   importId: string,
-  counts: { tooLarge: number; private: number },
+  rawCounts: { tooLarge: number; private: number },
 ): Promise<{ importId: string; totalRows: number } | Refusal> {
+  const parsed = parseInput(exportUploadCountsInputSchema, rawCounts, "linkedin-export-files.start");
+  if (!parsed.ok) return refusal(parsed.error);
   const userId = await requireUserId();
   if (!isImportId(importId)) return refusal(TRY_AGAIN);
   try {
-    const stats = await finishExportUpload(userId, importId, counts);
+    const stats = await finishExportUpload(userId, importId, parsed.value);
     // Radar's topics from your own posts (Shares.csv). A failure costs the topics, never the upload.
     await applyShareTopics(userId, importId).catch((err) => reportError(err, { where: "linkedin-export-files.share-topics", level: "warning" }));
     const extras = await applyExportExtras(userId, importId);

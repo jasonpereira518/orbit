@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
-import { format } from "date-fns";
+import { formatDayTime } from "@/lib/dates";
 import { Loader2 } from "lucide-react";
 import {
   getGranolaPickable,
@@ -235,7 +235,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-ink">{n.title}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {format(new Date(n.meetingAt), "MMM d, h:mm a")}
+                      {formatDayTime(n.meetingAt)}
                       {n.attendees.length ? ` · ${n.attendees.join(", ")}` : ""}
                     </span>
                   </span>

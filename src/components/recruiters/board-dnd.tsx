@@ -83,7 +83,7 @@ export function DropColumn({ column, className, children }: { column: BoardColum
         const card = readDragged(e);
         // Dropped back on its own column: nothing to say.
         if (!card || columnFor(card.stage) === column) return;
-        move(card.key, card.name, card.stage, target);
+        move(card.key, card.name, card.stage, target, { x: e.clientX, y: e.clientY });
       }}
     >
       {children}

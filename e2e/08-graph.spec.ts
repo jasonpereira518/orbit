@@ -7,9 +7,12 @@ import { createContact, ensureOnboarded } from "./helpers";
  * GraphCanvasInner. The e2e account starts empty (no demo data), so this makes its own people.
  * They have no notes yet, so the chart lists them only under "Show all".
  */
-const PEOPLE = ["Orion Vega", "Lyra Chen"];
-
 test("the constellation renders, a star opens the inspect panel, and search narrows the sky", async ({ page }) => {
+  // Named afresh on every attempt: a retry runs against the same account, and a second
+  // "Lyra Chen" would make every star locator below ambiguous. Digits, so no attempt's name
+  // contains another's and the search for "Lyra" still misses Orion.
+  const run = String(Date.now()).slice(-6);
+  const PEOPLE = [`Orion Vega ${run}`, `Lyra Chen ${run}`];
   await ensureOnboarded(page);
   for (const name of PEOPLE) await createContact(page, name);
 
@@ -39,6 +42,10 @@ test("the constellation renders, a star opens the inspect panel, and search narr
   await expect(panel.getByRole("link", { name: "Open profile" })).toHaveAttribute("href", /^\/contacts\/[0-9a-f-]+$/);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
+  // The click left the pointer resting on Orion's star, and a hovered star dims every other
+  // one harder than search does — so whether Lyra could read as a hit hung on the search
+  // reframe happening to slide Orion out from under the pointer. Move it off the sky.
+  await page.mouse.move(0, 0);
 
   // Search keeps the match at full strength and dims the other star (it stays in the sky).
   const opacityOf = async (name: string) => Number(await star(name).evaluate((el) => getComputedStyle(el).opacity));

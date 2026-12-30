@@ -28,8 +28,9 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { IntentLink } from "@/components/ui/intent-link";
-import { Check, ExternalLink, Loader2, MoreHorizontal, NotebookPen, Pencil, Search, Sparkles, Users } from "lucide-react";
+import { Check, ExternalLink, Loader2, MessageCircle, MessageCircleOff, MoreHorizontal, NotebookPen, Pencil, Search, Sparkles, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -43,6 +44,7 @@ import {
   batchFindRosterLinkedInsAction,
   findAttendeeLinkedInAction,
   removeSpokenToConnection,
+  setSpokeTo,
 } from "@/actions/events";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import type { RosterRow } from "@/lib/events/types";
@@ -239,6 +241,27 @@ export function AttendeeRoster({
     });
   }
 
+  /**
+   * "You spoke with them there" on a linked person, or not. Logging someone sets it and unlinking
+   * clears it, but a person linked by a match, or logged by mistake, could only be fixed in chat.
+   * It is what "People you met", events-together and their timeline read.
+   */
+  function toggleSpokeTo(row: RosterRow) {
+    const next = !row.spokeTo;
+    setBusyRow(row.id);
+    start(async () => {
+      try {
+        await setSpokeTo(eventId, [row.id], next);
+        toast.success(next ? "Marked as someone you talked to" : "Marked as someone you didn’t talk to");
+        router.refresh();
+      } catch (error) {
+        toast.error(friendlyError(error, "Couldn’t save that — try again?"));
+      } finally {
+        setBusyRow(null);
+      }
+    });
+  }
+
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center">
@@ -309,7 +332,7 @@ export function AttendeeRoster({
         ) : null}
       </div>
 
-      <ul className="divide-y divide-border/70 rounded-2xl border border-border/70 bg-card">
+      <ul className="divide-y divide-border/70 panel">
         {visible.map((row) => {
           const connected = row.contactId !== null;
           const match = matchById.get(row.id);
@@ -389,7 +412,7 @@ export function AttendeeRoster({
                     className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline"
                   >
                     <Check className="size-3.5" aria-hidden />
-                    In your network
+                    {row.spokeTo ? "Talked to" : "In your network"}
                   </IntentLink>
                   <Button variant="ghost" size="xs" onClick={() => disconnect(row.id)} disabled={busy}>
                     {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
@@ -438,6 +461,16 @@ export function AttendeeRoster({
                     <Pencil className="size-4" aria-hidden />
                     Edit details
                   </DropdownMenuItem>
+                  {connected ? (
+                    <DropdownMenuItem onClick={() => toggleSpokeTo(row)} disabled={busy}>
+                      {row.spokeTo ? (
+                        <MessageCircleOff className="size-4" aria-hidden />
+                      ) : (
+                        <MessageCircle className="size-4" aria-hidden />
+                      )}
+                      {row.spokeTo ? "Didn’t talk to them" : "Talked to them"}
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>
@@ -446,11 +479,23 @@ export function AttendeeRoster({
       </ul>
 
       {visible.length === 0 ? (
-        <p className="text-center text-sm text-muted-foreground">No one matches that search.</p>
+        <EmptyState
+          art="telescope"
+          artSize={48}
+          headingLevel={3}
+          className="py-6"
+          title="No one matches"
+          description="Try a different name, or clear the search."
+          action={
+            <Button variant="outline" size="sm" onClick={() => setQuery("")}>
+              Clear search
+            </Button>
+          }
+        />
       ) : null}
 
       {actionable.length > 0 ? (
-        <div className="sticky bottom-4 flex items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-3 shadow-lg">
+        <div className="sticky bottom-4 flex items-center justify-between gap-3 panel p-3 shadow-lg">
           <p className="text-sm text-muted-foreground">
             {actionable.length} {actionable.length === 1 ? "person" : "people"} selected
           </p>

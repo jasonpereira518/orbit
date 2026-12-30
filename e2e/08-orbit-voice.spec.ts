@@ -17,7 +17,7 @@ test("voice defaults off and server rejects disabled and cross-site starts", asy
     provider: "deepgram",
     fallbackProvider: null,
   });
-  await expect(page.getByRole("button", { name: "Talk with Cosmo here" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Talk to Cosmo here" })).toBeDisabled();
   expect(
     (
       await page.request.post("/api/voice", {
@@ -108,7 +108,7 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
                     accessToken: "short-lived-test-token",
                     agent: {
                       listen: {
-                        provider: { type: "deepgram", model: "nova-3" },
+                        provider: { type: "deepgram", model: "nova-3", keyterms: ["Ada Nguyen", "Nguyen"] },
                       },
                       think: {
                         provider: { type: "open_ai", model: "gpt-4o-mini" },
@@ -199,7 +199,7 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
     await composer.fill("Hello Orbit");
     await expect(page.getByRole("button", {name: "Send", exact: true})).toBeVisible();
     await composer.fill("   ");
-    await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+    await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
     await expect(page.getByRole("region", {name: "Cosmo in this conversation", exact: true})).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Mute", exact: true }),
@@ -269,6 +269,15 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
           .toContain(theme);
         await expect(page.locator("html")).toHaveClass(theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/);
       }
+      // Hearing: the user's network reaches Deepgram's listen block as keyterms.
+      const settings = frames.find((f) => f.type === "Settings") as { agent?: { listen?: { provider?: { keyterms?: string[] } } } } | undefined;
+      expect(settings?.agent?.listen?.provider?.keyterms).toEqual(["Ada Nguyen", "Nguyen"]);
+      // Saying: the agent's pronunciation markup is for the voice only.
+      send({
+        type: "ConversationText",
+        role: "assistant",
+        content: 'Say hi to \\{"word": "Nguyen", "pronounce": "ˈwɪn"\\} for me.',
+      });
       expect(sockets).toBe(1);
       // InjectAgentMessage makes Deepgram SAY its text; context for the agent must stay silent.
       expect(frames.some((f) => f.type === "InjectAgentMessage")).toBe(false);
@@ -318,6 +327,12 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
       page.getByRole("log", { name: "Live voice transcript" }),
     ).toContainText("Prepare for Ada");
     await expect.poll(() => turns.filter(turn => turn.text === "Prepare for Ada").length).toBe(1);
+    if (provider === "deepgram") {
+      await expect(page.getByRole("log", { name: "Live voice transcript" })).toContainText("Say hi to Nguyen for me.");
+      await expect.poll(() => turns.some((turn) => turn.text === "Say hi to Nguyen for me.")).toBe(true);
+      expect(turns.some((turn) => turn.text.includes("pronounce"))).toBe(false);
+      await expect(page.getByRole("log", { name: "Live voice transcript" })).not.toContainText("pronounce");
+    }
     await page.getByRole("button", {name: "Retry saving", exact: true}).click();
     await expect.poll(() => turns.filter(turn => turn.text === "Prepare for Ada").length).toBe(2);
     expect(new Set(turns.filter(turn => turn.text === "Prepare for Ada").map(turn => turn.id)).size).toBe(1);
@@ -437,11 +452,11 @@ for (const provider of ["deepgram", "elevenlabs"] as const) {
     await page.evaluate(() => document.documentElement.classList.remove("dark"));
     await page.getByRole("button", { name: "End conversation", exact: true }).click();
     await expect(
-      page.getByRole("button", { name: "Talk with Cosmo here" }),
+      page.getByRole("button", { name: "Talk to Cosmo here" }),
     ).toBeVisible();
     await expect.poll(() => ends).toBe(1);
     await expect(composer).toBeFocused();
-    await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+    await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
     await expect(
       page.getByRole("button", { name: "Mute", exact: true }),
     ).toBeVisible();
@@ -485,7 +500,7 @@ test("fallback is explicit; microphone permissions fail gracefully", async ({
     };
   });
   await page.goto("/chat", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Talk with Cosmo here" }).click();
+  await page.getByRole("button", { name: "Talk to Cosmo here" }).click();
   await expect(page.getByRole("region", { name: "Cosmo in this conversation", exact: true }).getByRole("alert")).toContainText(
     "Selected provider is unavailable",
   );

@@ -9,8 +9,9 @@ import {
   type Ref,
 } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
-import { formatDistanceToNow } from "date-fns";
-import { longRelativeLabel } from "@/lib/relative-date";
+import { formatDay, formatDayTime } from "@/lib/dates";
+import { timelineDayLabel } from "@/lib/timeline-date";
+import { useHydrated } from "@/lib/use-hydrated";
 import {
   BookUser,
   Calendar as CalendarIcon,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { LoadMoreButton } from "@/components/ui/load-more-button";
 import {
   Sheet,
   SheetContent,
@@ -70,6 +72,8 @@ import { summarizeImport, type ImportChip } from "@/lib/imports/import-summary";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { importUndoable, withinUndoWindow } from "@/lib/imports/import-finish";
 import { cn } from "@/lib/utils";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 const CONNECTIONS_BADGE = "bg-import-connections/10 text-import-connections";
 const MESSAGES_BADGE = "bg-import-messages/10 text-import-messages";
@@ -200,6 +204,7 @@ export function ImportHistory({
    */
   ref?: Ref<ImportHistoryHandle>;
 }) {
+  const hydrated = useHydrated();
   const [detail, setDetail] = useState<ImportDetail | null>(null);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [loading, load] = useTransition();
@@ -218,7 +223,7 @@ export function ImportHistory({
   useImperativeHandle(ref, () => ({ open }), [open]);
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+    <section className="space-y-4 panel p-6">
       <div>
         <h2 className="text-lg font-medium text-ink">Import history</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -228,10 +233,13 @@ export function ImportHistory({
       </div>
 
       {history.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No imports yet. Drop a LinkedIn export or a contacts file above,
-          connect Google or Outlook, or add a calendar to get started.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="comet" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No imports yet. Drop a LinkedIn export or a contacts file above,
+            connect Google or Outlook, or add a calendar to get started.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-2">
           {history.map((h) => {
@@ -270,9 +278,8 @@ export function ImportHistory({
                       <Chips chips={summarizeImport(h)} />
                     )}
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {formatDistanceToNow(new Date(h.createdAt), {
-                        addSuffix: true,
-                      })}
+                      {hydrated ? `${formatDayTime(h.createdAt)} · ` : ""}
+                      {timelineDayLabel(h.createdAt)}
                     </p>
                     {failure ? (
                       <p className="mt-1 text-xs text-destructive">
@@ -374,7 +381,7 @@ export function ImportDetailBody({
         <SheetTitle>{item.fileName || label}</SheetTitle>
         <SheetDescription>
           {label} ·{" "}
-          {longRelativeLabel(new Date(item.createdAt))}
+          {formatDayTime(item.createdAt)} · {timelineDayLabel(item.createdAt)}
         </SheetDescription>
       </SheetHeader>
 
@@ -588,19 +595,13 @@ function ExportFiles({ importId }: { importId: string }) {
 type Flag = NonNullable<ImportStats["flaggedCommitments"]>[number];
 
 /**
- * "Sep 1" — a calendar day, so read in UTC (the ISO is a date, not an instant). The year is
+ * "Tue, Sep 1" — a calendar day, so read in UTC (the ISO is a date, not an instant). The year is
  * added only when it isn't this one.
  */
 export function formatFlagDue(dueDateIso: string, now: Date = new Date()): string {
   const d = new Date(`${dueDateIso.slice(0, 10)}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return dueDateIso;
-  const sameYear = d.getUTCFullYear() === now.getUTCFullYear();
-  return d.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    ...(sameYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  });
+  return formatDay(d, { now, timeZone: "UTC" });
 }
 
 /**
@@ -769,30 +770,14 @@ function ImportPeopleList({
   return (
     <div>
       <h3 className="text-sm font-medium">People</h3>
-      <div
-        role="tablist"
-        aria-label="People in this import"
-        className="mt-1.5 inline-flex rounded-lg border border-border/60 p-0.5 text-xs"
-      >
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            role="tab"
-            aria-selected={outcome === t.key}
-            disabled={t.n === 0}
-            onClick={() => setOutcome(t.key)}
-            className={cn(
-              "rounded-md px-2.5 py-1 transition-colors disabled:opacity-50",
-              outcome === t.key
-                ? "bg-muted font-medium text-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {OUTCOME_LABEL[t.key]} · {t.n.toLocaleString()}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        label="People in this import"
+        size="sm"
+        className="mt-1.5"
+        value={outcome}
+        onChange={setOutcome}
+        tabs={tabs.map((t) => ({ key: t.key, label: OUTCOME_LABEL[t.key], count: t.n, disabled: t.n === 0 }))}
+      />
 
       {!page ? (
         <p className="mt-2 text-xs text-muted-foreground">Loading people…</p>
@@ -821,16 +806,12 @@ function ImportPeopleList({
       )}
 
       {page?.hasMore ? (
-        <Button
-          type="button"
+        <LoadMoreButton
           variant="ghost"
-          size="sm"
           className="mt-1.5"
-          disabled={loading}
+          pending={loading}
           onClick={() => fetchMore(outcome, page.people.length)}
-        >
-          {loading ? "Loading…" : "Show more"}
-        </Button>
+        />
       ) : null}
     </div>
   );

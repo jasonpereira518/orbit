@@ -13,7 +13,7 @@
  */
 import { promptNow, userDayAnchor } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, tags } from "@/db/schema";
 import {
@@ -59,9 +59,9 @@ import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideCaptureChecks, decideMentions, decideMergeTargets } from "@/lib/decisions/capture";
 import { resolveMentionsWithPicks, type MentionCandidate } from "@/lib/mention-resolution";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
-import type { PreviewMention } from "@/lib/note-batches";
+import { dropSamePhraseRepeats, planNameKey, whoIsNamed, type PreviewMention } from "@/lib/note-batches";
 import { hashSourceNote, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
-import { emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
+import { duePhrasePassed, emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
 import { emptyImpliedResult, validateImpliedNextSteps } from "@/lib/implied-next-steps";
 import {
   MAX_PERSONAL_DETAILS,
@@ -81,6 +81,7 @@ import {
   resolveSmartFollowUpTiming,
 } from "@/lib/smart-reminders-extract";
 import { inferReminderActionKind } from "@/lib/reminder-action-kind";
+import { withSeedContact, type SeedContact } from "@/lib/capture/review-reducer";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import type {
   BulkNotePersonPreview,
@@ -115,6 +116,12 @@ export type CaptureParseOptions = {
    * calls run under the unattended operation ids, so the managed background floor applies.
    */
   background?: boolean;
+  /**
+   * The contact whose page the note was logged from (`/capture?contactId=`). They are always
+   * a participant, named or not — see `withSeedContact`. Checked against the user's own
+   * contacts here, so a forged id is simply nobody.
+   */
+  seedContactId?: string | null;
   /** Injectable clock, for the smoke suite. */
   now?: Date;
   /** The user's IANA zone; read from the viewer's cookie, else the account, when absent. */
@@ -212,7 +219,8 @@ export async function runCaptureParse(
   }
 
   // Auto-detect pasted ICS / email forwards when caller didn't supply hints.
-  const detected = normalizePastedCaptureText(notes);
+  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
+  const detected = await normalizePastedCaptureText(notes, timeZone);
 
   // URLs sitting inside real notes: resolve them first so the model attaches a role and
   // company to the right person instead of guessing from a slug, or leaving the URL as
@@ -231,7 +239,22 @@ export async function runCaptureParse(
    */
   const resolvedProfiles = (linkedin?.people || []).filter((p) => p.source === "apollo");
 
+  // Looked up before the model runs so it can read "she" as them. A bad id, or somebody
+  // else's contact, is nobody.
+  const seed: SeedContact | null = opts.seedContactId
+    ? await getDb()
+        .then((db) =>
+          db.query.contacts.findFirst({
+            where: and(eq(contacts.id, opts.seedContactId!), eq(contacts.userId, userId)),
+            columns: { id: true, fullName: true, company: true, title: true },
+          })
+        )
+        .then((c) => c ?? null)
+        .catch(() => null)
+    : null;
+
   const seedPeople = mergeSeedPeople([
+    ...(seed ? [{ name: seed.fullName, title: seed.title, company: seed.company }] : []),
     ...(hints?.seedPeople || []),
     ...(detected.hints.seedPeople || []),
     ...resolvedProfiles.map((p) => ({
@@ -244,7 +267,6 @@ export async function runCaptureParse(
   ]);
   // The user's day, not the server's (UTC): relative phrases, the year of "March 3", and
   // which dates are already past are all read against it.
-  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
   const today = userDayAnchor(timeZone, opts.now ?? new Date());
   const mergedHints: CaptureParseHints = {
     eventDate: hints?.eventDate || detected.hints.eventDate || null,
@@ -360,10 +382,12 @@ export async function runCaptureParse(
       return [];
     }
   })();
-  const cadenceByName = new Map(
-    cadences
-      .filter((c) => c.personName)
-      .map((c) => [c.personName!.trim().toLowerCase(), c])
+  /** By card: this pass may say "Priya" where the people pass said "Priya Raman". */
+  const cadenceByCard = new Map(
+    cadences.flatMap((c) => {
+      const hits = whoIsNamed(participants.map((p) => p.name), c.personName);
+      return hits.length === 1 ? [[hits[0], c] as const] : [];
+    })
   );
   // A cadence stated with nobody named belongs to the only person in the note; with several
   // people it is ambiguous, and guessing would retune the wrong relationship.
@@ -514,8 +538,7 @@ export async function runCaptureParse(
       })),
       impliedSteps: impliedResult.steps,
       cadence: (() => {
-        const named = parsed.name ? cadenceByName.get(parsed.name.trim().toLowerCase()) : undefined;
-        const c = named ?? (participants.length === 1 ? unnamedCadence : null);
+        const c = cadenceByCard.get(index) ?? (participants.length === 1 ? unnamedCadence : null);
         return c ? { days: c.days, phrase: c.rawPhrase, sourceExcerpt: c.sourceExcerpt } : null;
       })(),
       duplicates: toCardDuplicates(duplicates),
@@ -606,9 +629,16 @@ export async function runCaptureParse(
   // A note can legitimately carry dates but no people ("Board review 15th of October"),
   // so only fail when both extractions came back empty.
   // Mentions alone are not saveable: they hang on a participant's interaction.
-  if (!meeting && !participants.length && !commitmentResult.commitments.length) {
+  // A note logged from a person's page always has that person.
+  if (!meeting && !seed && !participants.length && !commitmentResult.commitments.length) {
     throw new UserFacingError(NO_PEOPLE_OR_DATES_MESSAGE);
   }
+
+  // A dated line names people as its sentence does ("Priya"); its reminder says who by the card.
+  const cardName = (name: string | null) => {
+    const hits = whoIsNamed(items.map((item) => item.parsed.name), name);
+    return hits.length === 1 ? items[hits[0]].parsed.name : name;
+  };
 
   const sourceHash = hashSourceNote(corpus);
   const suggestedReminders: SuggestedReminderPreview[] = commitmentResult.commitments.map(
@@ -634,7 +664,7 @@ export async function runCaptureParse(
         rawDatePhrase: c.rawDatePhrase,
         dueDateIso: isoDay(c.dueDate),
         yearInferred: c.yearInferred,
-        personName: c.personName,
+        personName: cardName(c.personName),
         actionKind: c.actionKind,
         confidenceScore: c.confidenceScore,
         sourceExcerpt: c.sourceExcerpt,
@@ -664,6 +694,7 @@ export async function runCaptureParse(
       });
       const timing = resolveSmartFollowUpTiming({
         anchorDate: anchor,
+        today,
         noteContext: `${step.rationale} ${step.sourceExcerpt}`,
         category: scoring.category,
         priority: scoring.priority,
@@ -711,6 +742,7 @@ export async function runCaptureParse(
       (promise, promiseIndex) => {
         const title = promiseReminderTitle(promise, item.parsed.name);
         const resolved = promise.due_phrase ? resolveDuePhrase(promise.due_phrase, { today, anchor }) : null;
+        const passed = Boolean(promise.due_phrase) && duePhrasePassed(promise.due_phrase!, { today, anchor });
         const scoring = scoreReminderImportance({
           title,
           sourceExcerpt: promise.source_excerpt,
@@ -720,6 +752,7 @@ export async function runCaptureParse(
         });
         const timing = resolveSmartFollowUpTiming({
           anchorDate: anchor,
+          today,
           rawDatePhrase: promise.due_phrase,
           resolvedDueDate: resolved,
           noteContext: promise.source_excerpt,
@@ -743,8 +776,9 @@ export async function runCaptureParse(
             reminderType: "ai_suggested",
             contactId: item.suggestedMergeId,
           }),
-          // What you owe arrives ticked; chasing what they owe is offered, not assumed.
-          confidenceScore: promise.direction === "you_owe" ? 75 : 55,
+          // What you owe arrives ticked; chasing what they owe is offered, not assumed. So is a
+          // promise whose own deadline has gone: it may be long done, and its day is Orbit's guess.
+          confidenceScore: promise.direction === "you_owe" && !passed ? 75 : 55,
           sourceExcerpt: promise.source_excerpt,
           dateBasis: resolved ? ("absolute" as const) : ("vague" as const),
           anchorIso: isoDay(anchor),
@@ -753,13 +787,13 @@ export async function runCaptureParse(
           priority: scoring.priority,
           category: scoring.category,
           importanceReason: scoring.importanceReason,
-          timingRationale: timing.timingRationale,
+          timingRationale: passed ? "The day in the note has passed" : timing.timingRationale,
         };
       }
     )
   );
 
-  return {
+  return withSeedContact({
     items,
     sharedNotes: shared_notes,
     interactionDate: defaultDate,
@@ -769,7 +803,12 @@ export async function runCaptureParse(
     hints: mergedHints,
     sourceText: corpus,
     sourceHash,
-    suggestedReminders: [...suggestedReminders, ...impliedReminders, ...promiseReminders],
+    // The dates pass and the promises pass read the same sentence; one follow-up is one row.
+    suggestedReminders: dropSamePhraseRepeats(
+      [...suggestedReminders, ...impliedReminders, ...promiseReminders],
+      (r) => planNameKey(r.personName),
+      (r) => r.dueDateIso
+    ),
     suggestionsSkipped: commitmentResult.rejected,
     mentions,
     mentionedOnly,
@@ -785,7 +824,7 @@ export async function runCaptureParse(
           dropped: linkedin.dropped,
         }
       : null,
-  };
+  }, seed, corpus);
 }
 
 /**
@@ -836,9 +875,7 @@ async function parsePastedLinkedInProfiles(
   const { people, degraded, dropped } = await resolvePastedLinkedInProfiles(userId, refs);
   const named = people.filter((p) => p.name?.trim());
   if (!named.length) {
-    throw new UserFacingError(
-      "Couldn’t read a name from that LinkedIn URL — add their name to the notes and try again"
-    );
+    throw new UserFacingError("Couldn’t read that LinkedIn profile — add their name");
   }
 
   const db = await getDb();

@@ -55,6 +55,13 @@ import {
 } from "@/lib/meeting-sessions";
 import type { NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  confirmBulkCaptureInputSchema,
+  ingestCaptureMediaInputSchema,
+  parseBulkCaptureNotesInputSchema,
+} from "@/lib/capture/action-input";
 
 export type {
   BulkNoteDuplicate,
@@ -70,10 +77,13 @@ export type {
  * can show the original next to what was pulled out of it (see `src/lib/capture-photos.ts`).
  * The ids come back as `photos`; the panel hands them to `confirmBulkCapture`.
  */
-export async function ingestCaptureMedia(input: {
+export async function ingestCaptureMedia(rawInput: {
   text?: string;
   files?: CaptureMediaFile[];
 }) {
+  const parsed = parseInput(ingestCaptureMediaInputSchema, rawInput, "capture.ingestCaptureMedia");
+  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  const input = parsed.value;
   try {
     const userId = await requirePageUser("page.capture");
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
@@ -157,10 +167,18 @@ export type BulkParseOptions = {
  * pipeline through `runCaptureJobById` instead, so a reload does not lose the parse.
  */
 export async function parseBulkCaptureNotes(
-  notes: string,
-  hints?: CaptureParseHints | null,
-  opts: BulkParseOptions = {}
+  rawNotes: string,
+  rawHints?: CaptureParseHints | null,
+  rawOpts: BulkParseOptions = {}
 ) {
+  const parsed = parseInput(
+    parseBulkCaptureNotesInputSchema,
+    { notes: rawNotes, hints: rawHints, opts: rawOpts },
+    "capture.parseBulkCaptureNotes"
+  );
+  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  const { notes, hints } = parsed.value;
+  const opts = parsed.value.opts ?? {};
   try {
     const userId = await requirePageUser("page.capture");
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
@@ -183,8 +201,8 @@ export async function parseBulkCaptureNotes(
 }
 
 export async function confirmBulkCapture(
-  items: NoteBatchParticipantInput[],
-  batch: {
+  rawItems: NoteBatchParticipantInput[],
+  rawBatch: {
     sourceHash: string;
     sourceText: string;
     anchorIso: string;
@@ -202,6 +220,16 @@ export async function confirmBulkCapture(
     meeting?: { sessionId: string; extraReminders: MeetingExtraReminderInput[] } | null;
   }
 ) {
+  const parsed = parseInput(
+    confirmBulkCaptureInputSchema,
+    { items: rawItems, batch: rawBatch },
+    "capture.confirmBulkCapture"
+  );
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  // The participant's `parsed` note is checked against the parse's own schema and passed on
+  // as sent, so the cast only restores the type the record check widened.
+  const items = parsed.value.items as NoteBatchParticipantInput[];
+  const batch = parsed.value.batch;
   const userId = await requirePageUser("page.capture");
   await consumeBucket("capture", userId, RATE_LIMITS.capture);
   // The hash is recomputed server-side: the client echoes sourceText, and a forged hash

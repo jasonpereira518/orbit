@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { forwardRef } from "react";
 import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
 import type { ReminderActionKind } from "@/db/schema";
@@ -79,6 +80,7 @@ export const ReminderFilters = forwardRef<
     >
       <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <input
+        {...tourAnchor("reminders.search")}
         ref={searchRef}
         type="text"
         value={filters.q}

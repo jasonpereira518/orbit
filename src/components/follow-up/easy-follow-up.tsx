@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
@@ -65,10 +66,7 @@ export function EasyFollowUp({
   const dueLabel = nextFollowUpAt
     ? (() => {
         try {
-          return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          });
+          return formatDay(nextFollowUpAt);
         } catch {
           return null;
         }
@@ -121,7 +119,7 @@ export function EasyFollowUp({
             <p
               className={cn(
                 "text-xs",
-                overdue ? "font-medium text-chart-4" : "text-muted-foreground"
+                overdue ? "font-medium text-warning" : "text-muted-foreground"
               )}
             >
               {overdue ? "Overdue" : "Due"} {dueLabel}

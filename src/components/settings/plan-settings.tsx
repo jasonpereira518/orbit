@@ -1,3 +1,4 @@
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import {
   Bell,
   BookOpen,
@@ -256,9 +257,10 @@ export function PlanSettings({
 
   return (
     <section
+      {...tourAnchor("settings.plan")}
       data-plan={entitlements.plan}
       className={cn(
-        "relative overflow-hidden rounded-2xl border bg-card p-6",
+        "relative overflow-hidden panel p-6",
         accent.ring
       )}
     >

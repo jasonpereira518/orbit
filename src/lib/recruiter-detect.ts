@@ -7,6 +7,7 @@
  * knows about Gmail's or Graph's wire shapes — it only reads generic from/subject/snippet
  * strings, which both providers' scan processors normalize their headers into first.
  */
+import { publicEmailDomain } from "@/lib/closeness-evidence";
 import { nameFromEmail } from "@/lib/names/from-identifier";
 import { formatPersonName } from "@/lib/names/parse";
 
@@ -64,7 +65,7 @@ export function firmFromEmail(email: string): string | null {
   let i = labels.length - 2;
   if (i > 0 && labels[labels.length - 1].length === 2 && SECOND_LEVEL_LABELS.has(labels[i])) i -= 1;
   const base = labels[i];
-  if (!base || FREE_MAIL_LABELS.has(base)) return null;
+  if (!base || FREE_MAIL_LABELS.has(base) || publicEmailDomain(labels.join("."))) return null;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 

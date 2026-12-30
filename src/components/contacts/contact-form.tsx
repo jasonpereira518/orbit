@@ -1,11 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
 import {
-  createContact,
+  createContactDetailed,
   getContactFieldSuggestions,
   lookupLinkedInProfile,
   updateContact,
@@ -16,11 +18,12 @@ import { queueContactWorkHistory } from "@/actions/contact-profile";
 import { MET_CONTEXTS, MET_CONTEXT_LABELS, type MetContext } from "@/lib/met-context";
 import { SuggestInput } from "@/components/contacts/suggest-input";
 import { Button } from "@/components/ui/button";
-import { Field, FormError, useFieldControl } from "@/components/ui/field";
+import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { prefersReducedMotion } from "@/lib/motion-preference";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 const EMPTY_SUGGESTIONS: ContactFieldSuggestions = {
@@ -42,6 +45,23 @@ function looksLikeLinkedInProfile(url: string) {
   } catch {
     return /linkedin\.com\/in\//i.test(trimmed);
   }
+}
+
+/** The fields a LinkedIn lookup can fill, and how it fills them. */
+const FILL_KEYS = ["title", "company", "location", "school", "email", "linkedinUrl"] as const;
+type FillKey = (typeof FILL_KEYS)[number];
+type FillProfile = Partial<Record<FillKey, string | null>>;
+
+function mergeProfile<F extends Record<FillKey, string>>(f: F, profile: FillProfile): F {
+  const next = { ...f };
+  // Role is the primary autofill; always take LinkedIn title when present.
+  if (profile.title) next.title = profile.title;
+  if (profile.company && !f.company.trim()) next.company = profile.company;
+  if (profile.location && !f.location.trim()) next.location = profile.location;
+  if (profile.school && !f.school.trim()) next.school = profile.school;
+  if (profile.email && !f.email.trim()) next.email = profile.email;
+  if (profile.linkedinUrl) next.linkedinUrl = profile.linkedinUrl;
+  return next;
 }
 
 export function ContactForm({
@@ -138,6 +158,21 @@ export function ContactForm({
     };
   }, []);
 
+  // The form as last rendered, for diffing a LinkedIn fill against what the user sees.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  });
+  // Fields the last LinkedIn fill changed get a gold wash that fades (`.fill-wash`); the class
+  // alternates with each fill so a second one replays. Under reduced motion it is a still tint
+  // that clears when the field is focused.
+  const [wash, setWash] = useState<{ keys: ReadonlySet<FillKey>; n: number }>(() => ({
+    keys: new Set(),
+    n: 0,
+  }));
+  const washed = (key: FillKey) =>
+    wash.keys.has(key) ? (wash.n % 2 ? "fill-wash" : "fill-wash-alt") : undefined;
+
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
@@ -200,18 +235,13 @@ export function ContactForm({
         return;
       }
 
-      setForm((f) => {
-        const next = { ...f };
-        // Role is the primary autofill; always take LinkedIn title when present.
-        if (profile.title) next.title = profile.title;
-        if (profile.company && !f.company.trim()) next.company = profile.company;
-        if (profile.location && !f.location.trim())
-          next.location = profile.location;
-        if (profile.school && !f.school.trim()) next.school = profile.school;
-        if (profile.email && !f.email.trim()) next.email = profile.email;
-        if (profile.linkedinUrl) next.linkedinUrl = profile.linkedinUrl;
-        return next;
-      });
+      const before = formRef.current;
+      const after = mergeProfile(before, profile);
+      setForm((f) => mergeProfile(f, profile));
+      setWash((w) => ({
+        keys: new Set(FILL_KEYS.filter((k) => after[k] !== before[k])),
+        n: w.n + 1,
+      }));
 
       if (profile.title) {
         toast.success(`Role filled: ${profile.title}`);
@@ -231,9 +261,14 @@ export function ContactForm({
   return (
     <form
       className={cn(
-        "space-y-4 rounded-2xl border border-border/70 bg-card p-6",
+        "space-y-4 panel p-6",
         className
       )}
+      onFocus={(e) => {
+        const key = (e.target as HTMLElement).dataset.fill as FillKey | undefined;
+        if (!key || !wash.keys.has(key) || !prefersReducedMotion()) return;
+        setWash((w) => ({ ...w, keys: new Set([...w.keys].filter((k) => k !== key)) }));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         setFormError(null);
@@ -283,9 +318,11 @@ export function ContactForm({
               onSuccess?.({ id: contactId });
               if (redirectOnSuccess) router.push(`/contacts/${contactId}`);
             } else {
-              const c = await createContact(payload, { typedName: true });
+              // The detailed action says whether this made a new person or landed on one
+              // already here, so the toast can tell the truth about which happened.
+              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
               await queueWorkHistory(c.id, payload.linkedinUrl);
-              toast.success("Added to your orbit");
+              toast.success(outcome === "created" ? TOAST_COPY.contactAdded : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
             }
@@ -318,6 +355,8 @@ export function ContactForm({
                 autoComplete="off"
                 type="url"
                 value={form.linkedinUrl}
+                data-fill="linkedinUrl"
+                className={washed("linkedinUrl")}
                 onChange={(e) => {
                   lastLookupUrl.current = "";
                   set("linkedinUrl", e.target.value);
@@ -335,6 +374,8 @@ export function ContactForm({
               <Input
                 autoComplete="off"
                 value={form.company}
+                data-fill="company"
+                className={washed("company")}
                 onChange={(e) => set("company", e.target.value)}
                 placeholder="Company"
               />
@@ -343,6 +384,8 @@ export function ContactForm({
               <Input
                 autoComplete="off"
                 value={form.title}
+                data-fill="title"
+                className={washed("title")}
                 onChange={(e) => set("title", e.target.value)}
                 placeholder="Role"
               />
@@ -391,6 +434,8 @@ export function ContactForm({
               autoComplete="off"
               type="url"
               value={form.linkedinUrl}
+                data-fill="linkedinUrl"
+                className={washed("linkedinUrl")}
               onChange={(e) => {
                 lastLookupUrl.current = "";
                 set("linkedinUrl", e.target.value);
@@ -439,6 +484,8 @@ export function ContactForm({
             <Input
               autoComplete="off"
               value={form.company}
+                data-fill="company"
+                className={washed("company")}
               onChange={(e) => set("company", e.target.value)}
               placeholder="Company"
             />
@@ -447,6 +494,8 @@ export function ContactForm({
             <Input
               autoComplete="off"
               value={form.title}
+                data-fill="title"
+                className={washed("title")}
               onChange={(e) => set("title", e.target.value)}
               placeholder="Role"
             />
@@ -456,6 +505,8 @@ export function ContactForm({
           <Field label="Location">
             <SuggestInput
               value={form.location}
+              data-fill="location"
+              className={washed("location")}
               onChange={(v) => set("location", v)}
               onSelect={selectLocation}
               suggestions={suggestions.locations}
@@ -465,6 +516,8 @@ export function ContactForm({
           <Field label="School">
             <SuggestInput
               value={form.school}
+              data-fill="school"
+              className={washed("school")}
               onChange={(v) => set("school", v)}
               onSelect={selectSchool}
               suggestions={suggestions.schools}
@@ -481,27 +534,22 @@ export function ContactForm({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Context">
-              <FieldSelect
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              <SimpleSelect
                 value={form.metContext}
-                onChange={(e) =>
-                  set("metContext", e.target.value as MetContext | "")
-                }
-              >
-                <option value="">Select…</option>
-                {MET_CONTEXTS.map((value) => (
-                  <option key={value} value={value}>
-                    {MET_CONTEXT_LABELS[value]}
-                  </option>
-                ))}
-              </FieldSelect>
+                onValueChange={(v) => set("metContext", v as MetContext | "")}
+                placeholder="Select…"
+                options={[
+                  { value: "", label: "Not set" },
+                  ...MET_CONTEXTS.map((value) => ({ value, label: MET_CONTEXT_LABELS[value] })),
+                ]}
+              />
             </Field>
             <Field label="Date met">
-              <Input
-                autoComplete="off"
-                type="date"
-                value={form.dateMet}
-                onChange={(e) => set("dateMet", e.target.value)}
+              <DatePickerButton
+                value={form.dateMet || null}
+                onSelect={(ymd) => set("dateMet", ymd)}
+                onClear={() => set("dateMet", "")}
+                className="w-full justify-start font-normal"
               />
             </Field>
           </div>
@@ -520,6 +568,8 @@ export function ContactForm({
               autoComplete="off"
               type="email"
               value={form.email}
+                data-fill="email"
+                className={washed("email")}
               onChange={(e) => set("email", e.target.value)}
               placeholder="jason@orbit.com"
             />
@@ -598,13 +648,8 @@ export function ContactForm({
         disabled={pending || lookingUp}
         className="bg-primary text-primary-foreground hover:bg-primary/90"
       >
-        {pending ? "Saving…" : contactId ? "Save changes" : "Create contact"}
+        {pending ? "Saving…" : contactId ? "Save" : "Add contact"}
       </Button>
     </form>
   );
-}
-
-/** A native <select> labelled by the enclosing `Field`. */
-function FieldSelect(props: React.ComponentProps<"select">) {
-  return <select {...useFieldControl(props)} />;
 }

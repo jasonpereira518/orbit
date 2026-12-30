@@ -28,6 +28,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -65,6 +66,7 @@ export function EditAttendeeDialog({
   const router = useRouter();
   const [pending, start] = useGuardedTransition();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [form, setForm] = useState({
     fullName: row.fullName ?? "",
     email: row.email ?? "",
@@ -107,7 +109,7 @@ export function EditAttendeeDialog({
           return;
         }
         if (result.reason === "empty") {
-          toast.error("Give them a name, an email, a LinkedIn URL or a handle");
+          setNameError("Give them a name, an email, a LinkedIn URL or a handle");
           return;
         }
         toast.error("That person is no longer on this roster");
@@ -146,7 +148,16 @@ export function EditAttendeeDialog({
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="a-name" label="Name" value={form.fullName} onChange={set("fullName")} />
+          <Field
+            id="a-name"
+            label="Name"
+            value={form.fullName}
+            error={nameError}
+            onChange={(value) => {
+              set("fullName")(value);
+              setNameError(null);
+            }}
+          />
           <Field id="a-email" label="Email" value={form.email} onChange={set("email")} type="email" />
           <Field id="a-company" label="Company" value={form.company} onChange={set("company")} />
           <Field id="a-title" label="Title" value={form.title} onChange={set("title")} />
@@ -175,32 +186,26 @@ export function EditAttendeeDialog({
           </FormField>
         </div>
 
-        {confirmingDelete ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-            <p className="text-sm text-ink">Remove {who} from this roster?</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {row.contactId
-                ? "They stay in your contacts, and this event stays on their timeline. Only the roster row goes."
-                : "This cannot be undone, but you can always paste them back in."}
-            </p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)} disabled={pending}>
-                Keep them
-              </Button>
-              <Button variant="destructive" size="sm" onClick={remove} disabled={pending}>
-                {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                Remove
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          title={<>Remove {who} from this roster?</>}
+          description={
+            row.contactId
+              ? "They stay in your contacts, and this event stays on their timeline. Only the roster row goes."
+              : "This cannot be undone, but you can always paste them back in."
+          }
+          confirmLabel="Remove"
+          destructive
+          onConfirm={remove}
+        />
 
         <DialogFooter className="sm:justify-between">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setConfirmingDelete(true)}
-            disabled={pending || confirmingDelete}
+            disabled={pending}
             className="text-muted-foreground hover:text-destructive"
           >
             <Trash2 className="size-4" aria-hidden />
@@ -228,6 +233,7 @@ function Field({
   onChange,
   type = "text",
   placeholder,
+  error,
 }: {
   id: string;
   label: string;
@@ -235,9 +241,10 @@ function Field({
   onChange: (value: string) => void;
   type?: string;
   placeholder?: string;
+  error?: string | null;
 }) {
   return (
-    <FormField htmlFor={id} label={label} className="space-y-1">
+    <FormField htmlFor={id} label={label} error={error} className="space-y-1">
       <Input
         id={id}
         type={type}

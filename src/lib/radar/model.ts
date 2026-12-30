@@ -45,6 +45,15 @@ export function kindMultiplier(model: RadarModel | null | undefined, kind: Recom
   return multiplierFrom(model?.kinds[kind]);
 }
 
+export function kindTierMultiplier(
+  model: RadarModel | null | undefined,
+  kind: RecommendationKind,
+  tier: "inner" | "mid" | "outer" | null | undefined
+): number {
+  if (!tier) return 1;
+  return multiplierFrom(model?.kindTiers?.[`${kind}:${tier}`]);
+}
+
 /** 1 for context codes and anything not learnable; the learned multiplier otherwise. */
 export function reasonMultiplier(model: RadarModel | null | undefined, code: string): number {
   if (!isLearnableReason(code)) return 1;
@@ -55,21 +64,43 @@ export function isLearnableReason(code: string): boolean {
   return !CONTEXT_CODES.has(code) && !code.startsWith("also:");
 }
 
-/** One grouped row: a kind's or a reason code's summed votes. */
-export type RadarModelTallyRow = { scope: "kind" | "reason"; key: string; a: number; d: number };
+/** One grouped row: a kind's, reason code's, kind:tier's, or dismiss-reason's summed votes. */
+export type RadarModelTallyRow = {
+  scope: "kind" | "reason" | "kind_tier" | "dismiss_reason";
+  key: string;
+  a: number;
+  d: number;
+};
 
 /** Build the model from grouped tallies. Unknown kinds and unlearnable codes are dropped. */
 export function buildRadarModel(rows: readonly RadarModelTallyRow[], now: Date): RadarModel {
   const kinds: RadarModel["kinds"] = {};
   const reasons: RadarModel["reasons"] = {};
+  const kindTiers: Record<string, RadarModelTally> = {};
+  const dismissReasons: Record<string, number> = {};
   const knownKinds = new Set<string>(RECOMMENDATION_KINDS);
+  const validTiers = new Set(["inner", "mid", "outer"]);
   for (const row of rows) {
     const tally = { a: round2(row.a), d: round2(row.d) };
+    if (row.scope === "dismiss_reason") {
+      if (row.key && tally.d > 0) dismissReasons[row.key] = round2(tally.d);
+      continue;
+    }
     if (tally.a === 0 && tally.d === 0) continue;
     if (row.scope === "kind" && knownKinds.has(row.key)) kinds[row.key as RecommendationKind] = tally;
     else if (row.scope === "reason" && isLearnableReason(row.key)) reasons[row.key] = tally;
+    else if (row.scope === "kind_tier") {
+      const [kindPart, tierPart] = row.key.split(":");
+      if (knownKinds.has(kindPart) && validTiers.has(tierPart)) kindTiers[row.key] = tally;
+    }
   }
-  return { kinds, reasons, updatedAt: now.toISOString() };
+  return {
+    kinds,
+    reasons,
+    ...(Object.keys(kindTiers).length ? { kindTiers } : {}),
+    ...(Object.keys(dismissReasons).length ? { dismissReasons } : {}),
+    updatedAt: now.toISOString(),
+  };
 }
 
 function round2(n: number) {

@@ -12,6 +12,8 @@ import {
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { requireRecruitersUser } from "@/lib/plan-guards";
+import { parseInput } from "@/lib/action";
+import { recruiterDraftPatchSchema } from "@/lib/recruiter-action-input";
 import { getCurrentUserProfile } from "@/lib/auth";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import "@/lib/email/origin-registrations";
@@ -207,8 +209,11 @@ export async function listRecruiterDrafts(): Promise<RecruiterDraft[]> {
 
 export async function updateRecruiterDraft(
   id: string,
-  patch: { subject?: string; body?: string }
+  rawPatch: { subject?: string; body?: string }
 ) {
+  const parsed = parseInput(recruiterDraftPatchSchema, rawPatch, "recruiter-messages.updateRecruiterDraft");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const patch = parsed.value;
   const userId = await requireRecruitersUser();
   const db = await getDb();
   await db

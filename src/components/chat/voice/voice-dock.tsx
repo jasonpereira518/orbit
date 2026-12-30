@@ -46,7 +46,8 @@ export function VoiceDock({ orb = false, tourActive = false }: { orb?: boolean; 
       {/* Hidden while the guided tour runs: its rail and cursor use the same corners. */}
       <CosmoRoot tourActive={tourActive} orb={orb} />
       {call && <CosmoOrb />}
-      {call && <CosmoPointer />}
+      {/* Cosmo's buddy cursor, for the whole call. Not during the tour, which has its own cursor. */}
+      {call && !tourActive && <CosmoPointer />}
     </>
   );
 }

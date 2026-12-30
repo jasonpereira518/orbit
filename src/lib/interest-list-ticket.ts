@@ -19,7 +19,7 @@
  */
 import { cache } from "react";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
-import { getDb, rowsOf } from "@/db";
+import { getDb, isUniqueViolation, rowsOf } from "@/db";
 import { interestListSignups } from "@/db/schema";
 import {
   INTEREST_LIST_COUNT_FLOOR,
@@ -52,12 +52,6 @@ export type SignupRowForTicket = {
 };
 
 const countInt = sql<number>`count(*)::int`;
-
-/** Postgres unique_violation, as either driver (PGlite, Neon) surfaces it, cause included. */
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}
 
 /**
  * Gives a row its referral slug: the address's local part, or that with `-2`, `-3`, … when

@@ -6,11 +6,13 @@ import {
   getContactBrief,
   goalFitOutOfDate,
   isBriefStale,
+  resolveGoalFits,
   type RecentDiscussion,
 } from "@/lib/contact-brief";
 import { getCareerLines } from "@/lib/contact-profile";
 import { getRecentMoveLines } from "@/lib/job-changes";
 import { formatHowMetSummary } from "@/lib/met-context";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
 
 /** Characters of the profile's notes the dossier shows; the contact page has the rest. */
@@ -119,7 +121,7 @@ export async function loadKnowledgeDossier(
     .limit(1);
   if (!row) return null;
 
-  const [brief, goals, tagRows, careerLines, moveLines] = await Promise.all([
+  const [brief, goals, tagRows, careerLines, moveLines, [shown]] = await Promise.all([
     getContactBrief(userId, contactId).catch(() => null),
     listActiveGoalsForUser(userId).catch(() => []),
     db
@@ -130,14 +132,11 @@ export async function loadKnowledgeDossier(
       .catch(() => []),
     getCareerLines(userId, [contactId]).catch(() => new Map<string, string>()),
     getRecentMoveLines(userId, [contactId]).catch(() => new Map<string, string>()),
+    withShownLastTouch(userId, [row]),
   ]);
 
-  const goalById = new Map(goals.map((g) => [g.id, g.text]));
   // Items for a goal that has since been deleted are dropped here, not by a regeneration.
-  const fits: DossierGoalFit[] = (brief?.goalFit?.items ?? []).flatMap((item) => {
-    const goalText = goalById.get(item.goalId);
-    return goalText ? [{ goalId: item.goalId, goalText, why: item.why }] : [];
-  });
+  const fits: DossierGoalFit[] = resolveGoalFits(brief?.goalFit, goals);
 
   return {
     contact: {
@@ -150,7 +149,7 @@ export async function loadKnowledgeDossier(
       location: row.location,
       hasPhoto: Boolean(row.hasPhoto),
       closenessTier: row.closenessTier ?? null,
-      lastInteractionAt: row.lastInteractionAt,
+      lastInteractionAt: shown.lastInteractionAt,
       aiSummary: row.aiSummary,
       keyFacts: Array.isArray(row.keyFacts) ? row.keyFacts.filter((f): f is string => typeof f === "string") : [],
       howMet:
