@@ -46,7 +46,7 @@ import {
   withHeldBack,
   type Shared,
 } from "@/lib/assistants/share-data";
-import { DERIVED_ORBIT_TYPE, isMailRecruiter, mayQuote } from "@/lib/assistants/share-rules";
+import { DERIVED_ORBIT_TYPE, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -702,38 +702,37 @@ export const FEATURE_TOOLS: OrbitTool[] = [
   {
     name: "list_my_recruiters",
     title: "The user's recruiters",
-    description: "Recruiters the user has logged: name, firm, specialty, the user's status with them and their own rating.",
+    description:
+      "Recruiters the user has logged: name, firm, the user's status with them and their own rating. Inside Orbit it also " +
+      "gives their specialties. Outside it a firm can be null because Orbit leaves it out, not because there is none.",
     inputSchema: { limit: z.number().int().min(1).max(30).default(15) },
     annotations: { readOnlyHint: true },
     surfaces: BOTH,
     scope: "read",
     resultLabel: "recruiters",
-    fields: { mcp: ["recruiterId", "name", "firm", "specialty", "status", "personalRating", "updated"] },
+    // No specialty: any scan of anyone's mail adds to it, and nothing says which words are whose.
+    fields: { mcp: ["recruiterId", "name", "firm", "status", "personalRating", "updated"] },
     releasedSurface: "page.recruiters",
     async run(userId, args: { limit: number }, ctx) {
       const chat = ctx.surface === "chat";
       const db = await getDb();
       const links = await db.query.userRecruiterLinks.findMany({
         where: eq(userRecruiterLinks.userId, userId),
-        with: { recruiter: { columns: { id: true, fullName: true, firm: true, specialty: true } } },
+        with: { recruiter: { columns: { id: true, fullName: true, firm: true, specialty: true, createdByUserId: true, createdAt: true } } },
         orderBy: [desc(userRecruiterLinks.updatedAt)],
         ...(chat ? { limit: args.limit } : {}),
       });
       const { shown, heldBack } = chat ? { shown: links, heldBack: 0 } : splitRecruiters(links);
       // Contact details stay behind the recruiters page's own unlock rules.
-      const listed = shown.slice(0, args.limit).map((l) => {
-        // A contact is named as one, without what the mailbox said of them.
-        const fromMail = !chat && isMailRecruiter(l.source);
-        return {
-          recruiterId: l.recruiter.id,
-          name: l.recruiter.fullName,
-          firm: fromMail ? null : l.recruiter.firm,
-          specialty: fromMail ? [] : l.recruiter.specialty,
-          status: l.status,
-          personalRating: l.personalRating,
-          updated: day(l.updatedAt),
-        };
-      });
+      const listed = shown.slice(0, args.limit).map((l) => ({
+        recruiterId: l.recruiter.id,
+        name: l.recruiter.fullName,
+        firm: chat || mayNameFirm(l, l.recruiter, userId) ? l.recruiter.firm : null,
+        specialty: l.recruiter.specialty,
+        status: l.status,
+        personalRating: l.personalRating,
+        updated: day(l.updatedAt),
+      }));
       return withHeldBack(listed, heldBack);
     },
   },

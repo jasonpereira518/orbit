@@ -2061,7 +2061,6 @@
           "recruiterId",
           "name",
           "firm",
-          "specialty",
           "status",
           "personalRating",
           "updated"

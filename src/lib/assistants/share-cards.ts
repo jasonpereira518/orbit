@@ -2,8 +2,8 @@
  * Which Radar cards Claude and ChatGPT may see. A card repeats words from rows Orbit read, and
  * some of those rows came out of a mailbox, so every line is checked against the row it rests on.
  * The rows are named by the card's own proofs and read with one query per table for a whole list.
- * A line whose row can't be found holds the card. An `also:` line names no row, so it is left out
- * instead, unless it is mail's.
+ * A lead line whose row can't be found holds the card. Any other line is left out instead, since a
+ * card keeps only two proofs. A line from mail, or a proof that fails, always holds it.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -13,7 +13,7 @@ import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isUuid } from "@/lib/input/ids";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import type { MemorySourceKind } from "@/lib/memory-chunks";
-import type { RadarAiNote, RadarEvidence, RadarProofTable, RadarReason } from "@/lib/radar/types";
+import { leadReason, type RadarAiNote, type RadarEvidence, type RadarProofTable, type RadarReason } from "@/lib/radar/types";
 
 export type RadarCard = {
   contactId: string;
@@ -287,18 +287,17 @@ function companyClears(label: string, rests: LineRests, person: { company: strin
 }
 
 /** One line of a card in words that may be shared, or null. */
-function sharedLine(card: RadarCard, index: number, rows: Rows): RadarReason | null {
-  const reason = card.reasons[index];
-  const code = plainCode(reason.code);
+function sharedLine(card: RadarCard, reason: RadarReason, rows: Rows): RadarReason | null {
   const rests = restsOn(reason.code);
   if (!rests || rests === "mail" || !companyClears(reason.label, rests, rows.people.get(card.contactId))) return null;
-  // Two proofs fit on a card and an "also" line has none, so a line can be left without its own.
-  const before = card.reasons.slice(0, index).filter((r) => plainCode(r.code) === code).length;
-  const proofs = card.evidence.filter((e) => e.code === code);
-  if (proofs.length < PROOFS_NEEDED[rests] * (before + 1)) return null;
+  // A proof names its line's code, not the line. So with several lines of one code, any of them,
+  // the lead too, can be the one whose proof was cut: they clear together or not at all.
+  const alike = card.reasons.filter((r) => r.code === reason.code);
+  const proofs = card.evidence.filter((e) => e.code === reason.code);
+  if (proofs.length < PROOFS_NEEDED[rests] * alike.length) return null;
   if (rests !== "move") return reason;
   // Said again from the move itself: the stored line can name the job they left.
-  const proof = proofs[before].proof;
+  const proof = proofs[alike.indexOf(reason)].proof;
   const move = proof && proof.type !== "url" ? rows.moves.get(proof.id) : undefined;
   const label = move ? sharedJobMove(jobChangeSentence(move)) : null;
   return label ? { ...reason, label } : null;
@@ -307,8 +306,10 @@ function sharedLine(card: RadarCard, index: number, rows: Rows): RadarReason | n
 /** The card as it may be shared, or null when a line on it may not be. */
 function sharedCard<T extends RadarCard>(card: T, rows: Rows): T | null {
   if (cardTouchesMail(card) || !card.evidence.every((e) => proofClears(e, card, rows))) return null;
-  const lines = card.reasons.map((_, i) => sharedLine(card, i, rows));
-  if (lines.some((line, i) => !line && !isAlso(card.reasons[i].code))) return null;
+  const lead = leadReason(card.reasons);
+  const isNeeded = (reason: RadarReason) => (lead ? reason === lead : !isAlso(reason.code));
+  const lines = card.reasons.map((reason) => sharedLine(card, reason, rows));
+  if (lines.some((line, i) => !line && isNeeded(card.reasons[i]))) return null;
   const shared = { ...card, reasons: lines.filter((line) => line !== null) };
   // The AI wrote from the stored lines, so it can repeat what one that changed or went had said.
   return lines.every((line, i) => line?.label === card.reasons[i].label) ? shared : { ...shared, aiNote: null, aiAngle: null };

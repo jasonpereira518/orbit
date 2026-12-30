@@ -17,6 +17,7 @@ import {
   isPassageSource,
   loggedEventId,
   mayNameEvent,
+  mayNameFirm,
   mayQuote,
   SAMPLE_SOURCE,
   sharedFields,
@@ -26,6 +27,7 @@ import {
   sharedSummary,
   textClassOf,
   type ConversationRow,
+  type RecruiterLinkOrigin,
   type ReminderRow,
 } from "./share-rules";
 
@@ -223,6 +225,43 @@ describe("events and recruiters", () => {
   it("holds a recruiter unless the person logged them", () => {
     for (const source of ["manual", "chat"]) assert.equal(isMailRecruiter(source), false, source);
     for (const source of ["gmail", "outlook", "a_new_source", "constructor"]) assert.equal(isMailRecruiter(source), true, source);
+  });
+
+  it("names a recruiter's firm only when this account wrote it, by hand, with the shared row", () => {
+    const at = Date.parse("2026-12-01T09:00:00.000Z");
+    const link = {
+      source: "manual", createdAt: new Date(at + 400), aiSummary: null, companiesMentioned: [], rolesDiscussed: [],
+      emailCount: 0, firstEmailAt: null, lastEmailAt: null, gmailThreadId: null,
+    } satisfies RecruiterLinkOrigin;
+    const recruiter = { createdByUserId: "me", createdAt: new Date(at) };
+    const asked = (over: Partial<RecruiterLinkOrigin>, row: Partial<typeof recruiter> | { createdByUserId: null } = {}) =>
+      mayNameFirm({ ...link, ...over }, { ...recruiter, ...row }, "me");
+
+    for (const [what, given] of [
+      ["logged by hand", asked({})],
+      ["logged in chat", asked({ source: "chat" })],
+      ["nothing where lists would be", asked({ companiesMentioned: null, rolesDiscussed: null })],
+      ["made in the same moment", asked({ createdAt: new Date(at) })],
+      ["two minutes after the row", asked({ createdAt: new Date(at + 120_000) })],
+    ] as const) assert.equal(given, true, what);
+
+    for (const [what, given] of [
+      ["Gmail's scan logged them", asked({ source: "gmail" })],
+      ["Outlook's did", asked({ source: "outlook" })],
+      ["an unknown source did", asked({ source: "a_new_source" })],
+      ["a scan wrote a summary", asked({ aiSummary: "x" })],
+      ["a scan listed companies", asked({ companiesMentioned: ["x"] })],
+      ["a scan listed roles", asked({ rolesDiscussed: ["x"] })],
+      ["a scan counted emails", asked({ emailCount: 1 })],
+      ["a scan dated the first email", asked({ firstEmailAt: new Date(at) })],
+      ["a scan dated the last", asked({ lastEmailAt: new Date(at) })],
+      ["a scan kept the thread", asked({ gmailThreadId: "x" })],
+      ["another account made the row", asked({}, { createdByUserId: "them" })],
+      ["nobody knows who did", asked({}, { createdByUserId: null })],
+      ["logged after the row was there", asked({ createdAt: new Date(at + 120_001) })],
+      ["logged before it was", asked({ createdAt: new Date(at - 1) })],
+      ["no usable date", asked({ createdAt: new Date(Number.NaN) })],
+    ] as const) assert.equal(given, false, what);
   });
 });
 

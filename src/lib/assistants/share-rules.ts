@@ -3,7 +3,7 @@
  * reaches them, and anything this module does not recognise is held back. Pure: no database,
  * no Next.
  */
-import type { RecruiterLinkSource } from "@/db/schema";
+import type { Recruiter, RecruiterLinkSource, UserRecruiterLink } from "@/db/schema";
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
 import type { DiscoverySource } from "@/lib/events/discovery/types";
@@ -214,6 +214,25 @@ export function sharedJobSignal(
 const RECRUITER_IS_SHARED: Record<RecruiterLinkSource, boolean> = { manual: true, chat: true, gmail: false, outlook: false };
 export function isMailRecruiter(source: string): boolean {
   return !(Object.hasOwn(RECRUITER_IS_SHARED, source) && RECRUITER_IS_SHARED[source as RecruiterLinkSource]);
+}
+
+/** Who logged a recruiter and when, with the columns only a mail scan fills (`saveScannedRecruiter`). */
+export type RecruiterLinkOrigin = { source: string } & Pick<
+  UserRecruiterLink,
+  "createdAt" | "aiSummary" | "companiesMentioned" | "rolesDiscussed" | "emailCount" | "firstEmailAt" | "lastEmailAt" | "gmailThreadId"
+>;
+/** A link is saved right after the row it was logged with. */
+const LOGGED_TOGETHER_MS = 2 * 60_000;
+/**
+ * Whether a recruiter's firm is what this account wrote. The row holding it is shared: a scan of
+ * anyone's mail can have made it, or filled in its firm, and the row doesn't say which.
+ */
+export function mayNameFirm(link: RecruiterLinkOrigin, recruiter: Pick<Recruiter, "createdByUserId" | "createdAt">, userId: string): boolean {
+  const scanned =
+    link.aiSummary || link.companiesMentioned?.length || link.rolesDiscussed?.length || link.emailCount || link.firstEmailAt || link.lastEmailAt || link.gmailThreadId;
+  if (isMailRecruiter(link.source) || scanned || recruiter.createdByUserId !== userId) return false;
+  const after = link.createdAt.getTime() - recruiter.createdAt.getTime();
+  return after >= 0 && after <= LOGGED_TOGETHER_MS;
 }
 
 export type ReminderRow = {

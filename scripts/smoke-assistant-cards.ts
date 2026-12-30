@@ -1,12 +1,13 @@
 /**
  * Which Radar cards, opportunities, reminders, events and recruiters Claude and ChatGPT may see.
  *
- *  - A card is held when a line on it rests on mail, on a conversation that may not be quoted, on
- *    a held employer, or on a row that can't be found or belongs to someone else. A line about the
- *    person's next best card is left out instead, with the AI's words, unless it is mail's.
+ *  - A card is held when its lead line rests on mail, on a conversation that may not be quoted, on
+ *    a held employer, or on a row that can't be found or belongs to someone else. Any other such
+ *    line is left out instead, with the AI's words, unless it is mail's.
  *  - An opportunity saved from a card is held with the card, however the card's words got there.
  *  - A limit is filled with rows that may be shown, and the number left out comes after it.
  *  - An event an email reported keeps its title and date, not where it is.
+ *  - A recruiter's firm is given only when the person wrote it, and their specialties never.
  *  - Orbit's own chat gets every row.
  *
  * PGlite, no AI key. Run: npx tsx scripts/smoke-assistant-cards.ts
@@ -40,12 +41,14 @@ import { heldOpportunityIds, mailReminderSql, placesFor, sharedCards, sharedRemi
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
 import { isMailReminder } from "../src/lib/assistants/share-rules";
 import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
+import { applyRecruiterVerdict } from "../src/lib/gmail-scan-processor";
 import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";
 import type { DiscoveryCandidate } from "../src/lib/events/discovery/types";
 import { listEventsForUser } from "../src/lib/events/store";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "../src/lib/jobs/matcher";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
+import { logRecruiterForUser, removeMyLinkForUser } from "../src/lib/recruiter-writes";
 import type { RadarEvidence, RadarProofTable, RadarReason } from "../src/lib/radar/types";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, type ToolSurface } from "../src/lib/tools/registry";
@@ -197,7 +200,7 @@ async function cardLines() {
     [...holds, NOBODY, "not an id"].forEach((id, i) => add(`${code} on one that may not (${i + 1})`, "held", [[code, `a line for ${code}`]], [line(code, table, id, words)]));
     add(`${code} that names no row`, "held", [[code, `a line for ${code}`]]);
     add(`${code} that rests on another table`, "held", [[code, `a line for ${code}`]], [line(code, "target_companies", ada)]);
-    // A second line whose row didn't fit on the card can't be checked.
+    // A proof names its line's code, not the line, so nothing says which of the two this one backs.
     add(`two ${code} lines and one row`, "held", [[code, "one"], [code, "two"]], [line(code, table, clears[0], words)]);
   }
 
@@ -223,10 +226,7 @@ async function cardLines() {
 
   const target: Line = ["target_company", "Works at Acme, on your target list", 5];
   add("their company, as they may be shown", true, [["dormant", "Quiet"], target]);
-  add("a company read out of a signature", "held", [["dormant", "Quiet"], ["target_company", "Works at Heldco, on your target list", 5]], [], sam);
-  add("a company they have since left", "held", [["dormant", "Quiet"], ["target_company", "Works at Oldco, on your target list", 5]]);
   add("no company named", true, [["dormant", "Quiet"], ["target_company", "At a company on your target list", 5]], [], sam);
-  add("a company for a person who is gone", "held", [["dormant", "Quiet"], target], [], NOBODY);
   const guest = line("event_leverage", "event_attendees", mine.events.own.guest);
   add("the company in an event line", true, [["event_leverage", "At Mixer — works at target org Acme"]], [guest]);
   // The scorer cuts the line at 200 characters, which can cut the name.
@@ -250,7 +250,7 @@ async function cardLines() {
   add("an email behind the evidence alone", "held", [["dormant", "Quiet"]], [{ label: "x", at: null, code: "dormant", ref: { emailEventId: NOBODY, onThread: true } }]);
 
   // Nobody has decided on these.
-  for (const code of ["a_new_code", "constructor", ""]) add(`the code "${code}"`, "held", [["dormant", "Quiet"], [code, "words"]]);
+  for (const code of ["a_new_code", "constructor", ""]) add(`the code "${code}"`, "held", [[code, "words"], ["dormant", "Quiet", 5]]);
   add("evidence with an unknown code", "held", [["dormant", "Quiet"]], [line("a_new_code", "interactions", mine.talk.note)]);
   add("evidence with no code", "held", [["dormant", "Quiet"]], [{ label: "x", at: null }]);
 
@@ -261,22 +261,53 @@ async function cardLines() {
   cases.forEach(([what, , want], i) => t.check(what, got[i] === want, got[i]));
   t.check("no cards, no answer", (await sharedCards(USER, [])).shown.length === 0);
 
-  console.log("\nThe next best card, and the AI's words");
+  console.log("\nThe lines beside the lead, and the AI's words");
   const quiet: Line = ["dormant", "Quiet"];
   const joined = line("job_change", "contact_career_moves", mine.moves.joined);
   const also = (code: string, label = "a line"): Line => [`also:${code}`, label, 0];
   // [what, the card, the lines left on it or "held", whether the AI's words stay]
   const extras: Array<[what: string, card: Card, left: string[] | "held", ai: boolean]> = [
-    ...[...Object.keys(CARD_LINES).filter((c) => !["fixed", "shared", "meeting", "mail", "undecided"].includes(CARD_LINES[c])), "a_new_code", "constructor", ""].map(
-      (code): (typeof extras)[number] => [`also:${code}, which can't be checked, is left out`, card(ada, [quiet, also(code)]), ["Quiet"], false]
+    ...[...Object.keys(CARD_LINES).filter((c) => !["fixed", "shared", "meeting", "mail", "undecided"].includes(CARD_LINES[c])), "a_new_code", "constructor", ""].flatMap(
+      (code): typeof extras => [
+        [`also:${code}, which can't be checked, is left out`, card(ada, [quiet, also(code)]), ["Quiet"], false],
+        [`and so is ${code} below the lead`, card(ada, [quiet, [code, "a line", 5]]), ["Quiet"], false],
+      ]
     ),
-    ...Object.keys(CARD_LINES).filter((c) => CARD_LINES[c] === "mail").map((code): (typeof extras)[number] => [`also:${code} holds the card`, card(ada, [quiet, also(code)]), "held", false]),
+    ...Object.keys(CARD_LINES).filter((c) => CARD_LINES[c] === "mail").flatMap((code): typeof extras => [
+      [`also:${code} holds the card`, card(ada, [quiet, also(code)]), "held", false],
+      [`and so does ${code} below the lead`, card(ada, [quiet, [code, "a line", 5]]), "held", false],
+    ]),
+    // Only the person's own data, on a card that keeps two proofs.
+    [
+      "an open thread, a to-do and an opportunity due",
+      card(ada, [["open_thread", "You owe them: a reply", 30], ["action_item_open", "Open item: send it", 20], ["opportunity_due", "Referral is due Friday", 10]], [
+        line("open_thread", "relationship_digests", ada, "a reply"), line("action_item_open", "action_items", mine.items.note),
+      ]),
+      ["You owe them: a reply", "Open item: send it"], false,
+    ],
+    ["a proof that fails still holds the card", card(ada, [quiet, ["action_item_open", "Open item: send it", 5]], [line("action_item_open", "action_items", mine.items.message)]), "held", false],
+    ["two lines that share one proof are both left out", card(ada, [quiet, ["action_item_open", "one", 6], ["action_item_open", "two", 5]], [line("action_item_open", "action_items", mine.items.note)]), ["Quiet"], false],
+    // As the scorer can leave it: the lead is the third of its kind, and only the first two proofs are kept.
+    [
+      "a lead whose own proof was cut",
+      card(ada, [["warm_path", "Recently joined Heldco", 40], ["warm_path", "Previously at Acme", 30], ["warm_path", "Previously at Acme too", 30]], [
+        line("warm_path", "contact_experiences", mine.job), line("warm_path", "contact_experiences", mine.job),
+      ]),
+      "held", false,
+    ],
+    ["a held company above the lead is left out", card(sam, [["target_company", "Works at Heldco, on your target list", 20], quiet]), ["Quiet"], false],
+    ["one read out of a signature, below it", card(sam, [quiet, ["target_company", "Works at Heldco, on your target list", 5]]), ["Quiet"], false],
+    ["one they have since left", card(ada, [quiet, ["target_company", "Works at Oldco, on your target list", 5]]), ["Quiet"], false],
+    ["one for a person who is gone", card(NOBODY, [quiet, target]), ["Quiet"], false],
+    ["a card with no lead needs every line", card(sam, [["goal_match", "Fits a goal", 9], ["target_company", "Works at Heldco, on your target list", 5]]), "held", false],
+    ["even one with no points", card(ada, [["goal_match", "Fits a goal", 9], ["a_new_code", "words", 0]]), "held", false],
+    ["  though not its also: line", card(ada, [["goal_match", "Fits a goal", 9], also("a_new_code")]), ["Fits a goal"], false],
+    ["  and stays when they all clear", card(ada, [["goal_match", "Fits a goal", 9], target]), ["Fits a goal", "Works at Acme, on your target list"], true],
     ["also:open_thread stays", card(ada, [quiet, also("open_thread")]), ["Quiet", "a line"], true],
     ["also:upcoming_meeting stays", card(ada, [quiet, also("upcoming_meeting")]), ["Quiet", "a line"], true],
     ["their company stays", card(ada, [quiet, also("target_company", "Works at Acme, on your target list")]), ["Quiet", "Works at Acme, on your target list"], true],
     ["a company that is held is left out", card(sam, [quiet, also("target_company", "Works at Heldco, on your target list")]), ["Quiet"], false],
-    ["the card's own line still holds it", card(ada, [["a_new_code", "words"], also("open_thread")]), "held", false],
-    ["and so does its second line", card(ada, [quiet, ["target_company", "Works at Heldco, on your target list", 5], also("open_thread")]), "held", false],
+    ["the lead still holds it", card(ada, [["a_new_code", "words"], also("open_thread")]), "held", false],
     ["and evidence that can't be checked", card(ada, [quiet, also("open_thread")], [line("a_new_code", "interactions", mine.talk.note)]), "held", false],
     ["a job move said again", card(ada, [["job_change", "Joined Newco as Lead (from Oldco)"]], [joined]), ["Joined Newco as Lead"], false],
     ["a job move said again further down", card(ada, [quiet, ["job_change", "Joined Newco as Lead (from Oldco)"]], [joined]), ["Quiet", "Joined Newco as Lead"], false],
@@ -325,10 +356,16 @@ async function savedOpportunities() {
   t.check("saved with the half of a job move that is left out", (await held(moved.row.id)) && moved.row.label.includes("Oldco"));
 
   // What matters is the line it was saved with, not the others on that card.
-  const [other, oldJob]: Line[] = [["also:event_upcoming", "You’ll both be at a dinner", 0], ["job_change", "Joined Newco (from Oldco)", 5]];
+  const [other, oldJob, task, oldCompany]: Line[] = [
+    ["also:event_upcoming", "You’ll both be at a dinner", 0], ["job_change", "Joined Newco (from Oldco)", 5],
+    ["action_item_open", "Open item: send it", 5], ["target_company", "Works at Oldco, on your target list", 20],
+  ];
   const joined = line("job_change", "contact_career_moves", move.id);
   for (const [what, saved, want] of [
     ["a line that stays, beside one left out", await save([["dormant", "Quiet"], other]), false],
+    ["a line that stays, beside one below it left out", await save([["dormant", "Quiet"], task]), false],
+    ["a line left out from above the lead", await save([oldCompany, ["dormant", "Quiet"]]), true],
+    ["the AI's words, on a card with a line below the lead left out", await save([["dormant", "Quiet"], task], [], AI), true],
     ["a line that stays, beside a job move said again", await save([["dormant", "Quiet"], oldJob], [joined]), false],
     ["the AI's words, on a card that keeps them", await save([["dormant", "Quiet"]], [], AI), false],
     ["the AI's words, on a card with a line left out", await save([["dormant", "Quiet"], other], [], AI), true],
@@ -498,13 +535,82 @@ async function tools() {
   await lists("list_my_recruiters", { limit: 2 }, 2, 2, 2);
   await lists("list_my_recruiters", {}, 3, 2, 5);
   const listed = await ask<Row[]>("list_my_recruiters", {});
-  const firm = (name: string) => JSON.stringify(listed.filter((r) => r.name === name).map((r) => [r.firm, r.specialty]));
-  t.check("a recruiter who is a contact is named, without what the mail said of them", firm("Ada") === "[[null,[]]]", firm("Ada"));
-  t.check("one the person logged is whole", firm("Rosa") === '[["Rosa firm",["x"]]]', firm("Rosa"));
+  const firm = (name: string) => JSON.stringify(listed.filter((r) => r.name === name).map((r) => r.firm));
+  t.check("a recruiter who is a contact is named, without what the mail said of them", firm("Ada") === "[null]", firm("Ada"));
+  t.check("one the person logged keeps their firm", firm("Rosa") === '["Rosa firm"]', firm("Rosa"));
   const split = splitRecruiters([
     { source: "gmail", contactId: null }, { source: "gmail", contactId: ada }, { source: "a_new_source", contactId: null }, { source: "manual", contactId: null },
   ]);
   t.check("splitRecruiters holds a source nobody has decided on", split.heldBack === 2 && split.shown.length === 2, JSON.stringify(split));
+}
+
+/** The row a recruiter is on is shared between accounts, and a mail scan fills it in. */
+async function recruiterDetails() {
+  console.log("\nWhat is said of a recruiter");
+  const db = await getDb();
+  await db.delete(userRecruiterLinks).where(inArray(userRecruiterLinks.userId, [USER, OTHER]));
+  await db.delete(recruiters).where(inArray(recruiters.createdByUserId, [USER, OTHER]));
+  await ensureUserSettings(OTHER);
+  const share = async (mine: boolean, theirs: boolean) => {
+    await db.update(userSettings).set({ recruiterSharing: mine ? 1 : 0 }).where(eq(userSettings.userId, USER));
+    await db.update(userSettings).set({ recruiterSharing: theirs ? 1 : 0 }).where(eq(userSettings.userId, OTHER));
+  };
+  const scan = async (userId: string, fullName: string, firm: string, email: string) => {
+    const said = await applyRecruiterVerdict(
+      userId,
+      { kind: "gmail_sender", email, name: fullName, firm, messageIds: ["m1"] },
+      { dates: [Date.now() - DAY], threadId: "t1", messageCount: 1 },
+      {
+        isRecruiter: true, confidence: 0.95, fullName, firm, roleInterviewingFor: null, linkedinUrl: null,
+        companiesMentioned: [], rolesDiscussed: [`Heldword role for ${fullName}`], summary: null,
+      }
+    );
+    if (said !== "recruiter") throw new Error(`the scan did not save ${fullName}`);
+  };
+
+  // Logged by hand with no firm, then found by the person's own scan.
+  await share(true, false);
+  await logRecruiterForUser(USER, { fullName: "Nora Blank", email: "nora@blank.example" });
+  await scan(USER, "Nora Blank", "Heldword Alpha Partners", "nora@blank.example");
+  // Found by that scan, removed, and logged by hand a day later.
+  await share(false, false);
+  await scan(USER, "Olga Twice", "Heldword Beta Partners", "olga@twice.example");
+  const [olga] = await db.select().from(recruiters).where(eq(recruiters.fullName, "Olga Twice"));
+  await removeMyLinkForUser(USER, olga.id);
+  await db.update(recruiters).set({ createdAt: new Date(Date.now() - DAY) }).where(eq(recruiters.id, olga.id));
+  await logRecruiterForUser(USER, { fullName: "Olga Twice", firm: "Beta" });
+  // Found by someone else's scan, then logged here under a similar firm.
+  await scan(OTHER, "Petra Vance", "Heldword Gamma Partners", "petra@vance.example");
+  await logRecruiterForUser(USER, { fullName: "Petra Vance", firm: "Gamma" });
+  // Logged here, then given roles by the scan of someone else who shares.
+  await share(false, true);
+  await logRecruiterForUser(USER, { fullName: "Quinn Marsh", firm: "Delta Search", specialty: ["Design"] });
+  await scan(OTHER, "Quinn Marsh", "Delta Search", "quinn@marsh.example");
+  // Logged by hand, and never in anyone's mail.
+  await logRecruiterForUser(USER, { fullName: "Rhea Stone", firm: "Epsilon Search", specialty: ["Sales"] });
+  await share(false, false);
+
+  const firms = (rows: Row[]) => JSON.stringify(Object.fromEntries(rows.map((r) => [String(r.name), r.firm] as const).sort(([a], [b]) => (a < b ? -1 : 1))));
+  const listed = await ask<Row[]>("list_my_recruiters", {});
+  for (const [what, name, want] of [
+    ["logged by hand, its firm filled in by their own scan", "Nora Blank", null],
+    ["made by their scan, removed and logged again", "Olga Twice", null],
+    ["made by someone else's scan", "Petra Vance", null],
+    ["logged by hand, given roles by someone else's scan", "Quinn Marsh", "Delta Search"],
+    ["logged by hand and never scanned", "Rhea Stone", "Epsilon Search"],
+  ] as const) {
+    const rows = listed.filter((r) => r.name === name);
+    t.check(`${what}: ${want ? "the firm is given" : "no firm"}`, rows.length === 1 && rows[0].firm === want, JSON.stringify(rows));
+  }
+  t.check("no specialty on any, and nothing a scan read", listed.length === 5 && !listed.some((r) => "specialty" in r) && !/Heldword/.test(JSON.stringify(listed)), JSON.stringify(listed));
+  const inChat = await ask<Row[]>("list_my_recruiters", {}, "chat");
+  t.check(
+    "Orbit's chat still gives every firm",
+    firms(inChat) === JSON.stringify({ "Nora Blank": "Heldword Alpha Partners", "Olga Twice": "Heldword Beta Partners", "Petra Vance": "Heldword Gamma Partners", "Quinn Marsh": "Delta Search", "Rhea Stone": "Epsilon Search" }),
+    firms(inChat)
+  );
+  const roles = (name: string) => JSON.stringify(inChat.find((r) => r.name === name)?.specialty);
+  t.check("  and every specialty", ["Nora Blank", "Olga Twice", "Petra Vance"].every((n) => roles(n) === JSON.stringify([`Heldword role for ${n}`])) && roles("Quinn Marsh") === '["Design","Heldword role for Quinn Marsh"]' && roles("Rhea Stone") === '["Sales"]', JSON.stringify(inChat));
 }
 
 async function cardWords() {
@@ -521,6 +627,7 @@ async function cardWords() {
     ["heads_up", 80, card(ada, [["job_change", "Joined Newco as Lead (from Oldco)"]], [line("job_change", "contact_career_moves", move.id)])],
     ["share", 70, card(ada, [["goal_match", "Fits a goal"]])],
     ["ask", 60, card(ada, [["dormant", "Quiet"], ["also:email_job", "Heldword is hiring", 0]])],
+    ["follow_up", 50, card(ada, [["dormant", "Quiet too"], ["opportunity_due", "Heldword is due Friday", 5]])],
   ] as const;
   await db.insert(recommendations).values(
     cards.map(([kind, score, c]) => ({ ...c, ...AI, userId: USER, kind, score, bucket: "soon" as const, inputsHash: "x", expiresAt: soon() }))
@@ -528,10 +635,10 @@ async function cardWords() {
   const told = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.why, r.nextStep ?? null]));
   const listed = await ask<Row[]>("list_radar_cards", { limit: 10 });
   const count = listed.pop();
-  t.check("list_radar_cards tells a card with a line left out by its own line", told(listed) === '[["Quiet",null],["Joined Newco as Lead",null],["AI why","AI step"]]', told(listed));
+  t.check("list_radar_cards tells a card with a line left out by its own line", told(listed) === '[["Quiet",null],["Joined Newco as Lead",null],["AI why","AI step"],["Quiet too",null]]', told(listed));
   t.check("  and counts only the one an email is on", JSON.stringify(count) === COUNT(1, "list_radar_cards"), JSON.stringify(count));
   const inChat = await ask<Row[]>("list_radar_cards", { limit: 10 }, "chat");
-  t.check("  Orbit's chat reads the AI's words on all four", inChat.length === 4 && inChat.every((r) => r.why === "AI why" && r.nextStep === "AI step"), told(inChat));
+  t.check("  Orbit's chat reads the AI's words on all five", inChat.length === 5 && inChat.every((r) => r.why === "AI why" && r.nextStep === "AI step"), told(inChat));
   const { top, heldBack } = await ask<{ top: Row[]; heldBack?: number }>("radar_briefing", {});
   t.check("radar_briefing does the same", told(top) === '[["Quiet",null],["Joined Newco as Lead",null],["AI angle",null]]' && heldBack === 1, `${told(top)} ${heldBack}`);
 }
@@ -631,6 +738,7 @@ async function main() {
   await cardLines();
   await savedOpportunities();
   await tools();
+  await recruiterDetails();
   await cardWords();
   await eventPlaces();
   await mailReminders();
