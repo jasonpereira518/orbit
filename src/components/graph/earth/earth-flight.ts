@@ -58,6 +58,8 @@ const GOLD = { fill: "#fabe5a", core: "#fff0c8" };
 const GOLD_STAR = { disc: 7, glow: 3, spotlightBoost: 1, alphaScale: 1, ...GOLD } as StarVisual;
 /** The view's own switch turns it round; anything else you touch lands it. */
 const SWITCH = '[role="tab"][aria-controls^="constellation-"]';
+/** Focus stays on the switch once it is pressed, so only its own keys are for it. */
+const SWITCH_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "Enter", " "]);
 const TOUCHES = ["pointerdown", "wheel", "keydown"] as const;
 const HELD_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
 
@@ -119,8 +121,10 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
   }
 
   function touch(e: Event) {
-    if (e instanceof KeyboardEvent && (HELD_KEYS.has(e.key) || e.repeat)) return;
-    if (e.target instanceof Element && e.target.closest(SWITCH)) return;
+    const key = e instanceof KeyboardEvent ? e.key : null;
+    if (key && (HELD_KEYS.has(key) || (e as KeyboardEvent).repeat)) return;
+    const onSwitch = e.target instanceof Element && e.target.closest(SWITCH);
+    if (onSwitch && (key === null || SWITCH_KEYS.has(key))) return;
     onTouch();
   }
   for (const type of TOUCHES) window.addEventListener(type, touch, { capture: true, passive: true });

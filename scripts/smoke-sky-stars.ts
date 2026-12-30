@@ -8,6 +8,7 @@
  * Run: npx tsx scripts/smoke-sky-stars.ts
  */
 import type { SkyFocusState } from "../src/lib/graph/sky-emphasis";
+import { beginIntro, registerIntroHost } from "../src/lib/graph/intro-signal";
 import { askSkyStars, offerSkyStars, onSkyStars, starsOnScreen, type SkyContact } from "../src/lib/graph/sky-stars";
 import { starVisual, zoomRelief } from "../src/lib/graph/star-style";
 import type { GraphNodeData } from "../src/lib/graph-layout";
@@ -79,6 +80,11 @@ console.log("\nAsking for them");
   first();
   check("an old sky leaving doesn't take the new one's stars with it", askSkyStars(box)?.length === 4);
   check("measured from the corner of the box asked about", askSkyStars(box)!.find((s) => s.id === "ada")!.x === 490);
+  const away = registerIntroHost();
+  beginIntro("forced");
+  check("nor while the sky is still playing its opening", askSkyStars(box) === null);
+  away();
+  check("but once that is over", askSkyStars(box)?.length === 4);
   second();
   check("a sky that has gone has none", askSkyStars(box) === null);
   deaf();

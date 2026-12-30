@@ -6,6 +6,7 @@
  * its stars here and the flight asks for them, once, as it starts: nothing is kept up to date.
  */
 import type { GraphNodeData } from "@/lib/graph-layout";
+import { getIntroRun } from "@/lib/graph/intro-signal";
 import { starEmphasis, type SkyFocusState } from "@/lib/graph/sky-emphasis";
 import { starVisual, zoomRelief, type StarVisual } from "@/lib/graph/star-style";
 
@@ -66,8 +67,11 @@ export function offerSkyStars(from: Offer) {
     if (offer === from) offer = null;
   };
 }
-/** null while there is no sky to leave from: it is still opening, or empty. */
-export const askSkyStars = (box: DOMRect): SkyStar[] | null => offer?.(box) ?? null;
+/** null while there is no sky to leave from, or it is still playing its opening. */
+export function askSkyStars(box: DOMRect): SkyStar[] | null {
+  const { status } = getIntroRun();
+  return offer && status !== "running" && status !== "arriving" ? offer(box) : null;
+}
 /** Called when there are stars to ask for: at once, if there already are. */
 export function onSkyStars(fn: () => void) {
   waiting.add(fn);

@@ -4,9 +4,9 @@ Every idea listed since December 22, 2026, and where each one stands. The first 
 then what later lists added. **Numbers stay the same for good:** a new idea takes the next number,
 and an idea that is built or dropped keeps its own.
 
-Sizes are estimates: S small, M medium, L large. Last checked against the code December 28, 2026.
+Sizes are estimates: S small, M medium, L large. Last checked against the code December 30, 2026.
 
-**So far:** 6 built, 1 waiting to merge, 15 open, 3 held for a page redesign, 1 dropped.
+**So far:** 6 built, 2 waiting to merge, 15 open, 3 held for a page redesign, 1 dropped.
 
 ## Pick from these
 
@@ -87,6 +87,12 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 | 24 | Earth, "people have no city yet" | The list only opens their profile | Add the missing city right there | S | Open |
 | 25 | Earth | It only lives in Orbit | Save your Earth as a picture to share | S | Open |
 | 26 | Earth | Only people have lights | Upcoming events, in a second color | M | Open |
+
+### December 30
+
+| # | Where | Before | The idea | Size | Status |
+|---|---|---|---|---|---|
+| 27 | Sky to Earth | One faded into the other, with a dark half second the first time | Everyone's star flies to their city and becomes its light, and flies back | M | **Built, waiting to merge**, #942 |
 
 ## Left out on purpose
 

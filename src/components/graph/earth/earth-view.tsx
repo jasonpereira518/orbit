@@ -124,7 +124,7 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     const crew = (first && start) || failed || !(data || shown) ? null : everyone;
     let known: Promise<unknown> | null = null;
     if (crew && first) firstCrew.current = strangers(crew.stars);
-    else if (crew && shown && data && strangers(crew.stars).length > 0) {
+    else if (crew && data && strangers(crew.stars).length > 0) {
       known = Promise.race([ask(strangers(crew.stars)).catch(() => {}), new Promise((done) => setTimeout(done, ASK_MS))]);
     }
     flights.go(to, crew && { ...crew, known, homeOf: (id) => homes.current.get(id) ?? null }, layers);
