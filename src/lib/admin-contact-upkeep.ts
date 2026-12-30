@@ -15,13 +15,14 @@ import { getDb } from "@/db";
 import { contacts, cronRuns } from "@/db/schema";
 import {
   downloadAndPersistAvatar,
-  fetchGravatarPhotoUrl,
+  isDurableAvatarUrl,
   isUnusableAvatarUrl,
 } from "@/lib/contact-avatar";
 import { isLikelyPersonName } from "@/lib/linkedin-scraper";
 import {
   getSharedAvatar,
   isSharedFresh,
+  resolveGravatarCached,
   sharedPhotoSlug,
   type ProfileImageSource,
 } from "@/lib/shared-avatars";
@@ -44,8 +45,9 @@ import {
   finishCronRun,
 } from "@/lib/cron-runs";
 import { reportError } from "@/lib/report-error";
+import { nextAvatarMissDue } from "@/lib/avatar-schedule";
 
-export const UPKEEP_JOB_NAME = "contacts.monthly-upkeep";
+const UPKEEP_JOB_NAME = "contacts.monthly-upkeep";
 
 export type GlobalUpkeepStats = {
   checked: number;
@@ -120,27 +122,26 @@ export function globalUpkeepCandidatePredicate() {
   const hasLinkedIn = sql`${contacts.linkedinUrl} IS NOT NULL AND btrim(${contacts.linkedinUrl}) <> ''`;
   const hasEmail = sql`${contacts.email} IS NOT NULL AND btrim(${contacts.email}) <> ''`;
 
-  const needsAvatar = or(
-    isNull(contacts.profileImageUrl),
-    sql`btrim(${contacts.profileImageUrl}) = ''`,
-    sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
-    sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
-    sql`${contacts.profileImageCheckedAt} IS NULL`,
-    sql`${contacts.profileImageCheckedAt} < now() - interval '30 days'`
+  const needsAvatar = and(
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'upload'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'google'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'outlook'`,
+    sql`${contacts.profileImageSource} IS DISTINCT FROM 'extension'`,
+    or(
+      isNull(contacts.profileImageUrl),
+      sql`btrim(${contacts.profileImageUrl}) = ''`,
+      sql`${contacts.profileImageUrl} LIKE 'orbit:no-photo:%'`,
+      sql`${contacts.profileImageUrl} LIKE '%static.licdn.com/aero%'`,
+      sql`(${contacts.profileImageDueAt} IS NOT NULL AND ${contacts.profileImageDueAt} <= now())`,
+      sql`(${contacts.profileImageDueAt} IS NULL AND (${contacts.profileImageCheckedAt} IS NULL OR ${contacts.profileImageCheckedAt} < now() - interval '30 days'))`
+    )
   );
 
   return and(
     notTourExample(contacts.source),
     or(
       and(or(hasLinkedIn, hasEmail), needsAvatar),
-      weakOrGenericNameSql(),
-      and(
-        hasLinkedIn,
-        or(
-          sql`${contacts.updatedAt} < now() - interval '30 days'`,
-          sql`${contacts.profileImageCheckedAt} < now() - interval '30 days'`
-        )
-      )
+      weakOrGenericNameSql()
     )
   );
 }
@@ -233,7 +234,9 @@ export async function runGlobalContactUpkeepBatch(
       email: contacts.email,
       linkedinUrl: contacts.linkedinUrl,
       profileImageUrl: contacts.profileImageUrl,
+      profileImageSource: contacts.profileImageSource,
       profileImageCheckedAt: contacts.profileImageCheckedAt,
+      profileImageMisses: contacts.profileImageMisses,
       company: contacts.company,
       title: contacts.title,
     })
@@ -311,8 +314,13 @@ export async function runGlobalContactUpkeepBatch(
       }
     }
 
-    // 2. Avatar Resolution if missing or generic
-    const currentAvatarUnusable = isUnusableAvatarUrl(c.profileImageUrl);
+    // 2. Avatar Resolution if missing or generic (never overwrites upload/google/outlook/extension)
+    const nonPeriodicSource =
+      c.profileImageSource === "upload" ||
+      c.profileImageSource === "google" ||
+      c.profileImageSource === "outlook" ||
+      c.profileImageSource === "extension";
+    const currentAvatarUnusable = !nonPeriodicSource && isUnusableAvatarUrl(c.profileImageUrl);
 
     if (currentAvatarUnusable) {
       // The shared pool, read only: the LinkedIn photo queue is what fills it.
@@ -350,13 +358,15 @@ export async function runGlobalContactUpkeepBatch(
         }
       }
 
-      // Gravatar fallback
+      // Gravatar/Libravatar pooled fallback
       if (!resolvedPhoto && !sharedPhoto && c.email) {
         try {
-          const gravatar = await fetchGravatarPhotoUrl(c.id, c.email);
-          if (gravatar) {
+          const gravatar = await resolveGravatarCached(c.id, c.email);
+          if (typeof gravatar === "string") {
             resolvedPhoto = gravatar;
             photoSource = "gravatar";
+          } else if (gravatar?.sharedUrl) {
+            sharedPhoto = true;
           }
         } catch {
           // Miss is normal
@@ -378,7 +388,10 @@ export async function runGlobalContactUpkeepBatch(
     }
 
     if (resolvedPhoto) {
-      const persisted = await downloadAndPersistAvatar(c.id, resolvedPhoto);
+      // Gravatar fallback already persisted a durable URL; only download unpersisted remote URLs.
+      const persisted = isDurableAvatarUrl(resolvedPhoto)
+        ? resolvedPhoto
+        : await downloadAndPersistAvatar(c.id, resolvedPhoto);
       if (persisted) {
         patch.profileImageUrl = persisted;
         patch.profileImageSource = photoSource;
@@ -393,10 +406,16 @@ export async function runGlobalContactUpkeepBatch(
           skipSummary: true,
         });
       }
-      // Always stamp checked_at so candidate isn't retried immediately
+      // Always stamp checked_at + exponential backoff so candidate isn't retried too early.
+      const resolvedAny = Boolean(resolvedPhoto || sharedPhoto);
+      const nextMisses = resolvedAny ? 0 : (c.profileImageMisses ?? 0) + 1;
       await db
         .update(contacts)
-        .set({ profileImageCheckedAt: new Date() })
+        .set({
+          profileImageCheckedAt: new Date(),
+          profileImageMisses: nextMisses,
+          profileImageDueAt: resolvedAny ? null : nextAvatarMissDue(nextMisses),
+        })
         .where(eq(contacts.id, c.id));
     } catch {
       // Individual write fault doesn't stop the queue

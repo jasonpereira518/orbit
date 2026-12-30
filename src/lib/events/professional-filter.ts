@@ -96,30 +96,3 @@ export function isUnprofessionalParty(event: {
 
   return false;
 }
-
-/**
- * Filter an array of events into professional and unprofessional/filtered buckets.
- */
-export function filterProfessionalEvents<T extends {
-  title?: string | null;
-  description?: string | null;
-  url?: string | null;
-  source?: string | null;
-  platform?: string | null;
-}>(events: T[]): {
-  professional: T[];
-  unprofessional: T[];
-} {
-  const professional: T[] = [];
-  const unprofessional: T[] = [];
-
-  for (const event of events) {
-    if (isUnprofessionalParty(event)) {
-      unprofessional.push(event);
-    } else {
-      professional.push(event);
-    }
-  }
-
-  return { professional, unprofessional };
-}

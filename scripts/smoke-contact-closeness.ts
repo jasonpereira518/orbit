@@ -72,11 +72,24 @@ run(async () => {
   const distant = await addContact("Old Contact", "Globex");
   await log(distant, "email", 300);
   await addContact("Never Touched", null);
+  // Someone met once, long ago, with a call booked next month. The booking is not a touch yet.
+  const booked = await addContact("Booked Ahead", null);
+  await log(booked, "meeting", 200);
+  const bookedTwin = await addContact("Not Booked", null);
+  await log(bookedTwin, "meeting", 200);
+  await log(booked, "meeting", -30);
+  await (await getDb()).execute(sql`
+    UPDATE contacts c SET last_interaction_at = (SELECT max(interaction_date) FROM interactions i WHERE i.contact_id = c.id)
+    WHERE c.id IN (${booked}::uuid, ${bookedTwin}::uuid)`);
 
   await recalibrateCloseness(USER);
 
   // Outside a request `cache()` is a pass-through, so each call below is a fresh read.
   const whole = await getClosenessCohort(USER);
+  check("a call booked for next month scores the same as none booked", whole.byId.get(booked)!.raw === whole.byId.get(bookedTwin)!.raw,
+    `${whole.byId.get(booked)!.raw} vs ${whole.byId.get(bookedTwin)!.raw}`);
+  await rescoreContact(USER, booked);
+  check("and a single rescore agrees", Math.abs((await getContactCloseness(USER, booked)).byId.get(booked)!.raw - whole.byId.get(bookedTwin)!.raw) < 1e-9);
   for (const [label, id] of [
     ["close", close],
     ["colleague", colleague],

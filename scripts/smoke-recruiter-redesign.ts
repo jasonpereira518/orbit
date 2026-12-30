@@ -9,19 +9,24 @@
  * 5. 5-recruiter minimum threshold for enabling community sharing.
  * 6. Anonymized public pooled storage (contributor identities never exposed).
  * 7. Credit-based contact unlocking (locked by default, revealed upon unlock).
+ * 8. Logging or scanning the same recruiter again never wipes what is already saved.
  *
  * Run: npx tsx scripts/smoke-recruiter-redesign.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   recruiters,
   userRecruiterLinks,
   userSettings,
   recruiterContactUnlocks,
+  type UserRecruiterLink,
 } from "../src/db/schema";
+import { applyRecruiterVerdict } from "../src/lib/gmail-scan-processor";
+import type { RecruiterScanResult } from "../src/lib/recruiter-scan";
+import { logRecruiterForUser } from "../src/lib/recruiter-writes";
 import {
   getRecruitingCycleStartDate,
   resolveScanWindow,
@@ -371,6 +376,119 @@ async function runTests() {
     check(
       "owner view sees their own email directly",
       ownerView.email === "owner-direct@test.com"
+    );
+  }
+
+  console.log("\n8. Logging or scanning a recruiter again keeps what is already known");
+  {
+    const USER = TEST_USERS[2];
+    const db = await getDb();
+    const linkFor = async (id: string) =>
+      (await db.query.userRecruiterLinks.findFirst({
+        where: and(eq(userRecruiterLinks.userId, USER), eq(userRecruiterLinks.recruiterId, id)),
+      }))!;
+    const seen = (l: UserRecruiterLink) =>
+      [l.status, l.notes, l.personalRating, l.roleInterviewingFor].join(" | ");
+
+    const { id } = await logRecruiterForUser(USER, {
+      fullName: "Priya Relog",
+      firm: "RedesignTestCorp",
+      status: "active",
+      notes: "Met at the fair",
+      personalRating: 4,
+      roleInterviewingFor: "Backend Engineer",
+    });
+    const full = "active | Met at the fair | 4 | Backend Engineer";
+    check("the first log saves everything", seen(await linkFor(id)) === full, seen(await linkFor(id)));
+    // Chat sends only what it was told; the form always sends its untouched "planned".
+    await logRecruiterForUser(USER, { fullName: "Priya Relog", firm: "RedesignTestCorp", source: "chat" });
+    check("logging them again with only a name keeps it all", seen(await linkFor(id)) === full, seen(await linkFor(id)));
+    await logRecruiterForUser(USER, { recruiterId: id, fullName: "Priya Relog", status: "planned", phone: "555-0100" });
+    check("the form's default status does not move them back", seen(await linkFor(id)) === full, seen(await linkFor(id)));
+    await logRecruiterForUser(USER, {
+      recruiterId: id,
+      fullName: "Priya Relog",
+      status: "archived",
+      notes: "Went quiet",
+      personalRating: 2,
+    });
+    check(
+      "what is given does replace",
+      seen(await linkFor(id)) === "archived | Went quiet | 2 | Backend Engineer",
+      seen(await linkFor(id))
+    );
+
+    const scan = (over: Partial<RecruiterScanResult>, dates: string[], messageCount: number, threadId: string | null) =>
+      applyRecruiterVerdict(
+        USER,
+        {
+          kind: "gmail_sender",
+          email: "sam.rescan@redesigntest.test",
+          name: "Sam Rescan",
+          firm: "RedesignTestCorp",
+          messageIds: [],
+        },
+        { dates: dates.map((d) => Date.parse(d)), messageCount, threadId },
+        {
+          isRecruiter: true,
+          confidence: 0.95,
+          fullName: "Sam Rescan",
+          firm: "RedesignTestCorp",
+          roleInterviewingFor: null,
+          linkedinUrl: null,
+          companiesMentioned: [],
+          rolesDiscussed: [],
+          summary: null,
+          ...over,
+        }
+      );
+    await scan(
+      {
+        summary: "Backend role at Acme",
+        companiesMentioned: ["Acme"],
+        rolesDiscussed: ["Backend"],
+        roleInterviewingFor: "Backend",
+      },
+      ["2026-03-01T00:00:00Z", "2026-05-01T00:00:00Z"],
+      8,
+      "t1"
+    );
+    const sam = (await db.query.recruiters.findFirst({ where: eq(recruiters.fullName, "Sam Rescan") }))!;
+    check("a first scan marks them contacted", (await linkFor(sam.id)).status === "contacted");
+    await db
+      .update(userRecruiterLinks)
+      .set({ status: "archived" })
+      .where(eq(userRecruiterLinks.id, (await linkFor(sam.id)).id));
+    // An incremental scan reads a few days of mail: here one short reply.
+    await scan({ companiesMentioned: ["Globex"] }, ["2026-06-01T00:00:00Z"], 1, null);
+    const after = await linkFor(sam.id);
+    check("a rescan leaves the status the user chose", after.status === "archived", after.status);
+    check(
+      "keeps the first email and moves the last",
+      after.firstEmailAt?.toISOString().slice(0, 10) === "2026-03-01" &&
+        after.lastEmailAt?.toISOString().slice(0, 10) === "2026-06-01",
+      `${after.firstEmailAt?.toISOString()} ${after.lastEmailAt?.toISOString()}`
+    );
+    check(
+      "keeps the count, the summary, the role and the thread",
+      after.emailCount === 8 &&
+        after.aiSummary === "Backend role at Acme" &&
+        after.roleInterviewingFor === "Backend" &&
+        after.gmailThreadId === "t1",
+      JSON.stringify([after.emailCount, after.aiSummary, after.roleInterviewingFor, after.gmailThreadId])
+    );
+    check(
+      "adds a company instead of replacing them",
+      after.companiesMentioned?.join() === "Globex,Acme" && after.rolesDiscussed?.join() === "Backend",
+      `${after.companiesMentioned} / ${after.rolesDiscussed}`
+    );
+
+    // A role the user typed on a recruiter they logged themselves is theirs.
+    await scan({ fullName: "Priya Relog", roleInterviewingFor: "SWE II" }, ["2026-06-02T00:00:00Z"], 1, "t2");
+    check(
+      "a scan does not rewrite a role the user typed",
+      (await linkFor(id)).roleInterviewingFor === "Backend Engineer",
+      String((await linkFor(id)).roleInterviewingFor)
     );
   }
 

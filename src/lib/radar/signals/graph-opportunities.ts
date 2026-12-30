@@ -11,9 +11,11 @@
  */
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
+import type { ContactJobChangeKind } from "@/db/schema";
 import { normalizeCompanyKey } from "@/lib/company-name";
 import { companyMatchKeys } from "@/lib/events/company-list-parse";
 import { attendedEventFilter } from "@/lib/events/store";
+import { isCongratsWorthy } from "@/lib/job-changes";
 import { metContactSql } from "@/lib/met-contact";
 import { OPEN_OPPORTUNITY_STATUSES } from "@/lib/opportunity-kinds";
 import type { UserProject } from "@/lib/projects/store";
@@ -78,7 +80,8 @@ export async function produceGraphOpportunities(
     allTargetKeys.size > 0
       ? db.execute(sql`
           SELECT 'move' AS src, m.id, m.contact_id, coalesce(m.to_org, c.company) AS org,
-                 m.to_title AS title, m.detected_at AS at, true AS is_current
+                 m.to_title AS title, m.detected_at AS at, true AS is_current,
+                 m.kind, m.started_year, m.started_month
             FROM contact_career_moves m
             JOIN contacts c ON c.id = m.contact_id AND c.user_id = m.user_id
            WHERE m.user_id = ${userId}
@@ -88,7 +91,8 @@ export async function produceGraphOpportunities(
              AND ${metContactSql(sql`c.id`, userId)}
           UNION ALL
           SELECT 'exp' AS src, e.id, e.contact_id, e.organization AS org,
-                 e.title AS title, coalesce(c.last_interaction_at, e.created_at) AS at, e.is_current
+                 e.title AS title, coalesce(c.last_interaction_at, e.created_at) AS at, e.is_current,
+                 null, null, null
             FROM contact_experiences e
             JOIN contacts c ON c.id = e.contact_id AND c.user_id = e.user_id
            WHERE e.user_id = ${userId}
@@ -141,8 +145,15 @@ export async function produceGraphOpportunities(
     title: string | null;
     at: string | Date;
     is_current: boolean;
+    kind: ContactJobChangeKind | null;
+    started_year: number | null;
+    started_month: number | null;
   }>(movesAndExperiences)) {
     if (!r.org) continue;
+    // Of the moves, only an arrival. For a new title there, or a job found out about years late,
+    // the work history says it better, and knows whether they are still there.
+    const viaMove = r.kind === "joined" && isCongratsWorthy({ kind: r.kind, startedYear: r.started_year, startedMonth: r.started_month }, now);
+    if (r.src === "move" && !viaMove) continue;
     const keys = [...companyMatchKeys(r.org), normalizeCompanyKey(r.org)].filter(Boolean);
     const matched = keys.find((k) => allTargetKeys.has(k));
     if (!matched) continue;
@@ -150,7 +161,6 @@ export async function produceGraphOpportunities(
     if (warmSeen.has(dedupe)) continue;
     warmSeen.add(dedupe);
 
-    const viaMove = r.src === "move";
     const reasonText = viaMove
       ? `Recently joined ${r.org}${r.title ? ` as ${r.title}` : ""} (on your target list)`
       : r.is_current

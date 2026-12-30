@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { differenceInCalendarDays, format } from "date-fns";
 import { BookmarkPlus, ChevronDown, MessageSquare, Trophy, UserPlus } from "lucide-react";
+import { isDayOnly } from "@/lib/radar/find-day";
 import { FollowUpDraftSheetLazy, preloadFollowUpDraftSheet } from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import { Button } from "@/components/ui/button";
 import {
@@ -124,7 +125,7 @@ export function OpportunityCard({ find }: { find: OpportunityView }) {
               {find.why && <p className="mt-2 text-sm text-ink">{find.why}</p>}
               {starts && (
                 <p className="mt-0.5 text-xs text-muted-foreground" suppressHydrationWarning>
-                  {formatDayTime(starts)}
+                  {isDayOnly(starts) ? formatDay(starts, { timeZone: "UTC" }) : formatDayTime(starts)}
                 </p>
               )}
               {deadline && daysLeft !== null && (

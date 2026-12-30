@@ -1,14 +1,14 @@
 /**
- * Calendar Invite Preparation and 1-Click Confirmation for Radar.
+ * The meeting a Radar card suggests, and its one-click "Add to calendar".
  *
- * Pre-constructs smart meeting slots with context-derived agendas, and provides
- * 1-click execution to write directly to Google / Outlook Calendar with attendees invited.
+ * Pre-constructs smart meeting slots with context-derived agendas, and writes the one picked to
+ * the person's own Google or Outlook calendar. The contact is not invited or emailed.
  */
 import { and, eq, gte, lte } from "drizzle-orm";
 import { getDb } from "@/db";
 import { calendarEvents, contacts, recommendations } from "@/db/schema";
 import { freeSlots } from "@/lib/calendar-free";
-import { addCalendarMeeting, calendarWriteState, type CalendarMeeting } from "@/lib/calendar-write";
+import { addCalendarMeeting, calendarWriteState, type CalendarProvider } from "@/lib/calendar-write";
 import { fromWallClockInput } from "@/lib/events/wall-clock";
 import { recordFeedback } from "@/lib/radar/store";
 import type { RadarCalendarInvite, RadarCalendarSlot } from "@/lib/radar/types";
@@ -160,18 +160,19 @@ export function prepareSuggestedCalendarInvite(
   };
 }
 
+const CARD_CHANGED = { ok: false as const, message: "That card has already changed — refresh to see the latest" };
+const NO_CALENDAR = { ok: false as const, message: "Connect Google or Outlook in Settings to add meetings to your calendar" };
+
 /**
- * Executes 1-click confirmation of a calendar invite:
- * Creates the event in Google / Outlook Calendar with attendee, updates recommendation status.
+ * A Radar card's "Add to calendar": puts the meeting on the person's own Google or Outlook
+ * calendar and settles the card. Nobody is emailed (`calendar-write.ts`). When no calendar may be
+ * written the card stays as it was, and `grant` names the provider to ask when one is connected.
  */
 export async function confirmCalendarInviteFromRecommendation(
   userId: string,
   recommendationId: string,
   overrides?: { startTime?: string; title?: string; agenda?: string }
-): Promise<
-  | { ok: true; message?: string; eventId?: string }
-  | { ok: false; message: string; eventId?: string }
-> {
+): Promise<{ ok: true; message: string; eventId: string } | { ok: false; message: string; grant?: CalendarProvider }> {
   try {
     const db = await getDb();
     const [rec] = await db
@@ -181,16 +182,16 @@ export async function confirmCalendarInviteFromRecommendation(
         kind: recommendations.kind,
         status: recommendations.status,
         invite: recommendations.suggestedCalendarInvite,
-        reasons: recommendations.reasons,
       })
       .from(recommendations)
       .where(and(eq(recommendations.id, recommendationId), eq(recommendations.userId, userId)))
       .limit(1);
 
     if (!rec) return { ok: false, message: "Recommendation not found" };
+    if (rec.status !== "pending") return CARD_CHANGED;
 
     const [contact] = await db
-      .select({ fullName: contacts.fullName, email: contacts.email })
+      .select({ fullName: contacts.fullName })
       .from(contacts)
       .where(and(eq(contacts.id, rec.contactId), eq(contacts.userId, userId)))
       .limit(1);
@@ -203,61 +204,33 @@ export async function confirmCalendarInviteFromRecommendation(
     const description = overrides?.agenda || rec.invite?.agenda || "Catch up call via Orbit";
     const durationMin = rec.invite?.durationMinutes ?? SLOT_MINUTES;
 
-    const meeting: CalendarMeeting = {
-      title,
-      startsAt,
-      durationMin,
-      description,
-    };
-
-    // Check calendar write capability
-    const writeState = await calendarWriteState(userId);
-    if (writeState.kind === "none" || writeState.kind === "grant") {
-      // If user hasn't connected calendar or granted write permission,
-      // we gracefully accept the recommendation and log it
-      const now = new Date();
-      await db
-        .update(recommendations)
-        .set({
-          status: "accepted",
-          resolvedAt: now,
-          actedAt: now,
-          updatedAt: now,
-          suggestedCalendarInvite: {
-            ...(rec.invite || {}),
-            title,
-            proposedStartTime: startsAt.toISOString(),
-            durationMinutes: durationMin,
-            agenda: description,
-            status: "confirmed",
-          },
-        })
-        .where(and(eq(recommendations.id, rec.id), eq(recommendations.userId, userId)));
-
-      await recordFeedback(userId, {
-        contactId: rec.contactId,
-        recommendationId: rec.id,
-        kind: rec.kind,
-        action: "accepted",
-      });
-
-      return {
-        ok: true as const,
-        message: "Invite scheduled in Orbit (connect Calendar in Settings for automatic provider sync)",
-      };
+    const state = await calendarWriteState(userId);
+    if (state.kind === "grant") {
+      return { ok: false, grant: state.provider, message: "Allow Orbit to add events to your calendar, then try again" };
     }
+    if (state.kind === "none") return NO_CALENDAR;
 
-    // Write directly to Google / Outlook Calendar
-    const result = await addCalendarMeeting(userId, meeting);
-
+    // The card is claimed before the calendar is touched: a second press at the same moment, in
+    // another tab say, finds it settled instead of adding a second meeting.
+    const card = and(eq(recommendations.id, rec.id), eq(recommendations.userId, userId));
     const now = new Date();
+    const claimed = await db
+      .update(recommendations)
+      .set({ status: "accepted", resolvedAt: now, actedAt: now, updatedAt: now })
+      .where(and(card, eq(recommendations.status, "pending")))
+      .returning();
+    if (!claimed.length) return CARD_CHANGED;
+    let added: Awaited<ReturnType<typeof addCalendarMeeting>> = null;
+    try {
+      added = await addCalendarMeeting(userId, { title, startsAt, durationMin, description });
+    } finally {
+      if (!added) await db.update(recommendations).set({ status: "pending", resolvedAt: null, actedAt: null }).where(card);
+    }
+    if (!added) return NO_CALENDAR;
+
     await db
       .update(recommendations)
       .set({
-        status: "accepted",
-        resolvedAt: now,
-        actedAt: now,
-        updatedAt: now,
         suggestedCalendarInvite: {
           ...(rec.invite || {}),
           title,
@@ -265,10 +238,10 @@ export async function confirmCalendarInviteFromRecommendation(
           durationMinutes: durationMin,
           agenda: description,
           status: "confirmed",
-          calendarEventKey: result?.eventId,
+          calendarEventKey: added.eventId,
         },
       })
-      .where(and(eq(recommendations.id, rec.id), eq(recommendations.userId, userId)));
+      .where(card);
 
     await recordFeedback(userId, {
       contactId: rec.contactId,
@@ -278,12 +251,12 @@ export async function confirmCalendarInviteFromRecommendation(
     });
 
     return {
-      ok: true as const,
-      eventId: result?.eventId,
-      message: `Calendar invite added to your ${result?.provider === "google" ? "Google" : "Outlook"} Calendar!`,
+      ok: true,
+      eventId: added.eventId,
+      message: `Added to your ${added.provider === "google" ? "Google" : "Outlook"} calendar`,
     };
   } catch (err) {
     reportError(err, { where: "confirmCalendarInviteFromRecommendation", userId, extra: { recommendationId } });
-    return { ok: false as const, message: "Couldn't create calendar invite — please try again." };
+    return { ok: false, message: "Couldn’t add that to your calendar — try again?" };
   }
 }

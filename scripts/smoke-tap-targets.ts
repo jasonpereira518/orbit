@@ -35,6 +35,10 @@ const CLUSTER_GAPS: Array<[string, string]> = [
   ["src/components/reminders/suggested-reminders-panel.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-row.tsx", "pointer-coarse:gap-4"],
   ["src/components/reminders/reminder-detail-pane.tsx", "pointer-coarse:gap-4"],
+  // Chat cards' one button (`chatButton`) is a real 44px on touch rather than a wider gap:
+  // nothing invisible to overlap, so its rows sit 8px apart. Drafts use the same button.
+  ["src/components/chat/cards/chat-card.tsx", "pointer-coarse:h-11"],
+  ["src/components/chat/cards/chat-card.tsx", "pointer-coarse:w-11"],
 ];
 const SMALL = new Set(["icon-xs", "icon-sm", "icon"]);
 
@@ -79,7 +83,10 @@ for (const [file, expected] of Object.entries(FILES)) {
 for (const [file, gap] of CLUSTER_GAPS) {
   check(`${file} widens its cluster with ${gap}`, readFileSync(file, "utf8").includes(gap));
 }
-check("theme.css defines the utility", /@utility tap-target\b/.test(readFileSync("src/app/theme.css", "utf8")));
+const utility = readFileSync("src/app/theme.css", "utf8").split("@utility tap-target {")[1]?.split("\n}\n")[0] ?? "";
+check("theme.css defines the utility", utility.includes("&::after"));
+// Left to each button, a dozen forgot `relative`, and Dismiss covered the whole Radar card on a phone.
+check("  and it positions the button itself, so the area never spreads over the card", /:where\(&\) \{\s*position: relative;/.test(utility), utility);
 
 if (failures) {
   console.error(`\nsmoke-tap-targets: ${failures} check(s) failed`);

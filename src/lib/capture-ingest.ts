@@ -1,3 +1,4 @@
+import PostalMime from "postal-mime";
 import { parseIcsEvents } from "@/lib/calendar-import";
 import { mergeHints } from "@/lib/capture/merge-hints";
 import {
@@ -12,6 +13,9 @@ import {
   scanSourceLabel,
 } from "@/lib/scan-image";
 import { UserFacingError } from "@/lib/errors";
+import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { nowInZone } from "@/lib/user-clock";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 export type CaptureMediaFile = {
   filename: string;
@@ -112,17 +116,23 @@ function decodeTextFile(file: CaptureMediaFile) {
   return Buffer.from(stripDataUrl(file.base64), "base64").toString("utf8");
 }
 
-function toIsoDate(d: Date | null | undefined): string | null {
-  if (!d || Number.isNaN(d.getTime())) return null;
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+/** "Tue, 3 Nov 2026 20:00:00 -0500", "… +0000 (UTC)", "… EST": a time that says its zone. */
+const HAS_ZONE = /(?:[+-]\d{2}:?\d{2}|\b(?:GMT|UTC?|Z|[ECMP][SD]T)|\dZ)\s*(?:\([^)]*\))?\s*$/i;
+
+/**
+ * An email's Date header on the user's clock: "Tuesday 2026-11-03 20:00". A date with no zone (one
+ * pasted from a mail app, or this function's own output read again) already says the user's day,
+ * and is read as written.
+ */
+function writtenDate(header: string, tz: string): string | null {
+  const d = new Date(header);
+  if (Number.isNaN(d.getTime())) return null;
+  return nowInZone(d, HAS_ZONE.test(header) ? tz : Intl.DateTimeFormat().resolvedOptions().timeZone);
 }
 
-/** Turn ICS calendar text into capture notes + seed attendees. */
-export function normalizeIcsToCapture(icsText: string): NormalizedCaptureInput {
-  const events = parseIcsEvents(icsText);
+/** Turn ICS calendar text into capture notes + seed attendees. Days and times are in `tz`, the user's zone. */
+export function normalizeIcsToCapture(icsText: string, tz: string): NormalizedCaptureInput {
+  const events = parseIcsEvents(icsText, tz);
   if (!events.length) {
     return {
       text: icsText.trim(),
@@ -137,7 +147,10 @@ export function normalizeIcsToCapture(icsText: string): NormalizedCaptureInput {
   let eventDate: string | null = null;
 
   for (const ev of events) {
-    if (!eventDate) eventDate = toIsoDate(ev.start);
+    // An all-day event is a date, stored as UTC midnight; anything else is a moment.
+    const start = ev.start && !Number.isNaN(ev.start.getTime()) ? ev.start : null;
+    const day = start ? ymdInZone(start, ev.allDay ? "UTC" : tz) : null;
+    if (!eventDate) eventDate = day;
 
     const people = [
       ...(ev.organizer ? [ev.organizer] : []),
@@ -153,7 +166,7 @@ export function normalizeIcsToCapture(icsText: string): NormalizedCaptureInput {
 
     const lines = [
       ev.summary ? `Event: ${ev.summary}` : null,
-      ev.start ? `When: ${ev.start.toISOString()}` : null,
+      start ? `When: ${ev.allDay ? day : nowInZone(start, tz)}` : null,
       ev.location ? `Where: ${ev.location}` : null,
       people.length
         ? `Attendees:\n${people
@@ -179,12 +192,58 @@ export function normalizeIcsToCapture(icsText: string): NormalizedCaptureInput {
   };
 }
 
+/** An HTML-only email as text: enough for the model to read, not a renderer. */
+function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<br\s*\/?>|<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, "&")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ ?\n\s*/g, "\n");
+}
+
+/**
+ * A MIME message (what every mail app saves as .eml) as the plain headers-then-body text the
+ * rest of this file reads: names and subject decoded, the readable part picked out of the
+ * multipart, attachments left behind. Null when it isn't one — pasted text, mostly.
+ */
+async function decodeMime(raw: string | Uint8Array): Promise<string | null> {
+  const head = (typeof raw === "string" ? raw : Buffer.from(raw).toString("latin1")).split(/\r?\n\r?\n/, 1)[0];
+  const isMime = /^[\w-]+:/.test(head) && (/^(content-type|mime-version):/im.test(head) || /=\?[^?\s]+\?[bq]\?/i.test(head));
+  if (!isMime) return null;
+  const mail = await PostalMime.parse(raw).catch(() => null);
+  if (!mail) return null;
+  const people = (list: typeof mail.to) =>
+    (list ?? [])
+      .flatMap((a) => (a.group ? a.group : [a]))
+      .filter((a) => a.address || a.name)
+      .map((a) => (a.name && a.address ? `"${a.name.replace(/["<>\n]/g, "")}" <${a.address}>` : a.address || a.name))
+      .join(", ");
+  const line = (value: string | undefined) => value?.replace(/\s+/g, " ").trim();
+  const headers = [
+    ["Subject", line(mail.subject)],
+    ["From", mail.from ? people([mail.from]) : ""],
+    ["To", people(mail.to)],
+    ["Cc", people(mail.cc)],
+    ["Date", mail.date],
+  ].flatMap(([name, value]) => (value ? [`${name}: ${value}`] : []));
+  const body = mail.text?.trim() || (mail.html ? htmlToText(mail.html).trim() : "");
+  return `${headers.join("\n")}\n\n${body}`;
+}
+
 /**
  * Best-effort .eml / forwarded-email normalization.
  * Keeps Subject/From/To/Cc + body; strips heavy quoted history when obvious.
  */
-export function normalizeEmailToCapture(raw: string): NormalizedCaptureInput {
-  const text = raw.replace(/\r\n/g, "\n");
+export async function normalizeEmailToCapture(raw: string | Uint8Array, tz: string): Promise<NormalizedCaptureInput> {
+  const decoded = (await decodeMime(raw)) ?? (typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8"));
+  const text = decoded.replace(/\r\n/g, "\n");
   const headerEnd = text.search(/\n\n/);
   const headerBlock = headerEnd >= 0 ? text.slice(0, headerEnd) : "";
   let body = headerEnd >= 0 ? text.slice(headerEnd + 2) : text;
@@ -237,18 +296,15 @@ export function normalizeEmailToCapture(raw: string): NormalizedCaptureInput {
   collect(to);
   collect(cc);
 
-  let eventDate: string | null = null;
-  if (dateHeader) {
-    const d = new Date(dateHeader);
-    if (!Number.isNaN(d.getTime())) eventDate = toIsoDate(d);
-  }
+  const when = dateHeader ? writtenDate(dateHeader, tz) : null;
+  const eventDate = when?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? null;
 
   const preamble = [
     subject ? `Subject: ${subject}` : null,
     from ? `From: ${from}` : null,
     to ? `To: ${to}` : null,
     cc ? `Cc: ${cc}` : null,
-    dateHeader ? `Date: ${dateHeader}` : null,
+    dateHeader ? `Date: ${when ?? dateHeader}` : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -267,14 +323,14 @@ export function normalizeEmailToCapture(raw: string): NormalizedCaptureInput {
 }
 
 /** Detect pasted calendar/email text without a file upload. */
-export function normalizePastedCaptureText(text: string): NormalizedCaptureInput {
+export async function normalizePastedCaptureText(text: string, tz: string): Promise<NormalizedCaptureInput> {
   const trimmed = text.trim();
   if (!trimmed) {
     return { text: "", hints: {}, sources: [] };
   }
 
   if (/BEGIN:VCALENDAR/i.test(trimmed) || /BEGIN:VEVENT/i.test(trimmed)) {
-    return normalizeIcsToCapture(trimmed);
+    return normalizeIcsToCapture(trimmed, tz);
   }
 
   // Rough forwarded-email / .eml paste detection.
@@ -284,7 +340,7 @@ export function normalizePastedCaptureText(text: string): NormalizedCaptureInput
     /^-{2,}\s*Forwarded message\s*-{2,}/im.test(trimmed);
 
   if (looksLikeEmail) {
-    return normalizeEmailToCapture(trimmed);
+    return normalizeEmailToCapture(trimmed, tz);
   }
 
   return { text: trimmed, hints: {}, sources: ["text"] };
@@ -326,13 +382,14 @@ export async function normalizeCaptureInput(
     );
   }
 
+  const tz = await viewerTimeZone(userId);
   const chunks: string[] = [];
   let hints: CaptureParseHints = {};
   const sources: string[] = [];
 
   const pasted = (input.text || "").trim();
   if (pasted) {
-    const normalized = normalizePastedCaptureText(pasted);
+    const normalized = await normalizePastedCaptureText(pasted, tz);
     if (normalized.text.trim()) chunks.push(normalized.text.trim());
     hints = mergeHints(hints, normalized.hints);
     sources.push(...normalized.sources);
@@ -343,14 +400,14 @@ export async function normalizeCaptureInput(
 
   for (const file of files) {
     if (isIcs(file)) {
-      const normalized = normalizeIcsToCapture(decodeTextFile(file));
+      const normalized = normalizeIcsToCapture(decodeTextFile(file), tz);
       if (normalized.text.trim()) chunks.push(normalized.text.trim());
       hints = mergeHints(hints, normalized.hints);
       sources.push(`calendar:${file.filename}`);
       continue;
     }
     if (isEml(file)) {
-      const normalized = normalizeEmailToCapture(decodeTextFile(file));
+      const normalized = await normalizeEmailToCapture(Buffer.from(file.base64, "base64"), tz);
       if (normalized.text.trim()) chunks.push(normalized.text.trim());
       hints = mergeHints(hints, normalized.hints);
       sources.push(`email:${file.filename}`);
@@ -359,7 +416,7 @@ export async function normalizeCaptureInput(
     if (isPlainText(file)) {
       const text = decodeTextFile(file).trim();
       if (text) {
-        const normalized = normalizePastedCaptureText(text);
+        const normalized = await normalizePastedCaptureText(text, tz);
         chunks.push(normalized.text.trim() || text);
         hints = mergeHints(hints, normalized.hints);
         sources.push(`text:${file.filename}`);
