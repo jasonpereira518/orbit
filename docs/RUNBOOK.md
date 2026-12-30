@@ -32,11 +32,16 @@ how production went down in November 2026 (a monitor on the waitlist root, once 
 ## Deploy
 
 Push to `main`. CI (`typecheck · lint · build`, `smoke suite`) must be green; Vercel then
-runs `npm run check:env && npm run typecheck:fast && npm run db:migrate && next build`. A missing
-production variable, a type error or a failing DDL statement fails the build and the previous
-deployment stays live. `typecheck:fast` is TypeScript 7 from `scripts/ts7` (installed by
-`vercel.json`'s `installCommand`), and `next.config.ts` turns Next's own, slower type-check off
-on Vercel only; CI still runs both. A preview build also runs the migration with `force`, because
+runs `scripts/vercel-build.sh`: `check:env`, `typecheck:fast`, `db:migrate`, then `next build`. A
+missing production variable, a type error or a failing DDL statement fails the build and the previous
+deployment stays live. `typecheck:fast` is TypeScript 7 from `scripts/ts7`, and `next.config.ts`
+turns Next's own, slower type-check off on Vercel only; CI still runs both. **Previews skip
+`typecheck:fast`**, so a preview can deploy with a type error that CI then blocks from merging (a
+draft PR gets no CI, so no type-check, until it is marked ready).
+
+The install step (`scripts/vercel-install.sh`) reuses the `node_modules` in the build cache when the
+lockfile, `.npmrc`, Node and npm are unchanged, and runs `npm ci` otherwise. If a build looks like it
+has bad packages, redeploy with "Use existing Build Cache" unticked, or set `ORBIT_FULL_INSTALL=1`. A preview build also runs the migration with `force`, because
 previews share one database and a sibling branch's newer schema stamp would otherwise hide this
 branch's DDL.
 
