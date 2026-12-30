@@ -6,14 +6,21 @@
  * and nothing on the send paths looked at `enrichment.demo`. Runs the real server actions
  * as demo mode's `demo-user`, like smoke-follow-up-actions.
  *
+ * The Bright Data search that replaced it had the same habits: with no provider it invented a
+ * "Lead VP Candidate", and the campaign deep search guessed `first.last@company.com`, marked
+ * the row selected, and fed an invented company headline into the drafts. Both now store only
+ * what a provider returned (Bright Data is stubbed here with `smoke/http-mock`).
+ *
  * Run: npx tsx scripts/smoke-outreach-guards.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { outreachCampaigns, outreachMessages, outreachProspects, userSettings } from "../src/db/schema";
+import { aiResultCache, outreachCampaigns, outreachMessages, outreachProspects, userSettings } from "../src/db/schema";
+import { mockFetch, route, status } from "./smoke/http-mock";
+import { runCampaignDeepSearch } from "../src/lib/campaign-deep-search";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { isSurfaceHiddenError, setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import {
@@ -34,7 +41,7 @@ delete process.env.RESEND_API_KEY;
 delete process.env.TWILIO_ACCOUNT_SID;
 delete process.env.TWILIO_AUTH_TOKEN;
 delete process.env.APOLLO_API_KEY; // forces the demo prospect search
-delete process.env.BRIGHTDATA_API_KEY; // forces the demo prospect search
+delete process.env.BRIGHTDATA_API_KEY; // no provider: a search must store nobody
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 process.env.ORBIT_DEMO_DATA = "off";
@@ -67,9 +74,26 @@ async function cleanup() {
   // Prospects and messages cascade from the campaign.
   await db.delete(outreachCampaigns).where(inArray(outreachCampaigns.userId, [USER, OTHER]));
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
+  // Bright Data results are cached by search, so a stub's answer from an earlier run would make
+  // the no-provider search below find people.
+  await db
+    .delete(aiResultCache)
+    .where(and(eq(aiResultCache.userId, USER), eq(aiResultCache.operation, "brightdata.lookup")));
   // The suite shares one PGlite across smokes: put page.outreach back to its coming-soon
   // default so a later script (smoke-surface-visibility) does not inherit the release below.
   await setSurfaceComingSoon("smoke-outreach-admin", "page.outreach", true);
+}
+
+/** A DuckDuckGo results page, as Bright Data's unlocker returns it, listing LinkedIn profiles. */
+function serpHtml(people: Array<{ slug: string; snippet: string }>) {
+  const blocks = people.map(
+    (p) =>
+      `<div class="result results_links results_links_deep web-result "><div class="links_main result__body">` +
+      `<h2 class="result__title"><a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent(
+        `https://www.linkedin.com/in/${p.slug}`
+      )}&amp;rut=smoke">LinkedIn profile</a></h2><a class="result__snippet" href="#">${p.snippet}</a></div></div>`
+  );
+  return `<html><head><title>results</title></head><body>${blocks.join("")}</body></html>`;
 }
 
 async function seedCampaign(userId: string, name: string, filters: AudienceFilters) {
@@ -115,21 +139,75 @@ run(async () => {
   await setSurfaceComingSoon("smoke-outreach-admin", "page.outreach", false);
   const db = await getDb();
 
-  console.log("Sample search results are never pre-selected, and never at a real domain");
+  console.log("With no search provider, a search stores nobody (it used to invent a sample)");
   const campaign = await seedCampaign(USER, "Smoke guards", {
     organizationNames: ["Capital One"],
     organizationDomains: ["capitalone.com"],
   });
-  await outsideRequest(searchProspects(campaign.id));
-  const found = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
-  check("the sample search produced prospects", found.length > 0, String(found.length));
-  check("none is selected", found.every((p) => p.status !== "selected"), found.map((p) => p.status).join(","));
-  check("every one is marked demo", found.every((p) => (p.enrichment as { demo?: unknown } | null)?.demo === true));
+  const empty = await outsideRequest(searchProspects(campaign.id));
+  const none = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
+  check("no prospect is stored", none.length === 0, none.map((p) => p.fullName).join(","));
   check(
-    "every address is at a reserved example domain",
-    found.every((p) => !p.email || isPlaceholderAddress(p.email)),
-    found.map((p) => p.email).join(",")
+    "the empty result says why",
+    Boolean(empty?.ok && empty.value.total === 0 && empty.value.message),
+    JSON.stringify(empty)
   );
+
+  console.log("\nReal results keep only what the provider returned");
+  process.env.BRIGHTDATA_API_KEY = "smoke-brightdata-key";
+  const people = [
+    { slug: "dana-reyes", snippet: "Director of Talent at Capital One · Location: McLean, Virginia" },
+    { slug: "sam-okafor-1a2b3c4d", snippet: "Head of Recruiting at Capital One · Location: Richmond, Virginia" },
+  ];
+  const http = mockFetch([
+    route("POST", "https://api.brightdata.com/request", (call) => {
+      const target = (JSON.parse(call.body ?? "{}") as { url?: string }).url ?? "";
+      // The company-news lookup fails, so nothing may stand in for a headline.
+      if (decodeURIComponent(target).includes("hiring news")) return status(503);
+      return new Response(serpHtml(people), { status: 200, headers: { "content-type": "text/html" } });
+    }),
+  ]);
+  try {
+    await outsideRequest(searchProspects(campaign.id));
+    const found = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
+    check("the search stored the two people the page listed", found.length === 2, found.map((p) => p.fullName).join(","));
+    check("no address was guessed", found.every((p) => p.email === null), found.map((p) => p.email).join(","));
+    check("none is marked demo", found.every((p) => (p.enrichment as { demo?: unknown } | null)?.demo === false));
+    check(
+      "a company match is selected",
+      found.every((p) => p.status === "selected"),
+      found.map((p) => p.status).join(",")
+    );
+
+    const deep = await runCampaignDeepSearch(USER, campaign.id);
+    const after = await db.query.outreachProspects.findMany({ where: eq(outreachProspects.campaignId, campaign.id) });
+    const deepRows = after.filter((p) => p.externalId?.startsWith("deep-search-"));
+    check("deep search stored the same two people", deep.prospectsAdded === 2 && deepRows.length === 2, JSON.stringify(deep));
+    check("deep search guessed no address", deepRows.every((p) => p.email === null), deepRows.map((p) => p.email).join(","));
+    check(
+      "a failed news lookup leaves no headline and no signals",
+      deepRows.every((p) => {
+        const e = p.enrichment as { newsContext?: unknown; signals?: unknown[] } | null;
+        return !e?.newsContext && !(e?.signals ?? []).some((s) => /growth|expansion|momentum|initiative/i.test(String(s)));
+      }),
+      JSON.stringify(deepRows.map((p) => p.enrichment))
+    );
+    const deepMessages = deepRows.length
+      ? await db.query.outreachMessages.findMany({ where: inArray(outreachMessages.prospectId, deepRows.map((p) => p.id)) })
+      : [];
+    check(
+      "no draft names a different prospect",
+      deepMessages.every((m) => {
+        const own = deepRows.find((p) => p.id === m.prospectId)!;
+        return deepRows.every((p) => p.id === own.id || !m.body.includes(p.fullName.split(" ")[0]));
+      }),
+      deepMessages.map((m) => m.body.slice(0, 60)).join(" | ")
+    );
+  } finally {
+    http.restore();
+    delete process.env.BRIGHTDATA_API_KEY;
+  }
+
   check("prospectSearchStatus: a matching sample is suggested", prospectSearchStatus({ matchesOrg: true, isDemo: true }) === "suggested");
   check("prospectSearchStatus: a matching real prospect is selected", prospectSearchStatus({ matchesOrg: true, isDemo: false }) === "selected");
   check("prospectSearchStatus: a company mismatch is excluded", prospectSearchStatus({ matchesOrg: false, isDemo: false }) === "excluded");

@@ -352,7 +352,7 @@ export function CosmoRoot({ tourActive = false, orb = true }: { tourActive?: boo
             }}
           />
         ) : (
-          <div className={cn("flex items-center gap-2", side === "left" && "flex-row-reverse", orbBack && "cosmo-orb-back")}>
+          <div className={cn("cosmo-tray flex items-center gap-2", side === "left" && "flex-row-reverse", orbBack && "cosmo-orb-back")}>
             {nudge && (
               <div className="cosmo-chip pointer-events-auto flex items-center rounded-full border bg-popover text-popover-foreground shadow-md">
                 <button

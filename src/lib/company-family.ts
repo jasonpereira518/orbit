@@ -1,6 +1,7 @@
 import {
   displayCompanyName,
   normalizeCompanyName,
+  orgKey,
 } from "@/lib/company-name";
 
 /**
@@ -86,6 +87,7 @@ const FAMILY_ROOTS = [
   "deloitte",
   "mckinsey",
   "bain",
+  "bain capital", // its own firm since 1984, not part of Bain & Company
   "bcg",
   "accenture",
   "stripe",
@@ -189,4 +191,20 @@ export function companyFamilyRoot(raw: string | null | undefined): string | null
     return best;
   }
   return null;
+}
+
+/** "Inc." in the scripts `orgKey` cannot read, written before the name or after it. */
+const NON_LATIN_FORM = /株式会社|有限会社|合同会社|股份有限公司|有限责任公司|有限公司|주식회사|㈜|(?<!\p{L})(?:ООО|ОАО|ЗАО|ПАО|АО)(?!\p{L})/giu;
+
+/** One company however it is written: "Ramp, Inc." and "Ramp", "a16z" and "Andreessen Horowitz". */
+export function companyKey(raw: string | null | undefined): string {
+  const name = canonicalCompanyClusterName(raw);
+  if (!name) return "";
+  // `orgKey` keeps Latin letters and digits only, so 楽天 is compared as written.
+  return orgKey(name) || (/\p{L}/u.test(name) ? normalizeCompanyName(name.replace(NON_LATIN_FORM, " ")) || normalizeCompanyName(name) : "");
+}
+
+/** The key two employers are compared by: the known family, else the company. Empty for a blank name. */
+export function employerKey(raw: string | null | undefined): string {
+  return companyFamilyRoot(raw) ?? companyKey(raw);
 }

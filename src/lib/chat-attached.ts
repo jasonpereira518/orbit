@@ -3,6 +3,8 @@ import { getDb } from "@/db";
 import { contacts, interactions } from "@/db/schema";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
 import { interactionTypeLabel } from "@/lib/interaction-types";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { isoDay } from "@/lib/suggested-reminder-utils";
 
 /**
@@ -110,7 +112,7 @@ export async function loadAttachedPeople(
       },
     }),
     db.query.interactions.findMany({
-      where: and(eq(interactions.userId, userId), inArray(interactions.contactId, ids)),
+      where: and(eq(interactions.userId, userId), inArray(interactions.contactId, ids), hasHappened()),
       columns: {
         contactId: true,
         interactionDate: true,
@@ -127,7 +129,7 @@ export async function loadAttachedPeople(
     db
       .select({ contactId: interactions.contactId, n: sql<number>`count(*)::int` })
       .from(interactions)
-      .where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids)))
+      .where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids), hasHappened()))
       .groupBy(interactions.contactId),
   ]);
 
@@ -146,7 +148,7 @@ export async function loadAttachedPeople(
     byContact.set(row.contactId, list);
   }
 
-  const byId = new Map(rows.map((r) => [r.id, r]));
+  const byId = new Map((await withShownLastTouch(userId, rows)).map((r) => [r.id, r]));
   return ids
     .map((id) => byId.get(id))
     .filter((c): c is NonNullable<typeof c> => Boolean(c))

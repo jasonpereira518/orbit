@@ -12,7 +12,7 @@ delete process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contactBriefs, contacts, interactions, relationshipDigests, userGoals, userSettings } from "../src/db/schema";
 import { buildRecentDiscussions, clampStanding, generateAndStoreContactBrief, getContactBrief, goalFitOutOfDate, isBriefStale, sanitizeGoalFit } from "../src/lib/contact-brief";
@@ -89,6 +89,8 @@ function check(label: string, condition: boolean, detail?: string) {
 let modelCalls = 0;
 let lastPrompt = "";
 let lastBody = "";
+// Runs inside the next model call, before it answers: a write landing while the model works.
+let duringModel: (() => Promise<void>) | null = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -102,7 +104,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? "{}"));
       lastPrompt = JSON.stringify(body.contents ?? []).replace(/\\n/g, "\n");
     } catch { lastPrompt = ""; }
-    const brief: Record<string, unknown> = { summary: "You met Priya at the summit.", standing: "Nothing is open.", next_step: null };
+    if (duringModel) { const run = duringModel; duringModel = null; await run(); }
+    const summary = lastPrompt.includes("Undo me") ? "She said: Undo me." : "You met Priya at the summit.";
+    const brief: Record<string, unknown> = { summary, standing: "Nothing is open.", next_step: null };
     // Answer the way a sloppy model would when goals are in the prompt: one real goal, the
     // same goal twice, and one id that was never offered.
     const shown = [...lastBody.matchAll(/- ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}) — /g)].map((m) => m[1]);
@@ -156,11 +160,23 @@ async function modelPath() {
   await generateAndStoreContactBrief(user, c.id, { force: true });
   check("an explicit regenerate always asks", modelCalls === 3, String(modelCalls));
 
+  console.log("\nA note undone while the brief is being written never lands in it");
+  const [undone] = await db.insert(interactions).values({
+    userId: user, contactId: c.id, interactionType: "note", interactionDate: new Date(2026, 8, 20, 12), rawNotes: "Undo me",
+  }).returning();
+  duringModel = () => db.delete(interactions).where(eq(interactions.id, undone.id)).then(() => undefined);
+  await generateAndStoreContactBrief(user, c.id);
+  const afterRace = await db.query.contacts.findFirst({ where: eq(contacts.id, c.id), columns: { aiSummary: true } });
+  const raceBrief = await getContactBrief(user, c.id);
+  check("the model was shown the note", modelCalls === 4, String(modelCalls));
+  check("  but the summary written from it is not stored", !afterRace?.aiSummary?.includes("Undo me"), afterRace?.aiSummary ?? "");
+  check("  nor the brief built on it", raceBrief?.basisInteractionId !== undone.id);
+
   // KNOW-10: a name and nothing else gives the model nothing to say. Even a click on Refresh
   // must not pay for "You have a contact record for X but no details".
   const [bare] = await db.insert(contacts).values({ userId: user, fullName: "Minimal Person" }).returning();
   const bareOut = await generateAndStoreContactBrief(user, bare.id, { force: true });
-  check("a contact with nothing on file → no model call, even when asked", modelCalls === 3, String(modelCalls));
+  check("a contact with nothing on file → no model call, even when asked", modelCalls === 4, String(modelCalls));
   check("  and says what to add instead", /how you met|log a note/i.test(bareOut?.aiError ?? ""), String(bareOut?.aiError));
 
   // The digest replaces raw chat messages in the prompt; meetings stay.
@@ -227,6 +243,16 @@ async function goalFitPath() {
   await generateAndStoreContactBrief(user, c.id);
   check("the same goals and inputs → no model call", modelCalls === before + 2, String(modelCalls - before));
 
+  await db.insert(interactions).values([3, 9].map((n) => ({
+    userId: user, contactId: c.id, interactionType: "meeting", source: "calendar_sync",
+    interactionDate: new Date(Date.now() + n * 86_400_000), aiSummary: `Booked sync in ${n} days.`,
+  })));
+  await generateAndStoreContactBrief(user, c.id);
+  check("the prompt says the next meeting is booked, not that it happened",
+    /booked, has not happened yet\] Booked sync in 3 days/.test(lastBody) && !lastBody.includes("Booked sync in 9 days"), lastBody.match(/.{60}Booked sync in 3.{20}/)?.[0]);
+  await db.delete(interactions).where(and(eq(interactions.contactId, c.id), eq(interactions.source, "calendar_sync")));
+  modelCalls = before + 2;
+
   const [gC] = await db.insert(userGoals).values({ userId: user, text: "Hire a founding designer", createdAt: new Date(2026, 8, 22) }).returning();
   check("a goal added after the fit → it reads as out of date",
     goalFitOutOfDate([gA, gB, gC], (await getContactBrief(user, c.id))!.goalFit));
@@ -267,6 +293,19 @@ async function main() {
   await generateAndStoreContactBrief(USER, c.id, { force: true });
   const rows = await db.query.contactBriefs.findMany({ where: eq(contactBriefs.userId, USER) });
   check("upsert keeps one row", rows.length === 1);
+
+  // Calendar sync logs meetings up to 60 days ahead. More booked ones than the brief reads must
+  // not push out what was really said.
+  await db.insert(interactions).values(
+    Array.from({ length: 25 }, (_, i) => ({
+      userId: USER, contactId: c.id, interactionType: "meeting", source: "calendar_sync",
+      interactionDate: new Date(Date.now() + (i + 1) * 86_400_000), aiSummary: `Booked sync ${i + 1}.`,
+    }))
+  );
+  const withBooked = await generateAndStoreContactBrief(USER, c.id, { force: true });
+  check("without AI, a booked meeting is not written up as a past conversation", Boolean(withBooked?.summary?.includes("Talked fundraising")) && !withBooked!.summary!.includes("Booked sync"), withBooked?.summary ?? "");
+  const booked = await getContactBrief(USER, c.id);
+  check("a booked meeting is not a recent discussion", booked!.recentDiscussions.map((r) => r.line).join("|") === "Talked fundraising and the kickoff.|Met at the summit afterparty.", JSON.stringify(booked!.recentDiscussions));
 
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await modelPath();

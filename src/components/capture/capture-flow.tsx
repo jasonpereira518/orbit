@@ -31,6 +31,7 @@ import { CaptureSaved } from "@/components/capture/capture-saved";
 import { CaptureSummary, choicesFromSuggestions, suggestionsFromChoices } from "@/components/capture/capture-summary";
 import type { OpportunityReviewItem } from "@/lib/capture/types";
 import { CAPTURE_MODES, CaptureTabs, capturePanelId, captureTabId, type CaptureMode } from "@/components/capture/capture-tabs";
+import { replaceSearchParam } from "@/components/ui/segmented-control";
 import { NotesLibraryUpload } from "@/components/capture/notes-library-upload";
 import type { DriveCaptureConfig } from "@/components/capture/drive-capture-button";
 import { getActiveCaptureJobs, mergeCaptureBatch } from "@/actions/capture-jobs";
@@ -645,7 +646,12 @@ export function CaptureFlow({
         <div className="space-y-2">
           <CaptureTabs
             mode={mode}
-            onChange={(next) => (next === "imports" ? router.push("/capture?mode=imports") : setMode(next))}
+            onChange={(next) => {
+              if (next === "imports") return router.push("/capture?mode=imports");
+              setMode(next);
+              // So a reload, or Back from a capture, opens the same tab.
+              replaceSearchParam("mode", next);
+            }}
             disabled={inputLocked}
             showCloud={Boolean(cloudNotes)}
             showImports={showImports}
