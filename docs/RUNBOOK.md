@@ -47,8 +47,10 @@ branch's DDL.
 
 **Build killed with SIGKILL / "Out of Memory".** Redeploy from the dashboard with "Use existing
 Build Cache" unticked. If that is killed too, the app has outgrown the 8 GB build machine and the
-fix is a smaller build, not another retry. Turbopack's build cache is off on Vercel for this reason
-(`turbopackFileSystemCacheForBuild` in `next.config.ts`).
+fix is a smaller build, not another retry. A compile cache saved under different build settings can
+cause this, so only production uses one: `scripts/vercel-build.sh` clears it when `next.config.ts`,
+`package-lock.json`, `tsconfig.json` or `postcss.config.mjs` changes, and rebuilds without it if a
+build using it passes five minutes. Previews always compile from scratch.
 
 **Previews are skipped when nobody would open them.** Hobby allows 100 deployments a day
 (cancelled and failed builds count), and every retained deployment's function bundles count
