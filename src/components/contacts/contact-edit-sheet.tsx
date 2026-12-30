@@ -1,6 +1,7 @@
 "use client";
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,18 +22,33 @@ export function ContactEditSheet({
   contactId,
   name,
   initial,
+  fromLink = false,
 }: {
   contactId: string;
   name: string;
   initial: Partial<ContactInput> & { tags?: string[]; tagNames?: string[] };
+  /** Opens itself on `?edit=1` (the composer's "Edit"). For one sheet per page: two would both open. */
+  fromLink?: boolean;
 }) {
-  const [open, setOpenState] = useState(false);
+  const asked = useSearchParams().get("edit") === "1" && fromLink;
+  const [open, setOpenState] = useState(asked);
+  const [seen, setSeen] = useState(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    if (asked) setOpenState(true);
+  }
   const [dirty, setDirty] = useState(false);
   const { guard, discardDialog } = useDiscardGuard(dirty);
   // The form is rebuilt from the saved contact each time the sheet opens, so it starts clean.
   const setOpen = (next: boolean) => {
     setOpenState(next);
     setDirty(false);
+    if (next || !asked) return;
+    // So a reload doesn't open it again, and the same link can. On closing, never on arrival:
+    // a history change while the page mounts drops the server actions it has queued.
+    const params = new URLSearchParams(window.location.search);
+    params.delete("edit");
+    window.history.replaceState(null, "", `${window.location.pathname}${params.size ? `?${params}` : ""}${window.location.hash}`);
   };
   const markDirty = () => setDirty(true);
 

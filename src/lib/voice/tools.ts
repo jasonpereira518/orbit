@@ -15,11 +15,13 @@ import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLIC
 export function voiceSink(
   scope: Record<string, Array<[string, string]>>,
   timeZone: string,
+  /** The call is in a temporary chat: `remember` is refused, as it is in Chat. */
+  temporary = false,
 ) {
   const seen = Object.fromEntries(
     SCOPE_KINDS.map((k) => [k, new Map(scope[k] ?? [])]),
   ) as Partial<ProposalScope>;
-  return createProposalSink(seen, { timeZone });
+  return createProposalSink(seen, { timeZone, temporary });
 }
 /**
  * Everything Chat can read, so a call can advise from the same knowledge: dossiers,
@@ -296,7 +298,7 @@ ${actions ? `- "Do it", "set it up", "start one for me" ("start a reminder to ca
 - ask_chat hands a deep, multi-step or research question to Orbit Chat in this same conversation.
   Read back a short version of its answer; tell the user the full answer is in the chat.
 ${actions ? `- To write an email, use write_email: it opens the composer and types the email in while they
-  watch, and they press Send. If it says it can't, use draft_email (a card they review and send).` : `- To draft a message, use draft_email (a card the user reviews and sends; you never send).`}
+  watch, and they press the send button. If it says it can't, use draft_email (a card they review and send).` : `- To draft a message, use draft_email (a card the user reviews and sends; you never send).`}
 - To prep for a meeting: meeting_context, then the people's dossiers, then the key points and a few
   questions to ask. open_page "dashboard" shows the day's meetings with their prep.
 - When the user just met someone: create_contact with how_met holding where and what they said,

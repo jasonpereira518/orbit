@@ -9,7 +9,6 @@ import {
   contacts,
   interactions,
   meetingSessions,
-  meetingTranscriptSegments,
 } from "@/db/schema";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { requireUserId } from "@/lib/auth";
@@ -20,6 +19,7 @@ import {
   type ChatSuggestion,
 } from "@/lib/chat-suggestions";
 import { loadSuggestionSignals } from "@/lib/chat-suggestions-data";
+import { loadCardPeople } from "@/lib/chat-card-people";
 import { addTurnSteer, markTurnStopped } from "@/lib/chat-persist";
 import { isUuid } from "@/lib/input/ids";
 import { parseInput } from "@/lib/action";
@@ -27,16 +27,35 @@ import { chatDraftBlockEditSchema, chatDraftBlockIndexSchema } from "@/lib/email
 import { saveDraftBlockEdit, saveDraftEdit } from "@/lib/chat-draft-save";
 import { addMemory, deleteMemory, listMemories, type ChatMemory } from "@/lib/chat-memory";
 import { UserFacingError } from "@/lib/errors";
-import { PINNED_THREADS_MAX, pinThread, renameThread, searchThreads, type ThreadSearchHit } from "@/lib/chat-threads";
+import {
+  archiveThread,
+  deleteExpiredTemporaryThreads,
+  listedThread,
+  PINNED_THREADS_MAX,
+  pinThread,
+  renameThread,
+  searchThreads,
+  TEMPORARY_CHAT_MS,
+  type ThreadSearchHit,
+} from "@/lib/chat-threads";
 import { discardCountAfter, loadVersions, switchVersion } from "@/lib/chat-versions";
 import { isRefineKind, refineDraft } from "@/lib/chat-refine";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
-import { loadEmailEventSnippet } from "@/lib/chat-evidence-snippet";
+import {
+  citedLines,
+  contactParts,
+  interactionParts,
+  loadEmailEventSnippet,
+  loadMeetingLines,
+  meetingParts,
+} from "@/lib/chat-evidence-snippet";
+import { openPassages } from "@/lib/chat-passages";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
+import { createPhotoCache, loadPhotoUrls } from "@/lib/chat-photos";
 
 
 
@@ -86,6 +105,9 @@ const THREAD_CURSOR_RE =
 export async function listChatThreads(before?: string | null): Promise<ChatThreadPage> {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
+  // The cleanup for temporary chats nobody came back to: no scheduled job, just the next time
+  // their owner opens history. Only on the first page, which every visit reads.
+  if (!before) await deleteExpiredTemporaryThreads(userId);
   let olderThan: SQL | undefined;
   if (before) {
     const match = THREAD_CURSOR_RE.exec(before);
@@ -112,6 +134,7 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     .where(
       and(
         eq(chatThreads.userId, userId),
+        listedThread(),
         or(
           sql`btrim(${chatThreads.title}) <> ''`,
           sql`exists (select 1 from chat_messages m where m.thread_id = "chat_threads"."id" and m.role = 'user')`
@@ -135,7 +158,9 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
           pinnedAt: chatThreads.pinnedAt,
         })
         .from(chatThreads)
-        .where(and(eq(chatThreads.userId, userId), isNotNull(chatThreads.pinnedAt), isNotNull(chatThreads.title)))
+        .where(
+          and(eq(chatThreads.userId, userId), listedThread(), isNotNull(chatThreads.pinnedAt), isNotNull(chatThreads.title))
+        )
         .orderBy(desc(chatThreads.pinnedAt))
         .limit(PINNED_THREADS_MAX);
   return {
@@ -145,6 +170,32 @@ export async function listChatThreads(before?: string | null): Promise<ChatThrea
     ],
     nextCursor: rows.length > CHAT_THREAD_PAGE && last ? `${last.cursorAt}|${last.id}` : null,
   };
+}
+
+/** How many archived chats the Archived view shows. */
+const ARCHIVED_THREADS_MAX = 100;
+
+/**
+ * The Archived view: archived chats, most recently archived first.
+ *
+ * ponytail: one read of the newest 100, no paging. Page it like `listChatThreads` if people
+ * archive more than that and want the oldest back.
+ */
+export async function listArchivedChatThreads(): Promise<ChatThreadRow[]> {
+  const userId = await requireUserForSurface("page.chat");
+  const db = await getDb();
+  return db
+    .select({
+      id: chatThreads.id,
+      title: chatThreads.title,
+      createdAt: chatThreads.createdAt,
+      updatedAt: chatThreads.updatedAt,
+      pinnedAt: chatThreads.pinnedAt,
+    })
+    .from(chatThreads)
+    .where(and(eq(chatThreads.userId, userId), isNotNull(chatThreads.archivedAt)))
+    .orderBy(desc(chatThreads.archivedAt))
+    .limit(ARCHIVED_THREADS_MAX);
 }
 
 export async function getChatThread(threadId: string) {
@@ -179,7 +230,7 @@ export async function getChatThread(threadId: string) {
   // Which drafts in this thread have already been emailed. Derived, not stored: the send
   // claims an interaction row keyed `chat-send:<messageId>:<contactId>`, so that row IS the
   // record, and a reloaded card cannot offer to send again what the timeline says was sent.
-  // Read alongside the versions — both depend only on the messages above.
+  // Read alongside the versions and the cards' people — all depend only on the messages above.
   //
   // Only THIS thread's claims: the message id is the key's second `:` field, so the read is
   // bounded by the thread's own answers rather than by an arbitrary cut. It used to take the
@@ -188,8 +239,9 @@ export async function getChatThread(threadId: string) {
   // `interactions_user_chat_send_idx` (partial, `source = 'chat_send'`) narrows to the
   // account's claims; the key predicate filters those. The regex below still decides.
   const messageIds = new Set(messages.filter((m) => m.role === "assistant").map((m) => m.id));
-  const [versions, claims] = await Promise.all([
+  const [versions, people, claims] = await Promise.all([
     lastAssistant?.slot ? loadVersions(db, userId, threadId, lastAssistant.slot) : [],
+    loadCardPeople(userId, messages),
     messageIds.size > 0
       ? db
           .select({ externalId: interactions.externalId, at: interactions.interactionDate })
@@ -210,15 +262,17 @@ export async function getChatThread(threadId: string) {
     (sent[match[1]] ??= {})[match[2]] = claim.at.toISOString();
   }
 
-  return { thread, messages, sent, versions, versionSlot: lastAssistant?.slot ?? null };
+  return { thread, messages, sent, people, versions, versionSlot: lastAssistant?.slot ?? null };
 }
 
-export async function createChatThread() {
+/** `temporary`: a chat that is never listed, searched or remembered from (see `TEMPORARY_CHAT_MS`). */
+export async function createChatThread(temporary?: boolean) {
   try {
     const userId = await requireUserForSurface("page.chat");
     await consumeDailyCap("chatThreadDaily", userId);
     const db = await getDb();
-    const [row] = await db.insert(chatThreads).values({ userId }).returning();
+    const temporaryUntil = temporary === true ? new Date(Date.now() + TEMPORARY_CHAT_MS) : null;
+    const [row] = await db.insert(chatThreads).values({ userId, temporaryUntil }).returning();
     if (!row) throw new Error("Could not create chat thread");
     return {
       id: row.id,
@@ -275,12 +329,20 @@ export async function setChatMessageFeedback(
   return { feedback: next };
 }
 
+/** A cited person's photo, the same browser-safe URL the activity scene uses. Decoration: never fails the snippet. */
+async function snippetPhoto(userId: string, contactId: string): Promise<string | null> {
+  try {
+    return (await loadPhotoUrls(userId, [contactId], createPhotoCache())).get(contactId) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The snippet behind one citation, fetched at click time rather than stored: `chat_messages`
- * carries only the id, not a copy of the note or interaction it points at (see the `evidence`
- * column). Re-reads the LIVE record, user-scoped, so a deleted or edited source reads as
- * "removed" or shows what it says today rather than a stale echo of what it said when the
- * answer was written.
+ * carries only where the cited words sit, never a copy of them (see the `evidence` column).
+ * Re-reads the LIVE record, user-scoped: a deleted source reads as "removed", and one edited
+ * since says so in `change`, with the cited words when they are still there.
  */
 export async function getEvidenceSnippet(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
@@ -297,7 +359,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
   if (source.kind === "contact") {
     const contact = await db.query.contacts.findFirst({
       where: and(eq(contacts.id, source.contactId), eq(contacts.userId, userId)),
-      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true },
+      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true, keyFacts: true },
     });
     if (!contact) return { found: false as const };
     return {
@@ -305,7 +367,8 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       kind: "contact" as const,
       contactId: contact.id,
       contactName: contact.preferredName || contact.fullName,
-      snippet: (contact.aiSummary || contact.notes || "").trim().slice(0, 600),
+      photoUrl: await snippetPhoto(userId, contact.id),
+      ...openPassages(contactParts(contact), source.passages, (contact.aiSummary || contact.notes || "").trim().slice(0, 600)),
     };
   }
 
@@ -319,18 +382,8 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       columns: { id: true, title: true, startedAt: true, digest: true },
     });
     if (!meeting) return { found: false as const };
-    // The line that was cited, when there is one; otherwise how the meeting went overall.
-    const line =
-      source.startMs === null
-        ? null
-        : await db.query.meetingTranscriptSegments.findFirst({
-            where: and(
-              eq(meetingTranscriptSegments.sessionId, meeting.id),
-              eq(meetingTranscriptSegments.userId, userId),
-              eq(meetingTranscriptSegments.startMs, source.startMs)
-            ),
-            columns: { text: true },
-          });
+    // The lines that were cited, when there are any; otherwise how the meeting went overall.
+    const lines = await loadMeetingLines(userId, [meeting.id], citedLines(source));
     return {
       found: true as const,
       kind: "meeting" as const,
@@ -339,7 +392,11 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       contactName: null,
       title: meeting.title?.trim() || meeting.digest?.title?.trim() || "Untitled meeting",
       date: meeting.startedAt.toISOString().slice(0, 10),
-      snippet: (line?.text || meeting.digest?.summary || "").trim().slice(0, 600),
+      ...openPassages(
+        meetingParts(meeting.digest?.summary, lines),
+        source.passages,
+        (lines[0]?.text || meeting.digest?.summary || "").trim().slice(0, 600)
+      ),
     };
   }
 
@@ -358,9 +415,10 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     interactionId: source.sourceId,
     contactId: contact?.id ?? row.contactId,
     contactName: contact ? contact.preferredName || contact.fullName : null,
+    photoUrl: contact ? await snippetPhoto(userId, contact.id) : null,
     interactionType: row.interactionType,
     date: row.interactionDate.toISOString().slice(0, 10),
-    snippet: (row.aiSummary || row.rawNotes || "").trim().slice(0, 600),
+    ...openPassages(interactionParts(row), source.passages, (row.aiSummary || row.rawNotes || "").trim().slice(0, 600)),
   };
 }
 
@@ -460,6 +518,13 @@ export async function pinChatThread(threadId: string, pinned: boolean) {
   const userId = await requireUserForSurface("page.chat");
   if (!isUuid(threadId)) return { ok: false as const, reason: "missing" as const };
   return pinThread(userId, threadId, pinned === true);
+}
+
+/** Archive a conversation out of the history list, or bring it back. */
+export async function archiveChatThread(threadId: string, archived: boolean) {
+  const userId = await requireUserForSurface("page.chat");
+  if (!isUuid(threadId)) return { ok: false as const };
+  return { ok: await archiveThread(userId, threadId, archived === true) };
 }
 
 /** Saved conversations whose title or messages contain `query`. */

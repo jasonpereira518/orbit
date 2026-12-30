@@ -14,8 +14,7 @@
  * Quoted replies (everything from "On … wrote:" or a ">" line down) are dropped first, so a
  * signature quoted from someone else's earlier message is never read as the sender's.
  */
-import { companyFamilyRoot } from "@/lib/company-family";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { employerKey } from "@/lib/company-family";
 import { employerFromEmail } from "@/lib/email-domain-company";
 import { linkedinSlug, normalizePhone } from "@/lib/duplicates";
 import { nameKey } from "@/lib/names/key";
@@ -33,8 +32,6 @@ function ownText(body: string): string[] {
   const end = lines.findIndex((l) => QUOTE_START.test(l));
   return (end === -1 ? lines : lines.slice(0, end)).filter(Boolean);
 }
-
-const orgKey = (v: string) => companyFamilyRoot(v) ?? normalizeCompanyKey(v);
 
 /** "Senior Recruiter | Stripe", "Senior Recruiter at Stripe", "Senior Recruiter, Stripe". */
 function splitRole(line: string): { title: string; company?: string } {
@@ -66,7 +63,7 @@ export function parseSignature(body: string, sender: { name: string; email: stri
     const companyLine = company ?? (next && next.length <= 60 && !NOT_A_ROLE.test(next) && !PHONE.test(next) ? next : undefined);
     // A company only if it agrees with their work email's domain, when there is one.
     const domainCompany = employerFromEmail(sender.email);
-    if (companyLine && (!domainCompany || orgKey(companyLine) === orgKey(domainCompany))) out.company = companyLine;
+    if (companyLine && (!domainCompany || employerKey(companyLine) === employerKey(domainCompany))) out.company = companyLine;
   }
   for (const l of block) {
     const phone = l.match(PHONE)?.[1];

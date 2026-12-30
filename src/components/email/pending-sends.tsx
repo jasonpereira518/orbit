@@ -14,11 +14,13 @@ import { formatScheduled } from "@/lib/email/schedule-presets";
 import { friendlyError } from "@/lib/errors";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import { toast } from "@/lib/toast";
+import { TOAST_COPY } from "@/lib/toast-copy";
 
 /**
  * Emails to this contact that are still on their way or didn't make it. Renders nothing when
  * there are none. Retry resends a definite failure; a send that may have gone out only offers
- * Dismiss, because the person has to check their Sent folder first.
+ * Dismiss (or Cancel, while Orbit is still trying), because the person has to check their Sent
+ * folder first.
  */
 export function PendingSends({
   contactId,
@@ -52,14 +54,18 @@ export function PendingSends({
         const maybeSent = failed && s.failureKind === "ambiguous";
         const retryable = failed && !maybeSent && s.origin !== "agent" && s.origin !== "recruiter";
         const status = maybeSent
-          ? "May have sent — check your Sent folder"
+          ? TOAST_COPY.mayHaveSent
           : failed
             ? "Didn’t send"
             : s.status === "sending"
               ? "Sending now"
-              : s.scheduledFor
-                ? `Scheduled ${formatScheduled(new Date(s.scheduledFor), new Date())}`
-                : "Waiting to send";
+              : s.retrying
+                ? s.failureKind === "ambiguous"
+                  ? "May have sent — checking before trying again"
+                  : "Didn’t send yet — trying again"
+                : s.scheduledFor
+                  ? `Scheduled ${formatScheduled(new Date(s.scheduledFor), new Date())}`
+                  : "Waiting to send";
         const files = s.attachments.length ? ` · ${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}` : "";
         const reopen = () =>
           openCompose({
@@ -69,6 +75,8 @@ export function PendingSends({
             body: s.bodyText,
             attachments: s.attachments,
             replyTo: s.replyKey ?? undefined,
+            // Still a follow-up, so sending it closes what it was written to close.
+            origin: s.origin === "follow_up" ? "follow_up" : undefined,
           });
         return (
           <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -85,7 +93,7 @@ export function PendingSends({
               </p>
             </div>
             <div className="flex items-center gap-1">
-              {s.status === "queued" && s.scheduledFor && canEdit && (
+              {(s.scheduledFor || (s.retrying && s.failureKind !== "ambiguous")) && canEdit && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -93,9 +101,9 @@ export function PendingSends({
                   onClick={() =>
                     act(async () => {
                       // Take it off the schedule first: two copies must never be possible.
-                      const { result } = await cancelEmailSendAction(s.id);
+                      const { result } = await cancelEmailSendAction(s.id, true);
                       if (result === "canceled") reopen();
-                      else toast.message("Already sent");
+                      else toast.message(result === "maybe_sent" ? TOAST_COPY.mayHaveSent : "Already sent");
                     })
                   }
                 >
@@ -110,7 +118,13 @@ export function PendingSends({
                   onClick={() =>
                     act(async () => {
                       const { result } = await cancelEmailSendAction(s.id);
-                      toast.message(result === "canceled" ? "Canceled — nothing went out" : "Already sent");
+                      toast.message(
+                        result === "canceled"
+                          ? "Canceled — nothing went out"
+                          : result === "maybe_sent"
+                            ? TOAST_COPY.mayHaveSent
+                            : "Already sent"
+                      );
                     })
                   }
                 >

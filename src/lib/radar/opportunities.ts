@@ -18,7 +18,6 @@
  * Openings are not searched here: the job feed already pairs a role with the person to ask
  * (`job_posting` cards from `src/lib/radar/signals/internal.ts`).
  */
-import { createHash } from "node:crypto";
 import { eventsListReplySchema, programsListReplySchema } from "@/lib/ai-reply-schemas";
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -38,7 +37,9 @@ import { orgKeysFor } from "@/lib/warm-paths";
 import { findWarmPaths } from "@/lib/warm-paths-server";
 import { DISCOVER_SYSTEM, toDiscoveryResult } from "@/lib/web-research";
 import { backgroundSearchRoom } from "@/lib/web-search-budget";
-import type { RadarEvidence, RadarOpportunityKind, RadarPlayType, RadarSteering, RecommendationBucket } from "@/lib/radar/types";
+import type { RadarEvidence, RadarSteering } from "@/lib/radar/types";
+import { dayOnly } from "@/lib/radar/find-day";
+import { scoreOpportunityFind } from "@/lib/radar/opportunity-score";
 import { personTitle } from "@/lib/radar/person-title";
 import { loadContactNetworkNodes, scoreMutualIntroPath } from "@/lib/discovery";
 
@@ -110,7 +111,14 @@ function citedSet(sources: readonly WebSource[]): Set<string> {
 function dateOf(value: unknown): Date | null {
   if (typeof value !== "string") return null;
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (Number.isNaN(d.getTime())) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? dayOnly(d) : d;
+}
+
+/** A page's own start. With no zone and exactly midnight, it published a date and no time. */
+function pageStart(page: EventPageDetails): Date | null {
+  const at = page.startsAt;
+  return at && !page.timezone && at.getTime() % DAY_MS === 0 ? dayOnly(at) : at;
 }
 
 function text(value: unknown, max: number): string | null {
@@ -146,46 +154,6 @@ function steeringBlock(projects: readonly UserProject[], steering: RadarSteering
     parts.push(`Avoid:\n${fenceUntrusted("avoid", allAvoid.join(", "))}`);
   }
   return parts.length ? `\n\n${parts.join("\n\n")}` : "";
-}
-
-/**
- * Deterministic scoring on the same 0-100 scale as contact recommendations so external
- * opportunities rank cleanly inside the unified feed, Morning Briefing, and Digest.
- */
-export function scoreOpportunityFind(opts: {
-  kind: RadarOpportunityKind;
-  startsAt?: Date | null;
-  expiresAt?: Date | null;
-  introducerTier?: "inner" | "mid" | "outer" | null;
-  hasProjectsOrSteering?: boolean;
-  now: Date;
-}): { score: number; baseScore: number; bucket: RecommendationBucket; playType: RadarPlayType; inputsHash: string } {
-  let base = 32;
-  let playType: RadarPlayType = "program_apply";
-  if (opts.kind === "event") {
-    playType = "event_rsvp";
-    const daysOut = opts.startsAt ? Math.max(0, Math.round((opts.startsAt.getTime() - opts.now.getTime()) / DAY_MS)) : 30;
-    base = daysOut <= 3 ? 62 : daysOut <= 7 ? 52 : daysOut <= 21 ? 40 : 32;
-  } else if (opts.kind === "person") {
-    playType = "warm_intro";
-    const tierBonus = opts.introducerTier === "inner" ? 20 : opts.introducerTier === "mid" ? 12 : 4;
-    base = 38 + tierBonus;
-  } else if (opts.kind === "program") {
-    playType = "program_apply";
-    const daysLeft = opts.expiresAt ? Math.max(0, Math.round((opts.expiresAt.getTime() - opts.now.getTime()) / DAY_MS)) : 30;
-    base = daysLeft <= 7 ? 60 : daysLeft <= 14 ? 48 : 34;
-  } else {
-    playType = "referral_ask";
-    base = 42;
-  }
-  if (opts.hasProjectsOrSteering) base += 8;
-  const score = Math.max(0, Math.min(100, base));
-  const bucket: RecommendationBucket = score >= 52 ? "today" : score >= 34 ? "soon" : "later";
-  const inputsHash = createHash("sha256")
-    .update(JSON.stringify({ kind: opts.kind, startsAt: opts.startsAt?.toISOString() ?? null, expiresAt: opts.expiresAt?.toISOString() ?? null, tier: opts.introducerTier ?? null }))
-    .digest("hex")
-    .slice(0, 16);
-  return { score, baseScore: score, bucket, playType, inputsHash };
 }
 
 /**
@@ -258,7 +226,7 @@ async function findEvents(
       // The page's own date beats the search snippet's. A page that will not open (blocked,
       // private, no structured data) leaves the citation as the proof.
       const page = await fetchPage(url).catch(() => null);
-      if (page?.startsAt) startsAt = page.startsAt;
+      startsAt = (page && pageStart(page)) ?? startsAt;
       if (page?.venue) venue = text(page.venue, 200);
     }
     if (startsAt.getTime() <= now.getTime() || startsAt.getTime() > horizon) continue;
@@ -277,7 +245,7 @@ async function findEvents(
       startsAt,
       expiresAt: startsAt,
       ...scored,
-      evidence: [proofOf(url, venue ? `At ${venue}` : "Event page", "event_near_you")],
+      evidence: [{ ...proofOf(url, venue ? `At ${venue}` : "Event page", "event_near_you"), city }],
       dedupeKey: `event:${url}`,
     });
   }
@@ -316,6 +284,7 @@ async function findPeople(
     const orgPaths = key ? (paths.get(key) ?? []) : [];
     const introducer = orgPaths[0];
     let introLabel = introducer ? `${introducer.fullName} ${introducer.reasonLabel}` : null;
+    let introducerName = introducer?.fullName;
     let introducerContactId = introducer?.contactId;
     const altIntroIds = orgPaths.slice(1).map((p) => p.contactId);
 
@@ -333,13 +302,13 @@ async function findPeople(
       );
       if (mutualRes.bestIntroPath) {
         introducerContactId = mutualRes.bestIntroPath.introducerContactId;
-        introLabel = `${mutualRes.bestIntroPath.introducerName} ${mutualRes.bestIntroPath.relationshipContext}`;
+        introducerName = mutualRes.bestIntroPath.introducerName;
+        introLabel = `${introducerName} may know them (${mutualRes.bestIntroPath.relationshipContext})`;
       }
     }
 
     // No introducer, or the "new" person is someone they already know.
-    if (!introducerContactId || !introLabel) continue;
-    const introducerName = introducer?.fullName || introLabel.split(" ")[0];
+    if (!introducerContactId || !introducerName || !introLabel) continue;
     if (introducerName.toLowerCase() === c.fullName.toLowerCase()) continue;
 
     const url = safeHttpUrl(c.url)!;

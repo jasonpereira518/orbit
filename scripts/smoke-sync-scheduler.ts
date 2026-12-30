@@ -485,6 +485,53 @@ run(async () => {
     check("and it left the queue", enriched.enrich_due_at === null);
   }
 
+  // --- A standing meeting is logged each time it happens, without the sync token's help ------
+  {
+    const USER = "sched-standing";
+    const db = await getDb();
+    await seed(USER);
+    await db.execute(sql`INSERT INTO contacts (user_id, full_name, email) VALUES (${USER}, 'Ada Lovelace', 'ada@analytical.io')`);
+    const instance = (at: number, email: string, name: string) => ({
+      id: `weekly_${at}`,
+      iCalUID: "weekly@google.com",
+      recurringEventId: "weekly",
+      status: "confirmed",
+      summary: "Weekly 1:1",
+      start: { dateTime: new Date(at).toISOString() },
+      end: { dateTime: new Date(at + 1_800_000).toISOString() },
+      originalStartTime: { dateTime: new Date(at).toISOString() },
+      attendees: [
+        { email: `${USER}@example.com`, self: true, responseStatus: "accepted" },
+        { email, displayName: name, responseStatus: "accepted" },
+      ],
+    });
+    const HOUR = 3_600_000;
+    const items = [
+      instance(Date.now() - 5 * HOUR, "ada@analytical.io", "Ada Lovelace"),
+      instance(Date.now() + 5 * HOUR, "ada@analytical.io", "Ada Lovelace"),
+      instance(Date.now() - 4 * HOUR, "gone@example.org", "Gone Person"),
+    ];
+    // The provider reports no change at all: every page is empty, only the window holds the meetings.
+    const { deps } = depsFor(new Map([[USER, "ok"]]));
+    const withWindow: SyncDeps = { ...deps, fetchWindow: (async () => ({ items, complete: true })) as never };
+    const again = async () => {
+      await db.execute(sql`UPDATE gmail_connections SET next_sync_at = now() - interval '1 minute' WHERE user_id = ${USER}`);
+      await runSyncPass({ deps: withWindow });
+      return rowsOf<{ contacts: number; meetings: number }>(
+        await db.execute(sql`
+          SELECT (SELECT count(*)::int FROM contacts WHERE user_id = ${USER}) AS contacts,
+                 (SELECT count(*)::int FROM interactions WHERE user_id = ${USER}) AS meetings`)
+      )[0]!;
+    };
+    await again();
+    await db.execute(sql`UPDATE calendar_sources SET last_synced_at = now() - interval '1 day' WHERE user_id = ${USER}`);
+    const ran = await again();
+    check("today's meeting is logged; the one still to come is not", ran.meetings === 1, JSON.stringify(ran));
+    check("and nobody is added back from it", ran.contacts === 1, JSON.stringify(ran));
+    await db.execute(sql`UPDATE calendar_sources SET last_synced_at = now() - interval '1 day' WHERE user_id = ${USER}`);
+    check("reading it again logs nothing new", (await again()).meetings === 1);
+  }
+
   // --- Microsoft: a real grant is not read as "no calendar scope" ---------------------------------
   //
   // Microsoft echoes Graph scopes as short names or full URIs, in any case. A case-sensitive
@@ -543,6 +590,53 @@ run(async () => {
     check("the look-alike is disarmed with a reason the user can act on", /reconnect/i.test((await readMs(lookalikeId)).sync_error ?? ""));
     check("a look-alike scope is not calendar access", (await readMs(lookalikeId)).next_sync_at === null && !fetchedFor.includes("sched-ms-lookalike"));
     await db.execute(sql`DELETE FROM outlook_connections WHERE user_id LIKE 'sched-ms-%'`);
+  }
+
+  // --- One calendar that cannot be read does not stop the others ---------------------------------
+  for (const provider of ["google", "microsoft"] as const) {
+    await clearAll();
+    const db = await getDb();
+    const user = `sched-many-${provider}`;
+    const table = sql.raw(provider === "google" ? "gmail_connections" : "outlook_connections");
+    const main = provider === "google" ? "primary" : "default";
+    const scope = provider === "google" ? CALENDAR_SCOPE : "Calendars.Read";
+    const [conn] = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        INSERT INTO ${table} (user_id, email_address, access_token_encrypted, status, scopes, next_sync_at, sync_failures)
+        VALUES (${user}, ${user + "@example.com"}, 'enc', 'active', ${scope}, ${new Date(Date.now() - 60_000)}, 0)
+        RETURNING id
+      `)
+    );
+    for (const [i, calendarId] of [main, "unshared", "team"].entries()) {
+      await db.execute(sql`
+        INSERT INTO calendar_sources (user_id, provider, connection_id, calendar_id, enabled, created_at)
+        VALUES (${user}, ${provider}, ${conn.id}, ${calendarId}, 1, ${new Date(Date.now() - 60_000 + i * 1000)})
+      `);
+    }
+    let brokenIds = ["unshared"];
+    const page = async ({ calendarId }: { calendarId?: string }) => {
+      if (brokenIds.includes(String(calendarId))) throw new Error("Calendar 403: no longer shared with you");
+      return emptyPage();
+    };
+    const { deps } = depsFor(new Map());
+    deps.getMicrosoftAccessToken = async (userId: string) => `stub-token:${userId}`;
+    deps.fetchPage = page as SyncDeps["fetchPage"];
+    deps.fetchMicrosoftPage = page as SyncDeps["fetchMicrosoftPage"];
+    const read = async () =>
+      rowsOf<{ calendar_id: string }>(
+        await db.execute(sql`SELECT calendar_id FROM calendar_sources WHERE connection_id = ${conn.id} AND last_synced_at IS NOT NULL ORDER BY created_at`)
+      ).map((r) => r.calendar_id).join();
+    const failuresNow = async () =>
+      Number(rowsOf<{ n: number }>(await db.execute(sql`SELECT sync_failures AS n FROM ${table} WHERE id = ${conn.id}`))[0].n);
+
+    const stats = await runSyncPass({ deps });
+    check(`${provider}: the calendars after a broken one are still read`, (await read()) === `${main},team`, await read());
+    check(`${provider}: …and it does not walk the connection toward being switched off`, stats.failed === 0 && (await failuresNow()) === 0, JSON.stringify(stats));
+
+    brokenIds = [main, "unshared", "team"];
+    await db.execute(sql`UPDATE ${table} SET next_sync_at = ${new Date(Date.now() - 60_000)} WHERE id = ${conn.id}`);
+    const down = await runSyncPass({ deps });
+    check(`${provider}: when not one can be read, that IS the connection failing`, down.failed === 1 && (await failuresNow()) === 1, JSON.stringify(down));
   }
 
   // --- Microsoft: the address book syncs beside the calendar ---------------------------------------

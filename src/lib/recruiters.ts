@@ -707,6 +707,65 @@ export async function ensureUserLink(input: {
   return { link: created, created: true };
 }
 
+/** Newest first, each once. ponytail: 20 is a display list, not a history; raise it if it reads short. */
+const mergeLists = (fresh: string[], kept: string[] | null) => [...new Set([...fresh, ...(kept ?? [])])].slice(0, 20);
+
+/**
+ * Save what a mailbox scan read about a recruiter on the user's own link, for both the Gmail and
+ * the Outlook scan. A later scan reads only the last few days of mail, so it ADDS to the link:
+ * an empty answer never clears what an earlier scan found, the first email stays the first, and
+ * only a new or still-planned recruiter becomes "contacted" — a status the user moved stays put.
+ */
+export async function saveScannedRecruiter(input: {
+  userId: string;
+  recruiterId: string;
+  source: "gmail" | "outlook";
+  email: string;
+  found: {
+    summary: string | null;
+    companiesMentioned: string[];
+    rolesDiscussed: string[];
+    roleInterviewingFor: string | null;
+    linkedinUrl: string | null;
+  };
+  /** When each message read was sent, in ms. */
+  dates: number[];
+  messageCount: number;
+  gmailThreadId?: string | null;
+}) {
+  const { found } = input;
+  const { link } = await ensureUserLink({
+    userId: input.userId,
+    recruiterId: input.recruiterId,
+    source: input.source,
+    // From THIS user's mailbox: it belongs on their own link whether or not they share.
+    email: input.email,
+    linkedinUrl: found.linkedinUrl,
+  });
+  const dates = [...input.dates, link.firstEmailAt?.getTime(), link.lastEmailAt?.getTime()].filter(
+    (d): d is number => typeof d === "number"
+  );
+  const loggedByHand = link.source === "manual" || link.source === "chat";
+  const db = await getDb();
+  await db
+    .update(userRecruiterLinks)
+    .set({
+      status: link.status === "planned" ? "contacted" : link.status,
+      aiSummary: found.summary || link.aiSummary,
+      companiesMentioned: mergeLists(found.companiesMentioned, link.companiesMentioned),
+      rolesDiscussed: mergeLists(found.rolesDiscussed, link.rolesDiscussed),
+      // The role on a recruiter they logged themselves is their own words.
+      roleInterviewingFor: (loggedByHand && link.roleInterviewingFor) || found.roleInterviewingFor || link.roleInterviewingFor,
+      // Not a sum: a later scan reads some of the same messages again.
+      emailCount: Math.max(input.messageCount, link.emailCount ?? 0),
+      firstEmailAt: dates.length ? new Date(Math.min(...dates)) : null,
+      lastEmailAt: dates.length ? new Date(Math.max(...dates)) : null,
+      gmailThreadId: input.gmailThreadId || link.gmailThreadId,
+      updatedAt: new Date(),
+    })
+    .where(eq(userRecruiterLinks.id, link.id));
+}
+
 function matchesQuery(q: string) {
   const pattern = `%${escapeLike(q)}%`;
   return or(

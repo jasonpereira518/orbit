@@ -21,6 +21,7 @@ const LABEL = "Fetching LinkedIn photos";
 const SESSION_KEY = "orbit:avatar-backfill-ran";
 
 export const AVATARS_UPDATED_EVENT = "orbit:avatars-updated";
+export const CONTACTS_IMPORTED_EVENT = "orbit:contacts-imported";
 
 export type AvatarsUpdatedDetail = {
   contactIds: string[];
@@ -69,20 +70,22 @@ export function AvatarBackfill() {
   const running = useRef(false);
 
   useEffect(() => {
-    if (running.current) return;
-    // Once per tab session: remounts on soft-nav used to re-POST the whole-network probe.
-    try {
-      if (sessionStorage.getItem(SESSION_KEY)) return;
-    } catch {
-      // private mode / blocked storage — still run once this mount
-    }
-    running.current = true;
-
     const controller = new AbortController();
     let idleId: number | undefined;
     let timeoutId: number | undefined;
+    let inFlight = false;
+
+    let alreadyRan = false;
+    try {
+      alreadyRan = Boolean(sessionStorage.getItem(SESSION_KEY));
+    } catch {
+      // private mode / blocked storage — still run once this mount
+    }
 
     async function run() {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      running.current = true;
       try {
         sessionStorage.setItem(SESSION_KEY, "1");
       } catch {
@@ -221,15 +224,35 @@ export function AvatarBackfill() {
       }
     }
 
+    const runSafe = () => {
+      void run().finally(() => {
+        inFlight = false;
+        running.current = false;
+      });
+    };
+
+    const onImported = () => {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        /* ignore */
+      }
+      runSafe();
+    };
+    window.addEventListener(CONTACTS_IMPORTED_EVENT, onImported);
+
     const start = () => {
+      if (alreadyRan) return;
       if (typeof window.requestIdleCallback === "function") {
-        idleId = window.requestIdleCallback(() => void run(), { timeout: 5_000 });
+        idleId = window.requestIdleCallback(runSafe, { timeout: 5_000 });
       } else {
-        timeoutId = window.setTimeout(() => void run(), 2_000);
+        timeoutId = window.setTimeout(runSafe, 2_000);
       }
     };
-    if (document.readyState === "complete") start();
-    else window.addEventListener("load", start, { once: true });
+    if (!alreadyRan) {
+      if (document.readyState === "complete") start();
+      else window.addEventListener("load", start, { once: true });
+    }
 
     return () => {
       controller.abort();
@@ -239,6 +262,7 @@ export function AvatarBackfill() {
       }
       if (timeoutId != null) window.clearTimeout(timeoutId);
       window.removeEventListener("load", start);
+      window.removeEventListener(CONTACTS_IMPORTED_EVENT, onImported);
       // Real work stops here — don't leave a "running" card behind.
       if (getBackgroundJob(JOB_ID)?.status === "running") {
         dismissBackgroundJob(JOB_ID);

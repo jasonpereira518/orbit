@@ -58,7 +58,7 @@ export function SettingsSection({
       aria-labelledby={headingId}
       className={cn(
         "space-y-4",
-        surface === "card" && "rounded-2xl border border-border/70 bg-card p-6",
+        surface === "card" && "panel p-6",
         className
       )}
     >
