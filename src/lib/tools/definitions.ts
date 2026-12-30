@@ -51,7 +51,7 @@ import {
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
 import { mailReminderSql } from "@/lib/assistants/mail-about";
-import { descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor, withoutFindReasons } from "@/lib/assistants/share-data";
+import { askMail, descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor, withoutFindReasons } from "@/lib/assistants/share-data";
 import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
@@ -207,8 +207,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     async run(userId, args: { contactId: string }, ctx) {
       const db = await getDb();
       const wide = ctx.surface === "chat";
+      const hasMail = askMail(userId);
       // Asked before the words are read: see `descriptionsHeldBack`.
-      const describe = wide || !(await descriptionsHeldBack(userId, [args.contactId])).size;
+      const describe = wide || !(await descriptionsHeldBack(userId, [args.contactId], hasMail)).size;
       // Both reads at once: the interactions are scoped by userId too, so a contact that is
       // not the caller's reads nothing of anyone else's and the result is simply discarded.
       const [stored, recent] = await Promise.all([
@@ -255,7 +256,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // whole thing — it is one person, asked for by id, and the answer is only as good as
       // the record it was given.
       const contact = wide ? stored : sharedFields(stored);
-      const [notes] = wide ? [stored.notes] : await withoutFindReasons(userId, [stored.notes]);
+      const [notes] = wide ? [stored.notes] : await withoutFindReasons(userId, [stored.notes], hasMail);
       const noteCap = wide ? Number.POSITIVE_INFINITY : 2000;
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>

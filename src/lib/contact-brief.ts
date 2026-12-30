@@ -593,7 +593,7 @@ export async function generateAndStoreContactBrief(
     const written = await getContactBrief(userId, contactId);
     // One that may hold mail is written again. Its hash can't clear it: the gate below keeps an
     // old text under a new hash.
-    const mayHoldMail = written !== null && written.mailFree !== 1 && (await descriptionsHeldBack(userId, [contactId], async () => mail)).has(contactId);
+    const mayHoldMail = written !== null && written.mailFree !== 1 && (await descriptionsHeldBack(userId, [contactId], accountMail, async () => mail)).has(contactId);
     const onFile = mayHoldMail ? null : written;
     if (onFile?.inputHash === inputHash) {
       // Same question, same answer: mark it current so the page stops asking, and skip the

@@ -12,6 +12,7 @@ import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
   cardTouchesMail,
   hasHeldFields,
+  isEmail,
   isMailConversation,
   isMailRecruiter,
   isMailReminder,
@@ -245,6 +246,9 @@ describe("events and recruiters", () => {
       [false, { source: "capture" }],
       [false, { source: null }],
     ] as const) assert.equal(isMailConversation(row(over), nameable), want, JSON.stringify(over));
+    // By its event alone it is held, and says nothing of mail on the account.
+    assert.equal(isEmail(row({ source: "event", interactionType: "meeting", externalId: "evt:theirs:c1" })), false);
+    assert.equal(isEmail(row({ source: "a_new_sync", interactionType: "email", externalId: "evt:ours:c1" })), true);
   });
 
   it("knows a person with a held detail, blank or not", () => {

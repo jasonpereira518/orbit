@@ -10,9 +10,9 @@ import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
-import { anyHoldsMail, anyMail, askMail } from "@/lib/assistants/mail-about";
+import { anyHoldsMail, anyMail, askMail, type AskMail } from "@/lib/assistants/mail-about";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
-import { listActiveProjectsForUser, settleProjectMarks, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
+import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
 
 const DAY_MS = 86_400_000;
@@ -38,7 +38,7 @@ type ActivitySnippet = {
  * Loads recent communications and notes since a given date (or fallback window), and whether any
  * of it is mail. The projects are for the owner, so mail is read; an assistant is told by the mark.
  */
-async function loadRecentActivity(userId: string, since: Date): Promise<{ snippets: ActivitySnippet[]; hasMail: boolean }> {
+async function loadRecentActivity(userId: string, since: Date, accountMail: AskMail): Promise<{ snippets: ActivitySnippet[]; hasMail: boolean }> {
   const db = await getDb();
   const snippets: ActivitySnippet[] = [];
 
@@ -128,7 +128,7 @@ async function loadRecentActivity(userId: string, since: Date): Promise<{ snippe
   const conversations = recentInteractions.map((row) => ({ interactionType: row.interaction_type, source: row.source, direction: row.direction, externalId: row.external_id }));
   const hasMail =
     recentEmails.length > 0 ||
-    (await anyMail(userId, conversations).catch((err) => {
+    (await anyMail(userId, conversations, accountMail).catch((err) => {
       reportError(err, { where: "loadRecentActivity", userId });
       return true;
     }));
@@ -202,16 +202,12 @@ export async function extractActiveProjectsForUser(
   options: { since?: Date; force?: boolean; goals?: string[]; existingProjects?: UserProject[] } = {}
 ): Promise<UserProject[]> {
   try {
-    // First, and with or without AI access, while the account can still say what an unmarked project may hold.
-    const settled = await settleProjectMarks(userId).catch((err) => {
-      reportError(err, { where: "settleProjectMarks", userId });
-      return null;
-    });
+    const accountMail = askMail(userId);
     const since = options.since ?? new Date(Date.now() - LOOKBACK_DEFAULT_DAYS * DAY_MS);
 
     // Without AI access we never scan activity snippets (heuristic fallback only inspects goals/existing rows).
     const [{ snippets, hasMail }, goals, existingProjects] = await Promise.all([
-      access ? loadRecentActivity(userId, since) : Promise.resolve({ snippets: [] as ActivitySnippet[], hasMail: false }),
+      access ? loadRecentActivity(userId, since, accountMail) : Promise.resolve({ snippets: [] as ActivitySnippet[], hasMail: false }),
       options.goals ? Promise.resolve(options.goals) : listActiveGoalTextsForUser(userId),
       options.existingProjects ? Promise.resolve(options.existingProjects) : listActiveProjectsForUser(userId),
     ]);
@@ -244,10 +240,8 @@ export async function extractActiveProjectsForUser(
     }
 
     const prompt = buildProjectExtractionPrompt(snippets, goals, existingProjects);
-    // The projects on file are in the prompt too, with whatever they were written from. The caller
-    // can have read them before they were marked.
-    const accountMail = askMail(userId);
-    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput ?? settled), accountMail)) ? 1 : 0;
+    // The projects on file are in the prompt too, with whatever they were written from.
+    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput), accountMail)) ? 1 : 0;
 
     const raw = await completeJson(userId, {
       system: prompt.system,

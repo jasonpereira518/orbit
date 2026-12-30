@@ -9,7 +9,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, events, reminders } from "@/db/schema";
-import { askMail, descriptionsHeldBack, hasHeldProjects, heldOpportunityIds, mailAbout, withoutFindReasons } from "@/lib/assistants/mail-about";
+import { askMail, descriptionsHeldBack, hasHeldProjects, heldOpportunityIds, withoutFindReasons } from "@/lib/assistants/mail-about";
 import { judgeCards, mailReportedEvents, type RadarCard } from "@/lib/assistants/share-cards";
 import { findIsShared } from "@/lib/assistants/share-saves";
 import {
@@ -238,7 +238,7 @@ export async function sharedCards<T extends RadarCard>(userId: string, cards: re
     hasMail,
     heldProjects: () => hasHeldProjects(userId, hasMail),
     heldOpportunities: (ids) => heldOpportunityIds(userId, ids, hasMail),
-    heldDescriptions: (ids) => descriptionsHeldBack(userId, ids, (unmarked) => mailAbout(userId, unmarked, hasMail)),
+    heldDescriptions: (ids) => descriptionsHeldBack(userId, ids, hasMail),
   });
   const shown = judged.filter((card) => card !== null);
   return { shown, heldBack: cards.length - shown.length };

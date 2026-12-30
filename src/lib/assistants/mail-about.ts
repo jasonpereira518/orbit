@@ -10,7 +10,7 @@ import { and, eq, inArray, isNotNull, isNull, not, notInArray, or, sql, type SQL
 import { getDb } from "@/db";
 import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, emailEvents, events, interactions, radarOpportunities, reminders, userProjects } from "@/db/schema";
 import { conversationsOf, mailReportedEvents, nameableEvents } from "@/lib/assistants/share-cards";
-import { hasHeldFields, isMailConversation, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
+import { hasHeldFields, isEmail, isMailConversation, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
 import { anySavedFromMail, heldSaves } from "@/lib/assistants/share-saves";
 import { FIELD_KEYS } from "@/lib/contact-fields";
 import { MERGE_UNDONE } from "@/lib/duplicates";
@@ -33,12 +33,6 @@ const origin = { interactionType: interactions.interactionType, source: interact
 const isFrom = (from: Origin) =>
   and(eq(interactions.interactionType, from.interactionType), sql`${interactions.source} is not distinct from ${from.source}::text`, sql`${originId} is not distinct from ${from.externalId}::text`);
 
-/** Whether any of these conversations is mail. */
-export async function anyMail(userId: string, rows: readonly Origin[]): Promise<boolean> {
-  const nameable = await nameableEvents(userId, rows.map(loggedEventId));
-  return rows.some((row) => isMailConversation(row, nameable));
-}
-
 /** A change to someone's details that came out of mail, or doesn't say where from. */
 const mailChange = or(isNull(contactChanges.source), notInArray(contactChanges.source, SHARED_STAMPS));
 
@@ -56,8 +50,22 @@ export function askMail(userId: string): AskMail {
 }
 
 /**
+ * Whether any of these conversations is mail. One logged from an event no longer on file may be, and
+ * counts only where there is mail on the account. An event on file that may not be named is a sign
+ * of that by itself.
+ */
+export async function anyMail(userId: string, rows: readonly Origin[], hasMail: AskMail): Promise<boolean> {
+  if (rows.some((row) => isEmail(row))) return true;
+  const from = rows.map(loggedEventId);
+  const nameable = await nameableEvents(userId, from);
+  return from.some((event) => event !== null && !nameable.has(event)) && (await hasMail());
+}
+
+/**
  * Whether there is any sign of mail on the account, in a fixed number of queries. A mailbox that was
- * never read leaves none. For an assistant's answer use `askMail`: a read that fails throws here.
+ * never read leaves none. A conversation logged from an event since deleted isn't one either, though
+ * it stays held: the event can have been the owner's own. For an assistant's answer use `askMail`: a
+ * read that fails throws here.
  */
 export async function accountHasMail(userId: string): Promise<boolean> {
   const db = await getDb();
@@ -77,8 +85,9 @@ export async function accountHasMail(userId: string): Promise<boolean> {
     db.select({ id: events.id, discoveredVia: events.discoveredVia }).from(events).where(eq(events.userId, userId)),
     anySavedFromMail(userId),
   ]);
-  if (saved || [read, written, changed, reminded, people].some((rows) => rows.length) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
-  return (await mailReportedEvents(userId, found.map((event) => event.id))).size > 0 || (await anyMail(userId, talks));
+  if (saved || [read, written, changed, reminded, people].some((rows) => rows.length)) return true;
+  if (talks.some((row) => isEmail(row)) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
+  return (await mailReportedEvents(userId, found.map((event) => event.id))).size > 0;
 }
 
 /**
@@ -99,6 +108,24 @@ export async function hasHeldProjects(userId: string, hasMail: AskMail = askMail
   return anyHoldsMail(rows.map((row) => row.mark), hasMail);
 }
 
+/** A letter, with its accents, or a digit. An apostrophe or a hyphen between two of them is part of the word. */
+const IN_WORD = "[\\p{L}\\p{M}\\p{N}]";
+/** Finds a reason wherever it stands by itself, and not as part of a longer word: "Founder" isn't in "Founders". */
+function wholeWords(reason: string): RegExp {
+  const at = (edge: string) => new RegExp(edge, "u").test(reason);
+  const [before, after] = [at(`^${IN_WORD}`) ? `(?<!${IN_WORD}['’-]?)` : "", at(`${IN_WORD}$`) ? `(?!['’-]?${IN_WORD})` : ""];
+  return new RegExp(`${before}${reason.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${after}`, "gu");
+}
+
+/** Takes the reasons of the person's Radar finds out of a text. One that holds none comes back as it was. */
+async function reasonCutter(userId: string): Promise<(text: string) => string> {
+  const db = await getDb();
+  const finds = await db.selectDistinct({ why: radarOpportunities.why }).from(radarOpportunities).where(and(eq(radarOpportunities.userId, userId), isNotNull(radarOpportunities.why)));
+  // Cleaned as notes and reminders are when they are written. Longest first, since one can begin like another.
+  const reasons = finds.map(({ why }) => cleanText(why ?? "", Infinity).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  return (text) => reasons.reduce((rest, why) => (rest.includes(why) ? rest.replace(wholeWords(why), "") : rest), text);
+}
+
 /**
  * These texts without the reasons of the person's Radar finds, where there is mail on the account. A
  * reason is the AI's, and saving a find copies it into a contact's notes or a reminder. The words
@@ -106,17 +133,20 @@ export async function hasHeldProjects(userId: string, hasMail: AskMail = askMail
  */
 export async function withoutFindReasons(userId: string, texts: readonly (string | null)[], hasMail: AskMail = askMail(userId)): Promise<Array<string | null>> {
   if (!texts.some((text) => text?.trim())) return [...texts];
-  const db = await getDb();
-  const finds = await db.selectDistinct({ why: radarOpportunities.why }).from(radarOpportunities).where(and(eq(radarOpportunities.userId, userId), isNotNull(radarOpportunities.why)));
-  // Cleaned as notes and reminders are when they are written. Longest first, since one can begin like another.
-  const reasons = finds.map(({ why }) => cleanText(why ?? "", Infinity).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
-  const hasOne = (text: string | null): text is string => text !== null && reasons.some((why) => text.includes(why));
-  if (!texts.some(hasOne) || !(await hasMail())) return [...texts];
-  return texts.map((text) => {
-    if (!hasOne(text)) return text;
-    const left = reasons.reduce((rest, why) => rest.replaceAll(why, ""), text);
-    return left.replace(/\n{3,}/g, "\n\n").trim() || null;
-  });
+  const cut = await reasonCutter(userId);
+  const left = texts.map((text) => text && cut(text));
+  if (left.every((text, i) => text === texts[i]) || !(await hasMail())) return [...texts];
+  return left.map((text, i) => (text === null || text === texts[i] ? text : text.replace(/\n{3,}/g, "\n\n").trim() || null));
+}
+
+/**
+ * Of these people, whoever was saved from a Radar find, or has a find's reason in their notes, where
+ * there is mail on the account. Notes used to go into a description's prompt with the reason in them.
+ */
+async function savedFromFinds(userId: string, people: ReadonlyArray<{ id: string; source: string | null; notes: string | null }>, hasMail: AskMail): Promise<Set<string>> {
+  const cut = people.some((person) => person.source !== "radar" && person.notes?.trim()) ? await reasonCutter(userId) : null;
+  const found = people.filter(({ source, notes }) => source === "radar" || (notes && cut && cut(notes) !== notes));
+  return new Set(found.length && (await hasMail()) ? found.map((person) => person.id) : []);
 }
 
 /** Which of these opportunities came out of mail, can't be traced, or can't be found. */
@@ -124,8 +154,11 @@ export function heldOpportunityIds(userId: string, ids: string[], hasMail: AskMa
   return heldSaves(userId, ids, {
     hasMail,
     heldProjects: () => hasHeldProjects(userId, hasMail),
-    // Only the AI's words on the card it was saved from rest on this, and with mail they are held anyway.
-    heldDescriptions: async (people) => ((await hasMail()) ? new Set(people) : descriptionsHeldBack(userId, people, async () => ({ people: new Set() }))),
+    // Only the AI's words on the card it was saved from rest on this, and with mail they are held
+    // anyway. Without any, a conversation at an event that is gone can still be a sign for its person.
+    // So can an opportunity that can't be traced, but to ask that here would go round in a circle:
+    // someone held only for one counts as clear.
+    heldDescriptions: async (people) => ((await hasMail()) ? new Set(people) : descriptionsHeldBack(userId, people, hasMail, (ids) => mailTalks(userId, ids.filter(isUuid)))),
   });
 }
 
@@ -140,18 +173,10 @@ export type MailAbout = {
   notMail: SQL | undefined;
 };
 
-/** Reads the list for these people, in a fixed number of queries however many they are. */
-export async function mailAbout(userId: string, contactIds: readonly string[], hasMail?: AskMail): Promise<MailAbout> {
-  const ids = [...new Set(contactIds.filter(isUuid))];
-  if (!ids.length) return { people: new Set(contactIds), heldOpportunities: new Set(), clearOpportunities: new Set(), isMail: () => true, notMail: undefined };
+/** The conversations with these people that are mail, and who has one, or a to-do out of one. */
+async function mailTalks(userId: string, ids: string[]) {
   const db = await getDb();
-  const [found, signatures, talks, tasks, reminded, opportunities] = await Promise.all([
-    db.select({ id: contacts.id, source: contacts.source, fieldSources: contacts.fieldSources }).from(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids))),
-    // A detail read out of mail and typed over since. The log is older than that reading, so it has them all.
-    db
-      .selectDistinct({ contactId: contactChanges.contactId })
-      .from(contactChanges)
-      .where(and(eq(contactChanges.userId, userId), inArray(contactChanges.contactId, ids), mailChange)),
+  const [talks, tasks] = await Promise.all([
     db.selectDistinct({ contactId: interactions.contactId, ...origin }).from(interactions).where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids))),
     // A to-do can be about someone other than the person the conversation was with.
     db
@@ -159,6 +184,26 @@ export async function mailAbout(userId: string, contactIds: readonly string[], h
       .from(actionItems)
       .innerJoin(interactions, and(eq(interactions.id, actionItems.interactionId), eq(interactions.userId, userId)))
       .where(and(eq(actionItems.userId, userId), inArray(actionItems.contactId, ids))),
+  ]);
+  const nameable = await nameableEvents(userId, [...talks, ...tasks].map(loggedEventId));
+  const isMail = (row: Origin) => isMailConversation(row, nameable);
+  const mailed = talks.filter(isMail);
+  return { mailed, isMail, people: new Set([...mailed, ...tasks.filter(isMail)].flatMap((row) => row.contactId ?? [])) };
+}
+
+/** Reads the list for these people, in a fixed number of queries however many they are. */
+export async function mailAbout(userId: string, contactIds: readonly string[], hasMail?: AskMail): Promise<MailAbout> {
+  const ids = [...new Set(contactIds.filter(isUuid))];
+  if (!ids.length) return { people: new Set(contactIds), heldOpportunities: new Set(), clearOpportunities: new Set(), isMail: () => true, notMail: undefined };
+  const db = await getDb();
+  const [found, signatures, talks, reminded, opportunities] = await Promise.all([
+    db.select({ id: contacts.id, source: contacts.source, fieldSources: contacts.fieldSources }).from(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids))),
+    // A detail read out of mail and typed over since. The log is older than that reading, so it has them all.
+    db
+      .selectDistinct({ contactId: contactChanges.contactId })
+      .from(contactChanges)
+      .where(and(eq(contactChanges.userId, userId), inArray(contactChanges.contactId, ids), mailChange)),
+    mailTalks(userId, ids),
     // Done or closed ones count here and below: a description may have been written before that.
     db.selectDistinct({ contactId: reminders.contactId }).from(reminders).where(and(eq(reminders.userId, userId), inArray(reminders.contactId, ids), mailReminderSql)),
     db
@@ -166,18 +211,15 @@ export async function mailAbout(userId: string, contactIds: readonly string[], h
       .from(contactOpportunities)
       .where(and(eq(contactOpportunities.userId, userId), inArray(contactOpportunities.contactId, ids))),
   ]);
-  const [nameable, heldOpportunities] = await Promise.all([
-    nameableEvents(userId, [...talks, ...tasks].map(loggedEventId)),
-    heldOpportunityIds(userId, opportunities.map((o) => o.id), hasMail),
-  ]);
-  const isMail = (row: Origin) => isMailConversation(row, nameable);
-  const mailed = talks.filter(isMail);
+  const heldOpportunities = await heldOpportunityIds(userId, opportunities.map((o) => o.id), hasMail);
+  const { mailed, isMail } = talks;
   const known = new Set(found.map((person) => person.id));
-  const signs = [signatures, mailed, tasks.filter(isMail), reminded, opportunities.filter((o) => heldOpportunities.has(o.id))];
+  const signs = [signatures, reminded, opportunities.filter((o) => heldOpportunities.has(o.id))];
   return {
     people: new Set([
       ...contactIds.filter((id) => !known.has(id)),
       ...found.filter(hasHeldFields).map((person) => person.id),
+      ...talks.people,
       ...signs.flat().flatMap((row) => row.contactId ?? []),
     ]),
     heldOpportunities,
@@ -208,7 +250,9 @@ async function everMerged(userId: string, ids: string[]): Promise<Set<string>> {
  * other is held for someone on the list, and where the signs may be gone:
  * - it names a conversation no longer on file, which may have been the mail;
  * - its person was ever merged with somebody, undone or not. A merge moves a description, or what
- *   it was written from, to another person, and leaves most of the signs of mail behind.
+ *   it was written from, to another person, and leaves most of the signs of mail behind;
+ * - there is mail on the account, and its person's notes held the reason of a Radar find or may
+ *   have (`savedFromFinds`). That isn't mail about them, so it changes nothing for a new one.
  *
  * Ask this before reading a description. A new one, marked, can be written between the two, and
  * the old words would go out under its mark. `mail` gives the list for these people, for a caller
@@ -217,13 +261,16 @@ async function everMerged(userId: string, ids: string[]): Promise<Set<string>> {
 export async function descriptionsHeldBack(
   userId: string,
   contactIds: readonly string[],
-  mail: (ids: readonly string[]) => Promise<Pick<MailAbout, "people">> = (ids) => mailAbout(userId, ids)
+  hasMail: AskMail = askMail(userId),
+  mail: (ids: readonly string[]) => Promise<Pick<MailAbout, "people">> = (ids) => mailAbout(userId, ids, hasMail)
 ): Promise<Set<string>> {
   if (!contactIds.length) return new Set();
   const db = await getDb();
   const rows = await db
     .select({
       id: contacts.id,
+      source: contacts.source,
+      notes: contacts.notes,
       mergeUndone: contacts.mergeUndone,
       mailFree: contactBriefs.mailFree,
       basis: contactBriefs.basisInteractionId,
@@ -243,5 +290,7 @@ export async function descriptionsHeldBack(
     conversationsOf(userId, unmarked.flatMap((id) => named.get(id) ?? [])),
   ]);
   const still = new Set(onFile.map((row) => row.id));
-  return new Set(unmarked.filter((id) => people.has(id) || merged.has(id) || undone.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
+  const held = new Set(unmarked.filter((id) => people.has(id) || merged.has(id) || undone.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
+  const others = rows.filter((row) => !marked.has(row.id) && !held.has(row.id));
+  return new Set([...held, ...(await savedFromFinds(userId, others, hasMail))]);
 }

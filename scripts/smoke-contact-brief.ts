@@ -37,7 +37,7 @@ import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import { SKIP_GATE_TUNING } from "../src/lib/decisions/catalog";
 import type { Engines } from "../src/lib/decisions/engine";
-import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { checker } from "./smoke/check";
 import { buildRecentDiscussions, clampStanding, generateAndStoreContactBrief, getContactBrief, goalFitOutOfDate, isBriefStale, sanitizeGoalFit } from "../src/lib/contact-brief";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -483,6 +483,9 @@ async function mailPath() {
     };
     const clean = await hashOf(withReason);
     expect("with no mail on the account it is in the prompt", clean.reason && clean.own, lastPrompt);
+    await unmarked(clean.id, { inputHash: clean.inputHash });
+    expect("  and an old text written from it isn't held, or written again", !(await isHeld(clean.id)) && (await rewrite(clean.id)) === 0 && (await onFile(clean.id)).mailFree === 1);
+    await unmarked(clean.id, { inputHash: HASHES_BEFORE.full });
     expect("  and notes without one are asked about as before", (await hashOf("Climbs on Tuesdays.")).inputHash === HASHES_BEFORE.full);
     const mailed = await bystander();
     await email(mailed, "about someone else");
@@ -490,6 +493,16 @@ async function mailPath() {
     expect("once there is mail on it, about anyone, the reason is left out and the owner's own words stay", !cut.reason && cut.own && cut.mailFree === 1, lastPrompt);
     expect("  which leaves the same words as notes that never had it", cut.inputHash === HASHES_BEFORE.full, String(cut.inputHash));
     expect("  and notes without one are still asked about as before", (await hashOf("Climbs on Tuesdays.")).inputHash === HASHES_BEFORE.full);
+    // The hash is the one a new text has, so only what the notes hold says the old one may repeat it.
+    expect("  an old text that may repeat it is held, and written again though its hash matches", (await isHeld(clean.id)) && (await rewrite(clean.id)) === 1 && (await onFile(clean.id)).standing === "Nothing is open.");
+    expect("  in the same words as ever, and is marked and shared then", (await onFile(clean.id)).inputHash === HASHES_BEFORE.full && (await onFile(clean.id)).mailFree === 1 && !(await isHeld(clean.id)), lastPrompt);
+    const found = (await hashOf("Climbs on Tuesdays.")).id;
+    await unmarked(found, { inputHash: HASHES_BEFORE.full });
+    expect("  one about someone Orbit knew before isn't", !(await isHeld(found)) && (await rewrite(found)) === 0);
+    await db.update(contacts).set({ source: "radar" }).where(eq(contacts.id, found));
+    await unmarked(found, { inputHash: HASHES_BEFORE.full });
+    expect("  one about someone saved from a find is, whatever their notes say now", (await isHeld(found)) && (await rewrite(found)) === 1);
+    expect("    and it is in the same words as well", (await onFile(found)).inputHash === HASHES_BEFORE.full && lastPrompt.includes("(from Stripe)"), lastPrompt);
     const only = await person({ notes: WHY });
     expect("  with nothing else to write from, nothing is asked", (await rewrite(only, { force: true })) === 0 && !(await getContactBrief(MAILED, only)));
     const alone = await person({ company: "Larkspur", notes: withReason });
@@ -601,6 +614,9 @@ async function mailPath() {
     const asked = nothingNew.jev.asked;
     expect("someone with mail and no mark is written again without that question",
       (await rewrite(id, nothingNew)) === 1 && nothingNew.jev.asked === asked && (await onFile(id)).mailFree === 1 && (await onFile(id)).standing === "Nothing is open.");
+    const fromFind = await person({ company: "Larkspur", source: "radar" });
+    await unmarked(fromFind);
+    expect("  so is someone saved from a find", (await rewrite(fromFind, nothingNew)) === 1 && nothingNew.jev.asked === asked && (await onFile(fromFind)).standing === "Nothing is open.");
     await conversation(id, { source: "capture", aiSummary: "A new note." });
     expect("  and once marked, it is asked again", (await rewrite(id, nothingNew)) === 0 && nothingNew.jev.asked === asked + 1 && (await onFile(id)).mailFree === 1);
   } finally {
@@ -653,6 +669,34 @@ async function mailPath() {
     expect("  a marked one is not held", !(await isHeld(id)));
   }
 
+  console.log("\nWhat asking about a description costs");
+  {
+    const WHY = "FIND-REASON: they both race kites";
+    const about = async (fields: Partial<typeof contacts.$inferInsert>, mail = false) => {
+      const id = await person(fields);
+      if (mail) await email(id, "MAIL-MARKER");
+      await unmarked(id);
+      let asked = 0;
+      startQueryCount({ captureText: true });
+      const held = await descriptionsHeldBack(MAILED, [id], async () => ((asked += 1), true));
+      stopQueryCount();
+      return [held.has(id), asked, capturedQueries().filter((q) => /"why" from "radar_opportunities"/.test(q)).length].join();
+    };
+    // [whether it is held, times mail is asked about, reads of the finds' reasons]
+    const notes = await about({ notes: "Climbs." });
+    expect("mail isn't asked about for the owner's own notes", notes === "false,0,1", notes);
+    const none = [await about({}), await about({ notes: "  " })].join(" ");
+    expect("  and nothing is where there are none", none === "false,0,0 false,0,0", none);
+    await db.insert(radarOpportunities).values({ userId: MAILED, kind: "person", title: "Noor Haddad", why: WHY, dedupeKey: "noor", status: "saved" });
+    const reason = await about({ notes: WHY });
+    expect("  it is for a reason in them", reason === "true,1,1", reason);
+    const found = await about({ source: "radar", notes: WHY });
+    expect("  and for someone saved from a find, whose notes needn't be looked at", found === "true,1,0", found);
+    const already = await about({ source: "radar", notes: WHY }, true);
+    expect("  nothing more is asked about someone held anyway", already === "true,0,0", already);
+    await db.delete(radarOpportunities).where(eq(radarOpportunities.userId, MAILED));
+  }
+
   console.log("\nA whole list of people");
   {
     const [clean, mailed, marked, never] = [await person(), await person(), await person(), await person()];
@@ -670,7 +714,8 @@ async function mailPath() {
       await descriptionsHeldBack(MAILED, ids);
       return stopQueryCount();
     };
-    // Everyone, with every sign among them, then as many again: the same questions, asked once each.
+    // Everyone, with every sign among them and someone saved from a find, for whom the account is
+    // asked about mail as well. Then as many again: the same questions, asked once each.
     const more: string[] = [];
     while (more.length < everyone.length) {
       const id = await person();
@@ -679,7 +724,7 @@ async function mailPath() {
       more.push(id);
     }
     const [some, all] = [await cost(everyone), await cost([...everyone, ...more])];
-    t.check("the cost doesn't grow with the list", all === some && all < 16, `${some} for ${everyone.length}, ${all} for ${everyone.length + more.length}`);
+    t.check("the cost doesn't grow with the list", all === some && all < 26, `${some} for ${everyone.length}, ${all} for ${everyone.length + more.length}`);
   }
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await clearMailed();

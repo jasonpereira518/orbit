@@ -143,16 +143,10 @@ async function markUnmarked(userId: string, mark: 0 | 1): Promise<void> {
   await db.update(userProjects).set({ mailInInput: mark }).where(unmarked(userId));
 }
 
-/**
- * Marks every project that has no mark: 1 where there is mail on the account, 0 where there is none.
- * Gives the mark, or null where there was nothing to do.
- */
-export async function settleProjectMarks(userId: string): Promise<0 | 1 | null> {
+/** Marks every project that has no mark: 1 where there is mail on the account, 0 where there is none. */
+export async function settleProjectMarks(userId: string): Promise<void> {
   const hasMail = await mailBehindUnmarked(userId);
-  if (hasMail === null) return null;
-  const mark = hasMail ? 1 : 0;
-  await markUnmarked(userId, mark);
-  return mark;
+  if (hasMail !== null) await markUnmarked(userId, hasMail ? 1 : 0);
 }
 
 /**

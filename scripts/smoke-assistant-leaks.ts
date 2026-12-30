@@ -516,6 +516,10 @@ async function radarText() {
     if (saved.contactId) ids.found = saved.contactId;
   }
   await updateContactForUser(USER, ids.contact, { notes: `Lent me a book.\n\n${RADAR_AI.person}` }, QUIETLY);
+  // A description from before the marks was written from those notes as they stood.
+  const old = { standing: RADAR_AI.person, nextStep: RADAR_AI.person, mailFree: null };
+  await db.update(contacts).set({ aiSummary: RADAR_AI.person, keyFacts: [RADAR_AI.person] }).where(eq(contacts.id, ids.found));
+  await db.insert(contactBriefs).values({ contactId: ids.found, userId: USER, ...old }).onConflictDoUpdate({ target: contactBriefs.contactId, set: old });
 }
 
 async function clear() {
@@ -733,18 +737,20 @@ async function main() {
   check("list_radar_finds keeps a find without its reason", meetup.title === "Meetup downtown" && meetup.why === null && "url" in meetup && "when" in meetup, JSON.stringify(meetup));
   check("  Orbit's chat still reads the reason", (await call("list_radar_finds", {}, "chat")).includes(RADAR_AI.find));
   const savedOn = async (surface: ToolSurface) => {
-    const [own, person, listed, bell] = [
+    const [own, person, listed, bell, dossier, found] = [
       await call("get_contact", { contactId: ids.contact }, surface), await call("get_contact", { contactId: ids.found }, surface),
       await call("list_reminders", { view: "upcoming" }, surface), await call("what_needs_attention", { limit: 15 }, surface),
+      await call("get_dossier", { contactId: ids.found }, surface), await call("search_contacts", { query: "Found Person", limit: 5 }, surface),
     ].map((text) => JSON.parse(text));
     const about = (rows: Row[]) => rows.find((r) => r.title === "Apply: Found program");
-    return JSON.stringify([own.notes, person.notes, about(listed)?.description, about(bell.items)?.detail]);
+    const described = [person.summary, found.find((r: Row) => r.id === ids.found)?.summary, dossier.contact.aiSummary, dossier.brief?.standing ?? null];
+    return JSON.stringify([own.notes, person.notes, about(listed)?.description, about(bell.items)?.detail, ...described]);
   };
   const [savedOnMcp, savedOnChat] = [await savedOn("mcp"), await savedOn("chat")];
-  check("a saved find's reason is cut from the notes and the reminder it was copied to, and nothing else is",
-    savedOnMcp === JSON.stringify(["Lent me a book.", null, "https://x.example/program", "https://x.example/program"]), savedOnMcp);
+  check("a saved find's reason is cut from the notes and the reminder it was copied to, and a description that may repeat it is held",
+    savedOnMcp === JSON.stringify(["Lent me a book.", null, "https://x.example/program", "https://x.example/program", null, null, null, null]), savedOnMcp);
   check("  Orbit's chat still reads it",
-    savedOnChat === JSON.stringify([`Lent me a book.\n\n${RADAR_AI.person}`, RADAR_AI.person, `${RADAR_AI.program}\nhttps://x.example/program`, `${RADAR_AI.program}\nhttps://x.example/program`]), savedOnChat);
+    savedOnChat === JSON.stringify([`Lent me a book.\n\n${RADAR_AI.person}`, RADAR_AI.person, `${RADAR_AI.program}\nhttps://x.example/program`, `${RADAR_AI.program}\nhttps://x.example/program`, ...Array(4).fill(RADAR_AI.person)]), savedOnChat);
   // The briefing gives its best three, so for this they come first.
   const db = await getDb();
   const ranked = (by: number) => db.update(recommendations).set({ score: sql`score + ${by}` }).where(and(eq(recommendations.userId, USER), eq(recommendations.kind, "opportunity"), eq(recommendations.bucket, "soon"), sql`score < 60 or score > 100`));

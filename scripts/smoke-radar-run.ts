@@ -460,7 +460,8 @@ run(async () => {
   // encounter per contact (met_recently). Neither grows with the size of the network.
   // 44 (Refresh now's progress): plus one best-effort `radar_runs` UPDATE per stage the run enters
   // (at most 9) and per draft (at most 5), a constant that does not grow with the network.
-  check("and a bounded number of them", statements <= 44, String(statements));
+  // 45: plus one look for projects from before there were marks (`settleProjectMarks`), at the start of every run.
+  check("and a bounded number of them", statements <= 45, String(statements));
 
   // Back to the named cast, so the caps are decided by the people the checks below name.
   const named = Object.values(ids);

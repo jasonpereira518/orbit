@@ -147,13 +147,18 @@ export function loggedEventId(row: Pick<ConversationRow, "source" | "externalId"
 }
 
 /**
- * Whether a conversation's words are mail, for the list in `mail-about.ts`: an email, one from a
- * source Orbit doesn't know, or one named after an event that may not be named. Imported messages
+ * Whether a conversation is an email, or one from a source Orbit doesn't know. Imported messages
  * aren't mail: a description may be written from them.
  */
+export function isEmail(row: Omit<ConversationRow, "aiSummary">): boolean {
+  const words = textClassOf(row);
+  return words === "mail" || (words === "raw" && row.interactionType === "email");
+}
+
+/** Whether a conversation's words are mail, for the list in `mail-about.ts`: it is an email, or named after an event that may not be named. */
 export function isMailConversation(row: Omit<ConversationRow, "aiSummary">, nameable: ReadonlySet<string>): boolean {
-  const [words, event] = [textClassOf(row), loggedEventId(row)];
-  return words === "mail" || (words === "raw" && row.interactionType === "email") || (event !== null && !nameable.has(event));
+  const event = loggedEventId(row);
+  return isEmail(row) || (event !== null && !nameable.has(event));
 }
 
 export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
