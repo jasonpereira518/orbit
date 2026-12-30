@@ -5611,7 +5611,7 @@
     "body": {
       "ok": true,
       "data": {
-        "contractVersion": 1,
+        "contractVersion": 2,
         "user": {
           "name": "Demo User",
           "email": "demo@orbit.local",
@@ -6387,7 +6387,7 @@
     "body": {
       "ok": true,
       "data": {
-        "contractVersion": 1,
+        "contractVersion": 2,
         "user": {
           "name": "Demo User",
           "email": "demo@orbit.local",

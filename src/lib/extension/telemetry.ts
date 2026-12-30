@@ -54,6 +54,7 @@ export type ExtensionAction =
   | "log_connections"
   | "starters"
   | "schedule_follow_up"
+  | "complete_reminder"
   | "save_activity"
   | "scan_activity";
 

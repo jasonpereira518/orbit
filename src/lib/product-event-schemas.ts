@@ -118,7 +118,7 @@ export const eventSchemas = {
     paint_to_interactive_ms: ms.max(CLIENT_TIMING_CAP_MS),
   }),
   extension_installed: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/), browser: z.enum(["chrome", "edge", "brave", "arc", "other"]) }),
-  extension_action: z.object({ action: z.enum(["save_person", "log_interaction", "open_profile", "event_roster", "log_connections", "starters", "schedule_follow_up", "save_activity", "scan_activity"]), site: z.enum(["linkedin", "gmail", "luma", "partiful", "other"]), ok: z.boolean() }),
+  extension_action: z.object({ action: z.enum(["save_person", "log_interaction", "open_profile", "event_roster", "log_connections", "starters", "schedule_follow_up", "complete_reminder", "save_activity", "scan_activity"]), site: z.enum(["linkedin", "gmail", "luma", "partiful", "other"]), ok: z.boolean() }),
   extension_uninstalled: z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }),
 
   // Monetization

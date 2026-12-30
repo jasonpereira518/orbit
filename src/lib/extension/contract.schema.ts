@@ -21,6 +21,7 @@ import type {
   FollowUpRequest,
   LogInteractionRequest,
   PageContext,
+  ReminderActionRequest,
   ResolveRequest,
   SaveActivityRequest,
   ScanMatchRequest,
@@ -234,6 +235,33 @@ export const followUpRequestSchema = z.intersection(
   followUpSchema
 );
 
+/**
+ * An Undo comes back from the browser, so it may say only what Done can have said: the app's
+ * own rules (`validCompletionSnapshot` in src/actions/reminders.ts), and "pending" alone,
+ * because Done offers an Undo for nothing else. Whose rows it names is `reopenReminder`'s check.
+ * (`: boolean` stops TypeScript narrowing the statuses below the contract's `string`.)
+ */
+const reminderCompletionSchema = z.strictObject({
+  reminderId: z.uuid(),
+  previousStatus: z.string().refine((status): boolean => status === "pending", "must be pending"),
+  closedActionItemIds: z.array(z.uuid()).max(500),
+  clearedFollowUp: z
+    .strictObject({
+      contactId: z.uuid(),
+      previousNextFollowUpAt: z.iso.datetime(),
+      previousFollowUpStatus: z
+        .string()
+        .nullable()
+        .refine((status): boolean => status === null || status === "none" || status === "pending", "must be none or pending"),
+    })
+    .optional(),
+});
+
+export const reminderActionRequestSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("complete"), reminderId: z.uuid() }),
+  z.object({ action: z.literal("reopen"), completion: reminderCompletionSchema }),
+]);
+
 export const saveActivityRequestSchema = z.object({
   contactId: z.uuid(),
   excerpt: z.string().trim().min(1).max(4000),
@@ -268,9 +296,10 @@ const _starters: Exact<z.infer<typeof startersRequestSchema>, StartersRequest> =
 const _save: Exact<z.infer<typeof saveContactRequestSchema>, SaveContactRequest> = true;
 const _log: Exact<z.infer<typeof logInteractionRequestSchema>, LogInteractionRequest> = true;
 const _followUp: Exact<z.infer<typeof followUpRequestSchema>, FollowUpRequest> = true;
+const _reminder: Exact<z.infer<typeof reminderActionRequestSchema>, ReminderActionRequest> = true;
 const _activity: Exact<z.infer<typeof saveActivityRequestSchema>, SaveActivityRequest> = true;
 const _scanMatch: Exact<z.infer<typeof scanMatchRequestSchema>, ScanMatchRequest> = true;
 const _scanSave: Exact<z.infer<typeof scanSaveRequestSchema>, ScanSaveRequest> = true;
-void [_resolve, _page, _parse, _roster, _connections, _starters, _save, _log, _followUp, _activity, _scanMatch, _scanSave];
+void [_resolve, _page, _parse, _roster, _connections, _starters, _save, _log, _followUp, _reminder, _activity, _scanMatch, _scanSave];
 
 export type { ContactSearchResponse };

@@ -10,9 +10,12 @@
  * Bump EXTENSION_CONTRACT_VERSION on any breaking change. `GET /me` returns it
  * so an outdated installed extension can tell the user to update instead of
  * failing in confusing ways.
+ *
+ * 2 added Home and Done with Undo, each on a route of its own: a version 1 panel
+ * works as it did.
  */
 
-export const EXTENSION_CONTRACT_VERSION = 1;
+export const EXTENSION_CONTRACT_VERSION = 2;
 
 /* -------------------------------------------------------------------------- */
 /* Envelope                                                                   */
@@ -451,6 +454,34 @@ export type FollowUpResponse = {
   reminderId: string | null;
 };
 
+/**
+ * What completing a reminder changed, handed back so an Undo can reverse exactly that.
+ * `clearedFollowUp` is there when the reminder WAS the contact's follow-up, so completing it
+ * cleared their follow-up date too.
+ */
+export type ReminderCompletion = {
+  reminderId: string;
+  previousStatus: string;
+  closedActionItemIds: string[];
+  clearedFollowUp?: {
+    contactId: string;
+    previousNextFollowUpAt: string;
+    previousFollowUpStatus: string | null;
+  };
+};
+
+export type ReminderActionRequest =
+  | { action: "complete"; reminderId: string }
+  | { action: "reopen"; completion: ReminderCompletion };
+
+export type ReminderActionResponse = {
+  reminderId: string;
+  /** On complete: send it back as `reopen` to undo. Null when there is nothing to undo. */
+  completion: ReminderCompletion | null;
+  /** On reopen: false when the reminder has changed since, so it was left alone. */
+  restored: boolean;
+};
+
 /* -------------------------------------------------------------------------- */
 /* Radar activity — additive; v1 clients never call it                         */
 /* -------------------------------------------------------------------------- */
@@ -506,6 +537,27 @@ export type ContactSearchResult = {
 
 export type ContactSearchResponse = {
   results: ContactSearchResult[];
+};
+
+export type HomeReminder = {
+  id: string;
+  title: string;
+  dueDate: string | null;
+  /** Due before the viewer's today. */
+  overdue: boolean;
+  contact: { id: string; fullName: string; photoUrl: string | null } | null;
+};
+
+/** `GET /home?tz=<IANA zone>`: what the panel shows when the page isn't about a person. */
+export type HomeResponse = {
+  /** The viewer's day, YYYY-MM-DD. */
+  today: string;
+  /** Overdue and due today, oldest first, at most 10. Null when the plan has no Reminders page. */
+  dueReminders: HomeReminder[] | null;
+  /** All of them: the list above is capped, this is not. 0 when the list is null. */
+  dueReminderTotal: number;
+  /** Most recently updated first, at most 8. */
+  recentContacts: ContactSearchResult[];
 };
 
 export type MeResponse = {
