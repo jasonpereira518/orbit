@@ -235,6 +235,7 @@ async function whatCounts() {
     ["a message someone imported", () => talk({ interactionType: "message", source: "whatsapp" }), 0],
     ["an email the owner sent from Orbit", () => talk({ ...SENT, aiSummary: "Emailed: The garden, and who brings what" }), 0],
     ["a reply they sent from it", () => talk({ ...SENT, aiSummary: "Emailed: Re: The garden, and who brings what" }), 1],
+    ["  or an email to a recruiter", () => talk({ ...SENT, source: "recruiter_send", aiSummary: "Emailed: The garden, and who brings what" }), 1],
     ["  or one whose line was written again", () => talk({ ...SENT, aiSummary: "Asked about the garden and who brings what" }), 1],
     ["a conversation at an event the calendar found", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event("gcal")}:x` }), 0],
     ["something read in an email", mailEvent, 1],

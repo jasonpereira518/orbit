@@ -23,6 +23,7 @@ import {
   mayNameFirm,
   mayQuote,
   maySaySuggestion,
+  mayShareSubject,
   SAMPLE_SOURCE,
   sharedFields,
   sharedJobMove,
@@ -77,15 +78,16 @@ describe("conversation text", () => {
 
   it("gives an own send's words only while they are Orbit's line about a new message", () => {
     const sends = [
-      { source: "email_send" }, { source: "chat_send" }, { source: "recruiter_send" }, { source: "follow_up", externalId: "email-send:1:2" }, { source: "mcp", externalId: "mcp:send:1" },
+      { source: "email_send" }, { source: "chat_send" }, { source: "follow_up", externalId: "email-send:1:2" }, { source: "mcp", externalId: "mcp:send:1" },
     ];
     const say = (aiSummary: string | null) => sends.map((send) => sharedSummary(row({ ...send, interactionType: "email", direction: "out", aiSummary })));
-    for (const subject of ["Lunch on Friday", "(no subject)", "Regarding Friday", "Reach: the plan", "Svelte: a talk", "Forward: march", "About Re: the plan", "Following up · Maya"]) {
+    for (const subject of ["Lunch on Friday", "(no subject)", "Regarding Friday", "Reach: the plan", "Svelte: a talk", "Forward: march", "About Re: the plan", "Following up · Maya", "Vs 2026: plans", "Reminder: x", "Re 2: x"]) {
       assert.deepEqual(say(`Emailed: ${subject}`), sends.map(() => `Emailed: ${subject}`));
     }
     for (const held of [
       "Emailed: Re: SECRET", "Emailed: RE : SECRET", "Emailed: re:SECRET", "Emailed: Aw: SECRET", "Emailed: SV: SECRET", "Emailed:  Re: SECRET", "Emailed: \u00a0Re: SECRET",
       "Emailed: Re: (no subject)", "Emailed: Fwd: SECRET", "Emailed: FW: SECRET", "Emailed: WG: SECRET", "Emailed: [Fwd: SECRET]",
+      "Emailed: Re[2]: SECRET", "Emailed: RE [12] : SECRET", "Emailed: Re(3): SECRET", "Emailed: Fwd[2]: SECRET",
       "Told them SECRET is fine", "emailed: SECRET", "Emailed SECRET", " Emailed: SECRET", "Sent from Chat: SECRET",
     ]) {
       assert.deepEqual(say(held), sends.map(() => "Email sent"), String(held));
@@ -101,6 +103,23 @@ describe("conversation text", () => {
       assert.equal(textClassOf(row({ source: "mcp", externalId: "mcp:send:1", interactionType: "email", aiSummary: none })), "note");
     }
     assert.equal(isPassageSource(row({ source: "mcp", externalId: "mcp:send:1", aiSummary: "Emailed: Lunch" })), false);
+  });
+
+  it("never gives the words of an email to a recruiter", () => {
+    for (const externalId of ["email-send:1:2", null]) {
+      for (const aiSummary of ["Emailed: SECRET", "Emailed: Re: SECRET", "SECRET", null]) {
+        const sent = row({ source: "recruiter_send", externalId, interactionType: "email", aiSummary });
+        assert.deepEqual([textClassOf(sent), sharedSummary(sent), mayQuote(sent), isMailConversation(sent, new Set())], ["mail", "Email sent", false, true], String(aiSummary));
+      }
+    }
+  });
+
+  it("gives a sent email's subject only when the owner's words are in it", () => {
+    const send = { origin: "compose", subject: "Lunch", inReplyToRfcId: null } as const;
+    for (const origin of ["compose", "follow_up", "chat", "agent"] as const) assert.equal(mayShareSubject({ ...send, origin }), true, origin);
+    for (const held of [{ origin: "recruiter" }, { subject: "Re: x" }, { subject: "Re[2]: x" }, { inReplyToRfcId: "<1@mail.example>" }] as const) {
+      assert.equal(mayShareSubject({ ...send, ...held }), false, JSON.stringify(held));
+    }
   });
 
   it("holds li-event text but keeps job moves", () => {

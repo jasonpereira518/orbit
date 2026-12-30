@@ -56,7 +56,7 @@ import { createContactForUser, updateContactForUser } from "../src/lib/contact-w
 import { encrypt } from "../src/lib/crypto";
 import { retryFailedSend, sendComposed } from "../src/lib/email/compose";
 import "../src/lib/email/origin-registrations";
-import { dispatchEmailSend } from "../src/lib/email/outbox";
+import { dispatchEmailSend, enqueueEmail } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import { MailProviderError } from "../src/lib/email/providers/types";
 import { listReplyTargets, setReplyInboxOverride, type ReplySource } from "../src/lib/email/reply-targets";
@@ -109,7 +109,7 @@ const people: Record<string, { id: string; name: string; email: string }> = {};
 /** People with a description Orbit wrote, by whether an assistant may read it. */
 const described = { mailed: "", marked: "", clean: "" };
 /** The people whose email the owner answered from Orbit, by the kind planted on them, and how many conversations each has. */
-const repliedTo: Record<string, { id: string; talks: number }> = {};
+const repliedTo: Record<string, { id: string; talks: number; subject: string }> = {};
 /** What a project says, and what Radar's AI wrote on a card, on a find, and on finds saved since. */
 const PROJECT = { title: "CANARY-PROJECT-TITLE-7Q", topic: "CANARY-PROJECT-TOPIC-7Q", summary: "CANARY-PROJECT-SUMMARY-7Q", ref: "CANARY-PROJECT-REF-7Q" };
 const RADAR_AI = { why: "CANARY-RADARAI-WHY-7Q", step: "CANARY-RADARAI-STEP-7Q", angle: "CANARY-RADARAI-ANGLE-7Q", find: "CANARY-RADARAI-FIND-7Q", link: "CANARY-RADARAI-LINK-7Q", person: "CANARY-RADARAI-PERSON-7Q", program: "CANARY-RADARAI-PROGRAM-7Q" };
@@ -157,10 +157,10 @@ let inMailbox = "";
 
 /**
  * Someone whose email, with the marker as its subject, the owner answered from Orbit: by one of the
- * composer's ways, by one that failed and was sent again, or by approving an assistant's draft. Then
- * Orbit describes them.
+ * composer's ways, by one that failed and was sent again, by approving an assistant's draft, or with
+ * a message to a recruiter, which can repeat it without "Re:". Then Orbit describes them.
  */
-function replySend(...ways: Array<ReplySource | "retry" | "draft">) {
+function replySend(...ways: Array<ReplySource | "retry" | "draft" | "recruiter">) {
   return async (marker: string, kind: string) => {
     const db = await getDb();
     const email = `${kind.toLowerCase()}@work.io`;
@@ -181,6 +181,15 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft">) {
         if (status !== "sent") throw new Error(`the draft ended as ${status}`);
         continue;
       }
+      if (way === "recruiter") {
+        // As `sendRecruiterDrafts` sends one the owner approved.
+        const queued = await enqueueEmail(USER, {
+          to: [email], subject: marker, bodyText: `${marker} quoted`, fromName: null, origin: "recruiter", idempotencyKey: `recruiter:${kind}`,
+          threadId: "gt-1", delayMs: 0, chargeBurst: false, provider: "gmail",
+        });
+        if (!queued.ok || (await dispatchEmailSend(queued.id)) !== "sent") throw new Error("the message to a recruiter was not sent");
+        continue;
+      }
       const target = (await listReplyTargets(USER, person.id)).find((t) => t.source === (way === "retry" ? "logged" : way));
       if (!target) throw new Error(`no ${way} target to reply to`);
       refuseSends = way === "retry";
@@ -191,9 +200,11 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft">) {
       if (outcome !== "sent") throw new Error(`the ${way} reply ended as ${outcome}`);
     }
     const talks = await db.select().from(interactions).where(eq(interactions.contactId, person.id));
-    const replies = talks.filter((t) => t.source === (ways[0] === "draft" ? "mcp" : "email_send") && t.aiSummary === `Emailed: Re: ${marker}`);
+    const subject = ways[0] === "recruiter" ? marker : `Re: ${marker}`;
+    const source = ways[0] === "draft" ? "mcp" : ways[0] === "recruiter" ? "recruiter_send" : "email_send";
+    const replies = talks.filter((t) => t.source === source && t.aiSummary === `Emailed: ${subject}`);
     if (replies.length !== ways.length) throw new Error(`the ${ways.join()} reply isn't logged with the subject of theirs: ${JSON.stringify(talks.map((t) => t.aiSummary))}`);
-    repliedTo[kind] = { id: person.id, talks: talks.length };
+    repliedTo[kind] = { id: person.id, talks: talks.length, subject };
     await generateAndStoreContactBrief(USER, person.id, { meter: false });
   };
 }
@@ -280,6 +291,7 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
   replySendInbox: replySend("inbox"),
   replySendRetry: replySend("retry"),
   replySendDraft: replySend("draft"),
+  recruiterSend: replySend("recruiter"),
   transcript: async (marker) => {
     const db = await getDb();
     const [session] = await db
@@ -406,6 +418,7 @@ const NEVER_SHARED = [
   "replySendInbox",
   "replySendRetry",
   "replySendDraft",
+  "recruiterSend",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
 
@@ -802,14 +815,14 @@ async function main() {
   // --- a reply, whose subject is the other person's -----------------------------------------
 
   type Sent = Array<{ to: string[]; subject: string | null; status: string; date: string; from: string; why?: string }>;
-  for (const [kind, { id, talks }] of Object.entries(repliedTo)) {
+  for (const [kind, { id, talks, subject }] of Object.entries(repliedTo)) {
     const [mcp, chat] = [await call("get_timeline", { contactId: id }, "mcp"), await call("get_timeline", { contactId: id }, "chat")];
     const lines = (JSON.parse(mcp) as { entries: Said }).entries.map((e) => e.summary);
     check(`${kind}: a reply reads like any other email sent`, lines.length === talks && lines.includes("Email sent") && lines.every((line) => ["Email sent", "Email received", "Talked about kilns"].includes(line ?? "")), JSON.stringify(lines));
-    check("  Orbit's chat still reads its subject", chat.includes(`Emailed: Re: ${markers[kind]}`), chat.slice(0, 500));
+    check("  Orbit's chat still reads its subject", chat.includes(`Emailed: ${subject}`), chat.slice(0, 500));
     const [held, own] = [JSON.parse(await call("list_sent_emails", { contactId: id }, "mcp")) as Sent, JSON.parse(await call("list_sent_emails", { contactId: id }, "chat")) as Sent];
     check("  list_sent_emails has it without a subject, and says why", held.length === own.length && held.every((e) => e.subject === null && e.why === "from your email" && e.to.length && e.status && e.date && e.from), JSON.stringify(held));
-    check("  Orbit's chat still reads the subject there, and nothing more", own.every((e) => e.subject === `Re: ${markers[kind]}` && !("why" in e)), JSON.stringify(own));
+    check("  Orbit's chat still reads the subject there, and nothing more", own.length > 0 && own.every((e) => e.subject === subject && !("why" in e)), JSON.stringify(own));
     const brief = (await (await getDb()).query.contactBriefs.findFirst({ where: eq(contactBriefs.contactId, id) }))!;
     const person = (await (await getDb()).query.contacts.findFirst({ where: eq(contacts.id, id) }))!;
     check("  a description written since doesn't have it, and is marked so", brief.mailFree === 1 && Boolean(person.aiSummary?.includes("kilns")) && ![person.aiSummary, brief.standing, brief.nextStep].join().includes(markers[kind]), JSON.stringify([person.aiSummary, brief.standing, brief.mailFree]));

@@ -3,7 +3,7 @@
  * reaches them, and anything this module does not recognise is held back. Pure: no database,
  * no Next.
  */
-import type { Recruiter, RecruiterLinkSource, SuggestionType, UserRecruiterLink } from "@/db/schema";
+import type { EmailSendRecord, Recruiter, RecruiterLinkSource, SuggestionType, UserRecruiterLink } from "@/db/schema";
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
 import { REPLY_PREFIXES } from "@/lib/email/reply-subject";
@@ -23,8 +23,10 @@ export type ConversationRow = {
   rawNotes?: string | null;
 };
 
+/** An AI writes the subject from what Orbit read in the recruiter's mail, so it is never the owner's. */
+const RECRUITER_SEND_SOURCE = "recruiter_send";
 /** `interactions.source` by class. A database filter is built from these too: keep one copy. */
-export const OWN_SEND_SOURCES = ["email_send", "chat_send", "recruiter_send"] as const;
+export const OWN_SEND_SOURCES = ["email_send", "chat_send", RECRUITER_SEND_SOURCE] as const;
 export const OWN_SEND_ID_PREFIX = "email-send:";
 /** An assistant's draft the owner approved. One from before the outbox has no line, and stays the assistant's note. */
 export const APPROVED_SEND_ID_PREFIX = "mcp:send:";
@@ -32,11 +34,15 @@ export const APPROVED_SEND_ID_PREFIX = "mcp:send:";
 export const SENT_LINE = "Emailed: ";
 /**
  * The start of a subject that isn't the owner's: a reply takes the other person's, and a forward can.
- * For a `RegExp` and for Postgres, ignoring case. The two don't agree on what `\s` is.
+ * Some mail apps count them, as in "Re[2]:". For a `RegExp` and for Postgres, ignoring case. The two
+ * don't agree on what `\s` is.
  */
-export const TAKEN_SUBJECT = `^[^a-z0-9]*(${[...REPLY_PREFIXES, "fwd?", "wg", "vb", "vs"].join("|")})[^a-z0-9]*:`;
+export const TAKEN_SUBJECT = `^[^a-z0-9]*(${[...REPLY_PREFIXES, "fwd?", "wg", "vb", "vs"].join("|")})[^a-z0-9]*((\\[[0-9]+\\]|\\([0-9]+\\))[^a-z0-9]*)?:`;
 const TAKEN = new RegExp(TAKEN_SUBJECT, "i");
-export const isTakenSubject = (subject: string) => TAKEN.test(subject);
+const isTakenSubject = (subject: string) => TAKEN.test(subject);
+/** Whether the subject of an email Orbit sent may be shared. Its row also says what it answers. */
+export const mayShareSubject = (send: Pick<EmailSendRecord, "origin" | "subject" | "inReplyToRfcId">): boolean =>
+  send.origin !== "recruiter" && send.inReplyToRfcId === null && !isTakenSubject(send.subject);
 export const MAIL_SOURCES = ["gmail_activity", "inbound_mail"] as const;
 export const MESSAGE_SOURCES = ["linkedin_messages", "whatsapp", "imessage"] as const;
 /** Model output over messages, except job moves: one writer keeps the message's first words. */
@@ -71,12 +77,16 @@ function isOwnSend({ source, externalId, aiSummary }: ConversationRow): boolean 
 
 /**
  * An email sent from Orbit is `own_send` only while its line is the one Orbit wrote about a new
- * message. A reply repeats the subject of theirs, and "Summarize" may, so both are mail.
+ * message. A reply repeats the subject of theirs, and "Summarize" or an email to a recruiter may, so
+ * all three are mail.
  * `account-mail.ts` asks the same of the line in a query (`sentLine`).
  */
 export function textClassOf(row: ConversationRow): TextClass {
   const source = row.source ?? "";
-  if (isOwnSend(row)) return row.aiSummary?.startsWith(SENT_LINE) && !isTakenSubject(row.aiSummary.slice(SENT_LINE.length)) ? "own_send" : "mail";
+  if (isOwnSend(row)) {
+    const isNew = row.aiSummary?.startsWith(SENT_LINE) && !isTakenSubject(row.aiSummary.slice(SENT_LINE.length));
+    return isNew && source !== RECRUITER_SEND_SOURCE ? "own_send" : "mail";
+  }
   if (!source || source === SAMPLE_SOURCE) return has(UNSOURCED_RAW_TYPES, row.interactionType) ? "raw" : "note";
   if (has(MAIL_SOURCES, source)) return "mail";
   if (source === DERIVED_SOURCE) return row.interactionType === DERIVED_ORBIT_TYPE ? "orbit" : "message";

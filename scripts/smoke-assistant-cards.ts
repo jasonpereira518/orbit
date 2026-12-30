@@ -824,11 +824,11 @@ async function sentLines() {
   const db = await getDb();
   const [person] = await db.insert(contacts).values({ userId: USER, fullName: "Lines", source: "linkedin" }).returning();
   const subjects = [
-    "Lunch", "", "(no subject)", "Regarding", "Reach: x", "Svelte: x", "About Re: x", "Forward: x", "Étude: x", "Ré: x", "2 Re: x",
-    "Re: x", "RE : x", "re:x", "Aw: x", "SV: x", " Re: x", "\u00a0Re: x", "Re\u00a0: x", "\tRe:\nx", "Fwd: x", "FW: x", "WG: x", "Vb: x", "[Fwd: x]", "📩 Re: x",
+    "Lunch", "", "(no subject)", "Regarding", "Reach: x", "Svelte: x", "About Re: x", "Forward: x", "Étude: x", "Ré: x", "2 Re: x", "Vs 2026: plans", "Reminder: x", "Re 2: x", "Re[2: x",
+    "Re: x", "RE : x", "re:x", "Aw: x", "SV: x", " Re: x", "\u00a0Re: x", "Re\u00a0: x", "\tRe:\nx", "Fwd: x", "FW: x", "WG: x", "Vb: x", "[Fwd: x]", "📩 Re: x", "Re[2]: x", "RE [12] : x", "Re(3): x",
   ];
   const lines = [...subjects.map((subject) => `Emailed: ${subject}`), "emailed: x", " Emailed: x", "Emailed:x", "Emailed", "Asked about x", "Sent from Chat: x", "", null];
-  const from = [SENT, { ...SENT, source: "chat_send" }, { ...SENT, source: "follow_up", externalId: "email-send:" }, { ...SENT, source: "mcp", externalId: "mcp:send:" }, { source: "capture" }, { interactionType: "email", source: "gmail_activity" }, { interactionType: "email", source: null }];
+  const from = [SENT, { ...SENT, source: "chat_send" }, { ...SENT, source: "recruiter_send" }, { ...SENT, source: "follow_up", externalId: "email-send:" }, { ...SENT, source: "mcp", externalId: "mcp:send:" }, { source: "capture" }, { interactionType: "email", source: "gmail_activity" }, { interactionType: "email", source: null }];
   await db.insert(interactions).values(from.flatMap((values) => lines.map((aiSummary, i) => ({ userId: USER, contactId: person.id, interactionType: "note", interactionDate: new Date(), ...values, aiSummary, externalId: "externalId" in values ? `${values.externalId}${i}` : null }))));
   const theirs = eq(interactions.contactId, person.id);
   const [rows, read, mail] = [await db.select().from(interactions).where(theirs), await db.select({ id: interactions.id, ...origin }).from(interactions).where(theirs), await mailAbout(USER, [person.id])];
@@ -836,7 +836,8 @@ async function sentLines() {
   const apart = rows.filter((row) => classes.get(row.id) !== textClassOf(row)).map((row) => [row.source, row.aiSummary]);
   t.check("each has the class its row has", rows.length === from.length * lines.length && !apart.length, JSON.stringify(apart));
   const sends = rows.filter((row) => row.source === "email_send");
-  t.check("  and both classes are among them", sends.filter((row) => textClassOf(row) === "own_send").length === 11 && sends.filter((row) => textClassOf(row) === "mail").length === lines.length - 11, JSON.stringify(sends.map((row) => [row.aiSummary, textClassOf(row)])));
+  t.check("  and both classes are among them", sends.filter((row) => textClassOf(row) === "own_send").length === 15 && sends.filter((row) => textClassOf(row) === "mail").length === lines.length - 15, JSON.stringify(sends.map((row) => [row.aiSummary, textClassOf(row)])));
+  t.check("  every one to a recruiter is mail", read.filter((row) => row.source === "recruiter_send" && textClassOf(row) === "mail").length === lines.length);
   const left = await db.select({ id: interactions.id }).from(interactions).where(and(theirs, mail.notMail));
   t.check("the rest without mail is the rest", left.map((row) => row.id).sort().join() === rows.filter((row) => !mail.isMail(row)).map((row) => row.id).sort().join(), `${left.length} of ${rows.length}`);
   await db.delete(contacts).where(eq(contacts.id, person.id));
@@ -946,6 +947,7 @@ async function accountMail() {
     ["something read in an email", readMail, true],
     ["an email", () => talk({ interactionType: "email", source: "gmail_activity" }), true],
     ["a reply sent from Orbit", () => talk({ ...SENT, aiSummary: "Emailed: Re: Heldword" }), true],
+    ["an email to a recruiter", () => talk({ ...SENT, source: "recruiter_send", aiSummary: "Emailed: Heldword" }), true],
     ["a send whose line was written again", () => talk({ ...SENT, aiSummary: "Told them Heldword is fine" }), true],
     ["an email with no source", () => talk({ interactionType: "email", source: null }), true],
     ["a conversation at an event found by email", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event({ discoveredVia: "gmail" })}:x` }), true],

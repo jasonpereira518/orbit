@@ -48,7 +48,7 @@ import {
   withHeldBack,
   type Shared,
 } from "@/lib/assistants/share-data";
-import { DERIVED_ORBIT_TYPE, isTakenSubject, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
+import { DERIVED_ORBIT_TYPE, mayNameFirm, mayQuote, mayShareSubject } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -807,7 +807,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           sendAt: emailSends.sendAt,
           sentAt: emailSends.sentAt,
           origin: emailSends.origin,
-          inReplyTo: emailSends.inReplyToRfcId,
+          inReplyToRfcId: emailSends.inReplyToRfcId,
         })
         .from(emailSends)
         .where(
@@ -819,8 +819,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         .orderBy(desc(emailSends.sendAt))
         .limit(args.limit);
       return rows.map((r) => {
-        // A reply's subject is the other person's.
-        const held = ctx.surface !== "chat" && (r.inReplyTo !== null || isTakenSubject(r.subject));
+        const held = ctx.surface !== "chat" && !mayShareSubject(r);
         return {
           to: r.to,
           subject: held ? null : r.subject,

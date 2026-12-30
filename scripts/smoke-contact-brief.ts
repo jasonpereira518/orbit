@@ -336,6 +336,7 @@ const SIGNS: Record<string, (contactId: string, mark: string) => Promise<unknown
   "an email": (id, mark) => email(id, mark),
   "an email from a source Orbit doesn't know": (id, mark) => email(id, mark, { source: "some_new_sync" }),
   "a reply sent from Orbit": (id, mark) => email(id, `Emailed: Re: ${mark}`, { source: "email_send", direction: "out" }),
+  "an email to a recruiter": (id, mark) => email(id, `Emailed: ${mark}`, { source: "recruiter_send", externalId: "email-send:1:3", direction: "out" }),
   "a send whose line was written again": (id, mark) => email(id, `Told them ${mark} is fine`, { source: "follow_up", externalId: "email-send:1:2", direction: "out" }),
   "a to-do from a reply": async (id, mark) => syncActionItems(MAILED, await email(await bystander(), "Emailed: Re: x", { source: "email_send", direction: "out" }), id, [mark]),
   "an event found by email": async (id, mark) =>
