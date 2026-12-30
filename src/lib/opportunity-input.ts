@@ -36,11 +36,11 @@ export const updateOpportunitySchema = z.object({
  * returned it, posted back by the browser. Strict over exactly the row's columns, so a key the
  * row never has is refused (the audit H-01 lesson). Types and sizes are bounded.
  *
- * `id`, `userId`, `itemHash` and the timestamps are accepted because the row carries them, but
- * the restore uses none of them: it inserts under a new id, for the signed-in user, without
- * the hash. The values it does keep are still re-checked after this. The kind, status, direction
- * and label go through `normalizeOpportunity*`, and `restoreOpportunityForUser` drops a source
- * interaction or note batch that isn't the user's own.
+ * `id`, `userId` and the timestamps are accepted because the row carries them, but the restore
+ * uses none of them: it inserts under a new id, for the signed-in user. It keeps `itemHash` only
+ * for a row that names no note or conversation. The values it does keep are still re-checked after
+ * this. The kind, status, direction and label go through `normalizeOpportunity*`, and
+ * `restoreOpportunityForUser` drops a source interaction or note batch that isn't the user's own.
  *
  * Dates arrive as `Date` (a Server Action round-trips one) or as an ISO string; either must parse.
  */
