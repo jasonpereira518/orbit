@@ -9,7 +9,8 @@
  *
  * Writing it is telemetry about a request already being served: `recordAssistantSeen` is
  * called from `deferTelemetry`, reports its own failures, and writes at most once in five
- * minutes per sign-in and kind on each instance.
+ * minutes per row and kind of request on each instance, plus once more when a request names the
+ * assistant after one that didn't.
  */
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -41,9 +42,10 @@ export type AssistantConnection = {
 };
 
 /**
- * The sign-in a request came through. An OAuth token can arrive without a client id, and every
- * such token shares `oauth:unknown`: that row can stand for more than one assistant, so nothing
- * may ever be granted on it.
+ * The row a request belongs to: its OAuth client or API key, which isn't always one sign-in (see
+ * the top of the file). An OAuth token can arrive without a client id, and every such token
+ * shares `oauth:unknown`: that row can stand for more than one assistant, so nothing may ever be
+ * granted on it.
  */
 export function credentialOf(caller: {
   via: "oauth" | "api_key";

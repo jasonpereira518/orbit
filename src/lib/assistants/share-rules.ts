@@ -147,8 +147,8 @@ export function loggedEventId(row: Pick<ConversationRow, "source" | "externalId"
 }
 
 /**
- * Whether a conversation is an email, or one from a source Orbit doesn't know. Imported messages
- * aren't mail: a description may be written from them.
+ * Whether a conversation is an email. One from a source Orbit doesn't know counts only when its
+ * type is `email`. Imported messages aren't mail: a description may be written from them.
  */
 export function isEmail(row: Omit<ConversationRow, "aiSummary">): boolean {
   const words = textClassOf(row);

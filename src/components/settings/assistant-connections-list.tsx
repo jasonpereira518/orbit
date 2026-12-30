@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * The assistants that have signed in to Orbit, one row per sign-in. Draws nothing while loading
- * or when there are none, so the page is as it was for someone who hasn't connected one.
+ * The assistants that have signed in to Orbit, one row per OAuth client or API key (see
+ * `lib/assistants/connections.ts`). Draws nothing while loading or when there are none, so the
+ * page is as it was for someone who hasn't connected one.
  */
 import { useCallback, useEffect, useState } from "react";
 import { Bot } from "lucide-react";
