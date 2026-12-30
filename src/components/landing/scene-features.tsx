@@ -90,8 +90,8 @@ const ALSO_IN_ORBIT = [
 ];
 
 export function SceneFeatures() {
-  // lg:pt-10 — the how-it-works pin hands off with the departing globe still
-  // filling the top of the frame, so a full py-24 here opened a dead gap.
+  // lg:pt-10: "How it works" hands off with its Earth still filling the top of
+  // the frame, so a full py-24 here opened a dead gap.
   return (
     <section
       aria-labelledby="features-heading"

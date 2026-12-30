@@ -16,10 +16,11 @@
 import { and, eq, inArray, not, or, sql, type SQL } from "drizzle-orm";
 import { nonPersonContactSql, nonPersonNameSql } from "@/lib/non-person-participant";
 import { getDb, rowsOf } from "@/db";
-import { contacts } from "@/db/schema";
+import { contacts, interactions } from "@/db/schema";
 import { contactSearchCondition, nameMatchTierSql } from "@/lib/contact-search-rank";
 import { ENRICHMENT_EMBED_TIMEOUT_MS, rankContactsShared } from "@/lib/contact-ranking";
 import { importIdsFrom } from "@/lib/imports/import-ids";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { alertableContactSql } from "@/lib/met-contact";
 import {
   contactsCursorCondition,
@@ -30,7 +31,9 @@ import {
 } from "@/lib/contacts-page-cursor";
 import { contactsListSelection } from "@/lib/contact-avatar-sql";
 import { openNameGuess } from "@/lib/contact-name-guess";
+import { reportAndContinue } from "@/lib/report-error";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { schoolCondition, type RankedContact } from "@/lib/hybrid-search";
 import { listSchools } from "@/lib/events/target-companies";
 import {
@@ -80,11 +83,14 @@ export const contactsPageFiltersSchema = z
  * Written against `contacts.id` literally: drizzle renders a column inside a select-list
  * `sql` fragment unqualified, which a correlated subquery would read as the inner table's.
  */
-const tagNamesSql = sql<string[] | string>`coalesce((
-  select jsonb_agg(t.name order by t.name)
-  from contact_tags ct join tags t on t.id = ct.tag_id
-  where ct.contact_id = contacts.id
-), '[]'::jsonb)`;
+function tagNamesSql(userId: string) {
+  return sql<string[] | string>`coalesce((
+    select jsonb_agg(t.name order by t.name)
+    from contact_tags ct join tags t on t.id = ct.tag_id
+    where ct.contact_id = contacts.id
+      and t.user_id = ${userId}
+  ), '[]'::jsonb)`;
+}
 
 function tagNamesOf(row: { tagNames: string[] | string | null }): string[] {
   const v = row.tagNames;
@@ -116,6 +122,12 @@ export type ListContactsPageOptions = {
    * page of 3+ characters differs; shorter queries and cursor pages are the same either way.
    */
   search?: "full" | "lexical";
+  /**
+   * With `"lexical"`: the first answer of the ranking that runs beside the page
+   * (`startContactRanking`), best first. Asked for only when nobody matches every word literally,
+   * and then the page shows those people (`rankedFirst`) rather than nobody.
+   */
+  instant?: () => Promise<string[]>;
   /** Test seam: the ranker (default: the hybrid search, shared while in flight). */
   rank?: RankFn;
 };
@@ -173,13 +185,18 @@ async function prepare(userId: string, filters?: ContactsPageFilters) {
   // column predates that or an import left it empty, and either way "never" is quieter than
   // any threshold. Inlined rather than bound because an interval built from a parameter is
   // awkward in Postgres; `parseQuietDays` has already reduced it to one of three integers,
-  // so there is no user string anywhere near this.
+  // so there is no user string anywhere near this. A stamp ahead of today is a synced meeting
+  // still to come, which hides how long it has been: then the last touch that happened answers,
+  // or the day they were added when there is none.
   const quiet = parseQuietDays(filters?.quiet);
   if (quiet !== null) {
+    const cutoff = sql`now() - ${sql.raw(`interval '${quiet} days'`)}`;
     base.push(
-      sql`(${contacts.lastInteractionAt} is null or ${contacts.lastInteractionAt} <= now() - ${sql.raw(
-        `interval '${quiet} days'`
-      )})`
+      sql`(${contacts.lastInteractionAt} is null or ${contacts.lastInteractionAt} <= ${cutoff} or (
+        ${contacts.lastInteractionAt} > now() and coalesce((
+          select max(${interactions.interactionDate}) from ${interactions}
+           where ${interactions.userId} = ${userId} and ${interactions.contactId} = ${contacts.id}
+             and ${countsAsTouch()} and ${hasHappened()}), ${contacts.createdAt}) <= ${cutoff}))`
     );
   }
 
@@ -210,7 +227,7 @@ async function prepare(userId: string, filters?: ContactsPageFilters) {
     );
   }
 
-  return { sort, limit, q, cursor, base, tier, importIds };
+  return { userId, sort, limit, q, cursor, base, tier, importIds };
 }
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
@@ -222,7 +239,7 @@ type Prepared = Awaited<ReturnType<typeof prepare>>;
  */
 function selectPage(db: Awaited<ReturnType<typeof getDb>>, p: Prepared, where: SQL[], rankedIds: readonly string[]) {
   return db
-    .select({ ...contactsListSelection, nameTier: p.tier ?? sql<number>`2`, tagNames: tagNamesSql })
+    .select({ ...contactsListSelection, nameTier: p.tier ?? sql<number>`2`, tagNames: tagNamesSql(p.userId) })
     .from(contacts)
     .where(and(...p.base, ...where))
     .orderBy(...contactsOrderBy(p.sort, p.tier, rankedIds))
@@ -292,7 +309,8 @@ function sliceAndCursor(p: Prepared, rows: PageRow[], moreKnown = false) {
  * A search has two speeds (`options.search`). The one-shot `"full"` search awaits the hybrid
  * ranking before it can build its WHERE, which is most of why a keystroke took 300 ms+ to
  * settle. The page asks for `"lexical"` instead, paints those rows, and streams the rest from
- * `enrichContactsSearch` — same final page, same labels, same exact total.
+ * `enrichContactsSearch` — same final page, same labels, same exact total. Where there are no
+ * such rows it paints the ranking's first answer (`options.instant`), one short read later.
  */
 export async function listContactsPage(
   userId: string,
@@ -347,13 +365,21 @@ export async function listContactsPage(
   // Still awaited below; this only keeps a failed count from going unhandled when the page
   // query throws first.
   totalP.catch(() => {});
-  const rows = await rowsP;
+  let rows = await rowsP;
+  // An extra: when it fails, the page is the empty one it would have been without it.
+  const rankedFirst =
+    lexicalFirst && rows.length === 0 && options.instant
+      ? await rankedRows(p, options.instant).catch(reportAndContinue({ where: "contacts.ranked-first", userId }, []))
+      : [];
+  if (rankedFirst.length) rows = rankedFirst;
   const { page, nextCursor } = sliceAndCursor(p, rows);
   const overflow = rows.length > p.limit;
 
-  const [total, addedHere] = await Promise.all([
+  const [total, addedHere, shown] = await Promise.all([
     totalP,
     addedByImports(userId, p.importIds, page.map((r) => r.id)),
+    // After the cursor was cut from the raw column, which is what the list is ordered by.
+    withShownLastTouch(userId, page),
   ]);
 
   // The first page of a search is the search; "load more" (a cursor) is not another one. A
@@ -363,15 +389,38 @@ export async function listContactsPage(
   }
 
   return {
-    items: page.map((row) => toListRow(row, addedHere, matchReasons.get(row.id) ?? null)),
+    items: shown.map((row) => toListRow(row, addedHere, matchReasons.get(row.id) ?? null)),
     nextCursor,
     total,
-    ...(lexicalFirst ? { searchPending: true, lexicalOverflow: overflow } : {}),
+    ...(lexicalFirst ? { searchPending: true, lexicalOverflow: overflow && !rankedFirst.length } : {}),
+    ...(rankedFirst.length ? { rankedFirst: true } : {}),
   };
 }
 
+/** Those of the ranking's first answer whom the filters allow, in the order the final page has. */
+async function rankedRows(p: Prepared, instant: () => Promise<string[]>): Promise<PageRow[]> {
+  const ids = await instant();
+  return ids.length ? selectPage(await getDb(), p, [inArray(contacts.id, ids)], ids) : [];
+}
+
 /** The lexical first page, as far as the enrichment needs it. */
-export type LexicalPageRef = { ids: readonly string[]; overflow: boolean };
+export type LexicalPageRef = {
+  /** The literal matches on it, from which the final page is built. */
+  ids: readonly string[];
+  overflow: boolean;
+  /**
+   * Rows on screen that are NOT literal matches. They need no sending, and have no say in who is on
+   * the final page. But where there are any and the final ranking names nobody, the list is cleared.
+   */
+  shown?: readonly string[];
+};
+
+export function lexicalPageRef(page: ContactsPage): LexicalPageRef {
+  const onScreen = page.items.map((row) => row.id);
+  return page.rankedFirst
+    ? { ids: [], shown: onScreen, overflow: false }
+    : { ids: onScreen, overflow: page.lexicalOverflow ?? false };
+}
 
 /**
  * What `listContactsPage(…, { search: "lexical" })` left out, computed beside it: the exact
@@ -394,7 +443,7 @@ export async function enrichContactsSearch(
   userId: string,
   filters: ContactsPageFilters | undefined,
   options: {
-    /** The lexical first page this enriches; may still be loading (awaited only when needed). */
+    /** The lexical first page this enriches; may still be loading. */
     lexicalPage?: LexicalPageRef | Promise<LexicalPageRef>;
     rank?: RankFn;
   } = {}
@@ -411,14 +460,15 @@ export async function enrichContactsSearch(
     countContacts(and(...p.base, lexical)),
   ]);
 
+  const lexicalPage = options.lexicalPage ? await options.lexicalPage : null;
   const semanticIds = ranked.map((r) => r.id);
   if (semanticIds.length === 0) {
-    // Nothing to widen with or to rank by: the lexical page was already the final one.
+    // Nothing to widen with or to rank by: the lexical page was already the final one. Where it
+    // showed ranked people instead of literal matches, nobody is.
     trackSearchPerformed({ userId, surface: "contacts_page", query: q, resultCount: lexicalTotal });
-    return { total: lexicalTotal, order: null, rows: [], matchReasons: {}, nextCursor: null };
+    return { total: lexicalTotal, order: lexicalPage?.shown?.length ? [] : null, rows: [], matchReasons: {}, nextCursor: null };
   }
 
-  const lexicalPage = options.lexicalPage ? await options.lexicalPage : null;
   const db = await getDb();
   const [rows, extra] = await Promise.all([
     selectPage(
@@ -436,9 +486,12 @@ export async function enrichContactsSearch(
 
   // The lexical page's own overflow says "there is more" even when the candidate set does not.
   const { page, nextCursor } = sliceAndCursor(p, rows, lexicalPage?.overflow ?? false);
-  const have = new Set(lexicalPage?.ids ?? []);
+  const have = new Set([...(lexicalPage?.ids ?? []), ...(lexicalPage?.shown ?? [])]);
   const fresh = page.filter((r) => !have.has(r.id));
-  const addedHere = await addedByImports(userId, p.importIds, fresh.map((r) => r.id));
+  const [addedHere, shown] = await Promise.all([
+    addedByImports(userId, p.importIds, fresh.map((r) => r.id)),
+    withShownLastTouch(userId, fresh),
+  ]);
 
   const reasons = matchReasonsFor(ranked);
   const matchReasons: Record<string, string> = {};
@@ -452,7 +505,7 @@ export async function enrichContactsSearch(
   return {
     total,
     order: page.map((r) => r.id),
-    rows: fresh.map((row) => toListRow(row, addedHere, matchReasons[row.id] ?? null)),
+    rows: shown.map((row) => toListRow(row, addedHere, matchReasons[row.id] ?? null)),
     matchReasons,
     nextCursor,
   };

@@ -46,7 +46,7 @@ Format per event: **fires when** / **must not fire when** / **read by**. Propert
 - Added: v181.
 
 ## onboarding_step_completed
-- Fires when: `saveOnboardingStep` or `saveTourStop` moves the person PAST a step (the step they leave is the one completed; going back completes nothing). `step` is the step or tour stop id with every non-letter turned into `_` (`ai-key` -> `ai_key`, `reminders.done` -> `reminders_done`). Event id hashes user, path and step.
+- Fires when: `saveOnboardingStep` or `saveTourStop` moves the person PAST a step (the step they leave is the one completed; going back completes nothing). `step` is the stage or tour stop id with every non-letter turned into `_` (`ai-key` -> `ai_key`, `reminders.done` -> `reminders_done`). Event id hashes user, path and step.
 - Must not fire when: a step the person has already completed, which includes every step of a replayed tour.
 - Read by: Where onboarding loses people.
 - Added: v181.

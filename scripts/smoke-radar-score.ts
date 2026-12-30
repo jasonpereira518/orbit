@@ -40,6 +40,7 @@ import {
 } from "../src/lib/radar/model";
 import { CONTEXT_CODES, type RadarSignal, type RecommendationKind } from "../src/lib/radar/types";
 import { cardLine, draftsReady, whatChanged, WHAT_CHANGED_MAX } from "../src/lib/radar/briefing";
+import { composeSlate } from "../src/lib/radar/week";
 import { radarKeyFor } from "../src/lib/radar/focus-keys";
 import { APP_NAV, APP_NAV_CORE, APP_NAV_EXTRAS, MOBILE_MORE_NAV } from "../src/components/layout/app-nav";
 import { DEFAULT_COMING_SOON_KEYS, isHrefComingSoon, surfaceForPathname } from "../src/lib/surfaces";
@@ -615,7 +616,19 @@ function registration() {
   check("feedback from it is filed under Radar", featureAreaForPath("/radar") === "radar");
 }
 
+/** A card already shown keeps its place against one that scores a little more. */
+function slateStability() {
+  const now = new Date("2026-11-16T12:00:00Z");
+  const pick = (contactId: string, score: number) =>
+    ({ contactId, kind: "reconnect", score, baseScore: score, bucket: "later", reasons: [], evidence: [], expiresAt: new Date("2026-12-16T12:00:00Z") }) as RadarPick;
+  const live = [{ contactId: "shown", kind: "reconnect" as const, status: "pending", firstSeenAt: now }];
+  const slate = (fresh: number) => composeSlate([pick("fresh", fresh), pick("shown", 40)], live, { planSize: 1, todayMax: 0 } as never, now).map((p) => p.contactId).join();
+  check("a card shown today outranks a new one three points up", slate(43) === "shown", slate(43));
+  check("but not one ten points up", slate(50) === "fresh", slate(50));
+}
+
 main();
+slateStability();
 briefingAndKeys();
 proofAndFollowUp();
 registration();

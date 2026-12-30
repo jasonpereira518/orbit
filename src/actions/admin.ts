@@ -73,7 +73,11 @@ import {
   type GlobalUpkeepStats,
 } from "@/lib/admin-contact-upkeep";
 import { hasBlobStorage } from "@/lib/contact-avatar";
-import { startLinkedInPhotoQueue, stopLinkedInPhotoQueue } from "@/lib/linkedin-photo-queue";
+import {
+  startAvatarRefreshQueue,
+  startLinkedInPhotoQueue,
+  stopLinkedInPhotoQueue,
+} from "@/lib/linkedin-photo-queue";
 import { findRefreshJob, resolveRefreshTarget, runRefreshJobForAll } from "@/lib/admin-refresh-jobs";
 import { parseInput } from "@/lib/action";
 import {
@@ -1674,4 +1678,18 @@ export async function stopLinkedInPhotoQueueAction(): Promise<void> {
   const adminUserId = await requireAdminUserId();
   await recordAdminAction({ adminUserId, action: "avatars.linkedin_queue.stop", detail: {} });
   await stopLinkedInPhotoQueue();
+}
+
+/**
+ * Force a full refresh of all avatars across every account: resets backoff/due clocks, kicks
+ * free Tier 0–2 sweeps (Google/Outlook/Gravatar/Libravatar/Bluesky/Mastodon/GitHub/website),
+ * and queues every non-blocked LinkedIn photo to fetch the latest image (preserving uploads).
+ */
+export async function refreshAllAvatarsAction(): Promise<{ ok: true; runId: string } | { ok: false; error: string }> {
+  const adminUserId = await requireAdminUserId();
+  if (!hasBlobStorage()) {
+    return { ok: false, error: "Photo storage isn’t connected (no Blob token or OIDC store), so photos can’t be saved" };
+  }
+  await recordAdminAction({ adminUserId, action: "avatars.refresh_all", detail: {} });
+  return { ok: true, runId: await startAvatarRefreshQueue() };
 }

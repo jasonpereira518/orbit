@@ -205,6 +205,34 @@ async function runTests() {
     const resOuter = scoreMutualIntroPath(candOuter, MOCK_CONTACTS);
     check("outer tier introducer yields lower score (< 15)", resOuter.score < 15, `got ${resOuter.score}`);
     check("intro feasibility is medium for outer tier", resOuter.bestIntroPath?.introFeasibility === "medium");
+
+    // Say only what is known. No start or end year is not "2024-2026".
+    const node = (over: Partial<ContactNetworkNode>): ContactNetworkNode => ({
+      contactId: "contact-ana", fullName: "Ana Ruiz", closenessTier: "inner", relationshipScore: 80, experiences: [], attendedEventIds: [], ...over,
+    });
+    const googler = (exp: Partial<NonNullable<ContactNetworkNode["experiences"]>[number]>) =>
+      node({ experiences: [{ organization: "Google", organizationNormalized: "google", ...exp }] });
+    const cand = (over: Partial<RawCandidate>): RawCandidate => ({ id: "c", fullName: "Lee Wong", source: "web_research", ...over });
+    const undated = scoreMutualIntroPath(cand({ company: "Google" }), [googler({ isCurrent: true })]);
+    check("dates nobody gave are never shown", !/\d{4}/.test(undated.bestIntroPath?.relationshipContext ?? ""), undated.bestIntroPath?.relationshipContext);
+    check("…nor claimed as time together", undated.score > 0 && undated.score < 20, String(undated.score));
+    const apart = scoreMutualIntroPath(
+      cand({ experienceHistory: [{ organization: "Google", startYear: 2021, endYear: 2024 }] }),
+      [googler({ startYear: 2015, endYear: 2018 })]
+    );
+    check("years that never overlapped are not colleagues", !/colleague|overlap/i.test(apart.bestIntroPath?.relationshipContext ?? ""), apart.bestIntroPath?.relationshipContext);
+
+    const shared = scoreMutualIntroPath(
+      cand({ sharedEvents: [{ eventId: "event-1", eventTitle: "Salon", startsAt: new Date(), isUpcoming: false }] }),
+      [node({ attendedEventIds: ["event-1"] })]
+    );
+    check("one event in common is said as just that", /same event/i.test(shared.reasons[0] ?? "") && !/warm intro/i.test(shared.reasons[0] ?? ""), shared.reasons[0]);
+    check("…with no promise that they know each other", shared.bestIntroPath?.introFeasibility === "medium");
+    const why = synthesizeExplanation({ candidate: cand({}), score: 14, matchedProjects: [], introPath: shared.bestIntroPath, reasons: shared.reasons });
+    check("…in the explanation too", !/warm intro/i.test(why.primaryWhy) && !/mentioned by/i.test(why.suggestedOpener), `${why.primaryWhy} | ${why.suggestedOpener}`);
+    const ask = generateIntroRequestDraft({ introducerFirstName: "Ana", candidateFullName: "Lee Wong", relationshipContext: shared.bestIntroPath?.relationshipContext ?? "" });
+    check("…and the request asks instead of asserting", !/you're connected with|you both were connected/i.test(ask.body), ask.body);
+    check("two people who did work together are still a warm introduction", /warm introduction/i.test(resOverlap.reasons[0] ?? ""), resOverlap.reasons[0]);
   }
 
   console.log("\n3. Event & Community Proximity Scorer");
@@ -253,6 +281,11 @@ async function runTests() {
     check("Stanford alum + Dream target company (Linear) hits maximum (15)", resInst.score === 15, `got ${resInst.score}`);
     check("identifies shared school", resInst.institutionalTies?.sharedSchool === "Stanford University");
     check("identifies priority 1 target company", resInst.institutionalTies?.targetCompanyPriority === 1);
+
+    const state: RawCandidate = { id: "cand-msu", fullName: "Mo Sy", schoolHistory: ["Michigan State University"], signals: ["Alum: Ohio State"], source: "web_research" };
+    const notAlum = scoreInstitutionalAffinity(state, MOCK_CONTEXT);
+    check("Michigan State is not the University of Michigan", !notAlum.institutionalTies?.sharedSchool, String(notAlum.institutionalTies?.sharedSchool));
+    check("scoring does not write to the candidate", state.schoolHistory?.length === 1);
   }
 
   console.log("\n5. Intro Draft Generator");

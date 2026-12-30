@@ -48,6 +48,7 @@ import type {
   GraphChartProps,
   GraphPayload,
 } from "@/components/graph/graph-chart-types";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { setCameraMoving, setSkyDrift } from "@/components/graph/camera-motion";
 import { WindowStarCanvas } from "@/components/graph/window-star-canvas";
 import { useGraphLayout } from "@/components/graph/use-graph-layout";
@@ -2564,9 +2565,16 @@ function GraphCanvasInner({
       */}
       {isEmpty && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <div className="pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#080b12]/90 px-6 py-5 text-center shadow-xl">
+          {/* No contacts: on phones the lower spot keeps the taller card between the search row and the bottom controls. */}
+          <div
+            className={cn(
+              "pointer-events-auto max-w-sm rounded-2xl border border-white/10 bg-[#080b12]/90 px-6 py-5 text-center shadow-xl",
+              data.summary.total === 0 && "max-md:translate-y-[22px]",
+            )}
+          >
             {data.summary.total === 0 ? (
               <>
+                <SolarSystem className="mx-auto -mt-3 mb-1" />
                 <p className="font-[family-name:var(--font-display)] text-lg text-white">
                   Your sky is empty
                 </p>

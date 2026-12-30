@@ -362,7 +362,7 @@ export function ContactsFilters({
         )}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+      <div className="overflow-hidden panel">
         <ClearContactFiltersContext.Provider value={clearAll}>{children}</ClearContactFiltersContext.Provider>
       </div>
     </div>

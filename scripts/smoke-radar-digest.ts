@@ -27,7 +27,7 @@ import { run } from "./smoke/_env";
 import { and, eq, gte, inArray } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getDb } from "../src/db";
-import { contacts, cronRuns, radarRuns, recommendations, userSettings } from "../src/db/schema";
+import { contacts, cronRuns, radarOpportunities, radarRuns, recommendations, userSettings } from "../src/db/schema";
 import { buildRadarDigestEmail, radarDigestSubject } from "../src/lib/radar/digest-email";
 import {
   captureRadarTimeZone,
@@ -43,6 +43,7 @@ import {
   unsubscribeRadarDigest,
   type DigestMessage,
 } from "../src/lib/radar/digest";
+import { scoreOpportunityFind } from "../src/lib/radar/opportunity-score";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -59,6 +60,9 @@ const U = {
   neverOn: `${PREFIX}never-on`,
   /** Radar on, a card, but this week's plan was never built (Radar revision PR 4). */
   noPlan: `${PREFIX}no-plan`,
+  /** Web finds this week and nobody to message. */
+  finds: `${PREFIX}finds`,
+  oneAndFinds: `${PREFIX}one-and-finds`,
 };
 const USERS = Object.values(U);
 /** Monday 3 March 2031, ISO week 10. */
@@ -77,6 +81,7 @@ async function reset() {
   // Contacts cascade to recommendations.
   await db.delete(contacts).where(inArray(contacts.userId, USERS));
   await db.delete(radarRuns).where(inArray(radarRuns.userId, USERS));
+  await db.delete(radarOpportunities).where(inArray(radarOpportunities.userId, USERS));
   await db.delete(userSettings).where(inArray(userSettings.userId, USERS));
 }
 
@@ -284,6 +289,32 @@ async function main() {
     sent.length = 0;
     await sendRadarDigests(new Date(MONDAY_7_UTC.getTime() + 3_600_000), { deliver, report, gapMs: 0 });
     check("the next hour sends it", sent.some((m) => m.to === `${U.flaky}@example.com`));
+  }
+
+  console.log("\nweb finds");
+  {
+    // 00:30 UTC three days from now: the evening before in New York.
+    const evening = new Date(new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10) + "T00:30:00Z");
+    const dayIn = (timeZone: string) => evening.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
+    for (const u of [U.finds, U.oneAndFinds]) {
+      await account(u, { tz: "America/New_York" });
+      await db.insert(radarOpportunities).values(
+        Array.from({ length: 6 }, (_, i) => {
+          const startsAt = i === 0 ? evening : new Date(evening.getTime() + (i + 1) * DAY);
+          return { userId: u, kind: "event" as const, title: i === 0 ? "Evening Meetup" : `Event ${i}`, startsAt, expiresAt: startsAt, dedupeKey: `e${i}`, ...scoreOpportunityFind({ kind: "event", startsAt, now: new Date() }) };
+        })
+      );
+    }
+    await card(U.oneAndFinds, "Ada Solo");
+    sent.length = 0;
+    await sendRadarDigests(new Date("2031-03-03T12:00:00Z"), { deliver, report, gapMs: 0 });
+    const only = sent.find((m) => m.to === `${U.finds}@example.com`);
+    const withOne = sent.find((m) => m.to === `${U.oneAndFinds}@example.com`);
+    check("an account with finds and nobody to message still gets its Monday email", Boolean(only));
+    check("  which counts opportunities, not people", only?.subject === "6 opportunities on Radar this week" && !/people|person/.test(only.text), `${only?.subject}\n${only?.text}`);
+    check("one person and six events is one person", withOne?.subject === "1 person worth a message this week" && !/And \d+ other/.test(withOne.text), `${withOne?.subject}\n${withOne?.text}`);
+    check("an evening event is on its own day, not UTC's", Boolean(only?.text.includes(`Evening Meetup · ${dayIn("America/New_York")}`)) && !only?.text.includes(dayIn("UTC")), only?.text);
+    await db.update(userSettings).set({ radarDigestEnabled: 0 }).where(inArray(userSettings.userId, [U.finds, U.oneAndFinds]));
   }
 
   console.log("\nthe budget");

@@ -1,8 +1,8 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { format } from "date-fns";
@@ -108,7 +108,6 @@ export function InteractionDetailSheet({
   onStep: (direction: -1 | 1) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [detail, setDetail] = useState<InteractionDetail | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -168,19 +167,20 @@ export function InteractionDetailSheet({
 
   function saveEdit() {
     const id = editTarget(editingId, interactionId);
-    if (!id) return;
+    if (!id || !detail) return;
+    // Only a day that was changed: sent back as it stood, it would move the note to noon.
+    const moved = formDate !== format(new Date(detail.interactionDate), "yyyy-MM-dd");
     start(async () => {
       try {
         await updateInteraction(id, {
           interactionType: formType,
-          interactionDate: formDate,
+          ...(moved ? { interactionDate: formDate } : {}),
           aiSummary: formSummary.trim(),
           rawNotes: formNotes.trim(),
         });
         toast.success("Interaction updated");
         setEditingId(null);
         await load(id);
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
       }
@@ -194,7 +194,6 @@ export function InteractionDetailSheet({
         await resummarizeInteraction(detail.id);
         toast.success("Summary refreshed");
         await load(detail.id);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t summarize those notes — try again?")
@@ -211,7 +210,6 @@ export function InteractionDetailSheet({
         await deleteInteraction(detail.id);
         toast.success("Interaction deleted");
         close();
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.deleteFailed));
       }
@@ -223,7 +221,6 @@ export function InteractionDetailSheet({
     start(async () => {
       try {
         await setActionItemStatus(id, "done");
-        router.refresh();
       } catch (err) {
         setChecked((prev) => {
           const next = new Set(prev);
@@ -361,11 +358,11 @@ export function InteractionDetailSheet({
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-interaction-date">Date</Label>
-              <Input
+              <DatePickerButton
                 id="edit-interaction-date"
-                type="date"
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                className="w-full justify-start font-normal"
+                value={formDate || null}
+                onSelect={setFormDate}
               />
             </div>
             <div className="space-y-2">
