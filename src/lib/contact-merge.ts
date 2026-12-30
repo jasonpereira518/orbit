@@ -40,6 +40,7 @@ import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
 import { unstampedIsHeld } from "@/lib/assistants/share-rules";
 import type { FieldKey, FieldSources, FieldStamp } from "@/lib/contact-fields";
+import { MERGE_UNDONE } from "@/lib/duplicates";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
@@ -1376,6 +1377,15 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       );
     }
 
+    // 3c. A description that isn't marked by now may have been written from the other contact's
+    //     mail while they were one, and nothing else will say so once that contact is deleted.
+    statements.push(
+      tx.execute(sql`
+        UPDATE contact_briefs SET mail_free = 0
+         WHERE contact_id = ${winnerId}::uuid AND user_id = ${userId} AND mail_free IS NULL
+      `)
+    );
+
     // 4. Undo the path compression this merge applied, so an older archive row in the chain
     //    points back at the contact that has just come back.
     const compressedIds = repointed.contact_merges ?? [];
@@ -1408,7 +1418,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
   // neither the sweep (which re-runs on every duplicates-page render and skips only
   // dismissed pairs) nor a decision-model merge puts them back together — before this, an
   // undone automatic merge came straight back on the page refresh that followed the Undo.
-  await dismissDuplicatePair(userId, winnerId, loserId, "Merge undone");
+  await dismissDuplicatePair(userId, winnerId, loserId, MERGE_UNDONE);
 
   // Both contacts changed; both need rescoring.
   await invalidateAfterMerge(userId, winnerId);

@@ -2145,6 +2145,7 @@ export const contactBriefs = pgTable("contact_briefs", {
   /**
    * 1 when this and `contacts.ai_summary` were written without anything read out of email
    * (`lib/assistants/mail-about.ts`). Null means not known, and `descriptionsHeldBack` decides.
+   * 0 means held whatever else is known: a merge into this contact was undone.
    */
   mailFree: integer("mail_free"),
 });

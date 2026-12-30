@@ -23,12 +23,18 @@ import { sql } from "drizzle-orm";
 import { getDb, rowsOf, closeDb } from "../src/db";
 import { descriptionsHeldBack } from "../src/lib/assistants/share-data";
 import { generateAndStoreContactBrief } from "../src/lib/contact-brief";
+import { deleteContactForUser } from "../src/lib/contact-delete";
 import {
   mergeContacts,
   unmergeContacts,
   resolveContactId,
   recordDuplicateSuggestion,
 } from "../src/lib/contact-merge";
+import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
+import type { PageContext } from "../src/lib/extension/contract";
+import { saveContactFromExtension } from "../src/lib/extension/writes";
+import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
+import { runTool } from "../src/lib/tools/registry";
 
 const USER = "contact-merge-smoke-user";
 const OTHER = "contact-merge-smoke-other";
@@ -67,6 +73,11 @@ async function newContact(fields: Record<string, unknown>, user = USER): Promise
 async function scalar<T>(query: ReturnType<typeof sql>): Promise<T> {
   const db = await getDb();
   return rowsOf<{ v: T }>(await db.execute(query))[0]!.v;
+}
+
+async function scalarRow<T>(query: ReturnType<typeof sql>): Promise<T> {
+  const db = await getDb();
+  return rowsOf<T>(await db.execute(query))[0]!;
 }
 
 /** Every table that carries a contact id, asked directly: does anything still name this id? */
@@ -717,10 +728,10 @@ async function main() {
       await unmergeContacts(USER, one.mergeId);
       const mixed = await state(kept);
       check(`someone else's description, ${what}, takes the mark and the hash off the one brought back`,
-        mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === null && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
+        mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === 0 && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
       await unmergeContacts(USER, two.mergeId);
       const alone = await state(kept);
-      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === null && alone.hash === null, JSON.stringify(alone));
+      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === 0 && alone.hash === null, JSON.stringify(alone));
     }
 
     await reset();
@@ -748,7 +759,177 @@ async function main() {
         (SELECT jsonb_agg(b - 'mail_free') FROM jsonb_array_elements(deleted -> 'contact_briefs') b)) WHERE id = ${mergeId}::uuid`);
       await unmergeContacts(USER, mergeId);
       const [back, theirs] = [await state(kept), await state(other)];
-      check("an older merge can still be undone, and both come back unmarked", back.brief !== null && back.mark === null && theirs.brief === "MAIL TEXT" && theirs.mark === null, JSON.stringify([back, theirs]));
+      check("an older merge can still be undone, and neither comes back marked", back.brief !== null && back.mark === 0 && theirs.brief === "MAIL TEXT" && theirs.mark === null, JSON.stringify([back, theirs]));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------
+  console.log("\nA description from before there were marks, through a merge, as an assistant is told it...");
+  {
+    const QUIETLY = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
+    const NOWHERE = "00000000-0000-4000-8000-000000000000";
+    const person = async (input: Partial<Parameters<typeof createContactForUser>[1]>, options: Parameters<typeof createContactForUser>[2] = {}) =>
+      (await createContactForUser(USER, { fullName: "Dana Reyes", source: "linkedin", ...input }, { ...QUIETLY, ...options })).id;
+    /** Writes one the way Orbit did before the marks. */
+    const describe = async (id: string, text: string, basis: string | null = null) => {
+      await db.execute(sql`UPDATE contacts SET ai_summary = ${text} WHERE id = ${id}::uuid`);
+      await db.execute(sql`INSERT INTO contact_briefs (contact_id, user_id, standing, recent_discussions, basis_interaction_id) VALUES (${id}::uuid, ${USER}, ${text}, '[]'::jsonb, ${basis}::uuid)
+        ON CONFLICT (contact_id) DO UPDATE SET standing = excluded.standing, input_hash = NULL, mail_free = NULL`);
+    };
+    const email = (id: string) =>
+      db.execute(sql`INSERT INTO interactions (user_id, contact_id, interaction_type, source, ai_summary) VALUES (${USER}, ${id}::uuid, 'email', 'gmail_activity', 'x')`);
+    /** The tools whose answer about this person has these words in it. */
+    const toldBy = async (id: string, words: string, surface: "mcp" | "chat" = "mcp") => {
+      const by: string[] = [];
+      for (const [name, args] of [["search_contacts", { query: "Dana Reyes", limit: 25 }], ["get_contact", { contactId: id }], ["get_dossier", { contactId: id }]] as const) {
+        const answer = await runTool(ORBIT_TOOLS.find((t) => t.name === name)!, USER, args, { surface, scopes: ["read"] });
+        const about = Array.isArray(answer) ? answer.filter((row: { id?: string }) => row.id === id) : answer;
+        if (!JSON.stringify(about).includes(id)) by.push(`${name} did not find them`);
+        if (JSON.stringify(about).includes(words)) by.push(name);
+      }
+      return by.join();
+    };
+    const EVERY = "search_contacts,get_contact,get_dossier";
+    const checkHeld = async (label: string, id: string, words: string) => {
+      const [mcp, chat] = [await toldBy(id, words), await toldBy(id, words, "chat")];
+      check(label, mcp === "", mcp);
+      check("  Orbit's chat still reads it", chat === EVERY, chat);
+    };
+
+    await reset();
+    {
+      const plain = await person({});
+      await describe(plain, "Dana paints.");
+      check("one never merged and with no mail is told", (await toldBy(plain, "Dana paints.")) === EVERY, await toldBy(plain, "Dana paints."));
+    }
+
+    // Each leaves the sign that held it behind.
+    const linkedIn = () => person({ title: "Engineer", company: "Acme" }, { by: "linkedin_export" });
+    const CASES: Record<string, () => Promise<[kept: string, other: string]>> = {
+      "someone added from the inbox": async () => {
+        const other = await person({ email: "dana@a.example", title: "VP SECRET", source: "email_intel" }, { sourceOf: { title: "signature" } });
+        await describe(other, "Dana is VP SECRET.");
+        return [await linkedIn(), other];
+      },
+      "a title read in a signature": async () => {
+        const other = await person({ email: "dana@a.example" }, { by: "linkedin_export" });
+        await updateContactForUser(USER, other, { title: "Head of SECRET" }, { ...QUIETLY, by: "signature" });
+        await describe(other, "Dana is Head of SECRET.");
+        return [await linkedIn(), other];
+      },
+      "a conversation that is gone, with a plain duplicate merged in": async () => {
+        const kept = await linkedIn();
+        await describe(kept, "Dana wrote about SECRET.", NOWHERE);
+        return [kept, await person({})];
+      },
+    };
+    for (const [what, make] of Object.entries(CASES)) {
+      await reset();
+      const [kept, other] = await make();
+      const { mergeId } = await mergeContacts(USER, kept, other);
+      await checkHeld(`${what}: held on the one kept`, kept, "SECRET");
+      await describe(kept, "Dana wrote about SECRET.");
+      check("  so is one written since, before the marks", (await toldBy(kept, "SECRET")) === "", await toldBy(kept, "SECRET"));
+      await db.execute(sql`UPDATE contact_merges SET status = 'in_progress' WHERE id = ${mergeId}::uuid`);
+      check("  and while the merge isn't finished", (await toldBy(kept, "SECRET")) === "", await toldBy(kept, "SECRET"));
+      await generateAndStoreContactBrief(USER, kept, { force: true, meter: false });
+      const { summary } = await scalarRow<{ summary: string }>(sql`SELECT ai_summary AS summary FROM contacts WHERE id = ${kept}::uuid`);
+      check("  written again, it is told, without those words", !summary.includes("SECRET") && (await toldBy(kept, summary)) === EVERY, `${summary} ${await toldBy(kept, summary)}`);
+    }
+
+    await reset();
+    {
+      const [a, b, never] = [await person({}), await person({}), await person({})];
+      const heldOf = async (...ids: string[]) => {
+        const back = await descriptionsHeldBack(USER, ids);
+        return ids.map((id) => (back.has(id) ? "held" : "told")).join();
+      };
+      check("nobody is held for having no description", (await heldOf(a, b, never)) === "told,told,told", await heldOf(a, b, never));
+      const { mergeId } = await mergeContacts(USER, a, b);
+      await describe(a, "Dana paints.");
+      await db.execute(sql`UPDATE contact_merges SET user_id = ${OTHER} WHERE id = ${mergeId}::uuid`);
+      check("another account's merge holds nobody", (await heldOf(a)) === "told");
+      await db.execute(sql`UPDATE contact_merges SET user_id = ${USER} WHERE id = ${mergeId}::uuid`);
+      check("  and one's own does", (await heldOf(a)) === "held");
+      await unmergeContacts(USER, mergeId);
+      for (const id of [a, b]) await describe(id, "Dana paints.");
+      check("both sides of an undone merge are held, and nobody else", (await heldOf(a, b, never)) === "held,held,told", await heldOf(a, b, never));
+      await db.execute(sql`UPDATE duplicate_suggestions SET reason = 'Dismissed by hand' WHERE user_id = ${USER}`);
+      check("  a pair dismissed by hand was never merged", (await heldOf(a, b)) === "told,told", await heldOf(a, b));
+      await db.execute(sql`UPDATE duplicate_suggestions SET reason = 'Merge undone', user_id = ${OTHER} WHERE user_id = ${USER}`);
+      check("  and another account's pair says nothing", (await heldOf(a, b)) === "told,told", await heldOf(a, b));
+    }
+
+    // Every order of undoing two merges, whoever of the three the mail was with. After each step
+    // nobody left on file may be told of, whichever of them the text is standing on by then.
+    for (const shape of ["one after the other", "both into one"] as const)
+      for (const from of [0, 1, 2])
+        for (const first of [0, 1]) {
+          await reset();
+          const three = [await person({}), await person({}), await person({})];
+          await email(three[from]);
+          await describe(three[from], "Dana wrote about SECRET.");
+          const [a, b, c] = three;
+          const merges = [
+            await mergeContacts(USER, shape === "both into one" ? c : b, a),
+            await mergeContacts(USER, c, b),
+          ].map((m) => m.mergeId);
+          const told: string[] = [];
+          const look = async (when: string) => {
+            for (const row of rowsOf<{ id: string }>(await db.execute(sql`SELECT id FROM contacts WHERE user_id = ${USER}`))) {
+              const by = await toldBy(row.id, "SECRET");
+              if (by) told.push(`${when}: ${"ABC"[three.indexOf(row.id)]} by ${by}`);
+            }
+          };
+          await look("merged");
+          const order = first ? [...merges].reverse() : merges;
+          let wait = false;
+          await unmergeContacts(USER, order[0]).catch((err: Error) => {
+            // An older fault: B's own archived description can't be put back while B is merged away.
+            if (!String((err as { cause?: Error }).cause?.message ?? err.message).includes("contact_briefs_contact_id_fkey")) throw err;
+            wait = true;
+          });
+          await look("after the first undo");
+          await unmergeContacts(USER, order[1]);
+          await look("after the second");
+          if (wait) await unmergeContacts(USER, order[0]);
+          await look("after all");
+          const left = await scalar<number>(sql`SELECT count(*)::int AS v FROM contact_merges WHERE user_id = ${USER}`);
+          check(`three people, merged ${shape}, mail with ${"ABC"[from]}, ${first ? "second" : "first"} undone first: never told`, told.length === 0 && left === 0, `${told.join("; ")} ${left} left`);
+        }
+
+    await reset();
+    {
+      const [a, b, c] = [await person({}), await person({}), await person({})];
+      await email(a);
+      await describe(a, "Dana wrote about SECRET.");
+      const [one, two] = [await mergeContacts(USER, b, a), await mergeContacts(USER, c, b)];
+      await unmergeContacts(USER, one.mergeId);
+      await unmergeContacts(USER, two.mergeId);
+      for (const id of [a, c]) await deleteContactForUser(USER, id);
+      await checkHeld("text brought back on someone it was never about is held even when the others are deleted", b, "SECRET");
+    }
+
+    await reset();
+    {
+      const [kept, other] = [await person({ title: "Potter" }), await person({})];
+      await email(other);
+      const { mergeId } = await mergeContacts(USER, kept, other);
+      await describe(kept, "Dana wrote about SECRET.");
+      await checkHeld("one written while they were merged, before the marks", kept, "SECRET");
+      await unmergeContacts(USER, mergeId);
+      await checkHeld("  held after the undo too, when the email has gone back", kept, "SECRET");
+      const fields = { fullName: "Dana Reyes", aiSummary: "Dana wrote about SECRET, edited." };
+      await saveContactFromExtension(USER, { mode: "merge", contactId: kept, page: {} as PageContext, fields }, () => {});
+      // Undone before an undo wrote that on the description itself.
+      const mark = await scalar<number | null>(sql`SELECT mail_free AS v FROM contact_briefs WHERE contact_id = ${kept}::uuid`);
+      await db.execute(sql`UPDATE contact_briefs SET mail_free = NULL WHERE contact_id = ${kept}::uuid`);
+      await checkHeld("  by the record of the undo alone", kept, "SECRET");
+      await db.execute(sql`UPDATE contact_briefs SET mail_free = ${mark}::integer WHERE contact_id = ${kept}::uuid`);
+      await deleteContactForUser(USER, other);
+      await checkHeld("  and when the other one is deleted, which takes the record of the merge along", kept, "SECRET");
+      await generateAndStoreContactBrief(USER, kept, { force: true, meter: false });
+      check("  and written again, it is marked", (await scalar<number>(sql`SELECT mail_free AS v FROM contact_briefs WHERE contact_id = ${kept}::uuid`)) === 1 && !(await descriptionsHeldBack(USER, [kept])).size);
     }
   }
 

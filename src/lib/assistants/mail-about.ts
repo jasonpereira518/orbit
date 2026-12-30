@@ -5,12 +5,13 @@
  *
  * `contact-brief.ts` writes descriptions and reads this, so nothing here may import what writes a contact.
  */
-import { and, eq, inArray, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, contactBriefs, contactChanges, contactOpportunities, contacts, interactions, reminders } from "@/db/schema";
+import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, interactions, reminders } from "@/db/schema";
 import { conversationsOf, nameableEvents } from "@/lib/assistants/share-cards";
 import { hasHeldFields, isMailConversation, loggedEventId, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
 import { heldOpportunityIds } from "@/lib/assistants/share-saves";
+import { MERGE_UNDONE } from "@/lib/duplicates";
 import { isUuid } from "@/lib/input/ids";
 
 /** `isMailReminder` in a query, so a search never matches words the answer leaves out. */
@@ -32,6 +33,8 @@ export type MailAbout = {
   /** Whoever has any of it, and anyone who can't be found. */
   people: ReadonlySet<string>;
   heldOpportunities: ReadonlySet<string>;
+  /** Read and not held. One saved since the list was read is in neither. */
+  clearOpportunities: ReadonlySet<string>;
   isMail(row: Origin): boolean;
   /** Leaves mail out of a query on `interactions`, so that it can't use up the limit. Undefined when there is none. */
   notMail: SQL | undefined;
@@ -40,7 +43,7 @@ export type MailAbout = {
 /** Reads the list for these people, in a fixed number of queries however many they are. */
 export async function mailAbout(userId: string, contactIds: readonly string[]): Promise<MailAbout> {
   const ids = [...new Set(contactIds.filter(isUuid))];
-  if (!ids.length) return { people: new Set(contactIds), heldOpportunities: new Set(), isMail: () => true, notMail: undefined };
+  if (!ids.length) return { people: new Set(contactIds), heldOpportunities: new Set(), clearOpportunities: new Set(), isMail: () => true, notMail: undefined };
   const db = await getDb();
   const [found, signatures, talks, tasks, reminded, opportunities] = await Promise.all([
     db.select({ id: contacts.id, source: contacts.source, fieldSources: contacts.fieldSources }).from(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, ids))),
@@ -48,7 +51,7 @@ export async function mailAbout(userId: string, contactIds: readonly string[]): 
     db
       .selectDistinct({ contactId: contactChanges.contactId })
       .from(contactChanges)
-      .where(and(eq(contactChanges.userId, userId), inArray(contactChanges.contactId, ids), notInArray(contactChanges.source, SHARED_STAMPS))),
+      .where(and(eq(contactChanges.userId, userId), inArray(contactChanges.contactId, ids), or(isNull(contactChanges.source), notInArray(contactChanges.source, SHARED_STAMPS)))),
     db.selectDistinct({ contactId: interactions.contactId, ...origin }).from(interactions).where(and(eq(interactions.userId, userId), inArray(interactions.contactId, ids))),
     // A to-do can be about someone other than the person the conversation was with.
     db
@@ -78,28 +81,65 @@ export async function mailAbout(userId: string, contactIds: readonly string[]): 
       ...signs.flat().flatMap((row) => row.contactId ?? []),
     ]),
     heldOpportunities,
+    clearOpportunities: new Set(opportunities.flatMap((o) => (heldOpportunities.has(o.id) ? [] : [o.id]))),
     isMail,
     notMail: mailed.length ? not(or(...mailed.map(isFrom))!) : undefined,
   };
 }
 
 /**
+ * Of these people, those merged with somebody: whoever was kept, for as long as the merge stands,
+ * and both sides of one that was undone. A merge moves a description, or what it was written from,
+ * to another person, and leaves most of the signs of mail behind.
+ */
+async function everMerged(userId: string, ids: string[]): Promise<Set<string>> {
+  const db = await getDb();
+  const [kept, undone] = await Promise.all([
+    db.selectDistinct({ id: contactMerges.winnerContactId }).from(contactMerges).where(and(eq(contactMerges.userId, userId), inArray(contactMerges.winnerContactId, ids))),
+    db
+      .select({ a: duplicateSuggestions.contactAId, b: duplicateSuggestions.contactBId })
+      .from(duplicateSuggestions)
+      .where(and(eq(duplicateSuggestions.userId, userId), eq(duplicateSuggestions.reason, MERGE_UNDONE), or(inArray(duplicateSuggestions.contactAId, ids), inArray(duplicateSuggestions.contactBId, ids)))),
+  ]);
+  return new Set([...kept.map((merge) => merge.id), ...undone.flatMap((pair) => [pair.a, pair.b])]);
+}
+
+/**
  * Whose description was, or may have been, written from mail. One marked `mail_free` was not. Any
- * other is held for someone on the list, and where it names a conversation no longer on file, which
- * may have been the mail. `mail` is the list for these people, when it has been read already.
+ * other is held for someone on the list, and where nothing says what it was written from:
+ * - it names a conversation no longer on file, which may have been the mail;
+ * - its person was merged with somebody, which an undone merge marks as 0;
+ * - it has no row of its own. Orbit writes one with every description, so this came another way.
+ *
+ * Ask this before reading a description. A new one, marked, can be written between the two, and
+ * the old words would go out under its mark. `mail` is the list for these people, when it has been
+ * read already.
  */
 export async function descriptionsHeldBack(userId: string, contactIds: readonly string[], mail?: MailAbout): Promise<Set<string>> {
   if (!contactIds.length) return new Set();
   const db = await getDb();
-  const briefs = await db
-    .select({ contactId: contactBriefs.contactId, mailFree: contactBriefs.mailFree, basis: contactBriefs.basisInteractionId, discussions: contactBriefs.recentDiscussions })
-    .from(contactBriefs)
-    .where(and(eq(contactBriefs.userId, userId), inArray(contactBriefs.contactId, contactIds.filter(isUuid))));
-  const marked = new Set(briefs.filter((b) => b.mailFree === 1).map((b) => b.contactId));
+  const rows = await db
+    .select({
+      id: contacts.id,
+      described: sql<boolean>`coalesce(${contacts.aiSummary}, '') <> ''`,
+      brief: contactBriefs.contactId,
+      mailFree: contactBriefs.mailFree,
+      basis: contactBriefs.basisInteractionId,
+      discussions: contactBriefs.recentDiscussions,
+    })
+    .from(contacts)
+    .leftJoin(contactBriefs, and(eq(contactBriefs.contactId, contacts.id), eq(contactBriefs.userId, contacts.userId)))
+    .where(and(eq(contacts.userId, userId), inArray(contacts.id, contactIds.filter(isUuid))));
+  const marked = new Set(rows.filter((row) => row.mailFree === 1).map((row) => row.id));
   const unmarked = contactIds.filter((id) => !marked.has(id));
   if (!unmarked.length) return new Set();
-  const named = new Map(briefs.map((b) => [b.contactId, [...(b.basis ? [b.basis] : []), ...b.discussions.map((d) => d.interactionId)]]));
-  const [{ people }, onFile] = await Promise.all([mail ?? mailAbout(userId, unmarked), conversationsOf(userId, unmarked.flatMap((id) => named.get(id) ?? []))]);
+  const unsourced = new Set(rows.filter((row) => row.mailFree === 0 || (row.described && !row.brief)).map((row) => row.id));
+  const named = new Map(rows.map((row) => [row.id, [...(row.basis ? [row.basis] : []), ...(row.discussions ?? []).map((d) => d.interactionId)]]));
+  const [{ people }, merged, onFile] = await Promise.all([
+    mail ?? mailAbout(userId, unmarked),
+    everMerged(userId, unmarked.filter(isUuid)),
+    conversationsOf(userId, unmarked.flatMap((id) => named.get(id) ?? [])),
+  ]);
   const still = new Set(onFile.map((row) => row.id));
-  return new Set(unmarked.filter((id) => people.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
+  return new Set(unmarked.filter((id) => people.has(id) || merged.has(id) || unsourced.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
 }

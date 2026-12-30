@@ -9,6 +9,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, events, reminders } from "@/db/schema";
+import { descriptionsHeldBack } from "@/lib/assistants/mail-about";
 import { judgeCards, mailReportedEvents, type RadarCard } from "@/lib/assistants/share-cards";
 import { findIsShared, heldOpportunityIds } from "@/lib/assistants/share-saves";
 import {
@@ -36,7 +37,7 @@ import type { RadarEvidence } from "@/lib/radar/types";
 import { HELD_BACK_WHY, type HeldBack, type ToolSurface } from "@/lib/tools/registry";
 
 // Decided where the description is written, so that both go by one list.
-export { descriptionsHeldBack } from "@/lib/assistants/mail-about";
+export { descriptionsHeldBack };
 
 /** What may be shown, and how many of the rows that answered the question may not. */
 export type Shared<T> = { shown: T[]; heldBack: number };
@@ -83,6 +84,16 @@ export async function sharedPeople<T extends object>(
     delete shown.fieldSources;
     return { ...person, ...shown };
   });
+}
+
+/** These people's descriptions, for an assistant: only those it may read. The words are read once it is known whose. */
+export async function sharedDescriptions(userId: string, contactIds: readonly string[]): Promise<Map<string, string | null>> {
+  const held = await descriptionsHeldBack(userId, contactIds);
+  const clear = contactIds.filter((id) => !held.has(id));
+  if (!clear.length) return new Map();
+  const db = await getDb();
+  const rows = await db.select({ id: contacts.id, words: contacts.aiSummary }).from(contacts).where(and(eq(contacts.userId, userId), inArray(contacts.id, clear)));
+  return new Map(rows.map((row) => [row.id, row.words]));
 }
 
 const listOf = (values: readonly string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);

@@ -17,6 +17,7 @@ import { getDb } from "../src/db";
 import {
   contactBriefs,
   contactCareerMoves,
+  contactChanges,
   contactExperiences,
   contactOpportunities,
   contacts,
@@ -31,6 +32,7 @@ import {
 } from "../src/db/schema";
 import { syncActionItems } from "../src/lib/action-items";
 import { descriptionsHeldBack } from "../src/lib/assistants/share-data";
+import { mergeContacts } from "../src/lib/contact-merge";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import { SKIP_GATE_TUNING } from "../src/lib/decisions/catalog";
 import type { Engines } from "../src/lib/decisions/engine";
@@ -356,6 +358,8 @@ const SIGNS: Record<string, (contactId: string, mark: string) => Promise<unknown
     await updateContactForUser(MAILED, id, { title: "Potter" }, { ...QUIETLY, by: "user" });
   },
   "a phone number read in a signature": (id) => bySignature(id, { phone: "+15550100" }),
+  "a change that doesn't say who made it": async (id) =>
+    (await getDb()).insert(contactChanges).values({ userId: MAILED, contactId: id, field: "title", before: null, after: "Old title", source: null }),
   "someone who came out of the mailbox": async (id, mark) =>
     (await getDb()).update(contacts).set({ source: "email_intel", company: mark, title: mark, location: mark, industry: mark }).where(eq(contacts.id, id)),
 };
@@ -452,6 +456,13 @@ async function mailPath() {
     expect("  and one on file from before is marked without asking the model", (await rewrite(id)) === 0 && (await onFile(id)).mailFree === 1 && (await onFile(id)).standing === "OLD TEXT");
   }
 
+  {
+    const id = await neverMailed(false);
+    await mergeContacts(MAILED, id, await person({ fullName: "Noor Haddad" }));
+    await rewrite(id);
+    expect("nor does being kept in a merge change the words", (await onFile(id)).inputHash === HASHES_BEFORE.full && lastPrompt.includes("(from Stripe)"), lastPrompt);
+  }
+
   console.log("\nEach thing mail can leave on a person");
   for (const [sign, plant] of Object.entries(SIGNS)) {
     const id = await person({ company: "Larkspur" });
@@ -506,7 +517,8 @@ async function mailPath() {
     const read = queries.findFirst;
     queries.findFirst = function (this: { table: unknown }, ...args) {
       if (this.table !== relationshipDigests) return read.apply(this, args);
-      return email(id, "MAIL-MARKER late", { interactionDate: daysAgo(1) })
+      return SIGNS["an opportunity from an email"](id, "MAIL-MARKER saved")
+        .then(() => email(id, "MAIL-MARKER late", { interactionDate: daysAgo(1) }))
         .then(() => email(id, "MAIL-MARKER booked", { interactionDate: daysAgo(-3) }))
         .then(() => read.apply(this, args));
     };
@@ -619,9 +631,16 @@ async function mailPath() {
       await descriptionsHeldBack(MAILED, ids);
       return stopQueryCount();
     };
-    // Half of them, with every sign among them, against all: the same questions, asked once each.
-    const [half, all] = [await cost(everyone.slice(0, everyone.length / 2)), await cost([...everyone, ...everyone])];
-    t.check("the cost doesn't grow with the list", all === half && all < 16, `${half} for half, ${all} for all ${everyone.length}`);
+    // Everyone, with every sign among them, then as many again: the same questions, asked once each.
+    const more: string[] = [];
+    while (more.length < everyone.length) {
+      const id = await person();
+      await unmarked(id);
+      await email(id, "MAIL-MARKER");
+      more.push(id);
+    }
+    const [some, all] = [await cost(everyone), await cost([...everyone, ...more])];
+    t.check("the cost doesn't grow with the list", all === some && all < 16, `${some} for ${everyone.length}, ${all} for ${everyone.length + more.length}`);
   }
   await db.delete(contacts).where(eq(contacts.userId, USER));
   await clearMailed();

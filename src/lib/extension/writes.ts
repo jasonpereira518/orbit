@@ -13,8 +13,10 @@
  *    not cover.
  */
 
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
+import { contactBriefs } from "@/db/schema";
 import {
   createContactForUser,
   logInteractionForUser,
@@ -151,6 +153,14 @@ export async function saveContactFromExtension(
       patch.notes = `${existing.notes}\n\n${input.fields.notes}`;
     }
 
+    if (input.fields.aiSummary !== undefined) {
+      // The panel may have been open since before the last rewrite, and be sending back words that
+      // came out of mail. The mark is for the words Orbit wrote, so it goes: `descriptionsHeldBack`.
+      await db
+        .update(contactBriefs)
+        .set({ mailFree: null })
+        .where(and(eq(contactBriefs.contactId, target), eq(contactBriefs.userId, userId), eq(contactBriefs.mailFree, 1)));
+    }
     await updateContactForUser(userId, target, patch, {
       ...WRITE_OPTIONS,
       mergeFactLists: true,

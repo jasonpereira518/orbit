@@ -51,7 +51,7 @@ import {
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
 import { mailReminderSql } from "@/lib/assistants/mail-about";
-import { descriptionsHeldBack, fieldsFor, peopleFor, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
+import { descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
 import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
@@ -177,7 +177,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       });
       // Words may still find someone by a held value; the value itself comes back blank.
       const people = await peopleFor(ctx.surface, userId, ranked);
-      const held = ctx.surface === "chat" ? null : await descriptionsHeldBack(userId, people.map((c) => c.id));
+      const shared = ctx.surface === "chat" ? null : await sharedDescriptions(userId, people.filter((c) => c.aiSummary).map((c) => c.id));
       return people.map((c) => ({
         id: c.id,
         name: c.fullName,
@@ -187,7 +187,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         location: c.location,
         closenessTier: c.closenessTier ?? null,
         relevance: c.relevance,
-        summary: held?.has(c.id) ? null : (c.aiSummary ?? null),
+        summary: (shared ? shared.get(c.id) : c.aiSummary) ?? null,
         notes: c.notes ?? null,
       }));
     },
@@ -206,6 +206,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     resultLabel: "contact",
     async run(userId, args: { contactId: string }, ctx) {
       const db = await getDb();
+      const wide = ctx.surface === "chat";
+      // Asked before the words are read: see `descriptionsHeldBack`.
+      const describe = wide || !(await descriptionsHeldBack(userId, [args.contactId])).size;
       // Both reads at once: the interactions are scoped by userId too, so a contact that is
       // not the caller's reads nothing of anyone else's and the result is simply discarded.
       const [stored, recent] = await Promise.all([
@@ -251,14 +254,12 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // reason an outside model needs more than this much of it at once. Chat gets the
       // whole thing — it is one person, asked for by id, and the answer is only as good as
       // the record it was given.
-      const wide = ctx.surface === "chat";
       const contact = wide ? stored : sharedFields(stored);
       const noteCap = wide ? Number.POSITIVE_INFINITY : 2000;
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>
         value ? (Number.isFinite(cap) ? value.slice(0, cap) : value) : null;
       const summaryOf = wide ? (i: (typeof recent)[number]) => i.aiSummary : await summariesFor(userId);
-      const describe = wide || !(await descriptionsHeldBack(userId, [stored.id])).has(stored.id);
 
       return {
         id: contact.id,

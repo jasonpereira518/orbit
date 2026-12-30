@@ -754,11 +754,13 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     // `relationship` (LinkedIn deep read) goes to connected assistants too; /privacy says so.
     fields: { chat: ["contact", "brief", "goals", "stale", "relationship"], mcp: ["contact", "brief", "goals", "stale", "relationship"] },
     async run(userId, args: { contactId: string }, ctx) {
+      // Asked before the words are read: see `descriptionsHeldBack`.
+      const held = ctx.surface === "mcp" && (await descriptionsHeldBack(userId, [args.contactId])).size > 0;
       const dossier = await loadKnowledgeDossier(userId, args.contactId);
       if (!dossier) return toolError("No contact with that id.");
       [dossier.contact] = await peopleFor(ctx.surface, userId, [dossier.contact]);
       // One that may have been written from mail reads as if none had been.
-      if (ctx.surface === "mcp" && (await descriptionsHeldBack(userId, [args.contactId])).size > 0) {
+      if (held) {
         dossier.contact = { ...dossier.contact, aiSummary: null, keyFacts: [] };
         dossier.goals = { ...dossier.goals, fits: [], judged: false };
         dossier.brief = null;

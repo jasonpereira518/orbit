@@ -444,6 +444,8 @@ export async function generateAndStoreContactBrief(
       )
       .orderBy(asc(contactOpportunities.dueDate))
       .limit(OPEN_ITEM_LIMIT)
+      // One can be saved from an email's card after `mailAbout` has read.
+      .then((rows) => rows.filter((o) => mail.clearOpportunities.has(o.id)))
       .catch(() => []),
     db
       .select({ title: reminders.title, dueDate: reminders.dueDate })

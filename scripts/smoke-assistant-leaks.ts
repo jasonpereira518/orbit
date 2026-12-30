@@ -40,11 +40,13 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { buildRecentDiscussions } from "../src/lib/contact-brief";
+import { buildRecentDiscussions, generateAndStoreContactBrief } from "../src/lib/contact-brief";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
 import { scheduleEmailEventReminder } from "../src/lib/email-intel/reminders";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
+import type { PageContext } from "../src/lib/extension/contract";
+import { saveContactFromExtension } from "../src/lib/extension/writes";
 import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";
 import { attendeeIdentityKey } from "../src/lib/events/identity";
 import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store";
@@ -53,6 +55,7 @@ import { jobCompanyBucketKey, jobCompanyKeys } from "../src/lib/jobs/company-mat
 import { matchJobPostings } from "../src/lib/jobs/matcher";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
+import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from "../src/lib/tools/registry";
@@ -744,6 +747,56 @@ async function main() {
   check("a search still finds them, with a blank summary", found?.summary === null, JSON.stringify(found));
   const alone = JSON.parse(await call("get_contact", { contactId: described.mailed }, "mcp")) as Row;
   check("get_contact still has them, with a blank summary", alone.name === "Described mailed" && alone.summary === null, JSON.stringify(alone));
+
+  // A Refresh that finishes while an answer is being put together: the old words were read, and
+  // by the time the mark is asked about it is the new one's. The writer runs after the read that
+  // each tool makes of the person, patched on the class because `getDb` hands out a new object.
+  const reads = Object.getPrototypeOf(db.query.contacts) as Record<"findFirst" | "findMany", (...args: unknown[]) => PromiseLike<unknown>>;
+  for (const [tool, method, table, args] of [
+    ["search_contacts", "findMany", contacts, { query: "Described mailed" }],
+    ["get_contact", "findFirst", contacts, { contactId: described.mailed }],
+    ["get_dossier", "findFirst", contactBriefs, { contactId: described.mailed }],
+  ] as const) {
+    await db.update(contacts).set({ aiSummary: wrote("mailed", "summary"), howMet: "At a fair" }).where(eq(contacts.id, described.mailed));
+    await db.update(contactBriefs).set({ standing: wrote("mailed", "standing"), mailFree: null }).where(eq(contactBriefs.contactId, described.mailed));
+    const read = reads[method];
+    let refreshed = false;
+    reads[method] = async function (this: { table: unknown }, ...given) {
+      const found = await read.apply(this, given);
+      if (this.table === table && !refreshed) {
+        refreshed = true;
+        await generateAndStoreContactBrief(USER, described.mailed, { force: true, meter: false });
+      }
+      return found;
+    };
+    const text = await call(tool, args, "mcp");
+    reads[method] = read;
+    check(`${tool} doesn't give the old words under a mark that came meanwhile`, refreshed && !/CANARY-MAILED-(SUMMARY|STANDING|NEXTSTEP|GOALWHY)/.test(text), `${refreshed} ${text.slice(0, 600)}`);
+    const now = await call(tool, args, "mcp");
+    check("  and gives the new ones", now.includes("At a fair") && !/CANARY-MAILED-(SUMMARY|STANDING)/.test(now), now.slice(0, 600));
+  }
+
+  // The browser panel can have the old words open while that happens, and save an edit of them.
+  for (const who of ["mailed", "clean"] as const)
+    await saveContactFromExtension(
+      USER,
+      { mode: "merge", contactId: described[who], page: {} as PageContext, fields: { fullName: `Described ${who}`, aiSummary: `${wrote(who, "summary")}, edited` } },
+      () => {}
+    );
+  for (const [tool, args] of DESCRIBED_BY) {
+    const gives = async (who: "mailed" | "clean", surface: ToolSurface) => (await call(tool, args(described[who]), surface)).includes(`${wrote(who, "summary")}, edited`);
+    check(`${tool} doesn't give old words edited in the panel under the new mark`, !(await gives("mailed", "mcp")));
+    check("  and gives an edit where there was never mail", await gives("clean", "mcp"));
+    check("  Orbit's chat reads both", (await gives("mailed", "chat")) && (await gives("clean", "chat")));
+  }
+
+  const asked = async (query: string) => {
+    startQueryCount();
+    const answer = await call("search_contacts", { query }, "mcp");
+    return { queries: stopQueryCount(), found: answer.includes(query) };
+  };
+  const [without1, with1] = [await asked(Object.values(people)[0].name), await asked("Described clean")];
+  check("a search asks about a description only where there is one", without1.found && with1.found && with1.queries - without1.queries >= 10, JSON.stringify([without1, with1]));
 
   const answered = new Set(answers.filter((a) => !isEmpty(JSON.parse(a.text))).map((a) => a.tool));
   const empty = tools.map((t) => t.name).filter((name) => !answered.has(name));

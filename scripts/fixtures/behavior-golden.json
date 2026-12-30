@@ -4851,7 +4851,7 @@
           {
             "name": "list_my_recruiters",
             "title": "The user's recruiters",
-            "description": "Recruiters the user has logged: name, firm, specialty, the user's status with them and their own rating.",
+            "description": "Recruiters the user has logged: name, firm, the user's status with them and their own rating. Inside Orbit it also gives their specialties. Outside it a firm can be null because Orbit leaves it out, not because there is none.",
             "inputSchema": {
               "$schema": "http://json-schema.org/draft-07/schema#",
               "type": "object",
