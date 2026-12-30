@@ -130,6 +130,21 @@ async function request<T>(
   return payload.data;
 }
 
+let ticks = 0;
+/** Later than every tick before it. A count, not a time, since two moments can share a time. */
+export const tick = () => ++ticks;
+
+/**
+ * An answer, and the `tick` it was asked for at. One asked for before something was
+ * changed from here may not know about the change (see `useDone`).
+ */
+export type Asked<T> = T & { askedAt: number };
+
+async function stamped<T>(ask: () => Promise<T>): Promise<Asked<T>> {
+  const askedAt = tick();
+  return { ...(await ask()), askedAt };
+}
+
 export function createApi(getToken: TokenGetter) {
   const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) }, getToken, signal);
@@ -149,7 +164,7 @@ export function createApi(getToken: TokenGetter) {
     },
 
     resolve: (page: PageContext, signal?: AbortSignal) =>
-      post<ResolveResponse>("/resolve", { page }, signal),
+      stamped(() => post<ResolveResponse>("/resolve", { page }, signal)),
 
     parseProfile: (page: PageContext, signal?: AbortSignal) =>
       post<ParseResponse>("/parse", { page }, signal),
@@ -200,7 +215,9 @@ export function createApi(getToken: TokenGetter) {
 
     /** What Home shows. `tz` decides which reminders count as due today. */
     home: (tz: string, signal?: AbortSignal) =>
-      request<HomeResponse>(`/home?tz=${encodeURIComponent(tz)}`, { method: "GET" }, getToken, signal),
+      stamped(() =>
+        request<HomeResponse>(`/home?tz=${encodeURIComponent(tz)}`, { method: "GET" }, getToken, signal)
+      ),
 
     /** Mark a reminder done, or take that back with what it returned. */
     reminder: (body: ReminderActionRequest, signal?: AbortSignal) =>

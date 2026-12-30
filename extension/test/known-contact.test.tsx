@@ -175,16 +175,61 @@ it("the page finishing while it is marked done loses neither", async () => {
   expect(p.text()).toContain("Follow-up was due");
 });
 
+const offline = () => {
+  throw new TypeError("Failed to fetch");
+};
+
 it("what was marked done stays gone when they can't be read again", async () => {
   const api = remembering();
   const p = await mountPanel({ tab: AMARA, api });
-  api["POST /resolve"] = () => {
-    throw new TypeError("Failed to fetch");
-  };
+  api["POST /resolve"] = offline;
   await p.click("Done");
   await pass(10_000);
   expect(p.text()).toContain("Amara rebuilds billing systems.");
   expect(p.text()).not.toContain("Follow-up was due");
+});
+
+it("and Undo still shows it again", async () => {
+  const api = remembering();
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.click("Done");
+  await p.click("Undo");
+  expect(p.text()).toContain("Follow-up was due");
+});
+
+it("nor does a read asked for before Done bring it back by arriving last", async () => {
+  const api = overdue([DUE]);
+  const p = await mountPanel({ tab: { ...AMARA, status: "loading" }, api });
+  const answer = p.hold("POST /reminders");
+  await p.click("Done");
+  const older = p.hold("POST /resolve");
+  await p.moveTo(AMARA); // it finishes loading, and is read again
+  api["POST /resolve"] = offline;
+  await answer();
+  await older();
+  await pass(10_000);
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("Follow-up was due");
+});
+
+it("the read that follows a Done counts as asked for after it", async () => {
+  const api = overdue([DUE]); // and reopened at once: every answer lists it
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Done");
+  expect(sent(p, "POST /resolve")).toHaveLength(2);
+  expect(p.text()).toContain("Follow-up was due");
+});
+
+it("one reopened in the app since shows again once they are read again", async () => {
+  const api = remembering();
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Done");
+  api["POST /reminders"]({ action: "reopen", completion: { ...COMPLETION, reminderId: "reminder-0" } });
+  await pass(10_000);
+  expect(p.text()).not.toContain("Follow-up was due");
+  await p.click("Refresh");
+  expect(p.text()).toContain("Follow-up was due");
 });
 
 it.each([

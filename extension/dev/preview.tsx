@@ -195,7 +195,7 @@ const api: any = new Proxy(
 );
 
 /** Nothing has been marked done. */
-const done: Done = { complete: async () => {}, busy: false, finished: new Set(), message: null, undo: null, changes: 0 };
+const done: Done = { complete: async () => {}, busy: false, finishedSince: () => false, message: null, undo: null, changes: 0 };
 
 function panelState(over: Record<string, unknown> = {}) {
   return {

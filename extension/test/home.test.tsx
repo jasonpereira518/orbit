@@ -391,6 +391,40 @@ it("and none of it touches a note being typed", async () => {
   expect(p.text()).toContain("Note about Chloe");
 });
 
+/** "Send the deck" marked done here and then reopened in the app, which keeps its id, and the list loaded again. */
+const reopened = async () => {
+  const api = two();
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  await p.click(DONE);
+  api["POST /reminders"]({ action: "reopen", completion: COMPLETION });
+  expect(p.text()).not.toContain("Send the deck");
+  await pass(10 * 60_000);
+  await p.moveTo(ALSO_UNCLICKED);
+  return p;
+};
+
+it("one reopened in the app since is back on the list, and can be marked done again", async () => {
+  const p = await reopened();
+  expect(p.text()).toContain("Send the deck");
+  p.hold("GET /home");
+  await p.click(DONE);
+  expect(p.text()).toContain("Call Ben");
+  expect(p.text()).not.toContain("Send the deck");
+});
+
+it("a list from between two Dones shows the first as it is now, and hides the second", async () => {
+  const p = await reopened();
+  const answer = p.hold("GET /home");
+  await p.click('Mark "Call Ben" done');
+  expect(p.text()).toContain("Send the deck");
+  expect(p.text()).not.toContain("Call Ben");
+  await pass(60_000);
+  expect(p.text()).not.toContain("Call Ben");
+  await answer();
+  expect(p.text()).toContain("Send the deck");
+  expect(p.text()).not.toContain("Call Ben");
+});
+
 /* -------------------------------------------------------------------------- */
 /* No connection when the panel opens                                         */
 /* -------------------------------------------------------------------------- */

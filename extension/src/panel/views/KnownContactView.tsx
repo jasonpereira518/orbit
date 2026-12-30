@@ -92,7 +92,8 @@ export function KnownContactView({
   const onDueDate = contact.openReminders.filter((r) => r.dueDate === contact.nextFollowUpAt);
   const dueReminderId = onDueDate.length === 1 ? onDueDate[0].id : undefined;
   // Just marked done, while an answer from before that is still on screen.
-  const justDone = dueReminderId !== undefined && done.finished.has(dueReminderId);
+  const justDone =
+    dueReminderId !== undefined && done.finishedSince(dueReminderId, state.resolved?.askedAt ?? 0);
   const message = flash ?? done.message;
 
   const toast = (message: string) => {

@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, MousePointerClick, Search } from "lucide-react";
 import type { ContactSearchResult, HomeResponse } from "@contract";
-import type { OrbitApi } from "@/lib/api";
+import type { Asked, OrbitApi } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { cn } from "@/lib/cn";
 import { APP_URL } from "@/lib/env";
@@ -150,7 +150,7 @@ export function HomeView({
   onOpenSettings?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [home, setHome] = useState<HomeResponse | "loading" | "failed">("loading");
+  const [home, setHome] = useState<Asked<HomeResponse> | "loading" | "failed">("loading");
   const [query, setQuery] = useState("");
   /** The last search answered, and for which words. Null `results` is one that failed. */
   const [search, setSearch] = useState<{ q: string; results: ContactSearchResult[] | null } | null>(null);
@@ -286,7 +286,7 @@ export function HomeView({
   const loaded = typeof home === "string" ? null : home;
   // Null once loaded: the plan has no Reminders, so there is nothing to say about them.
   const showDue = signedIn !== false && loaded?.dueReminders !== null;
-  const due = loaded?.dueReminders?.filter((reminder) => !done.finished.has(reminder.id)) ?? [];
+  const due = loaded?.dueReminders?.filter((r) => !done.finishedSince(r.id, loaded.askedAt)) ?? [];
   const people = isSearch ? (search?.results ?? []) : (loaded?.recentContacts ?? []);
   const message = flash ?? done.message;
 

@@ -7,7 +7,7 @@ import type {
   ResolveResponse,
   StartersDegradedReason,
 } from "@contract";
-import { ApiError, createApi } from "@/lib/api";
+import { ApiError, createApi, type Asked } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { shouldAccept, targetKey } from "@/lib/intents";
 import { readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
@@ -30,7 +30,7 @@ export type PanelState = {
    *  actual cause instead of pattern-matching the display copy. */
   pageErrorReason: PageReadReason | null;
   me: MeResponse | null;
-  resolved: ResolveResponse | null;
+  resolved: Asked<ResolveResponse> | null;
   resolving: boolean;
   /** A quiet re-read after a save: the body stays and dims instead of going to skeletons. */
   settling: boolean;
@@ -102,7 +102,7 @@ export function usePanel() {
   // *different* page's identity zone.
   const lastResolvedRef = useRef<{
     url: string;
-    resolved: ResolveResponse;
+    resolved: Asked<ResolveResponse>;
   } | null>(null);
   // Counts `refresh`es, so that only the answer to the latest one is shown.
   const askedRef = useRef(0);

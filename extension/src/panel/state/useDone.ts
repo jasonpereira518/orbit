@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReminderCompletion } from "@contract";
-import { ApiError, type OrbitApi } from "@/lib/api";
+import { ApiError, tick, type OrbitApi } from "@/lib/api";
 
 /** Marking reminders done. App holds it, for Home and the known-contact view alike. */
 export type Done = {
   complete: (reminderId: string) => Promise<void>;
   /** One is being marked done, or taken back. */
   busy: boolean;
-  /** Marked done from this panel. An answer from before that may still list them. */
-  finished: ReadonlySet<string>;
+  /** Marked done here since `askedAt`, so an answer asked for then may still list it. */
+  finishedSince: (reminderId: string, askedAt: number) => boolean;
   message: string | null;
   undo: (() => void) | null;
   /** Goes up whenever a reminder changed, so a list on screen knows to load again. */
@@ -31,9 +31,10 @@ const UNDO_MS = 5000;
 export function useDone(api: OrbitApi, where: string | null, onChanged: () => void): Done {
   const [busy, setBusy] = useState(false);
   const [changes, setChanges] = useState(0);
-  // Kept for as long as the panel is open, since reading back can be slow, or fail.
-  // So one reopened in the app meanwhile stays hidden here until the panel is opened again.
-  const [finished, setFinished] = useState<ReadonlySet<string>>(new Set());
+  // When each one was marked done, for as long as the panel is open: reading back can be slow,
+  // or fail. It hides a reminder only from answers asked for before that. A later one that
+  // lists it is right, since a reminder reopened in the app keeps its id.
+  const [finished, setFinished] = useState<ReadonlyMap<string, number>>(new Map());
   const [last, setLast] = useState<{
     message: string;
     where: string | null;
@@ -61,7 +62,8 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     setBusy(true);
     try {
       const { completion } = await api.reminder({ action: "complete", reminderId: id });
-      setFinished((ids) => new Set(ids).add(id));
+      const at = tick(); // before anything below asks again
+      setFinished((ids) => new Map(ids).set(id, at));
       setLast({ message: "Marked done", where, completion });
       changed();
     } catch (error) {
@@ -78,7 +80,7 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     setLast(null);
     try {
       const { restored } = await api.reminder({ action: "reopen", completion });
-      if (restored) setFinished((ids) => new Set([...ids].filter((id) => id !== completion.reminderId)));
+      if (restored) setFinished((ids) => new Map([...ids].filter(([id]) => id !== completion.reminderId)));
       else setLast({ message: "That reminder has changed since, so it stays done", where });
       changed();
     } catch (error) {
@@ -94,7 +96,7 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
   return {
     complete,
     busy,
-    finished,
+    finishedSince: (id, askedAt) => (finished.get(id) ?? 0) > askedAt,
     message: here?.message ?? null,
     undo: completion ? () => void undo(completion) : null,
     changes,
