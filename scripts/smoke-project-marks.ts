@@ -91,6 +91,7 @@ async function talk(values: Partial<typeof interactions.$inferInsert> = {}) {
   });
 }
 const EMAIL = { interactionType: "email", source: "gmail_activity" };
+const SENT = { interactionType: "email", source: "email_send", direction: "out" as const };
 /** Mail on the account that is too old for a run to read. */
 const oldMail = () => talk({ ...EMAIL, interactionDate: new Date(Date.now() - 60 * 86_400_000) });
 /** A conversation logged from an event that isn't on file any more. */
@@ -235,7 +236,9 @@ async function whatCounts() {
     ["a note file", async () => db.insert(cloudNoteFiles).values({ userId: USER, name: "Shed.md", provider: "google", fileId: "x", modifiedAt: new Date() }), 0],
     ["a meeting on the calendar", () => talk({ interactionType: "meeting", source: "google_calendar" }), 0],
     ["a message someone imported", () => talk({ interactionType: "message", source: "whatsapp" }), 0],
-    ["an email the owner sent from Orbit", () => talk({ interactionType: "email", source: "email_send", direction: "out" }), 0],
+    ["an email the owner sent from Orbit", () => talk({ ...SENT, aiSummary: "Emailed: The garden, and who brings what" }), 0],
+    ["a reply they sent from it", () => talk({ ...SENT, aiSummary: "Emailed: Re: The garden, and who brings what" }), 1],
+    ["  or one whose line was written again", () => talk({ ...SENT, aiSummary: "Asked about the garden and who brings what" }), 1],
     ["a conversation at an event the calendar found", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event("gcal")}:x` }), 0],
     ["something read in an email", mailEvent, 1],
     ["an email", () => talk({ interactionType: "email", source: "gmail_activity" }), 1],

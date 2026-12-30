@@ -2,7 +2,9 @@
  * Reply subjects (direct-email P5). Pure — the composer shows the locked "Re: …" subject with
  * the same rule the server stores.
  */
-const RE = /^\s*(re|aw|sv)\s*:\s*/i;
+/** What is before a reply's subject. An assistant isn't told a subject with one (`share-rules.ts`). */
+export const REPLY_PREFIXES = ["re", "aw", "sv"] as const;
+const RE = new RegExp(`^\\s*(${REPLY_PREFIXES.join("|")})\\s*:\\s*`, "i");
 
 /** The original subject, without any Re:/AW:/SV: prefixes. */
 export function stripReply(subject: string): string {

@@ -9,7 +9,7 @@ import { and, eq, inArray, isNull, notInArray, or, sql, type SQL } from "drizzle
 import { getDb } from "@/db";
 import { contactChanges, contacts, emailEvents, events, interactions, reminders, userProjects } from "@/db/schema";
 import { mailReportedEvents, nameableEvents } from "@/lib/assistants/share-cards";
-import { isEmail, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
+import { APPROVED_SEND_ID_PREFIX, isEmail, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SENT_LINE, SHARED_STAMPS, TAKEN_SUBJECT, type ConversationRow } from "@/lib/assistants/share-rules";
 import { anySavedFromMail } from "@/lib/assistants/share-saves";
 import { FIELD_KEYS } from "@/lib/contact-fields";
 import { reportError } from "@/lib/report-error";
@@ -20,12 +20,14 @@ export const mailReminderSql: SQL<boolean> = sql<boolean>`coalesce(
   and ${reminders.itemHash} <> '' and ${reminders.noteBatchId} is null and ${reminders.sourceInteractionId} is null and ${reminders.importId} is null,
   false)`;
 
-export type Origin = Omit<ConversationRow, "aiSummary" | "rawNotes">;
+export type Origin = Omit<ConversationRow, "rawNotes">;
 
 /** All the rules read of `external_id`: that Orbit sent it, or the event it was logged from. */
-export const originId = sql<string | null>`case when starts_with(${interactions.externalId}, ${OWN_SEND_ID_PREFIX}) then ${OWN_SEND_ID_PREFIX}::text else substring(${interactions.externalId} from '^evt:[^:]+') end`;
+export const originId = sql<string | null>`case when starts_with(${interactions.externalId}, ${OWN_SEND_ID_PREFIX}) or (starts_with(${interactions.externalId}, ${APPROVED_SEND_ID_PREFIX}) and ${interactions.aiSummary} <> '') then ${OWN_SEND_ID_PREFIX}::text else substring(${interactions.externalId} from '^evt:[^:]+') end`;
+/** All they read of `ai_summary`: that it is Orbit's line about a new message. `smoke-assistant-cards` holds this and `textClassOf` equal. */
+export const sentLine = sql<string | null>`case when starts_with(${interactions.aiSummary}, ${SENT_LINE}) and substr(${interactions.aiSummary}, ${SENT_LINE.length + 1}::int) !~* ${TAKEN_SUBJECT} then ${SENT_LINE}::text end`;
 /** Where a conversation came from. The rules answer alike for every row that has these the same. */
-export const origin = { interactionType: interactions.interactionType, source: interactions.source, direction: sql<null>`null`, externalId: originId };
+export const origin = { interactionType: interactions.interactionType, source: interactions.source, direction: sql<null>`null`, externalId: originId, aiSummary: sentLine };
 
 /** A change to someone's details that came out of mail, or doesn't say where from. */
 export const mailChange = or(isNull(contactChanges.source), notInArray(contactChanges.source, SHARED_STAMPS));

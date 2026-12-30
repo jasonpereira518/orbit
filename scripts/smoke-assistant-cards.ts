@@ -47,11 +47,11 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { askMail, mailReminderSql } from "../src/lib/assistants/account-mail";
+import { askMail, mailReminderSql, origin } from "../src/lib/assistants/account-mail";
 import { heldOpportunityIds, mailAbout } from "../src/lib/assistants/mail-about";
 import { placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
-import { isMailReminder } from "../src/lib/assistants/share-rules";
+import { isMailReminder, textClassOf } from "../src/lib/assistants/share-rules";
 import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
 import { deleteInteractionForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { deleteEmailIntelData, upsertThreadResult } from "../src/lib/email-intel/store";
@@ -137,6 +137,9 @@ async function conversation(userId: string, contactId: string, values: Partial<t
   return row.id;
 }
 
+/** An email sent from Orbit, all but its line. */
+const SENT = { interactionType: "email", source: "email_send", direction: "out" as const, rawNotes: "what it said" };
+
 /** One of each row a card can rest on, for one account. */
 async function plantRows(userId: string, contactId: string) {
   const db = await getDb();
@@ -147,6 +150,8 @@ async function plantRows(userId: string, contactId: string) {
     api: await conversation(userId, contactId, { interactionType: "meeting", source: "api:x" }),
     message: await conversation(userId, contactId, { interactionType: "linkedin_message", source: "linkedin_messages" }),
     mail: await conversation(userId, contactId, { interactionType: "email", source: "gmail_activity" }),
+    sent: await conversation(userId, contactId, { ...SENT, aiSummary: "Emailed: Lunch" }),
+    reply: await conversation(userId, contactId, { ...SENT, aiSummary: "Emailed: Re: Heldword" }),
   };
   const item = async (interactionId: string) =>
     (await db.insert(actionItems).values({ userId, contactId, interactionId, text: "Send it", itemHash: randomUUID() }).returning())[0].id;
@@ -172,7 +177,7 @@ async function plantRows(userId: string, contactId: string) {
     .returning();
   return {
     talk,
-    items: { note: await item(talk.note), message: await item(talk.message) },
+    items: { note: await item(talk.note), message: await item(talk.message), sent: await item(talk.sent), reply: await item(talk.reply) },
     passages: {
       note: await passage("interaction", talk.note),
       agenda: await passage("interaction", talk.calendar),
@@ -203,7 +208,7 @@ async function cardLines() {
 
   // [the code, what it says, and the rows it can name: which clear it, which hold it]
   const rested: Array<[code: string, table: RadarProofTable, clears: string[], holds: string[]]> = [
-    ["action_item_open", "action_items", [mine.items.note], [mine.items.message, theirs.items.note]],
+    ["action_item_open", "action_items", [mine.items.note, mine.items.sent], [mine.items.message, mine.items.reply, theirs.items.note]],
     ["event_upcoming", "events", [mine.events.own.id, mine.events.calendar.id], [mine.events.mail.id, theirs.events.own.id]],
     ["post_event", "events", [mine.events.own.id], [mine.events.mail.id]],
     ["event_leverage", "event_attendees", [mine.events.own.guest], [mine.events.mail.guest, theirs.events.own.guest]],
@@ -229,7 +234,7 @@ async function cardLines() {
   }
 
   // The day is the card's own; only the evidence repeats the conversation.
-  for (const [id, shown] of [[mine.talk.note, true], [mine.talk.calendar, true], [mine.talk.api, "held"], [mine.talk.mail, "held"], [theirs.talk.note, "held"]] as const)
+  for (const [id, shown] of [[mine.talk.note, true], [mine.talk.calendar, true], [mine.talk.api, "held"], [mine.talk.mail, "held"], [mine.talk.sent, true], [mine.talk.reply, "held"], [theirs.talk.note, "held"]] as const)
     add("a meeting ahead", shown, [["upcoming_meeting", "You’re meeting Friday"]], [line("upcoming_meeting", "interactions", id)]);
   // Orbit once logged a conversation for each guest of an event, in the event's own words.
   const logged = (externalId: string | null) => conversation(USER, ada, { interactionType: "meeting", source: "event", externalId });
@@ -610,6 +615,7 @@ async function savedOpportunities() {
     ["one from a note", await make({ createdBy: "ai", noteBatchId: batch.id, itemHash: "a" }), false],
     ["one from a conversation that may be quoted", await make({ createdBy: "ai", sourceInteractionId: await talk("capture"), itemHash: "b" }), false],
     ["one from a message", await make({ createdBy: "ai", sourceInteractionId: await talk("whatsapp"), itemHash: "c" }), true],
+    ["one from a reply", await make({ createdBy: "ai", sourceInteractionId: await conversation(USER, ada, { ...SENT, aiSummary: "Emailed: Re: Heldword" }), itemHash: "e" }), true],
     ["one a model made, from nothing it says", await make({ createdBy: "ai" }), true],
     ["one with a hash that matches no card", await make({ itemHash: "d" }), true],
     ["one carried over from before opportunities had rows", await make(legacyOpportunityDrafts(ada, ["can refer me"])[0]), true],
@@ -811,6 +817,30 @@ async function cardWords() {
   t.check("radar_briefing does the same", told(top) === '[["Quiet",null],["Joined Newco as Lead",null],[null,null]]' && heldBack === 1, `${told(top)} ${heldBack}`);
 }
 
+/** What the queries read of a conversation gives the class its row has, and leaving mail out of one leaves out the same rows. */
+async function sentLines() {
+  console.log("\nThe line of an email sent from Orbit, in a query and in the rules");
+  const db = await getDb();
+  const [person] = await db.insert(contacts).values({ userId: USER, fullName: "Lines", source: "linkedin" }).returning();
+  const subjects = [
+    "Lunch", "", "(no subject)", "Regarding", "Reach: x", "Svelte: x", "About Re: x", "Forward: x", "Étude: x", "Ré: x", "2 Re: x",
+    "Re: x", "RE : x", "re:x", "Aw: x", "SV: x", " Re: x", "\u00a0Re: x", "Re\u00a0: x", "\tRe:\nx", "Fwd: x", "FW: x", "WG: x", "Vb: x", "[Fwd: x]", "📩 Re: x",
+  ];
+  const lines = [...subjects.map((subject) => `Emailed: ${subject}`), "emailed: x", " Emailed: x", "Emailed:x", "Emailed", "Asked about x", "Sent from Chat: x", "", null];
+  const from = [SENT, { ...SENT, source: "chat_send" }, { ...SENT, source: "follow_up", externalId: "email-send:" }, { ...SENT, source: "mcp", externalId: "mcp:send:" }, { source: "capture" }, { interactionType: "email", source: "gmail_activity" }, { interactionType: "email", source: null }];
+  await db.insert(interactions).values(from.flatMap((values) => lines.map((aiSummary, i) => ({ userId: USER, contactId: person.id, interactionType: "note", interactionDate: new Date(), ...values, aiSummary, externalId: "externalId" in values ? `${values.externalId}${i}` : null }))));
+  const theirs = eq(interactions.contactId, person.id);
+  const [rows, read, mail] = [await db.select().from(interactions).where(theirs), await db.select({ id: interactions.id, ...origin }).from(interactions).where(theirs), await mailAbout(USER, [person.id])];
+  const classes = new Map(read.map((row) => [row.id, textClassOf(row)]));
+  const apart = rows.filter((row) => classes.get(row.id) !== textClassOf(row)).map((row) => [row.source, row.aiSummary]);
+  t.check("each has the class its row has", rows.length === from.length * lines.length && !apart.length, JSON.stringify(apart));
+  const sends = rows.filter((row) => row.source === "email_send");
+  t.check("  and both classes are among them", sends.filter((row) => textClassOf(row) === "own_send").length === 11 && sends.filter((row) => textClassOf(row) === "mail").length === lines.length - 11, JSON.stringify(sends.map((row) => [row.aiSummary, textClassOf(row)])));
+  const left = await db.select({ id: interactions.id }).from(interactions).where(and(theirs, mail.notMail));
+  t.check("the rest without mail is the rest", left.map((row) => row.id).sort().join() === rows.filter((row) => !mail.isMail(row)).map((row) => row.id).sort().join(), `${left.length} of ${rows.length}`);
+  await db.delete(contacts).where(eq(contacts.id, person.id));
+}
+
 /** The words of Radar's AI go out only where there is no sign of mail. */
 async function accountMail() {
   console.log("\nWhether there is any mail on an account");
@@ -880,7 +910,7 @@ async function accountMail() {
       await talk({ source: "capture" });
       await talk({ interactionType: "meeting", source: "google_calendar" });
       await talk({ interactionType: "message", source: "whatsapp" });
-      await talk({ interactionType: "email", source: "email_send", direction: "out" });
+      await talk({ ...SENT, aiSummary: "Emailed: Lunch" });
     }, false],
     ["an event the calendar found, and a conversation at it", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event({ discoveredVia: "gcal" })}:x` }), false],
     ["a mailbox that is connected and was never read", () => db.insert(gmailConnections).values({ userId: CLEAN, emailAddress: "x@x.example", accessTokenEncrypted: "x", refreshTokenEncrypted: "x", tokenExpiresAt: soon(), scopes: null }), false],
@@ -914,6 +944,8 @@ async function accountMail() {
     ["mail on another account", theirs, false],
     ["something read in an email", readMail, true],
     ["an email", () => talk({ interactionType: "email", source: "gmail_activity" }), true],
+    ["a reply sent from Orbit", () => talk({ ...SENT, aiSummary: "Emailed: Re: Heldword" }), true],
+    ["a send whose line was written again", () => talk({ ...SENT, aiSummary: "Told them Heldword is fine" }), true],
     ["an email with no source", () => talk({ interactionType: "email", source: null }), true],
     ["a conversation at an event found by email", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event({ discoveredVia: "gmail" })}:x` }), true],
     ["a reminder from an email", () => reminder({ createdBy: "ai", reminderType: "ai_suggested", origin: "implied", itemHash: "h" }), true],
@@ -1250,6 +1282,7 @@ async function main() {
   await tools();
   await recruiterDetails();
   await cardWords();
+  await sentLines();
   await accountMail();
   await eventPlaces();
   await mailReminders();

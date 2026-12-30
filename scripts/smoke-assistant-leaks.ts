@@ -20,14 +20,17 @@ import "./smoke/_env";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
+  agentSendRequests,
   aiSuggestions,
   contactBriefs,
   contactOpportunities,
   contacts,
   emailEvents,
+  emailSends,
   emailThreads,
   eventAttendees,
   events,
+  gmailConnections,
   interactions,
   jobFeedSources,
   jobPostings,
@@ -44,8 +47,17 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
+import { approveAgentSend } from "../src/lib/agent-send-approve";
+import { createAgentSendRequest } from "../src/lib/agent-sends";
 import { buildRecentDiscussions, generateAndStoreContactBrief } from "../src/lib/contact-brief";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
+import { encrypt } from "../src/lib/crypto";
+import { retryFailedSend, sendComposed } from "../src/lib/email/compose";
+import "../src/lib/email/origin-registrations";
+import { dispatchEmailSend } from "../src/lib/email/outbox";
+import { setProviderOverride } from "../src/lib/email/providers";
+import { MailProviderError } from "../src/lib/email/providers/types";
+import { listReplyTargets, setReplyInboxOverride, type ReplySource } from "../src/lib/email/reply-targets";
 import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
 import { scheduleEmailEventReminder } from "../src/lib/email-intel/reminders";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
@@ -58,6 +70,7 @@ import { detectJobChanges, loadJobBaseline, recordJobChanges } from "../src/lib/
 import { jobCompanyBucketKey, jobCompanyKeys } from "../src/lib/jobs/company-match";
 import { matchJobPostings } from "../src/lib/jobs/matcher";
 import { saveNoteBatch } from "../src/lib/note-batch-save";
+import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { saveOpportunityForUser } from "../src/lib/radar/opportunity-actions";
 import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
@@ -93,6 +106,8 @@ const markers: Record<string, string> = {};
 const people: Record<string, { id: string; name: string; email: string }> = {};
 /** People with a description Orbit wrote, by whether an assistant may read it. */
 const described = { mailed: "", marked: "", clean: "" };
+/** The people whose email the owner answered from Orbit, by the kind planted on them, and how many conversations each has. */
+const repliedTo: Record<string, { id: string; talks: number }> = {};
 /** What a project says, and what Radar's AI wrote on a card, on a find, and on finds saved since. */
 const PROJECT = { title: "CANARY-PROJECT-TITLE-7Q", topic: "CANARY-PROJECT-TOPIC-7Q", summary: "CANARY-PROJECT-SUMMARY-7Q", ref: "CANARY-PROJECT-REF-7Q" };
 const RADAR_AI = { why: "CANARY-RADARAI-WHY-7Q", step: "CANARY-RADARAI-STEP-7Q", angle: "CANARY-RADARAI-ANGLE-7Q", find: "CANARY-RADARAI-FIND-7Q", link: "CANARY-RADARAI-LINK-7Q", person: "CANARY-RADARAI-PERSON-7Q", program: "CANARY-RADARAI-PROGRAM-7Q" };
@@ -124,6 +139,60 @@ function conversation(
       })
       .returning();
     rows.push({ kind, id: row.id });
+  };
+}
+
+/** Sends one through the outbox, as Orbit does once the time to undo it is over. */
+async function dispatched(queued: Awaited<ReturnType<typeof sendComposed>>): Promise<string> {
+  if (!queued.ok) throw new Error(`the email was not queued: ${queued.message}`);
+  await (await getDb()).update(emailSends).set({ sendAt: sql`now() - interval '1 second'` }).where(eq(emailSends.id, queued.sendId));
+  return dispatchEmailSend(queued.sendId);
+}
+const compose = (contactId: string, to: string, subject: string, body: string, replyTo?: string) =>
+  sendComposed(USER, { to: [to], cc: [], bcc: [], subject, body, contactId, fromName: null, replyTo });
+let refuseSends = false;
+let inMailbox = "";
+
+/**
+ * Someone whose email, with the marker as its subject, the owner answered from Orbit: by one of the
+ * composer's ways, by one that failed and was sent again, or by approving an assistant's draft. Then
+ * Orbit describes them.
+ */
+function replySend(...ways: Array<ReplySource | "retry" | "draft">) {
+  return async (marker: string, kind: string) => {
+    const db = await getDb();
+    const email = `${kind.toLowerCase()}@work.io`;
+    const [person] = await db.insert(contacts).values({ userId: USER, fullName: `Answered ${kind}`, email, source: "linkedin" }).returning();
+    await db.insert(interactions).values({
+      userId: USER, contactId: person.id, interactionType: "note", source: "capture", aiSummary: "Talked about kilns", interactionDate: new Date(Date.now() - 48 * HOUR),
+    });
+    inMailbox = marker;
+    if (ways[0] !== "inbox")
+      await db.insert(interactions).values({
+        userId: USER, contactId: person.id, interactionType: "email", source: "inbound_mail", direction: "in", externalId: `mail:${kind}@mail.example:${person.id}`,
+        aiSummary: marker, rawNotes: `${marker} body`, interactionDate: new Date(Date.now() - 24 * HOUR),
+      });
+    for (const way of ways) {
+      if (way === "draft") {
+        const draft = await createAgentSendRequest(USER, { contactId: person.id, toEmail: email, subject: `Re: ${marker}`, body: `${marker} quoted` });
+        const { status } = await approveAgentSend(USER, draft.id);
+        if (status !== "sent") throw new Error(`the draft ended as ${status}`);
+        continue;
+      }
+      const target = (await listReplyTargets(USER, person.id)).find((t) => t.source === (way === "retry" ? "logged" : way));
+      if (!target) throw new Error(`no ${way} target to reply to`);
+      refuseSends = way === "retry";
+      const queued = await compose(person.id, email, "", `${marker} quoted`, target.key);
+      let outcome = await dispatched(queued);
+      refuseSends = false;
+      if (way === "retry" && queued.ok && outcome === "failed") outcome = await dispatched(await retryFailedSend(USER, queued.sendId, null));
+      if (outcome !== "sent") throw new Error(`the ${way} reply ended as ${outcome}`);
+    }
+    const talks = await db.select().from(interactions).where(eq(interactions.contactId, person.id));
+    const replies = talks.filter((t) => t.source === (ways[0] === "draft" ? "mcp" : "email_send") && t.aiSummary === `Emailed: Re: ${marker}`);
+    if (replies.length !== ways.length) throw new Error(`the ${ways.join()} reply isn't logged with the subject of theirs: ${JSON.stringify(talks.map((t) => t.aiSummary))}`);
+    repliedTo[kind] = { id: person.id, talks: talks.length };
+    await generateAndStoreContactBrief(USER, person.id, { meter: false });
   };
 }
 
@@ -193,7 +262,22 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
   note: conversation(9, { interactionType: "note", source: "capture" }),
   calendar: conversation(30, { interactionType: "meeting", source: "google_calendar" }),
   followUp: conversation(31, { interactionType: "message", source: "follow_up" }),
-  ownSend: conversation(32, { interactionType: "email", source: "email_send", direction: "out" }),
+  // A new message: its subject is the owner's.
+  ownSend: async (marker, kind) => {
+    const db = await getDb();
+    if ((await dispatched(await compose(ids.contact, "ada@work.io", `${marker} summary`, `${marker} notes`))) !== "sent") throw new Error("the new message was not sent");
+    const [row] = await db
+      .update(interactions)
+      .set({ interactionDate: new Date(Date.now() - 32 * HOUR) })
+      .where(and(eq(interactions.contactId, ids.contact), eq(interactions.source, "email_send")))
+      .returning();
+    rows.push({ kind, id: row.id });
+  },
+  replySendLogged: replySend("logged"),
+  replySendOrbit: replySend("logged", "orbit"),
+  replySendInbox: replySend("inbox"),
+  replySendRetry: replySend("retry"),
+  replySendDraft: replySend("draft"),
   transcript: async (marker) => {
     const db = await getDb();
     const [session] = await db
@@ -315,6 +399,11 @@ const NEVER_SHARED = [
   "mailRecruiterFirm",
   "mailEvent",
   "mailPlace",
+  "replySendLogged",
+  "replySendOrbit",
+  "replySendInbox",
+  "replySendRetry",
+  "replySendDraft",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
 
@@ -360,8 +449,10 @@ function argsFor(name: string): unknown[] {
     get_dossier: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
   };
   const both = [...Object.values(described), ids.found];
-  map.search_contacts.push({ query: "Described" }, { query: "Found Person" });
+  map.search_contacts.push({ query: "Described" }, { query: "Found Person" }, { query: "Answered" });
+  both.push(...Object.values(repliedTo).map((p) => p.id));
   for (const tool of ["get_contact", "get_dossier", "get_timeline"]) map[tool].push(...both.map((id) => ({ contactId: id })));
+  map.list_sent_emails = [{ limit: 20 }, ...Object.values(repliedTo).map((p) => ({ contactId: p.id }))];
   return map[name] ?? [{}];
 }
 
@@ -526,6 +617,9 @@ async function clear() {
   const db = await getDb();
   await db.delete(userProjects).where(eq(userProjects.userId, USER));
   await db.delete(userGoals).where(eq(userGoals.userId, USER));
+  await db.delete(emailSends).where(eq(emailSends.userId, USER));
+  await db.delete(agentSendRequests).where(eq(agentSendRequests.userId, USER));
+  await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
   await db.delete(reminders).where(eq(reminders.userId, USER));
   await db.delete(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
@@ -551,7 +645,7 @@ async function seed() {
     .where(eq(userSettings.userId, USER));
   const [contact] = await db
     .insert(contacts)
-    .values({ userId: USER, fullName: "Ada Lovelace", company: "Acme", title: "Engineer" })
+    .values({ userId: USER, fullName: "Ada Lovelace", company: "Acme", title: "Engineer", email: "ada@work.io" })
     .returning();
   ids.contact = contact.id;
   const [event] = await db
@@ -562,9 +656,14 @@ async function seed() {
   await db
     .insert(eventAttendees)
     .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: contact.id, identityKey: "ada" });
-  await createReminderForUser(USER, { contactId: contact.id, title: "Bring the book back", dueDate: new Date(Date.now() + 96 * HOUR).toISOString() });
   await db.insert(radarOpportunities).values({ userId: USER, kind: "event", title: "Meetup downtown", why: RADAR_AI.find, dedupeKey: "own", score: 80 });
+  await db.insert(gmailConnections).values({
+    userId: USER, emailAddress: "owner@work.io", accessTokenEncrypted: encrypt("t"), refreshTokenEncrypted: encrypt("r"),
+    tokenExpiresAt: new Date(Date.now() + HOUR), scopes: `${GOOGLE_SCOPES.gmailSend} ${GOOGLE_SCOPES.gmailRead}`, status: "active",
+  });
   for (const kind of Object.keys(PLANT)) await plant(kind);
+  // After the emails: sending one closes the reminders about its person.
+  await createReminderForUser(USER, { contactId: contact.id, title: "Bring the book back", dueDate: new Date(Date.now() + 96 * HOUR).toISOString() });
   // Each of them is due and long unspoken to, was met at the event, and has a Radar card.
   for (const [i, person] of Object.values(people).entries()) {
     await db.insert(interactions).values({
@@ -599,13 +698,37 @@ async function seed() {
     standing: "Warm.",
     mailFree: 1,
     recentDiscussions: [
-      ...rows.map((r) => ({ interactionId: r.id, dateIso: "2026-01-01", line: `${markers[r.kind]} discussed` })),
+      ...rows.map((r) => ({ interactionId: r.id, dateIso: "2026-01-01", line: `${r.kind === "ownSend" ? "Emailed: " : ""}${markers[r.kind]} discussed` })),
       { interactionId: "00000000-0000-4000-8000-000000000000", dateIso: "2026-01-01", line: "CANARY-ORPHAN-7Q" },
     ],
   });
 }
 
+/** The mailbox: sends go nowhere, and its newest message has the subject in `inMailbox`. */
+function standInForGmail() {
+  setProviderOverride("gmail", {
+    id: "gmail",
+    async identity() { return { email: "owner@work.io" }; },
+    async send() {
+      if (refuseSends) throw new MailProviderError("permanent", "refused");
+      return { providerMessageId: "pm", providerThreadId: "pt" };
+    },
+    async findSent() { return null; },
+  });
+  setReplyInboxOverride(true);
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (!url.includes("gmail.googleapis.com")) return new Response("nope", { status: 404 });
+    if (url.includes("/messages?q=")) return Response.json({ messages: [{ id: "g-1", threadId: "gt-1" }] });
+    return Response.json({
+      id: "g-1", threadId: "gt-1", internalDate: String(Date.now() - HOUR),
+      payload: { headers: [{ name: "Message-ID", value: "<inbox-1@mail.example>" }, { name: "Subject", value: inMailbox }] },
+    });
+  }) as typeof fetch;
+}
+
 async function main() {
+  standInForGmail();
   await clear();
   await seed();
 
@@ -645,8 +768,8 @@ async function main() {
   check("get_timeline gives no notes text on mcp", !timeline.includes(" notes"));
 
   const listed = answer("query_interactions") as { total: number; rows: unknown[] };
-  // Each planted row, a note about each person, the one job move, and one row for each described.
-  const planted = rows.length + Object.keys(people).length + 1 + Object.keys(described).length;
+  // Each planted row, a note about each person, the one job move, one row for each described, and those with whoever was answered.
+  const planted = rows.length + Object.keys(people).length + 1 + Object.keys(described).length + Object.values(repliedTo).reduce((sum, p) => sum + p.talks, 0);
   check("query_interactions still lists every conversation", listed.total === planted && listed.rows.length === planted, JSON.stringify(listed).slice(0, 300));
   check(
     "query_interactions rows keep their shape",
@@ -673,6 +796,41 @@ async function main() {
     dossier.slice(0, 600)
   );
   check("get_dossier drops a discussion that matches no conversation", !dossier.includes("CANARY-ORPHAN-7Q"));
+
+  // --- a reply, whose subject is the other person's -----------------------------------------
+
+  type Sent = Array<{ to: string[]; subject: string | null; status: string; date: string; from: string; why?: string }>;
+  for (const [kind, { id, talks }] of Object.entries(repliedTo)) {
+    const [mcp, chat] = [await call("get_timeline", { contactId: id }, "mcp"), await call("get_timeline", { contactId: id }, "chat")];
+    const lines = (JSON.parse(mcp) as { entries: Said }).entries.map((e) => e.summary);
+    check(`${kind}: a reply reads like any other email sent`, lines.length === talks && lines.includes("Email sent") && lines.every((line) => ["Email sent", "Email received", "Talked about kilns"].includes(line ?? "")), JSON.stringify(lines));
+    check("  Orbit's chat still reads its subject", chat.includes(`Emailed: Re: ${markers[kind]}`), chat.slice(0, 500));
+    const [held, own] = [JSON.parse(await call("list_sent_emails", { contactId: id }, "mcp")) as Sent, JSON.parse(await call("list_sent_emails", { contactId: id }, "chat")) as Sent];
+    check("  list_sent_emails has it without a subject, and says why", held.length === own.length && held.every((e) => e.subject === null && e.why === "from your email" && e.to.length && e.status && e.date && e.from), JSON.stringify(held));
+    check("  Orbit's chat still reads the subject there, and nothing more", own.every((e) => e.subject === `Re: ${markers[kind]}` && !("why" in e)), JSON.stringify(own));
+    const brief = (await (await getDb()).query.contactBriefs.findFirst({ where: eq(contactBriefs.contactId, id) }))!;
+    const person = (await (await getDb()).query.contacts.findFirst({ where: eq(contacts.id, id) }))!;
+    check("  a description written since doesn't have it, and is marked so", brief.mailFree === 1 && Boolean(person.aiSummary?.includes("kilns")) && ![person.aiSummary, brief.standing, brief.nextStep].join().includes(markers[kind]), JSON.stringify([person.aiSummary, brief.standing, brief.mailFree]));
+  }
+  const newMessage = (answer("list_sent_emails") as Sent).filter((e) => e.subject !== null);
+  check("list_sent_emails gives the subject of a new message", newMessage.length === 1 && newMessage[0].subject === `${markers.ownSend} summary` && !("why" in newMessage[0]), JSON.stringify(newMessage));
+  // One can be a reply without saying so.
+  {
+    const { id } = repliedTo.replySendInbox;
+    const db = await getDb();
+    await db.update(emailSends).set({ subject: markers.replySendInbox }).where(sql`${emailSends.contactIds} @> ${JSON.stringify([id])}::jsonb`);
+    const mcp = await call("list_sent_emails", { contactId: id }, "mcp");
+    check("list_sent_emails goes by what an email answers too", !mcp.includes(markers.replySendInbox) && mcp.includes('"subject":null'), mcp);
+  }
+  // A line an answer quotes from the dossier was stored, and the conversation can say something else since.
+  {
+    const { id } = repliedTo.replySendLogged;
+    const db = await getDb();
+    await db.update(interactions).set({ aiSummary: "Emailed: Lunch" }).where(and(eq(interactions.contactId, id), eq(interactions.source, "email_send")));
+    const mcp = await call("get_dossier", { contactId: id }, "mcp");
+    check("get_dossier goes by the line it quotes too", !mcp.includes(markers.replySendLogged), mcp.slice(0, 600));
+    await db.update(interactions).set({ aiSummary: `Emailed: Re: ${markers.replySendLogged}` }).where(and(eq(interactions.contactId, id), eq(interactions.source, "email_send")));
+  }
 
   const captures = answer("recent_captures") as Array<{ people: number }>;
   check("recent_captures still lists the capture", captures.length === 1, JSON.stringify(captures));

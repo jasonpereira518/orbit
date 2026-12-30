@@ -335,6 +335,9 @@ const bystander = () => person({ fullName: "Someone Else" });
 const SIGNS: Record<string, (contactId: string, mark: string) => Promise<unknown>> = {
   "an email": (id, mark) => email(id, mark),
   "an email from a source Orbit doesn't know": (id, mark) => email(id, mark, { source: "some_new_sync" }),
+  "a reply sent from Orbit": (id, mark) => email(id, `Emailed: Re: ${mark}`, { source: "email_send", direction: "out" }),
+  "a send whose line was written again": (id, mark) => email(id, `Told them ${mark} is fine`, { source: "follow_up", externalId: "email-send:1:2", direction: "out" }),
+  "a to-do from a reply": async (id, mark) => syncActionItems(MAILED, await email(await bystander(), "Emailed: Re: x", { source: "email_send", direction: "out" }), id, [mark]),
   "an event found by email": async (id, mark) =>
     conversation(id, { interactionType: "meeting", source: "event", externalId: `evt:${await eventFoundByEmail(mark)}:${id}`, aiSummary: mark }),
   "an event no longer on file": (id, mark) => conversation(id, { interactionType: "meeting", source: "event", externalId: `evt:${NOWHERE}:${id}`, aiSummary: mark }),
@@ -398,8 +401,9 @@ async function clearMailed() {
  * What `input_hash` was for these two people on the commit before descriptions were written
  * without mail. If one changes, every description on file is written again at the owner's cost:
  * put the prompt back, or be sure that is wanted and record the new value.
+ * The email they were sent here has had Orbit's own line since, and both were read again before replies were held.
  */
-const HASHES_BEFORE = { full: "dfaff16776c7da7047d9bd88a6951dc46f4f30727cb58e08d27e2ee938fb3b48", digest: "307f0162366994eca7336d020a3094462997aa665b300192d68856b37ab7dcbd" };
+const HASHES_BEFORE = { full: "8e095e955fe077a58a138eb8d1384275ad8952ad25a716926488376bba2649bd", digest: "286ba66c4f32a085a4da8ebef51febd2f892cc88e1959e33ec56f7675c4f723f" };
 
 /** Someone with something in every part of the prompt, and nothing from mail. */
 async function neverMailed(withDigest: boolean, notes = "Climbs on Tuesdays.") {
@@ -420,7 +424,7 @@ async function neverMailed(withDigest: boolean, notes = "Climbs on Tuesdays.") {
   const move = "Joined Ramp as Staff PM (from Stripe)";
   await conversation(id, { interactionType: "job_change", source: "ai_derived", interactionDate: at("2026-08-02"), aiSummary: move, rawNotes: move });
   const note = await conversation(id, { source: "capture", interactionDate: at("2026-08-01"), aiSummary: "Talked about hiring." });
-  await conversation(id, { interactionType: "email", source: "email_send", direction: "out", interactionDate: at("2026-07-30"), aiSummary: "Sent the deck." });
+  await conversation(id, { interactionType: "email", source: "email_send", direction: "out", interactionDate: at("2026-07-30"), aiSummary: "Emailed: The deck" });
   await conversation(id, { interactionType: "meeting", source: "google_calendar", interactionDate: at("2026-07-28"), aiSummary: "Coffee." });
   await conversation(id, { interactionType: "message", source: "whatsapp", direction: "in", interactionDate: at("2026-07-20"), rawNotes: "See you there" });
   const linkedin = await conversation(id, { interactionType: "linkedin_message", source: "linkedin_messages", direction: "in", interactionDate: at("2026-07-10"), rawNotes: "Happy to help" });
@@ -453,7 +457,7 @@ async function mailPath() {
     const first = await onFile(id);
     expect(`${kind}: the hash is what it was`, first.inputHash === HASHES_BEFORE[kind], String(first.inputHash));
     expect("  with the old employer and every open item in the prompt",
-      ["(from Stripe)", "Send the reading list", "Ask about the panel", "a referral at Ramp", "Bring the book back", "Sent the deck."].every((s) => lastPrompt.includes(s)), lastPrompt);
+      ["(from Stripe)", "Send the reading list", "Ask about the panel", "a referral at Ramp", "Bring the book back", "Emailed: The deck"].every((s) => lastPrompt.includes(s)), lastPrompt);
     await unmarked(id, { inputHash: first.inputHash });
     expect("  and one on file from before is marked without asking the model", (await rewrite(id)) === 0 && (await onFile(id)).mailFree === 1 && (await onFile(id)).standing === "OLD TEXT");
   }
@@ -538,7 +542,7 @@ async function mailPath() {
     let newest = "";
     for (let i = 25; i > 0; i--) newest = await email(id, `MAIL-MARKER ${i}`, { interactionDate: daysAgo(i) });
     // Told apart from those only by its id.
-    await email(id, "Sent the glaze recipe.", { externalId: "email-send:1", direction: "out", interactionDate: daysAgo(59) });
+    await email(id, "Emailed: The glaze recipe", { externalId: "email-send:1", direction: "out", interactionDate: daysAgo(59) });
     await db.insert(reminders).values([
       ...Array.from({ length: 10 }, (_, i) => mailReminder(id, `MAIL-MARKER due ${i}`)),
       { userId: MAILED, contactId: id, title: "Lend the kiln", dueDate: daysAgo(-30) },

@@ -74,6 +74,34 @@ describe("conversation text", () => {
     }
   });
 
+  it("gives an own send's words only while they are Orbit's line about a new message", () => {
+    const sends = [
+      { source: "email_send" }, { source: "chat_send" }, { source: "recruiter_send" }, { source: "follow_up", externalId: "email-send:1:2" }, { source: "mcp", externalId: "mcp:send:1" },
+    ];
+    const say = (aiSummary: string | null) => sends.map((send) => sharedSummary(row({ ...send, interactionType: "email", direction: "out", aiSummary })));
+    for (const subject of ["Lunch on Friday", "(no subject)", "Regarding Friday", "Reach: the plan", "Svelte: a talk", "Forward: march", "About Re: the plan", "Following up · Maya"]) {
+      assert.deepEqual(say(`Emailed: ${subject}`), sends.map(() => `Emailed: ${subject}`));
+    }
+    for (const held of [
+      "Emailed: Re: SECRET", "Emailed: RE : SECRET", "Emailed: re:SECRET", "Emailed: Aw: SECRET", "Emailed: SV: SECRET", "Emailed:  Re: SECRET", "Emailed: \u00a0Re: SECRET",
+      "Emailed: Re: (no subject)", "Emailed: Fwd: SECRET", "Emailed: FW: SECRET", "Emailed: WG: SECRET", "Emailed: [Fwd: SECRET]",
+      "Told them SECRET is fine", "emailed: SECRET", "Emailed SECRET", " Emailed: SECRET", "Sent from Chat: SECRET",
+    ]) {
+      assert.deepEqual(say(held), sends.map(() => "Email sent"), String(held));
+      for (const send of sends) {
+        const sent = row({ ...send, interactionType: "email", aiSummary: held });
+        assert.deepEqual([mayQuote(sent), isEmail(sent), isMailConversation(sent, new Set()), isPassageSource(sent)], [false, true, true, false], String(held));
+        assert.equal(sharedSummary(sent), "Email sent", "a send that doesn't say which way it went");
+      }
+    }
+    for (const none of [null, ""]) {
+      assert.equal(sharedSummary(row({ source: "email_send", interactionType: "email", aiSummary: none })), "Email sent");
+      // An assistant's draft approved before the outbox was logged with its body alone.
+      assert.equal(textClassOf(row({ source: "mcp", externalId: "mcp:send:1", interactionType: "email", aiSummary: none })), "note");
+    }
+    assert.equal(isPassageSource(row({ source: "mcp", externalId: "mcp:send:1", aiSummary: "Emailed: Lunch" })), false);
+  });
+
   it("holds li-event text but keeps job moves", () => {
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "reach_out", aiSummary: "SECRET" })), "Message");
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma", rawNotes: "Joined Figma" })), "Joined Figma");
@@ -128,7 +156,7 @@ describe("conversation text", () => {
       ["note", { source: "capture" }, true],
       ["orbit", { source: "follow_up" }, true],
       ["calendar", { source: "google_calendar" }, true],
-      ["own_send", { source: "email_send" }, true],
+      ["own_send", { source: "email_send", aiSummary: "Emailed: Lunch" }, true],
       ["mail", { source: "gmail_activity" }, false],
       ["message", { source: "whatsapp" }, false],
       ["raw", { source: "made_up_source" }, false],
@@ -236,8 +264,8 @@ describe("events and recruiters", () => {
       [true, { source: "capture", externalId: "evt:theirs:c1" }],
       [true, { source: "event", interactionType: "meeting" }],
       [false, { source: "event", interactionType: "meeting", externalId: "evt:ours:c1" }],
-      [false, { source: "email_send", interactionType: "email" }],
-      [false, { source: "gmail_activity", interactionType: "email", externalId: "email-send:1" }],
+      [false, { source: "email_send", interactionType: "email", aiSummary: "Emailed: Lunch" }],
+      [false, { source: "gmail_activity", interactionType: "email", externalId: "email-send:1", aiSummary: "Emailed: Lunch" }],
       [false, { source: "a_new_sync", interactionType: "message" }],
       [false, { source: "linkedin_messages", interactionType: "linkedin_message" }],
       [false, { source: "whatsapp", interactionType: "message" }],
@@ -494,7 +522,7 @@ describe("every source Orbit writes has a class", () => {
       ([source]) =>
         !source.startsWith("api:") &&
         !PEOPLE_ONLY.has(source) &&
-        textClassOf({ source, interactionType: "meeting", direction: null, externalId: null }) === "raw",
+        textClassOf({ source, interactionType: "meeting", direction: null, externalId: null, aiSummary: null }) === "raw",
     );
     assert.deepEqual(unlisted, [], "add these sources to a list in share-rules.ts");
   });

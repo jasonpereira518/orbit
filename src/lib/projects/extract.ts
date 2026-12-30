@@ -125,7 +125,7 @@ async function loadRecentActivity(userId: string, since: Date, accountMail: AskM
     });
   }
 
-  const conversations = recentInteractions.map((row) => ({ interactionType: row.interaction_type, source: row.source, direction: row.direction, externalId: row.external_id }));
+  const conversations = recentInteractions.map((row) => ({ interactionType: row.interaction_type, source: row.source, direction: row.direction, externalId: row.external_id, aiSummary: row.ai_summary }));
   const hasMail =
     recentEmails.length > 0 ||
     (await anyMail(userId, conversations, accountMail).catch((err) => {

@@ -130,7 +130,7 @@ export async function mailReportedEvents(userId: string, ids: readonly string[])
   return new Set(rows.filter(isMailReport).map((r) => r.eventId));
 }
 
-type Conversation = Omit<ConversationRow, "aiSummary"> & { id: string; hasNotes: boolean };
+type Conversation = ConversationRow & { id: string; hasNotes: boolean };
 
 export async function conversationsOf(userId: string, ids: readonly (string | null)[]): Promise<Conversation[]> {
   const asked = [...new Set(ids.filter(isUuid))];
@@ -143,6 +143,7 @@ export async function conversationsOf(userId: string, ids: readonly (string | nu
       source: interactions.source,
       direction: interactions.direction,
       externalId: interactions.externalId,
+      aiSummary: interactions.aiSummary,
       hasNotes: sql<boolean>`coalesce(${interactions.rawNotes}, '') <> ''`,
     })
     .from(interactions)
@@ -150,7 +151,7 @@ export async function conversationsOf(userId: string, ids: readonly (string | nu
 }
 
 /** `mayQuote`, and the event the conversation is named after may be named too. */
-export function mayRepeat(row: Omit<ConversationRow, "aiSummary">, nameable: ReadonlySet<string>): boolean {
+export function mayRepeat(row: ConversationRow, nameable: ReadonlySet<string>): boolean {
   const event = loggedEventId(row);
   return mayQuote(row) && (event === null || nameable.has(event));
 }

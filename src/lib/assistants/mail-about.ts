@@ -8,7 +8,7 @@
 import { and, eq, inArray, not, or, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, interactions, reminders } from "@/db/schema";
-import { askMail, hasHeldProjects, mailChange, mailReminderSql, origin, originId, type AskMail, type Origin } from "@/lib/assistants/account-mail";
+import { askMail, hasHeldProjects, mailChange, mailReminderSql, origin, originId, sentLine, type AskMail, type Origin } from "@/lib/assistants/account-mail";
 import { savedFromFinds } from "@/lib/assistants/find-reasons";
 import { conversationsOf, nameableEvents } from "@/lib/assistants/share-cards";
 import { hasHeldFields, isMailConversation, loggedEventId } from "@/lib/assistants/share-rules";
@@ -17,7 +17,12 @@ import { MERGE_UNDONE } from "@/lib/duplicates";
 import { isUuid } from "@/lib/input/ids";
 
 const isFrom = (from: Origin) =>
-  and(eq(interactions.interactionType, from.interactionType), sql`${interactions.source} is not distinct from ${from.source}::text`, sql`${originId} is not distinct from ${from.externalId}::text`);
+  and(
+    eq(interactions.interactionType, from.interactionType),
+    sql`${interactions.source} is not distinct from ${from.source}::text`,
+    sql`${originId} is not distinct from ${from.externalId}::text`,
+    sql`${sentLine} is not distinct from ${from.aiSummary}::text`
+  );
 
 /** Which of these opportunities came out of mail, can't be traced, or can't be found. */
 export function heldOpportunityIds(userId: string, ids: string[], hasMail: AskMail = askMail(userId)): Promise<Set<string>> {

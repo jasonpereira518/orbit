@@ -6,6 +6,7 @@
 import type { Recruiter, RecruiterLinkSource, UserRecruiterLink } from "@/db/schema";
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
+import { REPLY_PREFIXES } from "@/lib/email/reply-subject";
 import type { DiscoverySource } from "@/lib/events/discovery/types";
 import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
 import { isEmailDerived, isEmailReasonCode } from "@/lib/radar/email-text";
@@ -25,6 +26,17 @@ export type ConversationRow = {
 /** `interactions.source` by class. A database filter is built from these too: keep one copy. */
 export const OWN_SEND_SOURCES = ["email_send", "chat_send", "recruiter_send"] as const;
 export const OWN_SEND_ID_PREFIX = "email-send:";
+/** An assistant's draft the owner approved. One from before the outbox has no line, and stays the assistant's note. */
+export const APPROVED_SEND_ID_PREFIX = "mcp:send:";
+/** What the outbox writes before the subject of an email it sent. */
+export const SENT_LINE = "Emailed: ";
+/**
+ * The start of a subject that isn't the owner's: a reply takes the other person's, and a forward can.
+ * For a `RegExp` and for Postgres, ignoring case. The two don't agree on what `\s` is.
+ */
+export const TAKEN_SUBJECT = `^[^a-z0-9]*(${[...REPLY_PREFIXES, "fwd?", "wg", "vb", "vs"].join("|")})[^a-z0-9]*:`;
+const TAKEN = new RegExp(TAKEN_SUBJECT, "i");
+export const isTakenSubject = (subject: string) => TAKEN.test(subject);
 export const MAIL_SOURCES = ["gmail_activity", "inbound_mail"] as const;
 export const MESSAGE_SOURCES = ["linkedin_messages", "whatsapp", "imessage"] as const;
 /** Model output over messages, except job moves: one writer keeps the message's first words. */
@@ -52,9 +64,19 @@ export const UNSOURCED_RAW_TYPES = ["email", "message", "linkedin_message"] as c
 const has = (list: readonly string[], value: string) => list.includes(value);
 const startsWithAny = (prefixes: readonly string[], value: string) => prefixes.some((p) => value.startsWith(p));
 
-export function textClassOf(row: Omit<ConversationRow, "aiSummary">): TextClass {
+function isOwnSend({ source, externalId, aiSummary }: ConversationRow): boolean {
+  if (has(OWN_SEND_SOURCES, source ?? "") || externalId?.startsWith(OWN_SEND_ID_PREFIX)) return true;
+  return Boolean(aiSummary && externalId?.startsWith(APPROVED_SEND_ID_PREFIX));
+}
+
+/**
+ * An email sent from Orbit is `own_send` only while its line is the one Orbit wrote about a new
+ * message. A reply repeats the subject of theirs, and "Summarize" may, so both are mail.
+ * `account-mail.ts` asks the same of the line in a query (`sentLine`).
+ */
+export function textClassOf(row: ConversationRow): TextClass {
   const source = row.source ?? "";
-  if (row.externalId?.startsWith(OWN_SEND_ID_PREFIX) || has(OWN_SEND_SOURCES, source)) return "own_send";
+  if (isOwnSend(row)) return row.aiSummary?.startsWith(SENT_LINE) && !isTakenSubject(row.aiSummary.slice(SENT_LINE.length)) ? "own_send" : "mail";
   if (!source || source === SAMPLE_SOURCE) return has(UNSOURCED_RAW_TYPES, row.interactionType) ? "raw" : "note";
   if (has(MAIL_SOURCES, source)) return "mail";
   if (source === DERIVED_SOURCE) return row.interactionType === DERIVED_ORBIT_TYPE ? "orbit" : "message";
@@ -83,7 +105,7 @@ const CLASS_IS_QUOTABLE: Record<TextClass, boolean> = {
   raw: false,
 };
 
-export function mayQuote(row: Omit<ConversationRow, "aiSummary">): boolean {
+export function mayQuote(row: ConversationRow): boolean {
   return CLASS_IS_QUOTABLE[textClassOf(row)] === true;
 }
 
@@ -107,7 +129,7 @@ export function sharedSummary(row: ConversationRow): string | null {
   const direction = DIRECTION_WORDS[row.direction ?? ""] ?? "";
   switch (textClassOf(row)) {
     case "mail":
-      return `Email${direction}`;
+      return `Email${isOwnSend(row) ? DIRECTION_WORDS.out : direction}`;
     case "message":
       return `${MESSAGE_KINDS[row.source ?? ""] ?? "Message"}${direction}`;
     default:
@@ -150,18 +172,18 @@ export function loggedEventId(row: Pick<ConversationRow, "source" | "externalId"
  * Whether a conversation is an email. One from a source Orbit doesn't know counts only when its
  * type is `email`. Imported messages aren't mail: a description may be written from them.
  */
-export function isEmail(row: Omit<ConversationRow, "aiSummary">): boolean {
+export function isEmail(row: ConversationRow): boolean {
   const words = textClassOf(row);
   return words === "mail" || (words === "raw" && row.interactionType === "email");
 }
 
 /** Whether a conversation's words are mail, for the list in `mail-about.ts`: it is an email, or named after an event that may not be named. */
-export function isMailConversation(row: Omit<ConversationRow, "aiSummary">, nameable: ReadonlySet<string>): boolean {
+export function isMailConversation(row: ConversationRow, nameable: ReadonlySet<string>): boolean {
   const event = loggedEventId(row);
   return isEmail(row) || (event !== null && !nameable.has(event));
 }
 
-export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
+export function isPassageSource(row: ConversationRow): boolean {
   return textClassOf(row) === "note" && row.interactionType !== DERIVED_ORBIT_TYPE;
 }
 

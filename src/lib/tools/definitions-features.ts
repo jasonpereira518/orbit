@@ -48,7 +48,7 @@ import {
   withHeldBack,
   type Shared,
 } from "@/lib/assistants/share-data";
-import { DERIVED_ORBIT_TYPE, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
+import { DERIVED_ORBIT_TYPE, isTakenSubject, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -57,7 +57,7 @@ import { loadNotificationPanel } from "@/lib/notification-panel";
 import { listConnectorConnections } from "@/lib/connectors/connections";
 import { listOpenOpportunities, OPPORTUNITIES_SHOWN, type OpportunityView } from "@/lib/radar/opportunity-actions";
 import { LANE_OF_KIND, LANE_TITLES, leadReason } from "@/lib/radar/types";
-import { toolError, UNTRACED_WHY } from "@/lib/tools/registry";
+import { HELD_BACK_WHY, toolError, UNTRACED_WHY } from "@/lib/tools/registry";
 import {
   CONTACT_GROUPS,
   CONTACT_SORTS,
@@ -110,7 +110,8 @@ async function sharedDiscussions(userId: string, contactId: string, discussions:
     const row = quotable.get(d.interactionId);
     // A job move is told by its new half alone, so its stored line is not quoted.
     const line = row?.interactionType === DERIVED_ORBIT_TYPE ? summaryOf(row) : d.line;
-    return row && line ? [{ ...d, line }] : [];
+    // The stored line can be older than what the conversation says now, and it is the one given.
+    return row && line && mayQuote({ ...row, aiSummary: line }) ? [{ ...d, line }] : [];
   });
 }
 
@@ -795,8 +796,8 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "emails",
-    fields: { mcp: ["to", "subject", "status", "date", "from"] },
-    async run(userId, args: { contactId?: string; limit: number }) {
+    fields: { mcp: ["to", "subject", "status", "date", "from", "why"] },
+    async run(userId, args: { contactId?: string; limit: number }, ctx) {
       const db = await getDb();
       const rows = await db
         .select({
@@ -806,6 +807,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           sendAt: emailSends.sendAt,
           sentAt: emailSends.sentAt,
           origin: emailSends.origin,
+          inReplyTo: emailSends.inReplyToRfcId,
         })
         .from(emailSends)
         .where(
@@ -816,13 +818,18 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         )
         .orderBy(desc(emailSends.sendAt))
         .limit(args.limit);
-      return rows.map((r) => ({
-        to: r.to,
-        subject: r.subject,
-        status: r.status,
-        date: day(r.sentAt ?? r.sendAt),
-        from: r.origin,
-      }));
+      return rows.map((r) => {
+        // A reply's subject is the other person's.
+        const held = ctx.surface !== "chat" && (r.inReplyTo !== null || isTakenSubject(r.subject));
+        return {
+          to: r.to,
+          subject: held ? null : r.subject,
+          status: r.status,
+          date: day(r.sentAt ?? r.sendAt),
+          from: r.origin,
+          ...(held ? { why: HELD_BACK_WHY } : {}),
+        };
+      });
     },
   },
 
