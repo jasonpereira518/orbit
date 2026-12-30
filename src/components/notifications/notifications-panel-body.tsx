@@ -571,8 +571,9 @@ function KeptRow({
         )}
       </IconDisc>
       <RowBubble lines={[entry.title, detail]} render={<div className="min-w-0 flex-1" />}>
-        <p className="truncate text-sm font-medium text-ink">{entry.title}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">{detail}</p>
+        {/* Two lines each: beside a button on a phone, one line cuts the words that matter. */}
+        <p className="line-clamp-2 break-words text-sm font-medium text-ink">{entry.title}</p>
+        <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{detail}</p>
       </RowBubble>
       {actionable &&
         (entry.href ? (

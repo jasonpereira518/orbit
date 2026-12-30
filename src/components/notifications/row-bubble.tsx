@@ -3,11 +3,15 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** Is any `.truncate` line inside `el` (or `el` itself) cut off? */
+/** Is any `.truncate` or `.line-clamp-2` text inside `el` (or `el` itself) cut off? */
 function isClipped(el: HTMLElement | null) {
   if (!el) return false;
-  const lines = [el, ...Array.from(el.querySelectorAll<HTMLElement>(".truncate"))];
-  return lines.some((n) => n.classList.contains("truncate") && n.scrollWidth > n.clientWidth);
+  const lines = [el, ...Array.from(el.querySelectorAll<HTMLElement>(".truncate, .line-clamp-2"))];
+  return lines.some(
+    (n) =>
+      (n.classList.contains("truncate") && n.scrollWidth > n.clientWidth) ||
+      (n.classList.contains("line-clamp-2") && n.scrollHeight > n.clientHeight)
+  );
 }
 
 /**
