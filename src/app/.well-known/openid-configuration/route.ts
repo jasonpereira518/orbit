@@ -1,9 +1,9 @@
 /**
  * OpenID Connect configuration metadata, proxied from Clerk.
  *
- * Many OAuth 2.0 / 2.1 clients (such as ChatGPT, custom GPT actions, and various assistant
- * connectors) query `/.well-known/openid-configuration` on the resource origin or issuer
- * when discovering authorization and token endpoints.
+ * Many OAuth 2.0 / 2.1 clients (such as ChatGPT and various assistant connectors) query
+ * `/.well-known/openid-configuration` on the resource origin or issuer when discovering
+ * authorization and token endpoints.
  */
 import { clerkIssuerUrl } from "@/lib/mcp/oauth";
 

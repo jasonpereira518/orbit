@@ -72,12 +72,18 @@ Vercel → Deployments → the last good one → **Promote to Production**. Sche
 idempotent but **not all additive**: the sweep has dropped the `guest_profiles` table (v170) and
 columns (`user_settings.wispr_api_key_encrypted`, `user_settings.radar_apollo_cursor`; search
 `src/db/index.ts` for `DROP`), so code older than a drop will fail queries on what it removed. Pick a
-deployment newer than the last drop. Two more things a rollback does not undo:
+deployment newer than the last drop. Three more things a rollback does not undo:
 
 - Vercel freezes env values per deployment, so promoting an old deployment **also restores any
   secret rotated since** (`CRON_SECRET`, webhook secrets, managed AI keys). Re-check them.
 - Data written by the newer build's migration (the identity backfill, confident duplicate merges)
   stays.
+- A build older than schema 267 can write email into a description or a project that is still
+  marked as made without it, and connected assistants may read those. After rolling back past 267
+  and forward again, run `UPDATE contact_briefs SET mail_free = NULL;` and
+  `UPDATE user_projects SET mail_in_input = NULL WHERE mail_in_input = 0;`. Where there is email,
+  unmarked ones are held for assistants until Orbit writes them again. Leave the projects marked 1:
+  that mark is all that holds one whose email has since been deleted.
 
 What happens next:
 
