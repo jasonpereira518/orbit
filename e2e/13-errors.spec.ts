@@ -41,11 +41,20 @@ async function expectNoCodes(page: Page) {
 
 /** A contact of this run's own: every spec shares one account, and a retry shares it too. */
 async function ownContact(page: Page, name: string) {
-  await ensureOnboarded(page);
   await createContact(page, `${name} ${Date.now()}`);
 }
 
+/** The links to every report of a cadence that didn't save, from Settings. */
+async function cadenceReports(page: Page): Promise<(string | null)[]> {
+  await page.goto("/settings#your-feedback");
+  // Settings opens on the section the address names; a row is the report's own link.
+  await expect(page.getByText(/^(Nothing yet\. Anything you send|What you've sent) Jason/)).toBeVisible({ timeout: 90_000 });
+  const rows = page.getByRole("link", { name: /Couldn’t save that cadence/ });
+  return rows.evaluateAll((links) => links.map((link) => link.getAttribute("href")));
+}
+
 test("a save that fails once works on Try again", async ({ page }) => {
+  await ensureOnboarded(page);
   await ownContact(page, "Radia Perlman");
   const failed = await failCadenceSaves(page, 30, 1);
 
@@ -61,9 +70,17 @@ test("a save that fails once works on Try again", async ({ page }) => {
   await expect(card).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
   expect(failed()).toBe(1);
+
+  // The page says so before the server does, so only a fresh one shows that it was kept.
+  await page.reload();
+  await expect(page.getByText("Keeping in touch — every 30 days")).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("a save that fails twice can be told to Jason", async ({ page }) => {
+  await ensureOnboarded(page);
+  // Other runs may have left the same report on this account.
+  const before = await cadenceReports(page);
   await ownContact(page, "Barbara Liskov");
   const failed = await failCadenceSaves(page, 90, 2);
 
@@ -83,9 +100,6 @@ test("a save that fails twice can be told to Jason", async ({ page }) => {
   await expect(cards(page).locator(":focus")).toContainText("Jason knows");
   await expectNoCodes(page);
 
-  await page.goto("/settings#your-feedback");
-  // Settings opens on the section the address names; the row is the report's own link.
-  await expect(page.getByRole("link", { name: /Couldn’t save that cadence/ }).first()).toBeVisible({
-    timeout: 90_000,
-  });
+  const sent = (await cadenceReports(page)).filter((href) => !before.includes(href));
+  expect(sent).toHaveLength(1);
 });
