@@ -16,11 +16,20 @@ ORBIT_PGLITE_DIR=.data/perf-tiers/500 npx tsx latency/seed.ts --tier 500 --touch
 git checkout <old> && node scripts/dev/perf/journeys/build.mjs base
 git checkout <new> && node scripts/dev/perf/journeys/build.mjs opt
 
-# 3. Serve both, each on its own copy of the account
+# 3. Everything, both builds alternating, servers started and stopped for you (about 3 h;
+#    needs the tiers 100, 500, 2000, 5000 and 10000), or one stage with --only
+npm run perf:journeys -- --builds=base,opt --out=.data/raw/mine [--only=work-desktop-500]
+npm run perf:journeys:report -- .data/raw/mine/work-desktop-500.json --compare=base,opt --gate=5
+```
+
+Or by hand:
+
+```bash
+# Serve both, each on its own copy of the account
 node scripts/dev/perf/journeys/serve.mjs --build=base --tier=500 --port=4101 &
 node scripts/dev/perf/journeys/serve.mjs --build=opt  --tier=500 --port=4102 &
 
-# 4. Measure alternately, then compare
+# Measure alternately, then compare
 node scripts/dev/perf/journeys/bench.mjs --suite=work  --targets=base=4101,opt=4102 --runs=30 --out=work.json
 node scripts/dev/perf/journeys/bench.mjs --suite=loads --targets=base=4101,opt=4102 --runs=30 --out=loads.json
 node scripts/dev/perf/journeys/report.mjs work.json --compare=base,opt --gate=5
@@ -35,6 +44,7 @@ Keep the machine idle while it runs, and never run two benches at once.
 | `serve.mjs` | serves a build over HTTPS and HTTP/2 on a fresh copy of a tier; 20 ms per database statement, 400 ms per outside lookup |
 | `bench.mjs --suite=loads` | every page, first visit and repeat visit |
 | `bench.mjs --suite=work` | one returning person's session, 33 timed steps |
+| `suite.mjs` | all stages of the audit; halfway through each, the builds swap servers, because the first and second server were not equally fast |
 | `newuser.mjs` | a new person's first session on an empty account, one server per run |
 | `report.mjs` | spread per step, or before/after with a bootstrap interval |
 
