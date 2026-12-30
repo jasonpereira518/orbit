@@ -40,10 +40,10 @@ function dataUrlResponse(dataUrl: string) {
  * `?v=` is a hash of the stored photo), and `orbit:avatars-updated` appends a cache-busting
  * `?t=` the moment one resolves in this tab, so the cached miss is never what hides it.
  */
-function miss(status: 404) {
+function miss(status: 404, maxAgeSec = 21600) {
   return new NextResponse(null, {
     status,
-    headers: { "Cache-Control": "private, max-age=21600" },
+    headers: { "Cache-Control": `private, max-age=${maxAgeSec}` },
   });
 }
 
@@ -129,6 +129,7 @@ async function serve(req: Request, { params }: Params) {
     columns: {
       id: true,
       profileImageUrl: true,
+      profileImageDueAt: true,
       linkedinUrl: true,
       email: true,
       source: true,
@@ -219,7 +220,11 @@ async function serve(req: Request, { params }: Params) {
     }
   }
 
-  return miss(404);
+  // Contacts already in exponential backoff cache 404s for 24 h (cuts repeated hits ~4x).
+  // `orbit:avatars-updated` bypasses this with `?t=` the moment a photo actually lands.
+  const backedOff =
+    contact.profileImageDueAt !== null && contact.profileImageDueAt.getTime() > Date.now();
+  return miss(404, backedOff ? 86_400 : 21600);
 }
 
 /** Every response, redirects and misses included, is same-origin only (audit L-09). */

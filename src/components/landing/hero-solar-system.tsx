@@ -3,6 +3,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { motion, type MotionValue } from "motion/react";
 import { cn } from "@/lib/utils";
+import { prefersReducedMotion } from "@/lib/motion-preference";
+import { GLIDE_EASE, GLIDE_MS, glideStart, onScreen, solarHandoff, type SolarPose } from "@/lib/sky-handoff";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 /**
@@ -198,6 +200,12 @@ function PlanetSphere({ p }: { p: PlanetDef }) {
   );
 }
 
+/** Where a solar system stands on screen, by its centre. */
+function spotOf(box: HTMLElement) {
+  const r = box.getBoundingClientRect();
+  return { rect: r, x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width };
+}
+
 /** The three labeled cadence rings (venus/jupiter/neptune orbits). */
 const CADENCE_RADII = [78, 156, 234];
 
@@ -209,12 +217,55 @@ export function HeroSolarSystem({
   camera?: HeroSolarCamera;
 }) {
   const reducedMotion = usePrefersReducedMotion();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const planetsRef = useRef<HTMLDivElement>(null);
+  /** The last page's solar system, until this one has glided home from it. */
+  const arrivedFrom = useRef<SolarPose | null | undefined>(undefined);
   const startTime = useRef(0);
   const motionOk = !reducedMotion;
 
   useLayoutEffect(() => {
-    startTime.current = performance.now();
+    const box = boxRef.current;
+    const stage = stageRef.current;
+    // Taken on every run and used from the first: React's development double-run leaves a note
+    // of its own in between, and that one must not replay a glide or cancel the entrance.
+    const note = solarHandoff.take(performance.now());
+    if (arrivedFrom.current === undefined) arrivedFrom.current = note;
+    const from = arrivedFrom.current;
+    startTime.current = from?.startedAt ?? performance.now();
+
+    const glides: Animation[] = [];
+    if (from && box && stage) {
+      box.style.animation = "none"; // it is already here, so it does not enter
+      if (prefersReducedMotion()) {
+        arrivedFrom.current = null; // already home, even if motion is turned on later
+      } else {
+        const timing = { duration: GLIDE_MS, easing: GLIDE_EASE };
+        const start = glideStart(from, spotOf(box));
+        glides.push(
+          box.animate([{ transform: start }, { transform: "none" }], timing),
+          stage.animate([{ transform: from.tilt }], timing)
+        );
+        box.dataset.gliding = ""; // the sign-in form fades in while this is set
+        glides[0].onfinish = () => {
+          delete box.dataset.gliding;
+          arrivedFrom.current = null;
+        };
+      }
+    }
+    /** Note where this one stands for the next page, then stop. */
+    const handOver = () => {
+      if (box && stage) {
+        const { rect, ...spot } = spotOf(box);
+        if (onScreen(rect, { width: window.innerWidth, height: window.innerHeight })) {
+          const tilt = getComputedStyle(stage).transform;
+          solarHandoff.leave({ ...spot, tilt, startedAt: startTime.current }, performance.now());
+        }
+      }
+      for (const glide of glides) glide.cancel();
+      if (box) delete box.dataset.gliding;
+    };
 
     const planetEls = new Map<string, HTMLElement>();
     const root = planetsRef.current;
@@ -237,18 +288,26 @@ export function HeroSolarSystem({
         const el = planetEls.get(p.id);
         if (el) applyPlanetTransform(el, p, 0, false, stagePx);
       }
-      return () => ro?.disconnect();
+      return () => {
+        handOver();
+        ro?.disconnect();
+      };
     }
 
     let raf = 0;
-    const tick = (now: number) => {
+    const place = (now: number) => {
       const elapsed = now - startTime.current;
       for (const p of PLANETS) {
         const el = planetEls.get(p.id);
         if (el) applyPlanetTransform(el, p, elapsed, true, stagePx);
       }
+    };
+    const tick = (now: number) => {
+      place(now);
       raf = requestAnimationFrame(tick);
     };
+    // Mid-orbit from the first frame, not a jump on the second.
+    if (from) place(performance.now());
 
     // Run orbits only while the stage is on screen in a foreground tab —
     // once the pinned hero scrolls away there is nothing to animate.
@@ -271,6 +330,7 @@ export function HeroSolarSystem({
     document.addEventListener("visibilitychange", sync);
 
     return () => {
+      handOver();
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", sync);
       io?.disconnect();
@@ -280,6 +340,7 @@ export function HeroSolarSystem({
 
   return (
     <div
+      ref={boxRef}
       className={cn(
         "hero-solar relative mx-auto aspect-square w-full max-w-[560px] overflow-visible",
         "landing-solar-enter",
@@ -289,6 +350,7 @@ export function HeroSolarSystem({
       aria-hidden
     >
       <motion.div
+        ref={stageRef}
         className="hero-solar-stage relative h-full w-full"
         style={
           camera

@@ -7,7 +7,8 @@
  *
  *   one-shot     the frozen original (`scripts/lib/legacy-contacts-page.ts`): hybrid ranking
  *                awaited, widened WHERE, exact count — the first AND the last paint of the old page.
- *   first        `listContactsPage(…, { search: "lexical" })`: what the page paints.
+ *   first        `listContactsPage(…, { search: "lexical" })`: what the page paints. Where nobody
+ *                matches every word, that is the ranking's first answer.
  *   complete     the page as it now runs: the lexical page and `enrichContactsSearch` started
  *                together (the ranking beside the page query, as `contacts/page.tsx` does), timed
  *                to the moment BOTH are in — the list is then exactly what one-shot returned.
@@ -23,8 +24,8 @@
  */
 import { writeFileSync } from "node:fs";
 import { closeDb } from "../../../src/db";
-import { rankContacts, resetRankInFlight } from "../../../src/lib/contact-ranking";
-import { enrichContactsSearch, listContactsPage } from "../../../src/lib/contacts-page-query";
+import { ENRICHMENT_EMBED_TIMEOUT_MS, rankContacts, resetRankInFlight, startContactRanking, type RankRun } from "../../../src/lib/contact-ranking";
+import { enrichContactsSearch, lexicalPageRef, listContactsPage } from "../../../src/lib/contacts-page-query";
 import { resetSearchSampling } from "../../../src/lib/search-events";
 import { legacyListContactsPage } from "../../lib/legacy-contacts-page";
 
@@ -33,7 +34,7 @@ const args = process.argv.slice(2);
 const flag = (n: string, d: string) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
 const ROUNDS = Number(flag("rounds", "7"));
 const JSON_OUT = flag("json", "");
-const QUERIES = ["sarah", "ai", "engineer at acme", "marcus", "zzzz-no-match"];
+const QUERIES = ["sarah", "ai", "engineer at acme", "marcus", "engineer at acme zanzibar", "zzzz-no-match"];
 
 const median = (xs: number[]) => {
   const v = [...xs].sort((a, b) => a - b);
@@ -61,17 +62,20 @@ async function main() {
       const [tOne, one] = await time(() => legacyListContactsPage(USER, f, { rank: rankContacts }));
       resetRankInFlight();
       const t0 = performance.now();
-      const pageP = listContactsPage(USER, f, { search: "lexical" });
+      let run: RankRun | undefined;
+      const ranking = () => (run ??= startContactRanking(USER, q, 80, { embedTimeoutMs: ENRICHMENT_EMBED_TIMEOUT_MS }));
+      const pageP = listContactsPage(USER, f, { search: "lexical", instant: () => ranking().instant });
       // As the page does: only a search of 3+ characters is enriched; shorter ones are final.
       const enrP = q.trim().length < 3 ? Promise.resolve(null) : enrichContactsSearch(USER, f, {
-        lexicalPage: pageP.then((p) => ({ ids: p.items.map((i) => i.id), overflow: p.lexicalOverflow ?? false })),
+        lexicalPage: pageP.then(lexicalPageRef),
+        rank: () => ranking().final,
       });
       const first = await pageP;
       const tFirst = performance.now() - t0;
       const enr = await enrP;
       const tComplete = performance.now() - t0;
       const [tWarm] = q.trim().length < 3 ? [0] : await time(() =>
-        enrichContactsSearch(USER, f, { lexicalPage: { ids: first.items.map((i) => i.id), overflow: first.lexicalOverflow ?? false } })
+        enrichContactsSearch(USER, f, { lexicalPage: lexicalPageRef(first) })
       );
       s.oneShot.push(tOne);
       s.first.push(tFirst);
