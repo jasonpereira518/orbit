@@ -7,10 +7,10 @@ import { getSendCapability, type SendCapability } from "@/lib/email/sender";
 /** Undo a queued email. Only works until the dispatcher claims it. */
 export async function cancelEmailSendAction(
   id: string,
-  opts?: { forEdit?: boolean }
+  forEdit?: boolean
 ): Promise<{ result: CancelResult }> {
   const userId = await requireUserId();
-  return { result: await cancelEmailSend(userId, id, { forEdit: opts?.forEdit === true }) };
+  return { result: await cancelEmailSend(userId, id, { forEdit: forEdit === true }) };
 }
 
 /** Where a queued email stands, so the undo toast says "Sent" only once it has gone. */

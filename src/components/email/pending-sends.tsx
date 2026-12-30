@@ -101,7 +101,7 @@ export function PendingSends({
                   onClick={() =>
                     act(async () => {
                       // Take it off the schedule first: two copies must never be possible.
-                      const { result } = await cancelEmailSendAction(s.id, { forEdit: true });
+                      const { result } = await cancelEmailSendAction(s.id, true);
                       if (result === "canceled") reopen();
                       else toast.message(result === "maybe_sent" ? TOAST_COPY.mayHaveSent : "Already sent");
                     })
