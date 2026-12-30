@@ -665,7 +665,7 @@ export function CaptureFlow({
         // Orbit’s own fault is a card, which is an alert itself. Anything else is only words.
         <div role={job.ref ? undefined : "alert"} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-sm">
           {job.error && job.ref ? (
-            <InlineError problem={{ words: job.error, ref: job.ref }} />
+            <InlineError layout="row" className="min-w-0 flex-1 basis-60" problem={{ words: job.error, ref: job.ref }} />
           ) : (
             <span>{job.error ?? "Couldn’t finish that capture"}</span>
           )}

@@ -61,10 +61,10 @@ An error nobody has given a button yet keeps Tell Jason, as today. That is the d
 
 ### 1. Pop-up
 
-- A white card (`--popover`), no red edge. Left: a neutral square with an icon of what it is about (Google's mark, a pencil, a calendar) and a small red dot on its corner. Then the two lines, then one button under them, then a close button.
+- A white card (`--popover`), no red edge. Left: a neutral square with an icon of what it is about (Google's mark, a pencil, a calendar) and a small red dot on its corner. Then the two lines, then one button, all on one center line. The close button sits on the card's corner. On a very narrow phone the button goes under the words, as wide as they are. (Revised 2026-12-30: the button was under the words, which left the icon alone at the top.)
 - The fix and Try again are solid. Tell Jason is outlined.
-- With no icon given, a plain alert icon. The dot is decoration; the words carry the meaning.
-- It stays 10 seconds, pauses under the pointer, and can be swiped away, as today. It keeps today's 320px width, because it shares its edges with the job card in the same corner.
+- With no icon given, a plain alert icon. The dot is decoration; the words carry the meaning. It turns green once Jason knows.
+- It stays 10 seconds, pauses under the pointer, and can be swiped away, as today. It is 384px wide, and so is the job card in the same corner, because they share their edges.
 - Success, info and warning pop-ups do not change.
 - **The bell:** an error is filed under Missed only when it left by itself. Today it is also filed when the person closed it.
 

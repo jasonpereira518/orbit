@@ -220,7 +220,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
       // Match the job progress widget's width so the two surfaces share both
       // vertical edges when they stack (`jobs/global-job-progress-bar.tsx`).
       style={
-        { "--width": "min(20rem, calc(100vw - 1.5rem))" } as React.CSSProperties
+        { "--width": "var(--orbit-corner-width)" } as React.CSSProperties
       }
       toastOptions={{
         // Sonner injects its stylesheet unlayered at runtime, so every rule it

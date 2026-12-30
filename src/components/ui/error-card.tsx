@@ -16,6 +16,35 @@ const BUSY_LABELS: Partial<Record<ReturnType<ErrorCard["view"]>["phase"], string
 };
 
 /**
+ * How the words and the button sit together.
+ * - `row`: side by side on one center line. When the button doesn't fit beside the words, it
+ *   takes the full width under them.
+ * - `stack`: the button under the words, at the left edge.
+ * - `center`: under a full-width button, centered on it, with a button as wide to match.
+ */
+type ErrorCardLayout = "row" | "stack" | "center";
+
+const LAYOUTS: Record<ErrorCardLayout, { card: string; words: string; action: string; button: string; spinner?: string }> = {
+  row: {
+    card: "flex-wrap items-center gap-x-3 gap-y-2.5",
+    // The words take the spare room. Only a button that has wrapped finds any left to grow into.
+    words: "grow-999 basis-34",
+    // As wide as "Try again", so the shorter "Trying…" doesn't move it back beside the words.
+    action: "min-w-20 grow basis-auto",
+    button: "w-full",
+    // On a phone the spinner's room would push the title onto another line, and the card would jump.
+    spinner: "max-sm:hidden",
+  },
+  stack: { card: "flex-col items-start gap-2.5", words: "w-full", action: "", button: "" },
+  center: {
+    card: "flex-col gap-3 pt-2 text-center",
+    words: "w-full",
+    action: "w-full",
+    button: "h-11 w-full rounded-xl",
+  },
+};
+
+/**
  * Draws an error card: two lines and one button. `lib/error-card.ts` decides what they say
  * and what a press does.
  *
@@ -27,11 +56,13 @@ const BUSY_LABELS: Partial<Record<ReturnType<ErrorCard["view"]>["phase"], string
  */
 export function ErrorCardBody({
   card,
+  layout = "row",
   signedIn = false,
   onLayoutChange,
   onClose,
 }: {
   card: ErrorCard;
+  layout?: ErrorCardLayout;
   /** Tell Jason works for anyone signed in, but this can only see that inside the app. */
   signedIn?: boolean;
   /** Called when the card grows or shrinks by itself, for a pop-up that is measured once. */
@@ -62,6 +93,7 @@ export function ErrorCardBody({
     if (sent && hadFocus.current) wordsRef.current?.focus({ preventScroll: true });
   }, [sent]);
 
+  const look = LAYOUTS[layout];
   const busyLabel = BUSY_LABELS[view.phase];
   const writeInstead = view.phase === "unsent" && inApp;
 
@@ -78,12 +110,12 @@ export function ErrorCardBody({
   }
 
   return (
-    <div data-slot="error-card" className="flex min-w-0 flex-col items-start">
+    <div data-slot="error-card" data-phase={view.phase} className={cn("flex w-full min-w-0", look.card)}>
       <div
         ref={wordsRef}
         tabIndex={sent ? -1 : undefined}
         data-slot="error-card-words"
-        className="flex w-full min-w-0 flex-col gap-0.5 outline-none"
+        className={cn("flex min-w-0 flex-col gap-0.5 outline-none", look.words)}
       >
         <div className="text-sm leading-5 font-medium">
           <ExpandableMessage key={view.title} message={view.title} onLayoutChange={onLayoutChange} />
@@ -101,9 +133,9 @@ export function ErrorCardBody({
       </div>
       {button && (
         // Pop-ups sit in a live region that reads out whatever changes, and "Trying…" isn't news.
-        <div aria-live="off" className="mt-2.5">
+        <div aria-live="off" className={look.action}>
           {button.kind === "fix" && button.href ? (
-            <Link href={button.href} className={cn(buttonVariants())} onClick={onClose}>
+            <Link href={button.href} className={cn(buttonVariants(), look.button)} onClick={onClose}>
               {button.label}
             </Link>
           ) : (
@@ -118,11 +150,14 @@ export function ErrorCardBody({
               // `cn` drops the base's transparent border, which otherwise hides the outline.
               className={cn(
                 buttonVariants({ variant: button.kind === "tell" ? "outline" : "default" }),
-                "aria-disabled:cursor-default aria-disabled:opacity-70"
+                "aria-disabled:cursor-default aria-disabled:opacity-70",
+                // The usual outline all but disappears on a white card.
+                button.kind === "tell" && "border-foreground/20",
+                look.button
               )}
               onClick={press}
             >
-              {busyLabel && <Loader2 className="animate-spin" aria-hidden />}
+              {busyLabel && <Loader2 className={cn("animate-spin", look.spinner)} aria-hidden />}
               {busyLabel ?? (writeInstead ? "Write to Jason" : button.label)}
             </button>
           )}
@@ -144,14 +179,16 @@ type InlineErrorProps = {
   problem: Problem;
   /** Whether the person is signed in, which is what Tell Jason needs. */
   signedIn?: boolean;
+  /** `stack` unless the card has a box of its own to spread out in. */
+  layout?: ErrorCardLayout;
   className?: string;
 };
 
-function InlineErrorCard({ problem, signedIn, className }: InlineErrorProps) {
+function InlineErrorCard({ problem, signedIn, layout = "stack", className }: InlineErrorProps) {
   const [card] = useState(() => createErrorCard(problem));
   return (
     <div role="alert" className={className}>
-      <ErrorCardBody card={card} signedIn={signedIn} />
+      <ErrorCardBody card={card} layout={layout} signedIn={signedIn} />
     </div>
   );
 }

@@ -335,7 +335,7 @@ function TellJason({
         onClick={press}
         // Not `disabled`: that would drop the focus of whoever pressed it.
         aria-disabled={sending || undefined}
-        className={cn(buttonVariants({ variant: "ghost" }), "aria-disabled:cursor-default aria-disabled:opacity-70")}
+        className={cn(buttonVariants({ variant: "outline" }), "aria-disabled:cursor-default aria-disabled:opacity-70")}
       >
         {sending ? "Sending…" : outcome ? "Write to Jason" : "Tell Jason"}
       </button>

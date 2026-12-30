@@ -648,7 +648,7 @@ async function drawing() {
   job.fails(new Error("no"));
   await wait(20);
   check("then offers Tell Jason", view.text() === "Still couldn’t save thatJason can look into itTell Jason", view.text());
-  check("…with an outline you can see", / border-border /.test(button?.className ?? "") && !/ border-transparent /.test(button?.className ?? ""), button?.className);
+  check("…with an outline you can see", / border-foreground\/20 /.test(button?.className ?? "") && !/ border-transparent /.test(button?.className ?? ""), button?.className);
   check("on the same button, so focus stays on it", view.button() === button && button !== null && button.getAttribute("aria-disabled") === null);
 
   console.log("Tell Jason shows only where it can work");
@@ -702,6 +702,8 @@ async function drawing() {
   console.log("beside a form");
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open — you haven’t been charged" }, signedIn: true, className: "text-center" }));
   check("the same two lines and button, read out", view.text() === "Checkout didn’t openYou haven’t been chargedTell Jason" && view.host.querySelector("[role=alert].text-center") !== null, view.text());
+  view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" }, signedIn: true, layout: "center" }));
+  check("under a full-width button it is centered, with a Tell Jason as wide", view.host.querySelector("[data-slot=error-card].text-center") !== null && / w-full /.test(` ${view.button()?.className} `), view.button()?.className);
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" } }));
   check("no Tell Jason for someone signed out", view.button() === null);
 

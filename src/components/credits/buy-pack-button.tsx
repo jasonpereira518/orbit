@@ -29,7 +29,7 @@ export function BuyPackButton({
   const broke = error?.ref !== undefined;
   return (
     // The card takes a line of its own, so it doesn't sit beside its neighbours in a row.
-    <div className={cn("inline-flex flex-col gap-1", broke && "w-full items-start")}>
+    <div className={cn("inline-flex flex-col gap-1", broke && "w-full items-start gap-3")}>
       <Button
         size={size}
         variant={variant}

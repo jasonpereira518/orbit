@@ -68,6 +68,8 @@ Design: `docs/superpowers/specs/2026-12-29-error-experience-design.md`. Plan: `d
 51. The final fixes got a second, small round, because they broke two CI checks and one button. Those changes were read once more, not reviewed by a fresh reviewer. If wrong: eight small commits to look at (c432932f4 to ab2994836).
 52. An older fault was left alone: see "Older than this work" below.
 53. One browser test's expectation was updated for the two-line card. If wrong: one line.
+54. After Jason saw the screenshots, the pop-up became one row: icon, words and button on one center line. Every pop-up and the job card went from 320px to 384px wide to make room. If wrong: `--orbit-corner-width` in `theme.css`.
+55. An error under a full-width button (Start Pro, Start Max) is centered, with Tell Jason as wide as that button. Errors in a box of their own put the button at the right; chat and credit packs keep it at the left, under the words. If wrong: the `layout` prop of `InlineError`.
 
 ## Left for later
 **Step 2**

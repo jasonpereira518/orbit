@@ -70,7 +70,7 @@ export function SubscriptionCheckoutButton({
       </button>
       {error && broke ? (
         // This card is dark in both themes, so the error card takes the dark theme's colors.
-        <InlineError signedIn problem={error} className="dark text-[#e8f3f1]" />
+        <InlineError signedIn layout="center" problem={error} className="dark text-[#e8f3f1]" />
       ) : error ? (
         <p role="alert" className="text-center text-xs text-[#e8f3f1]">
           {error.words}

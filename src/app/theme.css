@@ -471,6 +471,10 @@
   );
   --orbit-corner-right: 0.75rem;
 
+  /* The toasts and the job widget are one column, so they share both edges. Wide enough for an
+     error's icon, a short line and its button to sit side by side. */
+  --orbit-corner-width: min(24rem, calc(100vw - 1.5rem));
+
   /* Raised by pages that put a primary action in this corner, so a toast can
      never cover it — see `lib/corner-clearance.ts`. Set on <html>, because the
      toaster is portalled to <body> and a wrapper override would never reach it. */
@@ -3384,17 +3388,20 @@ html [data-sonner-toaster] {
  *
  * No red edge and no red words. An error is a neutral square with what it is about, a small
  * red dot on its corner, two plain lines and one button. The dot is decoration, the words
- * carry the meaning. `components/ui/error-card.tsx` draws the words and the button. */
+ * carry the meaning. `components/ui/error-card.tsx` draws the words and the button.
+ *
+ * One row: the square, the words and the button share a center line, however many lines the
+ * words take. */
 [data-sonner-toaster] li.orbit-toast[data-type="error"] {
-  /* The right side stays as it is, clear of the close button. */
-  padding-block: 0.875rem;
-  padding-left: 0.875rem;
+  align-items: center;
+  padding: 0.75rem;
+  border-radius: 1rem;
 }
 
 [data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon {
   position: relative;
-  width: 2rem;
-  height: 2rem;
+  width: 2.25rem;
+  height: 2.25rem;
   margin-top: 0;
   border-radius: 10px;
   color: var(--foreground);
@@ -3412,6 +3419,36 @@ html [data-sonner-toaster] {
   background: var(--destructive);
   /* Lifts it off the square. */
   box-shadow: 0 0 0 2px var(--popover);
+}
+
+/* Jason has it now, so the dot stops asking for attention. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"]:has([data-slot="error-card"][data-phase="sent"]) .orbit-toast-icon::after {
+  background: var(--success);
+}
+
+/* The button has the right side, so the close button sits on the card's corner instead of in a
+   lane of its own. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button] {
+  top: -0.5rem;
+  right: -0.5rem;
+  border-radius: 9999px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 2px 6px -1px rgb(26 28 26 / 0.18);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button]:hover {
+  background: var(--accent);
+}
+
+/* A finger gets more to hit, away from the card so it never covers the button. */
+@media (pointer: coarse) {
+  [data-sonner-toaster] li.orbit-toast[data-type="error"] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.625rem 0 0;
+  }
 }
 
 /* For the few errors sent as plain words. A card sizes its own two lines. */
