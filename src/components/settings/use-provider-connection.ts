@@ -79,7 +79,8 @@ import {
 } from "@/actions/outlook";
 import { GOOGLE_CONNECT_PURPOSES, type GooglePurpose } from "@/lib/google-scopes";
 import { MICROSOFT_CONNECT_PURPOSES, type MicrosoftPurpose } from "@/lib/microsoft-scopes";
-import { describeOAuthReason, friendlyError } from "@/lib/errors";
+import { friendlyError } from "@/lib/errors";
+import { describeOAuthReason } from "@/lib/oauth-return";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 

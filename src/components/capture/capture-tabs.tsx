@@ -2,10 +2,8 @@
 
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { Cloud, Library, Mic, NotebookPen, Upload, type LucideIcon } from "lucide-react";
-import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { SPRING_PILL } from "@/lib/motion";
-import { cn } from "@/lib/utils";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
 
 export type CaptureMode = "messy" | "voice" | "meeting" | "library" | "cloud";
 /**
@@ -62,12 +60,11 @@ export function capturePanelId(mode: CaptureTab) {
 }
 
 /**
- * The ways in, as a pill tab bar. The same `layoutId` pill every segmented control in the
- * app uses, plus the tab/tabpanel wiring the old bar lacked.
+ * The ways in, as Orbit's one tab control (`SegmentedTabs`), with the tab/tabpanel wiring.
  *
- * Five tabs is tight on a narrow phone: the bar is `inline-flex w-full` with `flex-1`
- * children whose labels never wrap, and it scrolls sideways once they cannot fit.
- * Verify at 360px before adding another.
+ * Five tabs is tight on a narrow phone: the bar stretches to the width with equal tabs whose
+ * labels never wrap, and it scrolls sideways once they cannot fit. Verify at 360px before
+ * adding another.
  */
 export function CaptureTabs({
   mode,
@@ -86,25 +83,21 @@ export function CaptureTabs({
   showImports?: boolean;
 }) {
   return (
-    <div
-      role="tablist"
-      aria-label="Capture mode"
-      className="inline-flex w-full overflow-x-auto rounded-lg bg-muted p-[3px] sm:w-auto"
-    >
-      {CAPTURE_MODES.filter((m) => (showCloud || m.id !== "cloud") && (showImports || m.id !== "imports")).map((m) => (
-        <ModeTab
-          key={m.id}
-          id={captureTabId(m.id)}
-          controls={capturePanelId(m.id)}
-          active={mode === m.id}
-          disabled={disabled}
-          onClick={() => onChange(m.id)}
-          icon={m.icon}
-        >
-          {m.label}
-        </ModeTab>
-      ))}
-    </div>
+    <SegmentedTabs
+      label="Capture mode"
+      stretch
+      disabled={disabled}
+      value={mode}
+      onChange={onChange}
+      tabs={CAPTURE_MODES.filter((m) => (showCloud || m.id !== "cloud") && (showImports || m.id !== "imports")).map((m) => ({
+        key: m.id,
+        label: m.label,
+        icon: <m.icon aria-hidden className="relative size-3.5 opacity-70" />,
+        id: captureTabId(m.id),
+        controls: capturePanelId(m.id),
+        attrs: m.id === "voice" ? tourAnchor("capture.voice") : undefined,
+      }))}
+    />
   );
 }
 
@@ -127,54 +120,5 @@ export function ImportsTabBar({ showCloud = false }: { showCloud?: boolean }) {
       />
       {blurb && <p className="text-sm text-muted-foreground">{blurb}</p>}
     </div>
-  );
-}
-
-function ModeTab({
-  id,
-  controls,
-  active,
-  onClick,
-  disabled = false,
-  icon: Icon,
-  children,
-}: {
-  icon: LucideIcon;
-  id: string;
-  controls: string;
-  active: boolean;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      {...(id === captureTabId("voice") ? tourAnchor("capture.voice") : {})}
-      type="button"
-      role="tab"
-      id={id}
-      aria-controls={controls}
-      aria-selected={active}
-      tabIndex={active ? 0 : -1}
-      disabled={disabled && !active}
-      onClick={onClick}
-      className={cn(
-        "relative flex-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-sm font-medium transition-colors sm:flex-none sm:px-4",
-        active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-        "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground"
-      )}
-    >
-      {active && (
-        <motion.span
-          layoutId="capture-mode-pill"
-          className="absolute inset-0 rounded-md bg-background shadow-sm"
-          transition={SPRING_PILL}
-        />
-      )}
-      <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
-        <Icon aria-hidden className="size-3.5 opacity-70" />
-        {children}
-      </span>
-    </button>
   );
 }

@@ -36,6 +36,7 @@
  */
 
 import { formatDay } from "@/lib/dates";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FolderPlus, Layers, Loader2, Scissors, Trash2, X } from "lucide-react";
 import { findCapturedFiles } from "@/actions/capture-jobs";
@@ -511,14 +512,12 @@ export function NotesSorterDialog({
                     </Button>
                   </div>
                   <div className="flex items-center gap-2">
-                    <Input
-                      type="date"
+                    <DatePickerButton
                       aria-label={`Date for ${bin.name}`}
-                      className="h-8 w-[9.5rem]"
-                      value={bin.anchorIso ?? ""}
-                      onChange={(e) =>
-                        apply(setBinAnchor(state, bin.id, e.target.value || null))
-                      }
+                      className="h-8 w-[9.5rem] justify-start font-normal"
+                      value={bin.anchorIso ?? null}
+                      onSelect={(ymd) => apply(setBinAnchor(state, bin.id, ymd))}
+                      onClear={() => apply(setBinAnchor(state, bin.id, null))}
                     />
                     <span className="text-xs text-muted-foreground">
                       {bin.fileIds.length} {bin.fileIds.length === 1 ? "file" : "files"}

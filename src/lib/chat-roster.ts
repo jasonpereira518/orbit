@@ -46,7 +46,9 @@ type OrgRow = { name: string; kind: "company" | "school"; total: number };
 
 export async function findOrgRosters(
   userId: string,
-  question: string
+  question: string,
+  /** Who is listed first, and so who a big company's listing cap keeps. */
+  { recentFirst = false }: { recentFirst?: boolean } = {}
 ): Promise<OrgRoster[]> {
   const haystack = normalizeQuestionForOrgs(question);
   if (haystack.trim().length < MIN_ORG_NAME_LEN) return [];
@@ -141,7 +143,8 @@ export async function findOrgRosters(
         title: true,
         closeness: true,
       },
-      orderBy: (c, { desc }) => [desc(c.closeness)],
+      orderBy: (c, { desc }) =>
+        recentFirst ? [sql`${c.lastInteractionAt} desc nulls last`, desc(c.closeness)] : [desc(c.closeness)],
       limit: ROSTER_PEOPLE_CAP,
     }));
   });

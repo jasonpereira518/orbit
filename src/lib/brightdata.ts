@@ -6,7 +6,8 @@
  * 2. Multi-engine search via BrightData Web Unlocker (DuckDuckGo & Google SERP)
  * 3. LinkedIn profile photo, headline, and background extraction
  * 4. Automatic failover to Orbit AI Web Research (discoverPeople) when BrightData is unavailable
- * 5. Dynamic, uncached preview simulation only when zero search providers are configured
+ * 5. Never invents anyone: when every provider comes back empty, the search returns nobody
+ *    and says why (no provider connected, rate limited, or simply no match)
  */
 
 import { getDb } from "@/db";
@@ -44,6 +45,8 @@ export type BrightDataCandidate = {
   education?: string;
   almaMater?: string;
   confidence: "high" | "medium";
+  // "preview_simulation" survives only so `getCachedCandidates` can recognise and discard cache
+  // rows written by the old invented-candidate fallback; nothing produces it any more.
   source: "brightdata" | "web_research" | "preview_simulation";
   introPath?: {
     introducerContactId: string;
@@ -330,9 +333,10 @@ function parseDuckDuckGoCandidates(
       fullName = slugName || `Candidate ${candidates.length + 1}`;
     }
 
-    // Determine Job Title & Company
-    let title = criteria.titles?.[0] || "Executive Leader";
-    const company = criteria.company || "Target Company";
+    // Determine Job Title & Company. Only what the result or the search itself says: a
+    // placeholder ("Target Company") would read as a fact on the prospect and in its draft.
+    let title = criteria.titles?.[0] || "";
+    const company = criteria.company || "";
 
     if (rawSnippet) {
       // Look for title patterns in snippet
@@ -343,7 +347,7 @@ function parseDuckDuckGoCandidates(
     }
 
     // Determine Location & Education
-    let location = criteria.locations?.[0] || "United States";
+    let location = criteria.locations?.[0] || "";
     const locMatch = rawSnippet.match(/Location:\s*([^·\n]+)/i);
     if (locMatch?.[1]) {
       location = locMatch[1].trim();
@@ -367,7 +371,8 @@ function parseDuckDuckGoCandidates(
       signals.push(`Active at ${criteria.company}`);
     }
 
-    const summary = rawSnippet || `${fullName} is a professional in ${title} at ${company}.`;
+    const role = roleAt(title, company);
+    const summary = rawSnippet || (role ? `${fullName}, ${role}.` : "");
 
     candidates.push({
       id: `bd-live-${Date.now()}-${candidates.length + 1}`,
@@ -378,7 +383,7 @@ function parseDuckDuckGoCandidates(
       linkedinUrl: cleanUrl,
       avatarUrl: "", // UI displays authentic monogram initials unless enriched photo fetched
       summary,
-      matchReason: `Verified public profile match on LinkedIn for ${title} at ${company}`,
+      matchReason: role ? `Public LinkedIn profile matching ${role}` : "Public LinkedIn profile matching your search",
       signals,
       education,
       confidence: "high",
@@ -391,10 +396,12 @@ function parseDuckDuckGoCandidates(
   return candidates;
 }
 
-/**
- * Searches people using BrightData Web Unlocker, with automatic fallback to
- * Orbit AI Web Research and clean dynamic preview simulation.
- */
+/** "VP of Engineering at Acme", or whichever half is known, or "". */
+function roleAt(title: string, company: string): string {
+  return [title, company].filter(Boolean).join(" at ");
+}
+
+/** Scores cached or freshly found candidates against the user's own network. */
 async function enrichCandidatesWithDiscovery(
   userId: string,
   candidates: BrightDataCandidate[]
@@ -441,6 +448,10 @@ async function enrichCandidatesWithDiscovery(
   }
 }
 
+/**
+ * Searches people using BrightData Web Unlocker, falling back to Orbit AI Web Research.
+ * When neither finds anyone it returns an empty list and a message saying why.
+ */
 export async function searchPeopleWithBrightData(
   userId: string,
   criteria: PeopleSearchCriteria
@@ -453,7 +464,9 @@ export async function searchPeopleWithBrightData(
   const cached = await getCachedCandidates(inputHash);
   if (cached && cached.length > 0) {
     const enriched = await enrichCandidatesWithDiscovery(userId, cached);
-    return { candidates: enriched, isLive: config.isConfigured };
+    // The cache only ever holds real results (`setCachedCandidates` refuses anything else), so
+    // a hit is live whichever provider found it.
+    return { candidates: enriched, isLive: true };
   }
 
   // 2. Live BrightData Web Unlocker Scraping
@@ -497,6 +510,7 @@ export async function searchPeopleWithBrightData(
   }
 
   // 3. Failover to Orbit AI Web Research (discoverPeople)
+  let researchFailure: string | null = null;
   try {
     const queryParts: string[] = [];
     if (criteria.titles?.length) {
@@ -519,9 +533,9 @@ export async function searchPeopleWithBrightData(
       const candidates: BrightDataCandidate[] = discovery.result.candidates.slice(0, limit).map((c, idx) => ({
         id: `web-discover-${idx + 1}-${Date.now()}`,
         fullName: c.fullName,
-        title: c.title || criteria.titles?.[0] || "Target Role",
-        company: c.company || criteria.company || "Target Company",
-        location: criteria.locations?.[0] || "United States",
+        title: c.title || criteria.titles?.[0] || "",
+        company: c.company || criteria.company || "",
+        location: criteria.locations?.[0] || "",
         linkedinUrl: c.url.includes("linkedin.com")
           ? c.url
           : `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(c.fullName)}`,
@@ -541,38 +555,26 @@ export async function searchPeopleWithBrightData(
         message: "Found matching candidates via live web search & discovery.",
       };
     }
+    if (!discovery.ok) {
+      researchFailure =
+        discovery.reason === "no_ai"
+          ? config.isConfigured
+            ? null
+            : "No people search is connected. Add a Bright Data key in Settings, or an AI key so Orbit can search the web."
+          : discovery.reason === "rate_limited"
+            ? discovery.message
+            : null;
+    }
   } catch {
-    // Fall through to dynamic preview simulation
+    researchFailure = "People search failed. Try again in a minute.";
   }
 
-  // 4. Dynamic Preview Simulation (Uncached, for offline / demonstration testing only)
-  const targetCompany = criteria.company || (criteria.query?.includes("at ") ? criteria.query.split("at ")[1]?.split(" ")[0] : "Linear");
-  const targetTitle = criteria.titles?.[0] || "VP of Engineering";
-  const targetLocation = criteria.locations?.[0] || "San Francisco, CA";
-
-  const previewCandidates: BrightDataCandidate[] = [
-    {
-      id: `preview-candidate-1-${Date.now()}`,
-      fullName: `Lead ${targetTitle.split(" ")[0]} Candidate`,
-      title: targetTitle,
-      company: targetCompany,
-      location: targetLocation,
-      linkedinUrl: `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(targetTitle + " " + targetCompany)}`,
-      avatarUrl: "",
-      summary: `Senior executive in ${targetTitle} at ${targetCompany}.`,
-      matchReason: `Role match for ${targetTitle} at ${targetCompany}`,
-      signals: ["Target Title Match", "Company Match"],
-      confidence: "medium",
-      source: "preview_simulation",
-    },
-  ];
-
-  const enrichedPreview = await enrichCandidatesWithDiscovery(userId, previewCandidates);
-
+  // 4. Nobody found. Never invent a candidate here: a made-up person saved as a prospect reads
+  // as a real lead, and gets drafted to.
   return {
-    candidates: enrichedPreview,
+    candidates: [],
     isLive: false,
-    message: "BrightData or web research keys not detected. Configure your BrightData key in Settings for live scraping.",
+    message: researchFailure ?? "No matching people found. Try a broader title, company or location.",
   };
 }
 
@@ -580,9 +582,10 @@ export async function searchPeopleWithBrightData(
  * Scrapes recent news and events for a company
  */
 export async function scrapeCompanyNewsWithBrightData(
-  companyName: string
+  companyName: string,
+  userId?: string
 ): Promise<{ news: Array<{ headline: string; date: string; url: string }>; signals: string[] }> {
-  const config = getBrightDataConfig();
+  const config = await getEffectiveBrightDataConfig(userId);
 
   if (config.isConfigured && config.apiKey) {
     try {
@@ -615,7 +618,7 @@ export async function scrapeCompanyNewsWithBrightData(
                 url: `https://www.google.com/search?q=${encodeURIComponent(companyName + " news")}`,
               },
             ],
-            signals: ["Live Scraped Web Catalyst", "Active Market Momentum"],
+            signals: [],
           };
         }
       }
@@ -624,15 +627,7 @@ export async function scrapeCompanyNewsWithBrightData(
     }
   }
 
-  // Graceful fallback news
-  return {
-    news: [
-      {
-        headline: `${companyName} expanding executive team and key strategic initiatives`,
-        date: "Recent",
-        url: `https://www.google.com/search?q=${encodeURIComponent(companyName + " news")}`,
-      },
-    ],
-    signals: ["Strategic Growth Initiative", "Team Expansion"],
-  };
+  // No news found. An invented headline here used to flow into drafts as a "Recent News
+  // Catalyst", so a message could congratulate someone on something that never happened.
+  return { news: [], signals: [] };
 }
