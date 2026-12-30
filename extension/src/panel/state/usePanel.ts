@@ -98,6 +98,8 @@ export function usePanel() {
     url: string;
     resolved: ResolveResponse;
   } | null>(null);
+  // Counts `refresh`es, so that only the answer to the latest one is shown.
+  const askedRef = useRef(0);
 
   // Clerk hands back a new getToken identity on every render. Closing over it
   // directly made `api` -> `run` -> the mount effect all unstable, so the effect
@@ -182,6 +184,13 @@ export function usePanel() {
     const read: PageReadResult = await readActivePage();
     // A newer run owns the panel: this page is no longer the one beside it.
     if (controller.signal.aborted) return;
+    // Home stays up while a tab is being read, so a note may have been begun on it
+    // since. Then this page waits, like any other the tab moves to mid-note.
+    if (dirtyRef.current) {
+      lastTargetRef.current = null;
+      setState((s) => ({ ...s, pendingUrl: "another tab" }));
+      return;
+    }
     if (!read.ok) {
       setState((s) => ({
         ...s,
@@ -426,9 +435,10 @@ export function usePanel() {
   /**
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
    * keeps the body on screen, dimmed, rather than dropping it to skeletons. While something is
-   * typed the body stays exactly as it is: skeletons would take the text with them.
+   * typed, or when asked for `inPlace`, the body stays exactly as it is: skeletons would take
+   * the text, or the message just shown there, with them.
    */
-  const refresh = useCallback(async (options?: { quiet?: boolean }) => {
+  const refresh = useCallback(async (options?: { quiet?: boolean; inPlace?: boolean }) => {
     const page = shownRef.current;
     // A write can finish after the panel has moved on: nothing here to update.
     // The same page read again meanwhile still needs it.
@@ -436,12 +446,20 @@ export function usePanel() {
     // Read again while someone was being added, the add form is a new one, and
     // may already hold something typed.
     if (options?.quiet && dirtyRef.current) return;
-    const flag = options?.quiet ? "settling" : dirtyRef.current ? null : "resolving";
+    const flag = options?.quiet ? "settling" : dirtyRef.current || options?.inPlace ? null : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));
+    const asked = ++askedRef.current;
     try {
       const resolved = await api.resolve(page);
       if (page !== shownRef.current) return;
+      // Asked again since, after another write: this answer may not know about it.
+      if (asked !== askedRef.current) return setState((s) => ({ ...s, ...done }));
+      // The person a note is about was removed or merged in Orbit. They stay until it is dealt with.
+      if (dirtyRef.current && resolved.contact?.id !== lastResolvedRef.current?.resolved.contact?.id) {
+        readOwedRef.current = true;
+        return setState((s) => ({ ...s, ...done }));
+      }
       lastResolvedRef.current = { url: page.url, resolved };
       setState((s) => ({ ...s, ...done, resolved, phase: "ready", error: null, errorCode: null }));
     } catch {
@@ -477,8 +495,13 @@ export function usePanel() {
   const followPending = useCallback(() => {
     dirtyRef.current = false;
     readOwedRef.current = false;
+    // Between two tabs Orbit can't read, Home would otherwise stay up with the draft still in it.
+    setState((s) => ({ ...s, phase: "loading" }));
     void follow(true);
   }, [follow]);
 
-  return { state, setState, api, reload, refresh, setDirty, followPending };
+  /** null while the session is still loading. */
+  const signedIn = session.isLoaded ? session.isSignedIn : null;
+
+  return { state, setState, api, signedIn, reload, refresh, setDirty, followPending };
 }

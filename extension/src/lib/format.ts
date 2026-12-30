@@ -21,6 +21,22 @@ export function relativeTime(iso: string | null): string | null {
   return "over a year ago";
 }
 
+/**
+ * `relativeTime`, short enough for a narrow column: "5 mo", "3 wk", "2 d". Counted in the
+ * reader's own days, so last night is "1 d" even this morning.
+ */
+export function shortAgo(iso: string | null, now = Date.now()): string | null {
+  if (!iso) return null;
+  const midnight = (time: string | number) => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(now) - midnight(iso)) / 86_400_000);
+  if (Number.isNaN(days)) return null;
+  if (days <= 0) return "today";
+  if (days < 14) return `${days} d`;
+  if (days < 60) return `${Math.round(days / 7)} wk`;
+  if (days < 365) return `${Math.round(days / 30)} mo`;
+  return `${Math.floor(days / 365)} yr`;
+}
+
 export function initials(name: string | null | undefined): string {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";

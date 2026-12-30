@@ -32,6 +32,7 @@ import { relativeTime } from "@/lib/format";
 import { StarterList } from "../components/StarterList";
 import { Button, Chip, Meta, MicroLabel, Section } from "../components/ui";
 import type { PanelState } from "../state/usePanel";
+import type { Done } from "./HomeView";
 
 const FOLLOW_UP_PRESETS = [
   { label: "3 days", days: 3 },
@@ -45,16 +46,22 @@ export function KnownContactView({
   page,
   state,
   api,
+  done,
   onChanged,
   onDirtyChange,
+  held = false,
   arrived = false,
 }: {
   contact: ContactSnapshot;
   page: PageContext;
   state: PanelState;
   api: OrbitApi;
-  onChanged: () => void;
+  done: Done;
+  /** Read the person again; `inPlace` leaves a message shown here on screen. */
+  onChanged: (options?: { inPlace: boolean }) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** The panel would show something else by now, but for what is typed here. */
+  held?: boolean;
   /** Just saved from this panel: the first blocks rise in under the closed seal. */
   arrived?: boolean;
 }) {
@@ -78,10 +85,15 @@ export function KnownContactView({
   );
   const firstName = contact.preferredName ?? contact.fullName.split(/\s+/)[0];
   const noteBlocked = busy || savingNote || !note.trim();
-  // What Snooze moves: the one reminder exactly on the overdue date. With none, or a tie, the
-  // server picks by the same rule as the app.
+  // A note put away with its button is kept, but it can't be out of sight while it holds the panel.
+  const noteOpen = panel === "note" || (held && note.trim() !== "");
+  // What Snooze moves and Done finishes: the one reminder exactly on the overdue date. With none,
+  // or a tie, Snooze leaves the server to pick by the same rule as the app, and Done isn't offered.
   const onDueDate = contact.openReminders.filter((r) => r.dueDate === contact.nextFollowUpAt);
   const dueReminderId = onDueDate.length === 1 ? onDueDate[0].id : undefined;
+  // Just marked done, while an answer from before that is still on screen.
+  const justDone = done.id !== null && done.id === dueReminderId;
+  const message = flash ?? done.message;
 
   const toast = (message: string) => {
     setFlash(message);
@@ -158,8 +170,10 @@ export function KnownContactView({
       setPanel((open) => (open === "followup" ? "none" : open));
       toast(`Follow-up in ${days} days`);
       onChanged();
-    } catch {
+    } catch (error) {
       toast("Couldn't schedule that");
+      // The reminder was removed in Orbit since, so what is on screen is out of date.
+      if (error instanceof ApiError && error.code === "not_found") onChanged({ inPlace: true });
     } finally {
       setBusy(false);
     }
@@ -219,7 +233,7 @@ export function KnownContactView({
   return (
     <>
       <div className={arrived ? "scroll-area reveal-stagger flex-1" : "scroll-area flex-1"}>
-        {contact.isFollowUpOverdue ? (
+        {contact.isFollowUpOverdue && !justDone ? (
           <div className="flex items-center gap-2 border-l-2 border-[var(--destructive)] bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 py-2">
             <CalendarClock size={12} className="shrink-0 text-[var(--destructive)]" />
             <span className="flex-1 text-[12px]">
@@ -227,11 +241,23 @@ export function KnownContactView({
             </span>
             <button
               onClick={() => void scheduleFollowUp(7, dueReminderId)}
-              disabled={busy}
+              disabled={busy || done.busy}
               className="shrink-0 text-[11px] text-[var(--primary)] hover:underline disabled:opacity-50"
             >
               Snooze
             </button>
+            {dueReminderId ? (
+              <button
+                onClick={() => {
+                  setFlash(null); // an older message would cover the Undo
+                  void done.complete(dueReminderId);
+                }}
+                disabled={busy || done.busy}
+                className="shrink-0 text-[11px] text-[var(--primary)] hover:underline disabled:opacity-50"
+              >
+                Done
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -423,7 +449,7 @@ export function KnownContactView({
         ) : null}
       </div>
 
-      {panel === "note" ? (
+      {noteOpen ? (
         <div className="shrink-0 border-t border-[var(--border)] px-3 py-2.5">
           <MicroLabel className="mb-1.5">Note on {firstName}</MicroLabel>
           <textarea
@@ -489,17 +515,25 @@ export function KnownContactView({
       {/* Confirmation lands where the finger already is — the bar's own
           contents swap, rather than a toast band pushing the bar down. */}
       <nav className="grid shrink-0 grid-cols-4 border-t border-[var(--border)]">
-        {flash ? (
-          <div className="col-span-4 flex items-center justify-center gap-1.5 py-3 text-[12px] text-[var(--primary)]">
-            <Check size={13} />
-            {flash}
+        {message ? (
+          <div className="col-span-4 flex items-center justify-center gap-1.5 px-3 py-3 text-[12px] text-[var(--primary)]">
+            <Check size={13} className="shrink-0" />
+            {message}
+            {!flash && done.undo ? (
+              <button
+                onClick={done.undo}
+                className="ml-2 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
+              >
+                Undo
+              </button>
+            ) : null}
           </div>
         ) : (
           <>
             <QuickAction
               icon={<PenLine size={15} />}
               label="Note"
-              active={panel === "note"}
+              active={noteOpen}
               onClick={() => setPanel(panel === "note" ? "none" : "note")}
             />
             <QuickAction
@@ -520,7 +554,7 @@ export function KnownContactView({
             <QuickAction
               icon={<RefreshCw size={15} />}
               label="Refresh"
-              onClick={onChanged}
+              onClick={() => onChanged()}
             />
           </>
         )}

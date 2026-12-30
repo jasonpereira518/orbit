@@ -22,6 +22,7 @@ import type {
   PageContext,
 } from "@contract";
 import { installBrowser } from "@/lib/browser";
+import type { Done } from "@/panel/views/HomeView";
 import { createFakeBrowser } from "./fake-browser";
 
 // A plain page has no chrome.*, so the panel talks to the fake instead.
@@ -193,6 +194,9 @@ const api: any = new Proxy(
   { get: () => async () => ({ contact: contact(), created: true, warnings: [] }) }
 );
 
+/** Nothing has been marked done. */
+const done: Done = { complete: async () => {}, busy: false, id: null, message: null, undo: null, changes: 0 };
+
 function panelState(over: Record<string, unknown> = {}) {
   return {
     phase: "ready",
@@ -340,6 +344,7 @@ function States() {
           page={page()}
           state={changed}
           api={api}
+          done={done}
           onChanged={() => {}}
         />
       </Frame>
@@ -356,6 +361,7 @@ function States() {
           page={page()}
           state={panelState({ starters: [starters[1]] })}
           api={api}
+          done={done}
           onChanged={() => {}}
         />
       </Frame>
@@ -372,6 +378,7 @@ function States() {
           page={postPage()}
           state={panelState({ page: postPage(), me: meCaptureOn, starters: [starters[1]] })}
           api={api}
+          done={done}
           onChanged={() => {}}
         />
       </Frame>
@@ -388,6 +395,7 @@ function States() {
           page={page()}
           state={panelState()}
           api={api}
+          done={done}
           onChanged={() => {}}
         />
       </Frame>
@@ -476,6 +484,7 @@ function States() {
           page={page()}
           state={changed}
           api={api}
+          done={done}
           onChanged={() => {}}
         />
       </Frame>

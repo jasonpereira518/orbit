@@ -315,6 +315,35 @@ it("trying again after being offline keeps the note", async () => {
   expect(p.text()).not.toContain("Offline");
 });
 
+it("and shows that it is trying", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  api["POST /resolve"] = SERVER["POST /resolve"];
+  const answer = p.hold("POST /resolve");
+  await p.click("Try again");
+  expect(p.button("Trying again…").disabled).toBe(true);
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  await answer();
+  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).not.toContain("Trying again…");
+});
+
+it("and offers another go when Orbit is still out of reach", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  await p.click("Try again");
+  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.button("Try again").disabled).toBe(false);
+});
+
 it("a session that ends mid-note keeps the note", async () => {
   const p = await typing();
   await p.setSignedIn(false);

@@ -91,6 +91,43 @@ it("the page finishing leaves something half typed alone", async () => {
   expect(p.text()).not.toContain("isn't saved yet");
 });
 
+/** A made-up LinkedIn page, as the extractor hands it over. Nothing is opened. */
+const linkedIn = (path: string, over: Partial<PageContext>): TestTab => {
+  const url = `https://www.linkedin.com${path}`;
+  return { id: 7, url, page: { ...BEN.page!, site: "linkedin", url, sourceUrl: url, ...over } };
+};
+
+it("a guest list is up before Orbit has answered about the page", async () => {
+  const p = await mount();
+  p.hold("POST /resolve");
+  await p.moveTo({ ...BEN, page: { ...BEN.page!, site: "luma", kind: "unknown", roster: { title: "Demo night", guests: [] } } });
+  expect(p.text()).toContain("Event guest list");
+  expect(p.text()).toContain("Open the guest list first");
+});
+
+it("so is the connections page", async () => {
+  const p = await mount({}, { ...SERVER, "GET /events": () => ({ events: [] }) });
+  p.hold("POST /resolve");
+  await p.moveTo(linkedIn("/mynetwork/invite-connect/connections/", { kind: "list" }));
+  expect(p.text()).toContain("Your connections");
+  expect(p.text()).toContain("No connections showing");
+});
+
+it("the feed is the scan card and nothing else", async () => {
+  const p = await mount();
+  await p.moveTo(linkedIn("/feed/", { kind: "list" }));
+  expect(p.text()).toContain("to scan this page for people you know");
+  expect(() => p.field("Find anyone in your orbit")).toThrow();
+});
+
+it("someone's activity page shows them, with the scan card below", async () => {
+  const known = SERVER["POST /resolve"];
+  const p = await mount({}, { ...SERVER, "POST /resolve": () => known({ page: BEN.page }) });
+  await p.moveTo(linkedIn("/in/ben-adeyemi/recent-activity/all/", { kind: "person" }));
+  expect(p.text()).toContain("Ben runs a data team.");
+  expect(p.text()).toContain("to scan this page for people you know");
+});
+
 it("a click picks up a setting turned on since", async () => {
   const api = { ...SERVER };
   const post: PageContext = { ...AMARA.page!, kind: "post" };

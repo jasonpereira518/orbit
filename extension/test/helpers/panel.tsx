@@ -7,14 +7,21 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, vi } from "vitest";
 import type {
+  ContactSearchResponse,
+  ContactSearchResult,
   ContactSnapshot,
   FollowUpResponse,
+  HomeResponse,
   LogInteractionResponse,
   MeResponse,
   PageContext,
+  ReminderActionRequest,
+  ReminderActionResponse,
+  ReminderCompletion,
   ResolveRequest,
   ResolveResponse,
 } from "@contract";
+import { ApiError } from "@/lib/api";
 import { chromeBrowser, installBrowser, type ActiveTab } from "@/lib/browser";
 import type { Intent } from "@/lib/intents";
 import { App } from "@/panel/App";
@@ -35,13 +42,16 @@ export type TestTab = {
   status?: ActiveTab["status"];
 };
 
-/** Answers by route, "POST /resolve". One that throws is a server out of reach. */
-export type TestApi = Record<string, (body: unknown) => unknown | Promise<unknown>>;
+/**
+ * Answers by route, "POST /resolve". One that throws an `ApiError` is the server
+ * refusing with that code and message; any other throw is a server out of reach.
+ */
+export type TestApi = Record<string, (body: unknown, query?: URLSearchParams) => unknown | Promise<unknown>>;
 
 export type TestPanel = {
   text(): string;
   field(placeholder: string): HTMLInputElement | HTMLTextAreaElement;
-  /** By the words on it, or by its title when it is only an icon. */
+  /** By the words on it, its title, or the name a screen reader gives it. */
   button(label: string): HTMLButtonElement;
   click(label: string): Promise<void>;
   type(placeholder: string, value: string): Promise<void>;
@@ -51,7 +61,8 @@ export type TestPanel = {
   setSignedIn(value: boolean): Promise<void>;
   /** The next answer on this route waits until the returned function runs. */
   hold(route: string): () => Promise<void>;
-  requests: { route: string; body: unknown }[];
+  /** `query` is what followed the "?", as it was sent. */
+  requests: { route: string; query: string; body: unknown }[];
   browser: ReturnType<typeof createFakeBrowser>;
 };
 
@@ -95,15 +106,22 @@ export async function mountPanel({
 
   // Like a real server, this one answers even when the panel has stopped listening.
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    const route = `${init.method} ${url.split("/api/extension")[1].split("?")[0]}`;
+    const [path, query = ""] = url.split("/api/extension")[1].split("?");
+    const route = `${init.method} ${path}`;
     const body: unknown = init.body ? JSON.parse(String(init.body)) : undefined;
-    requests.push({ route, body });
+    requests.push({ route, query, body });
     if (!api[route]) unanswered.push(route);
     const wait = held.get(route);
     held.delete(route);
-    const data = await api[route](body);
-    await wait;
-    return { json: async () => ({ ok: true, data }) };
+    try {
+      const data = await api[route](body, new URLSearchParams(query));
+      await wait;
+      return { status: 200, json: async () => ({ ok: true, data }) };
+    } catch (refusal) {
+      if (!(refusal instanceof ApiError)) throw refusal;
+      const { status, code, message } = refusal;
+      return { status, json: async () => ({ ok: false, error: { code, message } }) };
+    }
   });
 
   // The real tab listener, so a test hears only what Chrome's own events let through.
@@ -154,7 +172,11 @@ export async function mountPanel({
     field: (placeholder) =>
       find<HTMLInputElement | HTMLTextAreaElement>("input, textarea", placeholder, (f) => f.placeholder === placeholder),
     button: (label) =>
-      find<HTMLButtonElement>("button", label, (b) => b.textContent?.trim() === label || b.title === label),
+      find<HTMLButtonElement>(
+        "button",
+        label,
+        (b) => b.textContent?.trim() === label || b.title === label || b.getAttribute("aria-label") === label
+      ),
     click: (label) => after(() => reachable(panel.button(label), label).click()),
     type: (placeholder, value) =>
       after(() => {
@@ -269,7 +291,54 @@ const KNOWN: Record<string, ContactSnapshot | undefined> = {
   [BEN.url]: contact("contact-ben", "Ben Adeyemi", "Ben runs a data team."),
 };
 
+const found = (id: string, fullName: string): ContactSearchResult => ({
+  id,
+  fullName,
+  company: null,
+  title: null,
+  photoUrl: null,
+});
+/** On Home's recent list. Not Amara or Ben: their names appearing there would hide a stale record. */
+export const CHLOE = found("contact-chloe", "Chloe Park");
+
+/** What Done on Home's one reminder, "Send the deck", returns for its Undo. */
+export const COMPLETION: ReminderCompletion = {
+  reminderId: "reminder-deck",
+  previousStatus: "pending",
+  closedActionItemIds: ["action-1"],
+  clearedFollowUp: {
+    contactId: CHLOE.id,
+    previousNextFollowUpAt: "2026-12-30T09:00:00.000Z",
+    previousFollowUpStatus: "scheduled",
+  },
+};
+
 export const SERVER: TestApi = {
+  "GET /home": (): HomeResponse => ({
+    today: "2026-12-30",
+    dueReminders: [
+      {
+        id: COMPLETION.reminderId,
+        title: "Send the deck",
+        dueDate: "2026-12-30T09:00:00.000Z",
+        overdue: false,
+        contact: { id: CHLOE.id, fullName: CHLOE.fullName, photoUrl: null },
+      },
+    ],
+    dueReminderTotal: 1,
+    recentContacts: [CHLOE],
+  }),
+  "GET /contacts": (_, query): ContactSearchResponse => {
+    const q = query!.get("q")!.toLowerCase();
+    const everyone = [found(AMARA_ID, "Amara Osei"), found("contact-ben", "Ben Adeyemi"), CHLOE];
+    return { results: everyone.filter((person) => person.fullName.toLowerCase().includes(q)) };
+  },
+  "POST /reminders": (body): ReminderActionResponse => {
+    const asked = body as ReminderActionRequest;
+    return asked.action === "complete"
+      ? { reminderId: asked.reminderId, completion: { ...COMPLETION, reminderId: asked.reminderId }, restored: false }
+      : { reminderId: asked.completion.reminderId, completion: null, restored: true };
+  },
   "GET /me": (): MeResponse => ({
     contractVersion: 1,
     user: { name: "Test Person", email: null, imageUrl: null },

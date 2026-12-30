@@ -1,8 +1,10 @@
 import type {
+  ContactSearchResponse,
   EventRosterResponse,
   ExtensionResponse,
   FollowUpRequest,
   FollowUpResponse,
+  HomeResponse,
   LogConnectionsRequest,
   LogConnectionsResponse,
   LogInteractionRequest,
@@ -11,6 +13,8 @@ import type {
   PageContext,
   ParseResponse,
   RecentEventsResponse,
+  ReminderActionRequest,
+  ReminderActionResponse,
   ResolveResponse,
   SaveActivityRequest,
   SaveActivityResponse,
@@ -194,8 +198,21 @@ export function createApi(getToken: TokenGetter) {
         signal
       ),
 
-    // GET /contacts?q= exists server-side but has no client here yet: it is
-    // the seam for a future "link this page to an existing contact" flow.
+    /** What Home shows. `tz` decides which reminders count as due today. */
+    home: (tz: string, signal?: AbortSignal) =>
+      request<HomeResponse>(`/home?tz=${encodeURIComponent(tz)}`, { method: "GET" }, getToken, signal),
+
+    /** Mark a reminder done, or take that back with what it returned. */
+    reminder: (body: ReminderActionRequest, signal?: AbortSignal) =>
+      post<ReminderActionResponse>("/reminders", body, signal),
+
+    searchContacts: (q: string, signal?: AbortSignal) =>
+      request<ContactSearchResponse>(
+        `/contacts?q=${encodeURIComponent(q)}`,
+        { method: "GET" },
+        getToken,
+        signal
+      ),
   };
 }
 
