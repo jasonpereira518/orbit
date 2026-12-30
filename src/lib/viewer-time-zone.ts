@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
-import { TZ_COOKIE, isValidTimeZone, resolveTimeZone } from "@/lib/reminder-due-bucket";
+import { TZ_COOKIE, isValidTimeZone, resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 
 /**
  * The zone of whoever is asking. Server only. The `orbit-tz` cookie (this browser, right now)
@@ -26,4 +26,13 @@ export async function viewerTimeZone(userId?: string | null): Promise<string> {
     columns: { radarDigestTz: true },
   });
   return resolveTimeZone(row?.radarDigestTz);
+}
+
+/**
+ * Whether a window of interactions opening on `day` (YYYY-MM-DD…) opens today or later for the
+ * user. "This month" is who they met; "this week from today" also asks who is booked, so only
+ * such a window counts the meetings calendar sync logs ahead (`hasHappened`).
+ */
+export async function opensAhead(userId: string, day: string | null | undefined): Promise<boolean> {
+  return Boolean(day) && day!.slice(0, 10) >= ymdInZone(new Date(), await viewerTimeZone(userId));
 }

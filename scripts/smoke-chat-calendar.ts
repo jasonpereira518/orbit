@@ -8,7 +8,7 @@
 import "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { calendarEvents, calendarSources, contacts } from "../src/db/schema";
 import { loadChatCalendar } from "../src/lib/chat-calendar";
@@ -119,12 +119,62 @@ async function main() {
   const dana = await loadChatCalendar(USER, { person: "Dana Wu" }, false, now, TZ);
   check("someone not in Orbit is found by the name on the invite", dana.text.includes("Board meeting"), dana.text);
 
+  // What the invite says is often not what the user calls them: an address and no name, an accent, a given name.
+  const [jose, robert] = await db
+    .insert(contacts)
+    .values([
+      { userId: USER, fullName: "José García", email: "jgarcia@initech.io" },
+      { userId: USER, fullName: "Robert Chen", preferredName: "Bobby", email: "robert@globex.io" },
+      { userId: USER, fullName: "Søren Holt", email: "sh@nordic.io" },
+    ])
+    .returning();
+  const invites = [
+    row(src.id, USER, "n1", "Quarterly review", "2026-10-23", "10:00", "10:30", [{ name: "", email: "jgarcia@initech.io", contactId: jose!.id }]),
+    row(src.id, USER, "n2", "Budget", "2026-10-23", "12:00", "12:30", [{ name: "Robert Chen", email: "robert@globex.io", contactId: robert!.id }]),
+    // Added to Orbit after the sync: only the address ties them to it.
+    row(src.id, USER, "n3", "Roadmap", "2026-10-23", "14:00", "14:30", [{ name: "S. Holt", email: "sh@nordic.io", contactId: null }]),
+    row(src.id, USER, "n4", "Kickoff", "2026-10-23", "16:00", "16:30", [{ name: "Zoë Marsh", email: "zoe@else.example", contactId: null }]),
+  ];
+  await db.insert(calendarEvents).values(invites);
+  for (const [who, title] of [
+    ["José", "Quarterly review"], ["Jose Garcia", "Quarterly review"], ["Bobby", "Budget"], ["Bob Chen", "Budget"], ["Robert", "Budget"], ["Soren", "Roadmap"], ["Zoe", "Kickoff"],
+  ] as const) {
+    const asked = await loadChatCalendar(USER, { person: who }, false, now, TZ);
+    check(`"when do I next see ${who}?" finds ${title}, and only it`, asked.eventCount === 1 && asked.text.includes(title), asked.text);
+  }
+  const past = await loadChatCalendar(USER, { person: "Jose" }, false, at("2026-10-23", "18:00"), TZ, { recentPast: true });
+  check("and the one that already happened", past.text.includes("Already happened:") && past.text.includes("Quarterly review"), past.text);
+  const stranger = await loadChatCalendar(USER, { person: "Roberta" }, false, now, TZ);
+  check("someone who is on nothing is still on nothing", stranger.eventCount === 0, stranger.text);
+  // A nickname is a guess: only ever of a first name, and only when nobody has the name itself.
+  await db.insert(calendarEvents).values([
+    row(src.id, USER, "n5", "Pricing", "2026-10-22", "09:00", "09:30", [{ name: "Sarah James", email: "sarah@else.example", contactId: null }]),
+    row(src.id, USER, "n6", "Offsite", "2026-10-24", "10:00", "10:30", [{ name: "Jim Ortiz", email: "jim@else.example", contactId: null }]),
+    row(src.id, USER, "n7", "Hiring", "2026-10-24", "12:00", "12:30", [{ name: "Bob Smith", email: "bob@else.example", contactId: null }]),
+  ]);
+  for (const [who, title] of [["Jim", "Offsite"], ["Bob", "Hiring"], ["James", "Pricing"]] as const) {
+    const asked = await loadChatCalendar(USER, { person: who }, false, now, TZ);
+    check(`"${who}" is ${title}, not a namesake by nickname`, asked.eventCount === 1 && asked.text.includes(title), asked.text);
+  }
+  await db.delete(calendarEvents).where(inArray(calendarEvents.providerEventId, [...invites.map((i) => i.providerEventId), "n5", "n6", "n7"]));
+
   const free = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-20", before: "2026-10-21" } }, true, now, TZ);
   check(
     "availability adds the free gaps, and lists a day with no meetings",
     free.text.includes("Free (9:00–18:00): 09:00–10:00, 10:30–18:00") && /no meetings\n\s+Free \(9:00–18:00\): 09:00–18:00/.test(free.text),
     free.text
   );
+
+  for (const clock of ["08:00", "11:59", "12:01", "23:30"]) {
+    const asked = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-19", before: "2026-10-22" } }, true, at("2026-10-19", clock), TZ);
+    check(`asked at ${clock}, the last day is still listed`, /Thu, Oct 22:\n- 15:00–16:00 Board meeting/.test(asked.text), asked.text);
+  }
+
+  const busy = Array.from({ length: 16 }, (_, i) => row(src.id, USER, `busy${i}`, `Busy ${i}`, i < 8 ? "2026-10-20" : "2026-10-21", `${String(9 + (i % 8)).padStart(2, "0")}:00`, `${String(9 + (i % 8)).padStart(2, "0")}:30`, []));
+  await db.insert(calendarEvents).values(busy);
+  const packed = await loadChatCalendar(USER, { calendarWindow: { after: "2026-10-19", before: "2026-10-22" } }, true, now, TZ);
+  check("a meeting past the ones listed still takes its time", /Thu, Oct 22:\n\s+Free \(9:00–18:00\): 09:00–15:00, 16:00–18:00/.test(packed.text), packed.text);
+  await db.delete(calendarEvents).where(inArray(calendarEvents.providerEventId, busy.map((b) => b.providerEventId)));
 
   // All-day events are dates: UTC midnight with an exclusive end, the evening before in New York.
   const allDay = (id: string, title: string, from: string, to: string) => ({

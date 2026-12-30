@@ -30,6 +30,7 @@ import {
   upsertEventAttendees,
 } from "@/lib/events/store";
 import { requireReleasedSurface, SurfaceHiddenError } from "@/lib/surface-visibility";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 /** Matches MAX_DEBRIEF_GUESTS on /capture: the ids ride in that page's URL. */
 export const MAX_LOGGED_CONNECTIONS = 25;
@@ -48,9 +49,10 @@ async function requireEvents(userId: string): Promise<void> {
 /** Events the user could have just been at: any that has started, plus the last few past. */
 export async function recentEventsForExtension(userId: string, now = new Date()): Promise<RecentEventsResponse> {
   await requireEvents(userId);
+  const tz = await viewerTimeZone(userId);
   const [upcoming, past] = await Promise.all([
-    listEventsForUser(userId, 10, { when: "upcoming", now }),
-    listEventsForUser(userId, 8, { when: "past", now }),
+    listEventsForUser(userId, 10, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, 8, { when: "past", now, tz }),
   ]);
   // "Upcoming" lasts until an event ENDS, so one under way right now is in it.
   const underWay = upcoming.filter((e) => e.startsAt && e.startsAt.getTime() <= now.getTime());

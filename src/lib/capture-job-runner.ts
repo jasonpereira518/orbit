@@ -37,6 +37,7 @@ import {
   opportunityKindFor,
   reminderFactsFor,
   reminderTitleOverride,
+  savedNames,
   saveTimeMergeTarget,
   setAsidePeople,
 } from "@/lib/capture/review-reducer";
@@ -675,6 +676,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
 
   const checked = new Set(decisions.reminders?.checked ?? defaultReminderKeys(result.suggestedReminders));
   const overrides = decisions.reminders?.overrides ?? {};
+  const nameOf = savedNames(result.items, decisions);
   const commitments: NoteBatchCommitmentInput[] = result.suggestedReminders
     .filter((s) => checked.has(s.key))
     .map((s) => {
@@ -684,7 +686,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
         description: s.description,
         rawDatePhrase: s.rawDatePhrase,
         yearInferred: s.yearInferred,
-        personName: o.personName === undefined ? s.personName : o.personName,
+        personName: o.personName === null ? null : nameOf(s.personName, o.personName),
         actionKind: s.actionKind,
         confidenceScore: s.confidenceScore,
         sourceExcerpt: s.sourceExcerpt,
@@ -710,7 +712,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
     const extraReminders: MeetingExtraReminderInput[] = extras
       .filter((e) => keys.has(e.key))
       .slice(0, 40)
-      .map((e) => ({ kind: e.kind, title: titles[e.key]?.trim() || e.title, ownerName: e.ownerName, sourceExcerpt: e.sourceExcerpt }));
+      .map((e) => ({ kind: e.kind, title: titles[e.key]?.trim() || e.title, ownerName: nameOf(e.ownerName), sourceExcerpt: e.sourceExcerpt }));
     meeting = { summary, extraReminders };
   }
 
@@ -726,7 +728,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
     mentions: result.mentions.map((m) => ({
       text: m.text,
       context: m.context,
-      nearPerson: m.nearPerson,
+      nearPerson: nameOf(m.nearPerson),
       contactId: m.contactId,
       confidence: m.confidence,
       matchedBy: m.matchedBy,

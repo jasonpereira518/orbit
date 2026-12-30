@@ -70,11 +70,14 @@ import { resolveAiAccess, type AiAccess } from "@/lib/ai-access";
 import { defaultResolveScope, getQueryEmbedding } from "@/lib/embedding-cache";
 import { interactionTypeLabel } from "@/lib/interaction-types";
 import { isoDay } from "@/lib/suggested-reminder-utils";
+import { offersNoLongerStanding } from "@/lib/stale-offers";
 import { hybridSearchContacts, type RankedContact } from "@/lib/hybrid-search";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadRecruitersForChat } from "@/actions/recruiters";
 import { loadWritingInstructions, writingInstructionsFromRow } from "@/lib/writing-instructions-store";
 import { sanitizeDraft } from "@/lib/chat-draft";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { loadRelationshipContexts, renderRelationshipBlock, type RelationshipContext } from "@/lib/relationship-context";
 
 /**
@@ -272,6 +275,8 @@ export type ChatContext = {
   reminderTitles?: Map<string, string>;
   /** Open action items from notes, as prompt lines, or null. See `@/lib/chat-prefetch`. */
   commitments?: string | null;
+  /** Offers by the people shown that no longer stand, a line each, or null. See `@/lib/stale-offers`. */
+  endedOffers?: string | null;
   /** The user's upcoming and recent events, as prompt lines, or null. */
   events?: string | null;
   /** Ids the commitments section shows, id → text — what a chat write may tick off. */
@@ -357,7 +362,7 @@ async function loadRecentInteractions(
     })
     .from(interactions)
     .where(
-      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds))
+      and(eq(interactions.userId, userId), inArray(interactions.contactId, contactIds), hasHappened())
     )
     .as("ranked");
 
@@ -382,10 +387,8 @@ async function loadRecentInteractions(
     // Sanitized for the same reason the attached block sanitizes: a newline inside a note
     // would otherwise forge a row of its own inside the fenced contacts list.
     const date = isoDay(new Date(row.interactionDate));
-    const line = `${date} · ${interactionTypeLabel(
-      row.interactionType
-    )}: ${sanitizeProfileLine(text)}`;
-    list.push({ id: row.id, date, line });
+    const lead = `${date} · ${interactionTypeLabel(row.interactionType)}: `;
+    list.push({ id: row.id, date, line: `${lead}${sanitizeProfileLine(text)}`, textAt: lead.length });
     byContact.set(row.contactId, list);
   }
 
@@ -1106,7 +1109,7 @@ export async function prepareChatContext(
       },
     });
     if (focused) {
-      focusRelationship = focused;
+      [focusRelationship] = await withShownLastTouch(userId, [focused]);
       const focusEntry: RankedContact = {
         id: focused.id,
         fullName: focused.fullName,
@@ -1150,13 +1153,13 @@ export async function prepareChatContext(
   if (retrievedIds.length) {
     steps.start("read", `Reading notes on ${plural(retrievedIds.length, "person", "people")}`);
   }
-  const [snippets, careerLines, moveLines, focusMsgs, focusProfileData, focusReminders, focusBrief, focusDeep] = await Promise.all([
+  const [snippets, careerLines, moveLines, focusMsgs, focusProfileData, focusReminders, focusBrief, focusDeep, endedOffers] = await Promise.all([
     loadRecentInteractions(userId, retrievedIds),
     getCareerLines(userId, retrievedIds).catch(() => new Map<string, string>()),
     getRecentMoveLines(userId, retrievedIds).catch(() => new Map<string, string>()),
     focusContactId
       ? db.query.interactions.findMany({
-          where: and(eq(interactions.userId, userId), eq(interactions.contactId, focusContactId)),
+          where: and(eq(interactions.userId, userId), eq(interactions.contactId, focusContactId), hasHappened()),
           // What the timeline lines below read.
           columns: {
             id: true,
@@ -1191,6 +1194,12 @@ export async function prepareChatContext(
     focusContactId
       ? loadRelationshipContexts(userId, [focusContactId]).catch(() => new Map<string, RelationshipContext>())
       : Promise.resolve(new Map<string, RelationshipContext>()),
+    // The note an offer was made in can still be found, so say which offers are over.
+    offersNoLongerStanding(userId, [
+      ...retrievedIds,
+      ...attachedPeople.map((p) => p.id),
+      ...retrieval.notePeople.map((p) => p.id),
+    ]).catch(() => []),
   ]);
   if (retrievedIds.length) {
     // Count the people who actually had something written about them, not the page size —
@@ -1230,10 +1239,9 @@ export async function prepareChatContext(
           const text = (m.aiSummary || m.rawNotes || "").trim();
           if (!text) return null;
           const date = isoDay(new Date(m.interactionDate));
-          const line = `${date} · ${interactionTypeLabel(
-            m.interactionType
-          )}: ${sanitizeProfileLine(text).slice(0, FOCUS_ENTRY_CHARS)}`;
-          return { id: m.id, date, line };
+          const lead = `${date} · ${interactionTypeLabel(m.interactionType)}: `;
+          const line = `${lead}${sanitizeProfileLine(text).slice(0, FOCUS_ENTRY_CHARS)}`;
+          return { id: m.id, date, line, textAt: lead.length };
         })
         .filter((entry): entry is ChatTimelineEntry => entry !== null)
         .slice(0, 12),
@@ -1341,6 +1349,7 @@ export async function prepareChatContext(
     openReminders,
     reminderTitles,
     commitments: prefetch.commitments,
+    endedOffers: endedOffers.map((offer) => `- ${sanitizeProfileLine(offer.line)}`).join("\n") || null,
     events: prefetch.events,
     commitmentIds: prefetch.commitmentIds,
     eventIds: prefetch.eventIds,

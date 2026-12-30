@@ -135,6 +135,31 @@ export function normalizePhone(value: string | null | undefined) {
 }
 
 /**
+ * For entries of one name in one address book: a number without its country code, as "07911 123456"
+ * and "+44 7911 123456" are one. Never enough to tell a person by without the name.
+ */
+export function phoneTail(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  // Ten digits are a whole number in most places, and nine where eleven with the code are: "+33 6 12 34 56 78".
+  return digits.slice(digits.length === 11 && !digits.startsWith("1") ? -9 : -10);
+}
+
+/** The notes of two entries for one person: whatever either says is kept, and said once. */
+export function bothNotes<T extends string | undefined>(kept: T, other: T): T | string {
+  return kept && other && !kept.includes(other) ? `${kept}\n\n${other}` : kept || other;
+}
+
+/**
+ * What the in-memory index files a phone under: E.164, or the digits as written when a number has
+ * no country code ("07911 123456"), so the same entry read twice is one person. Never stored as an
+ * identity: across two books those digits can be two people's.
+ */
+function phoneMatchKey(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return normalizePhone(value) || (digits.length >= 7 ? `as-written:${digits}` : "");
+}
+
+/**
  * Mailbox local parts that belong to an organisation rather than a person. A shared inbox
  * is not an identity — without this, importing `info@acme.com` for three different people
  * at Acme would collapse all three into one contact, and the unique index on
@@ -307,7 +332,7 @@ export function addToDuplicateIndex(index: DuplicateIndex, contact: DuplicateSub
   if (linkedin) pushTo(index.byLinkedin, linkedin, contact);
   if (xHandle) pushTo(index.byX, xHandle, contact);
   if (email) pushTo(index.byEmail, email, contact);
-  const phone = normalizePhone(contact.phone);
+  const phone = phoneMatchKey(contact.phone);
   if (phone) pushTo(index.byPhone, phone, contact);
   if (name && company) pushTo(index.byNameCompany, compositeKey(name, company), contact);
   if (name && title) pushTo(index.byNameTitle, compositeKey(name, title), contact);
@@ -420,7 +445,7 @@ export function findDuplicateCandidatesIndexed(
       : holders;
     addAll(sameInbox, "Same email", 0.95, true);
   }
-  const phone = normalizePhone(incoming.phone);
+  const phone = phoneMatchKey(incoming.phone);
   if (phone) {
     const holders = index.byPhone.get(phone) ?? [];
     const others = new Set(holders.filter((c) => clearlyDifferentPeople(incoming.fullName, c.fullName)));

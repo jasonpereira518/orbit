@@ -101,22 +101,26 @@ async function leaseChecks() {
     rowsOf(await db.execute(sql`SELECT * FROM schema_migration_lock`)).length === 0);
 
   // Plant a live lease held by someone else and force a version mismatch, so the sweep is
-  // actually attempted rather than short-circuited by schemaIsCurrent.
+  // actually attempted rather than short-circuited by schemaIsCurrent. The lease outlasts the
+  // wait below, so only the release can let the sweep through.
   await db.execute(sql`INSERT INTO schema_migration_lock (id, holder, acquired_at, expires_at)
-    VALUES (1, 'another-builder', now(), now() + interval '30 seconds')
-    ON CONFLICT (id) DO UPDATE SET holder = 'another-builder', expires_at = now() + interval '30 seconds'`);
+    VALUES (1, 'another-builder', now(), now() + interval '5 minutes')
+    ON CONFLICT (id) DO UPDATE SET holder = 'another-builder', expires_at = now() + interval '5 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  const started = Date.now();
-  const release = setTimeout(() => {
-    void db.execute(sql`DELETE FROM schema_migration_lock WHERE holder = 'another-builder'`);
+  // Still theirs when they let go: the second builder has not taken it. How long that took says
+  // nothing, because the sweep alone can outlast the 3 s.
+  let stillTheirs = false;
+  // Awaited, because drizzle sends a query only once something waits for it.
+  const release = setTimeout(async () => {
+    const gone = await db.execute(sql`DELETE FROM schema_migration_lock WHERE holder = 'another-builder' RETURNING holder`);
+    stillTheirs = rowsOf(gone).length === 1;
   }, 3000);
 
-  const result = await reconcileSchema();
+  const result = await reconcileSchema({ lockWaitMs: 60_000, onLockTimeout: "skip" });
   clearTimeout(release);
-  const waited = Date.now() - started;
 
-  check("a live lease makes the second builder wait rather than sweep", waited >= 3000, `waited ${waited}ms`);
+  check("a live lease makes the second builder wait rather than sweep", stillTheirs, JSON.stringify(result));
   check("it sweeps once the lease is released", result.applied === true);
   check("the sweep reports no failures", result.failed.length === 0,
     result.failed.map((f) => f.statement).join("; "));
@@ -129,10 +133,11 @@ async function leaseChecks() {
     ON CONFLICT (id) DO UPDATE SET holder = 'builder-that-died', expires_at = now() - interval '55 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  const stealStarted = Date.now();
-  const stolen = await reconcileSchema();
+  // The lock tries every two seconds, so within one second it tries once: only a lease taken then
+  // can sweep. Not timed: a sweep takes one to three seconds, by what else the machine is running.
+  const stolen = await reconcileSchema({ lockWaitMs: 1000, onLockTimeout: "skip" });
   check("an expired lease is taken immediately, not waited out",
-    Date.now() - stealStarted < 2000 && stolen.applied === true, `${Date.now() - stealStarted}ms`);
+    stolen.applied === true && !stolen.lockTimedOut, JSON.stringify(stolen));
   check("nothing failed on the stolen sweep", stolen.failed.length === 0);
 
   // A runtime cold start meeting a builder's live lease must give up fast and not sweep.

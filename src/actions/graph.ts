@@ -18,6 +18,7 @@ import { UserFacingError } from "@/lib/errors";
 import { constellationRefreshInputSchema, graphVersionInputSchema } from "@/lib/graph/refresh-input";
 import { constellationVersionToken, readConstellationSeq } from "@/lib/constellation-version";
 import { getConstellationConfig } from "@/lib/constellation-config";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 export type { GraphCluster, UserSocialLinks } from "@/lib/graph-data";
 
@@ -93,6 +94,7 @@ export type GraphContactDetail = {
   phone: string | null;
   linkedinUrl: string | null;
   website: string | null;
+  lastInteractionAt: Date | null;
 };
 
 /** One contact's detail for the inspect panel, or null when it is not the caller's. */
@@ -103,6 +105,8 @@ export async function getGraphContactDetail(contactId: string): Promise<GraphCon
   const row = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: {
+      id: true,
+      lastInteractionAt: true,
       howMet: true,
       metContext: true,
       dateMet: true,
@@ -113,7 +117,8 @@ export async function getGraphContactDetail(contactId: string): Promise<GraphCon
       website: true,
     },
   });
-  return row ?? null;
+  const [shown] = await withShownLastTouch(userId, row ? [row] : []);
+  return shown ?? null;
 }
 
 /** Wall-clock budget for one constellation refresh tick. */

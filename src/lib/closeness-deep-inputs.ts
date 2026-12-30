@@ -9,7 +9,8 @@ import { getDb } from "@/db";
 import { contactExperiences, interactions } from "@/db/schema";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { depthComponent, depthMeasured, overlapAffinity, type DepthSignals } from "@/lib/closeness-depth";
-import { historyOverlaps, orgKey, type OverlapExperience } from "@/lib/history-overlap";
+import { orgKey } from "@/lib/company-name";
+import { historyOverlaps, type OverlapExperience } from "@/lib/history-overlap";
 import { EXCHANGE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 
 const EXCHANGE_TYPES = sql.raw(sqlList(EXCHANGE_TOUCH_TYPES));
