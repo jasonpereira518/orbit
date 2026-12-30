@@ -5,6 +5,7 @@
  * Run: npx tsx scripts/smoke-capture-reminder-count.ts
  */
 import "./smoke/_env";
+process.env.ORBIT_AI_RESULT_CACHE = "off";
 process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||= "pk_test_smoke-capture-reminder-count";
 process.env.CLERK_SECRET_KEY ||= "sk_test_smoke-capture-reminder-count";
 
@@ -13,11 +14,15 @@ import { getDb } from "../src/db";
 import { captureJobs, contacts, ignoredPeople, noteBatches, reminders, userSettings } from "../src/db/schema";
 import { createCaptureJob, getCaptureJobById, recordCaptureChoicesRow, recordCaptureDecisionRow } from "../src/lib/capture-jobs";
 import { runCaptureJobById } from "../src/lib/capture-job-runner";
-import { defaultReminderKeys, plannedCaptureReminders, saveButtonLabel } from "../src/lib/capture/review-reducer";
+import { runCaptureParse } from "../src/lib/capture-parse";
+import { defaultReminderKeys, plannedCaptureReminders, savedNames, saveButtonLabel } from "../src/lib/capture/review-reducer";
 import type { CaptureParseResult } from "../src/lib/capture/types";
 import { choicesFromSuggestions, suggestionsFromChoices } from "../src/components/capture/capture-summary";
+import { encrypt } from "../src/lib/crypto";
+import { NO_ENGINES } from "../src/lib/decisions/engine";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import type { PersonResearcher } from "../src/lib/web-research";
 import { run } from "./smoke/_env";
 
 const USER = "smoke-capture-reminder-count-user";
@@ -146,6 +151,91 @@ run(async () => {
     const editedTitles = (await db.query.reminders.findMany({ where: eq(reminders.userId, USER) })).map((r) => r.title);
     check("the reminder carries the edited title", editedTitles.includes("Send Priya the PM deck"), JSON.stringify(editedTitles));
     check("  not the parsed one", !editedTitles.includes("Follow up with Priya about the PM role"), JSON.stringify(editedTitles));
+
+    console.log("\nA reminder keeps its person when the notes and the card spell them differently…");
+    {
+      type Card = { name: string; savedAs?: string; skip?: boolean };
+      /** One dated reminder about `named`: who the save gives it to, and whether the button counted right. */
+      const whoGets = async (cards: Card[], named: string, picked?: string) => {
+        await cleanup();
+        await ensureUserSettings(USER);
+        const base = fakeParse(NOTE);
+        const result: CaptureParseResult = {
+          ...base,
+          items: cards.map((c, i) => ({ ...base.items[0]!, key: `${i}-${c.name}`, parsed: person(c.name) })),
+          suggestedReminders: [{ ...base.suggestedReminders[0]!, key: "r", title: "Send the retrieval write-up", personName: named }],
+          mentions: [],
+        };
+        const own = { parse: async () => result, enrich: false };
+        const { id } = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: NOTE });
+        await runCaptureJobById(id, own);
+        for (const [index, c] of cards.entries()) {
+          await recordCaptureDecisionRow(USER, id, `${index}-${c.name}`, {
+            decision: c.skip ? "skip" : "accept", index, mergeContactId: null, relationshipScore: 3, tagNames: [], decidedAt, ...(c.savedAs ? { edits: { name: c.savedAs } } : {}),
+          });
+        }
+        if (picked) await recordCaptureChoicesRow(USER, id, { reminders: { checked: ["r"], overrides: { r: { personName: picked } } } });
+        const before = (await getCaptureJobById(id))!;
+        const nameOf = savedNames(before.result!.items, before.decisions);
+        const counted = plannedCaptureReminders(before.result!, before.decisions, [
+          { title: "Send the retrieval write-up", dueDateIso: "2026-09-21", dateBasis: "relative", personName: nameOf(named, picked) },
+        ]).length;
+        await db.update(captureJobs).set({ status: "saving", claimToken: null }).where(eq(captureJobs.id, id));
+        await runCaptureJobById(id, own);
+        const people = await db.query.contacts.findMany({ where: eq(contacts.userId, USER) });
+        const made = await db.query.reminders.findMany({ where: eq(reminders.userId, USER) });
+        const dated = made.find((r) => r.title === "Send the retrieval write-up");
+        const who = people.find((c) => c.id === dated?.contactId)?.fullName ?? "nobody";
+        return `${who}, ${made.length} made, ${counted} counted`;
+      };
+      const is = async (label: string, want: string, cards: Card[], named: string, picked?: string) => {
+        const got = await whoGets(cards, named, picked);
+        check(label, got === want, `${got}, wanted ${want}`);
+      };
+      await is("a last name added on the card", "Devon Lee, 1 made, 1 counted", [{ name: "Devon", savedAs: "Devon Lee" }], "Devon");
+      await is("a misheard name put right on the card", "Siobhan Byrne, 1 made, 1 counted", [{ name: "Shavon", savedAs: "Siobhan Byrne" }], "Shavon");
+      await is("the notes say only the first name", "Priya Raman, 1 made, 1 counted", [{ name: "Priya Raman" }], "Priya");
+      await is("the notes leave out an accent", "José Ruiz, 1 made, 1 counted", [{ name: "José Ruiz" }], "Jose");
+      await is("a first name two people here share is nobody's", "nobody, 3 made, 3 counted", [{ name: "Alex Kim" }, { name: "Alex Wu" }], "Alex");
+      await is("  nor the other one's once one is told apart", "nobody, 3 made, 3 counted", [{ name: "Alex", savedAs: "Alex Kim" }, { name: "Alex" }], "Alex");
+      await is("  unless the user picked who", "Alex, 2 made, 2 counted", [{ name: "Alex", savedAs: "Alex Kim" }, { name: "Alex" }], "Alex", "Alex");
+      await is("someone left out does not hand theirs to a namesake", "nobody, 2 made, 2 counted", [{ name: "Devon", skip: true }, { name: "Devon Lee" }], "Devon");
+      await is("a person picked, then renamed", "Sam Wu, 2 made, 2 counted", [{ name: "Priya Raman" }, { name: "Sam", savedAs: "Sam Wu" }], "Priya Raman", "Sam");
+    }
+
+    console.log("\nThe two readings of one note agree on who is who…");
+    {
+      await cleanup();
+      await db.insert(userSettings).values({ userId: USER, aiProvider: "gemini", aiModel: "gemini-3.8-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") });
+      const read = async (cardName: string, note: string, lookUp?: PersonResearcher) => {
+        const realFetch = globalThis.fetch;
+        globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const raw = String(init?.body ?? (input instanceof Request ? await input.clone().text() : "{}"));
+          const system = (JSON.parse(raw).systemInstruction?.parts ?? []).map((x: { text?: string }) => x.text ?? "").join("");
+          const reply = /extract dated commitments/.test(system)
+            ? {
+                commitments: [{ title: "Send the retrieval write-up", detail: null, raw_date_phrase: "January 12", date: "2027-01-12", date_kind: "absolute", year_stated: false, person_name: "Priya", kind: "email", confidence: 0.9, source_excerpt: "Send Priya the retrieval write-up on January 12." }],
+                cadences: [{ raw_phrase: "catch up monthly", person_name: "Priya", source_excerpt: "Priya wants to catch up monthly." }],
+              }
+            : { shared_notes: [], interaction_date: null, mentions: [], people: [{ name: cardName, presence: "participant", company: "Loom", role: "Head of Growth", relationship_score_suggestion: 3, confidence: 0.9, source_excerpt: "Coffee with Priya" }] };
+          return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(reply) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1 } });
+        }) as typeof fetch;
+        try {
+          const out = await runCaptureParse(USER, note, null, { now: new Date("2026-12-28T15:00:00Z"), timeZone: "UTC", goals: [], engines: NO_ENGINES, ...(lookUp ? { lookUpNewPeople: { researcher: lookUp } } : {}) });
+          return `${out.items[0]?.parsed.name}: every ${out.items[0]?.cadence?.days ?? "?"} days, reminder for ${out.suggestedReminders[0]?.personName}`;
+        } finally {
+          globalThis.fetch = realFetch;
+        }
+      };
+      const tail = "Head of Growth at Loom. Send Priya the retrieval write-up on January 12. Priya wants to catch up monthly.";
+      const full = await read("Priya Raman", `Coffee with Priya Raman, ${tail}`);
+      check("a first name in one and the full name in the other", full === "Priya Raman: every 30 days, reminder for Priya Raman", full);
+      const looked = await read("Priya", `Coffee with Priya, ${tail}`, async () => ({
+        sources: [{ url: "https://www.linkedin.com/in/priyaraman", title: "Priya Raman" }],
+        json: JSON.stringify({ match: "confident", name: "Priya Raman", headline: "Head of Growth at Loom", current: { organization: "Loom", title: "Head of Growth" }, location: null, summary: "x", talkingPoints: [], experiences: [] }),
+      }));
+      check("and when the web filled in the rest of the name", looked === "Priya Raman: every 30 days, reminder for Priya Raman", looked);
+    }
   } finally {
     await cleanup();
   }

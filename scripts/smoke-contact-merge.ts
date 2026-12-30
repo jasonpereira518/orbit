@@ -498,11 +498,11 @@ async function main() {
     // Someone out of the mailbox whose title was written before sources were kept.
     for (const source of ["email_intel", "inbound_mail"]) {
       const plain = await newContact({ full_name: "Noa Lee", source: "manual" });
-      const mailed = await newContact({ full_name: "Noa Lee", source, title: "Recruiter", email: `${source}@noa.example` });
+      const mailed = await newContact({ full_name: "Noa Lee", source, title: "Recruiter", industry: "Staffing", email: `${source}@noa.example` });
       const merged = await mergeContacts(USER, plain, mailed);
       now = await read(plain);
-      check(`an unmarked title from ${source} is marked as read from mail, the address is not`,
-        now.title === "Recruiter" && now.email !== null && from(now.field_sources) === JSON.stringify({ title: "signature" }), JSON.stringify(now.field_sources));
+      check(`an unmarked title and industry from ${source} are marked as read from mail, the address is not`,
+        now.title === "Recruiter" && now.email !== null && from(now.field_sources) === JSON.stringify({ industry: "signature", title: "signature" }), JSON.stringify(now.field_sources));
       await unmergeContacts(USER, merged.mergeId);
       now = await read(plain);
       check("  undo leaves no mark on the blank", now.title === null && now.field_sources === null, JSON.stringify(now.field_sources));
@@ -563,6 +563,105 @@ async function main() {
     await unmergeContacts(USER, last.mergeId);
     now = await read(edited);
     check("a detail changed since keeps its new source", now.title === "Partner" && from(now.field_sources) === JSON.stringify({ title: "user" }), JSON.stringify([now.title, now.field_sources]));
+  }
+
+  // ---------------------------------------------------------------------------------
+  console.log("\nWhat the user wrote about the one merged away is kept...");
+  await reset();
+  {
+    const read = async (id: string) =>
+      rowsOf<Record<string, unknown>>(await db.execute(sql`SELECT * FROM contacts WHERE id = ${id}::uuid`))[0]!;
+    const known = {
+      key_facts: JSON.stringify(["Has twin daughters", "Allergic to nuts"]), shared_interests: JSON.stringify(["climbing"]),
+      opportunities: JSON.stringify(["Hiring a PM"]), industry: "Biotech", ai_summary: "Runs BD at a biotech.",
+      bluesky_handle: "sam.bsky.social", mastodon_acct: "sam@mastodon.social", constellation_pin: "in",
+      next_follow_up_at: "2027-01-15T12:00:00Z", follow_up_status: "pending", stated_closeness: 5, relationship_score: 5, priority_level: 2,
+      cadence_days: 30, cadence_phrase: "check in monthly", cadence_source: "note", cadence_set_at: "2026-12-01T12:00:00Z",
+    };
+    const show = (row: Record<string, unknown>) =>
+      JSON.stringify(Object.keys(known).map((k) => [k, row[k] !== null && /_at$/.test(k) ? new Date(row[k] as string).toISOString() : row[k]]));
+
+    // The survivor is the older row, so a bare import can swallow the contact the user filled in.
+    const [bare, rich] = [await newContact({ full_name: "Sam Lee", relationship_score: 3 }), await newContact({ full_name: "Sam Lee", ...known })];
+    const [before, theirs] = [await read(bare), await read(rich)];
+    const { mergeId } = await mergeContacts(USER, bare, rich);
+    check("every detail fills the blank one", show(await read(bare)) === show(theirs), show(await read(bare)));
+    await unmergeContacts(USER, mergeId);
+    check("  and undo takes them back off", show(await read(bare)) === show(before), show(await read(bare)));
+    check("  and gives them all back", show(await read(rich)) === show(theirs), show(await read(rich)));
+
+    const own = {
+      full_name: "Ann Lee", key_facts: JSON.stringify(["allergic to  nuts", "Plays cello"]), industry: "Robotics",
+      next_follow_up_at: "2027-03-01T12:00:00Z", follow_up_status: "pending", stated_closeness: 2, relationship_score: 2, priority_level: 1,
+      cadence_days: 90, cadence_source: "user",
+    };
+    const [kept, second] = [await newContact(own), await newContact({ ...known, full_name: "Ann Lee" })];
+    const both = await mergeContacts(USER, kept, second);
+    const merged = await read(kept);
+    check("the kept contact's own answers win",
+      merged.industry === "Robotics" && new Date(merged.next_follow_up_at as string).getUTCMonth() === 2 && merged.stated_closeness === 2 &&
+        merged.relationship_score === 2 && merged.priority_level === 1 && merged.cadence_days === 90, show(merged));
+    check("  a rhythm is never put together from two", merged.cadence_phrase === null && merged.cadence_source === "user", `${merged.cadence_phrase} ${merged.cadence_source}`);
+    check("  and lists are joined, each fact once",
+      JSON.stringify(merged.key_facts) === JSON.stringify(["allergic to  nuts", "Plays cello", "Has twin daughters"]), JSON.stringify(merged.key_facts));
+    await db.execute(sql`UPDATE contacts SET key_facts = key_facts || '["Moved to Denver"]'::jsonb, priority_level = 3 WHERE id = ${kept}::uuid`);
+    await unmergeContacts(USER, both.mergeId);
+    const after = await read(kept);
+    check("  undo takes out only the other's facts",
+      JSON.stringify(after.key_facts) === JSON.stringify(["allergic to  nuts", "Plays cello", "Moved to Denver"]), JSON.stringify(after.key_facts));
+    check("  and leaves what the user changed since", after.priority_level === 3 && after.cadence_days === 90 && after.stated_closeness === 2, show(after));
+
+    // Two merged in, one taken out.
+    const [empty, first, other] = [
+      await newContact({ full_name: "Max Lee" }),
+      await newContact({ full_name: "Max Lee", key_facts: JSON.stringify(["Runs marathons", "Speaks Dutch"]), stated_closeness: 4, relationship_score: 4, priority_level: 1 }),
+      await newContact({ full_name: "Max Lee", key_facts: JSON.stringify(["Runs marathons"]), stated_closeness: 3, relationship_score: 3 }),
+    ];
+    const one = await mergeContacts(USER, empty, first);
+    const two = await mergeContacts(USER, empty, other);
+    await unmergeContacts(USER, one.mergeId);
+    const left = await read(empty);
+    check("a second person merged in keeps what they knew too",
+      JSON.stringify(left.key_facts) === '["Runs marathons"]' && left.stated_closeness === 3 && left.relationship_score === 3 && left.priority_level === 0, show(left));
+    await unmergeContacts(USER, two.mergeId);
+    const none = await read(empty);
+    check("  until they are taken out as well",
+      JSON.stringify(none.key_facts) === "[]" && none.stated_closeness === null && none.relationship_score === 2, show(none));
+
+    // The same fact in two spellings is one fact that both knew.
+    const facts = async (id: string) => JSON.stringify((await read(id)).key_facts);
+    const [blank, a, b] = [
+      await newContact({ full_name: "Kim Lee" }),
+      await newContact({ full_name: "Kim Lee", key_facts: JSON.stringify(["Allergic to nuts"]), constellation_pin: "out" }),
+      await newContact({ full_name: "Kim Lee", key_facts: JSON.stringify(["allergic to  nuts"]) }),
+    ];
+    const [mergeA, mergeB] = [await mergeContacts(USER, blank, a), await mergeContacts(USER, blank, b)];
+    check("a duplicate kept off the map doesn't take the contact off it", (await read(blank)).constellation_pin === null, String((await read(blank)).constellation_pin));
+    await unmergeContacts(USER, mergeA.mergeId);
+    check("a fact the other one knew too stays, however it was spelled", (await facts(blank)) === '["Allergic to nuts"]', await facts(blank));
+    await unmergeContacts(USER, mergeB.mergeId);
+    check("  until that one is taken out", (await facts(blank)) === "[]", await facts(blank));
+
+    // An edit may hold more facts than a merge adds up to: they are the user's, and none goes.
+    const many = Array.from({ length: 30 }, (_, i) => `Fact ${i}`);
+    const [long, plain] = [
+      await newContact({ full_name: "Pat Lee", key_facts: JSON.stringify(many) }),
+      await newContact({ full_name: "Pat Lee", key_facts: JSON.stringify(["Fact 3", "Plays chess"]) }),
+    ];
+    const longMerge = await mergeContacts(USER, long, plain);
+    check("a long list keeps every fact", (await facts(long)) === JSON.stringify(many), await facts(long));
+    await unmergeContacts(USER, longMerge.mergeId);
+    check("  through undo as well", (await facts(long)) === JSON.stringify(many), await facts(long));
+
+    // A list that is full takes no more, so undo has nothing of the other's to take out.
+    const [full, late] = [
+      await newContact({ full_name: "Lou Lee", key_facts: JSON.stringify(Array.from({ length: 24 }, (_, i) => `Fact ${i}`)) }),
+      await newContact({ full_name: "Lou Lee", key_facts: JSON.stringify(["Plays chess"]) }),
+    ];
+    const capped = await mergeContacts(USER, full, late);
+    await db.execute(sql`UPDATE contacts SET key_facts = '["Plays chess"]'::jsonb WHERE id = ${full}::uuid`);
+    await unmergeContacts(USER, capped.mergeId);
+    check("a fact there was no room for, typed since, is the user's own", (await facts(full)) === '["Plays chess"]', await facts(full));
   }
 
   // ---------------------------------------------------------------------------------

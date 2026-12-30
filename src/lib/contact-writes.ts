@@ -1310,7 +1310,7 @@ export async function bulkMergeContactsForUser(
  * and deduplicated in JavaScript first (`mergeFactList(null, incoming)`), so the SQL only has
  * to union two clean lists.
  */
-function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
+export function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
   const clean = mergeFactList(null, incoming);
   const norm = (v: SQL) => sql`lower(regexp_replace(btrim(${v}), '[[:space:]]+', ' ', 'g'))`;
   return sql`(
@@ -1600,6 +1600,46 @@ export async function updateContactForUser(
   return contact;
 }
 
+/**
+ * What `last_interaction_at` becomes once a touch is dated `when`: the LATEST of that, the
+ * touches already logged and the stored date, so writing up March's coffee does not undo
+ * yesterday's call. Two stored dates are no touch at all and are left out: the stamp every
+ * create writes (`metAt ?? now`), or the first note about someone added today could never say
+ * when you really spoke; and a synced meeting that is still to come. `movedFrom` is the date a
+ * corrected note used to have: a stored date that came from it goes too.
+ */
+function lastTouchWith(userId: string, contactId: string, when: Date | null, movedFrom?: Date): SQL {
+  return sql`greatest(
+               ${when?.toISOString() ?? null}::timestamptz,
+               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
+                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
+                                                              and ${contacts.createdAt} + interval '5 minutes'
+                     and ${contacts.lastInteractionAt} is distinct from ${movedFrom?.toISOString() ?? null}::timestamptz
+                    then ${contacts.lastInteractionAt} end,
+               (select max(${interactions.interactionDate}) from ${interactions}
+                 where ${interactions.userId} = ${userId}
+                   and ${interactions.contactId} = ${contactId}
+                   and ${countsAsTouch()} and ${hasHappened()})
+             )`;
+}
+
+/**
+ * After a logged note's date was corrected (the row already holds the new one, and `from` is what
+ * it was): last touch and closeness follow. A date still to come counts for nothing, and where no
+ * touch is left that has happened it goes back to the stamp a create writes, which means none yet.
+ */
+export async function moveLastTouch(userId: string, contactId: string, from: Date) {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      lastInteractionAt: sql`coalesce(${lastTouchWith(userId, contactId, null, from)}, ${contacts.createdAt})`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
+  await scoreAfterWrite(userId, contactId);
+}
+
 export async function logInteractionForUser(
   userId: string,
   input: LogInteractionInput,
@@ -1637,26 +1677,10 @@ export async function logInteractionForUser(
   // avatar — on every logged note. Raw SQL because an explicit `.returning({ … })` does not
   // type-check against the union `Db` (see contact-identity.ts); the timestamps are bound
   // as `toISOString()`, which is exactly what the columns' own mapper sends.
-  //
-  // Last touch is the LATEST of this note, the touches already logged and the stored date, so
-  // writing up March's coffee does not undo yesterday's call. Two stored dates are no touch at
-  // all and are left out: the stamp every create writes (`metAt ?? now`), or the first note
-  // about someone added today could never say when you really spoke; and a synced meeting that
-  // is still to come.
   const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
     await db.execute(sql`
       update ${contacts}
-         set last_interaction_at = greatest(
-               ${when.toISOString()}::timestamptz,
-               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
-                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
-                                                              and ${contacts.createdAt} + interval '5 minutes'
-                    then ${contacts.lastInteractionAt} end,
-               (select max(${interactions.interactionDate}) from ${interactions}
-                 where ${interactions.userId} = ${userId}
-                   and ${interactions.contactId} = ${input.contactId}
-                   and ${countsAsTouch()} and ${hasHappened()})
-             ),
+         set last_interaction_at = ${lastTouchWith(userId, input.contactId, when)},
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}

@@ -216,6 +216,21 @@ async function main() {
       (await dispatchEmailSend(h.id)) === "sent" && (await row(h.id)).providerMessageId === "pm-found" && sent.length === before
     );
 
+    // --- canceling one that may have gone out: it stops, but nobody is told that nothing went out
+    next = ["ambiguous"];
+    const mc = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(mc.id);
+    const mayHave = await cancelEmailSend(USER, mc.id);
+    check("cancel after an ambiguous attempt says maybe_sent", mayHave === "maybe_sent", mayHave);
+    check("  and the row stops", (await row(mc.id)).status === "canceled");
+    const mayHaveAgain = await cancelEmailSend(USER, mc.id);
+    check("  a second cancel says the same", mayHaveAgain === "maybe_sent", mayHaveAgain);
+    next = ["transient"];
+    const tc = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(tc.id);
+    const definitely = await cancelEmailSend(USER, tc.id);
+    check("cancel after a definite failure still says canceled", definitely === "canceled", definitely);
+
     // --- lease lapse
     const l = await must(enqueueEmail(USER, base));
     await db.execute(
