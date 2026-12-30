@@ -6,6 +6,7 @@
  * already there"), switchable with one click.
  */
 import { useState } from "react";
+import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
 import { motion } from "motion/react";
 import { ReminderContactPicker } from "@/components/reminders/reminder-contact-picker";
@@ -77,19 +78,16 @@ export function SaveTargetChoice({
       {updating && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {candidates.length > 1 ? (
-            <select
+            <SimpleSelect
               aria-label="Which contact to update"
-              className="h-8 rounded-md border border-input bg-transparent px-2 text-xs text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              className="w-auto text-xs"
               value={value ?? ""}
-              onChange={(e) => onChange(e.target.value || null)}
-            >
-              {candidates.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.fullName}
-                  {c.company ? ` · ${c.company}` : c.title ? ` · ${c.title}` : ""}
-                </option>
-              ))}
-            </select>
+              onValueChange={(v) => onChange(v || null)}
+              options={candidates.map((c) => ({
+                value: c.id,
+                label: `${c.fullName}${c.company ? ` · ${c.company}` : c.title ? ` · ${c.title}` : ""}`,
+              }))}
+            />
           ) : (
             selected && (
               <span>

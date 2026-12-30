@@ -77,6 +77,42 @@ test("the logo previews silently and opens the trailer from the start", async ({
   await expect(trailerButton).toBeFocused();
 });
 
+test("Watch demo in the hero opens the trailer and takes focus back on close", async ({ page }) => {
+  const requested: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith(ASSETS)) requested.push(path);
+  });
+
+  await page.goto("/", { waitUntil: "networkidle" });
+  const hero = page.locator("[data-landing-hero]");
+  const watchDemo = hero.getByRole("button", { name: "Watch demo" });
+  const dialog = page.getByRole("dialog", { name: "Orbit Trailer", exact: true });
+  const player = dialog.locator("video");
+
+  // Two buttons, not three: Sign in stays in the header alone.
+  await expect(hero.getByRole("link", { name: "Get Started" })).toBeVisible();
+  await expect(hero.getByRole("link", { name: "Sign in" })).toHaveCount(0);
+  await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toBeVisible();
+
+  expect(requested).toEqual([]);
+  await watchDemo.click();
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) =>
+    !video.muted && !video.paused && video.currentTime > 0
+  )).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(watchDemo).toBeFocused();
+
+  // The keyboard reaches it too, and a second opening starts over.
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => player.evaluate((video: HTMLVideoElement) =>
+    !video.muted && !video.paused && video.currentTime > 0 && video.currentTime < 10
+  )).toBe(true);
+});
+
 test("reduced motion uses a still and dismisses the preview on pointer leave", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/", { waitUntil: "networkidle" });
@@ -132,6 +168,7 @@ test.describe("touch", () => {
   test("touch users open the full player by tapping the Orbit logo, with no play button", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
     await expect(page.getByRole("button", { name: "Watch the Orbit trailer" })).toHaveCount(0);
+    await expect(page.getByText("Watch demo")).toBeHidden();
     const logo = page.getByRole("link", { name: "Watch the Orbit trailer" });
     await expect(logo).toContainText("Orbit");
     await logo.tap();

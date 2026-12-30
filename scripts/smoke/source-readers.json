@@ -25,12 +25,15 @@
     "src/lib/contact-writes.ts"
   ],
   "smoke-activation-events.ts": [
-    "src/actions/reminders.ts"
+    "src/actions/reminders.ts",
+    "src/lib/follow-up-touch.ts"
   ],
   "smoke-admin-analytics.ts": [
     "scripts/run-smoke.ts",
     "src/app",
+    "src/app/(site)/layout.tsx",
     "src/app/api/p/v/route.ts",
+    "src/app/layout.tsx",
     "src/components/analytics/pageview-beacon.tsx",
     "src/components/analytics/vercel-telemetry.tsx",
     "src/lib/analytics-redact.ts"
@@ -72,6 +75,17 @@
   "smoke-ai-providers.ts": [
     "src/components/settings/ai-settings.tsx"
   ],
+  "smoke-auth-sky.ts": [
+    "src/app/(clerk)/(auth)/error.tsx",
+    "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
+    "src/app/(clerk)/(auth)/sign-up/[[...sign-up]]/page.tsx",
+    "src/app/theme.css",
+    "src/components/auth/auth-scenery.tsx",
+    "src/components/auth/invite-signed-in-notice.tsx",
+    "src/components/auth/sign-ups-closed-notice.tsx",
+    "src/components/landing/hero-pin.tsx",
+    "src/components/theme-provider.tsx"
+  ],
   "smoke-behavior-golden.ts": [
     "scripts/fixtures/behavior-golden.json"
   ],
@@ -80,6 +94,9 @@
     "src/components/chat/chat-history-rail.tsx",
     "src/components/chat/chat-panel.tsx",
     "src/lib/chat-answer-landed.ts"
+  ],
+  "smoke-chat-change-copy.ts": [
+    "src/components/chat/proposed-actions.tsx"
   ],
   "smoke-chat-draft-block.ts": [
     "src/actions/chat-send.ts",
@@ -208,6 +225,7 @@
     "src/actions/recruiter-messages.ts"
   ],
   "smoke-email-sends.ts": [
+    "src/app/api/email/drain/route.ts",
     "src/lib/email/outbox.ts"
   ],
   "smoke-env-documented.ts": [
@@ -226,11 +244,18 @@
     "src/lib/events/connectors/eventbrite.ts",
     "src/lib/events/connectors/luma.ts"
   ],
+  "smoke-event-star-map.ts": [
+    "src/app/theme.css",
+    "src/lib/events/star-map.ts"
+  ],
   "smoke-events-page.ts": [
+    "src/actions/events.ts",
+    "src/app/(clerk)/(app)/(main)/events/page.tsx",
     "src/components/events/attendee-roster.tsx",
     "src/components/events/cover-palette-probe.tsx",
     "src/components/events/event-connections-card.tsx",
     "src/components/events/events-header.tsx",
+    "src/components/events/recommended-events-tab.tsx",
     "src/components/events/roster-import-panel.tsx",
     "src/lib/events/sync.ts",
     "src/lib/events/theme.ts",
@@ -318,6 +343,10 @@
   "smoke-landing-cards.ts": [
     "src/components/landing"
   ],
+  "smoke-landing-closing.ts": [
+    "src/app/(site)/page.tsx",
+    "src/components/landing/closing.css"
+  ],
   "smoke-legal-pages.ts": [
     "src/app/(site)/(docs)/privacy/page.tsx",
     "src/app/(site)/(docs)/terms/page.tsx"
@@ -339,6 +368,11 @@
   "smoke-meeting-gate.ts": [
     "src/actions/meetings.ts"
   ],
+  "smoke-meeting-trails.ts": [
+    "src/app/(clerk)/(app)/(main)/meetings/[id]/page.tsx",
+    "src/app/theme.css",
+    "src/lib/meeting-trails.ts"
+  ],
   "smoke-merge-coverage.ts": [
     "src/lib/contact-merge.ts"
   ],
@@ -347,10 +381,20 @@
     "src/db/index.ts"
   ],
   "smoke-no-double-render.ts": [
+    "src/actions/action-items.ts",
     "src/actions/capture.ts",
+    "src/actions/contacts.ts",
+    "src/actions/duplicates.ts",
     "src/app/(clerk)/(app)/(main)/contacts/page.tsx",
+    "src/components/contacts/constellation-pin-button.tsx",
+    "src/components/contacts/contact-brief-card.tsx",
     "src/components/contacts/contact-form.tsx",
+    "src/components/contacts/contact-next-steps.tsx",
+    "src/components/contacts/contact-timeline.tsx",
     "src/components/contacts/contacts-filters.tsx",
+    "src/components/contacts/delete-contact-button.tsx",
+    "src/components/contacts/duplicate-review-list.tsx",
+    "src/components/contacts/interaction-detail-sheet.tsx",
     "src/components/contacts/log-interaction-sheet.tsx",
     "src/lib/contact-writes.ts"
   ],
@@ -392,7 +436,13 @@
   "smoke-page-shell.ts": [
     "scripts/smoke-page-shell.baseline.json",
     "src/app/(clerk)/(app)",
-    "src/components"
+    "src/components",
+    "src/components/chat/source-chip.tsx",
+    "src/components/contacts/people-list-shell.tsx",
+    "src/components/events/edit-event-dialog.tsx",
+    "src/components/feedback/feedback-panel.tsx",
+    "src/components/settings/integrations-dialog.tsx",
+    "src/components/ui/segmented-control.tsx"
   ],
   "smoke-pcm-worklet.ts": [
     "public/orbit-pcm-worklet.js"
@@ -469,6 +519,7 @@
     "src/app/api/cloud-notes/run/route.ts",
     "src/app/api/connectors/outbox/drain/route.ts",
     "src/app/api/credits/notices/route.ts",
+    "src/app/api/cron/tick/route.ts",
     "src/app/api/email/drain/route.ts",
     "src/app/api/imports/process-stalled/route.ts",
     "src/app/api/webhooks/outbound/drain/route.ts",
@@ -502,6 +553,12 @@
     "src/components/settings/integrations-dialog.tsx",
     "src/lib/import-job-runner.ts"
   ],
+  "smoke-share-card.ts": [
+    "e2e/07-a11y.spec.ts",
+    "src/app",
+    "src/app/(site)/layout.tsx",
+    "src/app/layout.tsx"
+  ],
   "smoke-site-css-sources.ts": [
     "src/app/(clerk)/layout.tsx",
     "src/app/(site)/layout.tsx",
@@ -509,6 +566,17 @@
     "src/app/layout.tsx",
     "src/app/not-found.tsx",
     "src/app/scan/[token]/page.tsx"
+  ],
+  "smoke-solar-system.ts": [
+    "src/components/brand/solar-system.module.css",
+    "src/components/graph/graph-canvas-flow.tsx",
+    "src/components/graph/network-graph.tsx"
+  ],
+  "smoke-sound-wave.ts": [
+    "src/app/theme.css",
+    "src/components/contacts/contacts-list.tsx",
+    "src/components/jobs/global-job-progress-bar.tsx",
+    "src/lib/sound-wave.ts"
   ],
   "smoke-speech-quota.ts": [
     "src/app/api/speech/token/route.ts",
@@ -536,6 +604,7 @@
     "src/components/capture/capture-source-card.tsx",
     "src/components/capture/capture-summary.tsx",
     "src/components/capture/ignored-people-section.tsx",
+    "src/components/chat/cards/chat-card.tsx",
     "src/components/composer/markdown-toolbar.tsx",
     "src/components/contacts/contacts-list.tsx",
     "src/components/reminders/reminder-bulk-bar.tsx",
@@ -552,7 +621,7 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
-    "src/components/outreach/",
+    "src/components/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"

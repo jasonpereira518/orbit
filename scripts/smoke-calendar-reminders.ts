@@ -156,6 +156,19 @@ async function main() {
   rows = await all();
   check("a partial read dismisses nothing", byKey("e-open")[0]?.status === "pending");
 
+  // A second calendar's read knows nothing about the first calendar's meetings.
+  const [work] = await db
+    .insert(calendarSources)
+    .values({ userId: USER, provider: "google", connectionId: randomUUID(), calendarId: "work" })
+    .returning();
+  const standup = event("w-standup", 30 * H, ["nobody@else.example"]);
+  await refreshCalendarWindow(USER, work.id, { events: storedEventsOf([standup]), complete: true }, NOW);
+  rows = await all();
+  check("another calendar's read leaves this one's prep reminder alone", byKey("e-open")[0]?.status === "pending", String(byKey("e-open")[0]?.status));
+  await refreshCalendarWindow(USER, source.id, { events: storedEventsOf(moved.filter((e) => e.id !== "e-open")), complete: true }, NOW);
+  rows = await all();
+  check("its own calendar dropping the meeting still dismisses it", byKey("e-open")[0]?.status === "dismissed", String(byKey("e-open")[0]?.status));
+
   check("prepDue clamps to now", prepDue(new Date(NOW.getTime() + H), NOW).getTime() === NOW.getTime());
 
   if (failures) {

@@ -34,6 +34,7 @@ import {
 import { readPollAllocation } from "@/lib/waitlist-poll-votes";
 import { cachedInterestProof, cachedPollResults, cachedWaitlistDemo } from "@/lib/waitlist-public-cache";
 import { BASE_STARS, POLL_VOTER_COOKIE } from "@/lib/waitlist-poll";
+import { areSignUpsClosed } from "@/lib/signup-mode";
 import { getSiteMode } from "@/lib/site-access";
 import { isWaitlistHostHeader } from "@/lib/waitlist-host";
 import { reportError } from "@/lib/report-error";
@@ -228,8 +229,10 @@ export default async function InterestPage({ searchParams }: { searchParams: Sea
   const pagePath = onWaitlistHost ? "/" : "/interest";
   const privacyHref = onWaitlistHost ? "/privacy" : "/interest/privacy";
   // On the app domain with sign-up open, the "opening in waves" story is stale: say Orbit is open.
-  // The waitlist host never reads the mode, so its render and latency are unchanged.
-  const isSignupOpen = !onWaitlistHost && !(await getSiteMode()).stealth;
+  // Not while Clerk has sign-ups closed, though: /sign-up sends those visitors here.
+  // The waitlist host never reads either, so its render and latency are unchanged.
+  const isSignupOpen =
+    !onWaitlistHost && !(await getSiteMode()).stealth && !(await areSignUpsClosed());
 
   // The proof line never depends on either token, so it runs alongside the pass.
   const voterId = await readVoterId();

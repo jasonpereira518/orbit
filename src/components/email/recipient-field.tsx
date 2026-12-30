@@ -21,22 +21,25 @@ export function RecipientField({
   label,
   value,
   onChange,
+  onPick,
   suggestions = [],
-  autoFocus,
 }: {
   id: string;
   label: string;
   value: string[];
   onChange: (next: string[]) => void;
+  /** A suggestion was chosen, so who the address belongs to is known. */
+  onPick?: (person: ComposeRecipient) => void;
   suggestions?: ComposeRecipient[];
-  autoFocus?: boolean;
 }) {
   const listId = useId();
   const [text, setText] = useState("");
-  const [focused, setFocused] = useState(false);
+  // Whether suggestions are wanted: on by focus and typing, off by Escape, leaving, or a chip's X.
+  const [wanted, setWanted] = useState(false);
   const [results, setResults] = useState<ComposeRecipient[]>([]);
   const [active, setActive] = useState(0);
   const seq = useRef(0);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const term = text.trim();
@@ -55,7 +58,7 @@ export function RecipientField({
   }, [text]);
 
   const options = (text.trim() ? results : suggestions).filter((r) => !value.includes(r.email));
-  const open = focused && options.length > 0;
+  const open = wanted && options.length > 0;
 
   function add(raw: string) {
     const parts = raw
@@ -68,6 +71,11 @@ export function RecipientField({
     setText("");
     setResults([]);
     setActive(0);
+  }
+
+  function pick(person: ComposeRecipient) {
+    add(person.email);
+    onPick?.(person);
   }
 
   return (
@@ -93,7 +101,14 @@ export function RecipientField({
                 aria-label={`Remove ${email}`}
                 // 24px box (SC 2.5.8) pulled into the chip's padding so the chip keeps its height.
                 className="relative tap-target -my-1 -mr-1.5 grid size-6 shrink-0 place-items-center rounded-full hover:bg-foreground/10"
-                onClick={() => onChange(value.filter((v) => v !== email))}
+                onClick={() => {
+                  // Focus moves first: an X removed while focused sends the dialog after the focus,
+                  // which lands late enough to blur whatever is being typed next.
+                  input.current?.focus();
+                  // Not with the address just removed offered back, one Enter from returning.
+                  setWanted(false);
+                  onChange(value.filter((v) => v !== email));
+                }}
               >
                 <X className="size-3" />
               </button>
@@ -101,6 +116,7 @@ export function RecipientField({
           );
         })}
         <input
+          ref={input}
           id={id}
           role="combobox"
           aria-expanded={open}
@@ -110,19 +126,26 @@ export function RecipientField({
           // screen reader never heard the highlighted address.
           aria-activedescendant={open && options[active] ? `${listId}-${active}` : undefined}
           autoComplete="off"
-          autoFocus={autoFocus}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
             setActive(0);
+            setWanted(true);
           }}
-          onFocus={() => setFocused(true)}
+          onFocus={() => setWanted(true)}
           onBlur={() => {
-            // Let a click on a suggestion land first.
-            setTimeout(() => setFocused(false), 120);
+            // Let a click on a suggestion land first. Only ever closes: focus may be back by then (a chip's X).
+            setTimeout(() => {
+              if (document.activeElement !== input.current) setWanted(false);
+            }, 120);
             if (text.trim()) add(text);
           }}
           onKeyDown={(e) => {
+            if (!open && e.key === "ArrowDown") {
+              e.preventDefault();
+              setWanted(true);
+              return;
+            }
             if (open && e.key === "ArrowDown") {
               e.preventDefault();
               setActive((a) => Math.min(a + 1, options.length - 1));
@@ -135,13 +158,13 @@ export function RecipientField({
             }
             if (e.key === "Escape" && open) {
               e.stopPropagation();
-              setFocused(false);
+              setWanted(false);
               return;
             }
             if (e.key === "Enter" || e.key === "," || e.key === ";" || (e.key === "Tab" && text.trim())) {
               if (open && options[active] && e.key !== "," && e.key !== ";") {
                 e.preventDefault();
-                add(options[active].email);
+                pick(options[active]);
                 return;
               }
               if (text.trim()) {
@@ -159,7 +182,9 @@ export function RecipientField({
               add(pasted);
             }
           }}
-          className="min-w-[8rem] flex-1 bg-transparent py-1 text-sm outline-none"
+          // Narrow until there is text, so one address doesn't leave an empty second line. Not by
+          // focus: the window would move as a press outside lands, and the press would miss.
+          className={cn("flex-1 bg-transparent py-1 text-sm outline-none", text ? "min-w-[8rem]" : "min-w-8")}
         />
         {open && (
           <ul
@@ -175,7 +200,7 @@ export function RecipientField({
                 aria-selected={i === active}
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  add(r.email);
+                  pick(r);
                 }}
                 onMouseEnter={() => setActive(i)}
                 className={cn(

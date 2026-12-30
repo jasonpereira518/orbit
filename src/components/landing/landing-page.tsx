@@ -21,16 +21,19 @@ export function LandingPage({
   clerkOn,
   demoMode = false,
   signedIn = false,
+  signUpsClosed,
 }: {
   clerkOn: boolean;
   demoMode?: boolean;
   signedIn?: boolean;
+  signUpsClosed?: boolean;
 }) {
   const authProps = { clerkOn, demoMode, signedIn };
 
-  // Clipped on both axes: the footer's glow is taller than the footer and would otherwise
-  // extend the page into an empty band below it. `clip`, unlike `hidden`, creates no scroll
-  // container, so the sticky frames inside keep working.
+  // Clipped on both axes: the closing's sheets of stars slide down to the page's end
+  // (closing-rings.ts) and would otherwise extend it into an empty band below the footer.
+  // `clip`, unlike `hidden`, creates no scroll container, so the sticky frames inside keep
+  // working.
   return (
     <div className="landing-root relative overflow-clip bg-[#03050c] text-[#e8f3f1]">
       {/* First, so it runs before the hero copy is parsed and painted. */}
@@ -62,7 +65,7 @@ export function LandingPage({
          * that beat would turn it into a feature tour. */}
         <LandingHowItWorks />
         <SceneFeatures />
-        <SceneFinale {...authProps} />
+        <SceneFinale {...authProps} signUpsClosed={signUpsClosed} />
       </LandingPageShell>
 
       {/* Phones only: a fade behind the pill and the social icons below. Without it the page

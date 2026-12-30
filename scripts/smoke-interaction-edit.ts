@@ -22,6 +22,8 @@ check("the sheet derives editing from editTarget", /editTarget\(editingId, inter
 check("both step chevrons are disabled while editing",
   /disabled=\{pending \|\| editing \|\| !canStep\.newer\}/.test(sheet) &&
     /disabled=\{pending \|\| editing \|\| !canStep\.older\}/.test(sheet));
+check("saving sends the day only when it was changed (a day alone is stored at noon)",
+  /\.\.\.\(moved \? \{ interactionDate: formDate \} : \{\}\)/.test(sheet) && !/^\s*interactionDate: formDate,/m.test(sheet));
 check("no setEditing state remains", !/\bsetEditing\(/.test(sheet));
 
 console.log("\nsmoke-interaction-edit: all checks passed");

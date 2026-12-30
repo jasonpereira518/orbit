@@ -844,6 +844,16 @@ export const contacts = pgTable(
      */
     profileImageSource: text("profile_image_source"),
     /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
+    /**
      * When this contact's work history is next due a web-search re-check. NULL = never
      * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
      * ten minutes out, so an abandoned claim comes back on its own. Set after every
@@ -1734,6 +1744,8 @@ export type NoteBatchResult = {
    * snapshot. A required field would make those pages throw on `undefined.map`.
    */
   opportunities?: { id: string; contactId: string; kind: string; label: string; dueIso: string | null }[];
+  /** Offers the note took back, with the status Undo returns each to. Absent when there were none. */
+  takenBack?: { id: string; contactId: string; was: "open" | "in_progress" }[];
   skipped: { relative: number; unverifiable: number; past: number; duplicate: number };
   /** Present only when the batch came from a recorded meeting (`/meetings`). */
   meeting?: NoteBatchMeeting;
@@ -1905,7 +1917,8 @@ export type OpportunityKind =
   | "advice"
   | "other";
 
-export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed";
+/** `withdrawn` and `expired` are Orbit's own, set by `@/lib/stale-offers`; the rest a person picks. */
+export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed" | "withdrawn" | "expired";
 
 /** Which side is offering. Null is common and correct — most notes do not say. */
 export type OpportunityDirection = "they_offer" | "you_ask";
@@ -3796,6 +3809,11 @@ export type ProviderSyncCursor = {
    * reading it there made every pass search for mail newer than "right now" and find none.
    */
   mailboxSyncedAt?: string | null;
+  /**
+   * Google: an Email activity pass that ran out of pages part-way. `mailboxSyncedAt` waits until
+   * the last page is read, or the mail on the unread ones would never be looked at.
+   */
+  mailboxPage?: { since: string; startedAt: string; pageToken: string } | null;
   /** Same nullability rule as `calendar` above — a cleared cursor is a real state. */
   luma?: EventProviderSyncCursor | null;
   eventbrite?: EventProviderSyncCursor | null;
@@ -4167,6 +4185,13 @@ export const chatThreads = pgTable(
     pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
     /** When the person pinned this conversation to the top of their history; null when not pinned. */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -4235,9 +4260,9 @@ export const chatMessages = pgTable(
     activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
     /**
      * Every source this answer actually cited, keyed by its `[eN]` id — see
-     * `@/lib/chat-evidence`. Ids only, never a copy of the note or interaction text: the
-     * popover that shows a citation re-reads the live record, user-scoped, so nothing here
-     * duplicates the most private table in the schema.
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
      */
     evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
     /**
@@ -5899,24 +5924,31 @@ export const linkedinAvatars = pgTable(
     imageUrl: text("image_url"),
     source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedBy: text("blocked_by"),
   },
-  (t) => [index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt)]
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
 );
 
 /**
  * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
  * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
- * address itself. Public lookups (Gravatar) only; never a Google/Outlook mailbox photo, an
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
  * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
  * contact in any account has the address; `blockedAt` rows stay (admin takedown).
  */
 export const emailAvatars = pgTable("email_avatars", {
   emailHash: text("email_hash").primaryKey(),
   imageUrl: text("image_url"),
-  source: text("source").$type<"gravatar">().notNull(),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
   blockedBy: text("blocked_by"),
 });
