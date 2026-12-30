@@ -35,7 +35,7 @@ import {
   reminders,
 } from "@/db/schema";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
-import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened, isLoggedTouch } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -49,6 +49,7 @@ import { settle, unwrap } from "@/lib/settled";
 import {
   deleteInteractionForUser,
   logInteractionForUser,
+  moveLastTouch,
   updateContactForUser,
   type ContactInput,
   type LogInteractionInput,
@@ -991,7 +992,7 @@ export async function updateInteraction(
   const input = parsed.value;
   const userId = await requirePageUser("page.contacts");
   const db = await getDb();
-  const { parseInteractionDateFromNotes } = await import(
+  const { clampSameDayToNow, parseInteractionDateFromNotes } = await import(
     "@/lib/interaction-date"
   );
 
@@ -1003,15 +1004,14 @@ export async function updateInteraction(
   });
   if (!existing) throw new Error("Interaction not found");
 
+  // A day alone is noon, and today never later than now: the same rule as `logInteractionForUser`.
   const parsedDate =
     input.interactionDate instanceof Date
       ? input.interactionDate
       : input.interactionDate
-        ? new Date(
-            input.interactionDate.length <= 10
-              ? `${input.interactionDate}T12:00:00`
-              : input.interactionDate
-          )
+        ? input.interactionDate.length <= 10
+          ? clampSameDayToNow(input.interactionDate, new Date(`${input.interactionDate}T12:00:00`))
+          : new Date(input.interactionDate)
         : null;
 
   let when =
@@ -1037,6 +1037,10 @@ export async function updateInteraction(
     })
     .where(eq(interactions.id, interactionId))
     .returning();
+
+  if (when && when.getTime() !== existing.interactionDate.getTime() && isLoggedTouch(existing)) {
+    await moveLastTouch(userId, existing.contactId, existing.interactionDate);
+  }
 
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");

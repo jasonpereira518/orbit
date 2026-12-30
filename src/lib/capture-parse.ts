@@ -59,7 +59,7 @@ import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideCaptureChecks, decideMentions, decideMergeTargets } from "@/lib/decisions/capture";
 import { resolveMentionsWithPicks, type MentionCandidate } from "@/lib/mention-resolution";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
-import { dropSamePhraseRepeats, planNameKey, type PreviewMention } from "@/lib/note-batches";
+import { dropSamePhraseRepeats, planNameKey, whoIsNamed, type PreviewMention } from "@/lib/note-batches";
 import { hashSourceNote, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 import { duePhrasePassed, emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
 import { emptyImpliedResult, validateImpliedNextSteps } from "@/lib/implied-next-steps";
@@ -382,10 +382,12 @@ export async function runCaptureParse(
       return [];
     }
   })();
-  const cadenceByName = new Map(
-    cadences
-      .filter((c) => c.personName)
-      .map((c) => [c.personName!.trim().toLowerCase(), c])
+  /** By card: this pass may say "Priya" where the people pass said "Priya Raman". */
+  const cadenceByCard = new Map(
+    cadences.flatMap((c) => {
+      const hits = whoIsNamed(participants.map((p) => p.name), c.personName);
+      return hits.length === 1 ? [[hits[0], c] as const] : [];
+    })
   );
   // A cadence stated with nobody named belongs to the only person in the note; with several
   // people it is ambiguous, and guessing would retune the wrong relationship.
@@ -536,8 +538,7 @@ export async function runCaptureParse(
       })),
       impliedSteps: impliedResult.steps,
       cadence: (() => {
-        const named = parsed.name ? cadenceByName.get(parsed.name.trim().toLowerCase()) : undefined;
-        const c = named ?? (participants.length === 1 ? unnamedCadence : null);
+        const c = cadenceByCard.get(index) ?? (participants.length === 1 ? unnamedCadence : null);
         return c ? { days: c.days, phrase: c.rawPhrase, sourceExcerpt: c.sourceExcerpt } : null;
       })(),
       duplicates: toCardDuplicates(duplicates),
@@ -633,6 +634,12 @@ export async function runCaptureParse(
     throw new UserFacingError(NO_PEOPLE_OR_DATES_MESSAGE);
   }
 
+  // A dated line names people as its sentence does ("Priya"); its reminder says who by the card.
+  const cardName = (name: string | null) => {
+    const hits = whoIsNamed(items.map((item) => item.parsed.name), name);
+    return hits.length === 1 ? items[hits[0]].parsed.name : name;
+  };
+
   const sourceHash = hashSourceNote(corpus);
   const suggestedReminders: SuggestedReminderPreview[] = commitmentResult.commitments.map(
     (c, index) => {
@@ -657,7 +664,7 @@ export async function runCaptureParse(
         rawDatePhrase: c.rawDatePhrase,
         dueDateIso: isoDay(c.dueDate),
         yearInferred: c.yearInferred,
-        personName: c.personName,
+        personName: cardName(c.personName),
         actionKind: c.actionKind,
         confidenceScore: c.confidenceScore,
         sourceExcerpt: c.sourceExcerpt,

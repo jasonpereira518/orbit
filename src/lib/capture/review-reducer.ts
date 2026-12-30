@@ -17,8 +17,10 @@ import type {
 import { clampCloseness } from "@/lib/capture/closeness";
 import {
   followUpDaysFor,
+  planNameKey,
   planReminders,
   shouldCreateFollowUp,
+  whoIsNamed,
   type PlannedReminder,
   type ReminderPlanCommitment,
   type ReminderPlanParticipant,
@@ -433,6 +435,24 @@ export function reminderFactsFor(
     followUpDays: followUpDaysFor(closeness, item.parsed.follow_up_days, item.cadence?.days),
     followUpTitle: item.parsed.follow_up_recommendation,
     closeness,
+  };
+}
+
+/**
+ * A name the notes used → the name that person's card is saved under: "Priya" on a card since
+ * renamed "Priya Raman". The save ties reminders to people by it. Left-out cards count too, so
+ * what was theirs lands on no namesake. `picked` is who the user chose for the reminder instead.
+ */
+export function savedNames(items: readonly BulkNotePersonPreview[], decisions: CaptureDecisions | null | undefined) {
+  const people = peopleDecisions(decisions);
+  const read = items.map((item) => item.parsed.name);
+  const saved = items.map((item) => people[item.key]?.edits?.name?.trim() || item.parsed.name);
+  return (inNotes: string | null, picked?: string | null): string | null => {
+    if (picked && saved.some((name) => planNameKey(name) === planNameKey(picked))) return picked;
+    const name = picked || inNotes;
+    const hits = whoIsNamed(read, name);
+    if (hits.length > 1) return null;
+    return hits.length ? saved[hits[0]] ?? null : name;
   };
 }
 
