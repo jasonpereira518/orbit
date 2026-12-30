@@ -5,6 +5,9 @@
  * typed more, or opened another item. The retry must then leave the editor alone, and the ones
  * that show their change at once must show it again, or put back what was really saved.
  *
+ * And a snooze's Try again must be gone before the same reminder is changed in a place that isn't
+ * about reminders: a note's page, the pop-up after logging one, or a spoken yes.
+ *
  * The real components, rendered by real React into linkedom. Their Server Actions, the router and
  * the frames they open in (dialog, sheet, popover) are stand-ins planted in `require.cache`
  * before anything loads, as in smoke-extension-auth.ts. That a press on the card leaves a real
@@ -33,7 +36,7 @@ g.document = Object.assign(page.document, { oninput: null });
 g.HTMLElement = page.window.HTMLElement;
 g.Element = page.window.Element;
 g.ResizeObserver = class { observe() {} disconnect() {} };
-g.IntersectionObserver = class { observe() {} disconnect() {} };
+g.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
 Object.defineProperty(page.window, "location", { value: { pathname: "/contacts/c1" }, configurable: true });
 Object.assign(page.window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
 
@@ -132,14 +135,14 @@ plant("../src/components/ui/checkbox", {
 });
 
 // --- The pop-ups. ---------------------------------------------------------------------------------
-type Popup = { id: string | number; variant: string; message: unknown };
+type Popup = { id: string | number; variant: string; message: unknown; action?: { label: string; onClick: () => void } };
 const popups: Popup[] = [];
 let nextId = 0;
 const patchable = sonnerToast as unknown as Record<string, unknown>;
 for (const variant of ["error", "success", "message"]) {
-  patchable[variant] = (message: unknown, data: { id?: string | number } = {}) => {
+  patchable[variant] = (message: unknown, data: Pick<Popup, "action"> & { id?: string | number } = {}) => {
     const id = data.id ?? `id-${++nextId}`;
-    popups.push({ id, variant, message });
+    popups.push({ id, variant, message, action: data.action });
     return id;
   };
 }
@@ -518,6 +521,91 @@ async function order() {
   check("…which the second failing leaves up", popups.length === 2 && popups[0].id !== popups[1].id && !gone.includes(popups[0].id), [popups.map((p) => p.id), gone]);
 }
 
+async function reminderChangedElsewhere() {
+  console.log("a snooze with Try again up, and the same reminder changed elsewhere");
+  plant("../src/actions/note-batches", actions("deleteNoteBatch", "dismissNoteReminder", "undoNoteBatch"));
+  plant("../src/actions/capture", actions("parseBulkCaptureNotes", "confirmBulkCapture"));
+  plant("../src/actions/settings", actions("saveThemePreference"));
+  plant("../src/components/ui/dropdown-menu", {
+    DropdownMenu: Part, DropdownMenuContent: Part, DropdownMenuSeparator: () => null, DropdownMenuTrigger: () => null,
+    DropdownMenuItem: ({ onClick, children }: { onClick?: () => void; children?: ReactNode }) => createElement("button", { type: "button", onClick }, children),
+  });
+  plant("../src/components/composer/mention-composer", {
+    FIELD_BARE: "", FIELD_SHELL: "",
+    MentionComposer: ({ value, onValueChange }: { value: string; onValueChange: (value: string) => void }) =>
+      createElement("textarea", { value, onChange: (e: { target: { value: string } }) => onValueChange(e.target.value) }),
+  });
+  const { runToastAction } = nodeRequire("../src/lib/toast") as typeof import("../src/lib/toast");
+  const failedSnooze = async () => {
+    void runToastAction({ run: server("snooze"), success: "Snoozed", failure: "Couldn’t snooze that — try again?", offline: { kind: "reminder.snooze", args: ["r1", 7], subject: "r1" } });
+    await wait();
+    await lastAsked("snooze").fails();
+    gone.length = 0;
+    return popups.at(-1)!.id;
+  };
+  /** The change has been asked for and not answered, so its card must have gone by now. */
+  const wentBefore = (what: string, card: string | number, asks: string) =>
+    check(`${what}: the snooze’s card goes first`, gone.includes(card) && lastAsked().action === asks, { gone, asked: asked.map((a) => a.action) });
+
+  const { NoteBatchResultView } = nodeRequire("../src/components/capture/note-batch-result") as typeof import("../src/components/capture/note-batch-result");
+  await draw(createElement(NoteBatchResultView, {
+    batchId: "b1", status: "saved", anchorIso: "2026-12-30", anchorBasis: "note", reminderStatus: { r1: "pending" }, reminderDetails: {}, contactNames: {}, contactAvatars: {},
+    result: {
+      participants: [], mentions: [], unresolvedMentions: [], actionItems: [], skipped: { relative: 0, unverifiable: 0, past: 0, duplicate: 0 },
+      reminders: [{ id: "r1", contactId: null, title: "Call Ada", dueIso: "2027-01-02", dateBasis: "absolute", rawDatePhrase: null, sourceExcerpt: null }],
+    },
+  }));
+  let snooze = await failedSnooze();
+  await press("Undo this batch");
+  wentBefore("undoing a saved note", snooze, "undoNoteBatch");
+  await lastAsked().fails();
+  snooze = await failedSnooze();
+  await press("Dismiss");
+  wentBefore("dismissing a note’s reminder", snooze, "dismissNoteReminder");
+
+  const { LogInteractionSheet } = nodeRequire("../src/components/contacts/log-interaction-sheet") as typeof import("../src/components/contacts/log-interaction-sheet");
+  await draw(createElement(LogInteractionSheet, { contactId: "c1", contactName: "Ada", hasApiKey: true, open: true, onOpenChange() {} }));
+  await type("textarea", "Call back on Friday");
+  await press("Log interaction");
+  await lastAsked("parseBulkCaptureNotes").works({ ok: true, items: [{ key: "k", parsed: { name: "Ada" }, duplicates: [{ id: "c1" }], notes: "Call back on Friday" }] });
+  await lastAsked("confirmBulkCapture").works({ batchId: "b1", remindersCreated: 1 });
+  const logged = popups.findLast((p) => p.action?.label === "Undo");
+  snooze = await failedSnooze();
+  logged!.action!.onClick();
+  await wait();
+  wentBefore("undoing a logged note", snooze, "undoNoteBatch");
+
+  // The voice call, with a stand-in for the provider's end of it.
+  type Events = import("../src/lib/voice/contracts").VoiceAgentEvents;
+  let call!: Events;
+  plant("next/dynamic", { __esModule: true, default: () => ({ events }: { events: Events }) => { call = events; return null; } });
+  Object.defineProperty(globalThis, "navigator", { value: { onLine: true, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } }, configurable: true });
+  const proposal = { messageId: "m1", action: { id: "a1", status: "proposed", preview: "Mark “Call Ada” done", args: { tool: "complete_reminder" } } };
+  const answers: Record<string, unknown> = {
+    start: { sessionId: "s1", threadId: "t1", expiresAt: "2027-01-01T00:00:00Z", credentials: { provider: "deepgram" } },
+    tool: { result: "Waiting for a yes", proposal },
+  };
+  g.fetch = async (_url: string, init?: { body?: string }) => {
+    const { action } = JSON.parse(init?.body ?? "{}") as { action?: string };
+    if (action === "confirm") return Response.json(await server("confirm")());
+    return Response.json(answers[action ?? ""] ?? {});
+  };
+  const { VoiceEngine } = nodeRequire("../src/components/chat/voice/voice-engine") as typeof import("../src/components/chat/voice/voice-engine");
+  await draw(createElement(VoiceEngine, { state: { enabled: true, provider: "deepgram", fallbackProvider: null, revision: null }, threadId: "t1", onClose: async () => {} }));
+  await wait();
+  let line = "";
+  call.onReady({ say: (text: string) => { line = text; }, disconnect() {}, setMuted() {}, getLevels: () => ({ input: 0, output: 0 }) });
+  await call.onTool("complete_reminder", {});
+  call.onMessage("ai", line);
+  call.onMode("speaking");
+  call.onMode("listening");
+  snooze = await failedSnooze();
+  call.onUserStarted?.();
+  call.onMessage("user", "Yes");
+  await wait();
+  wentBefore("a spoken yes", snooze, "confirm");
+}
+
 async function popover() {
   console.log("a press on the card while a popover is open");
   type Details = { reason: string; event: { target?: unknown; relatedTarget?: unknown }; cancel: () => void };
@@ -559,7 +647,7 @@ async function popover() {
 async function run() {
   const { setFeedbackWidgetMounted } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
   setFeedbackWidgetMounted(true);
-  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order, popover]) {
+  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order, reminderChangedElsewhere, popover]) {
     // One part that can't go on must not hide the others.
     await part().catch((err) => check(`${part.name} ran to the end`, false, err instanceof Error ? err.message : err));
   }

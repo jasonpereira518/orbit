@@ -36,6 +36,7 @@ import { allNudges, isResumeInterrupting, isStopInterrupting, mayInterject, nudg
 import { useAppPulse } from "@/lib/app-pulse-store";
 import { onPointingEvent, setPointingPhase, startPointing, stopPointing, whenArrived } from "@/lib/cosmo/pointer-store";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { endReminderSaves } from "@/lib/toast";
 import { typingSchedule } from "@/lib/cosmo/typing";
 import { openCompose } from "@/lib/compose-events";
 import {
@@ -709,6 +710,8 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
     /** What the person said to an open window, done by the server and announced in Orbit's words. */
     async function act(kind: "confirm" | "dismiss", w: { messageId: string; actionId: string }) {
       const say = (text: string) => voiceControls.current?.say?.(text);
+      // It may be about a reminder, as in `proposed-actions.tsx`.
+      if (kind === "confirm") endReminderSaves("any");
       try {
         const res = await command({ action: kind, sessionId: id, messageId: w.messageId, actionId: w.actionId });
         if (kind === "dismiss") {

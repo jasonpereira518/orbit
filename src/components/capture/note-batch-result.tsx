@@ -6,7 +6,7 @@ import { ArrowRight, BellRing, CalendarDays, Check, MoreHorizontal, Trash2 } fro
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { deleteContact } from "@/actions/contacts";
 import { deleteNoteBatch, dismissNoteReminder, undoNoteBatch } from "@/actions/note-batches";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -103,6 +103,7 @@ function NoteBatchActions({
 
   function undo() {
     start(async () => {
+      endReminderSaves("any");
       try {
         const out = await undoNoteBatch(batchId);
         onUndone();
@@ -205,6 +206,7 @@ export function NoteBatchResultView({
 
   function dismiss(id: string) {
     start(async () => {
+      endReminderSaves([id]);
       try {
         await dismissNoteReminder(id);
         setLocal((s) => ({ ...s, [id]: "dismissed" }));
