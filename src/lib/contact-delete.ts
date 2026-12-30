@@ -11,7 +11,6 @@ import {
 } from "@/db/schema";
 import { deleteAvatarBlobs } from "@/lib/avatar-blob";
 import { contactCountChanged } from "@/lib/contact-count-memo";
-import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 
 /**
  * Delete one contact and every structured row that is about them. The per-table rule, and
@@ -75,7 +74,6 @@ export async function deleteContactsForUser(
       }),
   ];
 
-  await markProjectsBeforeMailGoes(userId);
   await runAtomicWrite(db, (tx) => [
     tx.delete(eventAttendees).where(and(eq(eventAttendees.userId, userId), inArray(eventAttendees.contactId, ids))),
     tx.delete(outreachProspects).where(

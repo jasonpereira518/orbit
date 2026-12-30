@@ -315,7 +315,6 @@
 @source "../lib/plans/plan-rules.ts";
 @source "../lib/product-event-schemas.ts";
 @source "../lib/product-events.ts";
-@source "../lib/projects/store.ts";
 @source "../lib/provider-connections.ts";
 @source "../lib/query-counter.ts";
 @source "../lib/radar/email-text.ts";

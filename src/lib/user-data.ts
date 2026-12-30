@@ -356,8 +356,6 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       cloudNoteFiles,
     ],
     run: async (db, userId) => {
-      // These can be the last that says there was mail here. So can reminders and events, below.
-      await markProjectsBeforeMailGoes(userId);
       // Capture photos before the batches they belong to. The rows WOULD cascade from
       // `note_batches`, but an unattached photo (a capture that was never saved) has no
       // batch to cascade from, and the Blob objects behind all of them have no foreign key
@@ -400,7 +398,6 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     exports: [own(reminders), own(reminderLists), own(suggestedReminders)],
     counts: [reminders, reminderLists, suggestedReminders],
     run: async (db, userId) => {
-      await markProjectsBeforeMailGoes(userId);
       // Before `reminders` (and before `contacts`, further down): its FKs are `set null`,
       // so deleting those first would rewrite these rows on the way to deleting them anyway.
       await db.delete(suggestedReminders).where(eq(suggestedReminders.userId, userId));
@@ -486,7 +483,6 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     exports: [own(events), own(eventAttendees), own(eventCompanies), own(eventAliases)],
     counts: [events, eventAttendees],
     run: async (db, userId) => {
-      await markProjectsBeforeMailGoes(userId);
       // Before `contacts`: `event_attendees.contact_id` is `on delete set null`, so deleting
       // contacts first would rewrite every one of these rows on the way to deleting them.
       // Attendees are deleted explicitly rather than left to the cascade from `events` —
@@ -1092,6 +1088,8 @@ export async function purgeUserData(
   if (selected.size === 0) return { runId: null, completed: [] };
   const fullPurge = selected.size === DATA_CATEGORY_IDS.length;
   const db = await getDb();
+  // `insights` takes the projects along. Ahead of the run's own row, so that a run picked up later has had this.
+  if (!selected.has("insights")) await markProjectsBeforeMailGoes(userId);
 
   const [run] = await db
     .insert(dataPurgeRuns)

@@ -77,7 +77,6 @@ import {
   parseContactPatch,
 } from "@/lib/contact-input";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
-import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 
 /**
  * Knobs for trusted server paths (imports, outreach, extraction). @internal — never a parameter
@@ -1851,7 +1850,6 @@ export async function deleteInteractionForUser(
   if (!existing) throw new Error("Interaction not found");
   const contactId = existing.contactId;
 
-  await markProjectsBeforeMailGoes(userId);
   await db
     .delete(interactions)
     .where(and(eq(interactions.id, interactionId), eq(interactions.userId, userId)));

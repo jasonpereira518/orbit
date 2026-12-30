@@ -33,7 +33,6 @@ import type {
   RosterRow,
 } from "@/lib/events/types";
 import type { ParsedAttendee } from "@/lib/events/parse-roster";
-import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 export type EventListRow = Pick<
@@ -419,7 +418,6 @@ export async function deleteEventForUser(
   deleteBlob: (url: string) => Promise<unknown> = (url) => del(url)
 ): Promise<void> {
   const db = await getDb();
-  await markProjectsBeforeMailGoes(userId);
   // Attendees cascade; the contacts they were connected to are deliberately left alone.
   const [gone] = await db
     .delete(events)

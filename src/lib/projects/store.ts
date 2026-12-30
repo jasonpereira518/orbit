@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
 import { accountHasMail, anyHoldsMail, askMail } from "@/lib/assistants/mail-about";
 import { markRadarDirty } from "@/lib/radar/triggers";
+import { reportError } from "@/lib/report-error";
 import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
 export type { UserProject };
@@ -127,17 +128,42 @@ export async function upsertProjectForUser(
   return inserted;
 }
 
+/** Projects from before there were marks, whatever their status. */
+const unmarked = (userId: string) => and(eq(userProjects.userId, userId), isNull(userProjects.mailInInput));
+
+/** Whether there is mail on the account, or null where no project is unmarked and nothing rests on it. */
+async function mailBehindUnmarked(userId: string): Promise<boolean | null> {
+  const db = await getDb();
+  const found = await db.select({ id: userProjects.id }).from(userProjects).where(unmarked(userId)).limit(1);
+  return found.length ? accountHasMail(userId) : null;
+}
+
+async function markUnmarked(userId: string, mark: 0 | 1): Promise<void> {
+  const db = await getDb();
+  await db.update(userProjects).set({ mailInInput: mark }).where(unmarked(userId));
+}
+
 /**
- * For whatever deletes mail and leaves the projects, before it does: a project with no mark is known
- * to maybe hold mail only by the mail on the account. A check that fails stops the deletion, since a
- * mark made on a guess would stay.
+ * Marks every project that has no mark: 1 where there is mail on the account, 0 where there is none.
+ * Gives the mark, or null where there was nothing to do.
+ */
+export async function settleProjectMarks(userId: string): Promise<0 | 1 | null> {
+  const hasMail = await mailBehindUnmarked(userId);
+  if (hasMail === null) return null;
+  const mark = hasMail ? 1 : 0;
+  await markUnmarked(userId, mark);
+  return mark;
+}
+
+/**
+ * For what deletes mail in bulk and leaves the projects, before it does: only the mail on the account
+ * says that an unmarked one may hold some. A check that fails counts as mail, which at worst holds
+ * back more than it had to. Nothing here may stop what the owner deletes.
  */
 export async function markProjectsBeforeMailGoes(userId: string): Promise<void> {
-  const db = await getDb();
-  const unmarked = and(eq(userProjects.userId, userId), isNull(userProjects.mailInInput));
-  const found = await db.select({ id: userProjects.id }).from(userProjects).where(unmarked).limit(1);
-  if (!found.length || !(await accountHasMail(userId))) return;
-  await db.update(userProjects).set({ mailInInput: 1 }).where(unmarked);
+  const report = (err: unknown) => reportError(err, { where: "markProjectsBeforeMailGoes", userId });
+  const mayHoldMail = await mailBehindUnmarked(userId).catch((err) => (report(err), true));
+  if (mayHoldMail) await markUnmarked(userId, 1).catch(report);
 }
 
 /**

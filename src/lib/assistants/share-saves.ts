@@ -4,7 +4,7 @@
  *
  * Apart from `share-data.ts` because `contact-brief.ts` reads it, and that file's imports lead back there.
  */
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contactOpportunities, radarOpportunities, recommendations } from "@/db/schema";
 import { conversationsOf, judgeCards, mayRepeat, nameableEvents, type CardQuestions } from "@/lib/assistants/share-cards";
@@ -54,9 +54,8 @@ export async function heldSaves(userId: string, ids: string[], ask: SaveQuestion
   return held;
 }
 
-/** Of these hashes, those `trackRadarOpportunityForUser` made from a card or find that may be shared. */
-async function sharedSaveHashes(userId: string, hashes: string[], ask: SaveQuestions, savesLeft: number): Promise<Set<string>> {
-  if (!hashes.length) return new Set();
+/** The cards and finds on file that `trackRadarOpportunityForUser` made any of these hashes from. */
+async function savedFrom(userId: string, hashes: string[] | SQLWrapper) {
   const hashOf = (kind: "rec" | "opp", id: SQL) => sql<string>`left(encode(sha256(convert_to(${`radar:${kind}:`}::text || ${id}::text, 'UTF8')), 'hex'), 32)`;
   const [recHash, oppHash] = [hashOf("rec", sql`${recommendations.id}`), hashOf("opp", sql`${radarOpportunities.id}`)];
   const db = await getDb();
@@ -77,6 +76,24 @@ async function sharedSaveHashes(userId: string, hashes: string[], ask: SaveQuest
       .from(radarOpportunities)
       .where(and(eq(radarOpportunities.userId, userId), inArray(oppHash, hashes))),
   ]);
+  return { cards, finds };
+}
+
+/**
+ * Whether any of the person's opportunities was saved from a card or find made from mail. One that
+ * can't be traced is held, but doesn't say there was mail: its source can simply have been deleted.
+ */
+export async function anySavedFromMail(userId: string): Promise<boolean> {
+  const db = await getDb();
+  const saved = db.select({ hash: contactOpportunities.itemHash }).from(contactOpportunities).where(eq(contactOpportunities.userId, userId));
+  const { cards, finds } = await savedFrom(userId, saved);
+  return cards.some(cardTouchesMail) || !finds.every(findIsShared);
+}
+
+/** Of these hashes, those made from a card or find that may be shared. */
+async function sharedSaveHashes(userId: string, hashes: string[], ask: SaveQuestions, savesLeft: number): Promise<Set<string>> {
+  if (!hashes.length) return new Set();
+  const { cards, finds } = await savedFrom(userId, hashes);
   const judged = await judgeCards(userId, cards, { ...ask, heldOpportunities: (ids) => heldSaves(userId, ids, ask, savesLeft - 1) });
   // Saved in the card's stored words, so it clears only while those words are still on the card.
   const same = cards.filter((card, i) => judged[i] && savedCardLabel(judged[i]) === savedCardLabel(card));

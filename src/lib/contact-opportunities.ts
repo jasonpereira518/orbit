@@ -21,7 +21,6 @@ import {
   opportunityMirrorLabels,
   type OpportunityKind,
 } from "@/lib/opportunity-kinds";
-import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 
 /**
@@ -397,7 +396,6 @@ export async function updateOpportunityForUser(
 export async function deleteOpportunityForUser(userId: string, id: string): Promise<ContactOpportunity | null> {
   if (typeof id !== "string" || !id.trim()) return null;
   const db = await getDb();
-  await markProjectsBeforeMailGoes(userId);
   const [row] = await db
     .delete(contactOpportunities)
     .where(and(eq(contactOpportunities.id, id.trim()), eq(contactOpportunities.userId, userId)))

@@ -7,7 +7,7 @@ import "./smoke/_env";
 
 import { eq, inArray, like } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, emailEvents, emailThreads, rateLimitBuckets, userProjects, userSettings } from "../src/db/schema";
+import { contacts, emailEvents, emailThreads, rateLimitBuckets, userSettings } from "../src/db/schema";
 import { createContactForUser } from "../src/lib/contact-writes";
 import { AiAccessError } from "../src/lib/ai-access";
 import {
@@ -159,15 +159,6 @@ async function main() {
   }
   check("a second run has nothing to do", (await runEmailIntelExtraction(deps(freshCalls(), T0))).accounts === 0);
 
-  console.log("\nThreads that no longer hold an event");
-  await db.delete(userProjects).where(inArray(userProjects.userId, USERS));
-  await db.insert(userProjects).values([OK, BAD].map((userId) => ({ userId, title: "Shed", detectedFrom: "notes" as const })));
-  for (const t of ["o1", "o2", "o3"]) await upsertThreadResult(OK, { ...pending(t), lastMessageId: `${t}-m2` });
-  await runEmailIntelExtraction(deps(freshCalls(), T0, { extract: async () => ({ ...okResult(""), events: [] }) }));
-  check("their events go", (await db.select().from(emailEvents).where(eq(emailEvents.userId, OK))).length === 0);
-  const projects = await db.select().from(userProjects).where(inArray(userProjects.userId, [OK, BAD]));
-  check("the account's unmarked project was marked first, and nobody else's", projects.map((p) => `${p.userId}: ${p.mailInInput}`).sort().join() === `${BAD}: null,${OK}: 1`, JSON.stringify(projects.map((p) => p.mailInInput)));
-
   console.log("\nThe per-run claim limit");
   await arm([EMPTY]);
   for (let i = 0; i < EXTRACT_CLAIM_PER_ACCOUNT + 2; i++) await upsertThreadResult(EMPTY, pending(`e${i}`));
@@ -242,7 +233,6 @@ async function main() {
   check("nothing starts past the deadline", stats.accounts === 0 && calls.tokens.length === 0, JSON.stringify(stats));
 
   await db.delete(emailThreads).where(inArray(emailThreads.userId, USERS));
-  await db.delete(userProjects).where(inArray(userProjects.userId, USERS));
   await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "%smoke-eix-%"));
   console.log("\nAll email-intel extractor checks passed.");
   process.exit(0);

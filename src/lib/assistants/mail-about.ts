@@ -11,7 +11,7 @@ import { getDb } from "@/db";
 import { actionItems, contactBriefs, contactChanges, contactMerges, contactOpportunities, contacts, duplicateSuggestions, emailEvents, events, interactions, radarOpportunities, reminders, userProjects } from "@/db/schema";
 import { conversationsOf, mailReportedEvents, nameableEvents } from "@/lib/assistants/share-cards";
 import { hasHeldFields, isMailConversation, loggedEventId, MAILBOX_CONTACT_SOURCES, mayNameEvent, OWN_SEND_ID_PREFIX, SHARED_STAMPS, type ConversationRow } from "@/lib/assistants/share-rules";
-import { heldSaves } from "@/lib/assistants/share-saves";
+import { anySavedFromMail, heldSaves } from "@/lib/assistants/share-saves";
 import { FIELD_KEYS } from "@/lib/contact-fields";
 import { MERGE_UNDONE } from "@/lib/duplicates";
 import { isUuid } from "@/lib/input/ids";
@@ -62,7 +62,7 @@ export function askMail(userId: string): AskMail {
 export async function accountHasMail(userId: string): Promise<boolean> {
   const db = await getDb();
   const stamp = (key: string) => sql`nullif(${contacts.fieldSources} -> ${key}::text ->> 's', '')`;
-  const [read, written, changed, reminded, people, talks, found, opportunities] = await Promise.all([
+  const [read, written, changed, reminded, people, talks, found, saved] = await Promise.all([
     db.select({ id: emailEvents.id }).from(emailEvents).where(eq(emailEvents.userId, userId)).limit(1),
     // It outlives the mail it was written from.
     db.select({ id: userProjects.id }).from(userProjects).where(and(eq(userProjects.userId, userId), eq(userProjects.mailInInput, 1))).limit(1),
@@ -75,13 +75,10 @@ export async function accountHasMail(userId: string): Promise<boolean> {
       .limit(1),
     db.selectDistinct(origin).from(interactions).where(eq(interactions.userId, userId)),
     db.select({ id: events.id, discoveredVia: events.discoveredVia }).from(events).where(eq(events.userId, userId)),
-    db.select({ id: contactOpportunities.id }).from(contactOpportunities).where(eq(contactOpportunities.userId, userId)),
+    anySavedFromMail(userId),
   ]);
-  if ([read, written, changed, reminded, people].some((rows) => rows.length) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
-  if ((await mailReportedEvents(userId, found.map((event) => event.id))).size || (await anyMail(userId, talks))) return true;
-  // One can have been saved in the AI's words, or under a project's name, and both rest on this
-  // answer. They are mail's only if there is mail besides them, so here there is taken to be none.
-  return (await heldOpportunityIds(userId, opportunities.map((o) => o.id), async () => false)).size > 0;
+  if (saved || [read, written, changed, reminded, people].some((rows) => rows.length) || found.some((event) => !mayNameEvent(event.discoveredVia))) return true;
+  return (await mailReportedEvents(userId, found.map((event) => event.id))).size > 0 || (await anyMail(userId, talks));
 }
 
 /**

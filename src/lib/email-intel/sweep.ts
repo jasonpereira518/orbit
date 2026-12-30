@@ -32,7 +32,6 @@ import {
   type GmailThreadSummary,
 } from "@/lib/gmail";
 import { hasGmailReadScope } from "@/lib/google-scopes";
-import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { consumeBucket, isRateLimitedError, RATE_LIMITS } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
 import { utcDayKey } from "@/lib/timeline-cost";
@@ -198,8 +197,6 @@ async function processAccount(
   const known = await knownThreadVersions(userId, [...newest.keys()]);
   const todo = [...newest].filter(([threadId, messageId]) => known.get(threadId) !== messageId).map(([id]) => id);
   stats.unchanged += newest.size - todo.length;
-  // A thread read again can turn out to hold no event any more.
-  if (todo.length) await markProjectsBeforeMailGoes(userId);
 
   let stoppedBy: "budget" | "time" | null = null;
   for (let i = 0; i < todo.length; i += THREAD_BATCH) {

@@ -9,7 +9,9 @@
  *    where there is mail on the account.
  *  - A run without any replaces the text of a project that may hold mail, and only then marks it 0.
  *  - The owner's own text is never replaced, and its row stays as it was marked.
- *  - Before the last sign of mail is deleted, the account's unmarked projects are marked 1.
+ *  - Each run first marks every project that has no mark: 1 where the account has mail, 0 where not.
+ *  - Before mail insights are deleted, or a purge that leaves the projects, those are marked 1 if
+ *    there is mail. A check that fails there counts as mail and never stops the deletion.
  *
  * The model is a stand-in at the network. PGlite, no AI key.
  * Run: npx tsx scripts/smoke-project-marks.ts
@@ -19,18 +21,12 @@ delete process.env.GEMINI_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 
-import { and, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { cloudNoteFiles, contacts, emailEvents, emailThreads, events, importJobRows, imports, interactions, reminders, userGoals, userProjects, userSettings } from "../src/db/schema";
+import { cloudNoteFiles, contacts, emailEvents, emailThreads, events, interactions, reminders, userGoals, userProjects, userSettings } from "../src/db/schema";
 import { askMail, hasHeldProjects } from "../src/lib/assistants/share-data";
-import { deleteContactForUser } from "../src/lib/contact-delete";
-import { mergeContacts } from "../src/lib/contact-merge";
-import { deleteOpportunityForUser, insertOpportunities } from "../src/lib/contact-opportunities";
-import { deleteInteractionForUser } from "../src/lib/contact-writes";
 import { encrypt } from "../src/lib/crypto";
 import { deleteEmailIntelData, upsertThreadResult } from "../src/lib/email-intel/store";
-import { deleteEventForUser } from "../src/lib/events/store";
-import { revertImport } from "../src/lib/import-revert";
 import { extractActiveProjectsForUser } from "../src/lib/projects/extract";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { openRadarAi } from "../src/lib/radar/explain";
@@ -71,7 +67,6 @@ async function clear() {
   await db.delete(emailThreads).where(inArray(emailThreads.userId, mine));
   await db.delete(events).where(inArray(events.userId, mine));
   await db.delete(reminders).where(inArray(reminders.userId, mine));
-  await db.delete(imports).where(inArray(imports.userId, mine));
   await db.delete(contacts).where(inArray(contacts.userId, mine));
   await db.delete(userSettings).where(inArray(userSettings.userId, mine));
 }
@@ -86,11 +81,9 @@ async function start() {
 
 async function talk(values: Partial<typeof interactions.$inferInsert> = {}) {
   const db = await getDb();
-  const [row] = await db
-    .insert(interactions)
-    .values({ userId: USER, contactId: person, interactionType: "note", source: "capture", interactionDate: new Date(), aiSummary: "Talked about the garden for a while", ...values })
-    .returning();
-  return row.id;
+  await db.insert(interactions).values({
+    userId: USER, contactId: person, interactionType: "note", source: "capture", interactionDate: new Date(), aiSummary: "Talked about the garden for a while", ...values,
+  });
 }
 const EMAIL = { interactionType: "email", source: "gmail_activity" };
 /** Mail on the account that is too old for a run to read. */
@@ -125,6 +118,93 @@ async function run(proposals: Proposal[] = [{ title: "Kite workshop", summary: "
   return stored();
 }
 const marks = (rows: Project[]) => rows.map((p) => `${p.title}: ${p.mailInInput}`).sort().join(", ");
+/** While `during` runs, nothing can be read this way, or only not from `table`. */
+async function away<T>(way: "select" | "selectDistinct" | "update", during: () => Promise<T>, table?: unknown): Promise<T> {
+  const proto = Object.getPrototypeOf(await getDb()) as Record<string, (...args: unknown[]) => { from: (table: unknown) => unknown }>;
+  const real = proto[way];
+  proto[way] = function (this: unknown, ...args) {
+    if (!table || args[0] === table) throw new Error("the database is away");
+    const builder = real.apply(this, args);
+    const from = builder.from;
+    if (from) builder.from = function (this: unknown, asked) {
+      if (asked === table) throw new Error("the database is away");
+      return from.call(this, asked);
+    };
+    return builder;
+  };
+  return during().finally(() => { proto[way] = real; });
+}
+
+/** Each run, whatever else it does. */
+async function whatIsSettled() {
+  console.log("\nProjects with no mark, once a run starts");
+  const plant = async () => {
+    await project({ title: "Active" });
+    await project({ title: "Dormant", status: "dormant" });
+    await project({ title: "Finished", status: "completed" });
+    await project({ title: "Owner's", status: "dormant", detectedFrom: "manual" });
+    await project({ title: "Clean", mailInInput: 0 });
+    await project({ title: "Theirs", userId: OTHER });
+  };
+  const words = (rows: Project[]) => JSON.stringify(rows.map(({ mailInInput: _, ...rest }) => rest).sort((a, b) => a.title.localeCompare(b.title)));
+  // With AI access the model answers that there are no projects, so what changes is the run's own doing.
+  const ways: Array<[string, () => Promise<unknown>]> = [["with AI access", () => run([])], ["without it", () => extractActiveProjectsForUser(USER)]];
+  for (const mail of [true, false])
+    for (const [how, go] of ways) {
+      await start();
+      await talk();
+      if (mail) await oldMail();
+      await plant();
+      const before = await stored();
+      await go();
+      const [now, mark] = [await stored(), mail ? 1 : 0];
+      t.check(`${mail ? "with" : "with no"} mail on the account, ${how}: ${mark}, whatever their status`,
+        marks(now) === `Active: ${mark}, Clean: 0, Dormant: ${mark}, Finished: ${mark}, Owner's: ${mark}` && words(now) === words(before), marks(now));
+      const [theirs] = await (await getDb()).select().from(userProjects).where(eq(userProjects.userId, OTHER));
+      t.check("  another account's is left alone", theirs.mailInInput === null, String(theirs.mailInInput));
+    }
+
+  await start();
+  await talk();
+  await project();
+  await extractActiveProjectsForUser(USER);
+  await oldMail();
+  await run([]);
+  t.check("mail that comes later changes nothing for one marked 0", marks(await stored()) === "Garden shed plans: 0" && (await askMail(USER)()) && !(await hasHeldProjects(USER)), marks(await stored()));
+
+  // Radar reads the active projects before the run, so those it hands over still have no mark.
+  for (const mail of [true, false]) {
+    await start();
+    await talk();
+    if (mail) await oldMail();
+    const existingProjects = [await project()];
+    answer = [{ title: "Kite workshop" }];
+    startQueryCount({ captureText: true });
+    await extractActiveProjectsForUser(USER, (await openRadarAi(USER)) ?? undefined, { existingProjects });
+    stopQueryCount();
+    const [mark, asked] = [mail ? 1 : 0, asksOfMail()];
+    t.check(`one handed over with no mark, ${mail ? "with" : "with no"} mail: the run is marked ${mark} too, and mail is asked about once`,
+      marks(await stored()) === `Garden shed plans: ${mark}, Kite workshop: ${mark}` && asked === 1, `${marks(await stored())}, asked ${asked} time(s)`);
+  }
+
+  const cost = async (over: Partial<typeof userProjects.$inferInsert>) => {
+    await start();
+    await project(over);
+    startQueryCount({ captureText: true });
+    await extractActiveProjectsForUser(USER);
+    stopQueryCount();
+    return [capturedQueries().filter((q) => /"mail_in_input" is null/.test(q)).length, asksOfMail()].join();
+  };
+  t.check("with nothing to settle, that is one read and mail isn't asked about", (await cost({ mailInInput: 0 })) === "1,0", await cost({ mailInInput: 0 }));
+
+  await start();
+  await talk();
+  await project({ status: "dormant" });
+  await away("selectDistinct", () => run());
+  t.check("a check that fails leaves them unmarked, and the run goes on", marks(await stored()) === "Garden shed plans: null, Kite workshop: 0", marks(await stored()));
+}
+/** How often the captured queries asked whether there is mail on the account. */
+const asksOfMail = () => capturedQueries().filter((q) => /^select.* from "email_events"/i.test(q)).length;
 
 async function whatCounts() {
   console.log("\nWhat counts as mail in a run");
@@ -210,8 +290,8 @@ async function whatIsWritten() {
     await oldMail();
     const own = await project({ status: "dormant", detectedFrom: "manual", mailInInput: mark });
     const [kept] = await run([again]);
-    t.check(`the owner's own text, marked ${mark}, is kept and its mark too`,
-      kept.mailInInput === mark && kept.title === own.title && kept.summary === own.summary && kept.topics.join() === "OLD topic" && kept.sourceRefs?.length === 1 && kept.status === "active",
+    t.check(`the owner's own text, marked ${mark}, is kept, and it stays held`,
+      kept.mailInInput === 1 && kept.title === own.title && kept.summary === own.summary && kept.topics.join() === "OLD topic" && kept.sourceRefs?.length === 1 && kept.status === "active",
       JSON.stringify(kept));
   }
 
@@ -251,7 +331,7 @@ async function whatIsWritten() {
     startQueryCount({ captureText: true });
     await run([again, { title: "Boat" }]);
     stopQueryCount();
-    return capturedQueries().filter((q) => /from "email_events"/.test(q)).length;
+    return asksOfMail();
   };
   t.check("whether there is mail on the account, once, for projects with no mark", (await asked([{}, { title: "Boat" }])) === 1);
   t.check("  and not where each has one", (await asked([{ mailInInput: 0 }, { title: "Boat", mailInInput: 0 }])) === 0);
@@ -260,26 +340,12 @@ async function whatIsWritten() {
   await start();
   await talk({ interactionType: "meeting", source: "event", externalId: `evt:${NOBODY}:x` });
   // Rows are read through `execute`, and the rule about events through `select`.
-  const proto = Object.getPrototypeOf(db) as { select: (...args: unknown[]) => { from: (table: unknown) => unknown } };
-  const select = proto.select;
-  proto.select = function (this: unknown, ...args) {
-    const builder = select.apply(this, args);
-    const from = builder.from;
-    builder.from = function (this: unknown, table) {
-      if (table === events) throw new Error("the database is away");
-      return from.call(this, table);
-    };
-    return builder;
-  };
-  const failed = await run().finally(() => { proto.select = select; });
+  const failed = await away("select", () => run(), events);
   t.check("counts as mail", marks(failed) === "Kite workshop: 1", marks(failed));
   await start();
   await talk();
   await project();
-  const accountCheck = Object.getPrototypeOf(db) as { selectDistinct: (...args: unknown[]) => unknown };
-  const { selectDistinct } = accountCheck;
-  accountCheck.selectDistinct = () => { throw new Error("the database is away"); };
-  const unsure = await run().finally(() => { accountCheck.selectDistinct = selectDistinct; });
+  const unsure = await away("selectDistinct", () => run());
   t.check("  one of the account too, for a project with no mark", marks(unsure) === "Garden shed plans: null, Kite workshop: 1", marks(unsure));
 }
 
@@ -311,82 +377,74 @@ async function heldProjects() {
   t.check("  and some", await hasHeldProjects(USER));
 }
 
-/** Every way the last sign of mail can go while the projects stay. */
+/** The two that delete mail in bulk and leave the projects. */
 async function beforeMailGoes() {
   console.log("\nBefore mail is deleted");
   const db = await getDb();
-  const event = async (discoveredVia: "gmail" | "gcal") => (await db.insert(events).values({ userId: USER, title: "Mixer", startsAt: new Date(), discoveredVia }).returning())[0].id;
-  const someone = async (source: string) => (await db.insert(contacts).values({ userId: USER, fullName: "Bo", source }).returning())[0].id;
-  const QUIETLY = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
-  // Each plants the last sign, or the same thing with no mail to it, and gives what deletes it.
-  const ways: Array<[what: string, plant: (mail: boolean) => Promise<() => Promise<unknown>>]> = [
-    ["mail insights, switched off or with the mailbox", async (mail) => { if (mail) await mailEvent(); return () => deleteEmailIntelData(USER); }],
-    ["every note", async (mail) => { await talk(mail ? EMAIL : {}); return () => purgeUserData(USER, { only: ["notes"] }); }],
-    ["every reminder", async (mail) => {
-      await db.insert(reminders).values({ userId: USER, title: "x", dueDate: new Date(), reminderType: "manual", ...(mail ? { reminderType: "ai_suggested", createdBy: "ai", origin: "implied" as const, itemHash: "h" } : {}) });
-      return () => purgeUserData(USER, { only: ["reminders"] });
-    }],
-    ["every event", async (mail) => { await event(mail ? "gmail" : "gcal"); return () => purgeUserData(USER, { only: ["events"] }); }],
-    ["one person", async (mail) => { const id = await someone(mail ? "email_intel" : "manual"); return () => deleteContactForUser(USER, id); }],
-    ["one conversation", async (mail) => { const id = await talk(mail ? EMAIL : {}); return () => deleteInteractionForUser(USER, id, QUIETLY); }],
-    ["one event", async (mail) => { const id = await event(mail ? "gmail" : "gcal"); return () => deleteEventForUser(USER, id); }],
-    ["one opportunity", async (mail) => {
-      const [row] = await insertOpportunities(USER, [{ contactId: person, kind: "referral", label: "x", ...(mail ? { itemHash: "untraceable" } : {}) }]);
-      return () => deleteOpportunityForUser(USER, row.id);
-    }],
-    ["the people an import added", async (mail) => {
-      const [job] = await db.insert(imports).values({ userId: USER, importType: "x", status: "completed" }).returning();
-      await db.insert(importJobRows).values({ importId: job.id, userId: USER, rowIndex: 0, payload: {} as never, status: "done", outcome: "created", contactId: await someone(mail ? "email_intel" : "manual") });
-      return async () => { const undone = await revertImport(USER, job.id); if (!undone.ok) throw new Error(undone.reason); };
-    }],
-    ["someone joined to another person", async (mail) => { const [kept, id] = [await someone("linkedin"), await someone(mail ? "inbound_mail" : "manual")]; return () => mergeContacts(USER, kept, id); }],
+  const event = (discoveredVia: "gmail" | "gcal") => db.insert(events).values({ userId: USER, title: "Mixer", startsAt: new Date(), discoveredVia });
+  const reminder = (over: Partial<typeof reminders.$inferInsert>) => db.insert(reminders).values({ userId: USER, title: "x", dueDate: new Date(), reminderType: "manual", ...over });
+  // [what goes, the last sign of mail in it, the same with no mail to it, what deletes it]
+  const ways: Array<[what: string, mail: () => Promise<unknown>, none: () => Promise<unknown>, go: () => Promise<unknown>]> = [
+    ["mail insights, switched off or with the mailbox", mailEvent, async () => {}, () => deleteEmailIntelData(USER)],
+    ["every note", () => talk(EMAIL), () => talk(), () => purgeUserData(USER, { only: ["notes"] })],
+    ["every reminder", () => reminder({ reminderType: "ai_suggested", createdBy: "ai", origin: "implied", itemHash: "h" }), () => reminder({}), () => purgeUserData(USER, { only: ["reminders"] })],
+    ["every event", () => event("gmail"), () => event("gcal"), () => purgeUserData(USER, { only: ["events"] })],
   ];
-  for (const [what, plant] of ways)
-    for (const mail of [true, false]) {
+  const plant = async () => {
+    await project();
+    await project({ title: "Finished", status: "completed" });
+    await project({ title: "Clean", mailInInput: 0 });
+    await project({ title: "Theirs", userId: OTHER });
+  };
+  const left = async () => {
+    const [theirs] = await db.select().from(userProjects).where(eq(userProjects.userId, OTHER));
+    return `${marks(await stored())}, theirs: ${theirs.mailInInput}`;
+  };
+  const [HELD, AS_THEY_WERE] = [1, null].map((mark) => `Clean: 0, Finished: ${mark}, Garden shed plans: ${mark}, theirs: null`);
+  for (const [what, mail, none, go] of ways) {
+    for (const [last, had] of [[mail, true], [none, false]] as const) {
       await start();
-      const run = await plant(mail);
-      await project();
-      await project({ title: "Finished", status: "completed" });
-      await project({ title: "Clean", mailInInput: 0 });
-      await project({ title: "Theirs", userId: OTHER });
+      await last();
+      await plant();
       const found = await askMail(USER)();
-      await run();
-      const [now, left] = [marks(await stored()), await askMail(USER)()];
-      const mark = mail ? 1 : null;
-      t.check(`${what}, ${mail ? "the last mail there was" : "with no mail to it"}: the unmarked ones are ${mail ? "marked 1" : "left as they are"}`,
-        now === `Clean: 0, Finished: ${mark}, Garden shed plans: ${mark}` && found === mail && left === mail, `${now}, mail before: ${found}, after: ${left}`);
-      const [theirs] = await db.select().from(userProjects).where(eq(userProjects.userId, OTHER));
-      if (theirs.mailInInput !== null) t.check("  another account's is left alone", false, String(theirs.mailInInput));
+      await go();
+      const [now, still] = [await left(), await askMail(USER)()];
+      t.check(`${what}, ${had ? "the last mail there was" : "with no mail to it"}: the unmarked ones are ${had ? "marked 1" : "left as they are"}`,
+        now === (had ? HELD : AS_THEY_WERE) && found === had && still === had, `${now}, mail before: ${found}, after: ${still}`);
     }
+    // Nothing the owner deletes may fail for this, and a 1 that is wrong goes with the next run that finds the project again.
+    for (const [which, way, table] of [["the check for mail", "selectDistinct", undefined], ["the look for unmarked ones", "select", userProjects]] as const) {
+      await start();
+      await mail();
+      await plant();
+      const failed = await away(way, () => go().then(() => "", String), table);
+      const gone = (await Promise.all([emailEvents, interactions, reminders, events].map((of) => db.select().from(of).where(eq(of.userId, USER))))).every((rows) => !rows.length);
+      t.check(`  ${which} fails: it goes through all the same, and they are marked 1`, !failed && gone && (await left()) === HELD, `${failed} ${gone} ${await left()}`);
+    }
+    await start();
+    await mail();
+    await plant();
+    const failed = await away("update", () => go().then(() => "", String), userProjects);
+    t.check("  so does one where the mark can't be written", !failed && (await left()) === AS_THEY_WERE, `${failed} ${await left()}`);
+  }
 
-  // Nothing left but the mark says there was mail, so without it the account would look clean.
-  await start();
-  await mailEvent();
-  await project();
-  await deleteEmailIntelData(USER);
-  await db.update(userProjects).set({ mailInInput: 0 }).where(and(eq(userProjects.userId, USER), eq(userProjects.mailInInput, 1)));
-  t.check("the mark is what is left of it", !(await askMail(USER)()));
-
-  await start();
-  await project({ mailInInput: 0 });
-  const id = await talk();
-  startQueryCount({ captureText: true });
-  await deleteInteractionForUser(USER, id, QUIETLY);
-  stopQueryCount();
-  t.check("with every project marked, nothing is asked about mail", !capturedQueries().some((q) => /from "email_events"/.test(q)));
-
-  // A check that fails stops the deletion: marked on a guess, a project would stay held for good.
-  await start();
-  await project();
-  const kept = await talk(EMAIL);
-  const proto = Object.getPrototypeOf(db) as { selectDistinct: (...args: unknown[]) => unknown };
-  const { selectDistinct } = proto;
-  proto.selectDistinct = () => { throw new Error("the database is away"); };
-  const refused = await deleteInteractionForUser(USER, kept, QUIETLY).then(() => false, () => true).finally(() => { proto.selectDistinct = selectDistinct; });
-  t.check("a check that fails deletes nothing", refused && (await db.select().from(interactions).where(eq(interactions.id, kept))).length === 1 && marks(await stored()) === "Garden shed plans: null", marks(await stored()));
+  const asks = async (only: Parameters<typeof purgeUserData>[1]) => {
+    await start();
+    await mailEvent();
+    await project();
+    startQueryCount({ captureText: true });
+    await purgeUserData(USER, only);
+    stopQueryCount();
+    const queries = capturedQueries();
+    return [queries.filter((q) => /"mail_in_input" is null/.test(q)).length, asksOfMail(), (await stored()).length].join();
+  };
+  t.check("a purge that leaves the projects asks once, before its first step", (await asks({ only: ["reminders", "tags", "events"] })) === "2,1,1", await asks({ only: ["reminders", "tags", "events"] }));
+  for (const [what, only] of [["insights", { only: ["insights"] }], ["people, which takes them along", { only: ["contacts"] }], ["everything", {}]] as const)
+    t.check(`  one of ${what} deletes them, and doesn't ask`, (await asks(only as Parameters<typeof purgeUserData>[1])) === "0,0,0", await asks(only as Parameters<typeof purgeUserData>[1]));
 }
 
 async function main() {
+  await whatIsSettled();
   await whatCounts();
   await whatIsWritten();
   await heldProjects();

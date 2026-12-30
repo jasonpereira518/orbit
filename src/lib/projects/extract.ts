@@ -12,7 +12,7 @@ import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
 import { anyHoldsMail, anyMail, askMail } from "@/lib/assistants/mail-about";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
-import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
+import { listActiveProjectsForUser, settleProjectMarks, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
 
 const DAY_MS = 86_400_000;
@@ -202,6 +202,11 @@ export async function extractActiveProjectsForUser(
   options: { since?: Date; force?: boolean; goals?: string[]; existingProjects?: UserProject[] } = {}
 ): Promise<UserProject[]> {
   try {
+    // First, and with or without AI access, while the account can still say what an unmarked project may hold.
+    const settled = await settleProjectMarks(userId).catch((err) => {
+      reportError(err, { where: "settleProjectMarks", userId });
+      return null;
+    });
     const since = options.since ?? new Date(Date.now() - LOOKBACK_DEFAULT_DAYS * DAY_MS);
 
     // Without AI access we never scan activity snippets (heuristic fallback only inspects goals/existing rows).
@@ -239,9 +244,10 @@ export async function extractActiveProjectsForUser(
     }
 
     const prompt = buildProjectExtractionPrompt(snippets, goals, existingProjects);
-    // The projects on file are in the prompt too, with whatever they were written from.
+    // The projects on file are in the prompt too, with whatever they were written from. The caller
+    // can have read them before they were marked.
     const accountMail = askMail(userId);
-    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput), accountMail)) ? 1 : 0;
+    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput ?? settled), accountMail)) ? 1 : 0;
 
     const raw = await completeJson(userId, {
       system: prompt.system,

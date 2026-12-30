@@ -47,15 +47,14 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { askMail, heldOpportunityIds, mailReminderSql } from "../src/lib/assistants/mail-about";
+import { askMail, heldOpportunityIds, mailAbout, mailReminderSql } from "../src/lib/assistants/mail-about";
 import { placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
 import { isMailReminder } from "../src/lib/assistants/share-rules";
 import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
-import { upsertThreadResult } from "../src/lib/email-intel/store";
+import { deleteInteractionForUser, updateContactForUser } from "../src/lib/contact-writes";
+import { deleteEmailIntelData, upsertThreadResult } from "../src/lib/email-intel/store";
 import { applyRecruiterVerdict } from "../src/lib/gmail-scan-processor";
-import { updateContactForUser } from "../src/lib/contact-writes";
-import { deleteEmailIntelData } from "../src/lib/email-intel/store";
 import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";
 import type { DiscoveryCandidate } from "../src/lib/events/discovery/types";
 import { listEventsForUser } from "../src/lib/events/store";
@@ -849,18 +848,27 @@ async function accountMail() {
     await db.insert(contactChanges).values({ userId: OTHER, contactId: person.id, field: "title", source: "signature" });
     await db.insert(reminders).values({ userId: OTHER, title: "x", dueDate: soon(), reminderType: "ai_suggested", createdBy: "ai", origin: "implied", itemHash: "h2" });
     await db.insert(events).values({ userId: OTHER, title: "Mixer", startsAt: soon(), discoveredVia: "gmail" });
-    await insertOpportunities(OTHER, [{ contactId: person.id, kind: "referral", label: "x", itemHash: "d2" }]);
+    await saved([["email_job", "Heldco is hiring"]], [], { userId: OTHER, contactId: person.id });
     await project(1, "active", OTHER);
   };
-  /** An opportunity saved from a card through Radar's own writer. */
-  const saved = async (lines: Line[], evidence: RadarEvidence[] = []) => {
-    const [rec] = await db.insert(recommendations).values({ ...hers, ...card(bo.id, lines, evidence), kind: "ask", score: 1 }).returning();
-    if (!(await trackRadarOpportunityForUser(CLEAN, { source: "recommendation", id: rec.id })).ok) throw new Error("the card was not saved");
+  /** An opportunity saved from a card through Radar's own writer. Gives the card. */
+  const saved = async (lines: Line[], evidence: RadarEvidence[] = [], whose = { userId: CLEAN, contactId: bo.id }) => {
+    const [rec] = await db.insert(recommendations).values({ ...hers, ...card(whose.contactId, lines, evidence), userId: whose.userId, kind: "ask", score: 1 }).returning();
+    if (!(await trackRadarOpportunityForUser(whose.userId, { source: "recommendation", id: rec.id })).ok) throw new Error("the card was not saved");
+    return rec.id;
+  };
+  const drop = (rec: string) => db.delete(recommendations).where(eq(recommendations.id, rec));
+  /** One the model read in a conversation. */
+  const readIn = async (from: Partial<typeof interactions.$inferInsert>) => {
+    const sourceInteractionId = await talk(from);
+    await insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x", createdBy: "ai", sourceInteractionId, itemHash: "e" }]);
+    return sourceInteractionId;
   };
   const reset = async () => {
     await db.delete(contacts).where(and(eq(contacts.userId, CLEAN), sql`${contacts.id} <> ${bo.id}::uuid`));
     for (const table of [interactions, reminders, events, eventAliases, emailThreads, contactChanges, contactOpportunities, gmailConnections, userProjects, memoryChunks] as const) await db.delete(table).where(eq(table.userId, CLEAN));
     await db.delete(recommendations).where(and(eq(recommendations.userId, CLEAN), eq(recommendations.kind, "ask")));
+    await db.delete(radarOpportunities).where(and(eq(radarOpportunities.userId, CLEAN), eq(radarOpportunities.kind, "person")));
   };
   const cases: Array<[what: string, plant: () => Promise<unknown>, mail: boolean]> = [
     ["nothing", async () => {}, false],
@@ -882,6 +890,16 @@ async function accountMail() {
       const chunks = await db.insert(memoryChunks).values([1, 2].map(() => ({ userId: CLEAN, contactId: bo.id, sourceKind: "note_batch" as const, sourceId: randomUUID(), content: "words", contentHash: randomUUID() }))).returning();
       await saved([["connect_share", "Share what Cy told you: AI link"]], chunks.map((c) => line("connect_share", "memory_chunks", c.id, "words")));
     }, false],
+    // Orbit can't tell where these came from, or keeps their source to itself. Neither says there was mail.
+    ["an opportunity from a conversation that was deleted", async () => deleteInteractionForUser(CLEAN, await readIn({ source: "capture" }), { skipRevalidate: true, skipEmbedding: true, skipSummary: true }), false],
+    ["one from a message", () => readIn({ interactionType: "message", source: "whatsapp" }), false],
+    ["one saved from a card that is gone", async () => drop(await saved([["dormant", "Quiet"]])), false],
+    ["one saved from an email's card that is gone, with nothing else left of it", async () => drop(await saved([["email_job", "Heldco is hiring"]])), false],
+    ["one with a hash that matches no card", () => insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x", itemHash: "d" }]), false],
+    ["an email's card nobody here saved, though another account's opportunity points at it", async () => {
+      await saved([["email_job", "Heldco is hiring"]]);
+      await db.update(contactOpportunities).set({ userId: OTHER }).where(eq(contactOpportunities.userId, CLEAN));
+    }, false],
     ["mail on another account", theirs, false],
     ["something read in an email", readMail, true],
     ["an email", () => talk({ interactionType: "email", source: "gmail_activity" }), true],
@@ -897,9 +915,12 @@ async function accountMail() {
     ["a detail out of a signature, typed over since", () => change("signature"), true],
     ["a change that doesn't say where from", () => change(null), true],
     ["an opportunity saved from an email's card", () => saved([["email_job", "Heldco is hiring"]]), true],
+    ["one saved from a find an email is behind", async () => {
+      const [row] = await db.insert(radarOpportunities).values({ userId: CLEAN, kind: "person", title: "Someone to meet", dedupeKey: randomUUID(), relatedContactIds: [bo.id], evidence: [{ label: "x", at: null, code: "email_event" }] }).returning();
+      if (!(await trackRadarOpportunityForUser(CLEAN, { source: "opportunity", id: row.id })).ok) throw new Error("the find was not saved");
+    }, true],
     ["a project written from mail", () => project(1), true],
     ["one that is finished", () => project(1, "completed"), true],
-    ["an opportunity Orbit can't trace", () => insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x", itemHash: "d" }]), true],
   ];
   for (const [what, plant, mail] of cases) {
     await reset();
@@ -907,6 +928,12 @@ async function accountMail() {
     const [has, said] = [await askMail(CLEAN)(), await told()];
     t.check(`${what}: ${mail ? "none of the AI's words" : "the AI's words"}`, has === mail && said === (mail ? WITHOUT : WITH), `${has} ${said}`);
   }
+  // It is still held itself, and what is said of its person with it.
+  await reset();
+  await drop(await saved([["dormant", "Quiet"]]));
+  const [lost] = await db.select().from(contactOpportunities).where(eq(contactOpportunities.userId, CLEAN));
+  t.check("one Orbit can't trace is held itself, on an account with no mail", (await heldOpportunityIds(CLEAN, [lost.id])).has(lost.id) && (await mailAbout(CLEAN, [bo.id])).people.has(bo.id));
+
   await reset();
   await readMail();
   t.check("Orbit's chat has them either way", (await told("chat")) === WITH, await told("chat"));
@@ -1103,13 +1130,13 @@ async function savedReasons() {
   t.check("one read in mail is still replaced whole", !(await judge(true)).includes("Heldword"));
   await judge(true, "chat");
 
-  const reads = async (table: string, tool: string, args: Row) => {
+  const reads = async (what: string, tool: string, args: Row) => {
     startQueryCount({ captureText: true });
     await ask(tool, args, "mcp", CLEAN);
     stopQueryCount();
-    return capturedQueries().filter((q) => q.includes(`from "${table}"`)).length;
+    return capturedQueries().filter((q) => q.includes(what)).length;
   };
-  const asks = async (tool: string, args: Row) => [await reads("radar_opportunities", tool, args), await reads("email_events", tool, args)].join();
+  const asks = async (tool: string, args: Row) => [await reads('"why" from "radar_opportunities"', tool, args), await reads('from "email_events"', tool, args)].join();
   t.check("the reasons are read once an answer, and mail is asked about once", (await asks("list_reminders", { view: "upcoming" })) === "1,1" && (await asks("get_contact", { contactId: saved })) === "1,1", `${await asks("list_reminders", { view: "upcoming" })} ${await asks("get_contact", { contactId: saved })}`);
   t.check("  not about mail where none is found", (await asks("get_contact", { contactId: clean })) === "1,0", await asks("get_contact", { contactId: clean }));
   t.check("  and nothing where there is no text", (await asks("get_contact", { contactId: bare })) === "0,0" && (await asks("get_contact", { contactId: blank })) === "0,0", `${await asks("get_contact", { contactId: bare })} ${await asks("get_contact", { contactId: blank })}`);
