@@ -117,6 +117,7 @@ function NoteBatchActions({
 
   function deleteCapture() {
     start(async () => {
+      endReminderSaves("any");
       try {
         await deleteNoteBatch(batchId);
         toast.success("Capture deleted");

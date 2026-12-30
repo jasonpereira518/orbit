@@ -6,7 +6,7 @@
  * that show their change at once must show it again, or put back what was really saved.
  *
  * And a snooze's Try again must be gone before the same reminder is changed in a place that isn't
- * about reminders: a note's page, the pop-up after logging one, or a spoken yes.
+ * about reminders: a note's page, the list of notes, the pop-up after logging one, or a spoken yes.
  *
  * The real components, rendered by real React into linkedom. Their Server Actions, the router and
  * the frames they open in (dialog, sheet, popover) are stand-ins planted in `require.cache`
@@ -524,11 +524,16 @@ async function order() {
 async function reminderChangedElsewhere() {
   console.log("a snooze with Try again up, and the same reminder changed elsewhere");
   plant("../src/actions/note-batches", actions("deleteNoteBatch", "dismissNoteReminder", "undoNoteBatch"));
-  plant("../src/actions/capture", actions("parseBulkCaptureNotes", "confirmBulkCapture"));
+  // The list reads itself again after a moment, which is no change of anyone's.
+  plant("../src/actions/capture", { ...actions("parseBulkCaptureNotes", "confirmBulkCapture"), listCaptureHistory: () => new Promise(() => {}) });
+  plant("../src/actions/capture-jobs", actions("discardCaptureBatch", "discardCaptureJob"));
   plant("../src/actions/settings", actions("saveThemePreference"));
   plant("../src/components/ui/dropdown-menu", {
     DropdownMenu: Part, DropdownMenuContent: Part, DropdownMenuSeparator: () => null, DropdownMenuTrigger: () => null,
     DropdownMenuItem: ({ onClick, children }: { onClick?: () => void; children?: ReactNode }) => createElement("button", { type: "button", onClick }, children),
+  });
+  plant("../src/components/ui/confirm-dialog", {
+    ConfirmDialog: ({ open, onConfirm }: { open: boolean; onConfirm: () => void }) => (open ? createElement("button", { type: "button", onClick: onConfirm }, "Yes, delete") : null),
   });
   plant("../src/components/composer/mention-composer", {
     FIELD_BARE: "", FIELD_SHELL: "",
@@ -562,6 +567,22 @@ async function reminderChangedElsewhere() {
   snooze = await failedSnooze();
   await press("Dismiss");
   wentBefore("dismissing a note’s reminder", snooze, "dismissNoteReminder");
+  await lastAsked().fails();
+  snooze = await failedSnooze();
+  await press("Delete capture");
+  await press("Yes, delete");
+  wentBefore("deleting a saved note", snooze, "deleteNoteBatch");
+
+  const { CaptureHistoryList } = nodeRequire("../src/components/capture/capture-history-list") as typeof import("../src/components/capture/capture-history-list");
+  const capture: import("../src/lib/capture-history").CaptureHistoryItem = {
+    id: "b1", createdAt: "2026-12-30T09:00:00.000Z", status: "saved", entryPoint: "capture", kinds: [], method: "notes", title: "Coffee with Ada", names: [], people: [],
+    summary: null, nextSteps: null, excerpt: "", peopleCount: 1, reminderCount: 1, photoCount: 0, thumbnailIds: [],
+  };
+  await draw(createElement(CaptureHistoryList, { initial: { items: [capture], pending: [], nextCursor: null } }));
+  snooze = await failedSnooze();
+  await press(all("[aria-label^=Delete]")[0]);
+  await press("Yes, delete");
+  wentBefore("deleting one from the list", snooze, "deleteNoteBatch");
 
   const { LogInteractionSheet } = nodeRequire("../src/components/contacts/log-interaction-sheet") as typeof import("../src/components/contacts/log-interaction-sheet");
   await draw(createElement(LogInteractionSheet, { contactId: "c1", contactName: "Ada", hasApiKey: true, open: true, onOpenChange() {} }));
