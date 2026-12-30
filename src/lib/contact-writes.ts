@@ -68,6 +68,8 @@ import {
   rebuildContactEmbedding,
   rebuildContactEmbeddingsBatch,
 } from "@/lib/search";
+import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import {
   cleanContactFreeText,
   normalizeContactInput,
@@ -334,6 +336,8 @@ export type LogInteractionInput = {
    * volume fallback in `src/lib/constellation-eligibility.ts`.
    */
   direction?: "in" | "out" | null;
+  /** The same words are logged on other people too, so they do not say whose offer they take back. */
+  forSeveralPeople?: boolean;
 };
 
 /** Thrown when a write targets a contact the user does not own (or that no longer exists). */
@@ -1697,6 +1701,14 @@ export async function logInteractionForUser(
     await syncActionItems(userId, row.id, input.contactId, row.actionItems ?? []);
   }
 
+  // A capture does this itself, so its Undo knows what to put back (`saveNoteBatch`). What the
+  // person sent is their own words, not a note about somebody.
+  if (!input.noteBatchId && !input.forSeveralPeople && input.direction !== "out") {
+    await takeBackOffers(userId, { contactId: input.contactId, note: row.rawNotes, noteDate: when }).catch(
+      reportAndContinue({ where: "job.stale-offers.note", userId }, [])
+    );
+  }
+
   if ((input.rawNotes || input.aiSummary) && !options?.skipEmbedding) {
     await scheduleEmbeddingRebuild(userId, input.contactId);
     // Index the note as passages, now, using the row and contact already in hand — no extra
@@ -1813,8 +1825,7 @@ export async function deleteInteractionForUser(
 
   const existing = await db.query.interactions.findFirst({
     where: and(eq(interactions.id, interactionId), eq(interactions.userId, userId)),
-    // Existence and the owning contact are all that is read — not the note body.
-    columns: { contactId: true },
+    columns: { contactId: true, rawNotes: true, interactionDate: true, createdAt: true },
   });
   if (!existing) throw new Error("Interaction not found");
   const contactId = existing.contactId;
@@ -1822,6 +1833,9 @@ export async function deleteInteractionForUser(
   await db
     .delete(interactions)
     .where(and(eq(interactions.id, interactionId), eq(interactions.userId, userId)));
+  await giveBackOffers(userId, { contactId, note: existing.rawNotes, noteDate: existing.interactionDate, savedAt: existing.createdAt }).catch(
+    reportAndContinue({ where: "job.stale-offers.delete", userId }, undefined)
+  );
 
   // `memory_chunks.source_id` is a plain uuid with no foreign key — deliberately, so the
   // table can index things that are not interactions — so nothing cascades here. Left to the

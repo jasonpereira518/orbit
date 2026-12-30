@@ -588,6 +588,7 @@
 "smoke-speech-limits": 0.2,
 "smoke-speech-quota": 1.1,
 "smoke-speech-usage-tag": 0.3,
+"smoke-stale-offers": 3.5,
 "smoke-stream-drain": 0.2,
 "smoke-stripe-dedupe": 2.1,
 "smoke-stripe-deleted-account-resurrect": 2.3,

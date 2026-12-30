@@ -311,6 +311,7 @@ export function promptArgsFromContext(
     calendar: ctx.calendar?.text ?? null,
     openReminders: ctx.openReminders ?? null,
     commitments: ctx.commitments ?? null,
+    endedOffers: ctx.endedOffers ?? null,
     events: ctx.events ?? null,
     userSchools: ctx.userSchools,
   };

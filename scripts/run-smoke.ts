@@ -769,6 +769,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-note-batch": "pglite",
   "smoke-merge-closeness": "pglite",
   "smoke-opportunities": "pglite",
+  "smoke-stale-offers": "pglite",
   "smoke-capture-history": "pglite",
   "smoke-capture-duplicate-upload": "pglite",
   "smoke-linkedin-you-db": "pglite",

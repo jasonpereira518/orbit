@@ -51,9 +51,9 @@ const realNodeModulesDir = (() => {
 const nextConfig: NextConfig = {
   // No `X-Powered-By: Next.js`: the exact framework is no one's business but ours.
   poweredByHeader: false,
-  // On Vercel the type-check is `npm run typecheck:fast` (TypeScript 7, ~4x faster), run
-  // ahead of the build by vercel.json, so a type error fails in seconds instead of after the
-  // compile, and Next's own pass (~90s on the 2-core build machine, serial after the compile)
+  // On Vercel the type-check is `npm run typecheck:fast` (TypeScript 7, ~4x faster), run ahead of
+  // a production build by scripts/vercel-build.sh (previews leave it to CI), so a type error
+  // fails in seconds instead of after the compile, and Next's own pass (~90s on the 2-core build machine, serial after the compile)
   // is skipped. Everywhere else it stays on: CI's required `typecheck · lint · build` job runs
   // tsc and then a full `next build`. Its package is scripts/ts7 (why it is not the root one).
   typescript: { ignoreBuildErrors: Boolean(process.env.VERCEL) },
@@ -162,6 +162,12 @@ const nextConfig: NextConfig = {
     serverFunctions: false,
   },
   experimental: {
+    // Off on Vercel. Changing compile-wide config (`optimizePackageImports`, for one) makes a
+    // build on the restored cache peak far higher than one with no cache: 7.2 GB against
+    // 4.3 GB, which killed the 8 GB production build on Dec 29 2026. A failed build saves no
+    // cache, so a plain retry restores the same one.
+    // Turn it back on once https://github.com/vercel/next.js/issues/99579 is fixed.
+    turbopackFileSystemCacheForBuild: !process.env.VERCEL,
     // Route navigations animate via React's <ViewTransition> (route-transition.tsx). Since
     // Next 16.3 the App Router enables it with no flag, and `viewTransition` is no longer a
     // valid experimental key (it fails the build's type check).
