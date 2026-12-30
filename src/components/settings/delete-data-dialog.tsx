@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
-import { TOAST_COPY } from "@/lib/toast-copy";
 import { friendlyError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import {
@@ -137,7 +136,8 @@ export function DeleteDataDialog({
         );
         router.refresh();
       } catch (e) {
-        toast.error(friendlyError(e, TOAST_COPY.deleteFailed));
+        // Named: the dialog may be long gone, and another one up.
+        toast.error(friendlyError(e, "Couldn’t delete your data — try again?"));
       }
     });
   };

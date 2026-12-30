@@ -108,7 +108,7 @@ function staticTexts(code: string): string[] {
 /** What a person who isn't an admin should never read. */
 const PLAIN_RULES: [string, (text: string) => boolean][] = [
   ["a code in the words", (t) => /\(ref\b|\bReference\b/.test(t)],
-  ["a technical word", (t) => /\b(server|endpoint|deployment|payload|hex|invalid)\b/i.test(t)],
+  ["a technical word", (t) => /\b(servers?|endpoints?|deployments?|payloads?|hex|invalid)\b/i.test(t)],
   ["a setting name", (t) => /\b[A-Z]{2,}_[A-Z_]+\b/.test(t)],
 ];
 
@@ -366,6 +366,10 @@ function checkPlainWords(file: string, src: string) {
       if (fromAction && /^(actionFailure|reportedFailure)$/.test(callee) && node.arguments[1]) {
         returnedStrings += check(node.arguments[1], " (returned)");
       }
+    }
+    // Words kept in a constant are shown by files that only import it.
+    if (ts.isVariableDeclaration(node) && /_MESSAGE$/.test(node.name.getText()) && node.initializer) {
+      check(node.initializer, " (a message)");
     }
     if (ts.isNewExpression(node) && node.expression.getText() === "UserFacingError" && node.arguments?.[0]) {
       // Placed at the `new`, so the pattern above and this one report a string once.

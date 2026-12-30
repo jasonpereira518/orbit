@@ -561,7 +561,8 @@ function KeptRow({
 }) {
   // A link needs no live callback, so it is still there after a reload.
   const actionable = !!entry.actionLabel && (!!entry.href || hasLiveAction(entry.id));
-  const detail = `${formatDistanceToNow(entry.at, { addSuffix: true })}${entry.description ? ` · ${entry.description}` : ""}`;
+  // The time comes last, so it is what a phone cuts when there isn't room for both.
+  const detail = [entry.description, formatDistanceToNow(entry.at, { addSuffix: true })].filter(Boolean).join(" · ");
 
   return (
     <div className={ROW}>

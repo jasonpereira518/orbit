@@ -153,7 +153,7 @@ export async function enrichEvent(
     return { ok: true, restamped };
   } catch (error) {
     const message =
-      error instanceof EventPageError ? eventPageWords(error) : "That page could not be read.";
+      error instanceof EventPageError ? eventPageWords(error) : "Couldn’t read that event’s page";
     await updateEventForUser(userId, eventId, {
       enrichedAt: new Date(),
       enrichError: message,

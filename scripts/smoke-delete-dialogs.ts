@@ -63,9 +63,9 @@ function plant(id: string, exports: Record<string, unknown>) {
 
 /** Nothing here deletes anything: the action is this, and answers when it is told to. */
 type Deleted = { deleted: string[]; pending: string[] };
-const deletes: { chosen: string[]; answer: (result: Deleted) => void }[] = [];
+const deletes: { chosen: string[]; answer: (result: Deleted) => void; fail: (err: Error) => void }[] = [];
 plant("../src/actions/settings", {
-  deleteAllData: (chosen: string[]) => new Promise((answer) => { deletes.push({ chosen, answer }); }),
+  deleteAllData: (chosen: string[]) => new Promise((answer, fail) => { deletes.push({ chosen, answer, fail }); }),
   getDeletableDataFootprint: async () => ({}),
 });
 let accountDeletes = 0;
@@ -326,6 +326,52 @@ async function onlyItself(DataSettings: ComponentType) {
   check("the account dialog reopens empty, with the red button off", isEmpty(), inside());
   escape();
   await settle();
+
+  console.log("…and one that fails there");
+  press(button(DATA));
+  await settle();
+  await fill("data");
+  fire(red(), "click");
+  await settle();
+  escape();
+  await settle();
+  press(button(ACCOUNT));
+  await settle();
+  await type(PHRASE.account);
+  popUps.length = 0;
+  deletes[1].fail(new Error("no"));
+  await settle();
+  check("it says which delete that was", popUps.join() === "Couldn’t delete your data / It may work if you try again", popUps);
+  check("…and leaves the account dialog as it was, ready to delete", up() === "account" && inside().typed === PHRASE.account && !inside().off, inside());
+  escape();
+  await settle();
+
+  console.log("reopened while its delete is running");
+  press(button(DATA));
+  await settle();
+  await fill("data");
+  fire(red(), "click");
+  await settle();
+  escape();
+  await settle();
+  press(button(DATA));
+  await settle();
+  await fill("data");
+  check("nothing can be ticked, or a second one started", red().textContent === "Deleting…" && inside().off && ticked() === 0, inside());
+  deletes[2].fail(new Error("no"));
+  await settle();
+  check("one that fails leaves it open", up() === "data" && red().textContent === "Delete selected", { up: up(), red: red().textContent });
+  await fill("data");
+  fire(red(), "click");
+  await settle();
+  check("…and can be tried again", deletes.length === 4, deletes.length);
+  escape();
+  await settle();
+  press(button(DATA));
+  await settle();
+  deletes[3].answer({ deleted: ["contacts"], pending: [] });
+  await settle();
+  check("one that works closes it", up() === "", up());
 }
 
 async function reopening() {
