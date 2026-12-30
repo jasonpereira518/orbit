@@ -7,13 +7,13 @@
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, aiSuggestions, contactCareerMoves, contactExperiences, contacts, eventAliases, eventAttendees, events, interactions, memoryChunks } from "@/db/schema";
+import { actionItems, aiSuggestions, contactBriefs, contactCareerMoves, contactExperiences, contacts, eventAliases, eventAttendees, events, interactions, memoryChunks, userProjects, userSettings } from "@/db/schema";
 import { cardTouchesMail, isMailReport, isPassageSource, loggedEventId, mayNameEvent, mayQuote, sharedFields, sharedJobMove, sharedJobSignal, type ConversationRow } from "@/lib/assistants/share-rules";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isUuid } from "@/lib/input/ids";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import type { MemorySourceKind } from "@/lib/memory-chunks";
-import { leadReason, type RadarAiNote, type RadarEvidence, type RadarProofTable, type RadarReason } from "@/lib/radar/types";
+import { ALIGNS_WITH, FOCUS_TAG, leadReason, NO_PROJECT, PROJECT_LINE, PROJECT_TAG, type RadarAiNote, type RadarEvidence, type RadarProofTable, type RadarReason } from "@/lib/radar/types";
 
 export type RadarCard = {
   contactId: string;
@@ -43,9 +43,11 @@ const PROOFS_NEEDED = {
   path: 1,
   /** Where the person works, checked against where they may be shown to work. */
   company: 0,
+  /** One of the person's projects, named only while none of them may hold mail. */
+  project: 0,
+  /** The person's description. The line goes with it. */
+  description: 0,
   mail: 0,
-  /** Written by AI, or about a project. Shared as before until it is decided what fed them. */
-  undecided: 0,
 } as const;
 type LineRests = keyof typeof PROOFS_NEEDED;
 
@@ -94,8 +96,8 @@ export const CARD_LINES: Record<string, LineRests> = {
   email_process: "mail",
   email_news: "mail",
   email_event: "mail",
-  project_match: "undecided",
-  brief_next_step: "undecided",
+  project_match: "project",
+  brief_next_step: "description",
 };
 
 /** The reason for the person's next best card, told as one extra line on this one. */
@@ -156,18 +158,72 @@ export function mayRepeat(row: Omit<ConversationRow, "aiSummary">, nameable: Rea
 /** What a stored passage was cut from. `null` means its conversation decides. */
 const PASSAGE_IS_SHARED: Record<MemorySourceKind, boolean | null> = { interaction: null, note_batch: true, brief: false, email_event: false };
 
-type HeldOpportunities = (userId: string, ids: string[]) => Promise<Set<string>>;
+/** Whether any project was, or may have been, written from mail. One that isn't active counts: a card can still name it. */
+export async function hasHeldProjects(userId: string): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .select({ id: userProjects.id })
+    .from(userProjects)
+    .where(and(eq(userProjects.userId, userId), sql`${userProjects.mailInInput} is distinct from 0`))
+    .limit(1);
+  return rows.length > 0;
+}
+
+type ProjectNames = { titles: ReadonlySet<string>; words: ReadonlySet<string> };
+
+/**
+ * What a line may say of the person's projects: nothing while any is held. After that only what
+ * the projects say now, because a card outlives the title and topics a run has since replaced.
+ */
+async function projectNames(userId: string): Promise<ProjectNames> {
+  if (await hasHeldProjects(userId)) return { titles: new Set(), words: new Set() };
+  const db = await getDb();
+  const [projects, settings] = await Promise.all([
+    db.select({ title: userProjects.title, topics: userProjects.topics }).from(userProjects).where(and(eq(userProjects.userId, userId), eq(userProjects.mailInInput, 0))),
+    // The scorer lists the topics the person set for Radar among a project's.
+    db.select({ steering: userSettings.radarSteering }).from(userSettings).where(eq(userSettings.userId, userId)),
+  ]);
+  return {
+    titles: new Set(projects.map((p) => p.title)),
+    words: new Set([...projects.flatMap((p) => [p.title, ...p.title.toLowerCase().split(/\s+/), ...p.topics]), ...settings.flatMap((s) => s.steering?.topics ?? [])]),
+  };
+}
+
+/** The next step these people's descriptions give now, in the scorer's words, where it may be shared. */
+async function nextStepLines(userId: string, contactIds: string[], held: CardQuestions["heldDescriptions"]): Promise<Map<string, string>> {
+  const back = await held(contactIds);
+  const clear = contactIds.filter((id) => isUuid(id) && !back.has(id));
+  if (!clear.length) return new Map();
+  const db = await getDb();
+  const rows = await db
+    .select({ id: contactBriefs.contactId, line: sql<string>`'Next step: ' || left(${contactBriefs.nextStep}, 160)` })
+    .from(contactBriefs)
+    .where(and(eq(contactBriefs.userId, userId), inArray(contactBriefs.contactId, clear)));
+  return new Map(rows.map((r) => [r.id, r.line]));
+}
+
+/** What judging a card asks about the account. Passed in, because each answer can rest on cards in turn. */
+export type CardQuestions = {
+  /** Which of these opportunities are held: one can have been saved from a card. */
+  heldOpportunities: (ids: string[]) => Promise<ReadonlySet<string>>;
+  /** Which of these people's descriptions are held. */
+  heldDescriptions: (contactIds: string[]) => Promise<ReadonlySet<string>>;
+  /** Whether there is any mail on the account at all. */
+  hasMail: () => Promise<boolean>;
+};
 
 /** What the cards' proofs name: for each table, the rows whose words may be repeated. */
-async function readRows(userId: string, cards: readonly RadarCard[], heldOpportunities: HeldOpportunities) {
+async function readRows(userId: string, cards: readonly RadarCard[], ask: CardQuestions) {
   const db = await getDb();
   const named = (table: RadarProofTable) => [
     ...new Set(cards.flatMap((c) => c.evidence.flatMap(({ proof }) => (proof && proof.type !== "url" && proof.table === table && isUuid(proof.id) ? [proof.id] : [])))),
   ];
   const read = async <T>(ids: string[], query: (ids: string[]) => Promise<T[]>) => (ids.length ? query(ids) : []);
   const opportunityIds = named("contact_opportunities");
+  const described = [...new Set(cards.filter((c) => c.reasons.some((r) => restsOn(r.code) === "description")).map((c) => c.contactId))];
+  const NONE: ReadonlySet<string> = new Set();
 
-  const [tasks, passages, guests, openings, moves, jobs, people, heldSaved] = await Promise.all([
+  const [tasks, passages, guests, openings, moves, jobs, people, heldSaved, nextSteps, projects, hasMail] = await Promise.all([
     read(named("action_items"), (ids) =>
       db.select({ id: actionItems.id, from: actionItems.interactionId }).from(actionItems).where(and(eq(actionItems.userId, userId), inArray(actionItems.id, ids)))
     ),
@@ -196,7 +252,10 @@ async function readRows(userId: string, cards: readonly RadarCard[], heldOpportu
         .from(contacts)
         .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids)))
     ),
-    opportunityIds.length ? heldOpportunities(userId, opportunityIds) : new Set<string>(),
+    opportunityIds.length ? ask.heldOpportunities(opportunityIds) : NONE,
+    described.length ? nextStepLines(userId, described, ask.heldDescriptions) : new Map<string, string>(),
+    cards.some((c) => c.reasons.some(mayNameProject)) ? projectNames(userId) : { titles: NONE, words: NONE },
+    cards.some((c) => c.aiNote || c.aiAngle) ? ask.hasMail() : true,
   ]);
   const conversations = await conversationsOf(userId, [
     ...named("interactions"),
@@ -221,6 +280,9 @@ async function readRows(userId: string, cards: readonly RadarCard[], heldOpportu
     moves: new Map(moves.map((m) => [m.id, m])),
     jobs: idsOf(jobs, () => true),
     people: new Map(people.map((p) => [p.id, sharedFields(p)])),
+    nextSteps,
+    projects,
+    hasMail,
   };
 }
 type Rows = Awaited<ReturnType<typeof readRows>>;
@@ -286,15 +348,46 @@ function companyClears(label: string, rests: LineRests, person: { company: strin
   return Boolean(shown) && (named === shown || (label.length === LINE_MAX && shown!.startsWith(named)));
 }
 
+/** The lines that can name a project: its own, and two whose proof is about something else. */
+const PROJECT_CODES: ReadonlySet<string> = new Set(["project_match", "semantic_match", "event_leverage"]);
+const mayNameProject = ({ code }: RadarReason) => PROJECT_CODES.has(plainCode(code));
+/** Said of a match in place of the project's name and topics, much as `goal_match` says it. */
+const SOME_PROJECT = "Matches something you’re working on";
+
+/** A line without the project it names, unless every word it has of one may be shared. */
+function withoutProject(reason: RadarReason, { titles, words }: ProjectNames): string {
+  const { label } = reason;
+  switch (plainCode(reason.code)) {
+    case "project_match":
+      return label.startsWith(PROJECT_LINE) && titles.has(label.slice(PROJECT_LINE.length)) ? label : SOME_PROJECT;
+    case "semantic_match": {
+      if (label.startsWith(FOCUS_TAG)) return label;
+      const title = [...titles].find((t) => label === `${PROJECT_TAG}${t})` || label.startsWith(`${PROJECT_TAG}${t}): `));
+      const matched = title === undefined ? undefined : label.slice(`${PROJECT_TAG}${title}): `.length);
+      return matched !== undefined && (!matched || matched.split(", ").every((word) => words.has(word))) ? label : SOME_PROJECT;
+    }
+    case "event_leverage": {
+      const at = label.indexOf(ALIGNS_WITH);
+      const named = label.slice(at + ALIGNS_WITH.length);
+      return at < 0 || titles.has(named) ? label : `${label.slice(0, at)}${ALIGNS_WITH}${NO_PROJECT}`;
+    }
+    default:
+      return label;
+  }
+}
+
 /** One line of a card in words that may be shared, or null. */
 function sharedLine(card: RadarCard, reason: RadarReason, rows: Rows): RadarReason | null {
   const rests = restsOn(reason.code);
   if (!rests || rests === "mail" || !companyClears(reason.label, rests, rows.people.get(card.contactId))) return null;
+  // A card outlives the description it was scored with, so the line has to be what that says now.
+  if (rests === "description" && rows.nextSteps.get(card.contactId) !== reason.label) return null;
   // A proof names its line's code, not the line. So with several lines of one code, any of them,
   // the lead too, can be the one whose proof was cut: they clear together or not at all.
   const alike = card.reasons.filter((r) => r.code === reason.code);
   const proofs = card.evidence.filter((e) => e.code === reason.code);
   if (proofs.length < PROOFS_NEEDED[rests] * alike.length) return null;
+  if (mayNameProject(reason)) return { ...reason, label: withoutProject(reason, rows.projects) };
   if (rests !== "move") return reason;
   // Said again from the move itself: the stored line can name the job they left.
   const proof = proofs[alike.indexOf(reason)].proof;
@@ -311,16 +404,14 @@ function sharedCard<T extends RadarCard>(card: T, rows: Rows): T | null {
   const lines = card.reasons.map((reason) => sharedLine(card, reason, rows));
   if (lines.some((line, i) => !line && isNeeded(card.reasons[i]))) return null;
   const shared = { ...card, reasons: lines.filter((line) => line !== null) };
-  // The AI wrote from the stored lines, so it can repeat what one that changed or went had said.
-  return lines.every((line, i) => line?.label === card.reasons[i].label) ? shared : { ...shared, aiNote: null, aiAngle: null };
+  // The AI wrote from the stored lines, so it can repeat what one that changed or went had said. It
+  // wrote about many people at once too, so on an account with mail its words can be anyone's.
+  return !rows.hasMail && lines.every((line, i) => line?.label === card.reasons[i].label) ? shared : { ...shared, aiNote: null, aiAngle: null };
 }
 
-/**
- * Each card as it may be shared, or null, in the order given. `heldOpportunities` is passed in
- * because an opportunity can have been saved from a card, so the two rules call each other.
- */
-export async function judgeCards<T extends RadarCard>(userId: string, cards: readonly T[], heldOpportunities: HeldOpportunities): Promise<Array<T | null>> {
+/** Each card as it may be shared, or null, in the order given. */
+export async function judgeCards<T extends RadarCard>(userId: string, cards: readonly T[], ask: CardQuestions): Promise<Array<T | null>> {
   if (!cards.length) return [];
-  const rows = await readRows(userId, cards, heldOpportunities);
+  const rows = await readRows(userId, cards, ask);
   return cards.map((card) => sharedCard(card, rows));
 }

@@ -32,22 +32,23 @@ import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
 import {
+  askMail,
   descriptionsHeldBack,
   eventTitleFor,
   fieldsFor,
+  heldOpportunityIds,
   peopleFor,
   placesFor,
   sharedBellItems,
   sharedCards,
+  sharedFinds,
   splitEvents,
-  splitFinds,
   splitRecruiters,
   summariesFor,
   withHeldBack,
   type Shared,
 } from "@/lib/assistants/share-data";
 import { DERIVED_ORBIT_TYPE, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
-import { heldOpportunityIds } from "@/lib/assistants/share-saves";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -80,15 +81,15 @@ const day = (v: Date | string | null | undefined) => (v ? new Date(v).toISOStrin
  */
 const ALL_ROWS = 1_000;
 
-async function radarCardsFor(surface: ToolSurface, userId: string, limit: number): Promise<Shared<RecommendationRow>> {
+async function radarCardsFor(surface: ToolSurface, userId: string, limit: number, hasMail = askMail(userId)): Promise<Shared<RecommendationRow>> {
   if (surface === "chat") return { shown: await listPendingRecommendations(userId, limit), heldBack: 0 };
-  const { shown, heldBack } = await sharedCards(userId, await listPendingRecommendations(userId, ALL_ROWS));
+  const { shown, heldBack } = await sharedCards(userId, await listPendingRecommendations(userId, ALL_ROWS), hasMail);
   return { shown: shown.slice(0, limit), heldBack };
 }
 
-async function radarFindsFor(surface: ToolSurface, userId: string): Promise<Shared<OpportunityView>> {
+async function radarFindsFor(surface: ToolSurface, userId: string, hasMail = askMail(userId)): Promise<Shared<OpportunityView>> {
   if (surface === "chat") return { shown: await listOpenOpportunities(userId), heldBack: 0 };
-  const { shown, heldBack } = splitFinds(await listOpenOpportunities(userId, new Date(), ALL_ROWS));
+  const { shown, heldBack } = await sharedFinds(userId, await listOpenOpportunities(userId, new Date(), ALL_ROWS), hasMail);
   return { shown: shown.slice(0, OPPORTUNITIES_SHOWN), heldBack };
 }
 
@@ -555,9 +556,10 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         heldBack += held;
         return shown;
       };
+      const hasMail = askMail(userId);
       const briefing = await loadRadarBriefing(userId, {
-        cards: () => counting(radarCardsFor(ctx.surface, userId, RADAR_CAPS.pending)),
-        finds: () => counting(radarFindsFor(ctx.surface, userId)),
+        cards: () => counting(radarCardsFor(ctx.surface, userId, RADAR_CAPS.pending, hasMail)),
+        finds: () => counting(radarFindsFor(ctx.surface, userId, hasMail)),
       });
       const top = await peopleFor(ctx.surface, userId, briefing.top.slice(0, 3), (c) => c.contactId);
       return {

@@ -731,7 +731,7 @@ async function main() {
         mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === null && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
       await unmergeContacts(USER, two.mergeId);
       const alone = await state(kept);
-      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === null && alone.hash === null, JSON.stringify(alone));
+      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === null && alone.hash === null && (await held(kept)), JSON.stringify(alone));
     }
 
     await reset();

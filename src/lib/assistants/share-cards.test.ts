@@ -1,7 +1,7 @@
 // Must stay first: strips DATABASE_URL / provider keys before the DB-importing module loads.
 import "../../../scripts/smoke/_env";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,14 @@ describe("what each line of a card rests on", () => {
 
   it("has a decision for each of them, and none left over", () => {
     assert.deepEqual([...new Set([...codes, ...CONTEXT_CODES, ...EMAIL_REASON_CODES].map(plain))].sort(), Object.keys(CARD_LINES).sort());
+  });
+
+  // `share-cards.ts` finds a project's name by what comes before it, so a new line that names one has to be added there.
+  it("knows every line that names a project", () => {
+    const radar = join(fileURLToPath(new URL(".", import.meta.url)), "../radar");
+    const files = readdirSync(radar, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
+    const named = files.flatMap((file) => readFileSync(join(radar, file), "utf8").match(/(?:\$\{\w+\})?\$\{[^{}]*projectTitle[^{}]*\}/g) ?? []);
+    assert.deepEqual(named.map((text) => /^\$\{(\w+)\}/.exec(text)?.[1] ?? text).sort(), ["ALIGNS_WITH", "PROJECT_LINE", "PROJECT_TAG"]);
   });
 
   // Both ways: `also:` on a code only this list called mail would be left out, not hold its card.

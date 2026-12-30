@@ -30,11 +30,42 @@ export type UpsertProjectInput = {
   sourceRefs?: Array<{ type: string; id: string; snippet?: string }>;
   confidence?: number;
   lastActivityAt?: Date;
+  /** Whether mail was in what this was written from: 1 yes, 0 no. */
+  mailInInput: 0 | 1;
 };
+
+const MAX_TOPICS = 15;
+
+/**
+ * What to write over a project already on file. Its mark covers everything in the row, so where
+ * the row may hold mail and the new words don't, they replace the old ones instead of joining them.
+ */
+function wordsOver(matched: UserProject, input: UpsertProjectInput): Partial<UserProject> {
+  if (input.mailInInput === 0 && matched.mailInInput !== 0) {
+    // The owner's own text is not written over, so the row stays as it was marked.
+    if (matched.detectedFrom === "manual") return {};
+    return {
+      title: input.title.trim(),
+      summary: input.summary?.trim() || null,
+      topics: input.topics.slice(0, MAX_TOPICS),
+      sourceRefs: input.sourceRefs ?? [],
+      detectedFrom: input.detectedFrom,
+      confidence: input.confidence ?? 80,
+      mailInInput: 0,
+    };
+  }
+  return {
+    summary: input.summary ?? matched.summary,
+    topics: Array.from(new Set([...(matched.topics || []), ...(input.topics || [])])).slice(0, MAX_TOPICS),
+    sourceRefs: [...(matched.sourceRefs || []), ...(input.sourceRefs || [])].slice(-10),
+    mailInInput: input.mailInInput,
+  };
+}
 
 /**
  * Upserts a project: matches by title similarity or exact title (case-insensitive) for the user.
- * If found, updates the lastActivityAt, merges topics, updates summary, and updates confidence.
+ * If found, updates the lastActivityAt, merges topics, updates summary, and updates confidence;
+ * `wordsOver` says when its text is replaced instead.
  * If not found, creates a new project.
  */
 export async function upsertProjectForUser(
@@ -57,24 +88,12 @@ export async function upsertProjectForUser(
   const activityAt = input.lastActivityAt ?? now;
 
   if (matched) {
-    // Merge topics
-    const mergedTopics = Array.from(
-      new Set([...(matched.topics || []), ...(input.topics || [])])
-    ).slice(0, 15);
-
-    const mergedRefs = [
-      ...(matched.sourceRefs || []),
-      ...(input.sourceRefs || []),
-    ].slice(-10);
-
     const [updated] = await db
       .update(userProjects)
       .set({
-        summary: input.summary ?? matched.summary,
-        topics: mergedTopics,
         status: input.status ?? matched.status,
-        sourceRefs: mergedRefs,
         confidence: Math.max(matched.confidence, input.confidence ?? 80),
+        ...wordsOver(matched, input),
         lastActivityAt: activityAt > matched.lastActivityAt ? activityAt : matched.lastActivityAt,
         updatedAt: now,
       })
@@ -91,12 +110,13 @@ export async function upsertProjectForUser(
       userId,
       title: input.title.trim(),
       summary: input.summary?.trim() || null,
-      topics: input.topics.slice(0, 15),
+      topics: input.topics.slice(0, MAX_TOPICS),
       status: input.status ?? "active",
       detectedFrom: input.detectedFrom,
       sourceRefs: input.sourceRefs ?? [],
       confidence: input.confidence ?? 80,
       lastActivityAt: activityAt,
+      mailInInput: input.mailInInput,
     })
     .returning();
 

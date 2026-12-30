@@ -1,8 +1,10 @@
 /**
  * What Claude and ChatGPT must never be handed: text from mail, meeting transcripts and imported
- * messages, what Orbit read about a person out of their mail or wrote about them from it, and the
- * reminders, cards, events, recruiters and opportunities that came out of it. One marker is planted per kind, every MCP read
- * tool is RUN with real ids, and each whole JSON answer is searched. A tool that errors fails.
+ * messages, what Orbit read about a person out of their mail or wrote about them from it, the
+ * reminders, cards, events, recruiters and opportunities that came out of it, a project that may
+ * have been read out of it, and what Radar's AI wrote beside all that. One marker is planted per
+ * kind, every MCP read tool is RUN with real ids, and each whole JSON answer is searched. A tool
+ * that errors fails.
  *
  * A tool with nothing to return passes the search and proves nothing. The tools that hold
  * conversations or people are checked for the planted rows too; the rest are named at the end of
@@ -15,7 +17,7 @@
  */
 import "./smoke/_env";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   aiSuggestions,
@@ -37,6 +39,7 @@ import {
   recruiters,
   reminders,
   userGoals,
+  userProjects,
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
@@ -88,6 +91,11 @@ const markers: Record<string, string> = {};
 const people: Record<string, { id: string; name: string; email: string }> = {};
 /** People with a description Orbit wrote, by whether an assistant may read it. */
 const described = { mailed: "", marked: "", clean: "" };
+/** What a project says, and what Radar's AI wrote on a card and a find. */
+const PROJECT = { title: "CANARY-PROJECT-TITLE-7Q", topic: "CANARY-PROJECT-TOPIC-7Q", summary: "CANARY-PROJECT-SUMMARY-7Q", ref: "CANARY-PROJECT-REF-7Q" };
+const RADAR_AI = { why: "CANARY-RADARAI-WHY-7Q", step: "CANARY-RADARAI-STEP-7Q", angle: "CANARY-RADARAI-ANGLE-7Q", find: "CANARY-RADARAI-FIND-7Q" };
+/** The people whose Radar card names the project, or has the AI's words on it. */
+const RADAR_PEOPLE = ["Radar Tag", "Radar Event", "Radar Words"] as const;
 /** The parts of a description. `goalWhy` is its reason for one of the person's goals. */
 const DESCRIPTION = ["summary", "standing", "nextStep", "goalWhy", "keyFact"] as const;
 const wrote = (who: keyof typeof described, part: string) => `CANARY-${who.toUpperCase()}-${part.toUpperCase()}-7Q`;
@@ -456,8 +464,38 @@ async function describePeople() {
   }
 }
 
+/** A project a run with mail wrote, every line Radar has that can name one, and the AI's words. */
+async function radarText() {
+  const db = await getDb();
+  await db.insert(userProjects).values({
+    userId: USER, title: PROJECT.title, summary: PROJECT.summary, topics: [PROJECT.topic], sourceRefs: [{ type: "x", id: PROJECT.ref }], detectedFrom: "gmail", mailInInput: 1,
+  });
+  const made = await db.insert(contacts).values(RADAR_PEOPLE.map((fullName) => ({ userId: USER, fullName }))).returning();
+  const [tagged, guest, told] = RADAR_PEOPLE.map((name) => made.find((c) => c.fullName === name)!.id);
+  const [attendee] = await db.insert(eventAttendees).values({ eventId: ids.event, userId: USER, fullName: "Radar Event", contactId: guest, identityKey: "radar" }).returning();
+  const card = { userId: USER, kind: "opportunity" as const, bucket: "soon" as const, expiresAt: new Date(Date.now() + 48 * HOUR) };
+  await db.insert(recommendations).values([
+    {
+      ...card, contactId: tagged, score: 40, inputsHash: "tag",
+      reasons: [{ code: "semantic_match", label: `Project match (${PROJECT.title}): ${PROJECT.topic}`, points: 10 }],
+      evidence: [{ code: "semantic_match", label: "From their profile", at: null, proof: { type: "record", table: "contacts", id: tagged } }],
+    },
+    {
+      ...card, contactId: guest, score: 39, inputsHash: "event",
+      reasons: [{ code: "event_leverage", label: `At Founders mixer — aligns with ${PROJECT.title}`, points: 10 }],
+      evidence: [{ code: "event_leverage", label: "Event: Founders mixer", at: null, proof: { type: "record", table: "event_attendees", id: attendee.id } }],
+    },
+    {
+      ...card, contactId: told, score: 38, inputsHash: "words",
+      reasons: [{ code: "dormant", label: "Quiet for a while", points: 10 }, { code: "project_match", label: `Matches your active project: ${PROJECT.title}`, points: 5 }],
+      aiNote: { why: RADAR_AI.why, nextStep: RADAR_AI.step, opener: "x", inputsHash: "x", generatedAt: "2026-01-01" }, aiAngle: RADAR_AI.angle,
+    },
+  ]);
+}
+
 async function clear() {
   const db = await getDb();
+  await db.delete(userProjects).where(eq(userProjects.userId, USER));
   await db.delete(userGoals).where(eq(userGoals.userId, USER));
   await db.delete(reminders).where(eq(reminders.userId, USER));
   await db.delete(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
@@ -496,7 +534,7 @@ async function seed() {
     .insert(eventAttendees)
     .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: contact.id, identityKey: "ada" });
   await createReminderForUser(USER, { contactId: contact.id, title: "Bring the book back", dueDate: new Date(Date.now() + 96 * HOUR).toISOString() });
-  await db.insert(radarOpportunities).values({ userId: USER, kind: "event", title: "Meetup downtown", why: "Near you", dedupeKey: "own", score: 80 });
+  await db.insert(radarOpportunities).values({ userId: USER, kind: "event", title: "Meetup downtown", why: RADAR_AI.find, dedupeKey: "own", score: 80 });
   for (const kind of Object.keys(PLANT)) await plant(kind);
   // Each of them is due and long unspoken to, was met at the event, and has a Radar card.
   for (const [i, person] of Object.values(people).entries()) {
@@ -524,6 +562,7 @@ async function seed() {
   await upsertEventAttendees(USER, summit.id, guests.map((g) => ({ ...g, identityKey: attendeeIdentityKey(g)! })), "csv");
   await jobNews();
   await describePeople();
+  await radarText();
   // A brief that quotes every conversation, and one line about a row that does not exist.
   await db.insert(contactBriefs).values({
     contactId: contact.id,
@@ -545,7 +584,7 @@ async function main() {
   const answers = await runEveryTool(tools);
   const neverShared = NEVER_SHARED.map((kind) => [kind, markers[kind]] as const);
   for (const { tool, text } of answers)
-    for (const [kind, marker] of [...neverShared, ["a description written from mail", "CANARY-MAILED"]])
+    for (const [kind, marker] of [...neverShared, ["a description written from mail", "CANARY-MAILED"], ["a project that may be from mail", "CANARY-PROJECT"], ["the words of Radar's AI", "CANARY-RADARAI"]])
       check(`${tool} never shows ${kind}`, !text.includes(marker), text.slice(0, 300));
 
   // Orbit's own bookkeeping about a contact, which a row handed over whole would carry.
@@ -619,7 +658,7 @@ async function main() {
   check("a reminder the person set is unchanged", reminderList.some((r) => r.title === "Bring the book back"), JSON.stringify(reminderList));
 
   for (const [tool, args, key, named] of [
-    ["list_radar_cards", { limit: 10 }, "name", Object.values(people).map((p) => p.name)],
+    ["list_radar_cards", { limit: 10 }, "name", [...Object.values(people).map((p) => p.name), ...RADAR_PEOPLE]],
     ["list_radar_finds", {}, "title", ["Meetup downtown"]],
     ["list_my_recruiters", {}, "name", ["Rosalind Franklin"]],
     ["list_opportunities", { status: "all" }, "label", ["an internship", "an internship", "an internship"]],
@@ -653,6 +692,29 @@ async function main() {
     const chat = await call(tool, args, "chat");
     check(`Orbit's chat still reads ${kind} through ${tool}`, chat.includes(markers[kind]) && !chat.includes("heldBack"), chat.slice(0, 400));
   }
+
+  // --- a project that may have been read out of mail, and the words of Radar's AI -------------
+
+  const whyOf = async (surface: ToolSurface) => {
+    const cards = JSON.parse(await call("list_radar_cards", { limit: 10 }, surface)) as Row[];
+    return JSON.stringify(RADAR_PEOPLE.map((name) => cards.find((c) => c.name === name)).map((c) => [c?.why, c?.nextStep]));
+  };
+  const [onMcp, onChat] = [await whyOf("mcp"), await whyOf("chat")];
+  check("list_radar_cards keeps those cards, in words that name no project",
+    onMcp === JSON.stringify([["Matches something you’re working on", null], ["At Founders mixer — aligns with your current focus", null], ["Quiet for a while", null]]), onMcp);
+  check("  Orbit's chat still reads the names and the AI's words",
+    onChat === JSON.stringify([[`Project match (${PROJECT.title}): ${PROJECT.topic}`, null], [`At Founders mixer — aligns with ${PROJECT.title}`, null], [RADAR_AI.why, RADAR_AI.step]]), onChat);
+  const [meetup] = await list("list_radar_finds", {});
+  check("list_radar_finds keeps a find without its reason", meetup.title === "Meetup downtown" && meetup.why === null && "url" in meetup && "when" in meetup, JSON.stringify(meetup));
+  check("  Orbit's chat still reads the reason", (await call("list_radar_finds", {}, "chat")).includes(RADAR_AI.find));
+  // The briefing gives its best three, so for this they come first.
+  const db = await getDb();
+  const ranked = (by: number) => db.update(recommendations).set({ score: sql`score + ${by}` }).where(and(eq(recommendations.userId, USER), eq(recommendations.kind, "opportunity"), eq(recommendations.bucket, "soon"), sql`score < 60 or score > 100`));
+  await ranked(70);
+  const [brief, briefInChat] = [await call("radar_briefing", {}, "mcp"), await call("radar_briefing", {}, "chat")];
+  check("radar_briefing names no project and has none of the AI's words", RADAR_PEOPLE.every((name) => brief.includes(name)) && !/CANARY-(PROJECT|RADARAI)/.test(brief), brief.slice(0, 900));
+  check("  Orbit's chat still reads them", [PROJECT.title, RADAR_AI.angle, RADAR_AI.find].every((words) => briefInChat.includes(words)), briefInChat.slice(0, 900));
+  await ranked(-70);
 
   // --- Orbit's own chat answers as before ---------------------------------------------------
 
@@ -717,7 +779,6 @@ async function main() {
 
   // "Summarize" writes the move again in its own words and leaves the notes alone. The second
   // differs from the notes only past where a listing cuts a summary.
-  const db = await getDb();
   const theMove = and(eq(interactions.contactId, katherine), eq(interactions.interactionType, "job_change"));
   const long = `Joined Newco as ${"Senior ".repeat(40)}Lead`;
   for (const [what, aiSummary, rawNotes] of [

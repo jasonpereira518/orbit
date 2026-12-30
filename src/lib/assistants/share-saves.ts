@@ -7,7 +7,7 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contactOpportunities, radarOpportunities, recommendations } from "@/db/schema";
-import { conversationsOf, judgeCards, mayRepeat, nameableEvents } from "@/lib/assistants/share-cards";
+import { conversationsOf, judgeCards, mayRepeat, nameableEvents, type CardQuestions } from "@/lib/assistants/share-cards";
 import { cardTouchesMail, loggedEventId } from "@/lib/assistants/share-rules";
 import { isUuid } from "@/lib/input/ids";
 import { savedCardLabel, type RadarEvidence } from "@/lib/radar/types";
@@ -17,12 +17,11 @@ export const findIsShared = (find: { evidence: RadarEvidence[] }) => !cardTouche
 /** A card can be about an opportunity that was itself saved from a card. Past this many, held. */
 const MAX_SAVES = 4;
 
-/** Which of these opportunities came out of mail, can't be traced, or can't be found. */
-export async function heldOpportunityIds(userId: string, ids: string[]): Promise<Set<string>> {
-  return heldSaves(userId, ids, MAX_SAVES);
-}
+/** What is asked about the account while judging the card one was saved from. */
+export type SaveQuestions = Omit<CardQuestions, "heldOpportunities">;
 
-async function heldSaves(userId: string, ids: string[], savesLeft: number): Promise<Set<string>> {
+/** `heldOpportunityIds`, given the answers that rest on other opportunities in turn. */
+export async function heldSaves(userId: string, ids: string[], ask: SaveQuestions, savesLeft = MAX_SAVES): Promise<Set<string>> {
   const held = new Set(ids);
   const asked = [...held].filter(isUuid);
   if (!asked.length || savesLeft === 0) return held;
@@ -41,7 +40,7 @@ async function heldSaves(userId: string, ids: string[], savesLeft: number): Prom
   const nameable = await nameableEvents(userId, conversations.map(loggedEventId));
   const repeatable = new Set(conversations.filter((c) => mayRepeat(c, nameable)).map((c) => c.id));
   const untraced = rows.filter((r) => !r.sourceInteractionId && !r.noteBatchId && r.itemHash);
-  const sharedSaves = await sharedSaveHashes(userId, untraced.map((r) => r.itemHash!), savesLeft);
+  const sharedSaves = await sharedSaveHashes(userId, untraced.map((r) => r.itemHash!), ask, savesLeft);
   for (const row of rows) {
     const clears = row.sourceInteractionId
       ? repeatable.has(row.sourceInteractionId)
@@ -56,7 +55,7 @@ async function heldSaves(userId: string, ids: string[], savesLeft: number): Prom
 }
 
 /** Of these hashes, those `trackRadarOpportunityForUser` made from a card or find that may be shared. */
-async function sharedSaveHashes(userId: string, hashes: string[], savesLeft: number): Promise<Set<string>> {
+async function sharedSaveHashes(userId: string, hashes: string[], ask: SaveQuestions, savesLeft: number): Promise<Set<string>> {
   if (!hashes.length) return new Set();
   const hashOf = (kind: "rec" | "opp", id: SQL) => sql<string>`left(encode(sha256(convert_to(${`radar:${kind}:`}::text || ${id}::text, 'UTF8')), 'hex'), 32)`;
   const [recHash, oppHash] = [hashOf("rec", sql`${recommendations.id}`), hashOf("opp", sql`${radarOpportunities.id}`)];
@@ -78,7 +77,7 @@ async function sharedSaveHashes(userId: string, hashes: string[], savesLeft: num
       .from(radarOpportunities)
       .where(and(eq(radarOpportunities.userId, userId), inArray(oppHash, hashes))),
   ]);
-  const judged = await judgeCards(userId, cards, (user, ids) => heldSaves(user, ids, savesLeft - 1));
+  const judged = await judgeCards(userId, cards, { ...ask, heldOpportunities: (ids) => heldSaves(userId, ids, ask, savesLeft - 1) });
   // Saved in the card's stored words, so it clears only while those words are still on the card.
   const same = cards.filter((card, i) => judged[i] && savedCardLabel(judged[i]) === savedCardLabel(card));
   return new Set([...same, ...finds.filter(findIsShared)].map((row) => row.hash));

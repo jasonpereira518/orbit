@@ -4,6 +4,9 @@
  *  - A card is held when its lead line rests on mail, on a conversation that may not be quoted, on
  *    a held employer, or on a row that can't be found or belongs to someone else. Any other such
  *    line is left out instead, with the AI's words, unless it is mail's.
+ *  - A line that names a project says so without the name while any project may hold mail, and a
+ *    person's next step goes with their description. Neither holds a card.
+ *  - The words of Radar's AI are given only on an account with no mail at all.
  *  - An opportunity saved from a card is held with the card, however the card's words got there.
  *  - A limit is filled with rows that may be shown, and the number left out comes after it.
  *  - An event an email reported keeps its title and date, not where it is.
@@ -20,13 +23,18 @@ import { getDb } from "../src/db";
 import {
   actionItems,
   aiSuggestions,
+  contactBriefs,
   contactCareerMoves,
+  contactChanges,
   contactExperiences,
   contactOpportunities,
   contacts,
+  emailEvents,
+  emailThreads,
   eventAliases,
   eventAttendees,
   events,
+  gmailConnections,
   interactions,
   memoryChunks,
   noteBatches,
@@ -34,21 +42,23 @@ import {
   recommendations,
   recruiters,
   reminders,
+  userProjects,
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { mailReminderSql } from "../src/lib/assistants/mail-about";
+import { askMail, heldOpportunityIds, mailReminderSql } from "../src/lib/assistants/mail-about";
 import { placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
 import { isMailReminder } from "../src/lib/assistants/share-rules";
-import { heldOpportunityIds } from "../src/lib/assistants/share-saves";
 import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
+import { upsertThreadResult } from "../src/lib/email-intel/store";
 import { applyRecruiterVerdict } from "../src/lib/gmail-scan-processor";
 import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";
 import type { DiscoveryCandidate } from "../src/lib/events/discovery/types";
 import { listEventsForUser } from "../src/lib/events/store";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "../src/lib/jobs/matcher";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
+import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
 import { logRecruiterForUser, removeMyLinkForUser } from "../src/lib/recruiter-writes";
 import type { RadarEvidence, RadarProofTable, RadarReason } from "../src/lib/radar/types";
@@ -59,14 +69,18 @@ import { checker } from "./smoke/check";
 
 const USER = "smoke-assistant-cards-user";
 const OTHER = "smoke-assistant-cards-other";
+/** An account that starts with no mail. The other two have some. */
+const CLEAN = "smoke-assistant-cards-clean";
 const DAY = 86_400_000;
 const NOBODY = "00000000-0000-4000-8000-000000000000";
 const t = checker();
 const soon = () => new Date(Date.now() + 5 * DAY);
+/** For rules about one card's lines, on an account that has mail. */
+const noMail = async () => false;
 
 async function clear() {
   const db = await getDb();
-  const mine = [USER, OTHER];
+  const mine = [USER, OTHER, CLEAN];
   await db.delete(reminders).where(inArray(reminders.userId, mine));
   await db.delete(userRecruiterLinks).where(inArray(userRecruiterLinks.userId, mine));
   await db.delete(recruiters).where(inArray(recruiters.createdByUserId, mine));
@@ -76,6 +90,9 @@ async function clear() {
   await db.delete(eventAliases).where(inArray(eventAliases.userId, mine));
   await db.delete(events).where(inArray(events.userId, mine));
   await db.delete(contacts).where(inArray(contacts.userId, mine));
+  await db.delete(userProjects).where(inArray(userProjects.userId, mine));
+  await db.delete(emailThreads).where(inArray(emailThreads.userId, mine));
+  await db.delete(gmailConnections).where(inArray(gmailConnections.userId, mine));
 }
 
 type Line = [code: string, label: string, points?: number];
@@ -198,7 +215,7 @@ async function cardLines() {
   for (const [code, table, clears, holds] of rested) {
     // As the scorer writes them: a career move or a job is pointed at, never quoted.
     const words = table.startsWith("contact_") ? undefined : "words";
-    clears.forEach((id, i) => add(`${code} on a row that may be shared (${i + 1})`, true, [[code, `a line for ${code}`]], [line(code, table, id, words)]));
+    clears.forEach((id, i) => add(`${code} on a row that may be shared (${i + 1})`, true, [[code, code === "semantic_match" ? "Strong match with your focus" : `a line for ${code}`]], [line(code, table, id, words)]));
     [...holds, NOBODY, "not an id"].forEach((id, i) => add(`${code} on one that may not (${i + 1})`, "held", [[code, `a line for ${code}`]], [line(code, table, id, words)]));
     add(`${code} that names no row`, "held", [[code, `a line for ${code}`]]);
     add(`${code} that rests on another table`, "held", [[code, `a line for ${code}`]], [line(code, "target_companies", ada)]);
@@ -222,9 +239,9 @@ async function cardLines() {
   add("two people, one note missing", "held", introduce, [both(mine.passages.note, "")[0]]);
 
   add("a way in that quotes the move", "held", [["warm_path", "Recently joined Newco"]], [line("warm_path", "contact_career_moves", mine.moves.joined, "from Oldco")]);
-  add("a match read off the LinkedIn deep read", true, [["semantic_match", "Strong match"]], [line("semantic_match", "relationship_digests", ada, "words")]);
-  add("a match that quotes nothing", true, [["semantic_match", "Strong match"]], [line("semantic_match", "contacts", ada)]);
-  add("a match that quotes the person's record", "held", [["semantic_match", "Strong match"]], [line("semantic_match", "contacts", ada, "words")]);
+  add("a match read off the LinkedIn deep read", true, [["semantic_match", "Strong match with your focus"]], [line("semantic_match", "relationship_digests", ada, "words")]);
+  add("a match that quotes nothing", true, [["semantic_match", "Strong match with your focus"]], [line("semantic_match", "contacts", ada)]);
+  add("a match that quotes the person's record", "held", [["semantic_match", "Strong match with your focus"]], [line("semantic_match", "contacts", ada, "words")]);
 
   const target: Line = ["target_company", "Works at Acme, on your target list", 5];
   add("their company, as they may be shown", true, [["dormant", "Quiet"], target]);
@@ -256,9 +273,6 @@ async function cardLines() {
   add("evidence with an unknown code", "held", [["dormant", "Quiet"]], [line("a_new_code", "interactions", mine.talk.note)]);
   add("evidence with no code", "held", [["dormant", "Quiet"]], [{ label: "x", at: null }]);
 
-  // Task 4 decides about projects and descriptions. Until then they are as they were.
-  add("a project, for now", true, [["dormant", "Quiet"], ["project_match", "Matches your active project: X", 5], ["also:brief_next_step", "Next step: X", 0]]);
-
   const got = await shownAs(cases.map(([, c]) => c));
   cases.forEach(([what, , want], i) => t.check(what, got[i] === want, got[i]));
   t.check("no cards, no answer", (await sharedCards(USER, [])).shown.length === 0);
@@ -269,7 +283,7 @@ async function cardLines() {
   const also = (code: string, label = "a line"): Line => [`also:${code}`, label, 0];
   // [what, the card, the lines left on it or "held", whether the AI's words stay]
   const extras: Array<[what: string, card: Card, left: string[] | "held", ai: boolean]> = [
-    ...[...Object.keys(CARD_LINES).filter((c) => !["fixed", "shared", "meeting", "mail", "undecided"].includes(CARD_LINES[c])), "a_new_code", "constructor", ""].flatMap(
+    ...[...Object.keys(CARD_LINES).filter((c) => !["fixed", "shared", "meeting", "mail", "project", "description"].includes(CARD_LINES[c])), "a_new_code", "constructor", ""].flatMap(
       (code): typeof extras => [
         [`also:${code}, which can't be checked, is left out`, card(ada, [quiet, also(code)]), ["Quiet"], false],
         [`and so is ${code} below the lead`, card(ada, [quiet, [code, "a line", 5]]), ["Quiet"], false],
@@ -316,7 +330,7 @@ async function cardLines() {
     ["a job move with nothing to leave out", card(ada, [["job_change", "Joined Newco as Lead"]], [joined]), ["Joined Newco as Lead"], true],
     ["a card with nothing left out", card(ada, [quiet]), ["Quiet"], true],
   ];
-  const judged = await sharedCards(USER, extras.map(([, c]) => ({ ...c, ...AI })));
+  const judged = await sharedCards(USER, extras.map(([, c]) => ({ ...c, ...AI })), noMail);
   const byId = new Map(judged.shown.map((c) => [c.id, c]));
   for (const [what, { id }, left, ai] of extras) {
     const shown = byId.get(id);
@@ -326,6 +340,97 @@ async function cardLines() {
   }
   const heldExtras = extras.filter(([, , left]) => left === "held").length;
   t.check("only the held ones are counted", judged.heldBack === heldExtras, `${judged.heldBack} of ${heldExtras}`);
+  const withMail = await sharedCards(USER, extras.map(([, c]) => ({ ...c, ...AI })));
+  const reasonsOf = (cards: typeof judged) => JSON.stringify(cards.shown.map((c) => c.reasons));
+  t.check("with mail on the account the same cards are shown, and none has the AI's words",
+    withMail.heldBack === heldExtras && reasonsOf(withMail) === reasonsOf(judged) && !/AI \w+/.test(JSON.stringify(withMail)), JSON.stringify(withMail).slice(0, 300));
+}
+
+/** What a line that names a project says, by whether any project may hold mail. */
+async function projectLines() {
+  console.log("\nLines that name a project");
+  const db = await getDb();
+  await ensureUserSettings(USER);
+  await db.update(userSettings).set({ radarSteering: { topics: ["Wind"] } }).where(eq(userSettings.userId, USER));
+  const project = async (title: string, topics: string[], mailInInput: number | null, userId = USER) =>
+    (await db.insert(userProjects).values({ userId, title, topics, mailInInput, detectedFrom: "notes" }).returning())[0].id;
+  await project("Kite shop", ["Tailfin", "sails"], 0);
+  await project("Boat", [], 0);
+  const [event] = await db.insert(events).values({ userId: USER, title: "Mixer", startsAt: soon() }).returning();
+  const [guest] = await db.insert(eventAttendees).values({ userId: USER, eventId: event.id, fullName: "Ada", contactId: ada, identityKey: "ada-2" }).returning();
+
+  const NAMELESS = "Matches something you’re working on";
+  const AT = "At Mixer — aligns with your current focus";
+  const long = "Kite shop ".repeat(18);
+  // [the line, whether it may be said as it is while no project is held, what is said otherwise]
+  const lines: Array<[code: string, label: string, asIs: boolean, else_: string]> = [
+    ["project_match", "Matches your active project: Kite shop", true, NAMELESS],
+    ["semantic_match", "Project match (Kite shop)", true, NAMELESS],
+    ["semantic_match", "Project match (Kite shop): Kite shop", true, NAMELESS],
+    ["semantic_match", "Project match (Kite shop): Boat, Tailfin, kite", true, NAMELESS],
+    ["semantic_match", "Project match (Kite shop): Wind, shop, sails", true, NAMELESS],
+    ["event_leverage", "At Mixer — aligns with Kite shop", true, AT],
+    // What a project was called, or was about, before it was written again without mail.
+    ["project_match", "Matches your active project: Heldword", false, NAMELESS],
+    ["semantic_match", "Project match (Heldword): Tailfin", false, NAMELESS],
+    ["semantic_match", "Project match (Kite shop): Tailfin, Heldword", false, NAMELESS],
+    ["event_leverage", "At Mixer — aligns with Heldword", false, AT],
+    ["event_leverage", "At Mixer — aligns with Heldword — aligns with Kite shop", false, AT],
+    // Cut by the scorer, and words it has never written.
+    ["semantic_match", `Project match (${long}): Tailfin`.slice(0, 200), false, NAMELESS],
+    ["semantic_match", "About Kite shop", false, NAMELESS],
+    ["project_match", "About Kite shop", false, NAMELESS],
+    // These name none.
+    ["semantic_match", "Strong match with your focus: Wind", true, "Strong match with your focus: Wind"],
+    ["event_leverage", AT, true, AT],
+    ["event_leverage", "At Mixer — works at target org Acme", true, "At Mixer — works at target org Acme"],
+  ];
+  const rests: Record<string, RadarEvidence[]> = {
+    project_match: [], semantic_match: [line("semantic_match", "contacts", ada)], event_leverage: [line("event_leverage", "event_attendees", guest.id)],
+  };
+  const quiet: Line = ["dormant", "Quiet"];
+  /** Each line leading its card, or below the lead where it never leads, and again as its `also:` line. */
+  const cards = lines.flatMap(([code, label]) => [
+    card(ada, code === "project_match" ? [quiet, [code, label, 5]] : [[code, label], quiet], rests[code]),
+    card(ada, [quiet, [`also:${code}`, label, 0]], rests[code].map((e) => ({ ...e, code: `also:${code}` }))),
+  ]);
+  const judge = async (what: string, held: boolean) => {
+    const { shown, heldBack } = await sharedCards(USER, cards.map((c) => ({ ...c, ...AI })), noMail);
+    t.check(`${what}: every card is shown, and none counted`, shown.length === cards.length && heldBack === 0, `${shown.length} of ${cards.length}, ${heldBack}`);
+    lines.forEach(([code, label, asIs, otherwise], i) => {
+      const want = asIs && !held ? label : otherwise;
+      const said = shown.filter((c) => [cards[2 * i].id, cards[2 * i + 1].id].includes(c.id));
+      const words = said.map((c) => c.reasons.find((r) => r.code.replace("also:", "") === code)?.label);
+      const ai = said.map((c) => c.aiNote !== null && c.aiAngle !== null);
+      t.check(`  ${code} "${label.slice(0, 60)}" ${want === label ? "stays" : "loses the name, and the AI's words"}`,
+        words.join("|") === [want, want].join("|") && ai.every((kept) => kept === (want === label)), JSON.stringify([words, ai]));
+    });
+  };
+  await judge("with every project marked 0", false);
+  for (const mark of [null, 1]) {
+    const id = await project("Something else", [], mark);
+    await judge(`with one marked ${mark}`, true);
+    await db.delete(userProjects).where(eq(userProjects.id, id));
+  }
+  await project("Heldword", ["Heldword"], 0, OTHER);
+  await judge("with another account's", false);
+  const { shown } = await sharedCards(USER, cards.map((c) => ({ ...c, ...AI })));
+  t.check("on an account with mail none has the AI's words, whoever it names", !/AI \w+/.test(JSON.stringify(shown)));
+
+  console.log("\nThe next step in someone's description");
+  const [cleo] = await db.insert(contacts).values({ userId: USER, fullName: "Cleo" }).returning();
+  const [marked, other] = await db.insert(contacts).values([{ userId: USER, fullName: "Mara" }, { userId: USER, fullName: "Omar" }]).returning();
+  await db.insert(contactBriefs).values([{ contactId: cleo.id, userId: USER, standing: "Warm.", nextStep: "Call" }, { contactId: marked.id, userId: USER, standing: "Warm.", nextStep: "Call", mailFree: 1 }, { contactId: other.id, userId: USER, standing: "Warm.", nextStep: "Write", mailFree: 1 }, { contactId: ada, userId: USER, standing: "Warm.", nextStep: "Call" }]);
+  await conversation(USER, marked.id, { interactionType: "email", source: "gmail_activity" });
+  const step: Line = ["also:brief_next_step", "Next step: Call", 0];
+  for (const [what, id, kept] of [
+    ["someone with no mail", cleo.id, true], ["one with mail, described without it", marked.id, true], ["one with mail", ada, false], ["one who is gone", NOBODY, false], ["someone described again since", other.id, false],
+  ] as const) {
+    const said = await sharedCards(USER, [{ ...card(id, [quiet, step]), ...AI }], noMail);
+    t.check(`${what}: it ${kept ? "stays" : "is left out, with the AI's words"}, and the card is shown`,
+      said.heldBack === 0 && said.shown[0].reasons.map((r) => r.label).join() === (kept ? "Quiet,Next step: Call" : "Quiet") && (said.shown[0].aiNote !== null) === kept, JSON.stringify(said));
+  }
+  await db.delete(userProjects).where(eq(userProjects.userId, USER));
 }
 
 async function savedOpportunities() {
@@ -346,7 +451,7 @@ async function savedOpportunities() {
     const [row] = await db.select().from(contactOpportunities).where(eq(contactOpportunities.userId, USER)).orderBy(sql`created_at desc`).limit(1);
     return { row, recId: rec.id };
   };
-  const held = async (id: string) => (await heldOpportunityIds(USER, [id])).has(id);
+  const held = async (id: string, hasMail?: () => Promise<boolean>) => (await heldOpportunityIds(USER, [id], hasMail)).has(id);
 
   const quiet = await save([["dormant", "Quiet for a while"]]);
   t.check("saved from a card that may be shown", !(await held(quiet.row.id)), quiet.row.label);
@@ -374,7 +479,22 @@ async function savedOpportunities() {
     ["the AI's reason alone, on such a card", await save([["dormant", "Quiet"], other], [], { aiNote: { ...AI.aiNote, nextStep: "" } }), true],
     ["the AI's words, beside a job move said again", await save([["dormant", "Quiet"], oldJob], [joined], AI), true],
   ] as const)
-    t.check(`saved with ${what}`, (await held(saved.row.id)) === want, saved.row.label);
+    t.check(`saved with ${what}`, (await held(saved.row.id, noMail)) === want, saved.row.label);
+  t.check("saved with the AI's words, on an account with mail", await held((await save([["dormant", "Quiet"]], [], AI)).row.id));
+  // The words left out of a card are left out of what was saved from it.
+  const step: Line = ["also:brief_next_step", "Next step: Call", 0];
+  const stepped = await save([["dormant", "Quiet"], step], [], AI);
+  t.check("saved with the AI's words, beside a next step that may be given", !(await held(stepped.row.id, noMail)));
+  await db.update(contacts).set({ mergeUndone: 1 }).where(eq(contacts.id, ada));
+  t.check("  and beside one from a description that is held", await held(stepped.row.id, noMail));
+  await db.update(contacts).set({ mergeUndone: null }).where(eq(contacts.id, ada));
+  const named = await save([["semantic_match", "Project match (Kite shop)"]], [line("semantic_match", "contacts", ada)]);
+  t.check("saved under the name of a project that is gone", (await held(named.row.id)) && named.row.label.includes("Kite shop"), named.row.label);
+  const [kite] = await db.insert(userProjects).values({ userId: USER, title: "Kite shop", detectedFrom: "notes", mailInInput: 0 }).returning();
+  t.check("  or of one written without mail", !(await held(named.row.id)));
+  await db.update(userProjects).set({ mailInInput: 1 }).where(eq(userProjects.id, kite.id));
+  t.check("  or of one that may hold some", await held(named.row.id));
+  await db.delete(userProjects).where(eq(userProjects.id, kite.id));
 
   // A card about a saved opportunity follows it back to the first card.
   for (const [what, from, want] of [["may be shown", quiet, "Open referral"], ["was made from mail", mail, "held"]] as const) {
@@ -454,8 +574,8 @@ async function savedOpportunities() {
   t.check("none asked, none held", (await heldOpportunityIds(USER, [])).size === 0);
 }
 
-async function ask<T>(name: string, args: unknown, surface: ToolSurface = "mcp"): Promise<T> {
-  const out = await runTool(ORBIT_TOOLS.find((o) => o.name === name)!, USER, args, { surface, scopes: ["read"] });
+async function ask<T>(name: string, args: unknown, surface: ToolSurface = "mcp", userId = USER): Promise<T> {
+  const out = await runTool(ORBIT_TOOLS.find((o) => o.name === name)!, userId, args, { surface, scopes: ["read"] });
   if (isToolError(out)) throw new Error(`${name}: ${out.error}`);
   return out as T;
 }
@@ -637,12 +757,131 @@ async function cardWords() {
   const told = (rows: Row[]) => JSON.stringify(rows.map((r) => [r.why, r.nextStep ?? null]));
   const listed = await ask<Row[]>("list_radar_cards", { limit: 10 });
   const count = listed.pop();
-  t.check("list_radar_cards tells a card with a line left out by its own line", told(listed) === '[["Quiet",null],["Joined Newco as Lead",null],["AI why","AI step"],["Quiet too",null]]', told(listed));
+  t.check("list_radar_cards tells each card by its own line, as the account has mail", told(listed) === '[["Quiet",null],["Joined Newco as Lead",null],[null,null],["Quiet too",null]]', told(listed));
   t.check("  and counts only the one an email is on", JSON.stringify(count) === COUNT(1, "list_radar_cards"), JSON.stringify(count));
   const inChat = await ask<Row[]>("list_radar_cards", { limit: 10 }, "chat");
   t.check("  Orbit's chat reads the AI's words on all five", inChat.length === 5 && inChat.every((r) => r.why === "AI why" && r.nextStep === "AI step"), told(inChat));
   const { top, heldBack } = await ask<{ top: Row[]; heldBack?: number }>("radar_briefing", {});
-  t.check("radar_briefing does the same", told(top) === '[["Quiet",null],["Joined Newco as Lead",null],["AI angle",null]]' && heldBack === 1, `${told(top)} ${heldBack}`);
+  t.check("radar_briefing does the same", told(top) === '[["Quiet",null],["Joined Newco as Lead",null],[null,null]]' && heldBack === 1, `${told(top)} ${heldBack}`);
+}
+
+/** The words of Radar's AI go out only where there is no sign of mail. */
+async function accountMail() {
+  console.log("\nWhether there is any mail on an account");
+  const db = await getDb();
+  await ensureUserSettings(CLEAN);
+  await db.update(userSettings).set({ radarEnabledAt: new Date(), radarLastRunAt: new Date() }).where(eq(userSettings.userId, CLEAN));
+  const [bo] = await db.insert(contacts).values({ userId: CLEAN, fullName: "Bo", company: "Acme", source: "linkedin", fieldSources: { company: { s: "user", at: "2026-01-01" } } }).returning();
+  const hers = { ...card(bo.id, [["dormant", "Quiet"]]), ...AI, userId: CLEAN, score: 9, bucket: "soon" as const, inputsHash: "x", expiresAt: soon() };
+  await db.insert(recommendations).values({ ...hers, kind: "reconnect" });
+  await db.insert(radarOpportunities).values({ userId: CLEAN, kind: "event", title: "Kite fair", why: "AI find", url: "https://x.example", startsAt: soon(), dedupeKey: "x", score: 9 });
+  /** What an assistant is told of the first card and find, on every way out these words have. */
+  const told = async (surface: ToolSurface = "mcp") => {
+    const [cards, finds, briefing] = [
+      await ask<Row[]>("list_radar_cards", {}, surface, CLEAN), await ask<Row[]>("list_radar_finds", {}, surface, CLEAN), await ask<{ top: Row[]; topFinds: Row[] }>("radar_briefing", {}, surface, CLEAN),
+    ];
+    const [[one], [find], [top], [topFind]] = [cards, finds, briefing.top, briefing.topFinds];
+    return JSON.stringify([one.why, one.nextStep, top.why, find.why, topFind.why, find.title, find.url, Boolean(find.when), topFind.title]);
+  };
+  const kept = ["Kite fair", "https://x.example", true, "Kite fair"];
+  const [WITH, WITHOUT] = [JSON.stringify(["AI why", "AI step", "AI angle", "AI find", "AI find", ...kept]), JSON.stringify(["Quiet", null, "Quiet", null, null, ...kept])];
+
+  const talk = (values: Partial<typeof interactions.$inferInsert>) => conversation(CLEAN, bo.id, values);
+  const event = async (over: Partial<typeof events.$inferInsert>) => (await db.insert(events).values({ userId: CLEAN, title: "Mixer", startsAt: soon(), ...over }).returning())[0].id;
+  const change = (source: string | null) => db.insert(contactChanges).values({ userId: CLEAN, contactId: bo.id, field: "company", source });
+  const someone = (over: Partial<typeof contacts.$inferInsert>) => db.insert(contacts).values({ userId: CLEAN, fullName: "Di", ...over });
+  const reminder = (over: Partial<typeof reminders.$inferInsert>) => db.insert(reminders).values({ userId: CLEAN, title: "x", dueDate: soon(), reminderType: "manual", ...over });
+  const readMail = async (userId = CLEAN) => {
+    await upsertThreadResult(userId, { threadId: "t", lastMessageId: "m", subject: "x", participants: [], lastDirection: "in", decision: "classify", triageScore: 3, event: null });
+    const [thread] = await db.select().from(emailThreads).where(eq(emailThreads.userId, userId));
+    await db.insert(emailEvents).values({ userId, threadRowId: thread.id, source: "ai", kind: "other", summary: "x", confidence: 0.9, occurredAt: new Date() });
+  };
+  /** Every sign there is, on somebody else's account. */
+  const theirs = async () => {
+    await readMail(OTHER);
+    const [person] = await db.insert(contacts).values({ userId: OTHER, fullName: "Eve", source: "email_intel" }).returning();
+    await conversation(OTHER, person.id, { interactionType: "email", source: "gmail_activity" });
+    await db.insert(contactChanges).values({ userId: OTHER, contactId: person.id, field: "title", source: "signature" });
+    await db.insert(reminders).values({ userId: OTHER, title: "x", dueDate: soon(), reminderType: "ai_suggested", createdBy: "ai", origin: "implied", itemHash: "h2" });
+    await db.insert(events).values({ userId: OTHER, title: "Mixer", startsAt: soon(), discoveredVia: "gmail" });
+    await insertOpportunities(OTHER, [{ contactId: person.id, kind: "referral", label: "x", itemHash: "d2" }]);
+  };
+  /** An opportunity saved from a card through Radar's own writer. */
+  const saved = async (lines: Line[]) => {
+    const [rec] = await db.insert(recommendations).values({ ...hers, ...card(bo.id, lines), kind: "ask", score: 1 }).returning();
+    if (!(await trackRadarOpportunityForUser(CLEAN, { source: "recommendation", id: rec.id })).ok) throw new Error("the card was not saved");
+  };
+  const reset = async () => {
+    await db.delete(contacts).where(and(eq(contacts.userId, CLEAN), sql`${contacts.id} <> ${bo.id}::uuid`));
+    for (const table of [interactions, reminders, events, eventAliases, emailThreads, contactChanges, contactOpportunities, gmailConnections, userProjects] as const) await db.delete(table).where(eq(table.userId, CLEAN));
+    await db.delete(recommendations).where(and(eq(recommendations.userId, CLEAN), eq(recommendations.kind, "ask")));
+  };
+  const cases: Array<[what: string, plant: () => Promise<unknown>, mail: boolean]> = [
+    ["nothing", async () => {}, false],
+    ["notes, a meeting, an imported message and a send from Orbit", async () => {
+      await talk({ source: "capture" });
+      await talk({ interactionType: "meeting", source: "google_calendar" });
+      await talk({ interactionType: "message", source: "whatsapp" });
+      await talk({ interactionType: "email", source: "email_send", direction: "out" });
+    }, false],
+    ["an event the calendar found, and a conversation at it", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event({ discoveredVia: "gcal" })}:x` }), false],
+    ["a mailbox that is connected and was never read", () => db.insert(gmailConnections).values({ userId: CLEAN, emailAddress: "x@x.example", accessTokenEncrypted: "x", refreshTokenEncrypted: "x", tokenExpiresAt: soon(), scopes: null }), false],
+    ["a change the owner made", () => change("user"), false],
+    ["the owner's reminder and opportunity", async () => (await reminder({}), insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x" }])), false],
+    ["an opportunity saved in the AI's words", () => saved([["dormant", "Quiet"]]), false],
+    ["a project no one can vouch for", () => db.insert(userProjects).values({ userId: CLEAN, title: "Kite", detectedFrom: "notes" }), false],
+    ["mail on another account", theirs, false],
+    ["something read in an email", readMail, true],
+    ["an email", () => talk({ interactionType: "email", source: "gmail_activity" }), true],
+    ["an email with no source", () => talk({ interactionType: "email", source: null }), true],
+    ["a conversation at an event that is gone", () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${NOBODY}:x` }), true],
+    ["a reminder from an email", () => reminder({ createdBy: "ai", reminderType: "ai_suggested", origin: "implied", itemHash: "h" }), true],
+    ["someone found in the mailbox", () => someone({ source: "email_intel" }), true],
+    ["someone who wrote in", () => someone({ source: "inbound_mail" }), true],
+    ["a detail out of a signature", () => someone({ fieldSources: { title: { s: "signature", at: "2026-01-01" } } }), true],
+    ["a detail from a source nobody has decided on", () => someone({ fieldSources: { title: { s: "a_new_source" as "user", at: "2026-01-01" } } }), true],
+    ["an event found by email", () => event({ discoveredVia: "gmail" }), true],
+    ["an event an email reported too", async () => db.insert(eventAliases).values({ userId: CLEAN, kind: "url", value: "x", source: "gmail", eventId: await event({ discoveredVia: "gcal" }) }), true],
+    ["a detail out of a signature, typed over since", () => change("signature"), true],
+    ["a change that doesn't say where from", () => change(null), true],
+    ["an opportunity saved from an email's card", () => saved([["email_job", "Heldco is hiring"]]), true],
+    ["an opportunity Orbit can't trace", () => insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x", itemHash: "d" }]), true],
+  ];
+  for (const [what, plant, mail] of cases) {
+    await reset();
+    await plant();
+    const [has, said] = [await askMail(CLEAN)(), await told()];
+    t.check(`${what}: ${mail ? "none of the AI's words" : "the AI's words"}`, has === mail && said === (mail ? WITHOUT : WITH), `${has} ${said}`);
+  }
+  await reset();
+  await readMail();
+  t.check("Orbit's chat has them either way", (await told("chat")) === WITH, await told("chat"));
+
+  await reset();
+  const cost = async () => { startQueryCount(); const said = await askMail(CLEAN)(); return [said, stopQueryCount()] as const; };
+  const signs = async () => { await talk({ source: "capture" }); await event({}); await insertOpportunities(CLEAN, [{ contactId: bo.id, kind: "referral", label: "x" }]); await someone({}); };
+  await signs();
+  const few = await cost();
+  for (let i = 0; i < 5; i++) await signs();
+  const many = await cost();
+  t.check("asking costs the same however much there is", !few[0] && !many[0] && few[1] === many[1] && few[1] > 0 && few[1] <= 14, `${few} ${many}`);
+  const asked = async (tool: string) => {
+    startQueryCount({ captureText: true });
+    await ask(tool, {}, "mcp", CLEAN);
+    stopQueryCount();
+    return capturedQueries().filter((q) => /from "email_events"/.test(q)).length;
+  };
+  t.check("one answer asks once", (await asked("radar_briefing")) === 1 && (await asked("list_radar_cards")) === 1 && (await asked("list_radar_finds")) === 1);
+  await db.update(recommendations).set({ aiNote: null, aiAngle: null }).where(eq(recommendations.userId, CLEAN));
+  await db.update(radarOpportunities).set({ why: null }).where(eq(radarOpportunities.userId, CLEAN));
+  t.check("  and not at all where nothing rests on it", (await asked("radar_briefing")) === 0);
+  await db.update(recommendations).set({ ...AI }).where(eq(recommendations.userId, CLEAN));
+
+  const proto = Object.getPrototypeOf(db) as { selectDistinct: (...args: unknown[]) => unknown };
+  const { selectDistinct } = proto;
+  proto.selectDistinct = () => { throw new Error("the database is away"); };
+  const failed = await ask<Row[]>("list_radar_cards", {}, "mcp", CLEAN).finally(() => { proto.selectDistinct = selectDistinct; });
+  t.check("a check that fails counts as mail", failed[0]?.why === "Quiet" && failed[0]?.nextStep === null, JSON.stringify(failed));
 }
 
 /** An event Orbit knew, or found in two places at once, can have been filled in from an email. */
@@ -738,10 +977,12 @@ async function main() {
   await clear();
   await people();
   await cardLines();
+  await projectLines();
   await savedOpportunities();
   await tools();
   await recruiterDetails();
   await cardWords();
+  await accountMail();
   await eventPlaces();
   await mailReminders();
   await clear();

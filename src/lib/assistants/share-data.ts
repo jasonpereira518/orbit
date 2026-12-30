@@ -9,9 +9,9 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, events, reminders } from "@/db/schema";
-import { descriptionsHeldBack } from "@/lib/assistants/mail-about";
+import { askMail, descriptionsHeldBack, heldOpportunityIds, mailAbout } from "@/lib/assistants/mail-about";
 import { judgeCards, mailReportedEvents, type RadarCard } from "@/lib/assistants/share-cards";
-import { findIsShared, heldOpportunityIds } from "@/lib/assistants/share-saves";
+import { findIsShared } from "@/lib/assistants/share-saves";
 import {
   HELD_EVENT_TITLE,
   isMailRecruiter,
@@ -37,7 +37,7 @@ import type { RadarEvidence } from "@/lib/radar/types";
 import { HELD_BACK_WHY, type HeldBack, type ToolSurface } from "@/lib/tools/registry";
 
 // Decided where the description is written, so that both go by one list.
-export { descriptionsHeldBack };
+export { askMail, descriptionsHeldBack, heldOpportunityIds };
 
 /** What may be shown, and how many of the rows that answered the question may not. */
 export type Shared<T> = { shown: T[]; heldBack: number };
@@ -224,10 +224,23 @@ export function splitRecruiters<T extends { source: string; contactId: string | 
 
 /* --------------------------------------------------- Radar, opportunities ----- */
 
-/** Radar cards that may be shown, without the lines and the AI's words that may not. */
-export async function sharedCards<T extends RadarCard>(userId: string, cards: readonly T[]): Promise<Shared<T>> {
-  const shown = (await judgeCards(userId, cards, heldOpportunityIds)).filter((card) => card !== null);
+/**
+ * Radar cards that may be shown, without the lines and the AI's words that may not. An answer that
+ * reads finds too asks about mail once for both.
+ */
+export async function sharedCards<T extends RadarCard>(userId: string, cards: readonly T[], hasMail = askMail(userId)): Promise<Shared<T>> {
+  const judged = await judgeCards(userId, cards, {
+    hasMail,
+    heldOpportunities: (ids) => heldOpportunityIds(userId, ids, hasMail),
+    heldDescriptions: (ids) => descriptionsHeldBack(userId, ids, (unmarked) => mailAbout(userId, unmarked, hasMail)),
+  });
+  const shown = judged.filter((card) => card !== null);
   return { shown, heldBack: cards.length - shown.length };
 }
 
-export const splitFinds = <T extends { evidence: RadarEvidence[] }>(finds: readonly T[]): Shared<T> => split(finds, findIsShared);
+/** Radar finds that may be shown. Why one fits is the AI's, from a prompt with every project in it, so it goes as a card's does. */
+export async function sharedFinds<T extends { why: string | null; evidence: RadarEvidence[] }>(userId: string, finds: readonly T[], hasMail = askMail(userId)): Promise<Shared<T>> {
+  const { shown, heldBack } = split(finds, findIsShared);
+  const without = shown.some((find) => find.why) && (await hasMail());
+  return { shown: without ? shown.map((find) => ({ ...find, why: null })) : shown, heldBack };
+}

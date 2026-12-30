@@ -182,6 +182,17 @@ export function leadReason(reasons: readonly RadarReason[]): RadarReason | undef
   return reasons.find((r) => r.points > 0 && !CONTEXT_CODES.has(r.code) && !r.code.startsWith("also:"));
 }
 
+/**
+ * How a line begins to name one of the person's projects. `share-cards.ts` finds the name by
+ * these, to leave it out for an assistant that may not have it.
+ */
+export const PROJECT_LINE = "Matches your active project: ";
+export const PROJECT_TAG = "Project match (";
+export const ALIGNS_WITH = " — aligns with ";
+/** What the same lines say of a match with no project behind it. */
+export const FOCUS_TAG = "Strong match with your focus";
+export const NO_PROJECT = "your current focus";
+
 /** What an opportunity saved from a card is called. `share-data.ts` works it out again to tell whose words those are. */
 export function savedCardLabel(card: { kind: string; reasons: readonly RadarReason[]; aiNote: RadarAiNote | null }): string {
   const lead = card.reasons.find((r) => r.points > 0)?.label ?? card.kind;

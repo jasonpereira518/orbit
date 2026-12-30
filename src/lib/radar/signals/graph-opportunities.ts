@@ -20,7 +20,7 @@ import { metContactSql } from "@/lib/met-contact";
 import { OPEN_OPPORTUNITY_STATUSES } from "@/lib/opportunity-kinds";
 import type { UserProject } from "@/lib/projects/store";
 import type { SemanticContactHit } from "@/lib/radar/semantic-match";
-import type { RadarSignal, RadarSteering } from "@/lib/radar/types";
+import { ALIGNS_WITH, NO_PROJECT, type RadarSignal, type RadarSteering } from "@/lib/radar/types";
 
 const DAY_MS = 86_400_000;
 const MOVE_LOOKBACK_DAYS = 60;
@@ -201,7 +201,7 @@ export async function produceGraphOpportunities(
 
     const reasonText = targetHit
       ? `At ${r.event_title} — works at target org ${r.company}`
-      : `At ${r.event_title} — aligns with ${semHit?.projectTitle ?? "your current focus"}`;
+      : `At ${r.event_title}${ALIGNS_WITH}${semHit?.projectTitle ?? NO_PROJECT}`;
     out.push({
       kind: "event_leverage",
       contactId: r.contact_id,

@@ -10,6 +10,7 @@ import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
+import { anyMail } from "@/lib/assistants/mail-about";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
@@ -34,9 +35,10 @@ type ActivitySnippet = {
 };
 
 /**
- * Loads recent communications and notes since a given date (or fallback window).
+ * Loads recent communications and notes since a given date (or fallback window), and whether any
+ * of it is mail. The projects are for the owner, so mail is read; an assistant is told by the mark.
  */
-async function loadRecentActivity(userId: string, since: Date): Promise<ActivitySnippet[]> {
+async function loadRecentActivity(userId: string, since: Date): Promise<{ snippets: ActivitySnippet[]; hasMail: boolean }> {
   const db = await getDb();
   const snippets: ActivitySnippet[] = [];
 
@@ -44,11 +46,14 @@ async function loadRecentActivity(userId: string, since: Date): Promise<Activity
   const recentInteractions = rowsOf<{
     id: string;
     interaction_type: string;
+    source: string | null;
+    direction: string | null;
+    external_id: string | null;
     ai_summary: string | null;
     interaction_date: Date | string;
   }>(
     await db.execute(sql`
-      SELECT id, interaction_type, ai_summary, interaction_date
+      SELECT id, interaction_type, source, direction, external_id, ai_summary, interaction_date
         FROM interactions
        WHERE user_id = ${userId}
          AND interaction_date >= ${since}
@@ -120,7 +125,14 @@ async function loadRecentActivity(userId: string, since: Date): Promise<Activity
     });
   }
 
-  return snippets;
+  const conversations = recentInteractions.map((row) => ({ interactionType: row.interaction_type, source: row.source, direction: row.direction, externalId: row.external_id }));
+  const hasMail =
+    recentEmails.length > 0 ||
+    (await anyMail(userId, conversations).catch((err) => {
+      reportError(err, { where: "loadRecentActivity", userId });
+      return true;
+    }));
+  return { snippets, hasMail };
 }
 
 /**
@@ -193,8 +205,8 @@ export async function extractActiveProjectsForUser(
     const since = options.since ?? new Date(Date.now() - LOOKBACK_DEFAULT_DAYS * DAY_MS);
 
     // Without AI access we never scan activity snippets (heuristic fallback only inspects goals/existing rows).
-    const [snippets, goals, existingProjects] = await Promise.all([
-      access ? loadRecentActivity(userId, since) : Promise.resolve([] as ActivitySnippet[]),
+    const [{ snippets, hasMail }, goals, existingProjects] = await Promise.all([
+      access ? loadRecentActivity(userId, since) : Promise.resolve({ snippets: [] as ActivitySnippet[], hasMail: false }),
       options.goals ? Promise.resolve(options.goals) : listActiveGoalTextsForUser(userId),
       options.existingProjects ? Promise.resolve(options.existingProjects) : listActiveProjectsForUser(userId),
     ]);
@@ -218,6 +230,7 @@ export async function extractActiveProjectsForUser(
             status: "active",
             detectedFrom: "manual",
             confidence: 90,
+            mailInInput: 0,
           });
         }
         return listActiveProjectsForUser(userId);
@@ -226,6 +239,8 @@ export async function extractActiveProjectsForUser(
     }
 
     const prompt = buildProjectExtractionPrompt(snippets, goals, existingProjects);
+    // The projects on file are in the prompt too, with whatever they were written from.
+    const mailInInput = hasMail || existingProjects.some((p) => p.mailInInput !== 0) ? 1 : 0;
 
     const raw = await completeJson(userId, {
       system: prompt.system,
@@ -265,6 +280,7 @@ export async function extractActiveProjectsForUser(
           detectedFrom,
           confidence,
           lastActivityAt: new Date(),
+          mailInInput,
         });
       }
     }
