@@ -90,6 +90,14 @@ function collapseChecks() {
   const ambiguous = collapseSamePeople([{ name: "Sarah" }, { name: "Sarah Chen" }, { name: "Sarah Lee" }]);
   check("a bare first name with two candidates stays apart", ambiguous.length === 3);
 
+  const namesakes = collapseSamePeople([
+    { name: "David Kim", email: "david@stripe.com" },
+    { name: "David Kim", email: "dkim@mit.edu" },
+  ]);
+  check("two David Kims with different emails stay two people", namesakes.length === 2, JSON.stringify(namesakes));
+  const oneBare = collapseSamePeople([{ name: "David Kim", email: "david@stripe.com" }, { name: "David Kim" }]);
+  check("a repeat with no email still folds in", oneBare.length === 1);
+
   const twoAccents = collapseSamePeople([{ name: "José Ruiz" }, { name: "jose ruiz" }]);
   check("accent/case variants collapse", twoAccents.length === 1);
 }

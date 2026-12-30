@@ -32,7 +32,8 @@ import {
   setPlanLimit,
 } from "../src/lib/plans/plan-rules";
 import { speechAllowance } from "../src/lib/speech-quota";
-import { requirePlanForSurface, setSurfaceTiers } from "../src/lib/surface-visibility";
+import { requirePlanForSurface, requireReleasedSurface, setSurfaceTiers } from "../src/lib/surface-visibility";
+import { COMPOSE_SURFACE_KEY } from "../src/lib/surfaces";
 import { readFileSync } from "node:fs";
 import { callsIn } from "./smoke-connect-gates";
 import { checker } from "./smoke/check";
@@ -112,9 +113,10 @@ function pure() {
     /available on the Free Plan\./.test(featureDenial("recruiters", config)) && /Pro and Orbit Max/.test(featureDenial("recruiters")),
     featureDenial("recruiters", config)
   );
-  t.check("the three paid-default unreleased features default to the paid plans", (["findPeople", "compose", "cloudNotes"] as const).every(
+  t.check("the paid-default unreleased features default to the paid plans", (["findPeople", "cloudNotes"] as const).every(
     (f) => plansWithFeature(PLAN_CONFIG, f).join() === "orbit,max,lifetime"
   ));
+  t.check("compose is on every plan", plansWithFeature(PLAN_CONFIG, "compose").join() === "free,orbit,max,lifetime");
   t.check("radar is on every plan, tiered by RADAR_PLAN_LIMITS", plansWithFeature(PLAN_CONFIG, "radar").join() === "free,orbit,max,lifetime" && RADAR_PLAN_LIMITS.free.planSize === 4 && RADAR_PLAN_LIMITS.orbit.planSize === 10 && RADAR_PLAN_LIMITS.max.planSize === 15);
   t.check("every plan gets a web taste and weekly drafts, scaled by tier", PLANS.every((p) => RADAR_PLAN_LIMITS[p].pulsePerMonth > 0 && RADAR_PLAN_LIMITS[p].eventSearchesPerMonth > 0) && RADAR_PLAN_LIMITS.free.draftsPerWeek === 1 && RADAR_PLAN_LIMITS.free.aiExplanations && RADAR_PLAN_LIMITS.orbit.draftsPerWeek === 5 && RADAR_PLAN_LIMITS.max.draftsPerWeek === 8);
   t.check("Lifetime has Pro's Radar limits", JSON.stringify(RADAR_PLAN_LIMITS.lifetime) === JSON.stringify(RADAR_PLAN_LIMITS.orbit));
@@ -167,6 +169,12 @@ async function main() {
     );
     await setFeaturePlans(ADMIN, "recruiters", plansWithFeature(PLAN_CONFIG, "recruiters"));
     t.check("saving the default writes no row", !(await db.select().from(appSurfaceFlags)).some((r) => r.surfaceKey.startsWith("tiers:feature:")));
+
+    const compose = () => requireReleasedSurface(FREE, COMPOSE_SURFACE_KEY);
+    t.check("Free may use Compose", (await refused(compose)) === null);
+    await setFeaturePlans(ADMIN, "compose", ["orbit", "max", "lifetime"]);
+    t.check("a saved rule still beats the default", isPaywallError(await refused(compose)));
+    await resetPlanRule(ADMIN, { kind: "feature", feature: "compose" });
 
     console.log("\nlimits");
     await setPlanLimit(ADMIN, "free", "contactLimit", 2);

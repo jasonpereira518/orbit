@@ -2,7 +2,7 @@
  * Deleting one interaction.
  *
  * The row itself is trivial; the part worth a test is `contacts.last_interaction_at`. Every
- * other writer only ever stamps it forward, so this is the one path that has to walk it back
+ * other writer only ever moves it forward, so this is the one path that has to walk it back
  * — and getting it wrong leaves a deleted touch propping up the recency half of the closeness
  * score forever, silently and invisibly.
  *
@@ -74,6 +74,29 @@ async function main() {
     "action items were synced for the newest",
     (await db.query.actionItems.findMany({ where: eq(actionItems.interactionId, newest.id) })).length === 2
   );
+
+  // Writing up an old conversation is not a step back in time.
+  const lastTouchOf = async (id: string) =>
+    (await db.query.contacts.findFirst({ where: eq(contacts.id, id) }))?.lastInteractionAt?.toISOString();
+  const backdated = await logInteractionForUser(
+    USER,
+    { contactId: c.id, interactionType: "meeting", rawNotes: "Lunch back in spring", interactionDate: day("2026-05-10") },
+    OPTS
+  );
+  check("logging an older note leaves last touch at the newest one", (await lastTouchOf(c.id)) === day("2026-08-20").toISOString(), await lastTouchOf(c.id));
+  await deleteInteractionForUser(USER, backdated.id, OPTS);
+
+  const noteFor = async (values: Partial<typeof contacts.$inferInsert>) => {
+    const [row] = await db.insert(contacts).values({ userId: USER, fullName: "Stamp Case", ...values }).returning();
+    await logInteractionForUser(USER, { contactId: row.id, interactionType: "meeting", rawNotes: "Coffee", interactionDate: day("2026-03-03") }, OPTS);
+    return lastTouchOf(row.id);
+  };
+  const imported = await noteFor({ createdAt: day("2026-01-01"), lastInteractionAt: day("2026-07-01") });
+  check("…nor does it undo a later date an import brought in", imported === day("2026-07-01").toISOString(), imported);
+  const justAdded = await noteFor({ lastInteractionAt: new Date() });
+  check("but the day someone was ADDED is not a touch: their first note sets the date", justAdded === day("2026-03-03").toISOString(), justAdded);
+  const upcoming = await noteFor({ createdAt: day("2026-01-01"), lastInteractionAt: new Date(Date.now() + 30 * 86_400_000) });
+  check("…and a meeting still to come is not one either", upcoming === day("2026-03-03").toISOString(), upcoming);
 
   // Deleting an interaction that is NOT the latest must leave the stamp alone.
   await deleteInteractionForUser(USER, middle.id, OPTS);

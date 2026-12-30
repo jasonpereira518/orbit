@@ -19,7 +19,7 @@
 import { and, eq, inArray, isNotNull, isNull, lt, max, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { metContactIds } from "@/lib/met-contact";
-import { actionItems, interactions, meetingSessions, reminders, type CalendarEventAttendee } from "@/db/schema";
+import { actionItems, calendarEvents, interactions, meetingSessions, reminders, type CalendarEventAttendee } from "@/db/schema";
 
 const DAY = 86_400_000;
 const MAX_GUESTS = 8;
@@ -257,9 +257,23 @@ export async function syncCalendarReminders(
     );
   if (!pending.length) return;
   const byKey = new Map(events.map((e) => [e.providerEventId, e]));
+  // This read is ONE calendar, and the reminders are the whole account's. A meeting it does not
+  // hold may be on another calendar, which still has its row; that calendar's own read settles it.
+  const unread = pending.map((r) => r.key!).filter((key) => !byKey.has(key));
+  const elsewhere = new Set(
+    unread.length
+      ? (
+          await db
+            .select({ key: calendarEvents.providerEventId })
+            .from(calendarEvents)
+            .where(and(eq(calendarEvents.userId, userId), inArray(calendarEvents.providerEventId, unread)))
+        ).map((r) => r.key)
+      : []
+  );
   const gone: string[] = [];
   for (const r of pending) {
     const e = byKey.get(r.key!);
+    if (!e && elsewhere.has(r.key!)) continue;
     if (!e || e.selfResponse === "declined" || e.startAt.getTime() < nowMs) {
       gone.push(r.id);
       continue;

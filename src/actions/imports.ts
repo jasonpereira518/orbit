@@ -1,11 +1,11 @@
 "use server";
 
+import { ownIdentity } from "@/lib/own-identity";
 import { requirePageUser } from "@/lib/plan-guards";
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { consumeDailyCap } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import Papa from "papaparse";
 import { getDb, rowsOf } from "@/db";
 import { stageImportRows } from "@/lib/import-job-rows";
 import { importRowProblemLine } from "@/lib/import-errors";
@@ -35,7 +35,6 @@ import {
   importJobRows,
   outlookConnections,
   userSettings,
-  type CalendarEventRowPayload,
   type ImportStats,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
@@ -89,13 +88,9 @@ import {
   nameFromLinkedInSlug,
   type ParsedLinkedInMessage,
 } from "@/lib/linkedin-messages";
-import {
-  mapCalendarCsvRow,
-  parseIcsEvents,
-  peopleFromEvent,
-  windowCalendarEvents,
-  type ParsedCalendarEvent,
-} from "@/lib/calendar-import";
+import { peopleFromEvent } from "@/lib/calendar-import";
+import { calendarUploadRows, uploadedCalendarEvents } from "@/lib/imports/calendar-upload";
+import { seriesUidOf } from "@/lib/recurrence";
 import {
   fetchGooglePeopleContacts,
   getValidAccessToken,
@@ -1198,47 +1193,25 @@ export async function previewCalendarImport(rawPayload: {
     },
   });
 
-  let events: ParsedCalendarEvent[] = [];
+  const { total, events: windowed } = uploadedCalendarEvents({
+    kind: payload.kind,
+    text: payload.text,
+    selfEmails: (await ownIdentity(userId)).emails,
+  });
+  assertImportRowsFit(total);
 
-  if (payload.kind === "ics") {
-    events = parseIcsEvents(payload.text);
-  } else {
-    const parsed = Papa.parse<Record<string, string>>(payload.text, {
-      header: true,
-      skipEmptyLines: true,
-    });
-    events = parsed.data.map((row, i) => {
-      const mapped = mapCalendarCsvRow(row);
-      const attendees = mapped.attendees
-        .split(/[,;]/)
-        .map((part) => {
-          const emailMatch = part.match(/([\w.+-]+@[\w.-]+)/);
-          return {
-            name: part.replace(/<[^>]+>/, "").trim(),
-            email: (emailMatch?.[1] || "").toLowerCase(),
-          };
-        })
-        .filter((p) => p.email || p.name);
-      return {
-        uid: `csv-${i}-${mapped.summary}`,
-        summary: mapped.summary,
-        description: mapped.description,
-        location: mapped.location,
-        start: mapped.start,
-        end: mapped.end,
-        attendees,
-        organizer: null,
-      } satisfies ParsedCalendarEvent;
-    });
-  }
-
-  // One-time calendar upload: reach back CALENDAR_BACKFILL_DAYS.
-  const windowed = windowCalendarEvents(events);
-  assertImportRowsFit(events.length);
+  // One line per series: forty weeks of one 1:1 would be the whole list.
+  const listed = new Set<string>();
+  const shown = windowed.filter((e) => {
+    const series = seriesUidOf(e.uid);
+    if (listed.has(series)) return false;
+    listed.add(series);
+    return true;
+  });
 
   const duplicateIndex = buildDuplicateIndex(existing);
 
-  const preview = windowed.slice(0, 40).map((event) => {
+  const preview = shown.slice(0, 40).map((event) => {
     const people = peopleFromEvent(event);
     const matches = people
       .map((person) => {
@@ -1268,7 +1241,7 @@ export async function previewCalendarImport(rawPayload: {
   });
 
   return {
-    totalEvents: events.length,
+    totalEvents: total,
     windowedEvents: windowed.length,
     matchedEventCount: preview.filter((p) => p.matchedContacts > 0).length,
     preview,
@@ -1306,63 +1279,12 @@ export async function confirmCalendarImport(rawPayload: {
   const db = await getDb();
   const createFollowUps = payload.createFollowUps !== false;
 
-  let events: ParsedCalendarEvent[] = [];
-  if (payload.kind === "ics") {
-    events = parseIcsEvents(payload.text);
-  } else {
-    const parsed = Papa.parse<Record<string, string>>(payload.text, {
-      header: true,
-      skipEmptyLines: true,
-    });
-    events = parsed.data.map((row, i) => {
-      const mapped = mapCalendarCsvRow(row);
-      const attendees = mapped.attendees
-        .split(/[,;]/)
-        .map((part) => {
-          const emailMatch = part.match(/([\w.+-]+@[\w.-]+)/);
-          return {
-            name: part.replace(/<[^>]+>/, "").trim(),
-            email: (emailMatch?.[1] || "").toLowerCase(),
-          };
-        })
-        .filter((p) => p.email || p.name);
-      return {
-        uid: `csv-${i}-${mapped.summary}`,
-        summary: mapped.summary,
-        description: mapped.description,
-        location: mapped.location,
-        start: mapped.start,
-        end: mapped.end,
-        attendees,
-        organizer: null,
-      } satisfies ParsedCalendarEvent;
-    });
-  }
-
-  // Same one-time-upload backfill window as previewCalendarImport, so a confirm always
-  // processes exactly what the preview showed.
-  const windowed = windowCalendarEvents(events);
-
-  // One row per (event, attendee) pair — see `CalendarEventRowPayload`'s doc comment. An
-  // event with no attendees and no organizer contributes no rows at all, same as it
-  // contributed nothing for the old importer's per-event `people.length === 0` skip.
-  const rowPayloads: CalendarEventRowPayload[] = [];
-  for (const event of windowed) {
-    for (const person of peopleFromEvent(event)) {
-      rowPayloads.push({
-        kind: "calendar_event",
-        eventUid: event.uid,
-        summary: event.summary,
-        description: event.description,
-        location: event.location,
-        start: event.start ? event.start.toISOString() : null,
-        end: event.end ? event.end.toISOString() : null,
-        attendeeName: person.name,
-        attendeeEmail: person.email,
-        createFollowUps,
-      });
-    }
-  }
+  const { events } = uploadedCalendarEvents({
+    kind: payload.kind,
+    text: payload.text,
+    selfEmails: (await ownIdentity(userId)).emails,
+  });
+  const rowPayloads = calendarUploadRows(events, createFollowUps);
 
   assertImportRowsFit(rowPayloads.length);
   await assertNoImportInFlight(userId);

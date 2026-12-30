@@ -23,14 +23,16 @@ export type DigestPerson = {
   hasDraft: boolean;
   /** On the Today strip: shown first, under its own heading. */
   today?: boolean;
+  /** A web find, not a person: `total` does not count it. */
+  find?: boolean;
 };
 
 /** The Opportunities lane's web finds, counted; the next event named. No third-party link. */
-export type DigestFinds = { events: number; people: number; programs: number; nextEvent: { title: string; startsAt: string } | null };
+export type DigestFinds = { events: number; people: number; programs: number; nextEvent: { title: string; startsAt: string } | null; /** The reader's; UTC when absent. */ timeZone?: string };
 
 export type DigestContent = {
   people: DigestPerson[];
-  /** Everyone worth a message this week, not just the ones shown. */
+  /** Every person worth a message this week, not just the ones shown. Finds are counted in `finds`. */
   total: number;
   drafts: number;
   finds?: DigestFinds | null;
@@ -45,9 +47,15 @@ function clip(value: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
 }
 
-export function radarDigestSubject(content: Pick<DigestContent, "total" | "drafts">): string {
-  const people = `${plural(content.total, "person", "people")} worth a message this week`;
-  return content.drafts > 0 ? `${plural(content.drafts, "draft", "drafts")} ready · ${people}` : people;
+/** "7 people worth a message", or "6 opportunities on Radar" in a week with nobody to message. */
+function digestCount({ total, finds }: Pick<DigestContent, "total" | "finds">): string {
+  if (total === 0 && finds) return `${plural(finds.events + finds.people + finds.programs, "opportunity", "opportunities")} on Radar`;
+  return `${plural(total, "person", "people")} worth a message`;
+}
+
+export function radarDigestSubject(content: Pick<DigestContent, "total" | "drafts" | "finds">): string {
+  const count = `${digestCount(content)} this week`;
+  return content.drafts > 0 ? `${plural(content.drafts, "draft", "drafts")} ready · ${count}` : count;
 }
 
 export function buildRadarDigestEmail(
@@ -58,10 +66,10 @@ export function buildRadarDigestEmail(
   const radarUrl = `${links.appUrl}/radar`;
   const cardUrl = (id: string) => `${radarUrl}?focus=${encodeURIComponent(id)}`;
   const settingsUrl = `${links.appUrl}/settings#settings-notifications`;
-  const more = content.total - content.people.length;
+  const more = content.total - content.people.filter((p) => !p.find).length;
 
   const summary = [
-    plural(content.total, "person", "people") + " worth a message",
+    digestCount(content),
     content.drafts > 0 ? `${plural(content.drafts, "draft", "drafts")} ready to review` : null,
   ]
     .filter(Boolean)
@@ -151,7 +159,7 @@ export function findsSummary(finds: DigestFinds | null | undefined): string | nu
     finds.programs > 0 ? plural(finds.programs, "program", "programs") : null,
   ].filter(Boolean);
   const event = finds.nextEvent
-    ? `${clip(finds.nextEvent.title, 80)} · ${new Date(finds.nextEvent.startsAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}`
+    ? `${clip(finds.nextEvent.title, 80)} · ${new Date(finds.nextEvent.startsAt).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: finds.timeZone ?? "UTC" })}`
     : null;
   if (!event && others.length === 0) return null;
   return [event, others.length ? `${event ? "+ " : ""}${others.join(", ")}` : null].filter(Boolean).join(" · ");
