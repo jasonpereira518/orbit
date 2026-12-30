@@ -52,6 +52,7 @@ let run: IntroRun = IDLE;
 let hostRegistered = false;
 let chunkLoaded = false;
 let coldAtOpen = false;
+let openedOnGraph = false;
 let ready = false;
 let beatTimer: ReturnType<typeof setTimeout> | null = null;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
@@ -97,8 +98,13 @@ export function markGraphChunkLoaded() {
   chunkLoaded = true;
 }
 
-export function isGraphChunkLoaded() {
-  return chunkLoaded;
+/**
+ * This document was opened straight on /graph, and the chart's code started downloading with it
+ * (`constellation-modules.ts`). The code can then be here before the host mounts, but it was
+ * still fetched for this open, so the first host counts it as cold.
+ */
+export function markOpenedOnGraph() {
+  openedOnGraph = true;
 }
 
 /** Whether the chart's code had to be fetched for this open (read by `open-report.ts`). */
@@ -114,9 +120,11 @@ export function openWasCold() {
  */
 export function registerIntroHost() {
   hostRegistered = true;
-  // The host mounts with the page shell, before `preloadConstellation` can start the chunk, so
-  // this is the moment "was the chart's code already here" has an honest answer for the open.
-  coldAtOpen = !chunkLoaded;
+  // The host mounts with the page shell, before `preloadConstellation` starts the chunk for a
+  // visit from inside the app, so this is the moment "was the chart's code already here" has an
+  // honest answer for the open. A page opened straight on /graph says so itself.
+  coldAtOpen = !chunkLoaded || openedOnGraph;
+  openedOnGraph = false;
   bindVisibility();
   startLateFallback();
   return () => {
@@ -290,6 +298,7 @@ export function __resetIntroForTests() {
   hostRegistered = false;
   chunkLoaded = false;
   coldAtOpen = false;
+  openedOnGraph = false;
   suppressed = false;
   resetIntro();
 }
