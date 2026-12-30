@@ -2,14 +2,14 @@
  * The panel's Home: what's due, and who was touched lately.
  *
  * "Due" is exactly the reminders page's Today view — pending, due on or before the viewer's
- * today — through the same `dueDaySql`, so the panel and /reminders can never disagree about
- * what's due.
+ * today — through the same `dueDaySql`, in the same order (`dueOrderSql`), so the panel and
+ * /reminders can never disagree about what's due.
  */
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders } from "@/db/schema";
 import { dueDayOf, resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
-import { dueDaySql } from "@/lib/reminders-page-query";
+import { dueDaySql, dueOrderSql } from "@/lib/reminders-page-query";
 import { surfaceTierLock } from "@/lib/surface-visibility";
 import type { HomeResponse } from "./contract";
 import { CONTACT_RESULT_COLUMNS } from "./search";
@@ -66,7 +66,7 @@ async function loadDue(
         sql`${dueDaySql(tz)} <= ${today}::date`
       )
     )
-    .orderBy(asc(reminders.dueDate), asc(reminders.id))
+    .orderBy(...dueOrderSql(tz, today, true))
     .limit(DUE_LIMIT);
 
   return {

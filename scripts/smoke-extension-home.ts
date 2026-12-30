@@ -1,8 +1,8 @@
 /**
  * The panel's Home (what's due, who you touched lately), its search, and Done with Undo.
  *
- * Home's "due" must be the reminders page's Today view exactly (pending, on or before the
- * viewer's today) or the panel and /reminders disagree about what the user owes. Done is the
+ * Home's "due" must be the reminders page's Today view exactly (the same reminders, in the
+ * same order) or the panel and /reminders disagree about what the user owes. Done is the
  * app's own `completeReminder`, so it ends the matching follow-up too; Undo is a snapshot that
  * comes back from the browser, so what it may say and whose rows it may touch are pinned here.
  *
@@ -24,6 +24,7 @@ import type {
 } from "../src/lib/extension/contract";
 import { loadHome } from "../src/lib/extension/home";
 import { keywordSearch } from "../src/lib/extension/search";
+import { queryRemindersPage } from "../src/lib/reminders-page-query";
 import { invalidateHiddenSurfaceKeys, setSurfaceTiers } from "../src/lib/surface-visibility";
 import { checker } from "./smoke/check";
 
@@ -143,22 +144,42 @@ run(async () => {
   const titles = due.map((r) => r.title);
   check("the list is capped at 10", due.length === 10, String(due.length));
   check("…but the total is exact: 11 overdue + 1 today", start.dueReminderTotal === 12, String(start.dueReminderTotal));
-  check("oldest first", titles[0] === "Overdue 1", titles[0]);
-  check("overdue rows say so", due[0]?.overdue === true);
+  check("today's comes first, however many are overdue", titles[0] === "Due today", titles[0]);
+  check("…and isn't called overdue, while the rest are", due.every((r, i) => r.overdue === i > 0));
+  const amaras = due.find((r) => r.title === "Overdue 1");
+  const cleos = due.find((r) => r.title === "Overdue 2");
   check(
     "a reminder carries its contact, with their photo",
-    due[0]?.contact?.fullName === "Amara Osei" && due[0].contact.photoUrl === "https://media.example.com/amara.jpg",
-    JSON.stringify(due[0]?.contact)
+    amaras?.contact?.fullName === "Amara Osei" && amaras.contact.photoUrl === "https://media.example.com/amara.jpg",
+    JSON.stringify(amaras?.contact)
   );
   check(
     "…the shared photo when that is the one Orbit shows",
-    due[1]?.contact?.photoUrl === "https://media.example.com/cleo.jpg",
-    JSON.stringify(due[1]?.contact)
+    cleos?.contact?.photoUrl === "https://media.example.com/cleo.jpg",
+    JSON.stringify(cleos?.contact)
   );
-  check("a reminder without one says so", due.slice(2).every((r) => r.contact === null));
+  check("a reminder without one says so", due.every((r) => (r.contact === null) === (r !== amaras && r !== cleos)));
   check("future reminders are not due", !titles.includes("Next week"));
   check("done reminders are not due", !titles.includes("Already done"));
   check("another user's reminders never appear", !titles.includes("Someone else's"));
+
+  // What a simpler order gets wrong: three sharing one instant, which only the id settles, and
+  // one two hours after them that New York reads as the evening before.
+  const longAgo = past(30).toISOString().slice(0, 10);
+  await remindersFor([
+    ...["One", "Two", "Three"].map((n) => ({ title: `Same instant ${n}`, dueDate: new Date(`${longAgo}T00:00:00Z`) })),
+    { title: "The evening before", dueDate: new Date(`${longAgo}T02:00:00Z`) },
+  ]);
+  for (const tz of ["UTC", "America/New_York"]) {
+    const panel = await home(tz);
+    const page = await queryRemindersPage(db, USER, { view: "today", listId: null, tz }, { inboxId: null });
+    check(
+      `the first ten are the reminders page's first ten, in its order (${tz})`,
+      panel.dueReminders?.map((r) => r.id).join() === page.items.slice(0, 10).map((r) => r.id).join(),
+      `${panel.dueReminders?.map((r) => r.title)} | ${page.items.slice(0, 10).map((r) => r.title)}`
+    );
+    check("…out of the same total", panel.dueReminderTotal === page.total, `${panel.dueReminderTotal} vs ${page.total}`);
+  }
 
   console.log("\nrecent people");
   const recent = start.recentContacts;

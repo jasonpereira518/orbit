@@ -552,7 +552,10 @@ export type HomeReminder = {
 export type HomeResponse = {
   /** The viewer's day, YYYY-MM-DD. */
   today: string;
-  /** Overdue and due today, oldest first, at most 10. Null when the plan has no Reminders page. */
+  /**
+   * Due today, then overdue, in the Reminders page's own order, at most 10. Null when the plan
+   * has no Reminders page.
+   */
   dueReminders: HomeReminder[] | null;
   /** All of them: the list above is capped, this is not. 0 when the list is null. */
   dueReminderTotal: number;
