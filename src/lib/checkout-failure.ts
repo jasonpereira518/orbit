@@ -9,11 +9,10 @@ import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { reportError } from "@/lib/report-error";
 
 /**
- * `problem` is set when `checkoutFailed` answered: Orbit is at fault, and the code goes to
- * Tell Jason so the words never have to carry it. `error` alone is shown as plain words: a
- * refusal, or whatever plan switching has to say, which reports its own faults.
+ * `ref` is set when Orbit is at fault: the code goes to Tell Jason, so the words never have to
+ * carry it. `error` alone is a refusal, shown as plain words.
  */
-export type CheckoutResult = { url: string } | { error: string; problem?: { ref: string } };
+export type CheckoutResult = { url: string } | { error: string; ref?: string };
 
 /** Says nothing was charged, because that is the first thing anyone wonders. */
 const DIDNT_OPEN = "Checkout didn’t open — you haven’t been charged. This one’s on us";
@@ -28,7 +27,7 @@ export async function checkoutFailed(err: unknown, userId: string, what: string)
     message: err,
     context: { plan: what, ref },
   });
-  return { error: DIDNT_OPEN, problem: { ref } };
+  return { error: DIDNT_OPEN, ref };
 }
 
 /**

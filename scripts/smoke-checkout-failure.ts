@@ -1,7 +1,7 @@
 /**
  * Guards what a person sees when Stripe's checkout doesn't open: that they weren't charged,
  * that it is Orbit's fault, and one press to tell Jason. The reference code never appears in
- * the words; it travels in `problem.ref` to Jason and in `error_events` to the admin console.
+ * the words; it travels in `ref` to Jason and in `error_events` to the admin console.
  * A refusal (not on sale, Lifetime) is words for the person and stays plain.
  *
  * The real actions and buttons run, against a throwaway PGlite database. Only the two Stripe
@@ -65,11 +65,11 @@ async function main() {
 
   console.log("a failed checkout");
   const res = await checkoutFailed(new Error("Stripe returned no checkout URL"), "demo-user", "pro");
-  if (!("error" in res) || !res.problem) throw new Error(`no problem on ${JSON.stringify(res)}`);
+  if (!("error" in res) || !res.ref) throw new Error(`no code on ${JSON.stringify(res)}`);
   check("says they weren’t charged, and whose fault it is", res.error === WORDS, res.error);
-  check("the code rides beside the words", /^[0-9a-f]{8}$/.test(res.problem.ref), res.problem.ref);
+  check("the code rides beside the words", /^[0-9a-f]{8}$/.test(res.ref), res.ref);
   const row = await newestRow();
-  check("the same code is on the row", (row?.context as { ref?: string }).ref === res.problem.ref, row);
+  check("the same code is on the row", (row?.context as { ref?: string }).ref === res.ref, row);
   check("the row the ops sweep pages on", row?.source === "stripe.checkout" && row.userId === "demo-user", row);
 
   const stripe = getStripe();
@@ -94,7 +94,7 @@ async function main() {
       session = create;
       const before = await rows();
       const got = await call();
-      const ref = "problem" in got ? got.problem?.ref : undefined;
+      const ref = "error" in got ? got.ref : undefined;
       check(`${name}, ${how}: the plain words and a code`, "error" in got && got.error === WORDS && /^[0-9a-f]{8}$/.test(ref ?? ""), got);
       const last = await newestRow();
       check(`${name}, ${how}: reported`, (await rows()) === before + 1 && last.kind === kind && (last.context as { ref?: string }).ref === ref, last);
@@ -158,14 +158,14 @@ async function main() {
   const unreported = await rows();
   await setCompedPlan("demo-user", "lifetime");
   const lifetime = await startSubscriptionCheckout("orbit");
-  check("Lifetime: words alone", "error" in lifetime && lifetime.error.startsWith("You have Orbit Lifetime") && !("problem" in lifetime), lifetime);
+  check("Lifetime: words alone", "error" in lifetime && lifetime.error.startsWith("You have Orbit Lifetime") && lifetime.ref === undefined, lifetime);
   check("Lifetime: nothing is reported", (await rows()) === unreported);
   await setCompedPlan("demo-user", null);
   delete process.env.STRIPE_SECRET_KEY;
   const before = await rows();
   for (const [name, call] of actions) {
     const got = await call();
-    check(`${name}: words alone`, "error" in got && got.error === "Checkout isn’t open yet. Check back shortly." && !("problem" in got), got);
+    check(`${name}: words alone`, "error" in got && got.error === "Checkout isn’t open yet. Check back shortly." && got.ref === undefined, got);
   }
   for (const [name, make] of buttons) {
     const view = await press(make());
@@ -174,16 +174,46 @@ async function main() {
   check("nothing is reported for a refusal", (await rows()) === before);
 
   console.log("a call that throws");
+  const BROKE = "Checkout didn’t openIt may work if you try againTell Jason";
   process.env.STRIPE_SECRET_KEY = "sk_test_smoke_placeholder";
   // The read before Stripe is outside the action's own `try`, so this rejects the whole call.
   await db.execute(sql`alter table user_settings rename to user_settings_away`);
   try {
     for (const [name, make] of buttons) {
       const view = await press(make());
-      check(`${name}: stays up and says so`, view.alert()?.textContent === "Checkout didn’t open — try again" && view.host.querySelector("button") !== null, view.alert()?.textContent ?? view.host.innerHTML);
+      check(`${name}: stays up and says so, with Tell Jason`, view.alert()?.textContent === BROKE && view.host.querySelector("button") !== null, view.alert()?.textContent ?? view.host.innerHTML);
     }
   } finally {
     await db.execute(sql`alter table user_settings_away rename to user_settings`);
+  }
+
+  // What the browser is left with in production: a digest, or no answer at all.
+  const connect = g.orbitDrizzlePglite;
+  const breakReads = (err: Error) => {
+    g.orbitDrizzlePglite = () => {
+      throw err;
+    };
+  };
+  try {
+    for (const [name, make] of buttons) {
+      let sent = "";
+      g.fetch = async (_url: unknown, init?: { body?: unknown }) => {
+        sent = String(init?.body);
+        return new Response("{}", { status: 200 });
+      };
+      breakReads(Object.assign(new Error("An error occurred in the Server Components render."), { digest: "4031337" }));
+      const broke = await press(make());
+      check(`${name}: a thrown error’s code stays off the screen`, broke.alert()?.textContent === BROKE && !broke.host.innerHTML.includes("4031337"), broke.host.innerHTML);
+      await broke.click(/Tell Jason/);
+      await until(() => broke.alert()?.textContent?.startsWith("Jason knows") === true);
+      check(`${name}: and reaches Jason`, sent.includes("4031337"), sent);
+
+      breakReads(new TypeError("Failed to fetch"));
+      const away = await press(make());
+      check(`${name}: with no connection, nothing to press`, away.alert()?.textContent === "Couldn’t reach OrbitCheck your connection and try again" && away.alert()?.querySelector("button") === null, away.alert()?.outerHTML);
+    }
+  } finally {
+    g.orbitDrizzlePglite = connect;
   }
 
   if (failures) throw new Error(`${failures} checkout failure check(s) failed`);

@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { startCreditPackCheckout } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
 import { InlineError } from "@/components/ui/error-card";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
 import { cn } from "@/lib/utils";
@@ -23,10 +24,12 @@ export function BuyPackButton({
   label?: string;
 }) {
   const [pending, start] = useTransition();
-  const [error, setError] = useState<{ words: string; ref?: string } | null>(null);
+  const [error, setError] = useState<{ words: string; ref?: string | null } | null>(null);
+  // A refusal has no `ref` at all and is only words. Anything else is a card, code or not.
+  const broke = error?.ref !== undefined;
   return (
     // The card takes a line of its own, so it doesn't sit beside its neighbours in a row.
-    <div className={cn("inline-flex flex-col gap-1", error?.ref && "w-full items-start")}>
+    <div className={cn("inline-flex flex-col gap-1", broke && "w-full items-start")}>
       <Button
         size={size}
         variant={variant}
@@ -42,9 +45,10 @@ export function BuyPackButton({
                 window.location.href = result.url;
                 return;
               }
-              setError({ words: result.error, ref: result.problem?.ref });
+              setError({ words: result.error, ref: result.ref });
             } catch (err) {
-              setError({ words: friendlyError(err, "Checkout didn’t open — try again") });
+              const words = friendlyError(err, "Checkout didn’t open — try again");
+              setError({ words, ref: takeRef(words) });
             }
           });
         }}
@@ -52,7 +56,7 @@ export function BuyPackButton({
         {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
         {pending ? "Opening checkout…" : label}
       </Button>
-      {error?.ref ? (
+      {error && broke ? (
         // The color is set here because this can sit in a line of muted text.
         <InlineError signedIn problem={error} className="text-foreground" />
       ) : error ? (

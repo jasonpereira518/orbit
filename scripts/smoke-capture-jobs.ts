@@ -612,6 +612,7 @@ async function main() {
 
     const view = toCaptureJobView((await db.query.captureJobs.findFirst({ where: eq(captureJobs.id, stored.id) }))!);
     check("the job the page reads", view.error === words, String(view.error));
+    check("  with the code beside the words, for Tell Jason", view.ref === "a1b2c3d4", String(view.ref));
     const [pending] = await listPendingCapturesFor(USER);
     const listed = pending?.kind === "job" ? pending.error : undefined;
     check("the pending list in the history", listed === words, JSON.stringify(pending));

@@ -144,7 +144,7 @@ export function ScanQrHandoff({
         setError("That code expired. Generate a new one.");
         return;
       }
-      if (watch.error) toast.failure({ error: watch.error });
+      if (watch.error) toast.failure({ error: watch.error, ref: watch.ref });
       setPages(watch.pages);
       if (watch.state === "done" && watch.job) {
         stopped = true;
@@ -167,7 +167,7 @@ export function ScanQrHandoff({
     const res = await finishScanHandoffAction(token);
     setFinishing(false);
     if (!res.ok || !res.job) {
-      toast.error(res.ok ? "Couldn’t find those pages — try again?" : res.error);
+      toast.failure(res.ok ? { error: "Couldn’t find those pages — try again?" } : res);
       return;
     }
     finish(res.job);

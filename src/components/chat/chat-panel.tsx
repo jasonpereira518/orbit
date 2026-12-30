@@ -109,6 +109,7 @@ import { AnswerToolbar, FollowUps, PeopleFold } from "@/components/chat/cards/an
 import { photosById, recsForIds, rolesById, type CardPeople } from "@/lib/chat-card-data";
 import type { ChatPerson } from "@/components/chat/chat-markdown";
 import { Button } from "@/components/ui/button";
+import { InlineError } from "@/components/ui/error-card";
 import { Textarea } from "@/components/ui/textarea";
 import {
   DropdownMenu,
@@ -155,7 +156,6 @@ import {
   turnStore,
 } from "@/lib/chat-turn-resume";
 import { OrbitArt } from "@/components/brand/orbit-art";
-import { rememberRef } from "@/lib/error-ref";
 
 export type ThreadSummary = {
   id: string;
@@ -256,8 +256,8 @@ type AssistantMessage = {
   persisted?: boolean;
   /** The user cut this answer short. */
   stopped?: boolean;
-  /** The stream failed partway, with this message; what arrived before it stays on screen. */
-  failed?: string;
+  /** The stream failed partway, with these words; what arrived before it stays on screen. */
+  failed?: { words: string; ref?: string | null };
   /**
    * What this answer's `::people` / `::list` blocks show, from the stream. Absent on a
    * reloaded answer, whose lists are stored expanded and whose people are `recommendations`.
@@ -1462,7 +1462,7 @@ export function ChatPanel({
                 // The person is in another chat; this one's question was not answered. The
                 // server drops a new chat that never got an answer, so its row goes too.
                 smoother.cancel();
-                toast.error(`A chat in the background didn’t finish: ${message}`);
+                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref });
                 if (createdHere) setThreads((prev) => prev.filter((t) => t.id !== activeId));
                 return;
               }
@@ -1471,12 +1471,11 @@ export function ChatPanel({
                 // say what went wrong beneath it, and put the question back to try again,
                 // rather than wiping everything the person just watched happen.
                 smoother.flush();
-                patch((m) => ({ ...m, streaming: false, failed: message }));
+                patch((m) => ({ ...m, streaming: false, failed: { words: message, ref } }));
               } else {
                 // Nothing arrived; there is nothing to keep or reveal into.
                 smoother.cancel();
-                if (ref) rememberRef(message, ref);
-                toast.error(message);
+                toast.failure({ error: message, ref });
                 setMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId));
               }
               // Not over a follow-up typed in the meantime.
@@ -1686,8 +1685,7 @@ export function ChatPanel({
             onError: (message, ref) => {
               if (controller.signal.aborted) return;
               smoother.cancel();
-              if (ref) rememberRef(message, ref);
-              toast.error(message);
+              toast.failure({ error: message, ref });
             },
           },
           controller.signal
@@ -2984,9 +2982,10 @@ const AssistantBubble = memo(function AssistantBubble({
           </p>
         )}
         {msg.failed && (
-          <p role="alert" className="text-xs text-destructive">
-            {msg.failed.replace(/[.!?]?$/, ".")} This turn wasn’t saved — your question is back in the box to try again.
-          </p>
+          <InlineError
+            problem={{ ...msg.failed, detail: "This turn wasn’t saved — your question is back in the box to try again" }}
+            className="text-foreground"
+          />
         )}
         {/* People the prose didn't place (recruiters, answers from before blocks): the same
             fold, after the answer rather than ahead of it. */}

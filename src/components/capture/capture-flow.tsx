@@ -31,6 +31,7 @@ import { CaptureSaved } from "@/components/capture/capture-saved";
 import { CaptureSummary, choicesFromSuggestions, suggestionsFromChoices } from "@/components/capture/capture-summary";
 import type { OpportunityReviewItem } from "@/lib/capture/types";
 import { CAPTURE_MODES, CaptureTabs, capturePanelId, captureTabId, type CaptureMode } from "@/components/capture/capture-tabs";
+import { InlineError } from "@/components/ui/error-card";
 import { replaceSearchParam } from "@/components/ui/segmented-control";
 import { NotesLibraryUpload } from "@/components/capture/notes-library-upload";
 import type { DriveCaptureConfig } from "@/components/capture/drive-capture-button";
@@ -416,13 +417,13 @@ export function CaptureFlow({
         }
         // The gate's own words (allowance spent, payment clearing) say more than the generic
         // key message; any other key-shaped error reads as the plain missing-key case.
-        toast.error(
+        const words =
           denial && denial !== "key_required"
             ? res.error
             : isMissingAiApiKeyError(res.error)
               ? MISSING_AI_API_KEY_MESSAGE
-              : res.error
-        );
+              : res.error;
+        toast.failure({ error: words, ref: res.ref });
         return;
       }
       seedCaptureJob(res.job, { force: true });
@@ -661,8 +662,13 @@ export function CaptureFlow({
       )}
 
       {job?.status === "failed" && phase === "input" && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-sm">
-          <span>{job.error ?? "Couldn’t finish that capture"}</span>
+        // Orbit’s own fault is a card, which is an alert itself. Anything else is only words.
+        <div role={job.ref ? undefined : "alert"} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-sm">
+          {job.error && job.ref ? (
+            <InlineError problem={{ words: job.error, ref: job.ref }} />
+          ) : (
+            <span>{job.error ?? "Couldn’t finish that capture"}</span>
+          )}
           <div className="flex gap-2">
             {job.result ? (
               <button type="button" className="font-medium text-primary hover:underline" onClick={() => void save(job.id)}>
@@ -941,7 +947,7 @@ function SummaryStep({
       onStartOver={onStartOver}
       onBack={onBack}
       saving={busy}
-      error={job.status === "failed" ? job.error : null}
+      error={job.status === "failed" && job.error ? { words: job.error, ref: job.ref } : null}
       headerSlot={headerSlot}
       hasMeeting={Boolean(job.meetingSessionId)}
       meetingExtraCount={meetingExtraCount}

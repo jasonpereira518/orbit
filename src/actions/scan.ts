@@ -73,7 +73,7 @@ export async function mintScanHandoffAction() {
 
 export type HandoffWatch =
   | { state: "expired" }
-  | { state: "waiting" | "uploading" | "ready" | "done"; pages: number; error: string | null; job: CaptureJobView | null };
+  | { state: "waiting" | "uploading" | "ready" | "done"; pages: number; error: string | null; ref: string | null; job: CaptureJobView | null };
 
 /**
  * Desktop poll: what the phone has done so far. The text lives on the job; this reports
@@ -87,12 +87,12 @@ export async function watchScanHandoffAction(token: string, captureJobId: string
     const job = row ? toCaptureJobView(row) : null;
     const grant = await handoffJobFor(userId, token);
     if (!grant) {
-      if (job && job.status === "transcribed") return { ok: true, watch: { state: "done", pages: job.blocks.length, error: null, job } };
+      if (job && job.status === "transcribed") return { ok: true, watch: { state: "done", pages: job.blocks.length, error: null, ref: null, job } };
       return { ok: true, watch: { state: "expired" } };
     }
     const pages = job?.blocks.length ?? 0;
     const state = grant.status === "uploading" ? "uploading" : pages > 0 ? "ready" : "waiting";
-    return { ok: true, watch: { state, pages, error: grant.error, job } };
+    return { ok: true, watch: { state, pages, error: grant.error, ref: grant.ref, job } };
   } catch (err) {
     return { ok: false as const, ...(await actionFailure(err, "Couldn’t check on your phone — try again?", "scan.watch-scan-handoff-action")) };
   }

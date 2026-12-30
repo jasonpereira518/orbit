@@ -83,6 +83,8 @@ export type ImportJobSnapshot = {
   step?: { index: number; total: number };
   cancelling?: boolean;
   error?: string;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  ref?: string | null;
   /**
    * Set only when `error` came from an `isUserFacingError` catch — a message written on
    * purpose to be read, not raw driver/server text. `failureText` (see `src/lib/errors.ts`)
@@ -578,6 +580,7 @@ async function runServerOwnedImportJob(
       status: "failed",
       progress: null,
       error: status.errorMessage || "Import failed",
+      ref: status.errorRef,
     });
     return;
   }
@@ -809,6 +812,8 @@ export function startImportJob(
     } catch (err) {
       if (snapshot?.id !== jobId) return;
       cancelJobId = null;
+      // What an action handed back has its own code; of a thrown one, production leaves the digest.
+      const { ref, digest } = (err ?? {}) as { ref?: string | null; digest?: string };
       setSnapshot({
         id: jobId,
         kind,
@@ -816,6 +821,7 @@ export function startImportJob(
         status: "failed",
         progress: null,
         error: err instanceof Error ? err.message : "Import failed",
+        ref: ref ?? digest,
         userFacingError: isUserFacingError(err),
       });
     }

@@ -186,7 +186,7 @@ export async function startPlanSwitch(target: PurchasablePlan): Promise<Checkout
   const userId = await requireUserId();
   if (!isCheckoutConfigured()) return { error: CHECKOUT_COPY.notOpen };
   const result = await createPlanSwitchUrl(userId, target);
-  return result.ok ? { url: result.url } : { error: result.error };
+  return result.ok ? { url: result.url } : { error: result.error, ref: result.ref };
 }
 
 /**

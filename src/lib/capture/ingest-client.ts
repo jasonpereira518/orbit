@@ -76,6 +76,8 @@ export type CaptureUploadResult =
   | {
       ok: false;
       error: string;
+      /** The code of the server's report, when the failure was one. Never shown. */
+      ref?: string | null;
       status: number;
       retryAfterSec: number | null;
       /** The caller's signal fired. Nothing went wrong, so nothing should be said. */
@@ -255,6 +257,7 @@ async function postCapturePart(
             res.status === 413
             ? `That upload is too large to send — try fewer or smaller files`
             : "Couldn’t read that file — try again?",
+      ref: typeof body.ref === "string" ? body.ref : null,
     };
   }
   return {

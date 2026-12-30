@@ -84,19 +84,21 @@ run(async () => {
       check("another user's import is an error, not its progress", other.status === 500 && !("rowsProcessed" in otherBody), JSON.stringify(otherBody));
     }
 
-    console.log("\nA failure stored with a code reads clean...");
+    console.log("\nA failure stored with a code reads clean, with the code beside it...");
     {
       const words = "Couldn’t read that file";
       await db.update(imports).set({ status: "failed", errorMessage: `${words} (ref a1b2c3d4)` }).where(eq(imports.id, mineImport!.id));
-      const progress = (await getImportJobStatus(mineImport!.id)).errorMessage;
-      check("in an import's progress", progress === words, String(progress));
+      const clean = (row: { errorMessage: string | null; errorRef: string | null } | null) =>
+        row?.errorMessage === words && row.errorRef === "a1b2c3d4";
+      const progress = await getImportJobStatus(mineImport!.id);
+      check("in an import's progress", clean(progress), JSON.stringify(progress));
       const asType = (importType: string) => db.update(imports).set({ importType }).where(eq(imports.id, mineImport!.id));
       await asType(GMAIL_SCAN_IMPORT_TYPE);
-      const gmail = (await getGmailScanStatus(mineImport!.id))?.errorMessage;
-      check("in a Gmail scan's status", gmail === words, String(gmail));
+      const gmail = await getGmailScanStatus(mineImport!.id);
+      check("in a Gmail scan's status", clean(gmail), JSON.stringify(gmail));
       await asType(OUTLOOK_SCAN_IMPORT_TYPE);
-      const outlook = (await getOutlookScanStatus(mineImport!.id))?.errorMessage;
-      check("in an Outlook scan's status", outlook === words, String(outlook));
+      const outlook = await getOutlookScanStatus(mineImport!.id);
+      check("in an Outlook scan's status", clean(outlook), JSON.stringify(outlook));
     }
   } finally {
     await db.delete(captureJobs).where(eq(captureJobs.id, mineJob!.id));

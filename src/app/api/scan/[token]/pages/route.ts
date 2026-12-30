@@ -11,6 +11,7 @@ import {
   recordHandoffError,
   recordHandoffTranscript,
 } from "@/lib/scan-handoff";
+import { withReference } from "@/lib/errors";
 import { reportAndContinue, reportedFailure } from "@/lib/report-error";
 import { z } from "zod";
 
@@ -145,7 +146,7 @@ export async function POST(
       userId: handoff.userId,
       extra: { handoffId: handoff.id, pages: files.length },
     });
-    await recordHandoffError(handoff.id, message).catch(
+    await recordHandoffError(handoff.id, withReference(message, ref)).catch(
       reportAndContinue({ where: "route.scan-pages.record", userId: handoff.userId }, undefined)
     );
     return NextResponse.json({ error: message, ref }, { status: 422 });

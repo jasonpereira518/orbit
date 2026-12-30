@@ -49,7 +49,7 @@ import { deleteEventConnection } from "@/lib/events/connections";
 import { purgeUserData } from "@/lib/user-data";
 import { deleteEmailIntelData } from "@/lib/email-intel/store";
 import { DISCONNECT_DELETE_CATEGORIES } from "@/lib/data-categories";
-import { type ActionResult, asActionResult, storedWords, UserFacingError } from "@/lib/errors";
+import { type ActionResult, asActionResult, splitReference, UserFacingError } from "@/lib/errors";
 import { demoWorkspaceEmail, isDemoWorkspace } from "@/lib/demo-workspace";
 import { demoGmailConnectionStatus } from "@/lib/demo-workspace-connections";
 import { recordDemoRecruiterScan } from "@/lib/demo-workspace-actions";
@@ -340,11 +340,14 @@ export type GmailScanStatus = {
   messagesScanned: number;
   discoveryComplete: boolean;
   errorMessage: string | null;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  errorRef: string | null;
   updatedAt: string;
 };
 
 function toScanStatus(row: typeof imports.$inferSelect): GmailScanStatus {
   const stats = row.stats || {};
+  const failed = splitReference(row.errorMessage);
   return {
     importId: row.id,
     status: row.status,
@@ -353,7 +356,8 @@ function toScanStatus(row: typeof imports.$inferSelect): GmailScanStatus {
     recruitersFound: stats.recruitersFound ?? 0,
     messagesScanned: stats.messagesScanned ?? 0,
     discoveryComplete: Boolean(stats.discoveryComplete),
-    errorMessage: storedWords(row.errorMessage),
+    errorMessage: failed.message || null,
+    errorRef: failed.ref,
     updatedAt: row.updatedAt.toISOString(),
   };
 }

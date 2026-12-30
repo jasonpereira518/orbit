@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { startSubscriptionCheckout } from "@/actions/billing";
 import { InlineError } from "@/components/ui/error-card";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { planCopy } from "@/lib/plan-copy";
 import type { BillingPeriod, PurchasablePlan } from "@/lib/plans/plan-config";
@@ -30,7 +31,9 @@ export function SubscriptionCheckoutButton({
   className?: string;
 }) {
   const [pending, start] = useTransition();
-  const [error, setError] = useState<{ words: string; ref?: string } | null>(null);
+  const [error, setError] = useState<{ words: string; ref?: string | null } | null>(null);
+  // A refusal has no `ref` at all and is only words. Anything else is a card, code or not.
+  const broke = error?.ref !== undefined;
   const copy = planCopy(plan);
   const label = `Start ${copy.name.replace("Orbit ", "")} — ${copy.price[period].amount}/${period === "annual" ? "year" : "month"}`;
 
@@ -49,10 +52,11 @@ export function SubscriptionCheckoutButton({
                 window.location.href = result.url;
                 return;
               }
-              setError({ words: result.error, ref: result.problem?.ref });
+              setError({ words: result.error, ref: result.ref });
             } catch (err) {
               // A dropped connection rejects the call, which would otherwise take the page down.
-              setError({ words: friendlyError(err, "Checkout didn’t open — try again") });
+              const words = friendlyError(err, "Checkout didn’t open — try again");
+              setError({ words, ref: takeRef(words) });
             }
           });
         }}
@@ -64,7 +68,7 @@ export function SubscriptionCheckoutButton({
         {pending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
         {pending ? "Opening checkout…" : label}
       </button>
-      {error?.ref ? (
+      {error && broke ? (
         // This card is dark in both themes, so the error card takes the dark theme's colors.
         <InlineError signedIn problem={error} className="dark text-[#e8f3f1]" />
       ) : error ? (

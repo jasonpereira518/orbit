@@ -21,7 +21,9 @@
  *     production Next.js replaces a thrown Server Action message with a digest, so that
  *     shape shows a paragraph about Server Components; in development it shows raw
  *     provider bodies. Use `friendlyError(err, "<copy>")`.
- *   - No `toast.error(res.error)` where `res` can carry a code. Use `toast.failure(res)`.
+ *   - No `toast.error(res.error)` where `res` can carry a code. Use `toast.failure(res)`. The same
+ *     when the words are wrapped (`reworded(res.error)`), one side of a `?:`, or were given a
+ *     name first: `toast.failure({ error: reworded(res.error), ref: res.ref })`.
  *   - `toast` comes from `@/lib/toast`, never straight from sonner, which would show an error
  *     with no button and nothing in the bell.
  *
@@ -55,11 +57,19 @@ function walk(dir: string): string[] {
  * matched to its error; `toast.failure(res)` takes both.
  */
 const CODED_ACTIONS = walk("src/actions")
-  .filter((file) => /\b(?:actionFailure|reportedFailure)\(/.test(readFileSync(file, "utf8")))
+  .filter((file) => /\b(?:actionFailure|reportedFailure|checkoutFailed)\(/.test(readFileSync(file, "utf8")))
   .map((file) => basename(file, ".ts"));
 // A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
 if (!CODED_ACTIONS.length) throw new Error("no action returns a code — have the helpers been renamed?");
 const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
+
+/** Words read off a result that no code ever comes with, by file and the expression itself. */
+const NEVER_CODED = new Map<string, string>([
+  ["src/components/chat/chat-panel.tsx oauth.message", "fixed words for the reason in the address after Gmail’s sign-in"],
+  ["src/components/outreach/bulk-action-bar.tsx quality.blocking[0].message", "what is wrong with a draft, for the person to fix"],
+  ["src/components/outreach/campaign-workspace.tsx latest.message", "written by the search itself, which stores no code"],
+]);
+const allowed = new Set<string>();
 
 /** What a file takes from sonner itself. */
 const SONNER_IMPORT = /\b(?:import|export)\s([^;]*?)\sfrom\s+["']sonner["']/g;
@@ -278,6 +288,42 @@ function argumentsFor(fn: ts.SignatureDeclaration, at: number): ts.Node[] {
   return out;
 }
 
+/** The first parameter of an `onError` handler: a stream's words, whose code is the second. */
+function handedToOnError(name: ts.Identifier): boolean {
+  for (let scope: ts.Node | undefined = name.parent; scope; scope = scope.parent) {
+    if (!ts.isFunctionLike(scope)) continue;
+    const at = scope.parameters.findIndex((p) => p.name.getText() === name.text);
+    if (at >= 0) return at === 0 && ts.isPropertyAssignment(scope.parent) && scope.parent.name.getText() === "onError";
+  }
+  return false;
+}
+
+/**
+ * Every `x.error` or `x.message` whose words this expression can show, a name followed one step
+ * back to what it was given. What `friendlyError` is handed is left out: it keeps the code itself.
+ */
+function resultWords(node: ts.Node, followed = false): (ts.PropertyAccessExpression | ts.Identifier)[] {
+  const read = (next: ts.Node) => resultWords(next, followed);
+  if (ts.isPropertyAccessExpression(node)) return /^(error|message)$/.test(node.name.text) ? [node] : [];
+  if (ts.isIdentifier(node)) {
+    if (handedToOnError(node)) return [node];
+    return followed ? [] : declared(node).flatMap((from) => resultWords(from, true));
+  }
+  if (ts.isConditionalExpression(node)) return [...read(node.whenTrue), ...read(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) {
+    // The left of `&&` only decides; every other operator can show either side.
+    const decides = node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
+    return decides ? read(node.right) : [...read(node.left), ...read(node.right)];
+  }
+  if (ts.isCallExpression(node)) {
+    return node.expression.getText() === "friendlyError" ? [] : node.arguments.flatMap(read);
+  }
+  if (ts.isFunctionLike(node)) return [];
+  const inside: ReturnType<typeof resultWords> = [];
+  ts.forEachChild(node, (child) => void inside.push(...read(child)));
+  return inside;
+}
+
 const parse = (file: string, src: string) =>
   ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 
@@ -287,6 +333,7 @@ let returnedStrings = 0;
 function checkPlainWords(file: string, src: string) {
   const tree = parse(file, src);
   const fromAction = /^src\/actions\/(?!admin)(?!.*\.test\.ts$)/.test(slashed(file));
+  const coded = IMPORTS_CODED_ACTION.test(src);
   const check = (node: ts.Node, label: string, placed: ts.Node = node): number => {
     const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
     const texts = stringsIn(node).filter(isMessage);
@@ -298,6 +345,17 @@ function checkPlainWords(file: string, src: string) {
       const callee = node.expression.getText();
       if (/^toast\.(error|failure|success|message|warning|info)$/.test(callee)) {
         for (const arg of node.arguments) check(arg, "");
+      }
+      if (coded && callee === "toast.error" && node.arguments[0]) {
+        for (const words of resultWords(node.arguments[0])) {
+          const known = `${slashed(file)} ${words.getText()}`;
+          if (NEVER_CODED.has(known)) {
+            allowed.add(known);
+            continue;
+          }
+          const at = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+          problems.add(`${file}:${at}  [the code is dropped — use toast.failure]  ${words.getText()}`);
+        }
       }
       // The words an action shows when it catches something: they become its `error`.
       if (fromAction && /^(actionFailure|reportedFailure)$/.test(callee) && node.arguments[1]) {
@@ -323,7 +381,6 @@ for (const file of walk(ROOT)) {
   const src = readFileSync(file, "utf8");
   checkPlainWords(file, src);
   const line = (at: number) => src.slice(0, at).split("\n").length;
-  const coded = IMPORTS_CODED_ACTION.test(src);
 
   for (const m of src.matchAll(SONNER_IMPORT)) {
     if (file !== join(ROOT, "lib", "toast.tsx") && /\btoast\b|\*/.test(m[1])) {
@@ -341,9 +398,6 @@ for (const file of walk(ROOT)) {
       problems.add(
         `${where}  [raw error text in a toast — use friendlyError]`,
       );
-    }
-    if (coded && m[1] === "error" && /^\s*[\w.]+\.error\b/.test(arg)) {
-      problems.add(`${where}  [the code is dropped — use toast.failure]`);
     }
   }
 
@@ -540,6 +594,10 @@ if (toastCalls < 250) {
 if (returnedStrings < 150) {
   // A guard on the guard: the tree reader finding nothing would pass every action.
   throw new Error(`only ${returnedStrings} strings read from the actions — has their shape changed?`);
+}
+// A guard on the guard: an entry nothing uses any more would let the next dropped code through.
+for (const known of NEVER_CODED.keys()) {
+  if (!allowed.has(known)) problems.add(`${known}  [no longer used — take it off NEVER_CODED]`);
 }
 if (problems.size) {
   console.error(`\n${problems.size} message(s) break the house voice:\n`);

@@ -31,7 +31,7 @@ import {
 import { internalFetch } from "@/lib/internal-auth";
 import { trackCaptureDiscarded, trackCaptureFailed } from "@/lib/capture-events";
 import { reportError } from "@/lib/report-error";
-import { storedWords } from "@/lib/errors";
+import { splitReference } from "@/lib/errors";
 
 export type CaptureJobRow = typeof captureJobs.$inferSelect;
 
@@ -82,11 +82,14 @@ export type CaptureJobView = {
   decisions: CaptureDecisions;
   noteBatchId: string | null;
   error: string | null;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  ref: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export function toCaptureJobView(row: Omit<CaptureJobRow, "sourceText">): CaptureJobView {
+  const failed = splitReference(row.error);
   return {
     id: row.id,
     status: row.status,
@@ -105,7 +108,8 @@ export function toCaptureJobView(row: Omit<CaptureJobRow, "sourceText">): Captur
     result: row.result ?? null,
     decisions: row.decisions ?? {},
     noteBatchId: row.noteBatchId,
-    error: storedWords(row.error),
+    error: failed.message || null,
+    ref: failed.ref,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
