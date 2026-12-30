@@ -146,7 +146,7 @@ from        Overdue follow-up and Radar
 | A person's written description | see below |
 
 - **Projects need a new marker.** One AI call reads mail, notes and meetings together, and the stored "detected from" is the model's guess. Extraction will record whether mail was in its input. Projects without that record are held back until the next run.
-- **Descriptions stop being fed subject lines.** One written before that change, for a person with mail rows, is held back until it is rewritten.
+- **Descriptions stop being fed subject lines.** One written before that change, for a person with mail rows, is held back until it is rewritten: when the person is refreshed, or when something new about them is saved. Opening their page doesn't rewrite it, because Orbit writes these only on request.
 - **Counts and dates stay** ("last in touch Nov 18"), because they carry no mail text.
 - **The conversation "summary" column is written by many importers**, so each source is listed as Orbit-written or raw. A source that isn't listed is treated as raw and held back.
 
