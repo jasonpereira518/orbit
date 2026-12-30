@@ -4,18 +4,21 @@ import {
   contactIdentities,
   contacts,
   emailSends,
+  interactions,
   type EmailAttachmentRef,
   type EmailFailureKind,
   type EmailOrigin,
 } from "@/db/schema";
-import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
-import { SEND_SUBJECT_MAX } from "@/lib/chat-send";
+import { cleanMessage, DRAFT_MAX_CHARS } from "@/lib/chat-draft";
+import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND } from "@/lib/chat-send";
 import { hasBlobTokenInEnv } from "@/lib/contact-avatar";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import type { ComposeChannel } from "@/lib/compose-text";
 import { contactSearchCondition } from "@/lib/contact-search-rank";
 import { verifyAttachmentRefs, type AttachmentFailure, type AttachmentInput } from "@/lib/email/attachments";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { ENQUEUE_COPY, enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
+import { normalizeRecipients } from "@/lib/email/recipients";
 import {
   listReplyTargets,
   replySubject,
@@ -23,6 +26,8 @@ import {
   type ReplyTarget,
   type ResolvedReply,
 } from "@/lib/email/reply-targets";
+import { isUuid } from "@/lib/ids";
+import { channelFromHistory } from "@/lib/message-format";
 import { getSendCapability, resolveSender, type MailboxId, type SendCapability } from "@/lib/email/sender";
 import { loadEmailSettings } from "@/lib/email/settings";
 import { appendSignature } from "@/lib/email/signature";
@@ -54,8 +59,33 @@ export type ComposeContext = {
     avatarUrl: string | null;
     /** Primary email first, then identity emails; lowercased and deduped. */
     emails: string[];
+    linkedinUrl: string | null;
+    phone: string | null;
+    /** Where the two of you last wrote to each other. */
+    lastChannel: ComposeChannel | null;
   } | null;
 };
+
+/** A contact's addresses: primary email first, then identity emails; lowercased and deduped. */
+async function contactAddresses(userId: string, contactId: string, primary: string | null): Promise<string[]> {
+  const db = await getDb();
+  const identities = await db
+    .select({ value: contactIdentities.value })
+    .from(contactIdentities)
+    .where(
+      and(
+        eq(contactIdentities.userId, userId),
+        eq(contactIdentities.contactId, contactId),
+        eq(contactIdentities.kind, "email")
+      )
+    );
+  const emails: string[] = [];
+  for (const e of [primary, ...identities.map((i) => i.value)]) {
+    const v = e?.trim().toLowerCase();
+    if (v && !emails.includes(v)) emails.push(v);
+  }
+  return emails;
+}
 
 /** Null for a contact that isn't this user's. */
 export async function getComposeContext(userId: string, contactId: string | null): Promise<ComposeContext | null> {
@@ -70,38 +100,38 @@ export async function getComposeContext(userId: string, contactId: string | null
       preferredName: contacts.preferredName,
       firstName: contacts.firstName,
       email: contacts.email,
+      linkedinUrl: contacts.linkedinUrl,
+      phone: contacts.phone,
       avatarUrl: clientAvatarUrlSql.as("avatar_url"),
     })
     .from(contacts)
     .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
   if (!row) return null;
-  const identities = await db
-    .select({ value: contactIdentities.value })
-    .from(contactIdentities)
-    .where(
-      and(
-        eq(contactIdentities.userId, userId),
-        eq(contactIdentities.contactId, contactId),
-        eq(contactIdentities.kind, "email")
-      )
-    );
-  const emails: string[] = [];
-  for (const e of [row.email, ...identities.map((i) => i.value)]) {
-    const v = e?.trim().toLowerCase();
-    if (v && !emails.includes(v)) emails.push(v);
-  }
+  // Only once the contact is confirmed as this user's.
+  const [emails, recent, replyTargets] = await Promise.all([
+    contactAddresses(userId, contactId, row.email),
+    db
+      .select({ type: interactions.interactionType })
+      .from(interactions)
+      .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)))
+      .orderBy(desc(interactions.interactionDate))
+      .limit(25),
+    listReplyTargets(userId, contactId),
+  ]);
   return {
     capability,
     signature,
     attachmentsAvailable,
-    // Only once the contact is confirmed as this user's.
-    replyTargets: await listReplyTargets(userId, contactId),
+    replyTargets,
     contact: {
       id: row.id,
       name: row.preferredName || row.fullName,
       firstName: row.firstName,
       avatarUrl: row.avatarUrl,
       emails,
+      linkedinUrl: row.linkedinUrl,
+      phone: row.phone,
+      lastChannel: channelFromHistory(recent.map((r) => r.type)),
     },
   };
 }
@@ -171,6 +201,8 @@ export type ComposeInput = {
   scheduledFor?: string;
   /** A reply key from ComposeContext.replyTargets or a pending row's replyKey (P5). */
   replyTo?: string;
+  /** `follow_up` is honoured only for this contact's own address; omitted = `compose`. */
+  origin?: "compose" | "follow_up";
 };
 
 export type ComposeResult =
@@ -191,14 +223,33 @@ const ATTACHMENT_REFUSAL: Record<AttachmentFailure["reason"], EnqueueRefusal> = 
   not_found: "file_missing",
 };
 
+/**
+ * The name a follow-up goes to, or null when it isn't one: the contact has to be this user's,
+ * with one of their addresses in To. Sending a follow-up closes that person's reminders, so
+ * the client's word isn't enough.
+ */
+async function followUpName(userId: string, contactId: string | null, to: string[]): Promise<string | null> {
+  if (!isUuid(contactId)) return null;
+  const recipients = normalizeRecipients({ to });
+  if (!recipients.ok) return null;
+  const db = await getDb();
+  const contact = await db.query.contacts.findFirst({
+    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
+    columns: { email: true, fullName: true, preferredName: true },
+  });
+  if (!contact) return null;
+  const emails = await contactAddresses(userId, contactId, contact.email);
+  return recipients.to.some((a) => emails.includes(a)) ? contact.preferredName || contact.fullName : null;
+}
+
 /** Queue a composed email: cleaned, signed, sent after the undo window. */
 export async function sendComposed(userId: string, input: ComposeInput): Promise<ComposeResult> {
-  const body = sanitizeDraft(input.body);
+  const body = cleanMessage(input.body);
   if (!body) return { ok: false, reason: "empty_body", message: ENQUEUE_COPY.empty_body };
   if (Array.from(body).length > DRAFT_MAX_CHARS) {
-    return { ok: false, reason: "too_long", message: "That message is too long to send" };
+    return { ok: false, reason: "too_long", message: TOO_LONG_TO_SEND };
   }
-  const subject = (sanitizeDraft(input.subject) ?? "").replace(/\s+/g, " ").trim();
+  const subject = (cleanMessage(input.subject) ?? "").replace(/\s+/g, " ").trim();
   if (Array.from(subject).length > SEND_SUBJECT_MAX) {
     return { ok: false, reason: "too_long", message: "That subject is too long" };
   }
@@ -229,17 +280,18 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     }
   }
   const { signature } = await loadEmailSettings(userId);
+  const followUp = input.origin === "follow_up" ? await followUpName(userId, input.contactId, input.to) : null;
   const queued = await enqueueEmail(userId, {
     to: input.to,
     cc: input.cc,
     bcc: input.bcc,
-    subject: reply ? replySubject(reply.subject) : subject,
+    subject: reply ? replySubject(reply.subject) : subject || (followUp ? `Following up · ${followUp}` : ""),
     bodyText: appendSignature(body, signature),
     inReplyToRfcId: reply?.rfcMessageId ?? null,
     inReplyToSendId: reply?.inReplyToSendId ?? null,
     threadId,
     fromName: input.fromName,
-    origin: "compose",
+    origin: followUp ? "follow_up" : "compose",
     originRef: input.contactId,
     provider: input.provider,
     delayMs: UNDO_DELAY_MS,
@@ -259,8 +311,10 @@ export type PendingSend = {
   failureKind: EmailFailureKind | null;
   origin: EmailOrigin;
   bodyText: string;
-  /** Set when this is a scheduled send (P4), not one waiting out its undo window. */
+  /** Set when this is a scheduled send (P4), not one waiting out its undo window or for a retry. */
   scheduledFor: string | null;
+  /** An attempt failed and Orbit will try again. `failureKind` is `ambiguous` if it may have arrived. */
+  retrying: boolean;
   attachments: { filename: string; size: number; pathname: string }[];
   /** Edit keeps the reply: resolves to this row's own reply fields (P5). */
   replyKey: string | null;
@@ -304,9 +358,10 @@ export async function listContactPendingSends(userId: string, contactId: string)
     origin: r.origin,
     bodyText: r.bodyText,
     scheduledFor:
-      r.status === "queued" && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000
+      r.status === "queued" && r.attempts === 0 && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000
         ? r.sendAt.toISOString()
         : null,
+    retrying: r.status === "queued" && r.attempts > 0,
     attachments: r.attachments.map((a) => ({ filename: a.filename, size: a.size, pathname: a.blobKey })),
     replyKey: r.inReplyToRfcId ? `copy:${r.id}` : null,
   }));
@@ -330,7 +385,15 @@ export async function retryFailedSend(userId: string, sendId: string, fromName: 
   if (!RETRYABLE_ORIGINS.has(old.origin)) {
     return { ok: false, reason: "not_retryable", message: "Retry that from where you sent it" };
   }
+  // From the mailbox it was written in or not at all: `enqueueEmail` falls back to another one,
+  // and a reply's thread only exists in its own.
+  const provider = old.provider === "demo" ? undefined : old.provider;
+  const sender = await resolveSender(userId, provider);
+  if (!sender.ok || sender.provider !== old.provider || sender.fromEmail.toLowerCase() !== old.fromEmail.toLowerCase()) {
+    return { ok: false, reason: "not_connected", message: `Reconnect ${old.fromEmail} to send that again` };
+  }
   const queued = await enqueueEmail(userId, {
+    provider,
     to: old.to,
     cc: old.cc,
     bcc: old.bcc,

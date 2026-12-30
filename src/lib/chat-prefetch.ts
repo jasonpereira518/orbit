@@ -22,6 +22,7 @@ import { getDb } from "@/db";
 import { actionItems, contacts } from "@/db/schema";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
 import { listEventsForUser, type EventListRow } from "@/lib/events/store";
+import { eventDay } from "@/lib/events/wall-clock";
 import { getInboxListId } from "@/lib/reminder-lists";
 import type { ReminderRow } from "@/lib/reminders-page";
 import { queryRemindersPage } from "@/lib/reminders-page-query";
@@ -134,20 +135,20 @@ export function renderCommitments(rows: CommitmentRow[], total: number): string 
   return capLines(`${total} open, newest first:`, lines, PREFETCH_CAPS.commitments);
 }
 
-function eventLine(e: EventListRow): string {
+function eventLine(e: EventListRow, tz: string): string {
   const where = [line(e.venue, 60), line(e.city, 40)].filter(Boolean).join(", ");
   const roster = e.attendeeCount
     ? ` · ${e.attendeeCount} on the roster, ${e.connectedCount} of them in your contacts`
     : "";
-  return `- [event_id=${e.id}] ${line(e.title, 120) || "Untitled"} · ${ymd(e.startsAt) ?? "no date"}${where ? ` · ${where}` : ""}${e.role === "hosted" ? " · the user hosts it" : ""}${roster}`;
+  return `- [event_id=${e.id}] ${line(e.title, 120) || "Untitled"} · ${eventDay(e.startsAt, e.timezone, tz) ?? "no date"}${where ? ` · ${where}` : ""}${e.role === "hosted" ? " · the user hosts it" : ""}${roster}`;
 }
 
 /** The user's next and most recent events, with how much of each roster they know. */
-export function renderEvents(upcoming: EventListRow[], past: EventListRow[]): string | null {
+export function renderEvents(upcoming: EventListRow[], past: EventListRow[], tz = "UTC"): string | null {
   if (!upcoming.length && !past.length) return null;
   const lines = [
-    ...(upcoming.length ? ["Coming up:", ...upcoming.map(eventLine)] : []),
-    ...(past.length ? ["Recently:", ...past.map(eventLine)] : []),
+    ...(upcoming.length ? ["Coming up:", ...upcoming.map((e) => eventLine(e, tz))] : []),
+    ...(past.length ? ["Recently:", ...past.map((e) => eventLine(e, tz))] : []),
   ];
   return capLines("The user's events (use event_id when one is named):", lines, PREFETCH_CAPS.events);
 }
@@ -194,10 +195,10 @@ async function loadCommitments(userId: string) {
   };
 }
 
-async function loadEvents(userId: string, now: Date) {
+async function loadEvents(userId: string, tz: string, now: Date) {
   const [upcoming, past] = await Promise.all([
-    listEventsForUser(userId, EVENT_ROWS_EACH_WAY, { when: "upcoming", now }),
-    listEventsForUser(userId, EVENT_ROWS_EACH_WAY, { when: "past", now }),
+    listEventsForUser(userId, EVENT_ROWS_EACH_WAY, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, EVENT_ROWS_EACH_WAY, { when: "past", now, tz }),
   ]);
   if (!upcoming.length && !past.length) return null;
   const ids = new Map([...upcoming, ...past].map((e) => [e.id, e.title]));
@@ -205,7 +206,7 @@ async function loadEvents(userId: string, now: Date) {
   // Checked only once there is something to show: resolving visibility can read the account
   // row, and most questions come from accounts with no events at all.
   if (!(await isSurfaceLive(userId, "page.events"))) return null;
-  return { text: renderEvents(upcoming, past), ids };
+  return { text: renderEvents(upcoming, past, tz), ids };
 }
 
 /**
@@ -220,7 +221,7 @@ export async function loadChatPrefetch(
   const [reminders, commitments, events] = await Promise.all([
     loadReminders(userId, options.tz, now).catch(() => ({ text: null, rows: [] as ReminderRow[] })),
     loadCommitments(userId).catch(() => null),
-    loadEvents(userId, now).catch(() => null),
+    loadEvents(userId, options.tz, now).catch(() => null),
   ]);
   return {
     reminders: reminders.text,

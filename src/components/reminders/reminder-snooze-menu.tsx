@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Clock } from "lucide-react";
 import { MonthCalendar, toLocalYmd } from "@/components/ui/date-picker";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -23,7 +23,12 @@ export function ReminderSnoozeMenu({
   triggerClassName,
   triggerLabel,
   align = "end",
+  heading = "Snooze until",
+  icon: Icon = Clock,
 }: {
+  /** The popover's small heading; chat's contact card says "Remind me". */
+  heading?: string;
+  icon?: typeof Clock;
   /** The viewer's today, YYYY-MM-DD (from the server's page). */
   today: string;
   open: boolean;
@@ -33,7 +38,7 @@ export function ReminderSnoozeMenu({
   disabled?: boolean;
   triggerClassName?: string;
   /** Visible text; omit for an icon-only trigger. */
-  triggerLabel?: string;
+  triggerLabel?: ReactNode;
   align?: "start" | "center" | "end";
 }) {
   const presets = snoozePresets(today);
@@ -72,15 +77,15 @@ export function ReminderSnoozeMenu({
           triggerClassName
         )}
       >
-        <Clock className="size-3.5" />
+        <Icon className="size-3.5" aria-hidden />
         {triggerLabel}
       </PopoverTrigger>
       <PopoverContent
         align={align}
-        className="w-auto rounded-2xl border border-border/70 bg-card p-2 shadow-lg ring-0"
+        className="w-auto panel p-2 shadow-lg ring-0"
       >
         <p className="px-2 pb-1 pt-0.5 text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-          Snooze until
+          {heading}
         </p>
         <ul className="mb-2">
           {options.map((o) => (

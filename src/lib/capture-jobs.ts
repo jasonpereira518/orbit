@@ -821,6 +821,7 @@ export async function discardCaptureJobRow(
     // Stop pressed on a half-uploaded job is still the person discarding it; the id is the
     // dedupe key, so a repeated press is one event.
     trackCaptureDiscarded(rows[0], rows[0].result?.items?.length ?? 0);
+    await moveUploadParts(rows[0], ["merged", "failed"], "discarded");
     return true;
   }
   if (opts.tombstone) {
@@ -853,7 +854,23 @@ export async function restoreCaptureJobRow(userId: string, id: string): Promise<
       )
     )
     .returning();
+  if (row) await moveUploadParts(row, ["discarded"], "merged");
   return row ?? null;
+}
+
+/**
+ * The files of a multi-file upload share the fate of the one job they are reviewed as. Left at
+ * `merged`, a thrown-away upload still counted as captured and its files were refused for good.
+ * A file already saved is a capture of its own and stays.
+ */
+async function moveUploadParts(row: CaptureJobRow, from: CaptureJobStatus[], to: CaptureJobStatus): Promise<void> {
+  const parts = row.result?.parts;
+  if (!parts?.length) return;
+  const db = await getDb();
+  await db
+    .update(captureJobs)
+    .set({ status: to, updatedAt: new Date() })
+    .where(and(eq(captureJobs.userId, row.userId), inArray(captureJobs.id, parts), inArray(captureJobs.status, from)));
 }
 
 // ---------------------------------------------------------------------------------------

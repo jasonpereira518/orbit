@@ -55,6 +55,14 @@ async function main() {
   const allDay = labels([{ startAt: at("2026-11-17T05:00:00Z"), endAt: null, allDay: true }]);
   check("an all-day event takes the day", allDay[0]?.startsWith("Wednesday November 18") === true, JSON.stringify(allDay));
 
+  // As calendars store one: a date at UTC midnight with an exclusive end, which is the evening
+  // before in New York.
+  const wholeDay = (from: string, to: string): BusyEvent => ({ startAt: at(`${from}T00:00:00Z`), endAt: at(`${to}T00:00:00Z`), allDay: true });
+  const outTuesday = labels([wholeDay("2026-11-17", "2026-11-18")]);
+  check("an all-day event takes its own date, not the day before or after", outTuesday[0] === "Wednesday November 18, in the morning", JSON.stringify(outTuesday));
+  const outAllWeek = labels([wholeDay("2026-11-16", "2026-11-21")]);
+  check("a week away takes every day of it", outAllWeek[0] === "Monday November 23, in the morning", JSON.stringify(outAllWeek));
+
   const declined = labels([ev("2026-11-17T15:00:00Z", "2026-11-17T22:00:00Z", { selfResponse: "declined" })]);
   check("a declined meeting does not make the user busy", declined[0] === "Tuesday November 17, in the morning", JSON.stringify(declined));
 

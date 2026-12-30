@@ -43,6 +43,7 @@ import {
   buildActivityQuery,
   emailActivitySince,
   markEmailActivitySynced,
+  runMailboxPass,
   syncEmailActivity,
 } from "../src/lib/email-activity-server";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -355,7 +356,42 @@ async function dbChecks() {
   check("after a pass, the next one resumes from when that pass started", next.getTime() === passStart.getTime(), `got ${next.toISOString()}`);
   await markEmailActivitySynced(USER, new Date(Date.now() - 400 * day));
   const stale = await emailActivitySince(USER);
+  const stale0 = (await db.query.gmailConnections.findFirst({ where: eq(gmailConnections.userId, USER) }))?.syncCursor?.mailboxSyncedAt;
   check("an idle connection never replays more than the first window", Date.now() - stale.getTime() <= (EMAIL_ACTIVITY_FIRST_SYNC_DAYS * day) + 60_000);
+
+  section("A mailbox with more pages than one pass reads");
+  // Gmail lists newest first, so a watermark moved after five pages skipped the oldest mail for good.
+  const cursorNow = async () =>
+    (await db.query.gmailConnections.findFirst({ where: eq(gmailConnections.userId, USER) }))?.syncCursor ?? {};
+  const asked: Array<string | null> = [];
+  const paged = (pages: number, broken?: string) => ({
+    getAccessToken: async () => "fake",
+    listPage: async (_t: string, o: { pageToken?: string | null }) => {
+      asked.push(o.pageToken ?? null);
+      if (broken && o.pageToken === broken) throw new Error("Gmail 400: invalid page token");
+      const n = Number((o.pageToken ?? "p1").slice(1));
+      return { messages: [], nextPageToken: n < pages ? `p${n + 1}` : null };
+    },
+    fetchHeaders: async () => [],
+  });
+  const idle = await runMailboxPass(USER, ME, paged(1) as never);
+  check("with nobody to match, the watermark stays where it was", !idle.searched && (await cursorNow()).mailboxSyncedAt === stale0, `${stale0}`);
+
+  const [again] = await db.insert(contacts).values({ userId: USER, fullName: "Sarah Chen", email: SARAH }).returning();
+  await db.insert(contactIdentities).values({ userId: USER, contactId: again.id, kind: "email", value: SARAH }).onConflictDoNothing();
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const half = await cursorNow();
+  check("five of seven pages read: the watermark has not moved", half.mailboxSyncedAt === stale0 && asked.length === 5, `${asked.join(",")} ${half.mailboxSyncedAt}`);
+  check("and the place is kept", half.mailboxPage?.pageToken === "p6", JSON.stringify(half.mailboxPage));
+  asked.length = 0;
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const whole = await cursorNow();
+  check("the next pass reads the last two pages", asked.join(",") === "p6,p7", asked.join(","));
+  check("then the watermark moves to when the FIRST pass started", whole.mailboxSyncedAt === half.mailboxPage?.startedAt && !whole.mailboxPage, JSON.stringify(whole));
+
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const failed = await runMailboxPass(USER, ME, paged(7, "p6") as never).then(() => false, () => true);
+  check("a saved place Gmail no longer accepts is dropped, not retried forever", failed && !(await cursorNow()).mailboxPage);
   await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
 
   await db.delete(contacts).where(eq(contacts.userId, USER));

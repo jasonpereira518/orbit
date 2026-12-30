@@ -66,26 +66,24 @@ export function CampaignExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl rounded-3xl p-6 sm:p-7">
-        <DialogHeader className="space-y-1">
+      <DialogContent className="sm:max-w-xl">
+        <DialogHeader>
           <div className="flex items-center gap-2">
-            <DialogTitle className="text-xl font-[family-name:var(--font-display)] text-ink">
-              Export Campaign Prospects
-            </DialogTitle>
+            <DialogTitle>Export campaign prospects</DialogTitle>
             <Badge variant="outline" className="rounded-full text-xs">
               {count} {count === 1 ? "prospect" : "prospects"}
             </Badge>
           </div>
-          <DialogDescription className="text-xs text-muted-foreground">
+          <DialogDescription>
             Export {campaignName} prospects and outreach drafts to your preferred tool.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-3 py-3">
+        <div className="grid gap-3">
           {/* CSV Download Card */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 transition-colors hover:border-primary/40 hover:shadow-xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground/5 text-foreground">
                 <FileSpreadsheet className="h-5 w-5" />
               </div>
               <div>
@@ -107,9 +105,9 @@ export function CampaignExportDialog({
           </div>
 
           {/* Google Sheets Card */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 transition-colors hover:border-primary/40 hover:shadow-xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground/5 text-foreground">
                 <Table className="h-5 w-5" />
               </div>
               <div>
@@ -128,8 +126,8 @@ export function CampaignExportDialog({
             >
               {copiedSheets ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  Copied!
+                  <Check className="h-3.5 w-3.5 text-success" />
+                  Copied
                 </>
               ) : (
                 <>
@@ -141,13 +139,13 @@ export function CampaignExportDialog({
           </div>
 
           {/* Notion Card */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border/80 bg-card p-4 transition-colors hover:border-primary/40 hover:shadow-xs">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-card p-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-foreground/5 text-foreground">
                 <FileText className="h-5 w-5" />
               </div>
               <div>
-                <h4 className="text-sm font-semibold text-ink">Notion Database Table</h4>
+                <h4 className="text-sm font-semibold text-ink">Notion table</h4>
                 <p className="text-xs text-muted-foreground">
                   Copies a Markdown table. In Notion, paste (Cmd+V) on any blank line to create a database.
                 </p>
@@ -162,8 +160,8 @@ export function CampaignExportDialog({
             >
               {copiedNotion ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  Copied Table!
+                  <Check className="h-3.5 w-3.5 text-success" />
+                  Copied
                 </>
               ) : (
                 <>
@@ -177,27 +175,25 @@ export function CampaignExportDialog({
 
         {/* Quick Sample Preview */}
         {prospects.length > 0 && (
-          <div className="rounded-2xl border border-border/60 bg-muted/30 p-3 text-xs">
+          <div className="rounded-xl border border-border/60 bg-muted/30 p-3 text-xs">
             <span className="font-medium text-muted-foreground">Preview includes:</span>
             <div className="mt-1 flex flex-wrap gap-1.5 text-2xs text-ink">
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Name & Title</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Company & Location</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Email & LinkedIn</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Match Score %</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Alumni / Education</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">News Catalysts</span>
-              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Draft Intros</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Name and title</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Company and location</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Email and LinkedIn</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Match score</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Education</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Recent news</span>
+              <span className="rounded-md bg-card px-2 py-0.5 border border-border/40">Drafts</span>
             </div>
           </div>
         )}
 
-        <DialogFooter className="pt-2">
+        <DialogFooter>
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             onClick={() => onOpenChange(false)}
-            className="rounded-full text-xs"
           >
             Close
           </Button>
