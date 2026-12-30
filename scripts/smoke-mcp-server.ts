@@ -621,6 +621,10 @@ run(async () => {
   };
   const healthy = await listing();
   await db.execute(sql`DELETE FROM assistant_connections WHERE user_id = ${USER}`);
+  // Caught here so the report itself can be checked. It is a warning, written once a minute.
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(String(args[0]));
   // Refuses this account's rows only, so nothing else in the database notices.
   await db.execute(sql`ALTER TABLE assistant_connections ADD CONSTRAINT smoke_refuse CHECK (user_id <> ${sql.raw(`'${USER}'`)}) NOT VALID`);
   resetAssistantSeenThrottle();
@@ -630,9 +634,14 @@ run(async () => {
     () => true,
     () => false
   );
-  check("the recorder reports its own failure and does not throw", settled);
+  check(
+    "the recorder reports its own failure and does not throw",
+    settled && warnings.some((line) => line.startsWith("[orbit:mcp.record_assistant_seen]")),
+    warnings.join(" | ").slice(0, 160)
+  );
   const whileBroken = (await rowsFor(USER)).length;
   await db.execute(sql`ALTER TABLE assistant_connections DROP CONSTRAINT smoke_refuse`);
+  console.warn = warn;
   check("a failed write leaves the response as it was", broken === healthy && healthy.startsWith("200 ") && whileBroken === 0, broken.slice(0, 160));
   // No reset here: the failed write must have dropped its own throttle entry.
   await rpc(writeKey, "tools/list");
@@ -649,7 +658,10 @@ run(async () => {
     client: "claude" | "chatgpt" | "other",
     atMinute: number,
     toolCalls = 0
-  ) => recordAssistantSeen({ userId, credential, client, via: "oauth", toolCalls, now: t0 + atMinute * minute });
+  ) => {
+    const via = credential.startsWith("key:") ? ("api_key" as const) : ("oauth" as const);
+    return recordAssistantSeen({ userId, credential, client, via, toolCalls, now: t0 + atMinute * minute });
+  };
   const stamps = async (credential: string) => {
     const r = await rowFor(USER, credential);
     return {
@@ -694,6 +706,16 @@ run(async () => {
   await seen(USER, "oauth:c3", "claude", 40);
   check("…and an unnamed row takes a name once one is known", (await stamps("oauth:c3")).client === "claude");
 
+  // A name that arrives inside the window is let through, once: it may not be offered again.
+  await seen(USER, "oauth:c4", "other", 0);
+  await seen(USER, "oauth:c4", "other", 1);
+  check("an unnamed repeat is still throttled", (await stamps("oauth:c4")).seen === 0);
+  await seen(USER, "oauth:c4", "claude", 2);
+  check("the first name within five minutes is written", (await stamps("oauth:c4")).client === "claude" && (await stamps("oauth:c4")).seen === 2);
+  await seen(USER, "oauth:c4", "chatgpt", 3);
+  check("…and nothing after it until the window passes", (await stamps("oauth:c4")).client === "claude" && (await stamps("oauth:c4")).seen === 2);
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id = ${USER} AND credential = 'oauth:c4'`);
+
   await seen(USER, "oauth:c1", "other", 35, 1);
   await seen(USER, "oauth:c2", "claude", 45);
   check(
@@ -717,6 +739,43 @@ run(async () => {
     "a later sighting leaves what was granted and read alone",
     keptRow.can_save === 1 && keptRow.read === true && keptRow.window_from === true && (await rowFor(USER, "oauth:c2"))?.canSave === true
   );
+  // A key's row says what became of the key. Orbit's own Settings revokes it, so it knows.
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id IN (${USER}, ${OTHER_USER})`);
+  resetAssistantSeenThrottle();
+  const addKey = async (userId: string, name: string, revoked = false) => {
+    const key = generateApiKey("api");
+    await db.execute(sql`
+      INSERT INTO api_keys (user_id, name, kind, prefix, key_hash, scopes, revoked_at)
+      VALUES (${userId}, ${name}, 'api', ${key.prefix}, ${key.keyHash}, '["read"]'::jsonb,
+              ${revoked ? sql`now()` : sql`NULL`})
+    `);
+    return { ...key, credential: `key:${await keyIdOf(key.token)}` };
+  };
+  const live = await addKey(USER, "  Work laptop ");
+  const gone = await addKey(USER, "Old phone", true);
+  const unnamedKey = await addKey(USER, "   ");
+  const theirs = await addKey(OTHER_USER, "Their laptop");
+  const missingKey = "key:00000000-0000-4000-8000-000000000000";
+  const keyCredentials = [live.credential, gone.credential, unnamedKey.credential, theirs.credential, missingKey, "key:not-a-uuid", "key:null"];
+  for (const credential of [...keyCredentials, "oauth:c1"]) await seen(USER, credential, "claude", 0);
+  const keyList = await rowsFor(USER).catch((err: unknown) => String(err));
+  check("a malformed key credential does not break the list", Array.isArray(keyList) && keyList.length === 8, String(keyList).slice(0, 160));
+  const keyFacts = (credential: string) => {
+    const r = Array.isArray(keyList) ? keyList.find((c) => c.credential === credential) : undefined;
+    return r ? `${r.revoked} ${r.keyName}` : "missing";
+  };
+  check("a live key is listed under its name", keyFacts(live.credential) === "false Work laptop", keyFacts(live.credential));
+  check("a revoked key stays listed, as revoked", keyFacts(gone.credential) === "true Old phone", keyFacts(gone.credential));
+  check("an empty key name is no name", keyFacts(unnamedKey.credential) === "false null", keyFacts(unnamedKey.credential));
+  check("a key no longer on file counts as revoked", keyFacts(missingKey) === "true null" && keyFacts("key:not-a-uuid") === "true null" && keyFacts("key:null") === "true null");
+  check("another account's key is never looked up", keyFacts(theirs.credential) === "true null", keyFacts(theirs.credential));
+  check("a sign-in has no key to revoke", keyFacts("oauth:c1") === "false null", keyFacts("oauth:c1"));
+  check(
+    "nothing secret about a key comes with the list",
+    [live, gone, unnamedKey].every((k) => !JSON.stringify(keyList).includes(k.prefix) && !JSON.stringify(keyList).includes(k.keyHash))
+  );
+
+  await db.execute(sql`DELETE FROM api_keys WHERE user_id = ${OTHER_USER}`);
   await db.execute(sql`DELETE FROM assistant_connections WHERE user_id IN (${USER}, ${OTHER_USER})`);
   await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`mcp:${USER}`}`);
 

@@ -34,7 +34,7 @@ export function AssistantConnectionsList() {
 
   return (
     <section aria-labelledby="your-assistants">
-      <h3 id="your-assistants" className="text-sm font-medium text-ink">
+      <h3 id="your-assistants" className="mb-2 text-sm font-medium text-ink">
         Your assistants
       </h3>
       <ul>
@@ -48,7 +48,8 @@ export function AssistantConnectionsList() {
               description={
                 <>
                   {connectionStatus(connection)}
-                  <span className="block text-xs">{connectionOrigin(connection)}</span>
+                  {/* A key's name is the person's own, and can be one long word. */}
+                  <span className="block text-xs wrap-anywhere">{connectionOrigin(connection)}</span>
                 </>
               }
               control={{ kind: "none" }}

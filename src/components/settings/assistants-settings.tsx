@@ -171,8 +171,6 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
         />
       </ul>
 
-      <AssistantConnectionsList />
-
       {assistant === "claude" && url ? (
         <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-xs space-y-2">
           <div className="flex items-center gap-2 font-medium text-foreground">
@@ -214,6 +212,9 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
           </p>
         </div>
       ) : null}
+
+      {/* Last on the page: it arrives after the first paint, so nothing may sit under it. */}
+      <AssistantConnectionsList />
     </div>
   );
 }

@@ -6,8 +6,8 @@ import type { AssistantConnection } from "@/lib/assistants/connections";
 import { calendarDaysBetween, formatDay } from "@/lib/dates";
 
 /**
- * Orbit isn't told when a key is deleted or an assistant removes Orbit on its own side, so one
- * that has gone this long unused is no longer called connected.
+ * Orbit isn't told when an assistant removes Orbit on its own side, so one that has gone this
+ * long unused is no longer called connected. A revoked key is known at once.
  */
 const STALE_DAYS = 30;
 
@@ -16,20 +16,22 @@ export function connectionName(client: AssistantConnection["client"]): string {
 }
 
 export function connectionStatus(
-  connection: Pick<AssistantConnection, "lastSeenAt" | "lastToolAt">,
+  connection: Pick<AssistantConnection, "lastSeenAt" | "lastToolAt" | "revoked">,
   now: Date = new Date()
 ): string {
   const used = connection.lastToolAt ?? connection.lastSeenAt;
   const days = calendarDaysBetween(used, now);
-  if (days >= STALE_DAYS) return `Last used ${formatDay(used, { now })}`;
-  return `Connected · last used ${days <= 0 ? "today" : formatDay(used, { now })}`;
+  const day = days <= 0 ? "today" : formatDay(used, { now });
+  if (connection.revoked) return `Key revoked · last used ${day}`;
+  return days >= STALE_DAYS ? `Last used ${day}` : `Connected · last used ${day}`;
 }
 
 /** What tells two rows with the same name apart. */
 export function connectionOrigin(
-  connection: Pick<AssistantConnection, "via" | "firstSeenAt">,
+  connection: Pick<AssistantConnection, "via" | "firstSeenAt" | "keyName">,
   now: Date = new Date()
 ): string {
-  const how = connection.via === "api_key" ? "API key" : "Signed in";
+  const key = connection.keyName ? `API key “${connection.keyName}”` : "API key";
+  const how = connection.via === "api_key" ? key : "Signed in";
   return `${how} · first seen ${formatDay(connection.firstSeenAt, { now })}`;
 }

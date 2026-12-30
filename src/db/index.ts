@@ -3328,7 +3328,7 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // project) and contacts.merge_undone (this contact's description may be from another's mail). The
 // three are nullable with no default: null is "not known", and undoing a merge made before this
 // restores a contact and a brief that have no such key. Also assistant_connections: one row for
-// each sign-in an assistant has used (an OAuth client or an API key). Scanned every remote ref on
+// each OAuth client or API key an assistant has used. Scanned every remote ref on
 // Dec 30 2026: main holds 263, the highest branch 266.
 export const SCHEMA_VERSION = 267;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and

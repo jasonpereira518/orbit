@@ -1,7 +1,9 @@
 /**
  * Which assistants have signed in to Orbit's MCP server, and when each last called it.
  *
- * One row is one sign-in: an OAuth client or an API key. Later tasks grant things per row, so
+ * One row is one OAuth client or one API key. That is not always one connection: Clerk's client
+ * id names an app, so two accounts of the same assistant can share a row, and an app that
+ * registers anew on each connect leaves its old row behind. Later tasks grant things per row, so
  * the row is never keyed by `client`, which is only what the caller looks like and is shown,
  * not trusted.
  *
@@ -9,9 +11,9 @@
  * called from `deferTelemetry`, reports its own failures, and writes at most once in five
  * minutes per sign-in and kind on each instance.
  */
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { assistantConnections } from "@/db/schema";
+import { apiKeys, assistantConnections } from "@/db/schema";
 import type { McpClient } from "@/lib/mcp/client";
 import { reportError } from "@/lib/report-error";
 
@@ -19,7 +21,10 @@ const SEEN_THROTTLE_MS = 5 * 60_000;
 const THROTTLE_MAX = 5000;
 
 /** (user|credential|kind) → last write on this instance. `kind` separates a plain request from a tool call. */
-const lastWrite = new Map<string, number>();
+const lastWrite = new Map<string, { at: number; named: boolean }>();
+
+/** What follows `key:` should be an `api_keys.id`; anything else would make Postgres throw. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type AssistantConnection = {
   credential: string;
@@ -29,6 +34,10 @@ export type AssistantConnection = {
   lastSeenAt: Date;
   lastToolAt: Date | null;
   canSave: boolean;
+  /** The API key's name, when it signed in with one that has a name. */
+  keyName: string | null;
+  /** Its API key has been revoked or is no longer on file. Never true for an OAuth sign-in. */
+  revoked: boolean;
 };
 
 /**
@@ -55,10 +64,12 @@ export async function recordAssistantSeen(input: {
   const now = input.now ?? Date.now();
   const usedTool = input.toolCalls > 0;
   const key = `${input.userId}|${input.credential}|${usedTool ? "tool" : "seen"}`;
+  const named = input.client !== "other";
   const previous = lastWrite.get(key);
-  if (previous !== undefined && now - previous < SEEN_THROTTLE_MS) return;
+  // A name gets through once even inside the window: it may not be offered again for a while.
+  if (previous && now - previous.at < SEEN_THROTTLE_MS && (previous.named || !named)) return;
   if (lastWrite.size >= THROTTLE_MAX) lastWrite.clear();
-  lastWrite.set(key, now);
+  lastWrite.set(key, { at: now, named });
 
   try {
     const db = await getDb();
@@ -79,7 +90,7 @@ export async function recordAssistantSeen(input: {
         set: {
           lastSeenAt: at,
           // Mostly only `initialize` names the assistant, so a later "other" keeps the name.
-          ...(input.client === "other" ? {} : { client: input.client }),
+          ...(named ? { client: input.client } : {}),
           ...(usedTool ? { lastToolAt: at } : {}),
         },
       });
@@ -101,15 +112,31 @@ export async function listAssistantConnections(userId: string): Promise<Assistan
       desc(sql`coalesce(${assistantConnections.lastToolAt}, ${assistantConnections.lastSeenAt})`),
       desc(assistantConnections.firstSeenAt)
     );
-  return rows.map((r) => ({
-    credential: r.credential,
-    client: r.client,
-    via: r.via,
-    firstSeenAt: r.firstSeenAt,
-    lastSeenAt: r.lastSeenAt,
-    lastToolAt: r.lastToolAt,
-    canSave: r.canSave === 1,
-  }));
+
+  const keyIdOf = (credential: string) => (credential.startsWith("key:") ? credential.slice(4) : null);
+  const keyIds = rows.map((r) => keyIdOf(r.credential)).filter((id) => id !== null && UUID.test(id)) as string[];
+  const keys = keyIds.length
+    ? await db.query.apiKeys.findMany({
+        where: and(eq(apiKeys.userId, userId), inArray(apiKeys.id, keyIds)),
+        columns: { id: true, name: true, revokedAt: true },
+      })
+    : [];
+
+  return rows.map((r) => {
+    const keyId = keyIdOf(r.credential);
+    const key = keys.find((k) => k.id === keyId);
+    return {
+      credential: r.credential,
+      client: r.client,
+      via: r.via,
+      firstSeenAt: r.firstSeenAt,
+      lastSeenAt: r.lastSeenAt,
+      lastToolAt: r.lastToolAt,
+      canSave: r.canSave === 1,
+      keyName: key?.name.trim() || null,
+      revoked: keyId !== null && (!key || key.revokedAt !== null),
+    };
+  });
 }
 
 /** Test seam. */

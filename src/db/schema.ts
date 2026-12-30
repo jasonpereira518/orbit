@@ -4618,8 +4618,8 @@ export const apiKeys = pgTable(
 );
 
 /**
- * One sign-in an assistant has used: `oauth:<client id>` or `key:<api key id>`. See
- * `src/lib/assistants/connections.ts`.
+ * An OAuth client or API key an assistant has used: `oauth:<client id>` or `key:<api key id>`.
+ * A client id names an app, not one connection to it. See `src/lib/assistants/connections.ts`.
  */
 export const assistantConnections = pgTable(
   "assistant_connections",

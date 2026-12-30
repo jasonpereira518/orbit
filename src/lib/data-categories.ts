@@ -102,7 +102,7 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "api",
     label: "API keys and webhooks",
     description:
-      "Personal API keys, webhook endpoints and their delivery log, the list of assistants you connected, and the browsers allowed to show Orbit notifications. Anything built against them stops working immediately.",
+      "Personal API keys, webhook endpoints and their delivery log, and the browsers allowed to show Orbit notifications. Anything built against them stops working immediately. Also clears your list of connected assistants, but doesn’t disconnect one you signed in to Orbit from: that one keeps its access.",
   },
   {
     id: "activity",

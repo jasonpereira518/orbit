@@ -21,6 +21,7 @@ import { PgTable } from "drizzle-orm/pg-core";
 import { getDb, rowsOf } from "../src/db";
 import * as schema from "../src/db/schema";
 import { purgeUserData } from "../src/lib/user-data";
+import { DATA_CATEGORY_META } from "../src/lib/data-categories";
 
 const USER = "smoke-purge-user";
 
@@ -1020,6 +1021,14 @@ async function main() {
   const sole = await db.query.recruiters.findFirst({ where: eq(schema.recruiters.id, soleRecruiterId) });
   check("a recruiter only this user linked is deleted with them", !sole);
   await db.delete(schema.recruiters).where(eq(schema.recruiters.id, recruiterId));
+
+  // Deleting the list of assistants is not deleting their access, and the dialog must not imply it.
+  const apiText = DATA_CATEGORY_META.find((c) => c.id === "api")?.description ?? "";
+  check(
+    "the delete dialog says an assistant signed in to Orbit keeps its access",
+    /stops working immediately\. .*doesn.t disconnect .*signed in to Orbit.*keeps its access/.test(apiText),
+    apiText
+  );
 
   console.log("\nAll purge checks passed.");
 }
