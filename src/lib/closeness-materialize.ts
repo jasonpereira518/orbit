@@ -1,7 +1,7 @@
 import { and, eq, isNull, lt, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { closenessCohorts, contacts, interactions, userGoals } from "@/db/schema";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened, lastTouchAggregate, scoredLastTouch } from "@/lib/interaction-provenance";
 import type {
   ClosenessCohortSnapshot,
   StoredClosenessBreakdown,
@@ -424,8 +424,9 @@ export async function rescoreContact(
     }),
     db
       .select({
-        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since})::int`,
-        total: sql<number>`count(*)::int`,
+        recent: sql<number>`count(*) filter (where ${interactions.interactionDate} >= ${since} and ${hasHappened()})::int`,
+        total: sql<number>`count(*) filter (where ${hasHappened()})::int`,
+        lastTouchAt: lastTouchAggregate(),
         ...(deepRead ? depthAggregates : {}),
       })
       .from(interactions)
@@ -474,6 +475,7 @@ export async function rescoreContact(
   const raw = computeRawCloseness(
     {
       ...contact,
+      lastInteractionAt: scoredLastTouch(contact.lastInteractionAt, touchRows[0]?.lastTouchAt),
       notes: null,
       tags: contact.contactTags.map((ct) => ct.tag.name),
       hasLoggedInteraction: total > 0,

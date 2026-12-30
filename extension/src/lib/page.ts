@@ -6,8 +6,10 @@ export type PageReadReason =
   | "no-permission"
   | "injection-failed";
 
+export type HarvestedLinkedInAvatar = { slug: string; photoUrl: string };
+
 export type PageReadResult =
-  | { ok: true; page: PageContext }
+  | { ok: true; page: PageContext; linkedinAvatars?: HarvestedLinkedInAvatar[] }
   | { ok: false; reason: PageReadReason; message: string; origin?: string };
 
 /** Pages Chrome refuses to inject into. Worth naming so the panel can say why. */
@@ -78,10 +80,24 @@ export async function readActivePage(): Promise<PageReadResult> {
 
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
-      func: () => (window as unknown as { __orbitPageContext?: unknown }).__orbitPageContext,
+      func: () => {
+        const w = window as unknown as {
+          __orbitPageContext?: unknown;
+          __orbitLinkedinAvatars?: HarvestedLinkedInAvatar[];
+        };
+        return {
+          page: w.__orbitPageContext,
+          linkedinAvatars: Array.isArray(w.__orbitLinkedinAvatars)
+            ? w.__orbitLinkedinAvatars
+            : [],
+        };
+      },
     });
 
-    const value = result?.result as PageContext | { error: string } | undefined;
+    const bundle = result?.result as
+      | { page?: PageContext | { error: string }; linkedinAvatars?: HarvestedLinkedInAvatar[] }
+      | undefined;
+    const value = bundle?.page;
     if (!value) {
       return {
         ok: false,
@@ -92,7 +108,11 @@ export async function readActivePage(): Promise<PageReadResult> {
     if ("error" in value) {
       return { ok: false, reason: "injection-failed", message: value.error };
     }
-    return { ok: true, page: value };
+    return {
+      ok: true,
+      page: value,
+      linkedinAvatars: bundle?.linkedinAvatars ?? [],
+    };
   } catch {
     // We could see the URL but not run on it — a host permission was revoked,
     // or this is a page Chrome protects. Offer the grant for its origin.
@@ -139,6 +159,55 @@ export async function scanActivePage(): Promise<{ ok: true; posts: ScannedPost[]
     if (!value) return { ok: false, message: "Couldn't read this page. Try again." };
     if ("error" in value) return { ok: false, message: value.error };
     return { ok: true, posts: value.posts };
+  } catch {
+    return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  }
+}
+
+export type HarvestConnectionsResult =
+  | { ok: true; avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+  | { ok: false; message: string };
+
+/**
+ * One step of the Connections Photo Harvester: sets a short-lived flag, injects `extract.js`
+ * (which reads visible avatars, clicks "Show more results" if present, and scrolls down), and
+ * reads back the batch.
+ */
+export async function harvestConnectionsStep(): Promise<HarvestConnectionsResult> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) return { ok: false, message: "Orbit needs your go-ahead to read this site." };
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const w = window as unknown as { __orbitHarvestAvatarsAt?: number; __orbitHarvestAvatars?: unknown };
+        w.__orbitHarvestAvatars = undefined;
+        w.__orbitHarvestAvatarsAt = Date.now();
+      },
+    });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["inject/extract.js"] });
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const w = window as unknown as { __orbitHarvestAvatarsAt?: number; __orbitHarvestAvatars?: unknown };
+        const value = w.__orbitHarvestAvatars;
+        w.__orbitHarvestAvatars = undefined;
+        w.__orbitHarvestAvatarsAt = undefined;
+        return value;
+      },
+    });
+    const value = result?.result as
+      | { avatars: HarvestedLinkedInAvatar[]; clickedMore: boolean; scrollHeight: number }
+      | { error: string }
+      | undefined;
+    if (!value) return { ok: false, message: "Couldn't read connections on this page." };
+    if ("error" in value) return { ok: false, message: value.error };
+    return {
+      ok: true,
+      avatars: value.avatars,
+      clickedMore: value.clickedMore,
+      scrollHeight: value.scrollHeight,
+    };
   } catch {
     return { ok: false, message: "Orbit needs your go-ahead to read this site." };
   }

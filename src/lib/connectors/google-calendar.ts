@@ -26,8 +26,9 @@
  */
 import { googleFetchWithRetry } from "@/lib/google-fetch";
 import type { ParsedCalendarEvent } from "@/lib/calendar-import";
-import { classifyCalendarEvent, counterpartsOf } from "@/lib/calendar-classify";
+import { classifyCalendarEvent, peopleOnEvent } from "@/lib/calendar-classify";
 import { calendarExternalIdBase } from "@/lib/ingest/external-id";
+import { occurrenceUid } from "@/lib/recurrence";
 import type { NetworkEvent } from "@/lib/ingest/events";
 import type { Engines } from "@/lib/decisions/engine";
 import { decideCalendarEvents } from "@/lib/decisions/calendar";
@@ -89,6 +90,8 @@ type GoogleEvent = {
   attendeesOmitted?: boolean;
   /** The series an instance belongs to (`singleEvents=true` expands recurrences). */
   recurringEventId?: string;
+  /** An instance's slot in its series, which a reschedule does not move. */
+  originalStartTime?: { dateTime?: string; date?: string };
   /** The Meet link Google adds itself. */
   hangoutLink?: string;
   conferenceData?: { entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
@@ -136,10 +139,16 @@ function parseWhen(when: GoogleEvent["start"]): Date | null {
  * `iCalUID` — never `id` — is the identity. It is the same string as the `UID` in an .ics
  * export of the same calendar, which is what lets a user who has both an ICS subscription and
  * this connector end up with one interaction per meeting instead of two.
+ *
+ * Every instance of a recurring series carries the SAME `iCalUID`, so on its own a year of
+ * weekly calls was one interaction. An instance takes the id the .ics expansion gives that
+ * occurrence (`occurrenceUid`, on its original slot), which keeps the two sources agreeing.
  */
 export function toParsedEvent(raw: GoogleEvent): ParsedCalendarEvent | null {
-  const uid = raw.iCalUID || raw.id;
-  if (!uid) return null;
+  const seriesOrOwnUid = raw.iCalUID || raw.id;
+  if (!seriesOrOwnUid) return null;
+  const slot = raw.recurringEventId ? parseWhen(raw.originalStartTime) ?? parseWhen(raw.start) : null;
+  const uid = slot ? occurrenceUid(seriesOrOwnUid, slot) : seriesOrOwnUid;
   return {
     uid,
     summary: raw.summary || "",
@@ -310,6 +319,15 @@ export function toStoredEvent(raw: GoogleEvent): StoredCalendarEvent | null {
   };
 }
 
+/** The recurring instances in a window read, as parsed events, for `logStartedOccurrences`. */
+export function occurrencesOf(items: GoogleEvent[]): { events: ParsedCalendarEvent[]; selfEmails: string[] } {
+  const recurring = items.filter((raw) => raw.recurringEventId && raw.status !== "cancelled");
+  return {
+    events: recurring.map(toParsedEvent).filter((e): e is ParsedCalendarEvent => e !== null),
+    selfEmails: [...new Set(recurring.flatMap(selfEmailsFrom))],
+  };
+}
+
 /** A Google window read as `calendar_events` rows. */
 export function storedEventsOf(items: GoogleEvent[]): StoredCalendarEvent[] {
   return items.map(toStoredEvent).filter((e): e is StoredCalendarEvent => e !== null);
@@ -444,8 +462,12 @@ export async function fetchCalendarPage(opts: FetchPageOptions): Promise<Calenda
  * is already tested. This function's only opinions are which identifier to key on and how to
  * phrase the note.
  */
-function toNetworkEvent(event: ParsedCalendarEvent & { start: Date }, selfEmails: string[]): NetworkEvent | null {
-  const people = counterpartsOf(event, selfEmails);
+function toNetworkEvent(
+  event: ParsedCalendarEvent & { start: Date },
+  selfEmails: string[],
+  ownName: string | null
+): NetworkEvent | null {
+  const people = peopleOnEvent(event, selfEmails, ownName);
   if (people.length === 0) return null;
   return {
     externalIdBase: calendarExternalIdBase(event.uid),
@@ -454,6 +476,7 @@ function toNetworkEvent(event: ParsedCalendarEvent & { start: Date }, selfEmails
     participants: people.map((p) => ({
       name: p.name || null,
       email: p.email || null,
+      knownOnly: p.knownOnly,
     })),
     summary: event.summary || null,
     notes: [
@@ -475,7 +498,7 @@ export function toNetworkEvents(
     if (!event.start) continue;
     const classification = classifyCalendarEvent(event, selfEmails);
     if (!classification.keep) continue;
-    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails);
+    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails, null);
     if (shaped) out.push(shaped);
   }
   return out;
@@ -484,17 +507,22 @@ export function toNetworkEvents(
 /**
  * `toNetworkEvents` with the decision model reading each event the rules would keep
  * (decisions/calendar.ts). Without Jev it is exactly `toNetworkEvents`.
+ *
+ * `own` is who the user is beyond this one connection: an invite often has a second address of
+ * theirs on it, and `selfEmails` only knows the calendar's.
  */
 export async function toNetworkEventsDecided(
   engines: Engines,
   events: ParsedCalendarEvent[],
-  selfEmails: string[]
+  calendarEmails: string[],
+  own: { emails: string[]; name: string | null }
 ): Promise<{ events: NetworkEvent[]; skippedByDecision: number; keptByDecision: number }> {
+  const selfEmails = [...calendarEmails, ...own.emails];
   const { decided, skippedByDecision, keptByDecision } = await decideCalendarEvents(engines, events, selfEmails);
   const out: NetworkEvent[] = [];
   for (const { event, classification } of decided) {
     if (!event.start || !classification.keep) continue;
-    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails);
+    const shaped = toNetworkEvent({ ...event, start: event.start }, selfEmails, own.name);
     if (shaped) out.push(shaped);
   }
   return { events: out, skippedByDecision, keptByDecision };

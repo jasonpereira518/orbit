@@ -35,39 +35,23 @@ export type MutualScoreResult = {
   reasons: string[];
 };
 
-function checkTenureOverlap(
-  start1?: number | null,
-  end1?: number | null,
-  isCurrent1?: boolean,
-  start2?: number | null,
-  end2?: number | null,
-  isCurrent2?: boolean
-): { overlaps: boolean; overlapLabel?: string } {
-  const currentYear = new Date().getFullYear();
-  const e1 = isCurrent1 ? currentYear : end1 ?? (start1 ? start1 + 2 : null);
-  const s1 = start1 ?? (e1 ? e1 - 2 : null);
+type Tenure = { startYear?: number | null; endYear?: number | null; isCurrent?: boolean };
 
-  const e2 = isCurrent2 ? currentYear : end2 ?? (start2 ? start2 + 2 : null);
-  const s2 = start2 ?? (e2 ? e2 - 2 : null);
+/** The years someone is known to have been there. A year nobody gave is not guessed. */
+function knownYears(t: Tenure): { from: number; to: number } | null {
+  const from = t.startYear ?? t.endYear;
+  const to = t.isCurrent ? new Date().getFullYear() : (t.endYear ?? t.startYear);
+  return from && to ? { from, to } : null;
+}
 
-  if (s1 != null && e1 != null && s2 != null && e2 != null) {
-    const overlapStart = Math.max(s1, s2);
-    const overlapEnd = Math.min(e1, e2);
-    if (overlapStart <= overlapEnd) {
-      const overlapLabel =
-        overlapStart === overlapEnd
-          ? `around ${overlapStart}`
-          : `${overlapStart}-${overlapEnd}`;
-      return { overlaps: true, overlapLabel };
-    }
-  }
-
-  // If both are current, they definitely overlap
-  if (isCurrent1 && isCurrent2) {
-    return { overlaps: true, overlapLabel: "currently" };
-  }
-
-  return { overlaps: false };
+/** The years two people are both known to have been there ("2022-2024"), or null. */
+function yearsTogether(a: Tenure, b: Tenure): string | null {
+  const [x, y] = [knownYears(a), knownYears(b)];
+  if (!x || !y) return null;
+  const from = Math.max(x.from, y.from);
+  const to = Math.min(x.to, y.to);
+  if (from > to) return null;
+  return from === to ? `around ${from}` : `${from}-${to}`;
 }
 
 export function scoreMutualIntroPath(
@@ -88,25 +72,21 @@ export function scoreMutualIntroPath(
   };
   const candidateOrgs: CandidateOrg[] = [];
 
-  if (candidate.company) {
-    candidateOrgs.push({
-      key: normalizeCompanyKey(candidate.company),
-      label: candidate.company,
-      isCurrent: true,
-    });
-  }
-
+  const currentKey = candidate.company ? normalizeCompanyKey(candidate.company) : "";
   for (const exp of candidate.experienceHistory || []) {
     const key = normalizeCompanyKey(exp.organization);
-    if (key && !candidateOrgs.some((o) => o.key === key)) {
-      candidateOrgs.push({
-        key,
-        label: exp.organization,
-        startYear: exp.startYear,
-        endYear: exp.endYear,
-        isCurrent: exp.isCurrent,
-      });
-    }
+    if (!key) continue;
+    candidateOrgs.push({
+      key,
+      label: exp.organization,
+      startYear: exp.startYear,
+      endYear: exp.endYear,
+      isCurrent: exp.isCurrent ?? (key === currentKey && !exp.endYear),
+    });
+  }
+  // Their history knows the years; the bare company name only fills in when it says nothing.
+  if (candidate.company && currentKey && !candidateOrgs.some((o) => o.key === currentKey)) {
+    candidateOrgs.push({ key: currentKey, label: candidate.company, isCurrent: true });
   }
 
   const candidateSharedEventIds = new Set(
@@ -124,33 +104,19 @@ export function scoreMutualIntroPath(
 
     // 1. Check company tenure overlap with contact experiences
     for (const cExp of contact.experiences || []) {
-      const matchedOrg = candidateOrgs.find((o) => o.key === cExp.organizationNormalized);
-      if (!matchedOrg) continue;
-
-      const overlapCheck = checkTenureOverlap(
-        cExp.startYear,
-        cExp.endYear,
-        cExp.isCurrent,
-        matchedOrg.startYear,
-        matchedOrg.endYear,
-        matchedOrg.isCurrent
-      );
-
-      if (overlapCheck.overlaps) {
-        candidatePoints = Math.max(candidatePoints, 22);
-        contextDescription = `Colleague at ${cExp.organization} (${overlapCheck.overlapLabel})`;
-        isDirectTenureOverlap = true;
-        break;
-      } else {
-        // Same company, but non-overlapping or unknown dates
-        const pts = cExp.isCurrent && matchedOrg.isCurrent ? 16 : 10;
-        if (pts > candidatePoints) {
-          candidatePoints = pts;
-          contextDescription =
-            cExp.isCurrent && matchedOrg.isCurrent
-              ? `Both currently at ${matchedOrg.label}`
-              : `Alumni of ${matchedOrg.label}`;
-        }
+      for (const org of candidateOrgs) {
+        if (org.key !== cExp.organizationNormalized) continue;
+        const years = yearsTogether(cExp, org);
+        const bothCurrent = Boolean(cExp.isCurrent && org.isCurrent);
+        const pts = years ? 22 : bothCurrent ? 16 : 10;
+        if (pts <= candidatePoints) continue;
+        candidatePoints = pts;
+        isDirectTenureOverlap = years !== null;
+        contextDescription = years
+          ? `Colleagues at ${cExp.organization} (${years})`
+          : bothCurrent
+            ? `Both currently at ${org.label}`
+            : `Both have worked at ${org.label}`;
       }
     }
 
@@ -173,7 +139,8 @@ export function scoreMutualIntroPath(
         const eventPoints = Math.min(18, 10 + commonEvents.length * 4);
         if (eventPoints > candidatePoints) {
           candidatePoints = eventPoints;
-          contextDescription = `Co-attended ${commonEvents.length} mutual event${commonEvents.length > 1 ? "s" : ""}`;
+          contextDescription = commonEvents.length > 1 ? `Both at ${commonEvents.length} of the same events` : "Both at the same event";
+          isDirectTenureOverlap = false;
         }
       }
     }
@@ -181,10 +148,9 @@ export function scoreMutualIntroPath(
     if (candidatePoints > 0) {
       // Weight by relationship strength
       const weightedScore = Math.round(candidatePoints * tierMultiplier);
-      const feasibility: "high" | "medium" =
-        (tier === "inner" || relScore >= 65 || isDirectTenureOverlap) && tier !== "outer"
-          ? "high"
-          : "medium";
+      // "High" is what the app words as a warm introduction, so it takes years they are known
+      // to have worked together. The same large employer, or the same event, is a maybe.
+      const feasibility: "high" | "medium" = isDirectTenureOverlap && tier !== "outer" ? "high" : "medium";
 
       if (weightedScore > highestScore) {
         highestScore = weightedScore;
@@ -207,8 +173,11 @@ export function scoreMutualIntroPath(
   highestScore = Math.min(25, highestScore);
 
   if (bestIntroPath) {
+    const { introducerName, relationshipContext, introFeasibility } = bestIntroPath;
     reasons.push(
-      `Warm introduction available via ${bestIntroPath.introducerName} (${bestIntroPath.relationshipContext})`
+      introFeasibility === "high"
+        ? `Warm introduction available via ${introducerName} (${relationshipContext})`
+        : `${introducerName} may know them (${relationshipContext})`
     );
   }
 

@@ -3,6 +3,7 @@ import { notTourExample } from "@/lib/onboarding-examples/sql";
 import type { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import { AvatarSourceRateLimitError, AvatarStorageError } from "@/lib/contact-avatar";
+import { sharedAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import type { ProfileImageSource, SharedLinkedInPhoto } from "@/lib/shared-avatars";
 import { deadlineReached } from "@/lib/time-budget";
 
@@ -58,21 +59,30 @@ END`;
 function needsWorkPredicate(userId: string, skipIds: string[]) {
   const hasLinkedIn = sql`${contacts.linkedinUrl} IS NOT NULL AND btrim(${contacts.linkedinUrl}) <> ''`;
   const hasEmail = sql`${contacts.email} IS NOT NULL AND btrim(${contacts.email}) <> ''`;
+  const hasBluesky = sql`${contacts.blueskyHandle} IS NOT NULL AND btrim(${contacts.blueskyHandle}) <> ''`;
+  const hasMastodon = sql`${contacts.mastodonAcct} IS NOT NULL AND btrim(${contacts.mastodonAcct}) <> ''`;
+  const hasX = sql`${contacts.xHandle} IS NOT NULL AND btrim(${contacts.xHandle}) <> ''`;
+  const hasWebsite = sql`${contacts.website} IS NOT NULL AND btrim(${contacts.website}) <> ''`;
   return and(
     eq(contacts.userId, userId),
     skipIds.length > 0 ? notInArray(contacts.id, skipIds) : undefined,
     or(
-      // Something to look up — a LinkedIn profile, or an email for a connected
-      // Google/Outlook account or Gravatar — and nothing usable stored. Email alone
-      // qualifies, so the backlog counter is larger than it was before those sources
-      // existed.
+      // Something to look up — LinkedIn, email, or a public social/website handle — and
+      // nothing usable stored on the contact OR in the shared pools (`sharedAvatarUrlSql`).
       //
       // A contact we already tried and failed is left alone until the cooldown
       // expires; otherwise the backlog never shrinks and every visit re-pays for it.
-      sql`(${hasLinkedIn} OR ${hasEmail})
+      sql`(${hasLinkedIn} OR ${hasEmail} OR ${hasBluesky} OR ${hasMastodon} OR ${hasX} OR ${hasWebsite})
         AND ${storedKind} IN ('none', 'unusable')
-        AND (${contacts.profileImageCheckedAt} IS NULL
-             OR ${contacts.profileImageCheckedAt} < now() - ${sql.raw(`interval '${AVATAR_RECHECK_DAYS} days'`)})
+        AND ${sharedAvatarUrlSql} IS NULL
+        AND ${contacts.profileImageSource} IS DISTINCT FROM 'upload'
+        AND (
+          (${contacts.profileImageDueAt} IS NOT NULL AND ${contacts.profileImageDueAt} <= now())
+          OR (${contacts.profileImageDueAt} IS NULL AND (
+            ${contacts.profileImageCheckedAt} IS NULL
+            OR ${contacts.profileImageCheckedAt} < now() - ${sql.raw(`interval '${AVATAR_RECHECK_DAYS} days'`)}
+          ))
+        )
         AND ${notTourExample(contacts.source)}`,
       // A usable remote photo that is not yet in durable storage. Always worth a go:
       // it costs no third-party quota, just a fetch we already know the URL for.
@@ -81,10 +91,23 @@ function needsWorkPredicate(userId: string, skipIds: string[]) {
   );
 }
 
+/** Order meaningful people first: inner -> close -> warm -> dormant -> untiered, then most recent. */
+const priorityOrderSql = sql`CASE ${contacts.closenessTier}
+  WHEN 'inner' THEN 0
+  WHEN 'close' THEN 1
+  WHEN 'warm' THEN 2
+  WHEN 'dormant' THEN 3
+  ELSE 4
+END`;
+
 export type AvatarCandidate = {
   id: string;
   linkedinUrl: string | null;
   email: string | null;
+  xHandle?: string | null;
+  blueskyHandle?: string | null;
+  mastodonAcct?: string | null;
+  website?: string | null;
   /** The stored URL, only when it is a remote photo worth caching. Never a data: URL. */
   remoteUrl: string | null;
 };
@@ -97,7 +120,7 @@ export type AvatarCandidate = {
  * doesn't answer inside it the save returns anyway and the ordinary backfill picks the
  * contact up on the next page they open — a missing photo is never worth a slow save.
  */
-export const AVATAR_INLINE_BUDGET_MS = 6_000;
+const AVATAR_INLINE_BUDGET_MS = 6_000;
 
 /**
  * The one contact, if it still needs a photo at all.
@@ -106,7 +129,7 @@ export const AVATAR_INLINE_BUDGET_MS = 6_000;
  * a contact that already has a durable photo, or has no LinkedIn URL to look one up from,
  * must cost nothing here.
  */
-export async function findAvatarCandidateById(
+async function findAvatarCandidateById(
   db: Db,
   userId: string,
   contactId: string
@@ -116,6 +139,10 @@ export async function findAvatarCandidateById(
       id: contacts.id,
       linkedinUrl: contacts.linkedinUrl,
       email: contacts.email,
+      xHandle: contacts.xHandle,
+      blueskyHandle: contacts.blueskyHandle,
+      mastodonAcct: contacts.mastodonAcct,
+      website: contacts.website,
       remoteUrl: sql<string | null>`CASE WHEN ${storedKind} = 'remote' THEN ${contacts.profileImageUrl} ELSE NULL END`,
     })
     .from(contacts)
@@ -126,13 +153,17 @@ export async function findAvatarCandidateById(
     id: row.id,
     linkedinUrl: row.linkedinUrl?.trim() || null,
     email: row.email?.trim() || null,
+    xHandle: row.xHandle?.trim() || null,
+    blueskyHandle: row.blueskyHandle?.trim() || null,
+    mastodonAcct: row.mastodonAcct?.trim() || null,
+    website: row.website?.trim() || null,
     remoteUrl: row.remoteUrl?.trim() || null,
   };
 }
 
 /**
- * Up to `limit` contacts that still need a photo, cheapest work first: remote→durable
- * caching costs no Microlink quota, so it sorts ahead of LinkedIn lookups.
+ * Up to `limit` contacts that still need a photo, cheapest & most important work first:
+ * remote->durable caching runs ahead of lookups, then inner-orbit and recently touched people.
  */
 export async function findAvatarBackfillCandidates(
   db: Db,
@@ -144,16 +175,29 @@ export async function findAvatarBackfillCandidates(
       id: contacts.id,
       linkedinUrl: contacts.linkedinUrl,
       email: contacts.email,
+      xHandle: contacts.xHandle,
+      blueskyHandle: contacts.blueskyHandle,
+      mastodonAcct: contacts.mastodonAcct,
+      website: contacts.website,
       remoteUrl: sql<string | null>`CASE WHEN ${storedKind} = 'remote' THEN ${contacts.profileImageUrl} ELSE NULL END`,
     })
     .from(contacts)
     .where(needsWorkPredicate(userId, options.skipIds))
-    .orderBy(sql`CASE WHEN ${storedKind} = 'remote' THEN 0 ELSE 1 END`, asc(contacts.id))
+    .orderBy(
+      sql`CASE WHEN ${storedKind} = 'remote' THEN 0 ELSE 1 END`,
+      priorityOrderSql,
+      sql`${contacts.lastInteractionAt} DESC NULLS LAST`,
+      asc(contacts.id)
+    )
     .limit(Math.max(1, options.limit));
   return rows.map((r) => ({
     id: r.id,
     linkedinUrl: r.linkedinUrl?.trim() || null,
     email: r.email?.trim() || null,
+    xHandle: r.xHandle?.trim() || null,
+    blueskyHandle: r.blueskyHandle?.trim() || null,
+    mastodonAcct: r.mastodonAcct?.trim() || null,
+    website: r.website?.trim() || null,
     remoteUrl: r.remoteUrl?.trim() || null,
   }));
 }
@@ -186,6 +230,15 @@ export type AvatarBatchDeps = {
     contactId: string,
     email: string
   ) => Promise<{ url: string; source: "google" | "outlook" } | null>;
+  /**
+   * Free, unmetered public social/website lookups (Bluesky, Mastodon, GitHub profile PNG,
+   * personal site JSON-LD `Person.image`). Runs ahead of quota'd LinkedIn tiers.
+   */
+  resolveFreeSocial?: (contact: AvatarCandidate) => Promise<string | null>;
+  /**
+   * Unavatar X/Twitter handle fallback (Tier 3: consumes Unavatar quota).
+   */
+  resolveXAvatar?: (contactId: string, xHandle: string) => Promise<string | null>;
   /**
    * Resolve a LinkedIn profile photo (Microlink/Unavatar); null when none is findable.
    * `{ sharedUrl }` means the shared pool holds it (`resolveLinkedInPhotoCached`): the
@@ -267,6 +320,8 @@ export async function resolveAvatarNow(
         .update(contacts)
         .set({
           profileImageUrl: photoUrl,
+          profileImageMisses: 0,
+          profileImageDueAt: null,
           ...(source ? { profileImageSource: source } : {}),
           updatedAt: new Date(),
         })
@@ -353,7 +408,26 @@ export async function runAvatarBackfillBatch(
         if (hit) ({ url: photoUrl, source } = hit);
       }
 
-      if (!photoUrl && contact.linkedinUrl) {
+      // Free unmetered public lookups run before quota'd tiers (Gravatar/Libravatar, then social/site).
+      if (!shared && !photoUrl && contact.email) {
+        const gravatar = await deps.resolveGravatar(contact.id, contact.email);
+        if (typeof gravatar === "string") {
+          photoUrl = gravatar;
+          source = "gravatar";
+        } else if (gravatar) {
+          shared = true;
+        }
+      }
+
+      if (!shared && !photoUrl && deps.resolveFreeSocial && (contact.blueskyHandle || contact.mastodonAcct || contact.website)) {
+        const social = await deps.resolveFreeSocial(contact);
+        if (social) {
+          photoUrl = social;
+          source = "public";
+        }
+      }
+
+      if (!shared && !photoUrl && contact.linkedinUrl) {
         try {
           const linkedIn = await deps.resolveLinkedIn(contact.id, contact.linkedinUrl);
           if (typeof linkedIn === "string") {
@@ -365,9 +439,8 @@ export async function runAvatarBackfillBatch(
         } catch (err) {
           if (err instanceof AvatarSourceRateLimitError) {
             rateLimitedUntil = err.resetAt;
-            // A quota'd tier (Unavatar or Microlink) never got a real look. Gravatar and
-            // Apollo are different services, so still try them — but keep the contact
-            // retryable rather than starting its cooldown.
+            // A quota'd tier (Unavatar or Microlink) never got a real look. X/Apollo are
+            // handled below; keep the contact retryable rather than starting its cooldown.
             quotaDeferred = true;
           } else {
             throw err;
@@ -375,13 +448,20 @@ export async function runAvatarBackfillBatch(
         }
       }
 
-      if (!shared && !photoUrl && contact.email) {
-        const gravatar = await deps.resolveGravatar(contact.id, contact.email);
-        if (typeof gravatar === "string") {
-          photoUrl = gravatar;
-          source = "gravatar";
-        } else if (gravatar) {
-          shared = true;
+      if (!shared && !photoUrl && contact.xHandle && deps.resolveXAvatar) {
+        try {
+          const fromX = await deps.resolveXAvatar(contact.id, contact.xHandle);
+          if (fromX) {
+            photoUrl = fromX;
+            source = "public";
+          }
+        } catch (err) {
+          if (err instanceof AvatarSourceRateLimitError) {
+            rateLimitedUntil = err.resetAt;
+            quotaDeferred = true;
+          } else {
+            throw err;
+          }
         }
       }
 

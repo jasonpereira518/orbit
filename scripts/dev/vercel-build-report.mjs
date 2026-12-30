@@ -83,19 +83,30 @@ for (const [cause, n] of [...causes].sort((a, b) => b[1] - a[1])) console.log(` 
 if (!causes.size) console.log("  none");
 
 console.log(`\nPHASES, newest ${logCount} READY builds (seconds)`);
-const empty = () => ({ "npm ci": [], "turbopack compile": [], "sentry upload": [], typescript: [], "start -> deployed": [] });
+// Seconds between the first log line matching `from` and the first later one matching `to`.
+const between = (ev, from, to) => {
+  const start = ev.findIndex((e) => from.test(e.text ?? ""));
+  const end = start === -1 ? undefined : ev.slice(start + 1).find((e) => to.test(e.text ?? ""));
+  return end ? (end.created - ev[start].created) / 1000 : null;
+};
+const regions = new Map();
+const empty = () => ({ install: [], "turbopack compile": [], "sentry upload": [], typescript: [], "start -> deployed": [] });
 const byTarget = { production: empty(), preview: empty() };
 for (const d of deployments.filter((x) => x.state === "READY").slice(0, logCount)) {
   const ev = events(d.uid);
   const text = ev.map((e) => e.text ?? "").join("\n");
   const bucket = byTarget[d.target ?? "preview"] ?? byTarget.preview;
   const done = ev.find((e) => /Deployment completed/.test(e.text ?? ""));
-  bucket["npm ci"].push(seconds(text.match(/added \d+ packages in (\d+(?:\.\d+)?)(s|ms|min)/)));
+  const region = text.match(/Running build in .*[–-] (\w+)/)?.[1] ?? "unknown";
+  regions.set(region, (regions.get(region) ?? 0) + 1);
+  bucket.install.push(between(ev, /Running "install" command/, /Detected Next\.js version/));
   bucket["turbopack compile"].push(seconds(text.match(/Compiled successfully in (\d+(?:\.\d+)?)(s|ms|min)/)));
   bucket["sentry upload"].push(seconds(text.match(/Completed runAfterProductionCompile in (\d+(?:\.\d+)?)(s|ms|min)/)));
-  bucket.typescript.push(seconds(text.match(/Finished TypeScript in (\d+(?:\.\d+)?)(s|ms|min)/)));
+  // Production only; the migration's banner is the first line after the type-check.
+  bucket.typescript.push(between(ev, /^> node scripts\/ts7\/.*tsc\.js/m, /^> tsx scripts\/migrate\.ts/m));
   bucket["start -> deployed"].push(done ? (done.created - ev[0].created) / 1000 : null);
 }
+console.log(`  regions: ${[...regions].map(([r, n]) => `${r} ${n}`).join(", ")}`);
 for (const [target, rows] of Object.entries(byTarget)) {
   console.log(`  ${target}`);
   for (const [phase, xs] of Object.entries(rows)) console.log(`      ${phase.padEnd(18)} ${fmt(xs)}`);

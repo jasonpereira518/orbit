@@ -19,6 +19,7 @@ import {
   getLinkedInPhotoQueueMetrics,
   nextPendingSlugs,
   pauseMsFor,
+  resumeLinkedInPhotoQueueIfDue,
   runLinkedInPhotoQueueTick,
   startLinkedInPhotoQueue,
   stopLinkedInPhotoQueue,
@@ -77,13 +78,21 @@ run(async () => {
   await cleanup();
 
   // a: 3 accounts, b: 2, c and d: 1 each (tie broken by slug). e already has a photo,
-  // f was blocked, g has a fresh negative row, h a stale one (so it is due again).
+  // f was blocked, g has a fresh negative row, h a stale one (so it is due again),
+  // z already has its own durable photo (so fill mode skips wasting quota on it).
   const seed = { a: 3, b: 2, d: 1, c: 1, e: 1, f: 1, g: 1, h: 1 };
   for (const [k, n] of Object.entries(seed)) {
     for (let i = 0; i < n; i++) {
       await db.insert(contacts).values({ userId: `${P}u${i}`, fullName: k, linkedinUrl: `https://www.linkedin.com/in/${P}${k}` });
     }
   }
+  await db.insert(contacts).values({
+    userId: `${P}u0`,
+    fullName: "z-already-has-photo",
+    linkedinUrl: `https://www.linkedin.com/in/${P}z`,
+    profileImageUrl: "https://example.com/z.jpg",
+    profileImageSource: "google",
+  });
   await db.insert(linkedinAvatars).values([
     { slug: `${P}e`, imageUrl: photo("e"), source: "unavatar" },
     { slug: `${P}f`, imageUrl: null, source: "unavatar", blockedAt: new Date(), blockedBy: "admin" },
@@ -138,6 +147,10 @@ run(async () => {
   check("paused again, 2 strikes, LinkedIn off ~60 min", res === "paused" && row.stats.strikes === 2 && off2 > 59 * 60_000, `${res} ${row.stats.strikes} ${off2}`);
   check("d still pending", (await rowOf("d")) === undefined);
   check("backoff caps at 6 h", pauseMsFor(10) === 6 * 3_600_000);
+  check("HTTP 999 parks direct scraping for 24 h", pauseMsFor(0, 999) === 24 * 3_600_000);
+  await db.execute(sql`UPDATE cron_runs SET stats = stats || ${JSON.stringify({ lastRefusal: 999, directOffUntil: Date.now() + 24 * 3_600_000 })}::jsonb WHERE id = ${runId}`);
+  const blockedMetrics = await getLinkedInPhotoQueueMetrics();
+  check("HTTP 999 uses honest fallback-capacity ETA", blockedMetrics.etaSource === "fallback" && blockedMetrics.etaMs !== null && blockedMetrics.dailyFallbackLimit > 0, JSON.stringify({ etaSource: blockedMetrics.etaSource, etaMs: blockedMetrics.etaMs, dailyFallbackLimit: blockedMetrics.dailyFallbackLimit }));
 
   console.log("\nResume now asks LinkedIn at once; a real answer resets strikes; Stop lands within one person...");
   resetLinkedInDirectCooldownForTesting();
@@ -168,6 +181,36 @@ run(async () => {
   check("nothing pending", (await nextPendingSlugs()).length === 0);
   m = await getLinkedInPhotoQueueMetrics();
   check("metrics: done, nothing left, no ETA", m.state === "done" && m.pending === 0 && m.etaMs === null);
+  check("metrics: global coverage counts seeded contacts", m.coverage.totalContacts >= 11 && m.coverage.withPhoto >= 2 && m.coverage.missingPhoto === m.coverage.totalContacts - m.coverage.withPhoto, JSON.stringify(m.coverage));
+
+  console.log("\nFull refresh re-checks existing photos, replaces on hit, and keeps on miss...");
+  const oldE = (await rowOf("e"))?.imageUrl;
+  const oldH = (await rowOf("h"))?.imageUrl;
+  await db.execute(sql`UPDATE linkedin_avatars SET resolved_at = now() - interval '2 days' WHERE slug LIKE ${`${P}%`}`);
+  behaviour = { [`${P}e`]: "hit" };
+  fetched = [];
+  await fallbackLeft(60);
+  const run3 = await startLinkedInPhotoQueue(noKick, { refreshAll: true });
+  res = await runLinkedInPhotoQueueTick(run3, { paceMs: 0, kick: noKick });
+  row = (await db.select().from(cronRuns).where(eq(cronRuns.id, run3)))[0];
+  check("refresh replaced e with the fresh direct photo", (await rowOf("e"))?.imageUrl === photo(`${P}e`) && (await rowOf("e"))?.imageUrl !== oldE, JSON.stringify(await rowOf("e")));
+  check("refresh kept h intact on miss instead of wiping it", (await rowOf("h"))?.imageUrl === oldH, JSON.stringify(await rowOf("h")));
+  check("refresh run finished ok and counted kept existing photo", res === "done" && row.status === "ok" && row.stats.refreshAll === true && Number(row.stats.kept) >= 1, JSON.stringify(row.stats));
+
+  console.log("\nAuto-run starts again after done when new work exists, but respects explicit Stop...");
+  await db.insert(contacts).values({ userId: `${P}u0`, fullName: "newbie", linkedinUrl: `https://www.linkedin.com/in/${P}newbie` });
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_test_auto";
+  try {
+    let autoKicked = 0;
+    const autoStarted = await resumeLinkedInPhotoQueueIfDue(Date.now(), { kick: async () => { autoKicked++; } });
+    check("auto-starts after done when pending slugs exist", autoStarted && autoKicked === 1, `${autoStarted} ${autoKicked}`);
+    await stopLinkedInPhotoQueue();
+    let stoppedKicked = 0;
+    const afterStop = await resumeLinkedInPhotoQueueIfDue(Date.now(), { kick: async () => { stoppedKicked++; } });
+    check("respects explicit admin Stop", !afterStop && stoppedKicked === 0, `${afterStop} ${stoppedKicked}`);
+  } finally {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+  }
 
   globalThis.fetch = realFetch;
   setLinkedInScrapeFetchForTests(null);

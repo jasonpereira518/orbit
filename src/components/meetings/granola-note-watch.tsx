@@ -68,7 +68,7 @@ export function GranolaNoteWatch() {
   const current = check?.since === since ? check : null;
 
   return (
-    <div role="status" className="flex items-start gap-3 rounded-2xl border border-border/70 bg-card p-4 text-sm">
+    <div role="status" className="flex items-start gap-3 panel p-4 text-sm">
       <span className="mt-0.5 grid size-5 shrink-0 place-items-center text-muted-foreground">
         {found ? <Check className="size-4 text-primary" /> : expired ? null : <Loader2 className="size-4 animate-spin" />}
       </span>

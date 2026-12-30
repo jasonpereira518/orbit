@@ -364,6 +364,7 @@ run(async () => {
     })],
     ["mcp tools/list", () => mcp(writeKey, "tools/list")],
     ["mcp search_contacts", () => tool("search_contacts", { query: "OpenAI", limit: 10 })],
+    // Marcus and David were both introduced by Sarah, so the one the user is closer to is first.
     ["mcp search_contacts (name)", () => tool("search_contacts", { query: "Sarah" })],
     ["mcp get_contact", () => tool("get_contact", { contactId: sarah.id })],
     ["mcp get_contact (missing)", () => tool("get_contact", { contactId: "00000000-0000-4000-8000-000000000000" })],

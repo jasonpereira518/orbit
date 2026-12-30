@@ -93,6 +93,24 @@ function pageGateChecks() {
   }
 }
 
+/**
+ * The composer renders nothing while Compose is hidden or unreleased, so a button that opens it
+ * must be hidden too: every file that calls `openCompose` has to ask.
+ */
+function composeGateChecks() {
+  console.log("\nevery way into the composer asks if Compose is on");
+  const callers = readdirSync("src", { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && f !== "lib/compose-events.ts")
+    .map((f) => ({ file: f, source: readFileSync(path.join("src", f), "utf8") }))
+    .filter((f) => f.source.includes("openCompose("));
+  check("the callers are found at all", callers.length >= 5, String(callers.length));
+  for (const { file, source } of callers) {
+    // Cosmo asks for the window and tells the caller when it didn't open.
+    if (file === "components/chat/voice/voice-engine.tsx") continue;
+    check(`${file} hides with Compose`, /useComposeLive|COMPOSE_SURFACE_KEY|composeLive/.test(source));
+  }
+}
+
 async function tierChecks(db: Awaited<ReturnType<typeof getDb>>) {
   console.log("\ntier rules");
   const rules = parseTierRules([
@@ -335,6 +353,7 @@ function registryChecks() {
 async function main() {
   registryChecks();
   pageGateChecks();
+  composeGateChecks();
 
   console.log("\nwrite path");
   const db = await getDb();

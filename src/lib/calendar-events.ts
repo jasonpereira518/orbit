@@ -240,17 +240,18 @@ export function pickEventForRecording(
   return scored[0].score > 0 && scored[0].score > scored[1].score ? scored[0].e : null;
 }
 
+/** `alsoRead` is events the setup card has read that the mirror may not hold yet. The same rule picks. */
 export async function matchEventForSession(
   userId: string,
   startedAt: Date,
-  recording: { title: string | null; attendees: Array<{ name: string; email?: string | null }> }
+  recording: { title: string | null; attendees: Array<{ name: string; email?: string | null }> },
+  alsoRead: CalendarEventRow[] = []
 ): Promise<CalendarEventRow | null> {
-  const candidates = await listUpcomingEvents(userId, {
-    from: startedAt,
-    to: new Date(startedAt.getTime() + 15 * 60_000),
-    limit: 20,
-  });
-  return pickEventForRecording(candidates, recording);
+  const to = new Date(startedAt.getTime() + 15 * 60_000);
+  const mirrored = await listUpcomingEvents(userId, { from: startedAt, to, limit: 20 });
+  const known = new Set(mirrored.map((e) => e.providerEventId));
+  const others = alsoRead.filter((e) => !known.has(e.providerEventId) && e.startAt < to && (e.endAt ?? e.startAt) >= startedAt);
+  return pickEventForRecording([...mirrored, ...others], recording);
 }
 
 /** One of the user's events by its row id (owner-scoped) — for links like /capture?event=. */
