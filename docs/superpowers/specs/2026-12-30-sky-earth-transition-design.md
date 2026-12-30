@@ -1,6 +1,6 @@
 # Sky to Earth: everyone flies home
 
-Status: **approved by Jason on Dec 30 2026**, being built.
+Status: **approved by Jason on Dec 30 2026** and built the same day.
 Belongs to "People on Earth" (`2026-12-28-people-on-earth-design.md`), same branch and pull request.
 
 ## Why
@@ -74,7 +74,7 @@ No database change, no new package, no download.
 
 ## Smoothness
 
-Measured Dec 30 on the real page (test version, example people, 1440×900):
+Measured Dec 30 before building it, on the real page (test version, example people, 1440×900):
 
 - 400 stars flying over the sky: no frame longer than 5 ms.
 - The switch itself pauses the page, with or without flying stars: 25 to 63 ms in the first frame after the
@@ -87,7 +87,30 @@ frame over 34 ms** on a computer, at 100 and at 5,000 people (the most the sky d
 size with the processor slowed four times. If a machine can't keep up, trails go first, then
 the number of stars.
 
-Not measured yet: a real phone, and a 5,000-person sky.
+### Measured once built
+
+On the development version, which is slower than the live one: a production build answers 503 without
+sign-in keys, so it could not be measured here. Frame times while stars are flying:
+
+| | Usual frame | Slowest |
+|---|---|---|
+| Computer, 85 people, 6 flights | 2 to 3 ms | 19 ms |
+| Computer, 5,000 people, 17 flights | 2 to 5 ms | 32 ms in 14 of them; the other three had a pause of 0.5 to 1.3 s with no page code running |
+| Phone size, processor 4× slower, 5,000 people | 12 to 36 ms | 30 to 63 ms, and 117 ms on the first flight |
+| Phone size, processor 4× slower, 85 people | 17 to 59 ms | 44 to 122 ms |
+| Turning the Earth by hand on that same phone | 13 to 34 ms | 42 to 110 ms |
+
+**So a computer meets the target and the slowed phone does not.** There it is about as smooth as turning the
+Earth by hand. That is after halving the stars on narrow screens and letting trails go first.
+
+- The press itself, before anything moves, takes 16 to 118 ms on a computer and 0.2 to 0.8 s on the slowed
+  phone. The page restyles the whole sky when it stops being the active view. It did so before anyone flew,
+  and a press with no flight is no quicker.
+- Windows holds back Chrome's picture for up to half a second at a time while the screen is locked, on any
+  page. The runs above used `--disable-direct-composition`, checked before and after against a page with no
+  Orbit code. Without it the numbers say nothing.
+
+Not measured: a real phone.
 
 ## Order of work
 
@@ -100,7 +123,6 @@ Each step starts with a test that fails.
 4. The flight on the page, both ways, with everything in the table above.
 5. Browser tests: press the switch five times fast and end on the right view; Back from a profile; reduced
    motion; keyboard only; the existing Earth and Constellation tests unchanged.
-6. Film it frame by frame at computer and phone size, measure on the production build, then the full test
-   run and a fresh review.
+6. Film it frame by frame at computer and phone size, measure it, then the full test run and a fresh review.
 7. Commit, push, update the pull request, `docs/brand.md` and `docs/graphics-ideas.md`, and send Jason a
    film strip of the real thing.
