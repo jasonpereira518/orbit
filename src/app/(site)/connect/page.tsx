@@ -45,7 +45,7 @@ const HIGHLIGHTS = [
   },
   {
     icon: KeyRound,
-    title: "Free on every plan",
+    title: "Free on every Orbit plan",
     body: "Sign in once when you connect. There is no key to copy and nothing to paste into a settings file.",
   },
 ] as const;
@@ -76,7 +76,7 @@ export default function ConnectPage() {
           </>
         }
         meta={[
-          { label: "Plans", value: "All, including free" },
+          { label: "Orbit plans", value: "All, including free" },
           { label: "Setup", value: "About a minute" },
         ]}
       />
@@ -101,12 +101,17 @@ export default function ConnectPage() {
 
         <DocSection id="chatgpt" index={2} title="ChatGPT">
           <ol>
-            <li>Open Settings → Apps → Advanced settings → Developer mode → Create (or Add MCP Server).</li>
-            <li>Paste your Orbit connector URL (ending in <code>/api/mcp</code>).</li>
+            <li>In ChatGPT on the web, open Plugins → + → Add custom MCP server.</li>
+            <li>
+              Name it, paste your Orbit connector URL (ending in <code>/api/mcp</code>), then
+              choose Create as a plugin.
+            </li>
             <li>Sign in to Orbit when prompted to approve the connection.</li>
           </ol>
           <p>
-            Alternatively, if you are building a Custom GPT, choose &ldquo;Create new action&rdquo;, import Orbit&rsquo;s OpenAPI schema at <code>/api/v1/openapi.json</code>, and configure Bearer authentication with an API key from Settings → API &amp; connectors.
+            OpenAI lists this for ChatGPT Business, Enterprise and Edu, on the web. On Business,
+            only admins and owners can add one. On Enterprise and Edu, an admin can let chosen
+            members do it.
           </p>
         </DocSection>
 
@@ -153,7 +158,7 @@ export default function ConnectPage() {
 
       <DocFooterCta
         title="Your network, in the window you already have open"
-        body="Connect Orbit to your assistant and ask it something. It works on every plan, free included."
+        body="Connect Orbit to your assistant and ask it something. It works on every Orbit plan, free included."
         primary={{ href: "/settings?integration=assistants", label: "Get your Orbit link" }}
         secondary={{ href: "/pricing", label: "See plans" }}
       />
