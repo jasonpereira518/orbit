@@ -10,6 +10,8 @@ import {
   csvGet,
   looksLikeConnectionsExport,
 } from "@/lib/linkedin-connections";
+import { personNameFromSlug } from "@/lib/linkedin-paste";
+import { isPersonName } from "@/lib/names/classify";
 
 export type LinkedInMessageRow = {
   conversationId: string;
@@ -51,8 +53,8 @@ export function extractProfileUrls(raw: string): string[] {
 
 export function isLikelyPersonName(name: string): boolean {
   const t = name.trim();
-  if (!t || t.length < 2 || t.length > 60) return false;
-  if (/https?:\/\//i.test(t)) return false;
+  if (t.length > 60 || /https?:\/\//i.test(t)) return false;
+  // LinkedIn's own conversation titles and notices, which arrive where a name would.
   if (
     /\b(linkedin|offer|job alert|newsletter|invitation|hiring|recruiter|talent|team|group|event|message|inmail|notification|sponsored)\b/i.test(
       t
@@ -60,23 +62,24 @@ export function isLikelyPersonName(name: string): boolean {
   ) {
     return false;
   }
-  // Multi-person titles like "Jane, Alex, Sam"
+  // A comma here is a multi-person conversation title ("Jane, Alex, Sam"), never "Doe, Jane".
   if (/,/.test(t)) return false;
-  if (/\sand\s/i.test(t)) return false;
-
-  const words = t.split(/\s+/).filter(Boolean);
-  if (words.length < 1 || words.length > 4) return false;
-  return words.every((w) => /^[\p{L}'’.-]+$/u.test(w));
+  return t.split(/\s+/).length <= 4 && isPersonName(t);
 }
 
+/**
+ * Name a person when a LinkedIn URL is all we have.
+ *
+ * The rule itself lives in lib/linkedin-paste.ts and is shared with the capture path, which
+ * reads the same slugs off pasted URLs. This wrapper keeps the importer's contract — a URL
+ * in, always a string out — rather than making every call site handle a null.
+ */
 export function nameFromLinkedInSlug(url: string): string {
   const slug = linkedinSlug(url);
-  if (!slug) return "LinkedIn contact";
-  return slug
-    .split("-")
-    .filter((p) => p && !/^\d+$/.test(p))
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
-    .join(" ");
+  // Unreadable? The slug (or URL) itself: a handle on file is what the name sweep looks for,
+  // where a word like "LinkedIn contact" reads as a real name and is never revisited.
+  if (!slug) return url.trim();
+  return personNameFromSlug(slug) || slug;
 }
 
 export function mapLinkedInMessageRow(

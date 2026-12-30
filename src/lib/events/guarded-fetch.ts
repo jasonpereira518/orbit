@@ -32,7 +32,7 @@
  * `deps` exists so the smoke tests can inject a fetch and stay in the `pure` tier.
  */
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
-import { assertDeliverable } from "@/lib/net-guard";
+import { pinDeliverable } from "@/lib/net-guard";
 
 /** One page is plenty for `<head>` metadata; anything larger is a document we do not want. */
 export const MAX_HTML_BYTES = 512_000;
@@ -67,6 +67,8 @@ export class EventPageError extends Error {
     | "private_page"
     /** The link resolved to a login wall, whose title is not this event's title. */
     | "sign_in_required"
+    /** A platform whose terms rule out reading its pages this way. Policy, not a fault. */
+    | "declined_host"
     /**
      * The body ran past `maxBytes` and the caller asked to be told rather than handed a
      * truncated one. Only reachable with `onOverflow: "error"` — see `GuardedFetchOptions`.
@@ -115,6 +117,14 @@ export type GuardedFetchOptions = {
    * data that was never seen.
    */
   onOverflow?: "truncate" | "error";
+  /**
+   * Called with every URL before it is requested: the entry URL and each redirect hop.
+   * Throw to refuse it; the error propagates as thrown.
+   *
+   * For host POLICY (a site Orbit never reads), which has to hold when a short link
+   * redirects there too. The SSRF fence runs regardless and is not this hook's job.
+   */
+  beforeRequest?: (url: string) => void;
 };
 
 export type GuardedFetchResult = {
@@ -186,7 +196,7 @@ async function readCapped(
 
 function typeAllowed(contentType: string | null, allowed: readonly string[]): boolean {
   if (!contentType) return false;
-  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  const type = contentType.split(";")[0].trim().toLowerCase();
   return allowed.includes(type);
 }
 
@@ -213,8 +223,9 @@ async function attemptOnce(
   let last: Response | null = null;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     // Immediately before the request, every time — including on a retry, because DNS can
-    // change between attempts and a cached clearance is exactly the rebinding hole.
-    await assertDeliverable(url);
+    // change between attempts and a cached clearance is exactly the rebinding hole. Pinning
+    // the connection to the vetted addresses also closes the gap the check alone leaves.
+    const pinned = await pinDeliverable(url);
 
     let res: Response;
     try {
@@ -222,6 +233,7 @@ async function attemptOnce(
         method: "GET",
         redirect: "manual",
         signal: AbortSignal.timeout(options.timeoutMs),
+        ...pinned.init,
         headers: {
           // Caller headers first, so neither the agent string nor `accept` can be
           // overwritten by them — those two are this module's promise about itself.
@@ -231,12 +243,16 @@ async function attemptOnce(
         },
       });
     } catch {
+      await pinned.close();
       if (attempt === MAX_ATTEMPTS - 1) {
         throw new EventPageError("unreachable", "That page could not be reached.");
       }
       await sleep(jitteredBackoffMs(attempt));
       continue;
     }
+    // The body is read inside this function before any return, and `close()` lets the
+    // in-flight stream finish, so releasing the agent now never truncates a response.
+    void pinned.close();
     last = res;
 
     // Answered before the redirect branch: 304 sits in the 3xx range but is not a
@@ -319,6 +335,7 @@ export async function guardedFetchText(
 
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    options.beforeRequest?.(url);
     let result: Awaited<ReturnType<typeof attemptOnce>>;
     try {
       result = await attemptOnce(url, resolved);

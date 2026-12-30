@@ -7,13 +7,14 @@
  *
  * A server component: it renders a list and links, and needs nothing from the browser.
  */
-import Link from "next/link";
+import { format } from "date-fns";
+import { IntentLink } from "@/components/ui/intent-link";
 import { Users } from "lucide-react";
 import type { RepeatPerson } from "@/lib/events/people-store";
 
 function lastSeen(date: Date | null): string | null {
   if (!date) return null;
-  return date.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  return format(date, "MMM yyyy");
 }
 
 export function RepeatPeoplePanel({ people }: { people: RepeatPerson[] }) {
@@ -22,7 +23,7 @@ export function RepeatPeoplePanel({ people }: { people: RepeatPerson[] }) {
   if (people.length === 0) return null;
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <h2 className="flex items-center gap-2 font-medium text-ink">
         <Users className="size-4 text-muted-foreground" aria-hidden />
         People you keep seeing
@@ -44,9 +45,9 @@ export function RepeatPeoplePanel({ people }: { people: RepeatPerson[] }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink">
                   {person.contactId ? (
-                    <Link href={`/contacts/${person.contactId}`} className="hover:underline">
+                    <IntentLink href={`/contacts/${person.contactId}`} className="hover:underline">
                       {person.name ?? "Someone"}
-                    </Link>
+                    </IntentLink>
                   ) : (
                     (person.name ?? "Someone")
                   )}

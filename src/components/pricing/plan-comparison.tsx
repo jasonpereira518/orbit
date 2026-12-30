@@ -1,71 +1,26 @@
 import { Check, Minus } from "lucide-react";
+import { PLAN_CONFIG, PLAN_LABELS, type Plan, type PlanConfig } from "@/lib/plans/plan-config";
 import {
-  FREE_CONTACT_LIMIT,
-  PLAN_LABELS,
-  type Plan,
-} from "@/lib/plan-limits";
+  COMPARISON_COLUMNS as COLUMNS,
+  comparisonRows,
+  type ComparisonCell as Cell,
+  type ComparisonColumn as Column,
+} from "@/lib/plan-copy";
 import { cn } from "@/lib/utils";
-
-type Cell = boolean | string;
-
-const COLUMNS: Plan[] = ["free", "orbit", "lifetime"];
+import { ScrollRegion } from "@/components/ui/scroll-region";
 
 /** Mirrors the tier cards, so a column and its card read as the same thing. */
-const COLUMN_ACCENT: Record<Plan, { heading: string; tick: string; tint?: string }> = {
+const COLUMN_ACCENT: Record<Column, { heading: string; tick: string; tint?: string }> = {
   free: { heading: "text-[#e8f3f1]", tick: "text-[#6f8b84]" },
   orbit: {
-    heading: "text-brand-pro",
-    tick: "text-brand-pro",
-    tint: "bg-brand-pro/5",
+    heading: "text-night-pro",
+    tick: "text-night-pro",
+    tint: "bg-night-pro/5",
   },
-  lifetime: { heading: "text-[#f2c14e]", tick: "text-[#f2c14e]" },
+  max: { heading: "text-night-max", tick: "text-night-max", tint: "bg-night-max/5" },
 };
 
-/**
- * Every row here is checked against `entitlements.ts`, which is the only place a gate is
- * decided — not against what the tiers *say*. Worth knowing before editing:
- *
- *  - The first block is ungated in code. Capture, chat, the map, LinkedIn import,
- *    reminders, the knowledge base, and export never consult entitlements at all, so they
- *    are true on every plan and stay grouped together.
- *  - `canUseOutreach`, `canUseRecruiters`, `canUseSync`, `canUseExtension`, and
- *    `canUseHostedSending` are all plain `plan !== "free"`, so Lifetime matches Pro on
- *    each of them. Sending included: it is capped at `DAILY_SEND_LIMIT` a day on every
- *    plan, so it is a bounded cost a one-time payment can carry.
- *  - `canUseHostedEnrichment` is the only ENTITLEMENT that separates the two paid tiers,
- *    so among the entitlement rows "Contact enrichment" must stay the only one whose Pro
- *    and Lifetime cells differ. The "AI" row differs too, but by key policy rather than
- *    entitlement: Lifetime runs on Orbit's managed keys (`src/lib/managed-ai-policy.ts`).
- *    It gates Orbit's *own* Apollo key, never a key the user supplied — see the
- *    personal-key short-circuit at the top of `getApolloApiKey`. That is why enrichment
- *    reads "Your own key" on Free and Lifetime rather than a cross: anyone who pastes an
- *    Apollo key into Settings gets it.
- */
-const ROWS: Array<{ label: string; cells: [Cell, Cell, Cell] }> = [
-  {
-    label: "Contacts",
-    cells: [`Up to ${FREE_CONTACT_LIMIT}`, "Unlimited", "Unlimited"],
-  },
-  { label: "Capture with AI extraction", cells: [true, true, true] },
-  { label: "Chat with your network", cells: [true, true, true] },
-  { label: "Constellation map", cells: [true, true, true] },
-  { label: "LinkedIn import", cells: [true, true, true] },
-  { label: "Reminders and follow-up feed", cells: [true, true, true] },
-  { label: "Knowledge base", cells: [true, true, true] },
-  { label: "Export your data", cells: [true, true, true] },
-  { label: "Recruiter tracking", cells: [false, true, true] },
-  { label: "Gmail, Outlook, calendar sync", cells: [false, true, true] },
-  { label: "Chrome extension", cells: [false, true, true] },
-  { label: "Outreach campaigns", cells: [false, true, true] },
-  { label: "Email and SMS sending", cells: [false, true, true] },
-  {
-    label: "Contact enrichment",
-    cells: ["Your own key", "Orbit's credits", "Your own key"],
-  },
-  { label: "AI", cells: ["Your own key", "Your own key", "Included"] },
-];
-
-function CellValue({ value, plan }: { value: Cell; plan: Plan }) {
+function CellValue({ value, plan }: { value: Cell; plan: Column }) {
   if (typeof value === "string") {
     return <span className="text-sm text-[#cfdcd8]">{value}</span>;
   }
@@ -85,11 +40,28 @@ function CellValue({ value, plan }: { value: Cell; plan: Plan }) {
   );
 }
 
-export function PlanComparison() {
+/**
+ * Every cell is read from the EFFECTIVE plan table and page tier rules (`comparisonRows`) —
+ * what the gates enforce — so the table cannot promise what a gate refuses. Only shipped
+ * features appear. The rows with no gate at all (export, the Claude/ChatGPT
+ * connector) are ticks on every plan.
+ */
+export function PlanComparison({
+  config = PLAN_CONFIG,
+  tierRules,
+}: {
+  config?: Record<Plan, PlanConfig>;
+  tierRules?: ReadonlyMap<string, readonly Plan[]>;
+}) {
+  const rows = comparisonRows(config, tierRules);
   return (
     // Wide content scrolls inside its own container so the page body never scrolls
-    // sideways on a phone.
-    <div className="overflow-x-auto rounded-3xl border border-[#e8f3f1]/[0.10] bg-[#05070f]/50 backdrop-blur-sm">
+    // sideways on a phone — and that container joins the tab order while it overflows, so a
+    // keyboard can reach the columns past the edge.
+    <ScrollRegion
+      label="Plan comparison"
+      className="rounded-3xl border border-[#e8f3f1]/[0.10] bg-[#05070f]/50 backdrop-blur-sm"
+    >
       <table className="w-full min-w-[34rem] border-collapse text-left">
         <caption className="sr-only">Feature comparison across Orbit plans</caption>
         <thead>
@@ -113,7 +85,7 @@ export function PlanComparison() {
           </tr>
         </thead>
         <tbody>
-          {ROWS.map((row) => (
+          {rows.map((row) => (
             <tr
               key={row.label}
               className="border-b border-[#e8f3f1]/[0.05] last:border-b-0"
@@ -139,6 +111,6 @@ export function PlanComparison() {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollRegion>
   );
 }

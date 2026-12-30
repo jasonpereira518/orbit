@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition, type MouseEvent } from "react";
+import { formatDay } from "@/lib/dates";
+import { useEffect, useState, type MouseEvent } from "react";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { toast } from "@/lib/toast";
 import {
@@ -8,7 +10,10 @@ import {
   scheduleContactFollowUp,
 } from "@/actions/reminders";
 import { Button } from "@/components/ui/button";
-import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
+import {
+  FollowUpDraftSheetLazy,
+  preloadFollowUpDraftSheet,
+} from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -17,6 +22,7 @@ const PRESETS = [
   { days: 3, label: "3d" },
   { days: 7, label: "7d" },
   { days: 14, label: "14d" },
+  { days: 30, label: "30d" },
 ] as const;
 
 export function EasyFollowUp({
@@ -43,7 +49,7 @@ export function EasyFollowUp({
   embedDraftSheet?: boolean;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedTransition();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -60,10 +66,7 @@ export function EasyFollowUp({
   const dueLabel = nextFollowUpAt
     ? (() => {
         try {
-          return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          });
+          return formatDay(nextFollowUpAt);
         } catch {
           return null;
         }
@@ -116,7 +119,7 @@ export function EasyFollowUp({
             <p
               className={cn(
                 "text-xs",
-                overdue ? "font-medium text-chart-4" : "text-muted-foreground"
+                overdue ? "font-medium text-warning" : "text-muted-foreground"
               )}
             >
               {overdue ? "Overdue" : "Due"} {dueLabel}
@@ -137,6 +140,9 @@ export function EasyFollowUp({
             size="sm"
             disabled={pending}
             className="h-8 px-2.5"
+            // Warm the draft sheet's code on the way to the click, so it opens at once.
+            onPointerEnter={preloadFollowUpDraftSheet}
+            onFocus={preloadFollowUpDraftSheet}
             onClick={openFollowUp}
           >
             Follow up

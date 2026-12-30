@@ -13,12 +13,12 @@ import { useAppPulse } from "@/lib/app-pulse-store";
 import { toast } from "@/lib/toast";
 import type { Plan } from "@/lib/plan-limits";
 import {
-  PLAN_RANK,
   readLastSeenPlan,
   upgradeKind,
   writeLastSeenPlan,
 } from "@/lib/celebration/upgrade-detection";
 import { isPaidPlan, tierTheme, type PaidPlan } from "@/lib/celebration/tier-theme";
+import { useViewerPlan } from "@/components/viewer-plan";
 
 /** The stage is the only heavy part (a canvas loop); it loads on first
  * celebration and never for the overwhelming majority of sessions that don't
@@ -84,6 +84,7 @@ type ActiveRun = {
 export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
   const router = useRouter();
   const [active, setActive] = useState<ActiveRun | null>(null);
+  const { planConfig } = useViewerPlan();
   const activeRef = useRef<ActiveRun | null>(null);
   /** One claim at a time: the four feeds can all reach `maybeCelebrate` in one tick. */
   const claimingRef = useRef(false);
@@ -98,6 +99,8 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
   const start = useCallback((next: PaidPlan, startAt: "accrete" | "ignite") => {
     keyRef.current += 1;
     pendingRef.current = null;
+    document.documentElement.setAttribute("data-plan-upgrade-active", "");
+    activeRef.current = { plan: next, startAt, key: keyRef.current };
     setActive({ plan: next, startAt, key: keyRef.current });
   }, []);
 
@@ -106,6 +109,7 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     if (!pending || activeRef.current) return;
     if (document.visibilityState !== "visible") return;
     if (document.documentElement.hasAttribute("data-warp")) return;
+    if (document.documentElement.hasAttribute("data-plan-downgrade")) return;
     start(pending, "accrete");
   }, [start]);
 
@@ -113,10 +117,10 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     (next: Plan) => {
       const running = activeRef.current;
       if (running) {
-        // Mid-play upgrade (orbit -> lifetime inside the same seven seconds):
+        // Mid-play plan change (orbit -> lifetime inside the same seven seconds):
         // record it, then restart at the ignition — the anticipation was
         // already spent.
-        if (isPaidPlan(next) && PLAN_RANK[next] > PLAN_RANK[running.plan]) {
+        if (isPaidPlan(next) && next !== running.plan) {
           writeLastSeenPlan(next);
           start(next, "ignite");
         }
@@ -124,14 +128,15 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
       }
       switch (upgradeKind(readLastSeenPlan(), next)) {
         case "first-visit":
-        case "downgrade":
-          // Silent: seeds a fresh device, re-arms after account switches and
-          // comp revocations.
+          // Silent: seeds a fresh device.
           writeLastSeenPlan(next);
           return;
         case "same":
           return;
-        case "upgrade": {
+        case "upgrade":
+        case "downgrade": {
+          // Any move onto a paid plan plays; a move to free has no tier to show, so it
+          // only re-arms the key.
           if (!isPaidPlan(next)) {
             writeLastSeenPlan(next);
             return;
@@ -172,7 +177,7 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     const observer = new MutationObserver(() => tryStartPending());
     observer.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ["data-warp"],
+      attributeFilter: ["data-warp", "data-plan-downgrade"],
     });
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
@@ -187,53 +192,62 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     maybeCelebrate(plan);
   }, [plan, maybeCelebrate]);
 
-  // Feed 2 — fast post-checkout poll, armed by the ?upgraded= param the
-  // Stripe success URL carries. The param only arms the poll; the celebrated
-  // tier always comes from what the server actually says.
+  // Feed 2 — post-checkout. With a `session_id`, first ask the server to verify the session
+  // with Stripe and apply it (the webhook may be late or failing); then fast-poll as before.
+  // Params are stripped only AFTER that action settles: a router navigation landing while an
+  // action is queued can drop the action.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const upgraded = params.get("upgraded");
-    if (upgraded !== "pro" && upgraded !== "lifetime") return;
-    // Lifetime's success URL carries the Checkout Session, so the first tick can ask Stripe
-    // directly instead of waiting on the webhook (`confirmCheckoutSession`).
-    const sessionId = upgraded === "lifetime" ? params.get("session_id") : null;
+    if (upgraded !== "pro" && upgraded !== "max" && upgraded !== "lifetime") return;
+    const sessionId = params.get("session_id");
 
-    const url = new URL(window.location.href);
-    url.searchParams.delete("upgraded");
-    url.searchParams.delete("session_id");
-    // Strip immediately so a refresh cannot re-arm; the hash (and its scroll
-    // target) survives the replace.
-    router.replace(url.pathname + url.search + url.hash);
+    let cancelled = false;
+    let interval: number | undefined;
 
-    let attempts = 0;
-    let running = false;
-    const interval = window.setInterval(async () => {
-      if (running) return;
-      if (activeRef.current || attempts >= FAST_POLL_ATTEMPTS) {
-        window.clearInterval(interval);
-        return;
-      }
-      attempts += 1;
-      running = true;
-      try {
-        // Inside the tick, not before the `router.replace` above: a server action queued
-        // during that navigation is dropped and hangs.
-        if (attempts === 1 && sessionId) {
+    void (async () => {
+      if (sessionId) {
+        try {
           const { status } = await confirmCheckoutSession(sessionId);
           if (status === "processing") {
-            toast.info("Your payment is still clearing — Lifetime switches on the moment it does");
+            toast.info("Your payment is still clearing — your plan switches on the moment it does");
           }
+        } catch {
+          // The webhook is still the guarantee; polling below picks it up.
         }
-        maybeCelebrate(await getCurrentPlan());
-      } catch {
-        // Network blips: the next tick, the ambient poll, or the next page
-        // load will get it.
-      } finally {
-        running = false;
       }
-    }, FAST_POLL_MS);
-    return () => window.clearInterval(interval);
-    // Arm once per mount; the param is gone after the replace.
+      if (cancelled) return;
+      const url = new URL(window.location.href);
+      url.searchParams.delete("upgraded");
+      url.searchParams.delete("session_id");
+      router.replace(url.pathname + url.search + url.hash);
+
+      let attempts = 0;
+      let running = false;
+      // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the async body catches its own errors; nothing can reject out of it
+      interval = window.setInterval(async () => {
+        if (running) return;
+        if (activeRef.current || attempts >= FAST_POLL_ATTEMPTS) {
+          window.clearInterval(interval);
+          return;
+        }
+        attempts += 1;
+        running = true;
+        try {
+          maybeCelebrate(await getCurrentPlan());
+        } catch {
+          // Network blips: the next tick, the ambient poll, or the next page load will get it.
+        } finally {
+          running = false;
+        }
+      }, FAST_POLL_MS);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (interval !== undefined) window.clearInterval(interval);
+    };
+    // Arm once per mount; the params are gone after the replace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -270,7 +284,7 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
 
     const params = new URLSearchParams(window.location.search);
     const forced = params.get("celebrate");
-    if (forced === "orbit" || forced === "lifetime") {
+    if (forced === "orbit" || forced === "max" || forced === "lifetime") {
       const url = new URL(window.location.href);
       url.searchParams.delete("celebrate");
       router.replace(url.pathname + url.search + url.hash);
@@ -279,14 +293,12 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Live-demo trigger — Ctrl+Shift+U. Unlike the dev preview above, this DOES exist in
-  // production: it's how the showcase account gets Lifetime on stage without a real
-  // Stripe checkout. It has to work in prod to be usable at the venue, so the guard that
-  // matters is server-side, not `NODE_ENV`: `triggerDemoCelebration` only ever comps the
-  // one Clerk account named by `DEMO_ACCOUNT_USER_ID`, checked against the caller's own
-  // session — every other signed-in user gets `{ ok: false }` and the keypress is a
-  // silent no-op, so the shortcut is worthless to anyone who isn't already signed into
-  // that specific account.
+  // Live-demo trigger — Ctrl+Shift+U. Unlike the dev preview above, this is not gated on
+  // NODE_ENV: it is how the showcase account gets Lifetime on stage without a real Stripe
+  // checkout, on whatever preview or local deployment the demo runs from. The guard that
+  // matters is server-side: `triggerDemoCelebration` only comps the one Clerk account named
+  // by `DEMO_ACCOUNT_USER_ID`, which src/lib/env.ts forbids in production, so there every
+  // keypress is a silent no-op.
   const demoTriggerBusyRef = useRef(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -319,6 +331,8 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
   }, [router]);
 
   const onDone = useCallback(() => {
+    document.documentElement.removeAttribute("data-plan-upgrade-active");
+    activeRef.current = null;
     setActive(null);
     // A handoff already refreshed; this covers the plain-fade exits (reduced
     // motion, or no app logo laid out to fly to). `refresh` de-dupes an
@@ -326,11 +340,15 @@ export function PlanCelebrationWatcher({ plan }: { plan: Plan }) {
     router.refresh();
   }, [router]);
 
+  useEffect(() => () => {
+    document.documentElement.removeAttribute("data-plan-upgrade-active");
+  }, []);
+
   if (!active) return null;
   return createPortal(
     <CelebrationStage
       key={active.key}
-      theme={tierTheme(active.plan)}
+      theme={tierTheme(active.plan, planConfig)}
       startAt={active.startAt}
       onHandoff={onHandoff}
       onDone={onDone}

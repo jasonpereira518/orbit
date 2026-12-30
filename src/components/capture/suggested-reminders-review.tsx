@@ -10,14 +10,19 @@
  * inference as something they were told, which is the failure this split exists to prevent.
  */
 
-import { useState } from "react";
-import { CalendarClock, ChevronDown, ChevronUp, Lightbulb } from "lucide-react";
+import { useId, useState } from "react";
+import { SimpleSelect } from "@/components/ui/select";
+import { CalendarClock, ChevronDown, ChevronUp, Flame, Lightbulb } from "lucide-react";
 import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { shortDayLabel } from "@/lib/reminder-due-bucket";
 import { cn } from "@/lib/utils";
-
+import type { RejectedCounts } from "@/lib/date-commitment-extract";
+import { skippedNoteText } from "@/lib/capture/skipped-note";
+import { REMINDER_TITLE_MAX } from "@/lib/capture/review-reducer";
 export type ReviewablePerson = { key: string; name: string };
 
 export function SuggestedRemindersReview({
@@ -30,7 +35,7 @@ export function SuggestedRemindersReview({
   /** Accepted people from this same capture, for the contact picker. */
   people: ReviewablePerson[];
   onChange: (next: SuggestionReviewItem[]) => void;
-  skipped?: { relative: number; unverifiable: number; past: number } | null;
+  skipped?: RejectedCounts | null;
 }) {
   if (!items.length) {
     return <SkippedNote skipped={skipped} />;
@@ -105,6 +110,9 @@ function ReminderRow({
   people: ReviewablePerson[];
   update: (key: string, patch: Partial<SuggestionReviewItem>) => void;
 }) {
+  const uid = useId();
+  const category = item.category ?? "action_item";
+
   return (
     <li className="space-y-2 rounded-xl border border-border/60 bg-card p-3">
       <div className="flex items-start gap-2">
@@ -115,46 +123,73 @@ function ReminderRow({
           className="mt-1"
         />
         <div className="min-w-0 flex-1 space-y-2">
+          {/* Only Critical earns a tag: when most rows said "High Priority" the tag said nothing.
+              The engine's own timing note is not shown; the source line below says where the
+              date came from in the note's words. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {item.priority === "critical" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                <Flame className="size-3" />
+                Critical
+              </span>
+            )}
+            {category === "waiting_on" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-700 dark:text-sky-300">
+                Waiting on them
+              </span>
+            )}
+            {category === "next_step" && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-purple-500/15 px-2 py-0.5 text-xs text-purple-700 dark:text-purple-300">
+                Next step
+              </span>
+            )}
+          </div>
+
           <Input
             value={item.title}
             onChange={(e) => update(item.key, { title: e.target.value })}
+            maxLength={REMINDER_TITLE_MAX}
             aria-label="Reminder title"
           />
 
           <div className="grid gap-2 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Date</Label>
-              <Input
-                type="date"
+              <Label htmlFor={`${uid}-date`} className="text-xs text-muted-foreground">
+                Date
+              </Label>
+              <DatePickerButton
+                id={`${uid}-date`}
+                aria-describedby={item.yearInferred ? `${uid}-year` : undefined}
                 value={item.dueDateIso}
-                onChange={(e) => update(item.key, { dueDateIso: e.target.value })}
-                className={cn(item.yearInferred && "ring-1 ring-amber-500/50")}
+                onSelect={(ymd) => update(item.key, { dueDateIso: ymd })}
+                label={item.dueDateIso ? shortDayLabel(item.dueDateIso) : "Pick a date"}
+                className={cn("w-full justify-start font-normal", item.yearInferred && "ring-1 ring-amber-500/50")}
               />
               {item.yearInferred && (
-                <p className="text-xs text-amber-700 dark:text-amber-300">
+                <p id={`${uid}-year`} className="text-xs text-amber-700 dark:text-warning">
                   Year not stated — assumed {item.dueDateIso.slice(0, 4)}
                 </p>
               )}
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground">Contact</Label>
-              <select
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              <Label htmlFor={`${uid}-contact`} className="text-xs text-muted-foreground">
+                Contact
+              </Label>
+              {/* The empty value keeps the name the notes gave, so that person is not
+                  listed a second time below. */}
+              <SimpleSelect
+                id={`${uid}-contact`}
                 value={item.personNameOverride ?? ""}
-                onChange={(e) =>
-                  update(item.key, { personNameOverride: e.target.value || null })
-                }
-              >
-                <option value="">
-                  {item.personName ? `Match by name (${item.personName})` : "No contact"}
-                </option>
-                {people.map((p) => (
-                  <option key={p.key} value={p.name}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(v) => update(item.key, { personNameOverride: v || null })}
+                placeholder={item.personName ?? "No contact"}
+                options={[
+                  { value: "", label: item.personName ?? "No contact" },
+                  ...people
+                    .filter((p) => p.name.trim().toLowerCase() !== item.personName?.trim().toLowerCase())
+                    .map((p) => ({ value: p.name, label: p.name })),
+                ]}
+              />
             </div>
           </div>
 
@@ -164,6 +199,8 @@ function ReminderRow({
     </li>
   );
 }
+
+const NO_DATE_GIVEN = "no date given, so Orbit picked one";
 
 function SourceLine({ item }: { item: SuggestionReviewItem }) {
   const [open, setOpen] = useState(false);
@@ -180,13 +217,14 @@ function SourceLine({ item }: { item: SuggestionReviewItem }) {
             takes the slot instead, which is the only answer to "why is this here at all". */}
         {implied
           ? item.rationale || "inferred from what you wrote"
-          : `from “${item.rawDatePhrase ?? ""}”`}
+          : item.rawDatePhrase
+            ? `from “${item.rawDatePhrase}”`
+            : NO_DATE_GIVEN}
       </button>
-      {!implied && item.dateBasis !== "absolute" && (
-        <span className="text-[11px] text-muted-foreground">
+      {!implied && item.rawDatePhrase && item.dateBasis !== "absolute" && (
+        <span className="text-2xs text-muted-foreground">
           {" "}
-          · counted from {item.anchorIso}
-          {item.dateBasis === "vague" ? " (no date given, default 2 weeks)" : ""}
+          · {item.dateBasis === "vague" ? NO_DATE_GIVEN : `counted from ${shortDayLabel(item.anchorIso)}`}
         </span>
       )}
       {open && (
@@ -202,30 +240,8 @@ function SourceLine({ item }: { item: SuggestionReviewItem }) {
  * Surfaces what the extractor threw away, so it's visible that Orbit is being
  * deliberately careful rather than looking like it simply missed things.
  */
-function SkippedNote({
-  skipped,
-}: {
-  skipped?: { relative: number; unverifiable: number; past: number } | null;
-}) {
-  if (!skipped) return null;
-  const parts: string[] = [];
-  if (skipped.relative) {
-    parts.push(
-      `${skipped.relative} unrecognized ${skipped.relative === 1 ? "phrase" : "phrases"} ("in a fortnight")`
-    );
-  }
-  if (skipped.past) {
-    parts.push(`${skipped.past} past ${skipped.past === 1 ? "date" : "dates"}`);
-  }
-  if (skipped.unverifiable) {
-    parts.push(`${skipped.unverifiable} unverified`);
-  }
-  if (!parts.length) return null;
-
-  return (
-    <p className="text-xs text-muted-foreground">
-      Skipped {parts.join(", ")}. Orbit only schedules dates it can verify or resolve
-      with confidence.
-    </p>
-  );
+function SkippedNote({ skipped }: { skipped?: RejectedCounts | null }) {
+  const text = skippedNoteText(skipped);
+  if (!text) return null;
+  return <p className="text-xs text-muted-foreground">{text}</p>;
 }

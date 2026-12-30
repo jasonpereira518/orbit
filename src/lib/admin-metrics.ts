@@ -1,11 +1,16 @@
-import { desc, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { desc, eq, sql } from "drizzle-orm";
+import { getDb, rowsOf } from "@/db";
 import { managedKeysConfigured } from "@/lib/ai-access";
+import { initialsFromName } from "@/lib/initials";
+import { activatedSql } from "@/lib/activity";
+import { isExcludedAccount } from "@/lib/analytics-internal";
+import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 import {
   chatMessages,
   contacts,
   imports,
   interactions,
+  opsAlertState,
   usageEvents,
   userSettings,
 } from "@/db/schema";
@@ -23,7 +28,8 @@ import {
  * Shape of the whole thing: one six-query fan-out builds a per-user rollup, and the
  * roster, funnel, alerts and most totals are plain JS reductions over that single dataset.
  * Six `GROUP BY user_id` scans are constant in user count, which is what keeps this from
- * being an N+1.
+ * being an N+1. The overview reuses the five aggregate scans for `ADMIN_AGGREGATES_TTL_MS`;
+ * everything else reads live.
  */
 
 export type AdminUserRow = {
@@ -60,6 +66,8 @@ export type AdminUserRow = {
   hasProviderKey: boolean;
   /** Set by `setAccountSuspendedAction`; blocks the account in `requireUserId()`. */
   suspendedAt: Date | null;
+  /** `internal` / `tester` accounts are excluded from every aggregate by default. */
+  accountKind: "internal" | "tester" | null;
   counts: {
     contacts: number;
     interactions: number;
@@ -114,11 +122,10 @@ export function initialsFor(row: {
 }): string {
   const first = row.firstName?.trim();
   const last = row.lastName?.trim();
-  if (first || last) {
-    return `${first?.[0] ?? ""}${last?.[0] ?? ""}`.toUpperCase();
-  }
+  // Grapheme-safe and letter-only: `first[0]` split emoji and accented names in half.
+  if (first || last) return initialsFromName(`${first ?? ""} ${last ?? ""}`);
   const email = row.email?.trim();
-  if (email) return email.slice(0, 2).toUpperCase();
+  if (email) return initialsFromName(email.split("@")[0] ?? email);
   // `user_2abc…` — the prefix is identical for everyone, so skip it.
   return row.userId.replace(/^user_/, "").slice(0, 2).toUpperCase();
 }
@@ -133,7 +140,7 @@ export const countInt = sql<number>`count(*)::int`;
  *
  * Deliberately not cast to ::int — token totals will outgrow int4.
  */
-export function num(value: string | number | null | undefined): number {
+export function num(value: unknown): number {
   if (value == null) return 0;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : 0;
@@ -151,7 +158,7 @@ export function toDate(value: Date | string | null | undefined): Date | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
-function maxDate(
+export function maxDate(
   ...dates: Array<Date | string | null | undefined>
 ): Date | null {
   let best: Date | null = null;
@@ -172,42 +179,10 @@ function maxDate(
  * function over billing columns already fetched, which is exactly why the paywall split
  * the two apart.
  */
-export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
+/** The five whole-table GROUP BY user_id scans — the expensive half of the rollup. */
+async function queryAggregates() {
   const db = await getDb();
-
-  const [settingsRows, contactAgg, interactionAgg, importAgg, chatAgg, usageAgg] =
-    await Promise.all([
-      db
-        .select({
-          userId: userSettings.userId,
-          email: userSettings.email,
-          firstName: userSettings.firstName,
-          lastName: userSettings.lastName,
-          imageUrl: userSettings.profileImageUrl,
-          createdAt: userSettings.createdAt,
-          lastActiveAt: userSettings.lastActiveAt,
-          onboardingCompletedAt: userSettings.onboardingCompletedAt,
-          wizardCompletedAt: userSettings.wizardCompletedAt,
-          aiProvider: userSettings.aiProvider,
-          aiModel: userSettings.aiModel,
-          // Presence booleans only. The encrypted blobs must never be selected into an
-          // admin surface, let alone decrypted.
-          hasGemini: sql<boolean>`${userSettings.geminiApiKeyEncrypted} is not null`,
-          hasOpenai: sql<boolean>`${userSettings.openaiApiKeyEncrypted} is not null`,
-          hasAnthropic: sql<boolean>`${userSettings.anthropicApiKeyEncrypted} is not null`,
-          suspendedAt: userSettings.suspendedAt,
-          compedPlan: userSettings.compedPlan,
-          compedNote: userSettings.compedNote,
-          compedAt: userSettings.compedAt,
-          lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
-          subscriptionPlan: userSettings.subscriptionPlan,
-          subscriptionStatus: userSettings.subscriptionStatus,
-          subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
-          stripeCustomerId: userSettings.stripeCustomerId,
-        })
-        .from(userSettings)
-        .orderBy(desc(userSettings.createdAt)),
-
+  const [contactAgg, interactionAgg, importAgg, chatAgg, usageAgg, activated] = await Promise.all([
       db
         .select({
           userId: contacts.userId,
@@ -216,6 +191,10 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
           lastAt: sql<string | null>`max(${contacts.createdAt})`,
         })
         .from(contacts)
+        // The guided tour's eight example people are not the person's own network: counting
+        // them made every account that took the tour "have contacts" on the overview funnel,
+        // while the Conversion page (which excludes them) disagreed about the same account.
+        .where(sql`${contacts.source} IS DISTINCT FROM ${TOUR_EXAMPLE_SOURCE}`)
         .groupBy(contacts.userId),
 
       db
@@ -260,6 +239,114 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
         })
         .from(usageEvents)
         .groupBy(usageEvents.userId),
+
+      // Which accounts are activated (`activatedSql`). A database question the per-user
+      // counts above cannot answer, memoized with them so a warm overview stays one statement.
+      activatedUserIds(),
+  ]);
+  return { contactAgg, interactionAgg, importAgg, chatAgg, usageAgg, activated };
+}
+
+/**
+ * How long the /admin overview and the /admin/users roster reuse one set of aggregates. The
+ * overview re-polls every 60 s and the roster re-reads on every sort and page; live, each was
+ * five whole-table scans per hit on compute users share. Counts may lag by up to this long;
+ * user_settings — signups, plans, suspensions — never does.
+ */
+export const ADMIN_AGGREGATES_TTL_MS = 10 * 60 * 1000;
+
+let aggregateMemo: { at: number; value: ReturnType<typeof queryAggregates> } | null = null;
+
+function aggregatesWithin(maxAgeMs: number): ReturnType<typeof queryAggregates> {
+  const now = Date.now();
+  if (maxAgeMs > 0 && aggregateMemo && now - aggregateMemo.at <= maxAgeMs) return aggregateMemo.value;
+  const value = queryAggregates();
+  aggregateMemo = { at: now, value };
+  // A failed read must not be served for ten minutes.
+  value.catch(() => {
+    // best-effort: the caller awaiting `value` receives the rejection; this only drops the memo.
+    if (aggregateMemo?.value === value) aggregateMemo = null;
+  });
+  return value;
+}
+
+export type AdminAggregates = Awaited<ReturnType<typeof queryAggregates>>;
+
+/** The per-user aggregates, memoized for `maxAgeMs` (the roster's read path). */
+export function cachedAdminAggregates(
+  maxAgeMs = ADMIN_AGGREGATES_TTL_MS
+): Promise<AdminAggregates> {
+  return aggregatesWithin(maxAgeMs);
+}
+
+export async function loadAdminUserRows(
+  options: { aggregatesMaxAgeMs?: number; includeExcluded?: boolean } = {}
+): Promise<AdminUserRow[]> {
+  return (await loadAdminSnapshot(options)).rows;
+}
+
+/**
+ * A personal key for the provider the user actually selected. Someone set to Anthropic with
+ * only a Gemini key configured still cannot run a capture.
+ */
+function hasKeyForProvider(row: {
+  aiProvider: string | null;
+  hasGemini: boolean;
+  hasOpenai: boolean;
+  hasAnthropic: boolean;
+  hasOpenrouter: boolean;
+}): boolean {
+  const provider = row.aiProvider ?? "gemini";
+  return provider === "openai"
+    ? row.hasOpenai
+    : provider === "anthropic"
+      ? row.hasAnthropic
+      : provider === "openrouter"
+        ? row.hasOpenrouter
+        : row.hasGemini;
+}
+
+/** The rows plus the set of activated accounts, from one pass over the aggregates. */
+export async function loadAdminSnapshot(
+  options: { aggregatesMaxAgeMs?: number; includeExcluded?: boolean } = {}
+): Promise<{ rows: AdminUserRow[]; activated: ReadonlySet<string> }> {
+  const db = await getDb();
+
+  const [settingsRows, { contactAgg, interactionAgg, importAgg, chatAgg, usageAgg, activated }] =
+    await Promise.all([
+      db
+        .select({
+          userId: userSettings.userId,
+          email: userSettings.email,
+          firstName: userSettings.firstName,
+          lastName: userSettings.lastName,
+          imageUrl: userSettings.profileImageUrl,
+          createdAt: userSettings.createdAt,
+          lastActiveAt: userSettings.lastActiveAt,
+          onboardingCompletedAt: userSettings.onboardingCompletedAt,
+          wizardCompletedAt: userSettings.wizardCompletedAt,
+          aiProvider: userSettings.aiProvider,
+          aiModel: userSettings.aiModel,
+          // Presence booleans only. The encrypted blobs must never be selected into an
+          // admin surface, let alone decrypted.
+          hasGemini: sql<boolean>`${userSettings.geminiApiKeyEncrypted} is not null`,
+          hasOpenai: sql<boolean>`${userSettings.openaiApiKeyEncrypted} is not null`,
+          hasAnthropic: sql<boolean>`${userSettings.anthropicApiKeyEncrypted} is not null`,
+          hasOpenrouter: sql<boolean>`${userSettings.openrouterApiKeyEncrypted} is not null`,
+          suspendedAt: userSettings.suspendedAt,
+          accountKind: userSettings.accountKind,
+          compedPlan: userSettings.compedPlan,
+          compedNote: userSettings.compedNote,
+          compedAt: userSettings.compedAt,
+          lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
+          subscriptionPlan: userSettings.subscriptionPlan,
+          subscriptionStatus: userSettings.subscriptionStatus,
+          subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
+          stripeCustomerId: userSettings.stripeCustomerId,
+        })
+        .from(userSettings)
+        .orderBy(desc(userSettings.createdAt)),
+      aggregatesWithin(options.aggregatesMaxAgeMs ?? 0),
     ]);
 
   const byUser = <T extends { userId: string }>(rows: T[]) =>
@@ -271,7 +358,14 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
   const chatBy = byUser(chatAgg);
   const usageBy = byUser(usageAgg);
 
-  return settingsRows.map((row): AdminUserRow => {
+  // Customers only, unless a caller says otherwise. Internal and tester accounts (the
+  // operator, the showcase account, anyone marked in `user_settings.account_kind`) used to be
+  // in every funnel, plan count, alert and total on the overview.
+  const visible = options.includeExcluded
+    ? settingsRows
+    : settingsRows.filter((r) => !isExcludedAccount({ userId: r.userId, accountKind: r.accountKind }));
+
+  const rows = visible.map((row): AdminUserRow => {
     const c = contactsBy.get(row.userId);
     const i = interactionsBy.get(row.userId);
     const im = importsBy.get(row.userId);
@@ -288,15 +382,7 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
       u?.lastAt
     );
 
-    // A personal key for the provider the user actually selected. Someone set to
-    // Anthropic with only a Gemini key configured still cannot run a capture.
-    const provider = row.aiProvider ?? "gemini";
-    const hasProviderKey =
-      provider === "openai"
-        ? row.hasOpenai
-        : provider === "anthropic"
-          ? row.hasAnthropic
-          : row.hasGemini;
+    const hasProviderKey = hasKeyForProvider(row);
 
     return {
       userId: row.userId,
@@ -322,6 +408,7 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
       aiModel: row.aiModel,
       hasProviderKey,
       suspendedAt: row.suspendedAt,
+      accountKind: row.accountKind,
       counts: {
         contacts: c?.n ?? 0,
         interactions: i?.n ?? 0,
@@ -336,6 +423,7 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
       firstContactAt: toDate(c?.firstAt),
     };
   });
+  return { rows, activated };
 }
 
 /* ------------------------------------------------------------------------------------
@@ -348,7 +436,10 @@ export async function loadAdminUserRows(): Promise<AdminUserRow[]> {
  * column later via `after()`. A naive `IS NOT NULL` check would undercount every account
  * that predates that backfill.
  */
-function isOnboarded(row: AdminUserRow): boolean {
+function isOnboarded(row: {
+  onboardedAt: Date | null;
+  counts: { contacts: number; imports: number };
+}): boolean {
   return (
     row.onboardedAt != null || row.counts.contacts > 0 || row.counts.imports > 0
   );
@@ -356,12 +447,12 @@ function isOnboarded(row: AdminUserRow): boolean {
 
 export type FunnelStage = { label: string; count: number };
 
-export function buildFunnel(rows: AdminUserRow[]): FunnelStage[] {
+export function buildFunnel(rows: AdminUserRow[], activated?: ReadonlySet<string>): FunnelStage[] {
   return [
     { label: "Signed up", count: rows.length },
     { label: "Onboarded", count: rows.filter(isOnboarded).length },
     {
-      label: "Finished wizard",
+      label: "Finished setup",
       count: rows.filter((r) => r.wizardCompletedAt != null).length,
     },
     {
@@ -376,6 +467,11 @@ export function buildFunnel(rows: AdminUserRow[]): FunnelStage[] {
       label: "10+ contacts",
       count: rows.filter((r) => r.counts.contacts >= 10).length,
     },
+    // Appears only when the caller supplies the set: it is a database question
+    // (`activatedSql`), not something the row aggregates can answer.
+    ...(activated
+      ? [{ label: "Activated", count: rows.filter((r) => activated.has(r.userId)).length }]
+      : []),
   ];
 }
 
@@ -384,14 +480,19 @@ export type PlanBreakdown = {
   comped: number;
   lifetime: number;
   subscribed: number;
-  paidTotal: number;
+  /** Accounts that paid: subscribers and Lifetime buyers. Comped accounts are NOT in this. */
+  paid: number;
+  /** Everyone on a paid plan, whoever is paying for it. Never a "paying customers" figure. */
+  paidOrComped: number;
 };
 
 /**
- * Comped, lifetime and subscribed are kept apart on purpose. Comps are currently the only
- * thing that writes a paid plan — a merged "paying customers" number would flatter itself.
+ * Comped, lifetime and subscribed are kept apart on purpose. A merged "paying customers"
+ * number would flatter itself, so `paid` excludes comps; `paidOrComped` is the plan count.
  */
-export function buildPlanBreakdown(rows: AdminUserRow[]): PlanBreakdown {
+export function buildPlanBreakdown(
+  rows: Array<Pick<AdminUserRow, "plan" | "planSource">>
+): PlanBreakdown {
   const comped = rows.filter((r) => r.planSource === "comp").length;
   const lifetime = rows.filter((r) => r.planSource === "lifetime").length;
   const subscribed = rows.filter((r) => r.planSource === "subscription").length;
@@ -400,7 +501,8 @@ export function buildPlanBreakdown(rows: AdminUserRow[]): PlanBreakdown {
     comped,
     lifetime,
     subscribed,
-    paidTotal: comped + lifetime + subscribed,
+    paid: lifetime + subscribed,
+    paidOrComped: comped + lifetime + subscribed,
   };
 }
 
@@ -421,17 +523,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 /**
  * Whether AI will run for this account: its own key for the selected provider, or Orbit's
- * managed key on Lifetime (`src/lib/managed-ai-policy.ts`). `hasProviderKey` alone is the
+ * included AI on Pro and Max (`src/lib/managed-ai-policy.ts`). `hasProviderKey` alone is the
  * displayable fact; this is the question the alerts are really asking.
  */
 function aiWillRun(row: Pick<AdminUserRow, "hasProviderKey" | "plan">, managedAi: boolean) {
-  return row.hasProviderKey || (row.plan === "lifetime" && managedAi);
+  return row.hasProviderKey || ((row.plan === "orbit" || row.plan === "max") && managedAi);
 }
 
 export function buildAlerts(
-  rows: AdminUserRow[],
+  rows: TriageRow[],
   now = new Date(),
-  /** Whether this deployment holds a managed AI key, so Lifetime accounts run without one. */
+  /** Whether this deployment holds a managed AI key, so Pro and Max accounts run without one. */
   managedAi = Object.values(managedKeysConfigured()).some(Boolean)
 ): AdminAlert[] {
   const alerts: AdminAlert[] = [];
@@ -462,7 +564,7 @@ export function buildAlerts(
       });
     }
 
-    // The highest-value signal in the console. AI is BYOK on every plan but Lifetime, so an
+    // The highest-value signal in the console. AI is BYOK on Free and Lifetime, so an
     // account with no key for its selected provider — and no managed key to fall back on —
     // hits a hard error on its first capture. This is a conversion bug, surfaced as a metric.
     if (!aiWillRun(row, managedAi) && isOnboarded(row)) {
@@ -565,8 +667,28 @@ export type AdminOverview = {
   missingKeyCount: number;
 };
 
-export async function getAdminOverview(now = new Date()): Promise<AdminOverview> {
-  const rows = await loadAdminUserRows();
+/**
+ * Accounts that are activated by the shared definition (`activatedSql` in `activity.ts`):
+ * captured and acted within seven days of signing up. Includes accounts too young to have had
+ * the whole window, who simply read as not yet — the Conversion page and the Growth cohort
+ * table are the ones that withhold the rate until an account has matured.
+ */
+export async function activatedUserIds(): Promise<Set<string>> {
+  const db = await getDb();
+  const result = await db.execute(sql`
+    SELECT s.user_id FROM user_settings s
+    WHERE ${activatedSql(sql`s.user_id`, sql`s.created_at`)}
+  `);
+  return new Set(rowsOf<{ user_id: string }>(result).map((r) => r.user_id));
+}
+
+export async function getAdminOverview(
+  now = new Date(),
+  options: { aggregatesMaxAgeMs?: number } = {}
+): Promise<AdminOverview> {
+  const { rows, activated } = await loadAdminSnapshot({
+    aggregatesMaxAgeMs: options.aggregatesMaxAgeMs ?? ADMIN_AGGREGATES_TTL_MS,
+  });
   const ts = now.getTime();
 
   const activeSince = (days: number) =>
@@ -577,12 +699,11 @@ export async function getAdminOverview(now = new Date()): Promise<AdminOverview>
   const sum = (pick: (r: AdminUserRow) => number) =>
     rows.reduce((acc, r) => acc + pick(r), 0);
   const managedAi = Object.values(managedKeysConfigured()).some(Boolean);
-
   return {
     rows,
     totalUsers: rows.length,
     plans: buildPlanBreakdown(rows),
-    funnel: buildFunnel(rows),
+    funnel: buildFunnel(rows, activated),
     alerts: buildAlerts(rows, now, managedAi),
     signups: windowCount(
       rows.map((r) => r.signupAt),
@@ -619,4 +740,188 @@ export function subscriptionsNeedingAttention(
       (r.subscriptionStatus === "canceled" &&
         (r.subscriptionPeriodEnd?.getTime() ?? 0) > ts)
   );
+}
+
+/* ------------------------------------------------------------------------------------
+ * Overview triage: alerts, recent signups and the activity KPIs, on a narrow read
+ * --------------------------------------------------------------------------------- */
+
+/** What `buildAlerts` and the recent-signups list read. Every `AdminUserRow` is one. */
+export type TriageRow = Pick<
+  AdminUserRow,
+  | "userId"
+  | "email"
+  | "signupAt"
+  | "plan"
+  | "planSource"
+  | "subscriptionStatus"
+  | "subscriptionPeriodEnd"
+  | "aiProvider"
+  | "hasProviderKey"
+  | "onboardedAt"
+  | "lastSeenAt"
+> & {
+  counts: Pick<
+    AdminUserRow["counts"],
+    "contacts" | "interactions" | "imports" | "aiCalls" | "aiFailures"
+  >;
+};
+
+export type OverviewTriage = {
+  rows: TriageRow[];
+  alerts: AdminAlert[];
+  /** Newest six accounts. */
+  recent: TriageRow[];
+  signupsLast7d: number;
+  activeLast7d: number;
+};
+
+/**
+ * `/admin`'s data, and its 60-second poll's. Not `getAdminOverview`: that selects every
+ * `user_settings` column (names, avatars, Stripe ids, comp notes) to build a funnel and
+ * totals the overview no longer shows. This reads only the columns the alerts and the
+ * recent list need, joined onto the same memoized aggregates.
+ */
+export async function getOverviewTriage(now = new Date()): Promise<OverviewTriage> {
+  const db = await getDb();
+  const [settingsRows, { contactAgg, interactionAgg, importAgg, chatAgg, usageAgg }] =
+    await Promise.all([
+      db
+        .select({
+          userId: userSettings.userId,
+          email: userSettings.email,
+          createdAt: userSettings.createdAt,
+          lastActiveAt: userSettings.lastActiveAt,
+          onboardingCompletedAt: userSettings.onboardingCompletedAt,
+          aiProvider: userSettings.aiProvider,
+          hasGemini: sql<boolean>`${userSettings.geminiApiKeyEncrypted} is not null`,
+          hasOpenai: sql<boolean>`${userSettings.openaiApiKeyEncrypted} is not null`,
+          hasAnthropic: sql<boolean>`${userSettings.anthropicApiKeyEncrypted} is not null`,
+          hasOpenrouter: sql<boolean>`${userSettings.openrouterApiKeyEncrypted} is not null`,
+          accountKind: userSettings.accountKind,
+          compedPlan: userSettings.compedPlan,
+          lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
+          subscriptionPlan: userSettings.subscriptionPlan,
+          subscriptionStatus: userSettings.subscriptionStatus,
+          subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
+        })
+        .from(userSettings)
+        .orderBy(desc(userSettings.createdAt)),
+      aggregatesWithin(ADMIN_AGGREGATES_TTL_MS),
+    ]);
+
+  const byUser = <T extends { userId: string }>(rows: T[]) =>
+    new Map(rows.map((r) => [r.userId, r]));
+  const contactsBy = byUser(contactAgg);
+  const interactionsBy = byUser(interactionAgg);
+  const importsBy = byUser(importAgg);
+  const chatBy = byUser(chatAgg);
+  const usageBy = byUser(usageAgg);
+
+  const rows = settingsRows
+    .filter((r) => !isExcludedAccount({ userId: r.userId, accountKind: r.accountKind }))
+    .map((row): TriageRow => {
+      const c = contactsBy.get(row.userId);
+      const i = interactionsBy.get(row.userId);
+      const im = importsBy.get(row.userId);
+      const u = usageBy.get(row.userId);
+      const { plan, source } = resolvePlan(row);
+      return {
+        userId: row.userId,
+        email: row.email,
+        signupAt: row.createdAt,
+        plan,
+        planSource: source,
+        subscriptionStatus: row.subscriptionStatus,
+        subscriptionPeriodEnd: row.subscriptionPeriodEnd,
+        aiProvider: row.aiProvider,
+        hasProviderKey: hasKeyForProvider(row),
+        onboardedAt: row.onboardingCompletedAt,
+        lastSeenAt: maxDate(
+          row.lastActiveAt,
+          c?.lastAt,
+          i?.lastAt,
+          im?.lastAt,
+          chatBy.get(row.userId)?.lastAt,
+          u?.lastAt
+        ),
+        counts: {
+          contacts: c?.n ?? 0,
+          interactions: i?.n ?? 0,
+          imports: im?.n ?? 0,
+          aiCalls: u?.n ?? 0,
+          aiFailures: num(u?.failures),
+        },
+      };
+    });
+
+  const ts = now.getTime();
+  return {
+    rows,
+    alerts: buildAlerts(rows, now),
+    recent: rows.slice(0, 6),
+    signupsLast7d: windowCount(rows.map((r) => r.signupAt), 7, now).current,
+    activeLast7d: rows.filter(
+      (r) => r.lastSeenAt && ts - r.lastSeenAt.getTime() <= 7 * DAY_MS
+    ).length,
+  };
+}
+
+/** Open ops alerts, by severity — the Overview's "N open ops alerts" chip. One indexed count. */
+export async function countOpenOpsAlerts(): Promise<{ open: number; critical: number }> {
+  const db = await getDb();
+  const [row] = await db
+    .select({
+      open: countInt,
+      critical: sql<number>`(count(*) filter (where ${opsAlertState.severity} = 'critical'))::int`,
+    })
+    .from(opsAlertState)
+    .where(eq(opsAlertState.active, true));
+  return { open: num(row?.open), critical: num(row?.critical) };
+}
+
+/** The JSON shape of `/admin`'s live tick (dates as ISO strings). */
+export type OverviewLiveRow = {
+  userId: string;
+  email: string | null;
+  signupAt: string;
+  plan: Plan;
+  planSource: PlanSource;
+  counts: { contacts: number; interactions: number };
+  hasProviderKey: boolean;
+};
+
+export type OverviewLiveData = {
+  alerts: AdminAlert[];
+  recent: OverviewLiveRow[];
+  signupsLast7d: number;
+  activeLast7d: number;
+  /** Null when `ops_alert_state` cannot be read; the chip then hides rather than lies. */
+  opsAlerts: { open: number; critical: number } | null;
+};
+
+/** What `/admin` paints first and what its poll returns, from the same two reads. */
+export async function getOverviewLive(
+  now = new Date()
+): Promise<OverviewLiveData & { triage: OverviewTriage }> {
+  const [triage, opsAlerts] = await Promise.all([
+    getOverviewTriage(now),
+    countOpenOpsAlerts().catch(() => null),
+  ]);
+  return {
+    triage,
+    alerts: triage.alerts,
+    recent: triage.recent.map((r) => ({
+      userId: r.userId,
+      email: r.email,
+      signupAt: r.signupAt.toISOString(),
+      plan: r.plan,
+      planSource: r.planSource,
+      counts: { contacts: r.counts.contacts, interactions: r.counts.interactions },
+      hasProviderKey: r.hasProviderKey,
+    })),
+    signupsLast7d: triage.signupsLast7d,
+    activeLast7d: triage.activeLast7d,
+    opsAlerts,
+  };
 }

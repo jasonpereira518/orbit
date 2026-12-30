@@ -13,6 +13,37 @@ import {
   userSettings,
 } from "@/db/schema";
 import { requireAdminUserId } from "@/lib/admin";
+import { churnOverrideOwner } from "@/lib/admin-yc-metrics";
+import { requireClientDate } from "@/lib/input/dates";
+import { parseInput, type ParsedInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  FUNDRAISING_ROUND_STATUSES,
+  NON_DILUTIVE_FORMS,
+  NON_DILUTIVE_KINDS,
+  acquisitionSpendInputSchema,
+  cashSnapshotInputSchema,
+  estimatedChurnInputSchema,
+  fundingIdInputSchema,
+  fundraisingInvestorInputSchema,
+  fundraisingRoundInputSchema,
+  investorIdInputSchema,
+  investorReceivedInputSchema,
+  loanRepaymentInputSchema,
+  nonDilutiveFundingInputSchema,
+  roundStatusInputSchema,
+  startupExpenseInputSchema,
+} from "@/lib/admin-finance-input";
+
+/**
+ * The shape gate's verdict (`@/lib/admin-finance-input`): the parsed value, or the generic
+ * "that didn't look right" refusal for a payload no form produces. Runs right after
+ * `requireAdminUserId()` and before any read or write; the value checks below still follow.
+ */
+function shapeOf<T>(parsed: ParsedInput<T>): T {
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  return parsed.value;
+}
 
 /**
  * Every write below used to trust its input outright — fine for the forms, which already
@@ -92,22 +123,20 @@ function requireOneOf<T extends string>(
   return value as T;
 }
 
-const NON_DILUTIVE_KINDS = ["credit", "grant", "prize", "accelerator", "loan", "other"] as const;
-const NON_DILUTIVE_FORMS = ["cash", "in_kind"] as const;
-
-export async function addStartupExpenseAction(input: {
+export async function addStartupExpenseAction(rawInput: {
   category: string;
   amountUsd: number;
   incurredAt: string;
   note?: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(startupExpenseInputSchema, rawInput, "admin-yc.addStartupExpenseAction"));
   const db = await getDb();
 
   await db.insert(startupExpenses).values({
     category: requireNonEmpty(input.category, "Category"),
     amountUsd: requirePositiveAmount(input.amountUsd, "Amount"),
-    incurredAt: new Date(input.incurredAt),
+    incurredAt: requireClientDate(input.incurredAt, "date"),
     note: input.note?.trim() || null,
   });
 
@@ -115,52 +144,83 @@ export async function addStartupExpenseAction(input: {
   return { ok: true };
 }
 
-export async function setCashSnapshotAction(input: {
+export async function setCashSnapshotAction(rawInput: {
   balanceUsd: number;
   asOf: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(cashSnapshotInputSchema, rawInput, "admin-yc.setCashSnapshotAction"));
   const db = await getDb();
 
   await db.insert(cashSnapshots).values({
     balanceUsd: requireNonNegativeAmount(input.balanceUsd, "Cash balance"),
-    asOf: new Date(input.asOf),
+    asOf: requireClientDate(input.asOf, "as-of date"),
   });
 
   revalidatePath("/admin/yc/runway");
   return { ok: true };
 }
 
-export async function addAcquisitionSpendAction(input: {
+/**
+ * Log one month of acquisition spend.
+ *
+ * The row belongs to exactly ONE calendar month: `created_at` is stamped at that month's
+ * first instant, which is what `monthlyCosts` and `cacFor` attribute by. (The form used to
+ * write "the 30 days ending now" for every entry, so a row logged on the 10th overlapped two
+ * months and was counted in both.) `period_start` / `period_end` are still filled — with the
+ * month's bounds — so anything reading them keeps working.
+ */
+export async function addAcquisitionSpendAction(rawInput: {
   channel: string;
   amountUsd: number;
-  periodStart: string;
-  periodEnd: string;
+  /** `YYYY-MM`, a month that has started (UTC). */
+  month: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(acquisitionSpendInputSchema, rawInput, "admin-yc.addAcquisitionSpendAction"));
   const db = await getDb();
+
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(input.month ?? "");
+  if (!match) throw new Error("Month must look like 2026-09.");
+  const monthStartAt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, 1));
+  const nextMonthAt = new Date(Date.UTC(Number(match[1]), Number(match[2]), 1));
+  if (monthStartAt.getTime() > Date.now()) throw new Error("That month hasn’t started yet.");
 
   await db.insert(acquisitionSpend).values({
     channel: requireNonEmpty(input.channel, "Channel"),
     amountUsd: requirePositiveAmount(input.amountUsd, "Amount"),
-    periodStart: new Date(input.periodStart),
-    periodEnd: new Date(input.periodEnd),
+    periodStart: monthStartAt,
+    periodEnd: new Date(nextMonthAt.getTime() - 1),
+    createdAt: monthStartAt,
   });
 
   revalidatePath("/admin/yc/economics");
+  revalidatePath("/admin/yc/runway");
+  revalidatePath("/admin/billing/costs");
+  revalidatePath("/admin/billing");
   return { ok: true };
 }
 
-export async function setEstimatedChurnAction(input: {
+/**
+ * Set the typed monthly-churn estimate.
+ *
+ * The column is per-admin (no `site_settings` column without a schema change), so the value
+ * is written to the row that currently OWNS it — the first admin in `ADMIN_USER_IDS` order
+ * with a value set, else the caller — which is also the row `loadChurnOverride` reads. Every
+ * admin therefore sees and edits one number.
+ */
+export async function setEstimatedChurnAction(rawInput: {
   monthlyChurnPct: number;
 }): Promise<{ ok: true }> {
   const adminUserId = await requireAdminUserId();
+  const input = shapeOf(parseInput(estimatedChurnInputSchema, rawInput, "admin-yc.setEstimatedChurnAction"));
   const db = await getDb();
   const monthlyChurnPct = requirePercent(input.monthlyChurnPct, "Estimated monthly churn");
+  const ownerId = await churnOverrideOwner(adminUserId);
 
   await db
     .insert(userSettings)
-    .values({ userId: adminUserId, estimatedMonthlyChurnPct: monthlyChurnPct })
+    .values({ userId: ownerId, estimatedMonthlyChurnPct: monthlyChurnPct })
     .onConflictDoUpdate({
       target: userSettings.userId,
       set: { estimatedMonthlyChurnPct: monthlyChurnPct, updatedAt: new Date() },
@@ -170,11 +230,12 @@ export async function setEstimatedChurnAction(input: {
   return { ok: true };
 }
 
-export async function createFundraisingRoundAction(input: {
+export async function createFundraisingRoundAction(rawInput: {
   name: string;
   targetUsd: number;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(fundraisingRoundInputSchema, rawInput, "admin-yc.createFundraisingRoundAction"));
   const db = await getDb();
 
   await db.insert(fundraisingRounds).values({
@@ -202,7 +263,7 @@ async function requireRound(roundId: string) {
   return round;
 }
 
-export async function addFundraisingInvestorAction(input: {
+export async function addFundraisingInvestorAction(rawInput: {
   roundId: string;
   name: string;
   amountUsd: number;
@@ -211,6 +272,7 @@ export async function addFundraisingInvestorAction(input: {
   note?: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(fundraisingInvestorInputSchema, rawInput, "admin-yc.addFundraisingInvestorAction"));
   const round = await requireRound(input.roundId);
   const db = await getDb();
 
@@ -234,11 +296,12 @@ export async function addFundraisingInvestorAction(input: {
  * Funding page — before this action existed both columns were the same number wearing
  * two labels.
  */
-export async function markInvestorReceivedAction(input: {
+export async function markInvestorReceivedAction(rawInput: {
   investorId: string;
   receivedAt: string | null;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(investorReceivedInputSchema, rawInput, "admin-yc.markInvestorReceivedAction"));
   const db = await getDb();
 
   await db
@@ -250,10 +313,11 @@ export async function markInvestorReceivedAction(input: {
   return { ok: true };
 }
 
-export async function deleteFundraisingInvestorAction(input: {
+export async function deleteFundraisingInvestorAction(rawInput: {
   investorId: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(investorIdInputSchema, rawInput, "admin-yc.deleteFundraisingInvestorAction"));
   const db = await getDb();
 
   await db
@@ -271,13 +335,14 @@ export async function deleteFundraisingInvestorAction(input: {
  * nothing — every round read as permanently "open", and the page printed that dead
  * literal in its own title.
  */
-export async function setFundraisingRoundStatusAction(input: {
+export async function setFundraisingRoundStatusAction(rawInput: {
   roundId: string;
   status: "open" | "closed";
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(roundStatusInputSchema, rawInput, "admin-yc.setFundraisingRoundStatusAction"));
   const round = await requireRound(input.roundId);
-  const status = requireOneOf(input.status, ["open", "closed"] as const, "Status");
+  const status = requireOneOf(input.status, FUNDRAISING_ROUND_STATUSES, "Status");
   const db = await getDb();
 
   await db
@@ -297,7 +362,7 @@ export async function setFundraisingRoundStatusAction(input: {
  * arithmetic — an `in_kind` row never enters the cash total. See the schema comment on
  * `nonDilutiveFunding` for why the two are not one column.
  */
-export async function addNonDilutiveFundingAction(input: {
+export async function addNonDilutiveFundingAction(rawInput: {
   source: string;
   kind: string;
   form: string;
@@ -309,6 +374,7 @@ export async function addNonDilutiveFundingAction(input: {
   note?: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(nonDilutiveFundingInputSchema, rawInput, "admin-yc.addNonDilutiveFundingAction"));
   const db = await getDb();
 
   const awardedAt = requireDate(input.awardedAt, "Awarded");
@@ -339,11 +405,12 @@ export async function addNonDilutiveFundingAction(input: {
  * Absolute rather than incremental — the operator types what has been repaid in total, so
  * a double-submit corrects the figure instead of doubling it.
  */
-export async function recordLoanRepaymentAction(input: {
+export async function recordLoanRepaymentAction(rawInput: {
   id: string;
   repaidUsd: number;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(loanRepaymentInputSchema, rawInput, "admin-yc.recordLoanRepaymentAction"));
   const db = await getDb();
   const id = requireUuid(input.id, "Funding");
 
@@ -367,10 +434,11 @@ export async function recordLoanRepaymentAction(input: {
   return { ok: true };
 }
 
-export async function deleteNonDilutiveFundingAction(input: {
+export async function deleteNonDilutiveFundingAction(rawInput: {
   id: string;
 }): Promise<{ ok: true }> {
   await requireAdminUserId();
+  const input = shapeOf(parseInput(fundingIdInputSchema, rawInput, "admin-yc.deleteNonDilutiveFundingAction"));
   const db = await getDb();
 
   await db

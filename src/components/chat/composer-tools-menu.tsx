@@ -13,6 +13,7 @@
  * of truth; delete it from the box and the attachment goes with it.
  */
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CalendarDays, Plus, Search, User } from "lucide-react";
 
@@ -66,13 +67,7 @@ export type ComposerInsert =
 const SEARCH_DEBOUNCE_MS = 180;
 
 function formatEventDate(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  return formatDay(iso);
 }
 
 export function ComposerToolsMenu({
@@ -99,6 +94,7 @@ export function ComposerToolsMenu({
     const run = ++runRef.current;
     // Inside the timer, not the effect body: a keystroke that gets debounced away should
     // never have flashed a loading state in the first place.
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the async body catches its own errors; nothing can reject out of it
     const timer = setTimeout(async () => {
       setLoading(true);
       try {
@@ -237,7 +233,7 @@ export function ComposerToolsMenu({
         {/* What the green token will mean once it is in the box. Worth a line: the menu
             otherwise looks like it only types a name for you. */}
         {tab === "people" && (
-          <p className="border-b border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground">
+          <p className="border-b border-border/60 px-3 py-1.5 text-2xs text-muted-foreground">
             Adds their role and interaction history to your question.
           </p>
         )}

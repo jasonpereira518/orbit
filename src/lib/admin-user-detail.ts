@@ -25,9 +25,12 @@ import {
   userSettings,
 } from "@/db/schema";
 import { entitlementsForPlan, resolvePlan } from "@/lib/entitlements";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { managedKeysConfigured } from "@/lib/ai-access";
 import type { Entitlements, Plan, PlanSource } from "@/lib/entitlements";
 import { assertRevealable } from "@/lib/admin-redaction";
+import { maxDate, num, toDate } from "@/lib/admin-metrics";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * Read-only inspection of one account, for operator support.
@@ -45,7 +48,7 @@ import { assertRevealable } from "@/lib/admin-redaction";
  * never sent. That list is enforced at runtime by `assertRevealable()` against
  * `NEVER_REVEALABLE` in `src/lib/admin-redaction.ts`:
  *   - *_api_key_encrypted, twilio_auth_token_encrypted  (never decrypt a foreign user's key)
- *   - calendar_feed_token                               (a live plaintext bearer credential)
+ *   - calendar_feed_token                               (the SHA-256 of a bearer credential)
  *   - gmail/outlook access + refresh tokens             (same class)
  *   - chat_messages.content                             (the most private data in the app,
  *                                                        and no support question needs it)
@@ -55,10 +58,10 @@ import { assertRevealable } from "@/lib/admin-redaction";
  * runtime assertion rather than a convention — add a column to the reads below that
  * collides with it and the query throws rather than quietly widening.
  *
- * Two tiers remain, but they are now about *cost*, not permission: `getAdminUserDetail`
- * returns a cheap summary row per contact, and `listAdminContacts` /
- * `getAdminContactDetail` populate the full `detail` object. A null `detail` means "this
- * read did not ask for it", never "you are not allowed to see it".
+ * `getAdminUserDetail` reads no contact rows at all — the inspector pages its contacts
+ * through `listAdminContacts`, and `getAdminContactDetail` reads one. Both populate the full
+ * `detail` object; a null `detail` would mean "this read did not ask for it", never "you are
+ * not allowed to see it".
  */
 
 export type AdminIdentity = {
@@ -83,12 +86,12 @@ export type AdminBilling = {
   plan: Plan;
   source: PlanSource;
   entitlements: Entitlements;
-  compedPlan: "orbit" | "lifetime" | null;
+  compedPlan: "orbit" | "max" | "lifetime" | null;
   compedNote: string | null;
   compedAt: Date | null;
   compedBy: string | null;
   lifetimePurchasedAt: Date | null;
-  subscriptionPlan: "orbit" | null;
+  subscriptionPlan: "orbit" | "max" | null;
   subscriptionStatus: "active" | "past_due" | "canceled" | null;
   subscriptionPeriodEnd: Date | null;
   stripeCustomerId: string | null;
@@ -102,6 +105,7 @@ export type AdminConfiguration = {
     gemini: boolean;
     openai: boolean;
     anthropic: boolean;
+    openrouter: boolean;
     apollo: boolean;
     resend: boolean;
     twilio: boolean;
@@ -151,15 +155,7 @@ export type AdminUsageSummary = {
   outputTokens: number;
   estimatedCostMicros: number;
   byOperation: Array<{ operation: string; calls: number; failures: number }>;
-  byModel: Array<{ provider: string; model: string; calls: number }>;
   recentErrors: Array<{ errorKind: string; model: string; at: Date | null }>;
-};
-
-export type AdminTimelineEntry = {
-  kind: string;
-  /** Structural label only — never a contact name or a message body. */
-  label: string;
-  at: Date;
 };
 
 export type AdminContactRow = {
@@ -171,8 +167,8 @@ export type AdminContactRow = {
   interactionCount: number;
   createdAt: Date;
   /**
-   * The full record. Null on the summary read (`getAdminUserDetail`), which does not select
-   * these columns because it does not render them — not because they are withheld.
+   * The full record. Null only from a read that did not select these columns — never
+   * because they are withheld.
    */
   detail: AdminContactFields | null;
 };
@@ -192,28 +188,8 @@ export type AdminContactFields = {
   opportunities: string[];
 };
 
-function num(value: string | number | null | undefined): number {
-  if (value == null) return 0;
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
 
-function toDate(value: Date | string | null | undefined): Date | null {
-  if (value == null) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
 
-function maxDate(...values: Array<Date | string | null | undefined>): Date | null {
-  let best: Date | null = null;
-  for (const raw of values) {
-    const d = toDate(raw);
-    if (!d) continue;
-    if (!best || d.getTime() > best.getTime()) best = d;
-  }
-  return best;
-}
 
 const countInt = sql<number>`count(*)::int`;
 
@@ -224,9 +200,6 @@ export type AdminUserDetail = {
   footprint: AdminFootprint;
   health: AdminHealthItem[];
   usage: AdminUsageSummary;
-  timeline: AdminTimelineEntry[];
-  contacts: AdminContactRow[];
-  contactTotal: number;
 };
 
 export async function getAdminUserDetail(
@@ -256,9 +229,8 @@ export async function getAdminUserDetail(
     outlookRow,
     usageAgg,
     usageByOperation,
-    usageByModel,
     usageErrors,
-    contactRows,
+    [extra],
   ] = await Promise.all([
     db
       .select({
@@ -382,16 +354,6 @@ export async function getAdminUserDetail(
 
     db
       .select({
-        provider: usageEvents.provider,
-        model: usageEvents.model,
-        calls: countInt,
-      })
-      .from(usageEvents)
-      .where(eq(usageEvents.userId, userId))
-      .groupBy(usageEvents.provider, usageEvents.model),
-
-    db
-      .select({
         errorKind: usageEvents.errorKind,
         model: usageEvents.model,
         createdAt: usageEvents.createdAt,
@@ -401,91 +363,55 @@ export async function getAdminUserDetail(
       .orderBy(desc(usageEvents.createdAt))
       .limit(10),
 
-    // The summary read — identity and affiliation, no notes, summaries, key facts or
-    // opportunities. Those live behind `getAdminContactDetail`, one contact at a time,
-    // because a page listing twenty contacts has nowhere useful to put them.
-    db.query.contacts.findMany({
-      where: eq(contacts.userId, userId),
-      orderBy: [desc(contacts.createdAt)],
-      limit: 20,
-      columns: CONTACT_BASE_COLUMNS,
-    }),
+    /**
+     * The rest of the footprint, as scalar subqueries in one statement.
+     *
+     * Deliberately not six more entries in this `Promise.all`: on Neon HTTP every entry
+     * is its own round trip, and this page already makes nineteen. One statement that the
+     * planner runs as six index lookups is the same work with a fraction of the latency.
+     */
+    db
+      .select({
+        remindersPending: sql<number>`(
+          SELECT count(*)::int FROM ${reminders}
+          WHERE ${reminders.userId} = ${userId} AND ${reminders.status} = 'pending')`,
+        suggestedReminders: sql<number>`(
+          SELECT count(*)::int FROM ${suggestedReminders}
+          WHERE ${suggestedReminders.userId} = ${userId})`,
+        outreachCampaigns: sql<number>`(
+          SELECT count(*)::int FROM ${outreachCampaigns}
+          WHERE ${outreachCampaigns.userId} = ${userId})`,
+        outreachProspects: sql<number>`(
+          SELECT count(*)::int FROM ${outreachProspects} p
+          JOIN ${outreachCampaigns} c ON c.id = p.campaign_id
+          WHERE c.user_id = ${userId})`,
+        outreachMessagesSent: sql<number>`(
+          SELECT count(*)::int FROM ${outreachMessages} m
+          JOIN ${outreachProspects} p ON p.id = m.prospect_id
+          JOIN ${outreachCampaigns} c ON c.id = p.campaign_id
+          WHERE c.user_id = ${userId} AND m.status = 'sent')`,
+        recruiterLinks: sql<number>`(
+          SELECT count(*)::int FROM ${userRecruiterLinks}
+          WHERE ${userRecruiterLinks.userId} = ${userId})`,
+      })
+      .from(userSettings)
+      .where(eq(userSettings.userId, userId)),
   ]);
 
   const { plan, source } = resolvePlan(settings);
-  // Mirrors the union in `getEntitlements`: a Lifetime holder who also subscribes keeps
-  // hosted enrichment while that subscription is live.
-  const hostedEnrichment =
-    plan === "orbit" ||
-    (settings.subscriptionPlan === "orbit" &&
-      (settings.subscriptionStatus === "active" ||
-        (settings.subscriptionPeriodEnd?.getTime() ?? 0) > Date.now()));
 
   const provider = settings.aiProvider ?? "gemini";
   const keys = {
     gemini: Boolean(settings.geminiApiKeyEncrypted),
     openai: Boolean(settings.openaiApiKeyEncrypted),
     anthropic: Boolean(settings.anthropicApiKeyEncrypted),
+    openrouter: Boolean(settings.openrouterApiKeyEncrypted),
     apollo: Boolean(settings.apolloApiKeyEncrypted),
     resend: Boolean(settings.resendApiKeyEncrypted),
     twilio: Boolean(settings.twilioAuthTokenEncrypted),
   };
 
-  // Interaction counts for the visible contact page only.
-  //
-  // The `inArray` is load-bearing: without it this grouped over every interaction the user
-  // had and then looked up twenty of them, so decorating one page cost a full scan of the
-  // largest table on a heavy account.
-  const visibleIds = contactRows.map((c) => c.id);
-  const interactionCounts = visibleIds.length
-    ? await db
-        .select({ contactId: interactions.contactId, n: countInt })
-        .from(interactions)
-        .where(
-          and(
-            eq(interactions.userId, userId),
-            inArray(interactions.contactId, visibleIds)
-          )
-        )
-        .groupBy(interactions.contactId)
-    : [];
-  const interactionsByContact = new Map(
-    interactionCounts.map((r) => [r.contactId, r.n])
-  );
 
-  /**
-   * The rest of the footprint, as scalar subqueries in one statement.
-   *
-   * Deliberately not eight more entries in the `Promise.all` above: on Neon HTTP every
-   * entry is its own round trip, and this page already makes nineteen. One statement that
-   * the planner runs as eight index lookups is the same work with a tenth of the latency.
-   */
-  const [extra] = await db
-    .select({
-      remindersPending: sql<number>`(
-        SELECT count(*)::int FROM ${reminders}
-        WHERE ${reminders.userId} = ${userId} AND ${reminders.status} = 'pending')`,
-      suggestedReminders: sql<number>`(
-        SELECT count(*)::int FROM ${suggestedReminders}
-        WHERE ${suggestedReminders.userId} = ${userId})`,
-      outreachCampaigns: sql<number>`(
-        SELECT count(*)::int FROM ${outreachCampaigns}
-        WHERE ${outreachCampaigns.userId} = ${userId})`,
-      outreachProspects: sql<number>`(
-        SELECT count(*)::int FROM ${outreachProspects} p
-        JOIN ${outreachCampaigns} c ON c.id = p.campaign_id
-        WHERE c.user_id = ${userId})`,
-      outreachMessagesSent: sql<number>`(
-        SELECT count(*)::int FROM ${outreachMessages} m
-        JOIN ${outreachProspects} p ON p.id = m.prospect_id
-        JOIN ${outreachCampaigns} c ON c.id = p.campaign_id
-        WHERE c.user_id = ${userId} AND m.status = 'sent')`,
-      recruiterLinks: sql<number>`(
-        SELECT count(*)::int FROM ${userRecruiterLinks}
-        WHERE ${userRecruiterLinks.userId} = ${userId})`,
-    })
-    .from(userSettings)
-    .where(eq(userSettings.userId, userId));
 
   /**
    * Operator-facing account health.
@@ -575,7 +501,9 @@ export async function getAdminUserDetail(
       ? keys.openai
       : provider === "anthropic"
         ? keys.anthropic
-        : keys.gemini;
+        : provider === "openrouter"
+          ? keys.openrouter
+          : keys.gemini;
 
   // The AI gate's rule (`managed-ai-policy.ts`): no key is only a failure off Lifetime, or
   // on Lifetime when this deployment holds no managed key to fall back on.
@@ -595,19 +523,6 @@ export async function getAdminUserDetail(
   }
 
   const usage = usageAgg[0];
-
-  // Structural labels only. Never a contact name, never a message body.
-  const timeline: AdminTimelineEntry[] = [
-    ...importRows.map((job) => ({
-      kind: "import",
-      label: `Import ${job.status}: ${job.importType}${
-        job.totalRows ? ` (${job.totalRows} rows)` : ""
-      }`,
-      at: job.createdAt,
-    })),
-  ]
-    .sort((a, b) => b.at.getTime() - a.at.getTime())
-    .slice(0, 30);
 
   return {
     identity: {
@@ -629,7 +544,8 @@ export async function getAdminUserDetail(
     billing: {
       plan,
       source,
-      entitlements: entitlementsForPlan(plan, source, { hostedEnrichment }),
+      // The effective table: what this account actually gets, operator plan rules included.
+      entitlements: entitlementsForPlan(plan, source, await getEffectivePlanConfig()),
       compedPlan: settings.compedPlan ?? null,
       compedNote: settings.compedNote,
       compedAt: settings.compedAt,
@@ -689,20 +605,12 @@ export async function getAdminUserDetail(
           failures: num(r.failures),
         }))
         .sort((a, b) => b.calls - a.calls),
-      byModel: usageByModel.sort((a, b) => b.calls - a.calls),
       recentErrors: usageErrors.map((r) => ({
         errorKind: r.errorKind ?? "other",
         model: r.model,
         at: r.createdAt,
       })),
     },
-    timeline,
-    // `detail: null` here reflects the narrower query above, not a permission — the full
-    // record is one click away at `/admin/users/[userId]/contacts/[contactId]`.
-    contacts: contactRows.map((c) =>
-      toContactRow(c as ContactRecord, interactionsByContact.get(c.id) ?? 0, false)
-    ),
-    contactTotal: contactAgg[0]?.n ?? 0,
   };
 }
 
@@ -950,6 +858,15 @@ const INTERACTION_SENSITIVE_COLUMNS = {
   sentiment: true,
 } as const;
 
+/**
+ * Conversations imported from WhatsApp or iMessage are other people's messages, verbatim (the
+ * chat adapter, `src/lib/import-adapters/chat.ts`, stores each session's transcript in
+ * `raw_notes` and its first lines in `ai_summary`). The console shows that one was logged,
+ * never what it said: the privacy policy's operator section lists them under "Never".
+ * By `source`, because the columns themselves are revealable for every other interaction.
+ */
+const IMPORTED_CHAT_SOURCES = new Set(["whatsapp", "imessage"]);
+
 const INTERACTION_SENSITIVE_QUALIFIED = [
   "interactions.raw_notes",
   "interactions.ai_summary",
@@ -980,7 +897,7 @@ export async function getAdminContactDetail(
     ...INTERACTION_SENSITIVE_QUALIFIED,
   ]);
 
-  const record = await db.query.contacts.findFirst({
+  const found = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: {
       ...CONTACT_BASE_COLUMNS,
@@ -997,6 +914,7 @@ export async function getAdminContactDetail(
       updatedAt: true,
     },
   });
+  const [record] = await withShownLastTouch(userId, found ? [found] : []);
   if (!record) return null;
 
   const [interactionRows, presence, reminderAgg, tagAgg, embeddingAgg] =
@@ -1053,7 +971,7 @@ export async function getAdminContactDetail(
   const presenceById = new Map(presence.map((p) => [p.id, p]));
 
   return {
-    contact: toContactRow(record as ContactRecord, presence.length, true),
+    contact: toContactRow(record, presence.length, true),
     userId,
     relationshipScore: record.relationshipScore ?? null,
     statedCloseness: record.statedCloseness ?? null,
@@ -1077,13 +995,15 @@ export async function getAdminContactDetail(
         hasRawNotes: Boolean(p?.hasRawNotes),
         hasAiSummary: Boolean(p?.hasAiSummary),
         topicCount: p?.topicCount ?? 0,
-        detail: {
-          rawNotes: r.rawNotes ?? null,
-          aiSummary: r.aiSummary ?? null,
-          topics: r.topics ?? [],
-          actionItems: r.actionItems ?? [],
-          sentiment: r.sentiment ?? null,
-        },
+        detail: IMPORTED_CHAT_SOURCES.has(row.source ?? "")
+          ? { rawNotes: null, aiSummary: null, topics: [], actionItems: [], sentiment: null }
+          : {
+              rawNotes: r.rawNotes ?? null,
+              aiSummary: r.aiSummary ?? null,
+              topics: r.topics ?? [],
+              actionItems: r.actionItems ?? [],
+              sentiment: r.sentiment ?? null,
+            },
       };
     }),
     reminderCount: reminderAgg[0]?.n ?? 0,

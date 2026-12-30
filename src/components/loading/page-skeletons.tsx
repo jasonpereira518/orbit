@@ -2,8 +2,16 @@ import {
   ConstellationLoading,
   CONSTELLATION_STAGE_HEIGHT,
 } from "@/components/graph/constellation-loading";
+import { ChatRailPlaceholder } from "@/components/chat/chat-rail-placeholder";
+import { LoadingRegion } from "@/components/ui/loading-region";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+
+// Each page-level skeleton's root is a `LoadingRegion`, so a screen reader hears "Loading
+// contacts…" instead of silence while the route streams. One region per page: the part
+// skeletons (`ChatPanelSkeleton`, `CaptureFormSkeleton`, `DashboardCardSkeleton`) stay silent
+// because they also render inside a page skeleton, and a region inside a region announces
+// twice. `GraphPageSkeleton` and `RadarPageSkeleton` already carry their own status text.
 
 function PageHeaderSkeleton({
   subtitle = true,
@@ -30,29 +38,68 @@ function PageHeaderSkeleton({
 
 export function GenericPageSkeleton() {
   return (
-    <div className="space-y-6">
+    <LoadingRegion label="Loading page" className="space-y-6">
       <PageHeaderSkeleton />
       <Skeleton className="h-40 w-full rounded-2xl" />
       <Skeleton className="h-40 w-full rounded-2xl" />
-    </div>
+    </LoadingRegion>
   );
 }
 
-/** Matches the reminders page body: list sidebar + reminder rows. */
-export function RemindersViewSkeleton() {
+/**
+ * The reminders page's stand-in. Tracks `reminders-stage.tsx` class for class — same
+ * fill-the-route root, same header, same `lg` rail at `w-52`, same queue card — so nothing
+ * moves when the real stage streams in. (The old skeleton put its rail at `md` while the
+ * page put it at `lg`, and every load jumped on tablet widths.)
+ */
+export function RemindersStageSkeleton() {
   return (
-    <div className="flex flex-col gap-6 md:flex-row">
-      <div className="w-full space-y-2 md:w-56">
-        {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-9 rounded-lg" />
-        ))}
+    <LoadingRegion
+      label="Loading reminders"
+      data-fill-route
+      className="flex min-h-0 flex-1 flex-col gap-4"
+    >
+      {/* Drawn here, not with PageHeader: this file is imported by the marketing pages'
+          loading.tsx, and PageHeader brings BackLink's router code into their bundle. */}
+      <h1 className="shrink-0 font-heading text-3xl text-ink">Reminders</h1>
+      <div className="flex min-h-0 flex-1 gap-4 xl:gap-5">
+        <div className="hidden w-52 shrink-0 space-y-1 lg:block">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-8 rounded-lg" />
+          ))}
+          <div className="pt-5">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="mb-1 h-8 rounded-lg" />
+            ))}
+          </div>
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-border/70 bg-card">
+          <div className="flex shrink-0 flex-col gap-3 border-b border-border/60 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-7 w-32 rounded-lg" />
+              <Skeleton className="h-8 w-32 rounded-lg" />
+            </div>
+            <Skeleton className="h-10 w-full rounded-full" />
+          </div>
+          <div className="min-h-10 shrink-0 border-b border-border/60" />
+          <div className="min-h-0 flex-1 basis-0 overflow-hidden">
+            {Array.from({ length: 7 }).map((_, i) => (
+              <div
+                key={i}
+                className="flex items-start gap-2.5 border-b border-border/40 px-3 py-2.5 sm:px-4"
+              >
+                <div className="size-4" />
+                <Skeleton className="mt-0.5 size-5 rounded-full" />
+                <div className="flex-1 space-y-1.5 py-0.5">
+                  <Skeleton className="h-4 w-3/5 rounded" />
+                  <Skeleton className="h-3 w-2/5 rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
-      <div className="flex-1 space-y-2">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-16 rounded-xl" />
-        ))}
-      </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -67,11 +114,11 @@ export function RemindersViewSkeleton() {
  */
 export function DashboardStatRowSkeleton() {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+    <LoadingRegion label="Loading dashboard" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
       {Array.from({ length: 4 }).map((_, i) => (
         <Skeleton key={i} className="h-24 rounded-2xl" />
       ))}
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -80,9 +127,28 @@ export function DashboardCardSkeleton({ className }: { className?: string }) {
   return <Skeleton className={`rounded-2xl ${className ?? "h-64"}`} />;
 }
 
+/**
+ * The dashboard body below its header. The page keeps every data-dependent card and section
+ * inside one Suspense boundary so the body paints once, in its final arrangement: the
+ * optional leading cards used to mount late above already-painted content and shift it down
+ * ~219 px (CLS 0.141). This mirrors the first frame the page used to show — the stat row and
+ * the two chart cards — for the much shorter time until the whole body is ready.
+ */
+export function DashboardBodySkeleton() {
+  return (
+    <div className="space-y-8">
+      <DashboardStatRowSkeleton />
+      <div className="flex flex-col gap-6 lg:flex-row">
+        <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
+        <DashboardCardSkeleton className="h-80 min-w-0 lg:flex-1" />
+      </div>
+    </div>
+  );
+}
+
 export function ContactsPageSkeleton() {
   return (
-    <div className="space-y-6">
+    <LoadingRegion label="Loading contacts" className="space-y-6">
       <PageHeaderSkeleton actions />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
@@ -103,14 +169,14 @@ export function ContactsPageSkeleton() {
           </div>
         ))}
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Matches /recruiters: sharing toggle + Gmail panel + tab bar + list, same shell as Contacts. */
 export function RecruitersPageSkeleton() {
   return (
-    <div className="space-y-6">
+    <LoadingRegion label="Loading recruiters" className="space-y-6">
       <PageHeaderSkeleton actions />
       <Skeleton className="h-36 w-full rounded-2xl" />
       <Skeleton className="h-28 w-full rounded-2xl" />
@@ -132,14 +198,14 @@ export function RecruitersPageSkeleton() {
           </div>
         ))}
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Matches /recruiters/[id]: header + rating card + contact card + history card + form. */
 export function RecruiterDetailPageSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <LoadingRegion label="Loading recruiter" className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-3">
           <Skeleton className="h-4 w-24" />
@@ -156,13 +222,13 @@ export function RecruiterDetailPageSkeleton() {
       <Skeleton className="h-40 w-full rounded-2xl" />
       <Skeleton className="h-52 w-full rounded-2xl" />
       <Skeleton className="h-9 w-40 rounded-lg" />
-    </div>
+    </LoadingRegion>
   );
 }
 
 export function ContactDetailPageSkeleton() {
   return (
-    <div className="space-y-8">
+    <LoadingRegion label="Loading contact" className="space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-3">
           <Skeleton className="h-4 w-20" />
@@ -187,13 +253,13 @@ export function ContactDetailPageSkeleton() {
         <Skeleton className="h-6 w-28" />
         <Skeleton className="h-80 w-full rounded-2xl" />
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 export function FormPageSkeleton({ wide = false }: { wide?: boolean }) {
   return (
-    <div className={`space-y-6 ${wide ? "" : "mx-auto max-w-2xl"}`}>
+    <LoadingRegion label="Loading form" className={`space-y-6 ${wide ? "" : "mx-auto max-w-2xl"}`}>
       <PageHeaderSkeleton />
       <div className="space-y-4 rounded-2xl border border-border/70 p-6">
         {Array.from({ length: 5 }).map((_, i) => (
@@ -205,11 +271,17 @@ export function FormPageSkeleton({ wide = false }: { wide?: boolean }) {
         <Skeleton className="h-24 w-full rounded-lg" />
         <Skeleton className="mt-2 h-9 w-32" />
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
-function SettingsCardSkeleton({ rows = 1, tall = false }: { rows?: number; tall?: boolean }) {
+function SettingsCardSkeleton({
+  rows = 1,
+  tall = false,
+}: {
+  rows?: number;
+  tall?: boolean;
+}) {
   return (
     <div className="space-y-4 rounded-2xl border border-border/70 p-6">
       <div className="space-y-2">
@@ -219,7 +291,9 @@ function SettingsCardSkeleton({ rows = 1, tall = false }: { rows?: number; tall?
       {Array.from({ length: rows }).map((_, i) => (
         <div key={i} className="space-y-2 border-t border-border/60 pt-4">
           <Skeleton className="h-4 w-28" />
-          <Skeleton className={cn("w-full rounded-lg", tall ? "h-24" : "h-9")} />
+          <Skeleton
+            className={cn("w-full rounded-lg", tall ? "h-24" : "h-9")}
+          />
         </div>
       ))}
     </div>
@@ -234,7 +308,7 @@ function SettingsCardSkeleton({ rows = 1, tall = false }: { rows?: number; tall?
 export function SettingsPageSkeleton() {
   const label = <Skeleton className="ml-1 h-3 w-24" />;
   return (
-    <div className="mx-auto max-w-2xl space-y-10">
+    <LoadingRegion label="Loading settings" className="mx-auto max-w-2xl space-y-10">
       <PageHeaderSkeleton />
       <div className="space-y-4">
         {label}
@@ -268,24 +342,27 @@ export function SettingsPageSkeleton() {
         {label}
         <SettingsCardSkeleton rows={2} />
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Matches /capture/[batchId]: the results view, not the capture form it's nested under. */
 export function NoteBatchResultSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <LoadingRegion label="Loading capture results" className="mx-auto max-w-3xl space-y-6">
+      {/* Back link, then the title and its meta row. */}
+      <Skeleton className="h-5 w-20" />
       <div className="space-y-2">
         <Skeleton className="h-9 w-72 max-w-full" />
-        <Skeleton className="h-4 w-full max-w-md" />
+        <Skeleton className="h-5 w-full max-w-md" />
       </div>
+      {/* The source card, then the result sections. */}
+      <Skeleton className="h-40 w-full rounded-2xl" />
       <div className="space-y-4">
-        <Skeleton className="h-12 w-full rounded-2xl" />
-        <Skeleton className="h-48 w-full rounded-2xl" />
-        <Skeleton className="h-40 w-full rounded-2xl" />
+        <Skeleton className="h-36 w-full rounded-2xl" />
+        <Skeleton className="h-36 w-full rounded-2xl" />
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -300,10 +377,12 @@ export function ChatPanelSkeleton({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border/70",
-        className
+        "flex min-h-0 flex-row overflow-hidden rounded-2xl border border-border/70",
+        className,
       )}
     >
+      <ChatRailPlaceholder />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-4 py-3">
         <Skeleton className="h-8 w-20" />
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -340,6 +419,7 @@ export function ChatPanelSkeleton({ className }: { className?: string }) {
             <Skeleton className="h-8 w-56 shrink-0 rounded-full" />
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -381,30 +461,57 @@ export function CaptureFormSkeleton() {
   );
 }
 
+/**
+ * The Meetings page's "Record a meeting" card, before its code arrives. The capture form's
+ * skeleton above is ~570px tall; this card is ~265px (356px with the AI-key notice), so using
+ * it here made everything under the card jump up ~220px when the chunk landed (CLS 0.03–0.05
+ * on /meetings). Same box model as the real card (`space-y-5`, `p-6`, the two-column field
+ * row that stacks below `sm`) so the swap does not move the page. `notice` is the AI-key
+ * banner row, shown only when the card will show one.
+ */
+export function MeetingCaptureSkeleton({ notice = false }: { notice?: boolean }) {
+  return (
+    <div className="space-y-5 rounded-2xl border border-border/70 bg-card p-6">
+      <Skeleton className="h-6 w-40" />
+      {notice && <Skeleton className="h-[70px] w-full rounded-xl" />}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {Array.from({ length: 2 }).map((_, i) => (
+          <div key={i} className="space-y-1.5">
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-8 w-full rounded-lg" />
+          </div>
+        ))}
+      </div>
+      <Skeleton className="h-11 w-full rounded-xl" />
+      <Skeleton className="h-9 w-40 rounded-lg" />
+    </div>
+  );
+}
+
 /** Matches /capture: header (no back link, unlike FormPageSkeleton) at the page's own max-w-3xl. */
 export function CapturePageSkeleton() {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <LoadingRegion label="Loading capture" className="mx-auto max-w-3xl space-y-6">
       <div className="space-y-2">
         <Skeleton className="h-9 w-40" />
         <Skeleton className="h-4 w-full max-w-md" />
       </div>
       <CaptureFormSkeleton />
-    </div>
+    </LoadingRegion>
   );
 }
 
 export function ChatPageSkeleton() {
   return (
     // Same phone height as the chat page itself, so the load doesn't jump.
-    <div className="flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-5 md:h-[calc(100dvh-4rem)]">
+    <LoadingRegion label="Loading chat" className="flex h-[calc(100dvh-11.375rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-5 md:h-[calc(100dvh-4rem)]">
       <div className="shrink-0 space-y-2">
         <Skeleton className="h-9 w-64" />
         {/* The page hides its subtitle on phones. */}
         <Skeleton className="hidden h-4 w-80 max-w-full sm:block" />
       </div>
       <ChatPanelSkeleton className="flex-1" />
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -424,41 +531,59 @@ export function GraphPageSkeleton() {
   );
 }
 
-export function ImportsPageSkeleton() {
-  return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      <PageHeaderSkeleton />
-      <Skeleton className="h-11 w-full rounded-xl" />
-      <Skeleton className="h-56 w-full rounded-2xl" />
-      <Skeleton className="h-48 w-full rounded-2xl" />
-    </div>
-  );
-}
-
+/**
+ * Mirrors the onboarding stage (`onboarding-flow.tsx`): logo, progress orbit and Skip in a
+ * three-column header, then the welcome step's centred mark, heading and the two path
+ * cards — the step a first-run user is actually waiting on.
+ */
 export function OnboardingPageSkeleton() {
   return (
-    <div className="mx-auto flex min-h-[70vh] max-w-lg flex-col justify-center space-y-6">
-      <div className="space-y-2 text-center">
-        <Skeleton className="mx-auto h-10 w-48" />
-        <Skeleton className="mx-auto h-4 w-72" />
+    <LoadingRegion label="Loading onboarding" className="flex min-h-dvh flex-col">
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 pt-4 sm:px-8 sm:pt-6">
+        <Skeleton className="size-7 rounded-full" />
+        <Skeleton className="h-3 w-32 rounded-full" />
+        <Skeleton className="h-7 w-20 justify-self-end" />
       </div>
-      <Skeleton className="h-64 w-full rounded-2xl" />
-      <Skeleton className="mx-auto h-10 w-36" />
-    </div>
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4 px-4 pb-16">
+        <Skeleton className="size-28 rounded-full" />
+        <Skeleton className="h-11 w-72" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+        <div className="mt-4 grid w-full gap-3 sm:grid-cols-2">
+          <Skeleton className="h-56 w-full rounded-3xl" />
+          <Skeleton className="h-56 w-full rounded-3xl" />
+        </div>
+      </div>
+    </LoadingRegion>
   );
 }
 
+/**
+ * Holds the sign-in form's place in the night-sky frame ((auth)/layout.tsx). The size is the
+ * form's own, measured: 350 by 449 on a phone, 400 by 409 wider, so nothing jumps when it
+ * arrives.
+ */
 export function AuthPageSkeleton() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
-      <div className="w-full max-w-sm space-y-6">
-        <div className="space-y-2 text-center">
-          <Skeleton className="mx-auto h-8 w-24" />
-          <Skeleton className="mx-auto h-4 w-48" />
-        </div>
-        <Skeleton className="h-80 w-full rounded-xl" />
+    <LoadingRegion
+      label="Loading sign-in"
+      className="flex h-[28rem] w-[min(25rem,calc(100vw-2.5rem))] flex-col gap-6 rounded-xl border border-border bg-card p-8 min-[30em]:h-[25.5rem]"
+    >
+      <div className="space-y-2">
+        <Skeleton className="mx-auto h-6 w-32" />
+        <Skeleton className="mx-auto h-4 w-56 max-w-full" />
       </div>
-    </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+      </div>
+      <Skeleton className="h-px w-full" />
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-8 w-full" />
+      </div>
+      <Skeleton className="h-8 w-full" />
+      <Skeleton className="mx-auto mt-auto h-4 w-44" />
+    </LoadingRegion>
   );
 }
 
@@ -475,7 +600,7 @@ export function MarketingPageSkeleton() {
     // `landing-root` matches the real landing/pricing pages: globals.css paints the
     // body deep-space while it is mounted, so the skeleton doesn't flash the app's
     // light background behind it (e.g. on overscroll) before the real page takes over.
-    <div className="landing-root relative flex min-h-svh flex-col overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
+    <LoadingRegion label="Loading page" className="landing-root relative flex min-h-svh flex-col overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
       <div className="flex shrink-0 items-center justify-between px-6 py-5 md:px-10">
         <div className="flex items-center gap-2.5">
           <Skeleton className="size-7 rounded-full bg-white/10" />
@@ -503,7 +628,7 @@ export function MarketingPageSkeleton() {
           <Skeleton className="mx-auto aspect-square w-[min(100%,40svh,300px)] rounded-full bg-white/5 lg:mx-0 lg:w-full lg:max-w-[min(100%,560px)] lg:justify-self-end" />
         </div>
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -539,14 +664,17 @@ function DocHeroSkeleton() {
  */
 export function DocPageSkeleton() {
   return (
-    <div className="text-[#e8f3f1]">
+    <LoadingRegion label="Loading document" className="text-[#e8f3f1]">
       <DocHeroSkeleton />
 
       <section className="mx-auto w-full max-w-6xl px-6 pb-16 md:px-10 md:pb-20">
         <Skeleton className="h-3 w-32 bg-white/5" />
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+            <div
+              key={i}
+              className="rounded-2xl border border-white/10 bg-white/[0.03] p-5"
+            >
               <Skeleton className="size-9 rounded-xl bg-white/10" />
               <Skeleton className="mt-4 h-4 w-3/4 bg-white/10" />
               <Skeleton className="mt-2 h-3.5 w-full bg-white/5" />
@@ -592,7 +720,7 @@ export function DocPageSkeleton() {
           </div>
         </div>
       </section>
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -603,7 +731,7 @@ export function DocPageSkeleton() {
  */
 export function ContactPageSkeleton() {
   return (
-    <div className="text-[#e8f3f1]">
+    <LoadingRegion label="Loading contact page" className="text-[#e8f3f1]">
       <DocHeroSkeleton />
 
       <section className="mx-auto w-full max-w-6xl px-6 pb-16 md:px-10 md:pb-20">
@@ -632,7 +760,10 @@ export function ContactPageSkeleton() {
         <Skeleton className="h-3 w-40 bg-white/5" />
         <div className="mt-6 grid gap-4 lg:grid-cols-3">
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-3xl border border-white/10 bg-white/[0.02] p-6 sm:p-7">
+            <div
+              key={i}
+              className="rounded-3xl border border-white/10 bg-white/[0.02] p-6 sm:p-7"
+            >
               <div className="flex items-start justify-between gap-4">
                 <Skeleton className="size-10 rounded-xl bg-white/10" />
                 <Skeleton className="h-3 w-16 bg-white/5" />
@@ -650,7 +781,10 @@ export function ContactPageSkeleton() {
         <Skeleton className="mt-3 h-8 w-full max-w-sm bg-white/10" />
         <div className="mt-8 grid gap-3 lg:grid-cols-2">
           {Array.from({ length: 7 }).map((_, i) => (
-            <Skeleton key={i} className="h-14 w-full rounded-2xl border border-white/10 bg-white/[0.03]" />
+            <Skeleton
+              key={i}
+              className="h-14 w-full rounded-2xl border border-white/10 bg-white/[0.03]"
+            />
           ))}
         </div>
       </section>
@@ -663,7 +797,7 @@ export function ContactPageSkeleton() {
           <Skeleton className="h-11 w-32 rounded-full bg-white/10" />
         </div>
       </section>
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -677,7 +811,7 @@ export function ContactPageSkeleton() {
  */
 export function UpgradePageSkeleton() {
   return (
-    <div className="landing-root relative min-h-screen overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
+    <LoadingRegion label="Loading upgrade" className="landing-root relative min-h-dvh overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
       <div className="relative z-10 mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-6 py-6 md:px-8">
         <div className="flex items-center gap-4">
           <Skeleton className="h-7 w-16 rounded-lg bg-white/5" />
@@ -733,19 +867,19 @@ export function UpgradePageSkeleton() {
           </ul>
         </div>
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Matches /suspended: centered notice card on the app's default (light) background. */
 export function SuspendedPageSkeleton() {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center space-y-3 px-6 py-16">
+    <LoadingRegion label="Loading" className="mx-auto flex min-h-dvh max-w-md flex-col justify-center space-y-3 px-6 py-16">
       <Skeleton className="h-7 w-64" />
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-3/4" />
       <Skeleton className="mt-4 h-4 w-24" />
-    </div>
+    </LoadingRegion>
   );
 }
 
@@ -758,7 +892,7 @@ export function SuspendedPageSkeleton() {
  */
 export function PricingPageSkeleton() {
   return (
-    <div className="landing-root relative overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
+    <LoadingRegion label="Loading pricing" className="landing-root relative overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
       <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-6 md:px-10">
         <div className="flex items-center gap-4">
           <Skeleton className="h-7 w-16 rounded-lg bg-white/5" />
@@ -773,7 +907,7 @@ export function PricingPageSkeleton() {
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 md:px-10">
+      <main id="main-content" className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 md:px-10">
         <section className="flex flex-col items-center gap-4 pt-10 text-center md:pt-16">
           <Skeleton className="h-10 w-full max-w-lg bg-white/10 sm:h-12" />
           <div className="w-full max-w-md space-y-2">
@@ -838,7 +972,10 @@ export function PricingPageSkeleton() {
                 <Skeleton className="h-3.5 w-40 bg-white/5" />
                 <div className="ml-auto flex gap-8">
                   {Array.from({ length: 3 }).map((__, j) => (
-                    <Skeleton key={j} className="size-4 rounded-full bg-white/5" />
+                    <Skeleton
+                      key={j}
+                      className="size-4 rounded-full bg-white/5"
+                    />
                   ))}
                 </div>
               </div>
@@ -850,7 +987,10 @@ export function PricingPageSkeleton() {
           <Skeleton className="mx-auto h-8 w-64 bg-white/10" />
           <div className="mx-auto mt-10 max-w-3xl divide-y divide-white/[0.08] border-y border-white/[0.08]">
             {Array.from({ length: 7 }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between gap-6 py-5">
+              <div
+                key={i}
+                className="flex items-center justify-between gap-6 py-5"
+              >
                 <Skeleton className="h-4 w-2/3 max-w-sm bg-white/10" />
                 <Skeleton className="size-4 shrink-0 rounded-full bg-white/5" />
               </div>
@@ -871,128 +1011,86 @@ export function PricingPageSkeleton() {
         </div>
         <Skeleton className="h-4 w-24 bg-white/5" />
       </footer>
-    </div>
-  );
-}
-
-/**
- * Matches /interest — header, centred hero, the signup card, the 3-up "what to
- * expect" row, the "already live" split, four FAQ rows and the closing CTA, on the
- * same dark landing-root ground as /pricing. The page is static and synchronous,
- * so this fallback is rarely seen; it exists so a slow client-side navigation
- * does not flash the landing hero's very different skeleton.
- */
-export function InterestPageSkeleton() {
-  return (
-    <div className="landing-root relative overflow-x-clip bg-[#03050c] text-[#e8f3f1]">
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-6 md:px-10">
-        <div className="flex items-center gap-4">
-          <Skeleton className="h-7 w-16 rounded-lg bg-white/5" />
-          <div className="flex items-center gap-2.5">
-            <Skeleton className="size-7 rounded-full bg-white/10" />
-            <Skeleton className="h-5 w-14 bg-white/10" />
-          </div>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Skeleton className="h-8 w-14 rounded-lg bg-white/5" />
-          <Skeleton className="h-9 w-24 rounded-full bg-white/10" />
-        </div>
-      </header>
-
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 md:px-10">
-        <section className="flex flex-col items-center gap-4 pt-10 text-center md:pt-16">
-          <Skeleton className="h-3 w-24 bg-white/5" />
-          <Skeleton className="h-10 w-full max-w-md bg-white/10 sm:h-12" />
-          <div className="w-full max-w-md space-y-2">
-            <Skeleton className="mx-auto h-4 w-full bg-white/10" />
-            <Skeleton className="mx-auto h-4 w-4/5 bg-white/10" />
-          </div>
-        </section>
-
-        <div className="mx-auto mt-12 max-w-xl rounded-3xl border border-white/10 bg-white/[0.02] p-6 sm:p-8 md:mt-16">
-          <Skeleton className="h-3 w-24 bg-white/5" />
-          <Skeleton className="mt-3 h-5 w-56 bg-white/10" />
-          <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-            <Skeleton className="h-14 flex-1 rounded-xl bg-white/5" />
-            <Skeleton className="h-14 w-full rounded-xl bg-white/10 sm:w-32" />
-          </div>
-          <div className="mt-4 flex items-center justify-center gap-2">
-            <Skeleton className="h-3.5 w-10 rounded-full bg-white/10" />
-            <Skeleton className="h-3 w-56 max-w-full bg-white/5" />
-          </div>
-        </div>
-
-        <section className="mt-20">
-          <ul className="grid gap-6 sm:grid-cols-3">
-            {Array.from({ length: 3 }).map((_, i) => (
-              <li key={i} className="flex gap-3.5">
-                <Skeleton className="mt-0.5 size-[18px] shrink-0 rounded-full bg-white/10" />
-                <div className="flex-1 space-y-1.5">
-                  <Skeleton className="h-4 w-28 bg-white/10" />
-                  <Skeleton className="h-3.5 w-full bg-white/5" />
-                  <Skeleton className="h-3.5 w-4/5 bg-white/5" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="mt-24 md:mt-32">
-          <Skeleton className="mx-auto h-8 w-72 max-w-full bg-white/10" />
-          <div className="mt-10 grid gap-3 lg:grid-cols-2">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton
-                key={i}
-                className="h-14 w-full rounded-2xl border border-white/10 bg-white/[0.03]"
-              />
-            ))}
-          </div>
-        </section>
-
-        <section className="mt-24 text-center md:mt-32">
-          <Skeleton className="mx-auto h-8 w-full max-w-sm bg-white/10" />
-          <Skeleton className="mx-auto mt-4 h-4 w-full max-w-xs bg-white/5" />
-          <Skeleton className="mx-auto mt-8 h-11 w-32 rounded-full bg-white/10" />
-        </section>
-      </main>
-
-      <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-4 px-6 py-12 md:px-10">
-        <div className="flex items-center gap-2.5">
-          <Skeleton className="size-7 rounded-full bg-white/10" />
-          <Skeleton className="h-5 w-14 bg-white/10" />
-        </div>
-        <div className="flex items-center gap-6">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-4 w-14 bg-white/5" />
-          ))}
-        </div>
-        <Skeleton className="h-4 w-24 bg-white/5" />
-      </footer>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Mirrors the events list: a filter row and a grid of cover-topped cards. */
 export function EventsListSkeleton() {
   return (
-    <div className="space-y-4">
+    <LoadingRegion label="Loading events" className="space-y-4">
       <Skeleton className="h-24 w-full rounded-2xl" />
       <div className="grid gap-4 sm:grid-cols-2">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-44 w-full rounded-2xl" />
         ))}
       </div>
-    </div>
+    </LoadingRegion>
   );
 }
 
 /** Mirrors the event detail shell: themed hero, then the roster. */
 export function EventDetailSkeleton() {
   return (
-    <div className="space-y-6">
+    <LoadingRegion label="Loading event" className="space-y-6">
       <Skeleton className="h-60 w-full rounded-2xl" />
       <Skeleton className="h-40 w-full rounded-2xl" />
       <Skeleton className="h-72 w-full rounded-2xl" />
+    </LoadingRegion>
+  );
+}
+
+/**
+ * The duplicates review list: pair cards (two contact panels side by side, an action row).
+ * Shared by the route's `loading.tsx` and the page's own Suspense fallback, so the list's
+ * placeholder is identical whichever one is on screen.
+ */
+export function DuplicatesListSkeleton() {
+  return (
+    <LoadingRegion label="Loading duplicates" className="space-y-3" aria-hidden>
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div key={i} className="space-y-3 rounded-xl border border-border/60 p-4">
+          <Skeleton className="h-4 w-40" />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Skeleton className="h-20 flex-1 rounded-lg" />
+            <Skeleton className="h-20 flex-1 rounded-lg" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-24" />
+          </div>
+        </div>
+      ))}
+    </LoadingRegion>
+  );
+}
+
+/** `/radar` below its static header: the status row, then a column of cards and the stats card. */
+export function RadarPageSkeleton() {
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="space-y-3">
+        {/* A first visit builds the list while this shows, so it says what it is reading. */}
+        <p className="text-sm text-muted-foreground" role="status">
+          Reading your meetings, messages, follow-ups and news…
+        </p>
+        <Skeleton className="h-8 w-full rounded-lg" />
+        <Skeleton className="h-6 w-24 rounded-md" />
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-40 w-full rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="hidden h-64 w-full rounded-2xl lg:block" />
     </div>
+  );
+}
+
+/** `/find` below its static header: the mode switch, then the lookup form. */
+export function FindPageSkeleton() {
+  return (
+    <LoadingRegion label="Loading Find" className="space-y-5">
+      <Skeleton className="h-10 w-72 rounded-lg" />
+      <Skeleton className="h-52 w-full rounded-xl" />
+    </LoadingRegion>
   );
 }

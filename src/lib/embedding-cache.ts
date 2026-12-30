@@ -1,5 +1,6 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@/lib/crypto";
 import { createEmbedding, resolveEmbeddingBackend } from "@/lib/ai";
+import { resolveAiAccess, type AiAccess } from "@/lib/ai-access";
 
 /**
  * In-memory LRU for query embeddings. Fluid Compute reuses function instances
@@ -36,9 +37,9 @@ export function normalizeQuery(q: string): string {
  * determines the model (OPENAI_EMBEDDING_MODEL / GEMINI_EMBEDDING_MODEL are
  * constants), so the backend string alone suffices as the scope.
  */
-export async function defaultResolveScope(userId: string): Promise<string> {
+export async function defaultResolveScope(userId: string, access?: AiAccess): Promise<string> {
   try {
-    const { backend } = await resolveEmbeddingBackend(userId);
+    const { backend } = await resolveEmbeddingBackend(userId, access);
     return backend;
   } catch {
     return "unresolved";
@@ -46,18 +47,31 @@ export async function defaultResolveScope(userId: string): Promise<string> {
 }
 
 function cacheKey(userId: string, scope: string, query: string): string {
-  return createHash("sha256")
-    .update(`${userId}\n${scope}\n${normalizeQuery(query)}`)
-    .digest("hex");
+  return sha256Hex(`${userId}\n${scope}\n${normalizeQuery(query)}`);
 }
 
+/**
+ * The query's embedding, from the cache when this account asked the same thing recently.
+ *
+ * The scope and the embedding both need the account's AI access — they used to open it
+ * separately, two serial `user_settings` reads on every search. It is opened once here (or
+ * taken from `options.access`, when the request already resolved it) and handed to both.
+ * The embedding's grant, and so its managed-allowance check, is still minted per call.
+ * If that shared open fails, both halves open their own as they always did, so a failure
+ * degrades exactly as before ("unresolved" scope, then the embedding's own error).
+ */
 export async function getQueryEmbedding(
   userId: string,
   query: string,
-  embed: (userId: string, text: string) => Promise<number[]> = createEmbedding,
-  resolveScope: (userId: string) => Promise<string> = defaultResolveScope
+  embed: (userId: string, text: string, access?: AiAccess) => Promise<number[]> = createEmbedding,
+  resolveScope: (userId: string, access?: AiAccess) => Promise<string> = defaultResolveScope,
+  options: { access?: AiAccess; softTimeoutMs?: number } = {}
 ): Promise<number[]> {
-  const scope = await resolveScope(userId);
+  // Only the real gate-backed halves need an access; injected stand-ins get none opened.
+  const needsAccess = embed === createEmbedding || resolveScope === defaultResolveScope;
+  const access =
+    options.access ?? (needsAccess ? await resolveAiAccess(userId).catch(() => undefined) : undefined);
+  const scope = await resolveScope(userId, access);
   const key = cacheKey(userId, scope, query);
   const store = cache();
   const now = nowFn();
@@ -71,13 +85,30 @@ export async function getQueryEmbedding(
   }
   if (hit) store.delete(key);
 
-  const value = await embed(userId, query);
+  // A soft deadline for callers that would rather fall back (keyword search) than wait out the
+  // provider's own 45 s. The request itself is not cancelled: its answer still lands in the
+  // cache below, so the next identical question is instant.
+  const pending = embed(userId, query, access);
+  const value = await (options.softTimeoutMs
+    ? new Promise<number[]>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("embedding timeout")), options.softTimeoutMs);
+        pending.then(
+          (v) => { clearTimeout(timer); resolve(v); },
+          (e) => { clearTimeout(timer); reject(e); },
+        );
+        pending.then((v) => remember(key, v, store), () => undefined);
+      })
+    : pending);
+  remember(key, value, store);
+  return value;
+}
+
+function remember(key: string, value: number[], store: ReturnType<typeof cache>) {
   if (store.size >= MAX_ENTRIES) {
     const oldest = store.keys().next().value;
     if (oldest !== undefined) store.delete(oldest);
   }
-  store.set(key, { value, expiresAt: now + TTL_MS });
-  return value;
+  store.set(key, { value, expiresAt: nowFn() + TTL_MS });
 }
 
 export function __clearEmbeddingCacheForTests() {

@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { PLAN_LABELS, type Plan } from "@/lib/plan-limits";
 import type { PlanSource } from "@/lib/entitlements";
 import { RelativeTime } from "@/components/admin/relative-time";
+import { ScrollRegion } from "@/components/ui/scroll-region";
 import { cn } from "@/lib/utils";
 
 /**
@@ -44,7 +45,10 @@ export function AdminPageHeader({
           )}
         </div>
       </div>
-      {action && <div className="shrink-0">{action}</div>}
+      {/* `max-w-full`, not `shrink-0`: a row of actions that can't fit beside the title drops
+          below it and may still wrap, where `shrink-0` held it at its full width and ran it
+          off a phone's screen (/admin/access, +45px at 360). */}
+      {action && <div className="min-w-0 max-w-full">{action}</div>}
     </div>
   );
 }
@@ -65,7 +69,9 @@ export function AdminPanel({
   return (
     <section
       className={cn(
-        "rounded-xl border border-border/70 bg-card",
+        // `min-w-0`: as a grid or flex child, a panel otherwise refuses to shrink below its
+        // widest row and runs off a phone's screen.
+        "min-w-0 rounded-xl border border-border/70 bg-card",
         className
       )}
     >
@@ -151,7 +157,7 @@ export function MiniBars({
         const pct = (row.count / max) * 100;
         const body = (
           <>
-            <span className="w-36 shrink-0 truncate text-muted-foreground">
+            <span className="w-24 shrink-0 truncate text-muted-foreground sm:w-36">
               {row.label}
             </span>
             <span className="w-10 shrink-0 text-right tabular-nums">
@@ -182,7 +188,7 @@ export function MiniBars({
             {row.href ? (
               <Link
                 href={row.href}
-                className="flex flex-1 items-center gap-3 hover:text-primary"
+                className="flex min-w-0 flex-1 items-center gap-3 hover:text-primary"
               >
                 {body}
               </Link>
@@ -210,6 +216,8 @@ export function MiniBars({
 export function TrendBars({
   rows,
   emptyLabel = "Nothing in this window yet.",
+  secondaryTone = "failure",
+  headings,
 }: {
   rows: Array<{
     label: string;
@@ -217,31 +225,62 @@ export function TrendBars({
     secondary?: number;
     secondaryLabel?: string;
     href?: string;
+    /** The period is only partly covered (still running, or the window starts inside it). */
+    partial?: boolean;
   }>;
   emptyLabel?: string;
+  /**
+   * `failure` (the default) draws the second series as failures within the first — red,
+   * because that is what it meant for the call charts this was built for. `neutral` is for
+   * a second series that is just another measure, like visitor-days beside views.
+   */
+  secondaryTone?: "failure" | "neutral";
+  /** Column headings, printed above the rows so the two numbers are not left unnamed. */
+  headings?: { count: string; secondary?: string };
 }) {
   if (rows.length === 0) return <EmptyState>{emptyLabel}</EmptyState>;
 
   // Against the max rather than the sum: the question is "which period was busiest",
   // and a zero-height bar for an empty period is the honest answer for that period.
   const max = Math.max(1, ...rows.map((r) => r.count));
+  const neutral = secondaryTone === "neutral";
+  const hasSecondary = rows.some((r) => r.secondary != null);
 
   return (
     <ol className="space-y-1">
+      {headings && (
+        <li
+          aria-hidden
+          className="flex items-center gap-3 pb-1 text-2xs uppercase tracking-wide text-muted-foreground-subtle"
+        >
+          <span className="w-24 shrink-0" />
+          <span className="w-10 shrink-0 text-right">{headings.count}</span>
+          {hasSecondary && (
+            <span className="w-10 shrink-0 text-right">{headings.secondary ?? ""}</span>
+          )}
+          <span className="flex-1" />
+        </li>
+      )}
       {rows.map((row) => {
         const pct = (row.count / max) * 100;
         const secondaryPct = row.secondary ? (row.secondary / max) * 100 : 0;
         return (
-          <li key={row.label} className="flex items-center gap-3 text-sm">
+          <li
+            key={row.label}
+            className="flex items-center gap-3 text-sm"
+            title={row.partial ? "Partial period" : undefined}
+          >
             <span className="w-24 shrink-0 truncate text-xs text-muted-foreground tabular-nums">
               {row.label}
+              {row.partial && <span className="text-muted-foreground/60"> ·&nbsp;partial</span>}
             </span>
             <span className="w-10 shrink-0 text-right tabular-nums">{row.count}</span>
             {row.secondary != null && (
               <span
                 className={cn(
                   "w-10 shrink-0 text-right text-xs tabular-nums",
-                  row.secondary > 0 ? "text-destructive" : "text-muted-foreground/50"
+                  row.secondary > 0 && !neutral ? "text-destructive" : "text-muted-foreground",
+                  row.secondary === 0 && "text-muted-foreground/50"
                 )}
                 title={row.secondaryLabel}
               >
@@ -253,12 +292,18 @@ export function TrendBars({
               className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
             >
               <span
-                className="absolute inset-y-0 left-0 rounded-full bg-primary/70 transition-[width] duration-slow ease-house"
+                className={cn(
+                  "absolute inset-y-0 left-0 rounded-full transition-[width] duration-slow ease-house",
+                  row.partial ? "bg-primary/35" : "bg-primary/70"
+                )}
                 style={{ width: `${pct}%` }}
               />
               {secondaryPct > 0 && (
                 <span
-                  className="absolute inset-y-0 left-0 rounded-full bg-destructive/80"
+                  className={cn(
+                    "absolute inset-y-0 left-0 rounded-full",
+                    neutral ? "bg-foreground/25" : "bg-destructive/80"
+                  )}
                   style={{ width: `${secondaryPct}%` }}
                 />
               )}
@@ -280,10 +325,11 @@ const SOURCE_LABEL: Record<PlanSource, string> = {
 };
 
 /**
- * Plan and its source together — the source is what makes the number honest, since comps
- * are currently the only thing writing a paid plan.
+ * Plan and its source together — the source is what makes the number honest.
  *
- * Gold marks anything Jason did by hand, consistently throughout the console.
+ * Colored by plan, like everywhere else in the product (Pro blue, Max gold, Lifetime
+ * silver). A comp — anything set by hand — is marked by a DASHED border rather than gold,
+ * since gold now means Max.
  */
 export function PlanBadge({
   plan,
@@ -297,12 +343,13 @@ export function PlanBadge({
   const comped = source === "comp";
   return (
     <Badge
+      data-plan={plan}
       variant={plan === "free" ? "secondary" : "outline"}
       title={title}
       className={cn(
         "gap-1 font-normal tabular-nums",
-        comped && "border-accent/50 bg-accent/10 text-accent-foreground",
-        !comped && plan !== "free" && "border-primary/40 text-primary"
+        plan !== "free" && "border-tier-border bg-tier-surface text-tier-accent",
+        comped && "border-dashed"
       )}
     >
       {PLAN_LABELS[plan]}
@@ -364,9 +411,16 @@ export function AdminTable({
   head,
   children,
   minWidth = "lg",
+  label,
 }: {
   head: React.ReactNode;
   children: React.ReactNode;
+  /**
+   * Names the scroll box, which joins the tab order while the table overflows so a keyboard
+   * can reach its hidden columns (axe `scrollable-region-focusable`). Usually the panel's
+   * title. Unique per page: two regions with one name are indistinguishable in a landmarks list.
+   */
+  label?: string;
   /**
    * The width below which the table scrolls instead of squeezing its columns. `lg` suits a
    * full-width roster; a two- or three-column table in a half-width panel wants `none`, or
@@ -374,18 +428,21 @@ export function AdminTable({
    */
   minWidth?: keyof typeof TABLE_MIN_WIDTH;
 }) {
-  return (
-    // Wide tables scroll inside their own container so the page body never does.
-    <div className="overflow-x-auto">
-      <table className={cn("w-full border-collapse text-sm", TABLE_MIN_WIDTH[minWidth])}>
-        <thead>
-          <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
-            {head}
-          </tr>
-        </thead>
-        <tbody>{children}</tbody>
-      </table>
-    </div>
+  const table = (
+    <table className={cn("w-full border-collapse text-sm", TABLE_MIN_WIDTH[minWidth])}>
+      <thead>
+        <tr className="border-b border-border/60 text-left text-xs uppercase tracking-wider text-muted-foreground">
+          {head}
+        </tr>
+      </thead>
+      <tbody>{children}</tbody>
+    </table>
+  );
+  // Wide tables scroll inside their own container so the page body never does.
+  return label ? (
+    <ScrollRegion label={label}>{table}</ScrollRegion>
+  ) : (
+    <div className="overflow-x-auto">{table}</div>
   );
 }
 
@@ -482,12 +539,16 @@ export function CodeDetail({ children }: { children: React.ReactNode }) {
 export function TrendTable({
   columns,
   rows,
+  label,
 }: {
   columns: string[];
   rows: Array<{ period: string; values: number[] }>;
+  /** See `AdminTable`'s `label`. */
+  label?: string;
 }) {
   return (
     <AdminTable
+      label={label}
       minWidth={columns.length <= 2 ? "none" : "sm"}
       head={
         <>

@@ -26,6 +26,8 @@ export type ExtensionErrorCode =
   | "duplicate"
   | "limit_exceeded"
   | "payload_too_large"
+  /** The account's plan does not include the extension. */
+  | "payment_required"
   | "server_error";
 
 export type ExtensionError = {
@@ -59,7 +61,7 @@ export type ExtractedField = {
   confidence: FieldConfidence;
 } | null;
 
-export type PageSite = "linkedin" | "x" | "gmail" | "generic";
+export type PageSite = "linkedin" | "x" | "gmail" | "luma" | "partiful" | "generic";
 
 /**
  * What kind of thing the page is. Drives which popup state renders, and keeps
@@ -100,6 +102,12 @@ export type PageText = {
   charCount: number;
   /** True when the blob came from the user's selection rather than the page. */
   fromSelection: boolean;
+  /**
+   * On a LinkedIn post page, the post's own text: the blob is the whole update, author
+   * header and reactions included, which is right for parsing and wrong for quoting. Absent
+   * elsewhere, and from older extension builds.
+   */
+  postBody?: string;
 };
 
 export type PageContext = {
@@ -115,9 +123,52 @@ export type PageContext = {
   capturedAt: string;
   identity: PageIdentity;
   candidates?: PageCandidate[];
+  /**
+   * On a Luma or Partiful event page: the guest list the user has open, as their own session
+   * renders it. Read only when they click the icon, and saved only when they press Save.
+   */
+  roster?: EventRoster;
   text: PageText;
   /** Extractor diagnostics: "login-wall", "opaque-slug", "no-main", … */
   warnings: string[];
+};
+
+export type EventRoster = {
+  /** The event's name as the page shows it. */
+  title: string;
+  guests: PageCandidate[];
+};
+
+/* -------------------------------------------------------------------------- */
+/* Event roster                                                               */
+/* -------------------------------------------------------------------------- */
+
+export type EventRosterRequest = { page: PageContext };
+export type EventRosterResponse = {
+  eventId: string;
+  /** The guests now on the event in Orbit — new and already there. */
+  saved: number;
+  /** True when the event was already in Orbit (found by its link). */
+  existingEvent: boolean;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Log connections at an event (LinkedIn → Connections)                       */
+/* -------------------------------------------------------------------------- */
+
+/** GET /events: the events the user could have just been at, to pick one from. */
+export type RecentEventsResponse = {
+  events: Array<{ id: string; title: string; startsAt: string | null }>;
+};
+
+/** The connections the user ticked: names and LinkedIn profile links, nothing else. */
+export type LogConnectionsRequest = { eventId: string; people: PageCandidate[] };
+export type LogConnectionsResponse = {
+  eventId: string;
+  /** Their rows on the event's guest list, for the debrief link (`/capture?attendees=`). */
+  attendeeIds: string[];
+  /** How many were not on the list yet. */
+  added: number;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -401,6 +452,47 @@ export type FollowUpResponse = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Radar activity — additive; v1 clients never call it                         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * A post by a known contact that the person chose to keep ("Save as Radar activity"). The
+ * server refuses unless the person turned activity capture on in Radar's settings. Only the
+ * excerpt they saw is stored (at most 280 characters), never the page.
+ */
+export type SaveActivityRequest = {
+  contactId: string;
+  excerpt: string;
+  url?: string | null;
+  /** When they saw it, ISO. Defaults to now. */
+  seenAt?: string | null;
+};
+
+export type SaveActivityResponse = {
+  saved: boolean;
+  /** True when the same post was already saved for this contact. */
+  duplicate: boolean;
+};
+
+/**
+ * "Scan this page for people I know", step one: the authors' LinkedIn profile links only.
+ * Orbit answers which are the person's contacts and keeps none of them.
+ */
+export type ScanMatchRequest = { authors: string[] };
+export type ScanMatchResponse = { contacts: { profileUrl: string; contactId: string; name: string }[] };
+
+/** Step two: only the matched contacts' posts. Each author is matched again on the server. */
+export type ScanSaveRequest = { posts: { authorProfileUrl: string; excerpt: string; url?: string | null }[] };
+export type ScanSaveResponse = {
+  /** New posts kept. */
+  saved: number;
+  /** Posts already kept from an earlier save or scan. */
+  duplicate: number;
+  /** Who they were by, for the panel's "Saved 3 posts from …". */
+  people: string[];
+};
+
+/* -------------------------------------------------------------------------- */
 /* Search + session                                                           */
 /* -------------------------------------------------------------------------- */
 
@@ -429,9 +521,22 @@ export type MeResponse = {
     hasAiKey: boolean;
     hasApolloKey: boolean;
     aiProvider: string;
+    /** The person let the extension save LinkedIn posts to Radar (Radar's settings). */
+    radarCaptureLinkedinActivity: boolean;
   };
   stats: {
     contactCount: number;
     dueFollowUpCount: number;
+  };
+  /**
+   * The account's plan (pricing v2), so the extension can gate its depth on Pro, Max and
+   * Lifetime when it ships. Optional and additive: builds that predate it ignore it, so the
+   * contract version does not move.
+   */
+  plan?: {
+    id: "free" | "orbit" | "max" | "lifetime";
+    label: string;
+    /** Any plan beyond Free — what "Pro depth" means for the extension. */
+    paid: boolean;
   };
 };

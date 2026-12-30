@@ -1,7 +1,8 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { cronRuns } from "@/db/schema";
 import { toUserFacingError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The scheduled-job ledger.
@@ -15,11 +16,27 @@ import { toUserFacingError } from "@/lib/errors";
 
 /** `ops.sweep` is the ten-minute known-condition sweep (`src/lib/ops-sweep.ts`). */
 export type CronJobName =
+  | "avatars.linkedin-queue"
+  | "billing.reconcile"
+  | "cloud-notes.run"
+  | "connectors.outbox"
+  | "contacts.monthly-upkeep"
+  | "contacts.name-sweep"
+  | "credits.notices"
+  | "cron.tick"
+  | "email-intel.sweep"
+  | "email.drain"
   | "imports.process-stalled"
   | "jobs.feed-sweep"
+  | "metrics.rollup"
   | "ops.sweep"
+  | "product.digest"
+  | "radar.digest"
+  | "radar.run"
+  | "radar.web"
   | "sync.run"
-  | "webhooks.drain";
+  | "webhooks.drain"
+  | "work-history.sweep";
 
 export type CronRunStatus = "ok" | "partial" | "failed";
 
@@ -57,6 +74,14 @@ export function hasMissedRun(
   return now.getTime() - lastStartedAt.getTime() > MISSED_AFTER_MS;
 }
 
+/** Header an internal caller sets so the run it starts is logged as `manual` (the admin Refresh page). */
+export const CRON_TRIGGER_HEADER = "x-orbit-cron-trigger";
+
+/** Only read after `isInternalRequest` passed: the header is trusted because the bearer was. */
+export function cronTrigger(request: Request): "schedule" | "manual" {
+  return request.headers.get(CRON_TRIGGER_HEADER) === "manual" ? "manual" : "schedule";
+}
+
 /**
  * Opens a run row before the work begins.
  *
@@ -76,10 +101,28 @@ export async function startCronRun(
       .values({ job, trigger, status: "running", startedAt: new Date(startedAt) })
       .returning();
     return { id: row?.id ?? null, startedAt };
-  } catch {
+  } catch (err) {
     // Degrade to today's behaviour (no record) rather than breaking the job this
-    // route exists to run.
+    // route exists to run — but say so: a job with no ledger row looks like it never ran.
+    reportError(err, { where: "job.cron-ledger.start", level: "warning", extra: { job } });
     return { id: null, startedAt };
+  }
+}
+
+/** When `job` last started, or null: never, or the ledger could not be read. */
+export async function lastCronRunStart(job: CronJobName): Promise<Date | null> {
+  try {
+    const db = await getDb();
+    const [row] = await db
+      .select({ startedAt: cronRuns.startedAt })
+      .from(cronRuns)
+      .where(eq(cronRuns.job, job))
+      .orderBy(desc(cronRuns.startedAt))
+      .limit(1);
+    return row?.startedAt ?? null;
+  } catch (err) {
+    reportError(err, { where: "job.cron-ledger.last", level: "warning" });
+    return null;
   }
 }
 
@@ -106,7 +149,8 @@ export async function finishCronRun(
           : null,
       })
       .where(eq(cronRuns.id, handle.id));
-  } catch {
-    // The ledger must never fail the job.
+  } catch (err) {
+    // The ledger must never fail the job; reported so a stuck "running" row has a cause.
+    reportError(err, { where: "job.cron-ledger.finish", level: "warning" });
   }
 }

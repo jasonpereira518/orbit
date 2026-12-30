@@ -16,9 +16,12 @@
  * was vague would throw away the useful half of the sentence.
  */
 import type { ParsedOpportunity } from "@/lib/ai-opportunity-schema";
-import { deriveMonthDay } from "@/lib/date-commitment-extract";
+import { deriveMonthDay, resolveDate } from "@/lib/date-commitment-extract";
+import { startOfLocalDay } from "@/lib/dates";
 import { atLocalNoon } from "@/lib/interaction-date";
+import { isTakeBack } from "@/lib/offer-takeback";
 import {
+  isDeadline,
   looksLikeReferral,
   normalizeOpportunityDirection,
   normalizeOpportunityKind,
@@ -47,11 +50,18 @@ export type ExtractedOpportunity = {
   dueDate: Date | null;
   /** 0-100. */
   confidenceScore: number;
+  /**
+   * The model's own kind, when the referral language test overrode it. Kept so the decision
+   * model can veto an override the sentence does not support (decisions/capture.ts).
+   */
+  overriddenKind?: OpportunityKind;
 };
 
 export type OpportunityRejectedCounts = {
   /** The excerpt was not in the note. The one guard that matters. */
   unverifiable: number;
+  /** The sentence takes an offer back ("she can no longer refer me") rather than makes one. */
+  takenBack: number;
   /** No usable label left after normalising. */
   empty: number;
   /** Same kind and label as one already kept. */
@@ -68,43 +78,39 @@ export type OpportunityExtractResult = {
 export function emptyOpportunityResult(): OpportunityExtractResult {
   return {
     opportunities: [],
-    rejected: { unverifiable: 0, empty: 0, duplicate: 0, capped: 0 },
+    rejected: { unverifiable: 0, takenBack: 0, empty: 0, duplicate: 0, capped: 0 },
   };
-}
-
-function startOfDay(d: Date) {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
 }
 
 /**
  * A deadline from the phrase, or null.
  *
  * Absolute phrases go through `deriveMonthDay`, which yields month/day and any stated year;
- * a missing year resolves to the nearest FUTURE occurrence, because an application window
- * named without a year is always the next one. Relative phrases fall through to the shared
+ * a missing year resolves to the next occurrence after the note was written (`resolveDate`),
+ * because an application window named without a year is always the next one. Relative phrases fall through to the shared
  * grammar. Anything neither can read returns null rather than a guess.
  *
  * A resolved date already in the past is discarded — but only the date. See the module
  * header: the opportunity survives its own stale deadline.
  */
-function resolveDuePhrase(phrase: string, opts: { today: Date; anchor: Date }): Date | null {
+export function resolveDuePhrase(phrase: string, opts: { today: Date; anchor: Date }): Date | null {
   const md = deriveMonthDay(phrase);
   if (md) {
-    if (md.month < 0 || md.month > 11 || md.day < 1 || md.day > 31) return null;
-    const year = md.statedYear ?? opts.today.getFullYear();
-    const d = new Date(year, md.month, md.day, 12, 0, 0, 0);
-    if (Number.isNaN(d.getTime()) || d.getMonth() !== md.month) return null;
-    if (md.statedYear == null && d < startOfDay(opts.today)) {
-      d.setFullYear(year + 1);
-    }
-    return d < startOfDay(opts.today) ? null : atLocalNoon(d);
+    const d = resolveDate(md, opts)?.date;
+    return !d || d < startOfLocalDay(opts.today) ? null : atLocalNoon(d);
   }
 
   const relative = resolveRelativeDate(phrase, opts.anchor);
   if (!relative) return null;
-  return relative.date < startOfDay(opts.today) ? null : atLocalNoon(relative.date);
+  return relative.date < startOfLocalDay(opts.today) ? null : atLocalNoon(relative.date);
+}
+
+/**
+ * Whether a deadline was given and has gone by, where `resolveDuePhrase` says null for that and for
+ * words that name no day alike.
+ */
+export function duePhrasePassed(phrase: string, opts: { today: Date; anchor: Date }): boolean {
+  return !resolveDuePhrase(phrase, opts) && resolveDuePhrase(phrase, { ...opts, today: opts.anchor }) !== null;
 }
 
 /**
@@ -137,6 +143,11 @@ export function validateOpportunities(
       continue;
     }
 
+    if (isTakeBack(item.source_excerpt)) {
+      result.rejected.takenBack += 1;
+      continue;
+    }
+
     // A referral is decided HERE, not by the model.
     //
     // It is the single most valuable thing a conversation produces and the thing people go
@@ -148,9 +159,8 @@ export function validateOpportunities(
     // Nothing searchable is lost when this overrides. The label keeps the note's own words,
     // so an opportunity relabelled from `internship` to `referral` still matches a search for
     // "internship" — and both kinds are watched by the job feed either way.
-    const kind = looksLikeReferral(label, item.source_excerpt)
-      ? "referral"
-      : normalizeOpportunityKind(item.kind);
+    const modelKind = normalizeOpportunityKind(item.kind);
+    const kind = looksLikeReferral(label, item.source_excerpt) ? "referral" : modelKind;
     const key = `${kind}|${label.toLowerCase()}`;
     if (seen.has(key)) {
       result.rejected.duplicate += 1;
@@ -164,7 +174,9 @@ export function validateOpportunities(
     seen.add(key);
 
     const rawDatePhrase = item.due_phrase?.replace(/\s+/g, " ").trim() || null;
-    const dueDate = rawDatePhrase ? resolveDuePhrase(rawDatePhrase, opts) : null;
+    // A deadline is kept when it has gone, read as of the note: it is what closes the offer.
+    const today = isDeadline(rawDatePhrase) ? opts.anchor : opts.today;
+    const dueDate = rawDatePhrase ? resolveDuePhrase(rawDatePhrase, { ...opts, today }) : null;
 
     result.opportunities.push({
       kind,
@@ -178,6 +190,7 @@ export function validateOpportunities(
       confidenceScore: Math.round(
         Math.min(1, Math.max(0, item.confidence ?? 0.5)) * 100
       ),
+      ...(kind !== modelKind ? { overriddenKind: modelKind } : {}),
     });
   }
 

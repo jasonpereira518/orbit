@@ -50,6 +50,9 @@ next-env.d.ts
 # Subagent-driven-development scratch workspace (ledger, briefs, review packages)
 .superpowers/
 
+# TypeScript 7 for the Vercel type-check (scripts/ts7/package.json — own lockfile)
+scripts/ts7/node_modules/
+
 # browser extension (separate project — own lockfile, not deployed)
 extension/node_modules/
 extension/dist/
@@ -58,3 +61,25 @@ extension/*.zip
 # Intermediate build output: the injected IIFE is emitted into public/ so the
 # main build copies it into dist as a static asset.
 extension/public/inject/
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+
+# constellation bench fixtures (scripts/bench/constellation-fixtures.ts)
+/.bench-data/
+
+# node:test golden mismatches (src/test-support/golden.ts writes <golden>.actual)
+*.actual
+
+# latency harness (latency/README.md): per-tier PGlite databases, API keys, and raw runs
+/latency/.data/
+/latency/results/*
+!/latency/results/baseline/
+/latency/results/baseline/*.log
+!/latency/results/after/
+/latency/results/after/*.log
+
+# Python bytecode (scripts/brand Blender builders)
+__pycache__/

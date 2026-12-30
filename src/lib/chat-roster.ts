@@ -9,6 +9,7 @@ import {
 import { canonicalCompanyClusterName } from "@/lib/company-family";
 import { foldSchoolNames } from "@/lib/school-name";
 import { normalizeCompanyName } from "@/lib/company-name";
+import { settle, unwrap } from "@/lib/settled";
 
 /**
  * Exact, complete answer to "who do I know at <org>?".
@@ -23,7 +24,8 @@ import { normalizeCompanyName } from "@/lib/company-name";
  * Nothing here is generated — it is a group-by.
  */
 export type OrgRoster = {
-  kind: "company" | "school";
+  /** "filter": everyone matching the question's filters (`filterLane` in `@/lib/chat-lanes`). */
+  kind: "company" | "school" | "filter";
   /** The organisation as the user's own data spells it. */
   name: string;
   /** Everyone at the org, before the listing cap. */
@@ -44,7 +46,9 @@ type OrgRow = { name: string; kind: "company" | "school"; total: number };
 
 export async function findOrgRosters(
   userId: string,
-  question: string
+  question: string,
+  /** Who is listed first, and so who a big company's listing cap keeps. */
+  { recentFirst = false }: { recentFirst?: boolean } = {}
 ): Promise<OrgRoster[]> {
   const haystack = normalizeQuestionForOrgs(question);
   if (haystack.trim().length < MIN_ORG_NAME_LEN) return [];
@@ -119,10 +123,12 @@ export async function findOrgRosters(
 
   if (matched.length === 0) return [];
 
-  const rosters: OrgRoster[] = [];
-  for (const entry of matched) {
+  // At most MAX_ROSTERS independent reads: all started together, consumed in `matched`
+  // order, so the rosters — and which failure surfaces first — come out as they did when
+  // each waited for the one before.
+  const reads = matched.map((entry) => {
     const variants = [...entry.variants];
-    const rows = await db.query.contacts.findMany({
+    return settle(db.query.contacts.findMany({
       where: and(
         eq(contacts.userId, userId),
         entry.kind === "company"
@@ -137,9 +143,15 @@ export async function findOrgRosters(
         title: true,
         closeness: true,
       },
-      orderBy: (c, { desc }) => [desc(c.closeness)],
+      orderBy: (c, { desc }) =>
+        recentFirst ? [sql`${c.lastInteractionAt} desc nulls last`, desc(c.closeness)] : [desc(c.closeness)],
       limit: ROSTER_PEOPLE_CAP,
-    });
+    }));
+  });
+
+  const rosters: OrgRoster[] = [];
+  for (const [index, entry] of matched.entries()) {
+    const rows = unwrap(await reads[index]);
 
     rosters.push({
       kind: entry.kind,

@@ -22,6 +22,8 @@ import { loadTargetKeys } from "@/lib/events/companies";
 import { eventsTogetherForRoster } from "@/lib/events/people-store";
 import { listSchools } from "@/lib/events/target-companies";
 import { scoreAttendee, type RelevanceReason } from "@/lib/events/relevance";
+import { loadUserFocus } from "@/lib/career-profile-server";
+import { focusFitComponent } from "@/lib/focus-fit";
 import type { EventRecord } from "@/db/schema";
 
 export type WhoToTalkToRow = {
@@ -29,6 +31,7 @@ export type WhoToTalkToRow = {
   name: string;
   company: string | null;
   title: string | null;
+  linkedinUrl?: string | null;
   contactId: string | null;
   score: number;
   bucket: "must" | "good" | "maybe" | "skip";
@@ -47,6 +50,7 @@ type RosterRow = {
   full_name: string | null;
   company: string | null;
   title: string | null;
+  linkedin_url: string | null;
   attendee_role: "attendee" | "host" | "speaker" | null;
   contact_id: string | null;
   /** From the contact this row resolves to, directly or through `contact_identities`. */
@@ -68,11 +72,11 @@ export async function whoToTalkTo(
   const limit = options.limit ?? 5;
   const db = await getDb();
 
-  const [roster, goals, targetKeys, history, userSchools] = await Promise.all([
+  const [roster, goals, targetKeys, history, userSchools, focus] = await Promise.all([
     db
       .execute(
         sql`
-          SELECT a.id, a.full_name, a.company, a.title, a.attendee_role, a.contact_id,
+          SELECT a.id, a.full_name, a.company, a.title, a.linkedin_url, a.attendee_role, a.contact_id,
                  COALESCE(a.contact_id, ci.contact_id) AS matched_contact_id,
                  c.closeness_tier, c.last_interaction_at,
                  c.company AS contact_company, c.title AS contact_title,
@@ -96,6 +100,7 @@ export async function whoToTalkTo(
     loadTargetKeys(userId),
     eventsTogetherForRoster(userId, event.id),
     listSchools(userId),
+    loadUserFocus(userId).catch(() => null),
   ]);
 
   if (roster.length === 0) {
@@ -126,8 +131,12 @@ export async function whoToTalkTo(
           title: row.title ?? row.contact_title,
           industry: row.contact_industry,
           notes: row.contact_notes,
-        } as Parameters<typeof goalRelevanceComponent>[0],
+        },
         goals
+      ),
+      focusFit: focusFitComponent(
+        { title: row.title ?? row.contact_title, industry: row.contact_industry },
+        focus
       ),
       eventsTogether: history.get(row.id)?.count ?? 1,
       network: row.matched_contact_id
@@ -150,6 +159,7 @@ export async function whoToTalkTo(
       name: row.full_name ?? "Someone",
       company: row.company ?? row.contact_company,
       title: row.title ?? row.contact_title,
+      linkedinUrl: row.linkedin_url,
       contactId: row.matched_contact_id,
       score: result.score,
       bucket: result.bucket,

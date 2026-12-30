@@ -6,9 +6,11 @@
  * 1. The client's `mode` is never trusted. A popup opened twice on a slow
  *    connection will happily send two creates, so the server rescores the page
  *    and refuses a create that collides with an existing contact.
- * 2. Merges union the list fields. `updateContactForUser` replaces them, and a
- *    naive merge would silently wipe years of accumulated key facts the moment
- *    someone hit "save" on a LinkedIn profile.
+ * 2. Merges union the list fields, via `updateContactForUser`'s `mergeFactLists`
+ *    option — it replaces them by default, and a naive merge would silently wipe
+ *    years of accumulated key facts the moment someone hit "save" on a LinkedIn
+ *    profile. `unionLists` below is kept for tag names, which that option does
+ *    not cover.
  */
 
 import { revalidatePath } from "next/cache";
@@ -34,6 +36,10 @@ import type {
 import { ExtensionRouteError } from "./http";
 import { scheduleContactFollowUp } from "./follow-ups";
 import { buildSnapshot, matchesForPage, toCandidate } from "./resolve";
+import { sharedPhotoSlug, resolveLinkedInPhotoCached, resolveGravatarCached } from "@/lib/shared-avatars";
+import { resolveAvatarNow } from "@/lib/avatar-backfill";
+import { downloadAndPersistAvatar } from "@/lib/contact-avatar";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /** Defer slow, non-essential work past the response. Routes pass `after`. */
 export type Defer = (fn: () => Promise<void>) => void;
@@ -67,7 +73,10 @@ function unionLists(
   return out;
 }
 
+/** A captured photo is this account's own (source "extension"); it never enters the shared LinkedIn pool. */
 function toContactInput(fields: SaveContactFields, source: string): ContactInput {
+  // No photo scraped is undefined, never null: in merge mode null would wipe a stored photo.
+  const photo = fields.photoUrl || undefined;
   return {
     fullName: fields.fullName,
     firstName: fields.firstName,
@@ -81,7 +90,8 @@ function toContactInput(fields: SaveContactFields, source: string): ContactInput
     linkedinUrl: fields.linkedinUrl,
     xHandle: fields.xHandle,
     website: fields.website,
-    profileImageUrl: fields.photoUrl ?? null,
+    profileImageUrl: photo,
+    profileImageSource: photo ? "extension" : undefined,
     relationshipScore: fields.relationshipScore,
     source,
     metContext: fields.metContext,
@@ -96,11 +106,15 @@ function toContactInput(fields: SaveContactFields, source: string): ContactInput
 }
 
 function revalidateContactRoutes(contactId: string) {
-  revalidatePath("/");
-  revalidatePath("/dashboard");
-  revalidatePath("/contacts");
-  revalidatePath(`/contacts/${contactId}`);
-  revalidatePath("/graph");
+  try {
+    revalidatePath("/");
+    revalidatePath("/dashboard");
+    revalidatePath("/contacts");
+    revalidatePath(`/contacts/${contactId}`);
+    revalidatePath("/graph");
+  } catch {
+    // Revalidation is a no-op outside a request scope (e.g. scripts/tests)
+  }
 }
 
 export const EXTENSION_SOURCE = "chrome_extension";
@@ -126,19 +140,22 @@ export async function saveContactFromExtension(
     }
 
     const patch = toContactInput(input.fields, existing.source ?? EXTENSION_SOURCE);
-    // Additive for the list fields — see the file header.
-    patch.keyFacts = unionLists(existing.keyFacts, input.fields.keyFacts);
-    patch.sharedInterests = unionLists(
-      existing.sharedInterests,
-      input.fields.sharedInterests
-    );
+    // Additive for the list fields — see the file header. The union itself now lives in
+    // `updateContactForUser` behind `mergeFactLists`, because this rule was implemented
+    // here and nowhere else, and the path that pastes notes did not have it: a note
+    // mentioning an existing contact replaced their key facts with the empty list the
+    // model returned. One implementation, used by both.
     patch.tagNames = unionLists(undefined, input.fields.tagNames);
     // Don't clobber a curated note with a scraped one.
     if (existing.notes && input.fields.notes) {
       patch.notes = `${existing.notes}\n\n${input.fields.notes}`;
     }
 
-    await updateContactForUser(userId, target, patch, WRITE_OPTIONS);
+    await updateContactForUser(userId, target, patch, {
+      ...WRITE_OPTIONS,
+      mergeFactLists: true,
+      by: "extension",
+    });
     contactId = target;
     created = false;
   } else {
@@ -224,6 +241,18 @@ export async function saveContactFromExtension(
   const summaryManuallySet = input.fields.aiSummary !== undefined;
 
   defer(async () => {
+    const slug = sharedPhotoSlug(input.fields.linkedinUrl);
+    // Extension captures stay strictly per-account (toContactInput already set
+    // profileImageUrl and profileImageSource: "extension"); never push them into
+    // the cross-user linkedin_avatars pool.
+    if (slug && !input.fields.photoUrl) {
+      const db = await getDb();
+      await resolveAvatarNow(db, userId, contactId, {
+        persistRemote: downloadAndPersistAvatar,
+        resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
+        resolveGravatar: resolveGravatarCached,
+      }).catch(() => null);
+    }
     await rebuildContactEmbedding(userId, contactId).catch(() => null);
     if (!summaryManuallySet) {
       await generateAndStoreContactBrief(userId, contactId).catch(() => null);
@@ -267,11 +296,12 @@ export async function logExtensionInteraction(
   }
 
   const db = await getDb();
-  const contact = await db.query.contacts.findFirst({
+  const found = await db.query.contacts.findFirst({
     where: (c, { and, eq }) =>
       and(eq(c.id, input.contactId), eq(c.userId, userId)),
     columns: { id: true, lastInteractionAt: true, nextFollowUpAt: true },
   });
+  const [contact] = await withShownLastTouch(userId, found ? [found] : []);
 
   defer(async () => {
     await rebuildContactEmbedding(userId, input.contactId).catch(() => null);

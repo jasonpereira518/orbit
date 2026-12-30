@@ -1,5 +1,6 @@
 "use server";
 
+import { requirePageUser } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -9,6 +10,7 @@ import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 import type { CaptureParseHints } from "@/lib/ai";
 import { runCaptureParse } from "@/lib/capture-parse";
 import { captureSourceKinds } from "@/lib/note-batches";
+import { trackCaptureSaved } from "@/lib/capture-events";
 import {
   captureImageFiles,
   normalizeCaptureInput,
@@ -29,8 +31,12 @@ import {
   CAPTURE_MAX_UPLOAD_BYTES,
   formatUploadSize,
 } from "@/lib/capture-limits";
-import { friendlyError } from "@/lib/errors";
+import { getDb } from "@/db";
+import { resolveAvatarNow } from "@/lib/avatar-backfill";
+import { downloadAndPersistAvatar } from "@/lib/contact-avatar";
+import { resolveLinkedInPhotoCached } from "@/lib/shared-avatars";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
+import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import {
   saveNoteBatch,
   type MeetingExtraReminderInput,
@@ -48,6 +54,14 @@ import {
   toNoteBatchMeeting,
 } from "@/lib/meeting-sessions";
 import type { NoteBatchMeeting } from "@/db/schema";
+import { actionFailure } from "@/lib/action-failure";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  confirmBulkCaptureInputSchema,
+  ingestCaptureMediaInputSchema,
+  parseBulkCaptureNotesInputSchema,
+} from "@/lib/capture/action-input";
 
 export type {
   BulkNoteDuplicate,
@@ -63,12 +77,15 @@ export type {
  * can show the original next to what was pulled out of it (see `src/lib/capture-photos.ts`).
  * The ids come back as `photos`; the panel hands them to `confirmBulkCapture`.
  */
-export async function ingestCaptureMedia(input: {
+export async function ingestCaptureMedia(rawInput: {
   text?: string;
   files?: CaptureMediaFile[];
 }) {
+  const parsed = parseInput(ingestCaptureMediaInputSchema, rawInput, "capture.ingestCaptureMedia");
+  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  const input = parsed.value;
   try {
-    const userId = await requireUserId();
+    const userId = await requirePageUser("page.capture");
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
     const hasText = Boolean(input.text?.trim());
     const hasFiles = Boolean(input.files?.length);
@@ -132,7 +149,7 @@ export async function ingestCaptureMedia(input: {
     // Data, not a throw — so never stripped in production. See `friendlyError`.
     return {
       ok: false as const,
-      error: friendlyError(err, TOAST_COPY.fileReadFailed),
+      error: await actionFailure(err, TOAST_COPY.fileReadFailed, "capture.ingest-capture-media"),
     };
   }
 }
@@ -150,12 +167,20 @@ export type BulkParseOptions = {
  * pipeline through `runCaptureJobById` instead, so a reload does not lose the parse.
  */
 export async function parseBulkCaptureNotes(
-  notes: string,
-  hints?: CaptureParseHints | null,
-  opts: BulkParseOptions = {}
+  rawNotes: string,
+  rawHints?: CaptureParseHints | null,
+  rawOpts: BulkParseOptions = {}
 ) {
+  const parsed = parseInput(
+    parseBulkCaptureNotesInputSchema,
+    { notes: rawNotes, hints: rawHints, opts: rawOpts },
+    "capture.parseBulkCaptureNotes"
+  );
+  if (!parsed.ok) return { ok: false as const, error: parsed.error };
+  const { notes, hints } = parsed.value;
+  const opts = parsed.value.opts ?? {};
   try {
-    const userId = await requireUserId();
+    const userId = await requirePageUser("page.capture");
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
     if (!notes.trim()) {
       return { ok: false as const, error: "Notes are required" };
@@ -170,14 +195,14 @@ export async function parseBulkCaptureNotes(
     // raw text such as "Failed to parse AI JSON: {…" in front of the person verbatim.
     return {
       ok: false as const,
-      error: friendlyError(err, TOAST_COPY.notesReadFailed),
+      error: await actionFailure(err, TOAST_COPY.notesReadFailed, "capture.parse-bulk-capture-notes"),
     };
   }
 }
 
 export async function confirmBulkCapture(
-  items: NoteBatchParticipantInput[],
-  batch: {
+  rawItems: NoteBatchParticipantInput[],
+  rawBatch: {
     sourceHash: string;
     sourceText: string;
     anchorIso: string;
@@ -195,7 +220,17 @@ export async function confirmBulkCapture(
     meeting?: { sessionId: string; extraReminders: MeetingExtraReminderInput[] } | null;
   }
 ) {
-  const userId = await requireUserId();
+  const parsed = parseInput(
+    confirmBulkCaptureInputSchema,
+    { items: rawItems, batch: rawBatch },
+    "capture.confirmBulkCapture"
+  );
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  // The participant's `parsed` note is checked against the parse's own schema and passed on
+  // as sent, so the cast only restores the type the record check widened.
+  const items = parsed.value.items as NoteBatchParticipantInput[];
+  const batch = parsed.value.batch;
+  const userId = await requirePageUser("page.capture");
   await consumeBucket("capture", userId, RATE_LIMITS.capture);
   // The hash is recomputed server-side: the client echoes sourceText, and a forged hash
   // could collide with (or evade) another note's dedupe keys.
@@ -240,6 +275,18 @@ export async function confirmBulkCapture(
         : null,
   });
 
+  // The reviewed-and-confirmed path has no capture job, so the batch id stands in for it: one
+  // `capture_saved` per batch, however many times the action is reached.
+  trackCaptureSaved(
+    {
+      id: out.batchId,
+      userId,
+      sourceKind: batch.meeting ? "meeting" : "messy",
+      sources: [...(batch.sources ?? []), ...(batch.photoIds?.length ? ["photos"] : [])],
+    },
+    { created: out.created, updated: out.updated }
+  );
+
   // After the save, not inside it: a photo is a record of where the notes came from, and a
   // failure to claim one must not roll back contacts and reminders the person just reviewed.
   if (batch.photoIds?.length) {
@@ -250,10 +297,25 @@ export async function confirmBulkCapture(
     await markMeetingSessionSaved(userId, batch.meeting.sessionId, out.batchId);
   }
 
+  // One person logged → fetch their photo before returning, so they arrive on the contact
+  // with a face rather than a placeholder that fills in on some later page load. Only for
+  // a single contact: a batch of them is what the background backfill is for, and one is
+  // also the case where the missing face is most obvious. Before `revalidatePath` and not
+  // in `after()`: scheduled later, the photo lands after the page it belongs on rendered.
+  // The /capture page saves through `runCaptureJobById`, which does the same thing.
+  if (out.contactIds.length === 1) {
+    const db = await getDb();
+    await resolveAvatarNow(db, userId, out.contactIds[0], {
+      persistRemote: downloadAndPersistAvatar,
+      resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
+    });
+  }
+
   // The lib skipped embeddings and summaries (it must run outside a request scope for the
   // smoke suite); this is the request scope, so schedule them here.
   after(async () => {
     await kickEmbeddingBackfill(userId).catch(() => null);
+    await kickWorkHistoryResearch(userId, linkedInCaptureContactIds(items, out.contactIds));
     for (const id of out.contactIds) {
       await generateAndStoreContactBrief(userId, id).catch(() => null);
     }

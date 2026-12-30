@@ -1,12 +1,12 @@
-import { and, desc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import { getDb, isPgvectorAvailable, rowsOf } from "@/db";
+import { and, desc, eq, gt, isNotNull, lt, sql } from "drizzle-orm";
+import { getDb, rowsOf } from "@/db";
+import { reportError } from "@/lib/report-error";
 import {
   cronRuns,
   errorEvents,
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
-  suggestedReminders,
   webhookDeliveries,
   opsAlertState,
 } from "@/db/schema";
@@ -33,9 +33,9 @@ import {
 
 /**
  * A client-driven import untouched for this long is abandoned. Deliberately DIFFERENT from
- * `CRON_STALL_THRESHOLD_MS` (3 min) in the process-stalled route: that one means "the cron
- * will pick this up", this one means "nothing ever will". The two thresholds mark the two
- * ownership classes and must not be reconciled.
+ * `CRON_STALL_THRESHOLD_MS` (see `import-stall.ts`): that one means "the cron will pick
+ * this up", this one means "nothing ever will". The two thresholds mark the two ownership
+ * classes and must not be reconciled.
  */
 const WEDGED_IMPORT_MS = 10 * 60 * 1000;
 
@@ -99,13 +99,6 @@ export type WebhookHealth = {
   recentInvalid: Array<{ eventId: string | null; error: string | null; at: Date }>;
 };
 
-export type BugSignatures = {
-  confirmedWithoutReminder: number;
-  /** Rows the semantic index cannot see. Null when pgvector is unavailable (local dev). */
-  embeddingsMissingVector: number | null;
-  inlinedAvatars: number;
-};
-
 /** `usage_events.error_kind` values that mean Orbit broke, not the user's key. */
 export const OUR_ERROR_KINDS = new Set(["timeout", "empty_response", "model_unavailable", "other"]);
 
@@ -113,42 +106,34 @@ export async function getOutreachQueueHealth(now = new Date()): Promise<Outreach
   const db = await getDb();
 
   // outreach_messages has no user_id: it joins message → prospect → campaign.user_id.
-  // Only ids and timestamps are selected — prospect and message bodies are third-party
-  // prose and must never reach an admin surface.
-  const rows = await db
+  // Only counts and a timestamp come back — prospect and message bodies are third-party
+  // prose and must never reach an admin surface. Counted in SQL: a backed-up queue is
+  // exactly when pulling one row per message into JS to count it would hurt most.
+  const isOverdue = lt(outreachMessages.scheduledFor, now);
+  const [row] = await db
     .select({
-      userId: outreachCampaigns.userId,
-      scheduledFor: outreachMessages.scheduledFor,
+      overdue: sql<number>`(count(*) filter (where ${isOverdue}))::int`,
+      total: countInt,
+      oldest: sql<string | null>`min(${outreachMessages.scheduledFor}) filter (where ${isOverdue})`,
+      accounts: sql<number>`(count(distinct ${outreachCampaigns.userId}) filter (where ${isOverdue}))::int`,
     })
     .from(outreachMessages)
     .innerJoin(outreachProspects, eq(outreachProspects.id, outreachMessages.prospectId))
     .innerJoin(outreachCampaigns, eq(outreachCampaigns.id, outreachProspects.campaignId))
     .where(eq(outreachMessages.status, "scheduled"));
 
-  let overdue = 0;
-  let notYetDue = 0;
-  let oldest: Date | null = null;
-  const accounts = new Set<string>();
-
-  for (const row of rows) {
-    const due = toDate(row.scheduledFor);
-    if (due && due.getTime() < now.getTime()) {
-      overdue += 1;
-      accounts.add(row.userId);
-      if (!oldest || due.getTime() < oldest.getTime()) oldest = due;
-    } else {
-      notYetDue += 1;
-    }
-  }
+  const overdue = num(row?.overdue);
+  const oldest = toDate(row?.oldest);
 
   return {
     overdue,
-    notYetDue,
+    // Everything not yet overdue, including a message with no send time at all.
+    notYetDue: num(row?.total) - overdue,
     oldestOverdue: oldest,
     oldestOverdueDays: oldest
       ? Math.round((now.getTime() - oldest.getTime()) / DAY_MS)
       : null,
-    accounts: accounts.size,
+    accounts: num(row?.accounts),
   };
 }
 
@@ -240,7 +225,7 @@ export async function getWebhookHealth(days = 7, now = new Date()): Promise<Webh
   const db = await getDb();
   const since = new Date(now.getTime() - days * DAY_MS);
 
-  const [bySource, byOutcome, ignored, retried, recentInvalid] = await Promise.all([
+  const [bySource, ignored, retried, recentInvalid] = await Promise.all([
     db
       .select({
         source: webhookDeliveries.source,
@@ -250,11 +235,6 @@ export async function getWebhookHealth(days = 7, now = new Date()): Promise<Webh
       .from(webhookDeliveries)
       .where(gt(webhookDeliveries.createdAt, since))
       .groupBy(webhookDeliveries.source, webhookDeliveries.outcome),
-    db
-      .select({ outcome: webhookDeliveries.outcome, n: countInt })
-      .from(webhookDeliveries)
-      .where(gt(webhookDeliveries.createdAt, since))
-      .groupBy(webhookDeliveries.outcome),
     db
       .select({
         eventType: webhookDeliveries.eventType,
@@ -285,11 +265,16 @@ export async function getWebhookHealth(days = 7, now = new Date()): Promise<Webh
       .limit(10),
   ]);
 
+  // The per-outcome totals are the per-source rows summed: same window, coarser grouping,
+  // so there is no need to scan the window a second time for them.
+  const byOutcome = new Map<string, number>();
+  for (const r of bySource) byOutcome.set(r.outcome, (byOutcome.get(r.outcome) ?? 0) + r.n);
+
   return {
     bySource: bySource
       .map((r) => ({ source: r.source, outcome: r.outcome, count: r.n }))
       .sort((a, b) => b.count - a.count),
-    byOutcome: byOutcome.map((r) => ({ outcome: r.outcome, count: r.n })),
+    byOutcome: [...byOutcome].map(([outcome, count]) => ({ outcome, count })),
     ignored: ignored.map((r) => ({
       eventType: r.eventType,
       reason: r.reason,
@@ -299,50 +284,6 @@ export async function getWebhookHealth(days = 7, now = new Date()): Promise<Webh
       .filter((r): r is { eventId: string; n: number } => Boolean(r.eventId))
       .map((r) => ({ eventId: r.eventId, count: r.n })),
     recentInvalid,
-  };
-}
-
-export async function getBugSignatures(): Promise<BugSignatures> {
-  const db = await getDb();
-
-  const [confirmed, inlined] = await Promise.all([
-    // A confirm that wrote its status but never landed the reminder row. A code bug, not
-    // a data-quality problem — hence Ops rather than Product.
-    db
-      .select({ n: countInt })
-      .from(suggestedReminders)
-      .where(
-        and(
-          eq(suggestedReminders.status, "confirmed"),
-          isNull(suggestedReminders.reminderId)
-        )
-      ),
-    // Measures the harm of an unconfigured Blob store directly, instead of logging the
-    // config fact once per cold start: these are base64 images living in Postgres.
-    db.execute(
-      sql`SELECT count(*)::int AS n FROM contacts WHERE profile_image_url LIKE 'data:%'`
-    ),
-  ]);
-
-  let embeddingsMissingVector: number | null = null;
-  if (isPgvectorAvailable()) {
-    try {
-      // Raw SQL: `embedding_vector` is created by migratePgvector at runtime, is absent
-      // from schema.ts, and does not exist at all on PGlite. Rows with a null vector are
-      // invisible to semantic search and nothing else reports them.
-      const res = await db.execute(
-        sql`SELECT count(*)::int AS n FROM contact_embeddings WHERE embedding_vector IS NULL`
-      );
-      embeddingsMissingVector = rowsOf<{ n: number }>(res)[0]?.n ?? 0;
-    } catch {
-      embeddingsMissingVector = null;
-    }
-  }
-
-  return {
-    confirmedWithoutReminder: confirmed[0]?.n ?? 0,
-    embeddingsMissingVector,
-    inlinedAvatars: rowsOf<{ n: number }>(inlined)[0]?.n ?? 0,
   };
 }
 
@@ -423,7 +364,8 @@ export async function getSystemIssues(now = new Date()): Promise<SystemIssues> {
       syncWedged: num(row.sync_wedged),
       syncFailing: num(row.sync_failing),
     };
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "admin.system.connection-health", level: "warning" });
     // The Overview must render even if this one extra query fails.
     return empty;
   }
@@ -459,8 +401,16 @@ export async function recentWebhookOutcomes(
   return out;
 }
 
-/** The sweep must have run this recently or its scheduler is presumed dead. */
-const SWEEP_QUIET_MS = 30 * 60 * 1000;
+/**
+ * The sweep must have run this recently or its scheduler is presumed dead. It runs every
+ * thirty minutes (`src/lib/schedules.ts`), so this is two missed ticks plus slack.
+ */
+const SWEEP_QUIET_MS = 75 * 60 * 1000;
+
+/** The one rule for "the ops sweep has gone quiet", shared by the admin strip and the deep probe. */
+export function isSweepQuiet(lastRun: CronHealth["lastRun"], now: Date): boolean {
+  return !lastRun || now.getTime() - lastRun.startedAt.getTime() > SWEEP_QUIET_MS;
+}
 
 export type OpsStatus = {
   lastSweep: CronHealth["lastRun"];
@@ -492,7 +442,7 @@ export async function getOpsStatus(now = new Date()): Promise<OpsStatus> {
   const str = (v: unknown) => (typeof v === "string" ? v : null);
   return {
     lastSweep: sweep.lastRun,
-    sweepQuiet: !sweep.lastRun || now.getTime() - sweep.lastRun.startedAt.getTime() > SWEEP_QUIET_MS,
+    sweepQuiet: isSweepQuiet(sweep.lastRun, now),
     openAlerts: rows.map((r) => ({
       id: r.id,
       severity: r.severity,

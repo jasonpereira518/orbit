@@ -13,11 +13,15 @@ import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { encrypt } from "../src/lib/crypto";
 import {
+  DELIVERY_CLAIM_MS,
+  MAX_PER_ENDPOINT_PER_PASS,
+  claimDueDeliveries,
   MAX_CONSECUTIVE_FAILURES,
   MAX_DELIVERY_ATTEMPTS,
   assertDeliverable,
   enqueueWebhookEvent,
   isBlockedAddress,
+  rotatingWindow,
 } from "../src/lib/webhooks/dispatch";
 
 const USER = "webhook-smoke-user";
@@ -56,6 +60,11 @@ async function seedEndpoint(opts: { url?: string; types?: string[]; status?: str
 run(async () => {
   const db = await getDb();
   await db.execute(sql`DELETE FROM webhook_endpoints WHERE user_id = ${USER}`);
+  // Outbound webhooks are a Max feature (pricing v2): the account delivering them is on Max.
+  await db.execute(sql`
+    INSERT INTO user_settings (user_id, comped_plan, comped_at) VALUES (${USER}, 'max', now())
+    ON CONFLICT (user_id) DO UPDATE SET comped_plan = 'max', comped_at = now()
+  `);
 
   // --- Address classification ----------------------------------------------------------------
   const mustBlock = [
@@ -70,6 +79,17 @@ run(async () => {
     ["fd00::1", "IPv6 unique local"],
     ["fe80::1", "IPv6 link local"],
     ["::ffff:169.254.169.254", "IPv4-mapped metadata address"],
+    // What the URL parser turns `[::ffff:169.254.169.254]` into — the form a URL really carries.
+    ["::ffff:a9fe:a9fe", "IPv4-mapped metadata address, hex form"],
+    ["::ffff:7f00:1", "IPv4-mapped loopback, hex form"],
+    ["0:0:0:0:0:ffff:0a00:0001", "IPv4-mapped RFC1918, uncompressed"],
+    ["::7f00:1", "IPv4-compatible loopback"],
+    ["64:ff9b::a9fe:a9fe", "NAT64-embedded metadata address"],
+    ["2002:7f00:1::", "6to4-embedded loopback"],
+    ["2001:0:4136:e378:8000:63bf:3fff:fdd2", "Teredo"],
+    ["ff02::1", "IPv6 multicast"],
+    ["fe80::1%eth0", "IPv6 link local with a zone"],
+    ["198.18.0.1", "benchmarking range"],
     ["239.1.1.1", "multicast"],
     ["not-an-ip", "an unparseable address"],
   ] as const;
@@ -163,7 +183,48 @@ run(async () => {
   check("the retry ladder is bounded", MAX_DELIVERY_ATTEMPTS > 0 && MAX_DELIVERY_ATTEMPTS <= 10);
   check("endpoints are disabled after repeated failure", MAX_CONSECUTIVE_FAILURES >= 3);
 
+  // --- followup.due serves every subscriber in turn ------------------------------------------
+  // It used to take `DISTINCT user_id LIMIT 20` with no order, so past 20 subscribers some
+  // were never served. Consecutive sweeps now take consecutive windows.
+  const subs = Array.from({ length: 45 }, (_, i) => `u${i}`);
+  const served = new Set<string>();
+  for (let slot = 1000; slot < 1003; slot++) for (const u of rotatingWindow(subs, 20, slot)) served.add(u);
+  check("three sweeps of 20 reach all 45 subscribers", served.size === 45, String(served.size));
+  check("a window never repeats a subscriber", new Set(rotatingWindow(subs, 20, 7)).size === 20);
+  check("under the cap, everyone every time", rotatingWindow(subs.slice(0, 5), 20, 3).length === 5);
+
+  // --- The drain's claim (audit M-03) ------------------------------------------------------
+  // Exercised on `claimDueDeliveries` directly so nothing is fetched: two overlapping drains
+  // used to SELECT the same rows and POST every event twice; one account's endpoints filled
+  // the shared drain's passes.
   await db.execute(sql`DELETE FROM webhook_endpoints WHERE user_id = ${USER}`);
+  const busy = await seedEndpoint({ url: "https://busy.example.com/hook" });
+  const quiet = await seedEndpoint({ url: "https://quiet.example.com/hook" });
+  const past = new Date(Date.now() - 60_000);
+  for (let i = 0; i < 12; i++) {
+    await db.execute(sql`INSERT INTO outbound_webhook_deliveries (user_id, endpoint_id, event_id, event_type, payload, status, next_attempt_at)
+      VALUES (${USER}, ${busy}, ${"evt_busy_" + i}, 'contact.created', '{}'::jsonb, 'pending', ${new Date(past.getTime() - (12 - i) * 1000)})`);
+  }
+  await db.execute(sql`INSERT INTO outbound_webhook_deliveries (user_id, endpoint_id, event_id, event_type, payload, status, next_attempt_at)
+    VALUES (${USER}, ${quiet}, 'evt_quiet_0', 'contact.created', '{}'::jsonb, 'pending', ${past})`);
+  const now = new Date();
+  const [first, second] = await Promise.all([
+    claimDueDeliveries({ max: 200, now, token: "drain-a" }),
+    claimDueDeliveries({ max: 200, now, token: "drain-b" }),
+  ]);
+  const ids = [...first, ...second].map((r) => r.id);
+  check("two overlapping claims never take the same row", new Set(ids).size === ids.length, `${first.length}+${second.length}`);
+  const busyTaken = [...first, ...second].filter((r) => r.endpoint_id === busy).length;
+  check(`one endpoint takes at most ${MAX_PER_ENDPOINT_PER_PASS} per pass`, first.filter((r) => r.endpoint_id === busy).length <= MAX_PER_ENDPOINT_PER_PASS, String(busyTaken));
+  check("a quiet endpoint is not starved by a busy one", [...first, ...second].some((r) => r.endpoint_id === quiet));
+  check("claimed rows carry their endpoint's url and secret", [...first, ...second].every((r) => typeof r.url === "string" && typeof r.secret_encrypted === "string"));
+  const third = await claimDueDeliveries({ max: 200, now, token: "drain-c" });
+  check("a live claim is not taken again", third.every((r) => !ids.includes(r.id)));
+  const later = await claimDueDeliveries({ max: 200, now: new Date(now.getTime() + DELIVERY_CLAIM_MS + 1000), token: "drain-d" });
+  check("an expired claim is taken over", later.some((r) => ids.includes(r.id)));
+
+  await db.execute(sql`DELETE FROM webhook_endpoints WHERE user_id = ${USER}`);
+  await db.execute(sql`DELETE FROM user_settings WHERE user_id = ${USER}`);
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed.`);
     process.exit(1);

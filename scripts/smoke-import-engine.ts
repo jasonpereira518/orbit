@@ -43,7 +43,9 @@ import {
   PLAN_LIMIT_ROW_REASON,
 } from "../src/lib/import-job-processor";
 import { runImportJobById } from "../src/lib/import-job-dispatch";
+import { IMPORT_LEASE_MS, claimImportJob, releaseImportClaim } from "../src/lib/import-engine";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { previewUndo } from "../src/lib/imports/import-undo";
 
 const USER = "smoke-import-engine-user";
 
@@ -101,7 +103,16 @@ function fixture(n: number, dupEvery = 0) {
  * `writeWithNarrowing`.
  */
 function poisonCompany() {
-  return crypto.randomBytes(1500).toString("hex");
+  // 1,500 random characters from CJK Extension B (U+20000–U+2A6DF): four bytes each in UTF-8,
+  // so ~6 KB that neither TOAST nor PGLZ can shrink. Not ASCII hex any more: the write layer
+  // now caps free text at 2,000 characters (audit M-05), which put a 3,000-character hex
+  // string comfortably under the btree's ~2,704-byte entry limit and made it import cleanly.
+  // The cap counts characters, so multibyte text can still exceed the index's BYTE limit —
+  // exactly the case narrowing exists to isolate.
+  const bytes = crypto.randomBytes(1500 * 2);
+  let out = "";
+  for (let i = 0; i < 1500; i++) out += String.fromCodePoint(0x20000 + (bytes.readUInt16BE(i * 2) % 0xa6e0));
+  return out;
 }
 
 /**
@@ -176,6 +187,25 @@ async function main() {
   check("50 fresh rows none merged", out.updated === 0, JSON.stringify(out));
   check("50 fresh rows none blocked", out.blockedByPlan === 0, JSON.stringify(out));
 
+  // The engine's stamp and undo's recomputation agree, end to end. They are two call sites of
+  // one fingerprint — the engine hashes the persisted row, `decide()` re-hashes the columns it
+  // reads back — and if they ever disagree (a field one of them forgets, a write that
+  // canonicalises a value after it was hashed) every person an import created reads "edited"
+  // and undo quietly removes nobody. A fresh import nobody has touched must be fully removable.
+  {
+    const preview = await previewUndo(USER, id, new Date());
+    check("a fresh engine import is exact", preview?.exact === true, JSON.stringify(preview?.exact));
+    check(
+      "…and everyone it created reads untouched",
+      preview?.removable === 50 && preview?.keeping === 0,
+      JSON.stringify({
+        removable: preview?.removable,
+        keeping: preview?.keeping,
+        reasons: [...new Set(preview?.candidates.map((c) => c.reason))],
+      }),
+    );
+  }
+
   // --- created contacts are flagged for the backfill, not embedded inline ---
   // Embeddings moved off the critical path in Task 9: the bulk create path sets
   // `embedding_stale_at` instead of calling the AI provider, and the backfill (Task 8)
@@ -206,7 +236,9 @@ async function main() {
   }
 
   // --- re-importing the same file merges instead of duplicating ---
+  const createImportId = id;
   id = await seedJob(fixture(50));
+  const mergeImportId = id;
   await runJob(id);
   out = await outcome(id);
   check("re-import merges all 50", out.updated === 50, JSON.stringify(out));
@@ -224,6 +256,43 @@ async function main() {
       "every merged contact is (re-)flagged embedding_stale_at",
       merged.length === 50 && merged.every((c) => c.embeddingStaleAt !== null),
       `flagged ${merged.filter((c) => c.embeddingStaleAt !== null).length}/${merged.length}`
+    );
+  }
+
+  console.log("Rows remember whether they created or merged");
+  {
+    const db = await getDb();
+    // The create run and the re-import run are two separate jobs (createImportId,
+    // mergeImportId) — the first creates all 50 rows, the second merges all 50 — so
+    // together they exercise both branches `markRowsDone` stamps provenance from.
+    const createdJobRows = await db.query.importJobRows.findMany({
+      where: eq(importJobRows.importId, createImportId),
+    });
+    const mergedJobRows = await db.query.importJobRows.findMany({
+      where: eq(importJobRows.importId, mergeImportId),
+    });
+    const done = [...createdJobRows, ...mergedJobRows].filter((r) => r.status === "done");
+    check(
+      "every done row carries provenance",
+      done.every((r) => (r.payload as Record<string, unknown>).importedBy !== undefined)
+    );
+    const created = done.filter(
+      (r) => (r.payload as { importedBy?: { created?: boolean } }).importedBy?.created === true
+    );
+    const merged = done.filter(
+      (r) => (r.payload as { importedBy?: { created?: boolean } }).importedBy?.created === false
+    );
+    check("created rows are marked created", created.length > 0);
+    check("merged rows are marked merged", merged.length > 0);
+    check(
+      "created rows carry a fingerprint",
+      created.every(
+        (r) => typeof (r.payload as { importedBy?: { fp?: string } }).importedBy?.fp === "string"
+      )
+    );
+    check(
+      "merged rows carry no fingerprint",
+      merged.every((r) => (r.payload as { importedBy?: { fp?: string } }).importedBy?.fp === undefined)
     );
   }
 
@@ -351,7 +420,7 @@ async function main() {
   // A value that fails only at the actual write, and only for this one row, has to be
   // something Postgres accepts as JSON text but refuses when it lands somewhere indexed.
   // `poisonCompany()` is an incompressible (crypto-random, so PGLZ/TOAST can't shrink it)
-  // ~3000-character string. It does not fail on the `contacts` insert itself — it fails one
+  // ~6 KB string of 1,500 four-byte characters (see its own comment for why not ASCII). It does not fail on the `contacts` insert itself — it fails one
   // step earlier, in `resolveCompany`'s `INSERT INTO companies`, which is keyed by
   // `companies_user_name_uidx` on `(user_id, name_normalized)`; `normalizeCompanyName` only
   // lowercases and collapses whitespace, so the value reaches that unique btree index at
@@ -713,8 +782,9 @@ async function main() {
   await runJob(id);
   out = await outcome(id);
   check(
-    "contacts file re-import merges every row with an email or a LinkedIn URL",
-    out.updated === 38,
+    // 39: row 6 has no email and no LinkedIn URL, but its phone is an identifier too (PR 2).
+    "contacts file re-import merges every row with an email, a LinkedIn URL or a phone",
+    out.updated === 39,
     JSON.stringify(out)
   );
   {
@@ -733,8 +803,9 @@ async function main() {
     );
   }
   check(
-    "contacts file re-import creates the name-only row again instead of merging it",
-    out.created === 1,
+    // Row 6 used to be created again (name only); its phone now finds the first import's row.
+    "contacts file re-import finds the phone-only row instead of creating it again",
+    out.created === 0,
     JSON.stringify(out)
   );
 
@@ -922,6 +993,17 @@ async function main() {
   await runJob(id);
   out = await outcome(id);
   check("undated-message thread imports", out.created === 1, JSON.stringify(out));
+
+  // One person, two conversations: LinkedIn starts a new one for every InMail and every group.
+  const twoThreads = ["conv-first", "conv-second"].map((conversationId) => ({
+    ...threads[0], conversationId, fullName: "Two Threads", lastName: "Threads", linkedinUrl: "https://www.linkedin.com/in/two-threads",
+    messages: [{ id: `m-${conversationId}`, body: "hello", sentAt: "2024-05-01T10:00:00Z" }],
+  }));
+  id = await seedJob(twoThreads, "linkedin_messages");
+  await runJob(id);
+  const twice = await db4.query.contacts.findMany({ where: and(eq(contacts.userId, USER), eq(contacts.fullName, "Two Threads")) });
+  const theirs = await db4.select().from(interactions).where(and(eq(interactions.userId, USER), eq(interactions.contactId, twice[0]!.id)));
+  check("somebody with two conversations is one contact, who has both", twice.length === 1 && theirs.length === 2, `${twice.length} contacts, ${theirs.length} messages`);
 
   const undated = await db4.query.contacts.findFirst({
     where: and(
@@ -1294,6 +1376,53 @@ async function main() {
     (remindersAgain?.value ?? 0) === 1,
     `rows ${remindersAgain?.value}`
   );
+
+  // --- two runners on one job (audit H-04): the lease makes the second a no-op ---
+  // The stall backstop, a duplicate continuation kick and an admin retry all reach
+  // `runImportJob`. Before the lease, each re-claimed the `processing` rows the live runner
+  // was still writing, and every name-only row (nothing for the duplicate index to key on)
+  // was created twice while the counters were written back as absolutes by whichever runner
+  // finished last.
+  await reset();
+  const nameOnly = Array.from({ length: 40 }, (_, i) => ({
+    index: i,
+    firstName: `Only${i}`,
+    lastName: `Name${i}`,
+    email: "",
+    company: "",
+    position: "",
+    connectedOn: "15 Mar 2024",
+    url: "",
+  }));
+  id = await seedJob(nameOnly);
+  await Promise.all([runJob(id), runJob(id)]);
+  out = await outcome(id);
+  const db7 = await getDb();
+  const [nameOnlyRows] = await db7.select({ value: count() }).from(contacts).where(eq(contacts.userId, USER));
+  check("two overlapping runners create each name-only person exactly once", (nameOnlyRows?.value ?? 0) === 40, `rows ${nameOnlyRows?.value}`);
+  check("the counters describe one run, not two", out.status === "completed" && out.created === 40 && out.rowsProcessed === 40, JSON.stringify(out));
+  const leased = await db7.query.imports.findFirst({ where: eq(imports.id, id) });
+  check("a completed job holds no lease", leased?.claimToken === null && leased?.leaseUntil === null);
+
+  // --- the lease itself: live is exclusive, expired is taken over, released is free ---
+  id = await seedJob(fixture(3));
+  const held = await claimImportJob(id);
+  check("a processing job can be claimed", typeof held === "string");
+  check("a second claim against a live lease is refused", (await claimImportJob(id)) === null);
+  check(
+    "an expired lease is taken over",
+    typeof (await claimImportJob(id, { now: new Date(Date.now() + IMPORT_LEASE_MS + 1) })) === "string"
+  );
+  const fresh2 = await claimImportJob(id);
+  check("…and the takeover holds it against the next claim", fresh2 === null);
+  const current = await db7.query.imports.findFirst({ where: eq(imports.id, id) });
+  await releaseImportClaim(id, current!.claimToken!);
+  check("a released job is claimable again", typeof (await claimImportJob(id)) === "string");
+  check("the stale token cannot release the new holder's lease", await (async () => {
+    await releaseImportClaim(id, "not-the-token");
+    const row = await db7.query.imports.findFirst({ where: eq(imports.id, id) });
+    return row?.claimToken !== null;
+  })());
 
   await reset();
   const db = await getDb();

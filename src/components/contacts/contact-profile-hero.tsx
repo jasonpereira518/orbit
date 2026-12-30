@@ -1,17 +1,26 @@
 "use client";
 
+import { ExampleTag } from "@/components/onboarding/example-tag";
+import { ContactName } from "@/components/contacts/contact-name";
+import type { NameGuess } from "@/lib/contact-name-guess";
+import { isTourExampleSource } from "@/lib/onboarding-examples/marker";
+
+import { ComposeButton } from "@/components/email/compose-button";
+import { AskAboutButton } from "@/components/chat/ask-about-button";
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import Link from "next/link";
+import { BackLink } from "@/components/layout/back-link";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ContactChannelIcons } from "@/components/contacts/contact-profile-icons";
 import { ContactEditSheet } from "@/components/contacts/contact-edit-sheet";
 import {
+  avatarRouteUrl,
   isUnusableAvatarUrl,
   resolveContactPhotoUrl,
 } from "@/lib/contact-avatar-url";
@@ -21,6 +30,9 @@ import {
 } from "@/lib/guess-gender";
 import type { ContactInput } from "@/actions/contacts";
 import { cn } from "@/lib/utils";
+
+/** Contacts-list params that arrange the list without narrowing it: no "results" to go back to. */
+const LIST_VIEW_PARAMS = ["sort", "letter", "importId"] as const;
 
 type ChannelProps = {
   email?: string | null;
@@ -40,7 +52,7 @@ function resolvePreviewSrc(input: {
     Boolean(input.profileImageUrl?.trim()) &&
     !isUnusableAvatarUrl(input.profileImageUrl);
   if (hasStored || input.linkedinUrl?.trim()) {
-    return `/api/avatars/${input.contactId}`;
+    return avatarRouteUrl(input.contactId, hasStored ? input.profileImageUrl : null);
   }
   const resolved = resolveContactPhotoUrl(input.profileImageUrl);
   if (resolved) return resolved;
@@ -167,7 +179,10 @@ function StickyMiniBar({
         left: frame.left,
         width: frame.width,
       }}
-      aria-hidden={!visible}
+      // `inert`, not `aria-hidden`: while slid away its buttons were still in the tab order.
+      inert={!visible}
+      role="region"
+      aria-label={`${fullName}, pinned summary`}
     >
       <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5 md:px-10">
         <ContactAvatar
@@ -180,21 +195,23 @@ function StickyMiniBar({
           className="size-9 shrink-0"
         />
         <p className="min-w-0 flex-1 truncate font-[family-name:var(--font-display)] text-lg text-ink">
-          {displayName}
+          <bdi>{displayName}</bdi>
           {role ? (
             <>
-              <span className="mx-1.5 text-muted-foreground/70" aria-hidden>
+              <span className="mx-1.5 text-muted-foreground-subtle" aria-hidden>
                 ·
               </span>
-              <span className="font-sans text-base font-normal text-muted-foreground">
+              <bdi className="font-sans text-base font-normal text-muted-foreground">
                 {role}
-              </span>
+              </bdi>
             </>
           ) : null}
         </p>
         <div className="hidden sm:block">
           <ContactChannelIcons {...channels} className="justify-end" />
         </div>
+        <AskAboutButton contactId={contactId} name={displayName} />
+        <ComposeButton contactId={contactId} />
         <ContactEditSheet
           contactId={contactId}
           name={displayName}
@@ -220,11 +237,15 @@ export function ContactProfileHero({
   linkedinUrl,
   channels,
   formInitial,
+  source,
+  nameGuess,
 }: {
   contactId: string;
   displayName: string;
   fullName: string;
   preferredName?: string | null;
+  /** `contacts.source`; only read for the guided tour's "Example" chip. */
+  source?: string | null;
   firstName?: string | null;
   title?: string | null;
   company?: string | null;
@@ -234,6 +255,8 @@ export function ContactProfileHero({
   linkedinUrl?: string | null;
   channels: ChannelProps;
   formInitial: Partial<ContactInput> & { tagNames?: string[] };
+  /** An unsure name read from a handle: the h1 gets a "?" (`openNameGuess`). */
+  nameGuess?: NameGuess | null;
 }) {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -250,8 +273,9 @@ export function ContactProfileHero({
   const hasRealPhoto =
     Boolean(profileImageUrl?.trim()) && !isUnusableAvatarUrl(profileImageUrl);
 
-  const roleLine =
-    [title, company].filter(Boolean).join(" · ") || "No role yet";
+  // Each part isolated (<bdi>): an Arabic title beside a Latin company otherwise reorders
+  // the whole line, separator included, for both kinds of reader.
+  const roleParts = [title, company].filter((part): part is string => Boolean(part));
   const metaBits = [school, location].filter(Boolean);
 
   useEffect(() => {
@@ -284,14 +308,21 @@ export function ContactProfileHero({
 
     function measureChrome() {
       const el = sentinelRef.current;
+      // The app's scroll column, not the <main> landmark inside it: the landmark is the
+      // centred max-width content, and the compact bar spans the whole column.
       const main =
-        el?.closest("main") ?? document.querySelector("main");
-      if (main instanceof HTMLElement) {
-        const rect = main.getBoundingClientRect();
-        setFrame({ left: rect.left, width: rect.width });
-      } else {
-        setFrame({ left: 0, width: window.innerWidth });
-      }
+        el?.closest("#app-main-scroll") ?? document.getElementById("app-main-scroll");
+      const next =
+        main instanceof HTMLElement
+          ? main.getBoundingClientRect()
+          : { left: 0, width: window.innerWidth };
+      // Runs on every scroll event: handing back the same object when nothing moved lets
+      // React skip the render, where a fresh one re-rendered the whole hero per frame.
+      setFrame((prev) =>
+        prev.left === next.left && prev.width === next.width
+          ? prev
+          : { left: next.left, width: next.width }
+      );
 
       // Keep the fixed bar below the mobile top header when present
       const mobileHeader = document.querySelector<HTMLElement>("main > header");
@@ -353,12 +384,13 @@ export function ContactProfileHero({
         is room again, and they return to the right of the identity.
       */}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5">
-        <Link
-          href="/contacts"
-          className="col-start-1 row-start-1 justify-self-start text-sm text-muted-foreground hover:underline"
-        >
-          ← Contacts
-        </Link>
+        <BackLink
+          fallbackHref="/contacts"
+          label="Contacts"
+          filteredLabel="Back to results"
+          viewParams={LIST_VIEW_PARAMS}
+          className="col-start-1 row-start-1 justify-self-start"
+        />
 
         <div
           className={cn(
@@ -368,10 +400,13 @@ export function ContactProfileHero({
           aria-hidden={compact}
         >
           <ContactChannelIcons {...channels} />
+          <AskAboutButton contactId={contactId} name={displayName} />
+          <ComposeButton contactId={contactId} />
           <ContactEditSheet
             contactId={contactId}
             name={displayName}
             initial={formInitial}
+            fromLink
           />
         </div>
 
@@ -385,6 +420,21 @@ export function ContactProfileHero({
               !isDefaultAvatarSrc(previewSrc)
             }
           >
+            {/* Glow (a touch quieter in dark mode, where a bright photo's halo reads as milky
+                against the dark page): a blurred copy of the photo actually shown (`previewSrc`, which is the
+                gender fallback image when there is no photo) behind the avatar, so the
+                halo takes the colours of the photo's own edges. The Avatar is `relative`
+                and comes later in the DOM, so it paints over this. The browser already
+                has the image cached, so this is no second request in practice. */}
+            {/* eslint-disable-next-line @next/next/no-img-element -- decorative blurred copy */}
+            <img
+              src={previewSrc}
+              alt=""
+              aria-hidden
+              draggable={false}
+              referrerPolicy="no-referrer"
+              className="pointer-events-none absolute inset-0 size-full scale-110 rounded-full object-cover opacity-45 blur-lg dark:opacity-30"
+            />
             <ContactAvatar
               contactId={contactId}
               firstName={firstName}
@@ -399,16 +449,42 @@ export function ContactProfileHero({
           <div className="min-w-0 flex-1">
             {/* Sentinel: when this leaves the viewport top, show the mini-bar */}
             <div ref={sentinelRef} className="h-px w-px" aria-hidden />
-            <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink sm:text-4xl">
-              {displayName}
+            {/* `break-words` so a pasted URL or an over-long name wraps instead of
+                running off the right edge, past the Edit button and out of the card. */}
+            <h1 className="flex flex-wrap items-center gap-x-2 font-[family-name:var(--font-display)] text-3xl break-words text-ink sm:text-4xl">
+              {/* Its own box with `min-w-0` + `wrap-anywhere`: as a bare flex item the name's
+                  minimum width was its whole unbroken length, so a 120-character name
+                  pushed the page 1,600px wider than a phone. */}
+              <span className="min-w-0 max-w-full wrap-anywhere">
+                <ContactName contactId={contactId} name={displayName} guess={nameGuess}>
+                  <bdi>{displayName}</bdi>
+                </ContactName>
+              </span>
+              {isTourExampleSource(source) && <ExampleTag className="align-middle" />}
             </h1>
             {preferredName && preferredName !== fullName ? (
-              <p className="mt-0.5 text-sm text-muted-foreground">{fullName}</p>
+              <p className="mt-0.5 text-sm wrap-anywhere text-muted-foreground">
+                <bdi>{fullName}</bdi>
+              </p>
             ) : null}
-            <p className="mt-1.5 text-base text-muted-foreground">{roleLine}</p>
+            <p className="mt-1.5 text-base wrap-anywhere text-muted-foreground">
+              {roleParts.length > 0
+                ? roleParts.map((part, i) => (
+                    <Fragment key={i}>
+                      {i > 0 ? " · " : null}
+                      <bdi>{part}</bdi>
+                    </Fragment>
+                  ))
+                : "No role yet"}
+            </p>
             {metaBits.length > 0 ? (
-              <p className="mt-1 text-sm text-muted-foreground/90">
-                {metaBits.join(" · ")}
+              <p className="mt-1 text-sm wrap-anywhere text-muted-foreground">
+                {metaBits.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 ? " · " : null}
+                    <bdi>{part}</bdi>
+                  </Fragment>
+                ))}
               </p>
             ) : null}
           </div>

@@ -31,6 +31,7 @@ import { CelebrationCanvas } from "@/components/celebration/celebration-canvas";
 import { CelebrationContent } from "@/components/celebration/celebration-content";
 import { CelebrationReduced } from "@/components/celebration/celebration-reduced";
 import { OrbitLogo } from "@/components/orbit-logo";
+import { useModalTakeover } from "@/lib/use-modal-takeover";
 
 /**
  * The full-screen takeover. Sits one layer below warp's z-[9999] — if a warp
@@ -49,11 +50,14 @@ export function CelebrationStage({
   /** "ignite" when restarting mid-play for an even higher tier — the
    * anticipation was already spent on the first accretion. */
   startAt = "accrete",
+  handoffToAppLogo = true,
   onHandoff,
   onDone,
 }: {
   theme: TierTheme;
   startAt?: "accrete" | "ignite";
+  /** Local previews leave the account's actual plan ring untouched. */
+  handoffToAppLogo?: boolean;
   /** Fired when the mark starts flying home, while the veil still covers the
    * app — the caller uses it to refresh the shell so the mark lands on a
    * logo already wearing the new tier's ring. */
@@ -89,6 +93,8 @@ export function CelebrationStage({
     phaseRef.current = phase;
   }, [phase]);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  // Before the focus effect below, so its cleanup lifts `inert` before focus is handed back.
+  useModalTakeover(rootRef);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const stingRef = useRef<Sting | null>(null);
   // The moment "t=0" of the choreography happened, shifted back when the
@@ -121,7 +127,9 @@ export function CelebrationStage({
     // their tier from now on. Reduced motion never flies anything across the
     // screen, and a stage that never reached the finale has no mark to send.
     const target =
-      reduced || phaseRef.current !== "rest" ? null : findAppLogoTarget();
+      !handoffToAppLogo || reduced || phaseRef.current !== "rest"
+        ? null
+        : findAppLogoTarget();
     if (target) {
       const l = layoutRef.current;
       setHandoff({
@@ -150,7 +158,7 @@ export function CelebrationStage({
       return;
     }
     timers.current.push(setTimeout(onDone, reduced ? REDUCED_MS : EXIT_MS));
-  }, [clearTimers, onDone, onHandoff, reduced]);
+  }, [clearTimers, handoffToAppLogo, onDone, onHandoff, reduced]);
 
   const skipToRest = useCallback(() => {
     if (phaseRef.current === "rest" || exitingRef.current) return;
@@ -297,7 +305,7 @@ export function CelebrationStage({
     [entered, exiting, reduced, theme.field.edge],
   );
 
-  const shaken = phase !== "accrete" && !skipped;
+  const shaken = phase !== "accrete" && !skipped && theme.signature !== "seal";
 
   return (
     <>

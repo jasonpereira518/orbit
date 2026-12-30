@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { friendlyError } from "@/lib/errors";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 type Sub = {
   id: string;
@@ -70,18 +72,22 @@ export function CalendarSubscribePanel({
       <div className="space-y-2">
         <Input
           placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics"
+          aria-label="Private ICS URL"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
         <div className="grid gap-2 sm:grid-cols-2">
           <Input
             placeholder="Label (optional)"
+            aria-label="Label (optional)"
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
           <Input
             placeholder="Your email on this calendar (recommended)"
+            aria-label="Your email on this calendar (recommended)"
             type="email"
+            autoComplete="email"
             value={selfEmail}
             onChange={(e) => setSelfEmail(e.target.value)}
           />
@@ -102,20 +108,27 @@ export function CalendarSubscribePanel({
                   return;
                 }
                 const res = result.value;
-                setSubs((prev) => [res.subscription as Sub, ...prev]);
+                setSubs((prev) => [res.subscription, ...prev]);
                 setUrl("");
                 if (res.syncError) {
-                  toast.error("Calendar saved, but its first sync didn’t finish — use Sync to try again");
+                  toast.error(
+                    "Calendar saved, but its first sync didn’t finish — use Sync to try again",
+                  );
                 } else if (res.stats) {
                   toast.success(
                     `Synced: ${res.stats.scanned} events scanned · ${res.stats.matched} networking · ${res.stats.contactsCreated} contacts · ${res.stats.created} new meetings`,
                   );
                 } else {
-                  toast.success("Calendar connected — events will sync automatically");
+                  toast.success(
+                    "Calendar connected — events will sync automatically",
+                  );
                 }
               } catch (err) {
                 toast.error(
-                  friendlyError(err, "Couldn’t subscribe to that calendar — try again?"),
+                  friendlyError(
+                    err,
+                    "Couldn’t subscribe to that calendar — try again?",
+                  ),
                 );
               }
             })
@@ -126,10 +139,13 @@ export function CalendarSubscribePanel({
       </div>
 
       {subs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No calendar feeds yet. Paste a private ICS URL above to keep meetings
-          in sync.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="satellite" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No calendar feeds yet. Paste a private ICS URL above to keep meetings
+            in sync.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-3 border-t border-border/50 pt-4">
           {subs.map((s) => (
@@ -159,7 +175,7 @@ export function CalendarSubscribePanel({
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">
                     {s.lastSyncedAt
-                      ? `Last sync ${new Date(s.lastSyncedAt).toLocaleString()}`
+                      ? `Last sync ${formatDayTime(s.lastSyncedAt)}`
                       : "Not synced yet"}
                     {s.lastSyncStats
                       ? ` · ${s.lastSyncStats.scanned ?? 0} scanned · ${s.lastSyncStats.matched ?? 0} networking · ${s.lastSyncStats.contactsCreated ?? 0} contacts · ${s.lastSyncStats.created ?? 0} new meetings`
@@ -198,7 +214,10 @@ export function CalendarSubscribePanel({
                           );
                         } catch (err) {
                           toast.error(
-                            friendlyError(err, "That sync didn’t finish — try again?"),
+                            friendlyError(
+                              err,
+                              "That sync didn’t finish — try again?",
+                            ),
                           );
                         }
                       })

@@ -30,7 +30,8 @@
  * runs before any query, so a flood of malformed tokens against a public route costs
  * zero database work. Hashed, not encrypted, for the reasons set out in that file.
  */
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
+import { sha256Hex } from "@/lib/crypto";
 import { and, eq, lt } from "drizzle-orm";
 import { getDb } from "@/db";
 import { captureHandoffs, captureJobs, userSettings } from "@/db/schema";
@@ -61,7 +62,7 @@ export function generateHandoffToken(): GeneratedHandoffToken {
 }
 
 export function hashHandoffToken(token: string): string {
-  return createHash("sha256").update(token, "utf8").digest("hex");
+  return sha256Hex(token);
 }
 
 /**
@@ -94,13 +95,14 @@ export type ScanHandoff = {
 /**
  * Delete grants that are past their expiry.
  *
- * Called opportunistically when minting rather than on a cron: the table only ever grows
- * when someone starts a scan, so the act of starting one is exactly when it is worth
- * tidying, and it keeps this feature from needing a scheduled job of its own.
+ * Called opportunistically when minting: the table only ever grows when someone starts a
+ * scan, so starting one is a good moment to tidy. The daily cron runs it too, so grants
+ * from someone who never scans again do not linger. Returns how many it deleted.
  */
-export async function sweepExpiredHandoffs(): Promise<void> {
+export async function sweepExpiredHandoffs(now: Date = new Date()): Promise<number> {
   const db = await getDb();
-  await db.delete(captureHandoffs).where(lt(captureHandoffs.expiresAt, new Date()));
+  const removed = await db.delete(captureHandoffs).where(lt(captureHandoffs.expiresAt, now)).returning();
+  return removed.length;
 }
 
 export type MintedHandoff = { token: string; url: string; expiresAt: Date; captureJobId: string };

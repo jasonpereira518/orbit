@@ -13,12 +13,22 @@
  */
 import "./smoke/_env";
 
-import { internalAuthHeaders, internalFetch, isInternalRequest } from "../src/lib/internal-auth";
+import { INTERNAL_FETCH_TIMEOUT_MS, internalAuthHeaders, internalFetch, isInternalRequest } from "../src/lib/internal-auth";
 import { GET as processStalled } from "../src/app/api/imports/process-stalled/route";
 import { POST as continueImport } from "../src/app/api/imports/[id]/continue/route";
 import { POST as embeddingBackfill } from "../src/app/api/embeddings/backfill/route";
+import { POST as workHistoryResearch } from "../src/app/api/work-history/research/route";
+import { POST as workHistorySweep } from "../src/app/api/work-history/sweep/route";
+import { POST as monthlyUpkeep } from "../src/app/api/contacts/monthly-upkeep/route";
+import { POST as nameSweep } from "../src/app/api/contacts/name-sweep/route";
+import { POST as closenessRecalibrate } from "../src/app/api/closeness/recalibrate/route";
+import { POST as emailIntelSweep } from "../src/app/api/email-intel/sweep/route";
 import { POST as timelineBackfill } from "../src/app/api/linkedin/timeline-events/backfill/route";
 import { POST as runCaptureJob } from "../src/app/api/capture/jobs/[id]/run/route";
+import { POST as radarRun } from "../src/app/api/radar/run/route";
+import { POST as radarWeb } from "../src/app/api/radar/web/route";
+import { POST as cronTick } from "../src/app/api/cron/tick/route";
+import { POST as radarDigest } from "../src/app/api/radar/digest/route";
 
 const SECRET = "smoke-internal-auth-secret";
 
@@ -81,6 +91,26 @@ async function main() {
     JSON.stringify(seen)
   );
 
+  let seenSignal: AbortSignal | null | undefined;
+  const realFetch2 = globalThis.fetch;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    seenSignal = init?.signal;
+    return new Response("{}");
+  }) as typeof fetch;
+  const own = new AbortController();
+  let ownSeen: AbortSignal | null | undefined;
+  try {
+    await internalFetch("/api/embeddings/backfill", { method: "POST" });
+    const defaulted = seenSignal;
+    await internalFetch("/api/embeddings/backfill", { method: "POST", signal: own.signal });
+    ownSeen = seenSignal;
+    check("internalFetch always carries an abort signal", defaulted instanceof AbortSignal && !defaulted.aborted);
+  } finally {
+    globalThis.fetch = realFetch2;
+  }
+  check("a caller's own signal wins", ownSeen === own.signal);
+  check("the default timeout is ten seconds", INTERNAL_FETCH_TIMEOUT_MS === 10_000);
+
   env({ VERCEL: "1", NODE_ENV: "production" });
   check("no secret on Vercel → closed", !isInternalRequest(req()));
   check("internalAuthHeaders() is empty without a secret", Object.keys(internalAuthHeaders()).length === 0);
@@ -102,10 +132,30 @@ async function main() {
   check("imports/[id]/continue → 401", cont.status === 401, `got ${cont.status}`);
   const emb = await embeddingBackfill(req());
   check("embeddings/backfill → 401", emb.status === 401, `got ${emb.status}`);
+  const wh = await workHistoryResearch(req());
+  check("work-history/research → 401", wh.status === 401, `got ${wh.status}`);
+  const whs = await workHistorySweep(req());
+  check("work-history/sweep → 401", whs.status === 401, `got ${whs.status}`);
+  const monthly = await monthlyUpkeep(req());
+  check("contacts/monthly-upkeep → 401", monthly.status === 401, `got ${monthly.status}`);
+  const names = await nameSweep(req());
+  check("contacts/name-sweep → 401", names.status === 401, `got ${names.status}`);
+  const recal = await closenessRecalibrate(req());
+  check("closeness/recalibrate → 401", recal.status === 401, `got ${recal.status}`);
+  const emailIntel = await emailIntelSweep(req());
+  check("email-intel/sweep → 401", emailIntel.status === 401, `got ${emailIntel.status}`);
   const tl = await timelineBackfill(req());
   check("linkedin/timeline-events/backfill → 401", tl.status === 401, `got ${tl.status}`);
   const cap = await runCaptureJob(req(), { params: Promise.resolve({ id: "smoke-capture" }) });
   check("capture/jobs/[id]/run → 401", cap.status === 401, `got ${cap.status}`);
+  const radar = await radarRun(req());
+  check("radar/run → 401", radar.status === 401, `got ${radar.status}`);
+  const web = await radarWeb(req());
+  check("radar/web → 401", web.status === 401, `got ${web.status}`);
+  const digest = await radarDigest(req());
+  check("radar/digest → 401", digest.status === 401, `got ${digest.status}`);
+  const tick = await cronTick(req());
+  check("cron/tick → 401", tick.status === 401, `got ${tick.status}`);
 
   console.log("\nRoutes reject a wrong bearer when a secret is configured...");
   env({ CRON_SECRET: SECRET, VERCEL: "1", NODE_ENV: "production" });
@@ -115,9 +165,12 @@ async function main() {
     embeddingBackfill(req("Bearer nope")),
     timelineBackfill(req("Bearer nope")),
     runCaptureJob(req("Bearer nope"), { params: Promise.resolve({ id: "smoke-capture" }) }),
+    radarRun(req("Bearer nope")),
+    radarWeb(req("Bearer nope")),
+    radarDigest(req("Bearer nope")),
   ]);
   check(
-    "all five → 401",
+    "all eight → 401",
     wrong.every((r) => r.status === 401),
     wrong.map((r) => r.status).join(",")
   );

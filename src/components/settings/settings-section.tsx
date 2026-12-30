@@ -58,7 +58,7 @@ export function SettingsSection({
       aria-labelledby={headingId}
       className={cn(
         "space-y-4",
-        surface === "card" && "rounded-2xl border border-border/70 bg-card p-6",
+        surface === "card" && "panel p-6",
         className
       )}
     >
@@ -85,28 +85,56 @@ export function SettingsSection({
  *
  * `id` makes the row an anchor in its own right, so `/settings#settings-notifications`
  * still lands on notifications now that they share a card with the theme picker.
+ *
+ * `labelFor` is for a row that IS one control: the title becomes that control's `<label>`
+ * (same look), and the description gets the id `${labelFor}-description` for the control's
+ * `aria-describedby`.
  */
 export function SettingsRow({
   id,
   title,
   description,
+  labelFor,
+  action,
   children,
 }: {
   id?: string;
   title: string;
   description?: React.ReactNode;
+  /** The id of the single control this row's title labels. */
+  labelFor?: string;
+  /** Controls set to the right of the title and description (they wrap under on a phone). */
+  action?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   return (
     <div
       id={id}
-      className={cn("space-y-3 border-t border-border/60 pt-4", id && "scroll-mt-8")}
+      className={cn(
+        "border-t border-border/60",
+        action ? "space-y-2 pt-3" : "space-y-3 pt-4",
+        id && "scroll-mt-8"
+      )}
     >
-      <div>
-        <h4 className="text-sm font-medium text-ink">{title}</h4>
+      <div className={action ? "flex flex-wrap items-center justify-between gap-x-4 gap-y-2" : undefined}>
+        <div className={action ? "min-w-0 flex-1 basis-56" : undefined}>
+        {labelFor ? (
+          <label htmlFor={labelFor} className="block text-sm font-medium text-ink">
+            {title}
+          </label>
+        ) : (
+          <h4 className="text-sm font-medium text-ink">{title}</h4>
+        )}
         {description ? (
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          <p
+            id={labelFor ? `${labelFor}-description` : undefined}
+            className={cn("text-sm text-muted-foreground", action ? "mt-0.5" : "mt-1")}
+          >
+            {description}
+          </p>
         ) : null}
+        </div>
+        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
       </div>
       {children}
     </div>

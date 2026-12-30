@@ -1,8 +1,8 @@
 "use client";
 
-import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
-
+import { reportClientError } from "@/lib/sentry-lazy";
+import { reportErrorShown } from "@/lib/client-events";
 /**
  * Replaces the root layout when IT throws. Must carry its own <html>/<body> and cannot
  * use the app's fonts or Tailwind classes, so the styling is inline and deliberately plain.
@@ -15,15 +15,22 @@ export default function GlobalError({
   unstable_retry: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    // Through the lazy loader: the server render must not load the SDK (see `sentry-lazy.ts`).
+    reportClientError(error);
+    reportErrorShown("boundary.global", error);
   }, [error]);
 
   return (
     <html lang="en">
+      <head>
+        <title>Something went wrong · Orbit</title>
+      </head>
       <body
         style={{
           margin: 0,
-          minHeight: "100vh",
+          // dvh, not vh: on mobile `100vh` is taller than the visible area, so the message sat
+          // below the fold behind the browser toolbar.
+          minHeight: "100dvh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -34,7 +41,7 @@ export default function GlobalError({
       >
         <main style={{ maxWidth: 480, padding: 24, textAlign: "center" }}>
           <p style={{ fontSize: 14, opacity: 0.8, margin: 0 }}>Something went wrong</p>
-          <h1 style={{ fontSize: 28, margin: "8px 0 12px" }}>Orbit hit a snag</h1>
+          <h1 style={{ fontSize: 28, margin: "8px 0 12px" }}>We hit a snag</h1>
           <p style={{ opacity: 0.8, margin: "0 0 16px" }}>
             The page could not be shown. Trying again usually works.
           </p>

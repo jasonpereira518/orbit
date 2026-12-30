@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import Papa from "papaparse";
+import { toSpreadsheetCsv } from "@/lib/csv-export";
 import { AdminForbiddenError, requireAdminUserId } from "@/lib/admin";
 import { recordAdminAction } from "@/lib/admin-operations";
 import {
@@ -88,7 +88,9 @@ export async function GET(request: NextRequest) {
   const stamp = new Date().toISOString().slice(0, 10);
   const filename = `orbit-${dataset}-${stamp}.${format}`;
   const body =
-    format === "json" ? JSON.stringify(rows, null, 2) : Papa.unparse(rows);
+    format === "json"
+      ? JSON.stringify(rows, null, 2)
+      : toSpreadsheetCsv(rows);
 
   return new NextResponse(body, {
     status: 200,
@@ -120,14 +122,23 @@ async function buildDataset(
     const signups = await loadInterestListAll(
       isInterestListFilter(interestFilter) ? interestFilter : "all"
     );
+    // In line order: the first rows are the first invites.
     const rows = signups.map((r) => ({
+      position: r.position ?? "",
       email: r.email,
+      first_name: r.firstName ?? "",
+      last_name: r.lastName ?? "",
+      joined_rank: r.joinRank ?? "",
+      tier: r.tier ?? "",
+      referrals: r.referrals,
+      pass_checks: r.passCheckCount,
+      last_checked_at: iso(r.passLastCheckedAt),
       signed_up_at: iso(r.createdAt),
-      status: r.unsubscribedAt ? "unsubscribed" : r.converted ? "converted" : "active",
+      status: r.unsubscribedAt ? "left" : r.converted ? "converted" : "waiting",
       unsubscribed_at: iso(r.unsubscribedAt),
       converted: r.converted,
-      follow_up_sent_at: iso(r.followUpSentAt),
       source: sourceLabel(r),
+      signup_event: r.signupEventLabel ?? "",
       referrer: r.referrer ?? "",
       utm_source: r.utmSource ?? "",
       utm_medium: r.utmMedium ?? "",
@@ -197,7 +208,8 @@ async function buildDataset(
   }
 
   if (dataset === "health") {
-    const health = await getAdminHealth();
+    // Every keyless account, not the page's capped list.
+    const health = await getAdminHealth({ missingKeyLimit: null });
     const rows: Array<Record<string, unknown>> = [
       ...health.missingKeyAccounts.map((r) => ({
         kind: "missing-key",

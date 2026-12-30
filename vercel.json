@@ -1,10 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run check:env && npm run db:migrate && next build",
-  "crons": [
-    {
-      "path": "/api/imports/process-stalled",
-      "schedule": "0 0 * * *"
-    }
-  ]
+  "installCommand": "bash scripts/vercel-install.sh",
+  "buildCommand": "bash scripts/vercel-build.sh",
+  "ignoreCommand": "bash scripts/vercel-ignore-build.sh"
 }

@@ -17,6 +17,8 @@ import { z } from "zod";
 import {
   contactCreateBody,
   eventsBody,
+  followupPatchBody,
+  noteBody,
   webhookEndpointBody,
 } from "@/lib/api/schemas";
 import { getAppBaseUrl } from "@/lib/app-url";
@@ -55,6 +57,7 @@ export async function GET() {
     paths: {
       "/me": {
         get: {
+          operationId: "getMe",
           summary: "Who this key belongs to",
           description:
             "Use as the connection test when building an integration. Returns the account's " +
@@ -64,6 +67,7 @@ export async function GET() {
       },
       "/events": {
         post: {
+          operationId: "logEvents",
           summary: "Log interactions",
           description:
             "Record things that happened with people. `externalId` is the idempotency key: " +
@@ -75,6 +79,7 @@ export async function GET() {
       },
       "/contacts": {
         get: {
+          operationId: "listContacts",
           summary: "Search or list contacts",
           description:
             "With `q`, runs Orbit's hybrid search. Without it, returns the most recently " +
@@ -89,6 +94,7 @@ export async function GET() {
           responses: { "200": OK },
         },
         post: {
+          operationId: "createContact",
           summary: "Create a contact",
           description:
             "Checks for an existing match first and returns it instead of creating a " +
@@ -99,6 +105,7 @@ export async function GET() {
       },
       "/followups": {
         get: {
+          operationId: "listFollowups",
           summary: "Who to follow up with",
           parameters: [
             { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100 } },
@@ -106,9 +113,55 @@ export async function GET() {
           responses: { "200": OK },
         },
       },
-      "/webhook-endpoints": {
-        get: { summary: "List webhook endpoints", responses: { "200": OK } },
+      "/followups/{id}": {
+        patch: {
+          operationId: "updateFollowup",
+          summary: "Complete or snooze a follow-up",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          ],
+          requestBody: body(followupPatchBody),
+          responses: { "200": OK },
+        },
+      },
+      "/notes": {
         post: {
+          operationId: "createNote",
+          summary: "Send a note into Orbit",
+          description:
+            "Queues the note for the same extraction the app's capture uses. There is no " +
+            "endpoint to poll for the result — the note awaits review in the app's own " +
+            "capture queue, the same place a note typed there would. Returns 202 and a job id " +
+            "for reference only.",
+          requestBody: body(noteBody),
+          responses: { "202": OK },
+        },
+      },
+      "/interactions": {
+        get: {
+          operationId: "listInteractions",
+          summary: "List interactions",
+          parameters: [
+            { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 200 } },
+            {
+              name: "occurred_since",
+              in: "query",
+              schema: { type: "string", format: "date-time" },
+              description:
+                "Everything that HAPPENED at or after this instant, for incremental pulls. " +
+                "This is when the interaction occurred, not when its row last changed — " +
+                "there is no change-cursor, so an edit to an existing interaction's summary " +
+                "will not appear via this parameter.",
+            },
+            { name: "contactId", in: "query", schema: { type: "string", format: "uuid" } },
+          ],
+          responses: { "200": OK },
+        },
+      },
+      "/webhook-endpoints": {
+        get: { operationId: "listWebhookEndpoints", summary: "List webhook endpoints", responses: { "200": OK } },
+        post: {
+          operationId: "createWebhookEndpoint",
           summary: "Register a webhook endpoint",
           description:
             "Orbit immediately POSTs a signed `endpoint.verified` event to the URL and only " +
@@ -119,6 +172,7 @@ export async function GET() {
       },
       "/webhook-endpoints/{id}": {
         delete: {
+          operationId: "deleteWebhookEndpoint",
           summary: "Remove a webhook endpoint",
           parameters: [
             { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },

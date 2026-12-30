@@ -9,11 +9,16 @@
  * Every accent arriving here is already contrast-clamped; there is no unclamped path out of
  * `theme.ts`, so nothing below re-checks legibility.
  */
+import { Suspense } from "react";
+import { formatDay, formatTime } from "@/lib/dates";
 import { CalendarDays, ExternalLink, MapPin, Users, Video } from "lucide-react";
-import { eventGradient, eventThemeVars } from "@/lib/events/theme";
+import { eventThemeVars } from "@/lib/events/theme";
 import { offsetMinutes } from "@/lib/events/wall-clock";
 import { CoverPaletteProbe } from "./cover-palette-probe";
 import { EventActions } from "./event-actions";
+import { EventStarMap } from "./event-star-map";
+import { ThemePalettePicker } from "./theme-palette-picker";
+import { cn } from "@/lib/utils";
 import type { EventRecord } from "@/db/schema";
 
 /**
@@ -37,6 +42,11 @@ import type { EventRecord } from "@/db/schema";
  * writer is invisible: every edit would be stored at the wrong instant and rendered back
  * wrongly in the same direction, so the screen would look right.
  */
+/** A day the user typed with no time (the add dialog stores UTC midnight with no zone). */
+function isDateOnly(startsAt: Date, endsAt: Date | null, timezone: string | null): boolean {
+  return !timezone && !endsAt && startsAt.getUTCHours() === 0 && startsAt.getUTCMinutes() === 0;
+}
+
 function formatRange(startsAt: Date | null, endsAt: Date | null, timezone: string | null): string {
   if (!startsAt) return "Date not set";
   // Resolved per instant rather than once, so a conference spanning a clock change reads
@@ -44,32 +54,45 @@ function formatRange(startsAt: Date | null, endsAt: Date | null, timezone: strin
   const at = (d: Date) => new Date(d.getTime() + (offsetMinutes(timezone, d) ?? 0) * 60_000);
 
   const start = at(startsAt);
-  const date = start.toLocaleDateString(undefined, {
-    weekday: "short",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const time = (d: Date) =>
-    d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZone: "UTC" });
+  const date = formatDay(start, { timeZone: "UTC" });
+  const time = (d: Date) => formatTime(d, { timeZone: "UTC" });
 
+  if (isDateOnly(startsAt, endsAt, timezone)) return date;
   if (!endsAt || endsAt.getTime() <= startsAt.getTime()) return `${date} · ${time(start)}`;
 
   const end = at(endsAt);
   const sameDay = start.toISOString().slice(0, 10) === end.toISOString().slice(0, 10);
   if (sameDay) return `${date} · ${time(start)} – ${time(end)}`;
-  const endDate = end.toLocaleDateString(undefined, {
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const endDate = formatDay(end, { timeZone: "UTC" });
   return `${date} · ${time(start)} – ${endDate}, ${time(end)}`;
 }
 
 const ATTENDANCE_LABEL = { online: "Online", mixed: "Hybrid" } as const;
 
-export function EventHero({ event }: { event: EventRecord }) {
+/** The guest list, counted. Null when it could not be read. */
+export type GuestCounts = { guests: number; known: number };
+
+async function GuestSky({
+  id,
+  color,
+  counts,
+}: {
+  id: string;
+  color: string;
+  counts: Promise<GuestCounts | null>;
+}) {
+  const { guests, known } = (await counts) ?? { guests: 0, known: 0 };
+  return <EventStarMap id={id} color={color} guests={guests} known={known} shape="hero" />;
+}
+
+export function EventHero({
+  event,
+  guestCounts,
+}: {
+  event: EventRecord;
+  /** Not awaited here: the faint constellation shows at once and lights when this arrives. */
+  guestCounts: Promise<GuestCounts | null>;
+}) {
   const accent = event.themeColor ?? "#6b7280";
   const place = [event.venue, event.city].filter(Boolean).join(", ");
 
@@ -79,10 +102,10 @@ export function EventHero({ event }: { event: EventRecord }) {
       style={eventThemeVars(accent) as React.CSSProperties}
     >
       <div
-        className="relative flex min-h-44 items-end"
-        style={
-          event.coverImageUrl ? undefined : { backgroundImage: eventGradient(accent) }
-        }
+        className={cn(
+          "relative flex",
+          event.coverImageUrl ? "min-h-44 items-end" : "event-star-hero min-h-48 flex-col justify-end"
+        )}
       >
         {event.coverImageUrl ? (
           <>
@@ -98,17 +121,29 @@ export function EventHero({ event }: { event: EventRecord }) {
                 the host chose as their graphic. */}
             <div className="event-hero-scrim absolute inset-0" aria-hidden />
           </>
-        ) : null}
+        ) : (
+          <Suspense fallback={<EventStarMap id={event.id} color={accent} guests={0} known={0} shape="hero" />}>
+            <GuestSky id={event.id} color={accent} counts={guestCounts} />
+          </Suspense>
+        )}
 
-        <div className="relative w-full p-5">
+        <div className="absolute right-4 top-4 z-10 flex items-center gap-2">
+          <ThemePalettePicker
+            eventId={event.id}
+            currentColor={accent}
+            themeLocked={event.themeLocked === 1}
+          />
+        </div>
+
+        <div className={cn("relative w-full p-5", !event.coverImageUrl && "event-star-title")}>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+            <span className="rounded-full bg-black/45 px-2 py-0.5 text-2xs font-medium text-white backdrop-blur">
               {event.role === "hosted" ? "You hosted this" : "You attended"}
             </span>
             {/* Only when it is not the assumed case: badging every in-person event "In person"
                 would be noise on the majority and would not make the minority stand out. */}
             {event.attendanceMode === "online" || event.attendanceMode === "mixed" ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur">
+              <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-2xs font-medium text-white backdrop-blur">
                 <Video className="size-3" aria-hidden />
                 {ATTENDANCE_LABEL[event.attendanceMode]}
               </span>
@@ -129,7 +164,7 @@ export function EventHero({ event }: { event: EventRecord }) {
           {formatRange(event.startsAt, event.endsAt, event.timezone)}
           {/* The host published a wall-clock time with no zone, so the time above is their
               text taken at face value. Said plainly rather than shown as false precision. */}
-          {event.startsAt && !event.timezone ? (
+          {event.startsAt && !event.timezone && !isDateOnly(event.startsAt, event.endsAt, null) ? (
             <span className="text-xs opacity-70" title="The event page did not say which time zone this is in.">
               (time zone not stated)
             </span>

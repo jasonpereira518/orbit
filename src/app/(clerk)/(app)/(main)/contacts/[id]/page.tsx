@@ -1,15 +1,21 @@
-import { Suspense } from "react";
-import { after } from "next/server";
+import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
+import { Suspense, cache } from "react";
+import type { Metadata } from "next";
+import { listContactPendingSendsAction } from "@/actions/email-compose";
+import { PendingSends } from "@/components/email/pending-sends";
+import type { PendingSend } from "@/lib/email/compose";
 import {
-  getContact,
-  getContactFollowUpSendOptions,
+  getContactForProfile,
   listRelatedContacts,
 } from "@/actions/contacts";
 import { ContactBriefCard } from "@/components/contacts/contact-brief-card";
 import { ContactExperienceSection } from "@/components/contacts/contact-experience-section";
+import { ContactChangesList } from "@/components/contacts/contact-changes-list";
+import { listContactChangesForUser } from "@/lib/contact-changes";
 import { ContactFollowUpSection } from "@/components/contacts/contact-follow-up-section";
 import { ContactMentionsSection } from "@/components/contacts/contact-mentions-section";
 import { ContactProfileHero } from "@/components/contacts/contact-profile-hero";
+import { openNameGuess } from "@/lib/contact-name-guess";
 import { ContactProfileOverview } from "@/components/contacts/contact-profile-overview";
 import { ContactRelatedPeople } from "@/components/contacts/contact-related-people";
 import { ContactRemindersSection } from "@/components/contacts/contact-reminders-section";
@@ -20,60 +26,96 @@ import { ContactTimeline } from "@/components/contacts/contact-timeline";
 import { Reveal } from "@/components/motion/reveal";
 import { Skeleton } from "@/components/ui/skeleton";
 import { computeCloseness, formatInteractionFrequency } from "@/lib/closeness";
-import { getClosenessCohort } from "@/lib/closeness-cohort";
+import { getContactCloseness } from "@/lib/closeness-cohort";
 import { getConstellationConfig } from "@/lib/constellation-config";
-import { constellationEligibility } from "@/lib/constellation-eligibility";
+import { constellationEligibility, userTagCount } from "@/lib/constellation-eligibility";
 import { requireUserId } from "@/lib/auth";
 import { getEventsWithContact } from "@/actions/events";
 import { ContactEventsTogether } from "@/components/contacts/contact-events-together";
 import { listOpenActionItems } from "@/lib/action-items";
 import {
-  generateAndStoreContactBrief,
   getContactBrief,
+  goalFitOutOfDate,
   isBriefStale,
+  resolveGoalFits,
 } from "@/lib/contact-brief";
+import { listActiveGoalsForUser } from "@/lib/user-goals";
+import { ContactGoalFit } from "@/components/contacts/contact-goal-fit";
 import { listContactMentions } from "@/lib/contact-mentions";
 import { listOpportunitiesForContact } from "@/lib/contact-opportunities";
 import { listJobMatchesForContact } from "@/lib/jobs/contact-matches";
 import { getContactProfile } from "@/lib/contact-profile";
+import { getWorkHistoryTracking } from "@/lib/job-changes";
+import { getRelationshipHealth } from "@/lib/relationship-health-read";
 import { formatHowMetSummary } from "@/lib/met-context";
 import { getSettings } from "@/actions/settings";
+import { isLoggedTouch, latestLoggedTouch, scoredLastTouch } from "@/lib/interaction-provenance";
 import { notFound, redirect } from "next/navigation";
 import { resolveContactId } from "@/lib/contact-merge";
+import { isUuid } from "@/lib/ids";
+import { avatarRouteUrl } from "@/lib/contact-avatar-url";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
+import { RenderStamp } from "@/components/layout/render-stamp";
+import { loadRelationshipContexts, type RelationshipContext } from "@/lib/relationship-context";
+
+/**
+ * Above the (main) layout's 60: "Find work history" runs a web search inside its server
+ * action, and a searched answer can take up to two minutes. Server actions take the page's
+ * limit, not the layout's.
+ */
+export const maxDuration = 300;
+
+/**
+ * Request-memoized so `generateMetadata` and the page share one read: the tab title costs no
+ * extra query.
+ */
+const loadContactForProfile = cache((id: string) => getContactForProfile(id));
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const contact = await loadContactForProfile(id).catch(() => null);
+  return { title: contact ? contact.preferredName || contact.fullName : "Contact" };
+}
 
 export default async function ContactDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const gate = await pageVisibilityGate("page.contacts");
+  if (gate) return gate;
+
   const { id } = await params;
+  // A cut-off or mistyped link. Stopped here, before the dozen reads below each send
+  // Postgres an id it rejects.
+  if (!isUuid(id)) notFound();
 
   // Every side query needs only the route param — start them all before the
-  // first await so nothing serializes behind getContact. The .catch wrappers
+  // first await so nothing serializes behind getContactForProfile. The .catch wrappers
   // keep an eagerly-started promise from surfacing an unhandled rejection
   // (or racing notFound() into the error boundary on a bogus id); on
   // failure the section simply doesn't render.
-  const sendOptionsPromise = getContactFollowUpSendOptions(id).catch(() => null);
+  const pendingSendsPromise = listContactPendingSendsAction(id).catch((): PendingSend[] => []);
   // Guarded like the others: an unhandled getSettings() rejection would take the whole
   // page down for a section that only decides whether the add-notes card and the
-  // experience section's "Fill from Apollo" button are enabled.
+  // experience section's "Find work history" button are enabled.
   const settingsPromise = getSettings().catch(() => ({
     hasApiKey: false,
     hasApolloKey: false,
   }));
   const relatedPromise = listRelatedContacts(id, 6).catch(() => []);
-  // Started once and chained from below, rather than each `.then` re-calling
-  // requireUserId(): the `after()` callback for brief regeneration needs the
-  // resolved userId itself (a Server Component's `after` can't call
-  // requireUserId()/auth() there — see the note below), so there needs to be
-  // a single place upstream that resolves it during render.
+  // Started once and chained from below, rather than each `.then` re-calling requireUserId().
   const userIdPromise = requireUserId();
-  // Closeness is relative, so even a single-contact page needs the whole
-  // orbit's distribution. Cached per request, and shared with any other
-  // surface on this page that scores contacts.
+  // Closeness is relative, so a single score needs the orbit's distribution — but only
+  // the stored one plus this contact's own row, read in one parallel round. The
+  // whole-network cohort (three sequential round trips and a scan of every contact) is
+  // only the fallback when nothing usable is stored. See `getContactCloseness`.
   const cohortPromise = userIdPromise.then((userId) =>
-    getClosenessCohort(userId)
+    getContactCloseness(userId, id)
   );
   const mentionsPromise = userIdPromise
     .then((u) => listContactMentions(u, id))
@@ -96,14 +138,28 @@ export default async function ContactDetailPage({
   const briefPromise = userIdPromise
     .then((u) => getContactBrief(u, id))
     .catch(() => null);
+  const goalsPromise = userIdPromise
+    .then((u) => listActiveGoalsForUser(u))
+    .catch(() => []);
   const profilePromise = userIdPromise
     .then((u) => getContactProfile(u, id))
     .catch(() => null);
+  const trackingPromise = userIdPromise
+    .then((u) => getWorkHistoryTracking(u, id))
+    .catch(() => ({ moves: [], nextCheckAt: null }));
+  // Same mandatory `.catch`: a failed read costs the health pill, never the page.
+  const healthPromise = userIdPromise
+    .then((u) => getRelationshipHealth(u, id))
+    .catch(() => null);
+  // LinkedIn deep read, started with the other reads. An empty map when it is off or fails.
+  const relationshipPromise = userIdPromise
+    .then((u) => loadRelationshipContexts(u, [id]))
+    .catch(() => new Map<string, RelationshipContext>());
 
   // notFound() must fire BEFORE any Suspense boundary renders so the route
   // still returns a real 404 status.
   const [contact, closenessCohort, constellationConfig] = await Promise.all([
-    getContact(id),
+    loadContactForProfile(id),
     cohortPromise,
     getConstellationConfig(),
   ]);
@@ -119,23 +175,23 @@ export default async function ContactDetailPage({
     notFound();
   }
 
-  const brief = await briefPromise;
+  // Opening a person reads the brief on file and never rebuilds it: a model call happens only
+  // when someone presses Refresh (AI on request). A stale brief says so on its card instead.
+  const [brief, goals] = await Promise.all([briefPromise, goalsPromise]);
   const briefStale = isBriefStale(brief, contact.lastInteractionAt);
-  if (briefStale) {
-    // Regenerate off the request path: the page renders the last-known brief
-    // (or the empty state) immediately, and the next visit picks up the
-    // refreshed one. Errors here must never surface to the response.
-    //
-    // The userId is resolved here, during render, and closed over below —
-    // NOT read inside the after() callback. Outside demo mode, requireUserId()
-    // calls Clerk's auth(), which awaits headers(); a Server Component's
-    // after() callback cannot call request-time APIs like headers()/cookies()
-    // (see node_modules/next/dist/docs/.../functions/after.md), so
-    // `after(() => requireUserId().then(...))` would throw there and never
-    // regenerate the brief in production.
-    const userId = await userIdPromise;
-    after(() => generateAndStoreContactBrief(userId, id).catch(() => null));
-  }
+
+  // The contact arrives with its newest page of interactions. `interactionHistory` is null
+  // when that page is the whole history — then everything below is derived from the rows,
+  // exactly as it always was — and otherwise carries the whole-history aggregates, so none
+  // of these facts changes for a contact whose older rows were left on the server.
+  const history = contact.interactionHistory;
+  // Same distinction the closeness model already makes: `lastInteractionAt` is stamped on
+  // every create/import, so only an actual interactions row proves a touch happened.
+  // AI-derived timeline events restate messages that are rows of their own, so they are
+  // not touches here either.
+  const hasLoggedInteraction = history
+    ? history.loggedCount > 0
+    : contact.interactions.some(isLoggedTouch);
 
   const closeness =
     closenessCohort.byId.get(contact.id) ??
@@ -144,7 +200,7 @@ export default async function ContactDetailPage({
     // This is a deliberately approximate fallback, not a second scoring path
     // pretending to be the real one. `statedCloseness`, `firstInteractionAt`
     // and `dateMet` are per-contact columns already sitting on `contact`
-    // (getContact() has no `columns` restriction), so they're passed straight
+    // (getContactForProfile() has no `columns` restriction), so they're passed straight
     // through — no reason to score a rated contact as if unrated just because
     // it missed the cohort by a race.
     //
@@ -164,11 +220,11 @@ export default async function ContactDetailPage({
         relationshipScore: contact.relationshipScore,
         statedCloseness: contact.statedCloseness,
         lastInteractionAt: contact.lastInteractionAt,
-        // `getContact` loads this contact's interaction rows unfiltered, so
-        // this is the same has-ever-interacted fact the cohort builder derives
-        // from the interactions table — not the `lastInteractionAt` stamp,
-        // which every create path writes.
-        hasLoggedInteraction: contact.interactions.length > 0,
+        // From the interaction rows (or, past the first page, the whole-history
+        // aggregate), skipping AI-derived rows: the same has-ever-interacted fact the
+        // cohort builder derives from the interactions table — not the
+        // `lastInteractionAt` stamp, which every create path writes.
+        hasLoggedInteraction,
         firstInteractionAt: contact.firstInteractionAt,
         dateMet: contact.dateMet,
         createdAt: contact.createdAt,
@@ -193,22 +249,29 @@ export default async function ContactDetailPage({
     dateMet: contact.dateMet,
     howMet: contact.howMet,
   });
+  // LinkedIn deep read: how you met (quoted), the kind, where you overlapped. Null when it is off.
+  const relationship = (await relationshipPromise).get(id) ?? null;
 
   const displayName = contact.preferredName || contact.fullName;
-  const latestInteraction = contact.interactions[0] ?? null;
+  // The rows are the newest first, so a logged touch among them is the newest one overall;
+  // only when every loaded row is AI-derived does the answer lie in the older history.
+  const latestInteraction = latestLoggedTouch(contact.interactions);
   const lastTouchAt =
-    latestInteraction?.interactionDate || contact.lastInteractionAt;
-  // Same distinction the closeness model already makes: `lastInteractionAt` is stamped on
-  // every create/import, so only an actual interactions row proves a touch happened.
-  const hasLoggedInteraction = contact.interactions.length > 0;
+    latestInteraction?.interactionDate ||
+    history?.latestLoggedAt ||
+    // Nothing that has happened: a stamp ahead of today is only a meeting to come.
+    scoredLastTouch(contact.lastInteractionAt, null);
 
   const frequencyLabel = formatInteractionFrequency(
-    contact.interactions.map((i) => i.interactionDate)
+    history
+      ? history.recentLoggedTimes.map((t) => new Date(t))
+      : contact.interactions.filter(isLoggedTouch).map((i) => i.interactionDate)
   );
 
   // Awaited once here rather than inline: both the brief card's next-steps list and the
   // timeline's per-interaction "N open" chips read the same rows.
   const nextSteps = await nextStepsPromise;
+  const health = await healthPromise;
 
   const formInitial = {
     fullName: contact.fullName,
@@ -226,6 +289,8 @@ export default async function ContactDetailPage({
     phone: contact.phone || "",
     linkedinUrl: contact.linkedinUrl || "",
     website: contact.website || "",
+    blueskyHandle: contact.blueskyHandle || "",
+    mastodonAcct: contact.mastodonAcct || "",
     notes: contact.notes || "",
     industry: contact.industry || "",
     sharedInterests: contact.sharedInterests || [],
@@ -247,19 +312,30 @@ export default async function ContactDetailPage({
 
   return (
     <div className="space-y-6 pb-8">
+      <RenderStamp />
       <div className="reveal-mount">
         <ContactProfileHero
           contactId={contact.id}
           displayName={displayName}
           fullName={contact.fullName}
           preferredName={contact.preferredName}
+          nameGuess={openNameGuess(contact)}
           firstName={contact.firstName}
           title={contact.title}
           company={contact.company}
           school={contact.school}
           location={contact.location}
-          profileImageUrl={contact.profileImageUrl}
+          profileImageUrl={
+            // Same rule as the list's `clientAvatarUrlSql`: an inline `data:` image (up to
+            // ~120 KB of base64) is served by `/api/avatars/{id}` instead of riding along in
+            // this page's payload. The hero only needs to know a stored photo exists.
+            contact.sharedAvatarUrl ??
+            (contact.profileImageUrl?.trim().startsWith("data:image/")
+              ? avatarRouteUrl(contact.id, null)
+              : contact.profileImageUrl)
+          }
           linkedinUrl={contact.linkedinUrl}
+          source={contact.source}
           channels={channels}
           formInitial={formInitial}
         />
@@ -273,6 +349,7 @@ export default async function ContactDetailPage({
           closeness={closeness}
           lastTouchAt={lastTouchAt}
           hasLoggedInteraction={hasLoggedInteraction}
+          health={health}
           constellation={
             constellationConfig.enabled
               ? {
@@ -288,7 +365,7 @@ export default async function ContactDetailPage({
                       statedCloseness: contact.statedCloseness,
                       priorityLevel: contact.priorityLevel,
                       nextFollowUpAt: contact.nextFollowUpAt,
-                      tagCount: contact.tags.length,
+                      userTagCount: userTagCount(contact.tags),
                     },
                     constellationConfig.thresholds
                   ).eligible,
@@ -325,32 +402,64 @@ export default async function ContactDetailPage({
           keyFacts={contact.keyFacts || []}
           sharedInterests={contact.sharedInterests || []}
           industry={contact.industry}
+          // Whether a human actually set a 1-5, which `relationshipScore`'s non-null default
+          // of 2 cannot express: the card shows "Not rated yet" rather than a made-up number.
+          isRated={contact.statedCloseness != null}
           closeness={closeness}
           lastTouchAt={lastTouchAt}
           hasLoggedInteraction={hasLoggedInteraction}
           frequencyLabel={frequencyLabel}
           howMetSummary={howMetSummary}
+          relationship={relationship}
+          goalFit={
+            goals.length > 0 ? (
+              <ContactGoalFit
+                name={displayName}
+                fits={resolveGoalFits(brief?.goalFit, goals)}
+                judged={Boolean(brief?.goalFit) && !goalFitOutOfDate(goals, brief?.goalFit ?? null)}
+              />
+            ) : null
+          }
         />
       </div>
+
+      {/* Newer details Orbit found for what you typed (contact-info accuracy): answered here
+          or on the Duplicates page. Renders nothing when none are waiting. */}
+      <Suspense fallback={null}>
+        <StreamedContactUpdates userId={userIdPromise} contactId={contact.id} />
+      </Suspense>
 
       {/* No fallback: the section renders its own empty state, and a skeleton that
           resolves into an empty state reads as a glitch. */}
       <Suspense fallback={null}>
         <StreamedExperience
           data={profilePromise}
+          tracking={trackingPromise}
           settings={settingsPromise}
           contactId={contact.id}
           linkedinUrl={contact.linkedinUrl}
         />
       </Suspense>
 
-      <Suspense fallback={<Skeleton className="h-40 w-full rounded-2xl" />}>
-        <StreamedFollowUp
-          sendOptions={sendOptionsPromise}
+      <div className="reveal-mount">
+        <ContactFollowUpSection
+          contactId={contact.id}
+          nextFollowUpAt={contact.nextFollowUpAt}
+          details={{
+            email: Boolean(contact.email?.trim()),
+            linkedin: Boolean(contact.linkedinUrl?.trim()),
+            sms: Boolean(contact.phone?.trim()),
+          }}
+        />
+      </div>
+
+      {/* Emails to this person still on their way, or that didn't make it — the outbox rows
+          the timeline won't show until they send. Renders nothing when there are none. */}
+      <Suspense fallback={null}>
+        <StreamedPendingSends
           contactId={contact.id}
           contactName={displayName}
-          nextFollowUpAt={contact.nextFollowUpAt}
-          phone={contact.phone}
+          sends={pendingSendsPromise}
         />
       </Suspense>
 
@@ -370,6 +479,11 @@ export default async function ContactDetailPage({
             notesPreview: i.notesPreview,
             aiSummary: i.aiSummary,
           }))}
+          // Only past the first page: without it the timeline has the whole history and
+          // derives its counts from the rows, as it always has.
+          {...(history
+            ? { totalCount: history.total, typeCounts: history.typeCounts }
+            : {})}
           openActionItems={nextSteps.map((item) => ({
             id: item.id,
             interactionId: item.interactionId,
@@ -423,25 +537,21 @@ export default async function ContactDetailPage({
   );
 }
 
-async function StreamedFollowUp({
-  sendOptions,
-  ...rest
+async function StreamedContactUpdates({ userId, contactId }: { userId: Promise<string>; contactId: string }) {
+  const { suggestions } = await listContactChangesForUser(await userId, 20, contactId);
+  return <ContactChangesList suggestions={suggestions} applied={[]} />;
+}
+
+async function StreamedPendingSends({
+  contactId,
+  contactName,
+  sends,
 }: {
-  sendOptions: Promise<Awaited<
-    ReturnType<typeof getContactFollowUpSendOptions>
-  > | null>;
   contactId: string;
   contactName: string;
-  nextFollowUpAt: Date | string | null;
-  phone: string | null;
+  sends: Promise<PendingSend[]>;
 }) {
-  const resolved = await sendOptions;
-  if (!resolved) return null;
-  return (
-    <div className="reveal-mount">
-      <ContactFollowUpSection {...rest} sendOptions={resolved} />
-    </div>
-  );
+  return <PendingSends contactId={contactId} contactName={contactName} sends={await sends} />;
 }
 
 async function StreamedTimeline({
@@ -452,6 +562,8 @@ async function StreamedTimeline({
   contactId: string;
   contactName: string;
   interactions: React.ComponentProps<typeof ContactTimeline>["interactions"];
+  totalCount?: number;
+  typeCounts?: Record<string, number>;
   openActionItems: React.ComponentProps<
     typeof ContactTimeline
   >["openActionItems"];
@@ -466,27 +578,39 @@ async function StreamedTimeline({
 
 async function StreamedExperience({
   data,
+  tracking,
   settings,
   contactId,
   linkedinUrl,
 }: {
   data: Promise<Awaited<ReturnType<typeof getContactProfile>>>;
+  tracking: Promise<Awaited<ReturnType<typeof getWorkHistoryTracking>>>;
   // Consumed here rather than awaited in the parent (unlike the brief's original
   // sketch): `settingsPromise` is meant to stream — StreamedAddNotes below awaits
   // the same promise inside its own Suspense boundary for the same reason — so
   // awaiting it in the page body above this component's JSX would block everything
   // that follows on the settings read finishing first.
-  settings: Promise<{ hasApolloKey: boolean }>;
+  settings: Promise<{ hasApiKey: boolean }>;
   contactId: string;
   linkedinUrl: string | null;
 }) {
-  const [profile, { hasApolloKey }] = await Promise.all([data, settings]);
+  const [profile, { moves, nextCheckAt }, { hasApiKey }] = await Promise.all([data, tracking, settings]);
   return (
     <div className="reveal-mount">
       <ContactExperienceSection
         contactId={contactId}
         linkedinUrl={linkedinUrl}
-        canUseApollo={hasApolloKey}
+        canSearchWeb={hasApiKey}
+        moves={moves.map((m) => ({
+          id: m.id,
+          kind: m.kind,
+          fromOrg: m.fromOrg,
+          fromTitle: m.fromTitle,
+          toOrg: m.toOrg,
+          toTitle: m.toTitle,
+          detectedAt: m.detectedAt.toISOString(),
+        }))}
+        nextCheckAt={nextCheckAt ? nextCheckAt.toISOString() : null}
         profile={
           profile && {
             source: profile.source,

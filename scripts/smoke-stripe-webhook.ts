@@ -26,7 +26,7 @@ process.env.STRIPE_SECRET_KEY ||= "sk_test_smoke_only_not_a_real_key";
 import Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { userSettings, billingEvents, webhookDeliveries } from "../src/db/schema";
+import { userSettings, billingEvents, webhookDeliveries, stripeProcessedEvents } from "../src/db/schema";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { getEntitlements } from "../src/lib/entitlements";
 import {
@@ -38,6 +38,7 @@ import {
 import { resolvePlan } from "../src/lib/entitlements";
 import { POST } from "../src/app/api/webhooks/stripe/route";
 import { mrrMovement, mrrReconciliation } from "../src/lib/billing-events";
+import { lifetimeTierFor } from "../src/lib/billing-stripe";
 
 const USER = "smoke-stripe-user";
 // Separate user for the Pro path: `getEntitlements` is a React cache() memo, so plan
@@ -63,6 +64,7 @@ function sessionEvent(over: Record<string, unknown> = {}) {
         client_reference_id: USER,
         payment_status: "paid",
         customer: "cus_smoke_1",
+        payment_intent: "pi_smoke_lifetime_1",
         metadata: { [LIFETIME_METADATA_KEY]: LIFETIME_METADATA_VALUE },
         ...over,
       },
@@ -173,6 +175,32 @@ function disputeEvent(
   };
 }
 
+/** A charge on the Lifetime purchase's own payment intent. */
+function lifetimeChargeEvent(over: Record<string, unknown>, eventId: string) {
+  return {
+    id: eventId,
+    object: "event",
+    type: "charge.refunded",
+    created: 1_700_000_500,
+    data: {
+      object: {
+        id: "ch_smoke_lt_1",
+        object: "charge",
+        customer: "cus_smoke_1",
+        currency: "usd",
+        payment_intent: "pi_smoke_lifetime_1",
+        amount: 2500,
+        amount_captured: 2500,
+        amount_refunded: 0,
+        refunded: false,
+        // Unexpanded, as current API versions send it: revocation must not depend on it.
+        refunds: { object: "list", data: [] },
+        ...over,
+      },
+    },
+  };
+}
+
 /** An annual Pro checkout session — $50/yr, which must book as $4.17/mo. */
 function annualProSession(eventId = "evt_smoke_annual_1") {
   return {
@@ -269,6 +297,8 @@ async function reset() {
   await db.delete(billingEvents).where(eq(billingEvents.userId, CASH_USER));
   await db.delete(billingEvents).where(eq(billingEvents.userId, ANNUAL_USER));
   await db.delete(webhookDeliveries).where(eq(webhookDeliveries.source, "stripe"));
+  await db.delete(stripeProcessedEvents);
+  await db.delete(stripeProcessedEvents);
   await ensureUserSettings(USER);
 }
 
@@ -325,7 +355,9 @@ async function main() {
   const ent = await getEntitlements(USER);
   check("entitlements resolve to lifetime", ent.plan === "lifetime", ent.plan);
   check("hosted sending unlocked on lifetime", ent.canUseHostedSending === true);
-  check("hosted enrichment still gated on lifetime", ent.canUseHostedEnrichment === false);
+  // Lifetime is Max without packs — its own smaller AI allowance; no plan includes hosted enrichment.
+  check("no hosted enrichment on lifetime", ent.canUseHostedEnrichment === false);
+  check("included AI but no packs on lifetime", ent.canUseHostedAi === true && ent.canBuyCreditPacks === false);
   check("contacts uncapped", ent.contactLimit === null);
 
   const db = await getDb();
@@ -353,13 +385,19 @@ async function main() {
       where: eq(userSettings.userId, PRO_USER),
     }))!;
 
-  const proSession = sessionEvent({
-    id: "cs_test_smoke_pro",
-    client_reference_id: PRO_USER,
-    customer: "cus_smoke_pro",
-    mode: "subscription",
-    metadata: { [LIFETIME_METADATA_KEY]: PRO_METADATA_VALUE },
-  });
+  // Its own event id: real Stripe ids are unique, and the webhook now dedupes on them.
+  const proSession = {
+    ...sessionEvent({
+      id: "cs_test_smoke_pro",
+      client_reference_id: PRO_USER,
+      customer: "cus_smoke_pro",
+      mode: "subscription",
+      // A legacy ($5/month) Pro checkout: every session of that era carried its billing
+      // period, which is how the decision tells it from a pricing v2 one.
+      metadata: { [LIFETIME_METADATA_KEY]: PRO_METADATA_VALUE, orbit_billing_period: "monthly" },
+    }),
+    id: "evt_smoke_pro_checkout",
+  };
   const proOk = await post(signedRequest(proSession));
   check("pro session -> 200", proOk.status === 200, String(proOk.status));
 
@@ -372,7 +410,7 @@ async function main() {
   const proEnt = await getEntitlements(PRO_USER);
   check("entitlements resolve to orbit", proEnt.plan === "orbit", proEnt.plan);
   check("hosted sending unlocked on pro", proEnt.canUseHostedSending === true);
-  check("hosted enrichment unlocked on pro", proEnt.canUseHostedEnrichment === true);
+  check("no hosted enrichment on pro", proEnt.canUseHostedEnrichment === false);
   check("contacts uncapped on pro", proEnt.contactLimit === null);
 
   console.log("\ntracks the subscription lifecycle");
@@ -696,6 +734,13 @@ async function main() {
     String(lifetimeRows[0]?.eventId)
   );
   check("…with zero MRR delta", lifetimeRows[0]?.mrrDeltaCents === 0);
+  // 1.15: the booking records which offer this was. This first session carries no amount, so
+  // it is honestly "unknown" rather than a guess; the tiers proper are asserted below.
+  check(
+    "…recording a tier and a (here absent) price id",
+    lifetimeRows[0]?.detail?.tier === "unknown" && lifetimeRows[0]?.detail?.priceId === null,
+    JSON.stringify(lifetimeRows[0]?.detail)
+  );
 
   // The two fulfil event types carry DIFFERENT event ids for the same purchase.
   const asyncFulfil = sessionEvent({ amount_total: 2500 }) as Record<string, unknown>;
@@ -706,6 +751,50 @@ async function main() {
     "the async fulfil event does not double-book the purchase",
     (await ledgerFor(USER)).filter((r) => r.kind === "lifetime").length === 1
   );
+
+  /* ------------------------------------------------- refunds revoke ------------- */
+  console.log("\nwithdraws Lifetime on a full refund, not a partial one");
+  const lifetimeRow = (await ledgerFor(USER)).find((r) => r.kind === "lifetime");
+  check(
+    "the Lifetime booking remembers its payment intent",
+    lifetimeRow?.detail?.paymentIntentId === "pi_smoke_lifetime_1",
+    JSON.stringify(lifetimeRow?.detail)
+  );
+  await post(signedRequest(lifetimeChargeEvent({ amount_refunded: 1000 }, "evt_smoke_lt_partial")));
+  check("a partial refund keeps Lifetime", (await lifetimeAt()) !== null);
+
+  const fullRefund = lifetimeChargeEvent({ refunded: true, amount_refunded: 2500 }, "evt_smoke_lt_full");
+  const refundRes = await post(signedRequest(fullRefund));
+  check("full refund -> 200", refundRes.status === 200, String(refundRes.status));
+  check("a full refund of the Lifetime charge withdraws Lifetime", (await lifetimeAt()) === null);
+  const afterRefund = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
+  check("…so the account resolves to free", resolvePlan(afterRefund).plan === "free", resolvePlan(afterRefund).plan);
+  const refundRetry = await post(signedRequest(fullRefund));
+  check("a redelivered refund is harmless", refundRetry.status === 200 && (await lifetimeAt()) === null);
+
+  console.log("\nwithdraws Lifetime on a lost dispute");
+  const regrant = sessionEvent({ id: "cs_test_smoke_2", payment_intent: "pi_smoke_lifetime_2" }) as Record<string, unknown>;
+  regrant.id = "evt_smoke_lt_regrant";
+  await post(signedRequest(regrant));
+  check("a second purchase grants Lifetime again", (await lifetimeAt()) !== null);
+  const lost = await post(
+    signedRequest(
+      disputeEvent(
+        "charge.dispute.closed",
+        {
+          id: "dp_smoke_lt",
+          charge: "ch_smoke_lt_2",
+          customer: "cus_smoke_1",
+          payment_intent: "pi_smoke_lifetime_2",
+          amount: 2500,
+          status: "lost",
+        },
+        "evt_smoke_lt_dispute"
+      )
+    )
+  );
+  check("lost dispute -> 200", lost.status === 200, String(lost.status));
+  check("a lost dispute on the Lifetime charge withdraws Lifetime", (await lifetimeAt()) === null);
 
   /* ------------------------------------------------- delivery telemetry ---------- */
   console.log("\nrecords its own deliveries");
@@ -723,6 +812,58 @@ async function main() {
     "and they are attributed to stripe, not clerk",
     deliveries.every((d) => d.source === "stripe")
   );
+
+  /* ------------------------------------------------------ lifetime tier ---------- */
+  console.log("\nrecords which Lifetime offer each purchase was");
+  const TIER_USER = "smoke-stripe-tier-user";
+  await db.delete(billingEvents).where(eq(billingEvents.userId, TIER_USER));
+  await db.delete(userSettings).where(eq(userSettings.userId, TIER_USER));
+  await ensureUserSettings(TIER_USER);
+  const tierCases: Array<{ id: string; over: Record<string, unknown>; tier: string; priceId: string | null }> = [
+    { id: "cs_tier_intro", over: { amount_total: 2500 }, tier: "intro", priceId: null },
+    // Tax on top of the intro price: the subtotal is what identifies the offer.
+    { id: "cs_tier_intro_tax", over: { amount_total: 2700, amount_subtotal: 2500, total_details: { amount_tax: 200 } }, tier: "intro", priceId: null },
+    { id: "cs_tier_standard", over: { amount_total: 7500 }, tier: "standard", priceId: null },
+    {
+      id: "cs_tier_standard_tax",
+      over: {
+        amount_total: 8100,
+        line_items: { data: [{ price: { id: "price_lifetime_standard" } }] },
+      },
+      tier: "standard",
+      priceId: "price_lifetime_standard",
+    },
+    { id: "cs_tier_other", over: { amount_total: 4200 }, tier: "unknown", priceId: null },
+  ];
+  for (const c of tierCases) {
+    const evt = sessionEvent({
+      id: c.id,
+      client_reference_id: TIER_USER,
+      customer: "cus_tier_user",
+      payment_intent: `pi_${c.id}`,
+      ...c.over,
+    }) as Record<string, unknown>;
+    evt.id = `evt_${c.id}`;
+    await post(signedRequest(evt));
+  }
+  const tierRows = (await ledgerFor(TIER_USER)).filter((r) => r.kind === "lifetime");
+  for (const c of tierCases) {
+    const row = tierRows.find((r) => r.eventId === `cs:${c.id}`);
+    check(
+      `${c.id}: tier ${c.tier}${c.priceId ? ", price id kept" : ""}`,
+      row?.detail?.tier === c.tier && (row?.detail?.priceId ?? null) === c.priceId,
+      JSON.stringify(row?.detail)
+    );
+  }
+  check(
+    "the pure classifier agrees: total-only is tax-tolerant, subtotal is exact",
+    lifetimeTierFor({ amount_total: 2699 }) === "intro" &&
+      lifetimeTierFor({ amount_total: 8000 }) === "standard" &&
+      lifetimeTierFor({ amount_total: 2699, amount_subtotal: 2699 }) === "unknown" &&
+      lifetimeTierFor({ amount_total: null }) === "unknown"
+  );
+  await db.delete(billingEvents).where(eq(billingEvents.userId, TIER_USER));
+  await db.delete(userSettings).where(eq(userSettings.userId, TIER_USER));
 
   /* ------------------------------------------------------ reconciliation --------- */
   console.log("\nreconciles the two derivations of MRR");
@@ -757,6 +898,7 @@ async function main() {
     await db.delete(userSettings).where(eq(userSettings.userId, u));
   }
   await db.delete(webhookDeliveries).where(eq(webhookDeliveries.source, "stripe"));
+  await db.delete(stripeProcessedEvents);
   console.log("\nAll Stripe webhook checks passed.");
 }
 

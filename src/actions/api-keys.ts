@@ -6,6 +6,11 @@
  * Every export in this file must be an async function: a single non-async export in a
  * `"use server"` module breaks every export in it, and `tsc` will not tell you.
  *
+ * The `mcp_url` kind is deprecated as of the OAuth connector. Settings no longer offers it —
+ * claude.ai gained OAuth, which was the only reason a credential ever travelled in a URL —
+ * but the kind, the keys already minted under it and `/api/mcp/[token]` all keep working, so
+ * nobody's connector breaks on deploy. Remove all three once the last one goes unused.
+ *
  * These run `requireEntitlement` in full, unlike the request path in `src/lib/api/auth.ts`.
  * That is the right call here and the wrong one there: a person clicking "create key" is
  * exactly the demand signal `gate_events` exists to record, whereas a lapsed subscriber's
@@ -19,7 +24,10 @@ import { apiKeys } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { isPaywallError, requireEntitlement } from "@/lib/entitlements";
 import { generateApiKey, type ApiKeyKind, type ApiKeyScope } from "@/lib/api/keys";
+import { apiKeyCapRefusal } from "@/lib/api/key-cap";
 import { getAppBaseUrl } from "@/lib/app-url";
+import { trackMcpConnected, trackMcpDisconnected } from "@/lib/mcp/events";
+import { recordAccountAudit } from "@/lib/account-audit";
 
 export type ApiKeySummary = {
   id: string;
@@ -53,7 +61,7 @@ export async function listApiKeys(): Promise<ApiKeySummary[]> {
     name: r.name,
     kind: r.kind,
     prefix: r.prefix,
-    scopes: (r.scopes ?? ["read"]) as ApiKeyScope[],
+    scopes: (r.scopes ?? ["read"]),
     lastUsedAt: r.lastUsedAt,
     createdAt: r.createdAt,
   }));
@@ -68,7 +76,7 @@ export async function listApiKeys(): Promise<ApiKeySummary[]> {
  * lost: `requireEntitlement` writes the `gate_events` row before it throws, and this catches
  * it afterwards.
  */
-export type ApiKeyRefusal = { ok: false; reason: "payment_required"; message: string };
+export type ApiKeyRefusal = { ok: false; reason: "payment_required" | "limit_reached"; message: string };
 
 export type CreatedApiKey = {
   ok: true;
@@ -89,13 +97,15 @@ export async function createApiKey(
 ): Promise<CreatedApiKey | ApiKeyRefusal> {
   const userId = await requireUserId();
   try {
-    await requireEntitlement(userId, "api");
+    await requireEntitlement(userId, "api", { route: "action.api-keys.create" });
   } catch (err) {
     if (isPaywallError(err)) {
       return { ok: false, reason: "payment_required", message: err.message };
     }
     throw err;
   }
+  const atCap = await apiKeyCapRefusal(userId);
+  if (atCap) return { ok: false, reason: "limit_reached", message: atCap };
 
   const trimmed = name.trim().slice(0, 80) || "Untitled key";
   // Always include read: a write-only key is not a distinction anything here honours, and
@@ -115,8 +125,11 @@ export async function createApiKey(
       scopes: resolved,
     })
     .returning();
+  await recordAccountAudit({ userId, action: "api_key.create", resourceType: "api_key", resourceId: row.id, detail: { kind, prefix: key.prefix, scopes: resolved } });
 
   revalidatePath("/settings");
+  if (kind === "mcp_url") trackMcpConnected({ userId, client: "other", via: "api_key" });
+
   return {
     ok: true,
     summary: {
@@ -144,11 +157,16 @@ export async function createApiKey(
 export async function revokeApiKey(id: string): Promise<{ ok: true }> {
   const userId = await requireUserId();
   const db = await getDb();
-  await db
+  const revoked = await db
     .update(apiKeys)
     // Scoped by userId as well as id, so one user can never revoke another's key.
     .set({ revokedAt: new Date(), revokedReason: "revoked by user" })
-    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId)));
+    // Only a live key: a second revoke changes nothing and must not count as a disconnect.
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
+    .returning();
+  // The twin of `createApiKey`'s `mcp_connected`: only an MCP-URL key is an assistant connection.
+  if (revoked[0]?.kind === "mcp_url") trackMcpDisconnected({ userId, client: "other", credentialId: id });
+  await recordAccountAudit({ userId, action: "api_key.revoke", resourceType: "api_key", resourceId: id });
   revalidatePath("/settings");
   return { ok: true };
 }

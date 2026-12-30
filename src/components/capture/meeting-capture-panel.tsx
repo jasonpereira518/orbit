@@ -1,82 +1,54 @@
 "use client";
 
 /**
- * Meeting capture: keep this tab open during a Zoom or Google Meet call, and when it ends
- * Orbit has the transcript, a summary, and the people, reminders, action items, blockers
- * and open questions — landing in the same review-and-save flow as every other capture.
+ * Meeting capture: keep recording a Zoom or Google Meet call while you work anywhere in
+ * Orbit, and when you say the meeting is over, Orbit has the transcript, a summary, and the
+ * people, reminders, action items, blockers and open questions — landing in the same
+ * review-and-save flow as every other capture.
  *
- * The phases, in order:
- *
- *   setup     → title, who's on the call, mic on/off, how to share the call's audio.
- *   live      → recording. Chunks go to the upload queue as they are cut; the transcript
- *               fills in about a minute behind the conversation.
- *   finishing → Stop was pressed. The last chunk is sent and the queue drained.
- *   analyzing → the transcript becomes a digest (`analyzeMeetingSession`).
- *   review    → the digest card, then `BulkNotesPanel` auto-extracts people and dates
- *               from the digest's notes, and everything is saved as one batch.
- *
- * A meeting survives this component: the server has every transcribed chunk and the
- * IndexedDB outbox has every unsent one, so leaving mid-call (or crashing) ends in a
- * "Resume" banner on the next visit rather than a lost meeting.
+ * This is only a VIEW, hosted on /meetings. The recorder, the live socket, the upload queue
+ * and the transcript live in `MeetingSessionProvider` (`meeting-session.tsx`), above the
+ * page, so they survive leaving /meetings; the bottom-right `MeetingWidget` shows the same state on every other
+ * page. See that file for the phases and for why nothing extracts until Finish is confirmed.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { OrbitLoader } from "@/components/brand/orbit-loader";
+import { formatDayTime } from "@/lib/dates";
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { speakerDisplayNames } from "@/lib/speaker-display";
+import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { motion, useTransform, type MotionValue } from "motion/react";
-import { AudioLines, Headphones, Loader2, Mic, MonitorUp, RotateCcw, Square, TriangleAlert } from "lucide-react";
-import { toast } from "@/lib/toast";
-import {
-  analyzeMeetingSession,
-  createMeetingSession,
-  discardMeetingSession,
-  endMeetingSession,
-  loadMeetingTranscript,
-  resumeMeetingSession,
-  type MeetingAnalysis,
-} from "@/actions/meetings";
+import { AudioLines, CalendarClock, Headphones, Loader2, Mic, MicOff, MonitorUp, Pause, Play, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ResumableMeeting } from "@/lib/meeting-sessions";
-import { BulkNotesPanel } from "@/components/chat/bulk-notes-panel";
-import {
-  MeetingSummaryCard,
-  formatMeetingDuration,
-  type SelectableMeetingItem,
-} from "@/components/capture/meeting-summary-card";
-import { Button } from "@/components/ui/button";
+import { formatMeetingDuration } from "@/lib/format-meeting-duration";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { GranolaMark } from "@/components/settings/provider-marks";
+import { startGranolaWatch } from "@/lib/granola-watch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatElapsed } from "@/lib/voice-recording";
 import { MAX_MEETING_MS } from "@/lib/meeting-chunking";
+import { MeetingUploadQueue, type ChunkUploadStatus } from "@/lib/meeting-upload-queue";
+import type { MeetingRecorderErrorCode, MeetingSurface } from "@/lib/use-meeting-recorder";
 import {
-  MeetingUploadQueue,
-  type ChunkUploadStatus,
-  type QueueFatal,
-} from "@/lib/meeting-upload-queue";
-import {
-  useMeetingRecorder,
-  type MeetingRecorderEndReason,
-  type MeetingRecorderErrorCode,
-  type MeetingSurface,
-  type RecordedMeetingChunk,
-} from "@/lib/use-meeting-recorder";
+  useMeetingFlow,
+  useMeetingSession,
+  type MeetingFlow,
+  type MeetingSession,
+  type SegmentView,
+} from "@/components/capture/meeting-session";
+import { MeetingCalendarSuggestions } from "@/components/capture/meeting-calendar-suggestions";
+import { MeetingSaveStatus } from "@/components/capture/meeting-save-status";
+import { SideNotes } from "@/components/capture/meeting-side-notes";
+import { SpeakerVoices } from "@/components/meetings/speaker-voices";
 import { cn } from "@/lib/utils";
+import { useNow } from "@/lib/use-now";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
-
-type Phase = "setup" | "live" | "finishing" | "analyzing" | "review";
-
-type SegmentView = {
-  seq: number;
-  startMs: number;
-  text: string | null;
-  silent: boolean;
-  status: ChunkUploadStatus;
-  detail?: string;
-};
-
-/** How long Stop waits for the last chunks to upload before offering a way out. */
-const DRAIN_TIMEOUT_MS = 120_000;
 
 const ERROR_COPY: Record<MeetingRecorderErrorCode, { title: string; detail: string }> = {
   cancelled: {
@@ -102,12 +74,10 @@ const ERROR_COPY: Record<MeetingRecorderErrorCode, { title: string; detail: stri
   },
 };
 
-const FATAL_COPY: Record<QueueFatal, string> = {
-  "no-transcription-key":
-    "Orbit has no key to transcribe with. Add an OpenAI or Gemini key in Settings — this meeting is kept and can be resumed.",
-  "taken-over": "This meeting is being recorded in another tab now, so this one stopped.",
-  gone: "This meeting was saved or discarded somewhere else.",
-  "signed-out": "You were signed out. Sign in again — the meeting is kept and can be resumed.",
+/** A mic-only start that never got the mic: there was no share picker to close. */
+const MIC_CANCELLED = {
+  title: "Orbit can't use your microphone",
+  detail: "Microphone access was blocked or the prompt was closed. Allow it from the address bar, then start again.",
 };
 
 const SURFACE_LABEL: Record<Exclude<MeetingSurface, null>, string> = {
@@ -117,22 +87,14 @@ const SURFACE_LABEL: Record<Exclude<MeetingSurface, null>, string> = {
   mic: "Listening through your microphone",
 };
 
-export function MeetingCapturePanel({
-  resumable: resumableProp,
-  hasApiKey,
-  aiReason = null,
-  canTranscribe,
-  captureSupported,
-  micSupported = false,
-  onBusyChange,
-  onAnalyzed,
-}: {
+type PanelProps = {
+  candidateKey?: string | null;
   resumable: ResumableMeeting | null;
   /** AI will run for the analysis — the user's own key, or Orbit's on Lifetime. */
   hasApiKey: boolean;
   /** The AI gate's reason when `hasApiKey` is false — which notice to show. */
   aiReason?: AiAccessDenial | null;
-  /** An OpenAI, Gemini or Wispr key, for transcription. Anthropic cannot transcribe. */
+  /** An OpenAI or Gemini key, for transcription. Anthropic cannot transcribe. */
   canTranscribe: boolean;
   /**
    * Desktop Chromium. Without it a meeting can still be summarized — the banner works
@@ -145,31 +107,47 @@ export function MeetingCapturePanel({
    * the room).
    */
   micSupported?: boolean;
-  /** True while a meeting is recording or being finished — the page locks its other tabs. */
-  onBusyChange?: (busy: boolean) => void;
-  /**
-   * The new capture flow: hand the analysis over instead of mounting the review panel
-   * here. The caller queues the durable job and renders the summary card itself.
-   */
-  onAnalyzed?: (analysis: MeetingAnalysis, sessionId: string) => void;
-}) {
-  const router = useRouter();
-  const onAnalyzedRef = useRef(onAnalyzed);
-  useEffect(() => {
-    onAnalyzedRef.current = onAnalyzed;
-  });
-  const [phase, setPhase] = useState<Phase>("setup");
-  const [title, setTitle] = useState("");
-  const [attendeesText, setAttendeesText] = useState("");
-  const [includeMic, setIncludeMic] = useState(true);
-  const [segments, setSegments] = useState<Record<number, SegmentView>>({});
-  const [fatal, setFatal] = useState<string | null>(null);
-  const [drainStuck, setDrainStuck] = useState<{ backlog: number } | null>(null);
-  const [analysis, setAnalysis] = useState<MeetingAnalysis | null>(null);
-  const [analysisError, setAnalysisError] = useState<string | null>(null);
-  const [items, setItems] = useState<SelectableMeetingItem[]>([]);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  /** A connected note-taking app that can start a meeting (Granola): "Start in …" beside the record buttons. */
+  noteTool?: NoteTool | null;
+};
+
+/** `href` is the app's start link, or its settings page when it needs signing in again. */
+export type NoteTool = { id: string; label: string; href: string; needsReauth: boolean };
+
+export function MeetingCapturePanel(props: PanelProps) {
+  const session = useMeetingSession();
+  const flow = useMeetingFlow();
+  if (!session || !flow) return null;
+  return <PanelBody {...props} session={session} flow={flow} />;
+}
+
+function PanelBody({
+  session: s,
+  flow,
+  candidateKey,
+  resumable: resumableProp,
+  hasApiKey,
+  aiReason = null,
+  canTranscribe,
+  captureSupported,
+  micSupported = false,
+  noteTool = null,
+}: PanelProps & { session: MeetingSession; flow: MeetingFlow }) {
+  const { recorder } = s;
+  // Who the voices are, as the transcript shows them; the people listed are offered as names.
+  const voiceNames = useMemo(() => speakerDisplayNames(s.segments), [s.segments]);
+  const people = useMemo(() => s.attendeesText.split(/[,;\n]/).map((p) => p.trim()).filter(Boolean), [s.attendeesText]);
+  // The calendar says the meeting is over and the call has gone quiet: offer to wrap up.
+  const now = useNow(30_000, Boolean(s.calendarEndIso));
+  const callSoundsOver =
+    recorder.callQuiet && s.calendarEndIso !== null && now !== null && now > Date.parse(s.calendarEndIso);
+
+  // While this is on screen the widget would only repeat it.
+  const { registerInlineView } = flow;
+  useEffect(() => registerInlineView(), [registerInlineView]);
+
   const [resumable, setResumable] = useState<ResumableMeeting | null>(resumableProp);
+  const [discardId, setDiscardId] = useState<string | null>(null);
   // A fresh server answer (after `router.refresh()`) replaces the local one. Adjusted
   // during render, React's pattern for state derived from a changing prop.
   const [resumableSource, setResumableSource] = useState(resumableProp);
@@ -178,34 +156,6 @@ export function MeetingCapturePanel({
     setResumable(resumableProp);
   }
   const [outboxPeek, setOutboxPeek] = useState<{ id: string; count: number; maxSeq: number; maxEndMs: number } | null>(null);
-  const [micLost, setMicLost] = useState(false);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  /** Where on the meeting's timeline this recorder started — for the on-screen clock. */
-  const [offsetMs, setOffsetMs] = useState(0);
-
-  // Declared BEFORE the recorder hook on purpose: on unmount React runs effect cleanups in
-  // declaration order, so this flips first and the recorder's final `onEnd` (fired from its
-  // own cleanup) knows not to start analyzing a meeting nobody is looking at.
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const sessionIdRef = useRef<string | null>(null);
-  const startedAtRef = useRef<string | null>(null);
-  const queueRef = useRef<MeetingUploadQueue | null>(null);
-  const recorderIdRef = useRef<string>("");
-  const bufferRef = useRef<RecordedMeetingChunk[]>([]);
-  const offsetRef = useRef(0);
-  const modeRef = useRef<"new" | "resume">("new");
-  const fatalRef = useRef(false);
-
-  useEffect(() => {
-    onBusyChange?.(phase === "live" || phase === "finishing" || phase === "analyzing");
-  }, [phase, onBusyChange]);
 
   // Where a resumed recording picks up: after whatever the server has AND whatever an
   // earlier tab left unsent. Worked out ahead of time, because the click that resumes has
@@ -229,524 +179,400 @@ export function MeetingCapturePanel({
         }
       : null;
 
-  const setSegment = useCallback((seq: number, patch: Partial<SegmentView>) => {
-    setSegments((prev) => {
-      const current = prev[seq] ?? { seq, startMs: 0, text: null, silent: false, status: "queued" as const };
-      return { ...prev, [seq]: { ...current, ...patch } };
-    });
-  }, []);
+  const blocked = !canTranscribe || !hasApiKey;
+  const canRecord = captureSupported || micSupported;
+  const source = captureSupported ? "display" : "mic";
+  // Known from the click on (the recorder sets it before asking), and kept through a pause.
+  const micMode = recorder.surface === "mic";
 
-  const enqueue = useCallback((chunk: RecordedMeetingChunk) => {
-    const queue = queueRef.current;
-    const id = sessionIdRef.current;
-    if (!queue || !id) {
-      bufferRef.current.push(chunk);
-      return;
-    }
-    void queue.enqueue({
-      sessionId: id,
-      seq: chunk.seq,
-      startMs: chunk.startMs,
-      endMs: chunk.endMs,
-      silent: chunk.silent,
-      wav: chunk.wav ? (chunk.wav.buffer as ArrayBuffer) : null,
-    });
-  }, []);
+  const errorCopy =
+    recorder.state === "error" && recorder.error
+      ? micMode && recorder.error === "cancelled"
+        ? MIC_CANCELLED
+        : ERROR_COPY[recorder.error]
+      : null;
+  const errorNotice = errorCopy ? (
+    <div
+      role="alert"
+      className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] p-3"
+    >
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-foreground">{errorCopy.title}</p>
+        <p className="text-xs text-muted-foreground">{errorCopy.detail}</p>
+      </div>
+    </div>
+  ) : null;
 
-  const handleChunk = useCallback(
-    (chunk: RecordedMeetingChunk) => {
-      setSegment(chunk.seq, { startMs: chunk.startMs, silent: chunk.silent, status: "queued" });
-      enqueue(chunk);
-    },
-    [enqueue, setSegment]
+  // Every phase below has a Discard button, so every phase renders this.
+  const discardConfirm = (
+    <ConfirmDialog
+      open={discardId !== null}
+      onOpenChange={(open) => {
+        if (!open) setDiscardId(null);
+      }}
+      title="Discard this meeting?"
+      description="Its transcript is deleted and can’t be recovered."
+      confirmLabel="Discard meeting"
+      destructive
+      onConfirm={() => discardId && void s.discard(discardId).then((ok) => ok && setResumable(null))}
+    />
   );
-
-  const stopForFatal = useRef<() => void>(() => {});
-
-  const openQueue = useCallback(
-    (id: string) => {
-      queueRef.current?.dispose();
-      const queue = new MeetingUploadQueue({
-        sessionId: id,
-        recorderId: recorderIdRef.current,
-        onResult: (r) => setSegment(r.seq, { text: r.text, status: "done", detail: undefined }),
-        onStatus: (seq, status, detail) => setSegment(seq, { status, detail }),
-        onFatal: (code, message) => {
-          fatalRef.current = true;
-          setFatal(FATAL_COPY[code] ?? message);
-          stopForFatal.current();
-        },
-      });
-      queueRef.current = queue;
-      return queue;
-    },
-    [setSegment]
-  );
-
-  const showTranscript = useCallback(async (id: string) => {
-    const res = await loadMeetingTranscript(id);
-    if (!res.ok) return;
-    setSegments((prev) => {
-      const next = { ...prev };
-      for (const s of res.transcript.segments) {
-        next[s.seq] = { seq: s.seq, startMs: s.startMs, text: s.text, silent: !s.text, status: "done" };
-      }
-      return next;
-    });
-  }, []);
-
-  const runAnalysis = useCallback(
-    async (id: string, force = false) => {
-      setPhase("analyzing");
-      setAnalysisError(null);
-      const started = startedAtRef.current ? new Date(startedAtRef.current) : new Date();
-      const localDateIso = `${started.getFullYear()}-${String(started.getMonth() + 1).padStart(2, "0")}-${String(started.getDate()).padStart(2, "0")}`;
-      const res = await analyzeMeetingSession(id, { force, localDateIso });
-      if (!mountedRef.current) return;
-      if (!res.ok) {
-        setAnalysisError(res.error);
-        return;
-      }
-      setAnalysis(res.analysis);
-      setItems(toSelectable(res.analysis));
-      if (onAnalyzedRef.current) {
-        // Handed off: the caller owns what happens next. Back to setup so a return to
-        // this tab does not show a stale review.
-        onAnalyzedRef.current(res.analysis, id);
-        setPhase("setup");
-        return;
-      }
-      setPhase("review");
-    },
-    []
-  );
-
-  /** Stop → end the session → drain the queue → analyze. */
-  const finishMeeting = useCallback(
-    async (totalMs: number) => {
-      const id = sessionIdRef.current;
-      if (!id) {
-        // Stopped before the session was even created: nothing reached the server.
-        setPhase("setup");
-        return;
-      }
-      setPhase("finishing");
-      setDrainStuck(null);
-      await endMeetingSession(id, totalMs);
-      const drained = (await queueRef.current?.drain(DRAIN_TIMEOUT_MS)) ?? true;
-      if (!mountedRef.current || fatalRef.current) return;
-      if (!drained) {
-        setDrainStuck({ backlog: queueRef.current?.backlog ?? 0 });
-        return;
-      }
-      await runAnalysis(id);
-    },
-    [runAnalysis]
-  );
-
-  const handleStarted = useCallback(
-    async ({ surface, micActive }: { surface: MeetingSurface; micActive: boolean }) => {
-      setPhase("live");
-      setFatal(null);
-      fatalRef.current = false;
-      setMicLost(includeMic && !micActive);
-
-      let id: string;
-      if (modeRef.current === "resume" && resumable) {
-        const res = await resumeMeetingSession(resumable.id, recorderIdRef.current);
-        if (!res.ok) {
-          fatalRef.current = true;
-          setFatal(res.error);
-          stopForFatal.current();
-          return;
-        }
-        id = res.id;
-        startedAtRef.current = res.startedAtIso;
-        void showTranscript(id);
-      } else {
-        const res = await createMeetingSession({
-          title: title.trim() || null,
-          attendees: parseAttendees(attendeesText),
-          includesMic: micActive,
-          captureSurface: surface,
-          recorderId: recorderIdRef.current,
-        });
-        if (!res.ok) {
-          fatalRef.current = true;
-          setFatal(res.error);
-          stopForFatal.current();
-          return;
-        }
-        id = res.id;
-        startedAtRef.current = res.startedAtIso;
-      }
-
-      sessionIdRef.current = id;
-      setSessionId(id);
-      const queue = openQueue(id);
-      if (modeRef.current === "resume") await queue.restore();
-      // Anything cut before the session existed — a very short meeting, in practice.
-      const early = bufferRef.current;
-      bufferRef.current = [];
-      for (const chunk of early) enqueue(chunk);
-    },
-    [attendeesText, enqueue, includeMic, openQueue, resumable, showTranscript, title]
-  );
-
-  const handleEnd = useCallback(
-    (reason: MeetingRecorderEndReason, elapsedMs: number) => {
-      if (!mountedRef.current) return;
-      if (fatalRef.current) {
-        setPhase("setup");
-        return;
-      }
-      if (reason === "share-ended") toast.info("Sharing stopped — your recording was kept");
-      if (reason === "cap") toast.info(`Stopped at ${formatMeetingDuration(MAX_MEETING_MS)} — your recording was kept`);
-      void finishMeeting(offsetRef.current + elapsedMs);
-    },
-    [finishMeeting]
-  );
-
-  const recorder = useMeetingRecorder({
-    onChunk: handleChunk,
-    onStarted: (info) => void handleStarted(info),
-    onEnd: handleEnd,
-    onError: () => setPhase("setup"),
-    onMicLost: () => {
-      setMicLost(true);
-      toast.info("Recording without your microphone — only the call’s audio will be transcribed");
-    },
-  });
-
-  useLayoutEffect(() => {
-    stopForFatal.current = () => recorder.stop();
-  });
-
-  // After the recorder hook, so its final flush on unmount reaches a live queue first.
-  useEffect(
-    () => () => {
-      queueRef.current?.dispose();
-      queueRef.current = null;
-    },
-    []
-  );
-
-  function startRecording(mode: "new" | "resume", source: "display" | "mic" = "display") {
-    if (mode === "resume" && (!resumable || !resumePoint)) return;
-    modeRef.current = mode;
-    recorderIdRef.current = crypto.randomUUID();
-    bufferRef.current = [];
-    setFatal(null);
-    setAnalysis(null);
-    setAnalysisError(null);
-    if (mode === "new") {
-      sessionIdRef.current = null;
-      setSessionId(null);
-      setSegments({});
-      offsetRef.current = 0;
-    } else {
-      offsetRef.current = resumePoint!.offsetMs;
-    }
-    setOffsetMs(offsetRef.current);
-    recorder.reset();
-    // Synchronous from the click all the way to `getDisplayMedia` — see the hook.
-    recorder.start({
-      includeMic,
-      source,
-      startSeq: mode === "resume" ? resumePoint!.startSeq : 0,
-      startOffsetMs: offsetRef.current,
-    });
-  }
-
-  /** A meeting that exists on the server but is not recording in this tab. */
-  async function adoptForAnalysis(meeting: ResumableMeeting) {
-    setBusyAction("analyze");
-    try {
-      sessionIdRef.current = meeting.id;
-      setSessionId(meeting.id);
-      startedAtRef.current = meeting.startedAtIso;
-      recorderIdRef.current = crypto.randomUUID();
-      fatalRef.current = false;
-      // A crashed tab left it "recording" under a recorder that no longer exists. Ending it
-      // lets this tab drain that recorder's outbox, which the server only accepts once ended.
-      await endMeetingSession(meeting.id, meeting.durationMs);
-      const queue = openQueue(meeting.id);
-      const found = await queue.restore();
-      if (found >= 0) {
-        setPhase("finishing");
-        const drained = await queue.drain(DRAIN_TIMEOUT_MS);
-        if (!mountedRef.current || fatalRef.current) return;
-        if (!drained) {
-          setDrainStuck({ backlog: queue.backlog });
-          return;
-        }
-      }
-      await runAnalysis(meeting.id);
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  async function discard(id: string) {
-    if (!confirm("Discard this meeting? Its transcript is deleted and can't be recovered.")) return;
-    setBusyAction("discard");
-    try {
-      if (recorder.recording) {
-        fatalRef.current = true; // suppress the analyze that Stop would otherwise start
-        recorder.stop();
-      }
-      queueRef.current?.dispose();
-      queueRef.current = null;
-      const res = await discardMeetingSession(id);
-      await MeetingUploadQueue.clearSession(id);
-      if (!res.ok) toast.error(res.error);
-      else toast.success("Meeting discarded");
-      sessionIdRef.current = null;
-      setSessionId(null);
-      setSegments({});
-      setAnalysis(null);
-      setResumable(null);
-      setDrainStuck(null);
-      setPhase("setup");
-      fatalRef.current = false;
-      router.refresh();
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  const ordered = useMemo(
-    () => Object.values(segments).sort((a, b) => a.seq - b.seq),
-    [segments]
-  );
-  const failedCount = ordered.filter((s) => s.status === "failed").length;
-  const pendingCount = ordered.filter((s) => s.status !== "done" && s.status !== "failed").length;
-  const heardNothing =
-    ordered.length > 0 && ordered.every((s) => s.silent || (s.status === "done" && !s.text));
-
-  // ── Review ─────────────────────────────────────────────────────────────────────────
-  if (phase === "review" && analysis && sessionId) {
-    const extraReminders = items
-      .filter((i) => i.checked && i.title.trim())
-      .map((i) => ({
-        kind: i.kind,
-        title: i.title.trim(),
-        ownerName: i.owner && i.owner !== "me" ? i.owner : null,
-        sourceExcerpt: i.sourceExcerpt,
-      }));
-    return (
-      <BulkNotesPanel
-        key={`meeting-${sessionId}`}
-        initialNotes={analysis.corpus}
-        initialHints={analysis.hints}
-        autoExtract
-        parseOptions={{ meetingSessionId: sessionId }}
-        meeting={{ sessionId, extraReminders }}
-        hasApiKey={hasApiKey}
-        headerSlot={
-          <div className="space-y-2">
-            <MeetingSummaryCard
-              meeting={{
-                title: analysis.digest.title || title || "Meeting",
-                summary: analysis.digest.summary,
-                keyPoints: analysis.digest.keyPoints,
-                decisions: analysis.digest.decisions,
-                actionItems: analysis.digest.actionItems,
-                blockers: analysis.digest.blockers,
-                openQuestions: analysis.digest.openQuestions,
-                durationMs: analysis.durationMs,
-                startedAtIso: analysis.startedAtIso,
-              }}
-              items={items}
-              onItemsChange={setItems}
-              sessionId={sessionId}
-            />
-            {analysis.missingSeqs.length > 0 && (
-              <p className="text-xs text-amber-700 dark:text-amber-400">
-                {analysis.missingSeqs.length} minute{analysis.missingSeqs.length === 1 ? "" : "s"} of this
-                meeting never reached Orbit, so they are not in the summary.
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busyAction !== null}
-                onClick={() => void runAnalysis(sessionId, true)}
-              >
-                <RotateCcw className="size-3.5" /> Re-analyze
-              </Button>
-            </div>
-          </div>
-        }
-        // Back to the start, not a discard: the meeting stays on the server and comes back
-        // as the resume banner, digest and all.
-        onStartOver={() => {
-          setAnalysis(null);
-          setPhase("setup");
-          router.refresh();
-        }}
-        onSaved={(res) => {
-          void MeetingUploadQueue.clearSession(sessionId);
-          router.push(`/capture/${res.batchId}`);
-        }}
-      />
-    );
-  }
 
   // ── Finishing / analyzing ──────────────────────────────────────────────────────────
-  if (phase === "finishing" || phase === "analyzing") {
+  if (s.phase === "finishing" || s.phase === "analyzing" || s.phase === "pausing") {
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
-        {analysisError ? (
+      // `recorder-swap`: on Stop, the live bar settles into this card rather than being swapped out.
+      <div className="recorder-swap space-y-4 panel p-6">
+        {s.analysisError ? (
           <div role="alert" className="space-y-3">
             <p className="flex items-center gap-2 font-medium text-foreground">
               <TriangleAlert className="size-4 text-destructive" /> Couldn&apos;t summarize the meeting
             </p>
-            <p className="text-sm text-muted-foreground">{analysisError}</p>
+            <p className="text-sm text-muted-foreground">{s.analysisError}</p>
             <p className="text-sm text-muted-foreground">The transcript is saved — nothing is lost.</p>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => sessionId && void runAnalysis(sessionId, true)}>Try again</Button>
-              <Button variant="ghost" onClick={() => sessionId && void discard(sessionId)}>
+              <Button onClick={() => s.summarize(true)}>Try again</Button>
+              <Button
+                variant="ghost"
+                onClick={() => s.sessionId && setDiscardId(s.sessionId)}
+              >
                 Discard meeting
               </Button>
             </div>
           </div>
-        ) : drainStuck ? (
+        ) : s.drainStuck ? (
           <div role="alert" className="space-y-3">
             <p className="font-medium text-foreground">
-              {drainStuck.backlog} part{drainStuck.backlog === 1 ? "" : "s"} of the meeting haven&apos;t uploaded yet
+              {s.drainStuck.backlog} part{s.drainStuck.backlog === 1 ? "" : "s"} of the meeting haven&apos;t uploaded yet
             </p>
             <p className="text-sm text-muted-foreground">
               They are saved in this browser and will keep trying. You can wait, or summarize what has
               arrived so far.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setDrainStuck(null);
-                  queueRef.current?.retryFailed();
-                  void (async () => {
-                    const drained = await queueRef.current?.drain(DRAIN_TIMEOUT_MS);
-                    if (!mountedRef.current) return;
-                    if (drained && sessionId) await runAnalysis(sessionId);
-                    else setDrainStuck({ backlog: queueRef.current?.backlog ?? 0 });
-                  })();
-                }}
-              >
+              <Button variant="outline" onClick={s.retryUpload}>
                 Retry upload
               </Button>
-              <Button onClick={() => sessionId && void runAnalysis(sessionId)}>Summarize anyway</Button>
+              <Button onClick={() => s.summarize()}>Summarize anyway</Button>
             </div>
           </div>
         ) : (
-          <div aria-live="polite" className="flex items-center gap-3 text-sm text-muted-foreground">
-            <Loader2 className="size-5 animate-spin text-primary" />
-            {phase === "finishing"
-              ? pendingCount > 0
-                ? `Finishing the transcript — ${pendingCount} part${pendingCount === 1 ? "" : "s"} left…`
-                : "Finishing the transcript…"
-              : "Summarizing the meeting and pulling out people, next steps, blockers and questions…"}
-          </div>
+          <OrbitLoader
+            label={
+              s.phase === "pausing"
+                ? "Saving where you left off…"
+                : s.phase === "finishing"
+                  ? s.pendingCount > 0
+                    ? `Finishing the transcript — ${s.pendingCount} part${s.pendingCount === 1 ? "" : "s"} left…`
+                    : "Finishing the transcript…"
+                  : "Summarizing the meeting and pulling out people, next steps, blockers and questions…"
+            }
+          />
         )}
-        {ordered.length > 0 && <TranscriptList segments={ordered} compact />}
+        {discardConfirm}
+      </div>
+    );
+  }
+
+  // ── Asking for the share (a new meeting, or a resume) ─────────────────────────────
+  if (recorder.state === "requesting") {
+    return (
+      <div className="space-y-4 panel p-6">
+        <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+          <Loader2 className="size-4 animate-spin" />{" "}
+          {micMode
+            ? "Allow Orbit to use your microphone…"
+            : <>Pick your call&apos;s tab or screen, and turn on its audio…</>}
+        </p>
       </div>
     );
   }
 
   // ── Live ───────────────────────────────────────────────────────────────────────────
-  if (phase === "live" || recorder.state === "requesting") {
-    const elapsed = offsetMs + recorder.elapsedMs;
-    const nearCap = MAX_MEETING_MS - elapsed < 5 * 60_000;
+  if (s.phase === "live") {
+    const nearCap = MAX_MEETING_MS - s.totalMs < 5 * 60_000;
     return (
-      <div className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
-        {recorder.state === "requesting" ? (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-            <Loader2 className="size-4 animate-spin" /> Pick your call&apos;s tab or screen, and turn on its audio…
-          </p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <p className="flex items-center gap-2 font-medium text-foreground">
-                  <span className="relative flex size-2.5">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-60 motion-reduce:animate-none" />
-                    <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
-                  </span>
-                  Recording
-                  <span
-                    className={cn(
-                      "font-mono text-sm tabular-nums",
-                      nearCap ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
-                    )}
-                  >
-                    {formatElapsed(elapsed)}
-                  </span>
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {recorder.surface ? SURFACE_LABEL[recorder.surface] : "Listening"}
-                  {" · "}Keep this tab open — you can switch to your call.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-muted-foreground"
-                  disabled={!sessionId || busyAction !== null}
-                  onClick={() => sessionId && void discard(sessionId)}
-                >
-                  Discard
-                </Button>
-                <Button onClick={() => recorder.stop()} className="gap-2">
-                  <Square className="size-3.5 fill-current" /> Stop &amp; summarize
-                </Button>
-              </div>
-            </div>
+      // The start button gives way to this bar, and the red dot pops in before it pulses.
+      <div className="recorder-swap space-y-4 panel p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="flex items-center gap-2 font-medium text-foreground">
+              <span className="recorder-dot relative flex size-2.5">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-60 motion-reduce:animate-none" />
+                <span className="relative inline-flex size-2.5 rounded-full bg-red-500" />
+              </span>
+              Recording
+              <span
+                className={cn(
+                  "font-mono text-sm tabular-nums",
+                  nearCap ? "text-amber-600 dark:text-warning" : "text-muted-foreground"
+                )}
+              >
+                {formatElapsed(s.totalMs)}
+              </span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {recorder.surface ? SURFACE_LABEL[recorder.surface] : "Listening"}
+              {" · "}
+              {recorder.surface === "mic"
+                ? "Keep Orbit in front — some browsers stop the microphone in the background."
+                : "Switch to your call, or to any other page — it keeps recording."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              disabled={!s.sessionId || s.busyAction !== null}
+              onClick={() => s.sessionId && setDiscardId(s.sessionId)}
+            >
+              Discard
+            </Button>
+            <Button variant="outline" onClick={() => s.pause()} className="gap-2">
+              <Pause className="size-3.5 fill-current" /> Pause
+            </Button>
+            <FinishButton onConfirm={s.finish} />
+          </div>
+        </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <Meter label="Call audio" icon={<AudioLines className="size-4" />} level={recorder.callLevel} />
+        {micMode ? (
+          <Meter label="Your microphone" icon={Mic} level={recorder.micLevel} />
+        ) : (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Meter label="Call audio" icon={AudioLines} level={recorder.callLevel} />
+          <div className="flex items-stretch gap-2">
+            <div className="min-w-0 flex-1">
               <Meter
-                label={recorder.micActive ? "Your microphone" : "Microphone off"}
-                icon={<Mic className="size-4" />}
+                label={!recorder.micActive ? "Microphone off" : recorder.micMuted ? "Microphone muted" : "Your microphone"}
+                icon={recorder.micMuted ? MicOff : Mic}
                 level={recorder.micLevel}
-                muted={!recorder.micActive}
+                muted={!recorder.micActive || recorder.micMuted}
               />
             </div>
-
-            {micLost && includeMic && (
-              <p className="text-xs text-muted-foreground">
-                Your microphone isn&apos;t available, so only the other side of the call is being
-                transcribed.
-              </p>
+            {recorder.micActive && recorder.surface !== "mic" && (
+              <Button
+                type="button"
+                variant={recorder.micMuted ? "default" : "outline"}
+                size="icon"
+                className="h-auto shrink-0"
+                aria-pressed={recorder.micMuted}
+                aria-label={recorder.micMuted ? "Unmute microphone" : "Mute microphone"}
+                title={recorder.micMuted ? "Unmute microphone" : "Mute microphone"}
+                onClick={() => recorder.setMicMuted(!recorder.micMuted)}
+              >
+                {recorder.micMuted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+              </Button>
             )}
-            {heardNothing && (
-              <p className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-foreground dark:border-amber-900/50 dark:bg-amber-950/30">
-                Orbit hasn&apos;t heard anything yet. If the call is in progress, the shared tab or screen
-                may not be the one playing it — stop and share the right one.
-              </p>
-            )}
-          </>
+          </div>
+        </div>
+        )}
+        {recorder.micMuted && (
+          <p className="text-xs text-muted-foreground" role="status">
+            Your microphone is muted — the call is still being recorded, but nothing you say is.
+          </p>
         )}
 
-        {fatal && <FatalNotice message={fatal} />}
+        {s.micLost && s.includeMic && (
+          <p className="text-xs text-muted-foreground">
+            Your microphone isn&apos;t available, so only the other side of the call is being
+            transcribed.
+          </p>
+        )}
+        {s.quotaWarnMinutes !== null && (
+          <p className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground">
+            About {s.quotaWarnMinutes} minute{s.quotaWarnMinutes === 1 ? "" : "s"} of meeting
+            transcription left this month — it comes back on {s.quotaResetLabel}.
+          </p>
+        )}
+        {s.liveStatus === "reconnecting" && (
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            Live transcription dropped out — reconnecting. Nothing is being lost: this stretch is
+            uploading the slower way.
+          </p>
+        )}
+        {s.heardNothing && micMode && (
+          <p className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground">
+            Orbit hasn&apos;t heard anything yet. Check that the right microphone is allowed for this
+            site, and that a call is on speaker, not headphones.
+          </p>
+        )}
+        {s.heardNothing && !micMode && (
+          <p className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground">
+            Orbit hasn&apos;t heard anything yet. If the call is in progress, the shared tab or screen
+            may not be the one playing it.{" "}
+            <button
+              type="button"
+              onClick={() => s.pause({ release: true })}
+              className="font-medium underline underline-offset-2"
+            >
+              Choose a different tab
+            </button>
+          </p>
+        )}
+        {callSoundsOver && !s.heardNothing && (
+          <p
+            role="status"
+            className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground"
+          >
+            The meeting has ended on your calendar and the call has gone quiet.{" "}
+            <button type="button" onClick={s.finish} className="font-medium underline underline-offset-2">
+              Finish and summarize
+            </button>
+          </p>
+        )}
+        {recorder.callQuiet && !callSoundsOver && !s.heardNothing && (
+          <p
+            role="status"
+            className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs text-foreground"
+          >
+            No call audio for a minute. Is the right tab shared?{" "}
+            <button
+              type="button"
+              onClick={() => s.pause({ release: true })}
+              className="font-medium underline underline-offset-2"
+            >
+              Choose a different tab
+            </button>
+          </p>
+        )}
 
-        {ordered.length > 0 ? (
-          <TranscriptList segments={ordered} onRetry={failedCount ? () => queueRef.current?.retryFailed() : undefined} />
-        ) : (
-          recorder.state === "recording" && (
-            <p className="text-sm text-muted-foreground">
-              The transcript appears here about a minute behind the conversation.
+        {s.calendarAgenda && (
+          <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <CalendarClock className="size-3.5 text-primary" />
+              Calendar Agenda
             </p>
-          )
+            <p className="mt-1 whitespace-pre-line text-muted-foreground leading-relaxed">
+              {s.calendarAgenda}
+            </p>
+          </div>
         )}
+
+        <SideNotes value={s.sideNotes} onChange={s.setSideNotes} />
+
+        {s.fatal && <FatalNotice message={s.fatal} />}
+
+        <SpeakerVoices names={voiceNames} people={people} onRename={s.relabelSpeaker} />
+        <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
+          {s.segments.length > 0 || s.liveInterim ? (
+            <TranscriptList
+              segments={s.segments}
+              interim={s.liveInterim}
+              boundaries={s.reconnectSeqs}
+              onRetry={s.failedCount ? s.retryFailedParts : undefined}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {s.liveStatus === "live" || s.liveStatus === "connecting"
+                ? "The transcript appears here a second or two behind the conversation."
+                : "The transcript appears here about a minute behind the conversation."}
+            </p>
+          )}
+        </TranscriptDisclosure>
+        {discardConfirm}
+      </div>
+    );
+  }
+
+  // ── Paused ─────────────────────────────────────────────────────────────────────────
+  if (s.phase === "paused") {
+    return (
+      <div className="space-y-4 panel p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="flex items-center gap-2 font-medium text-foreground">
+              <span className="size-2.5 rounded-full bg-amber-500" />
+              Paused
+              <span className="font-mono text-sm tabular-nums text-muted-foreground">{formatElapsed(s.totalMs)}</span>
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {micMode
+                ? s.shareKept
+                  ? "Nothing is being recorded, but your browser still shows the microphone is on. Resume picks up right where you left off."
+                  : "Nothing is being recorded. Resume asks for the microphone again and carries on in the same transcript."
+                : s.shareKept
+                  ? "Nothing is being recorded, but Chrome still shows you're sharing and your mic is on. Resume picks up right where you left off."
+                  : "Nothing is being recorded. Resume asks you to pick the tab again and carries on in the same transcript."}{" "}
+              Orbit won&apos;t summarize the meeting until you finish it.
+            </p>
+            <MeetingSaveStatus pending={s.pendingCount} failed={s.failedCount} onRetry={s.retryFailedParts} className="pt-0.5" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-muted-foreground"
+              disabled={!s.sessionId || s.busyAction !== null}
+              onClick={() => s.sessionId && setDiscardId(s.sessionId)}
+            >
+              Discard
+            </Button>
+            {s.shareKept && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                disabled={s.busyAction !== null}
+                onClick={() => s.pause({ release: true })}
+              >
+                {micMode ? "Turn off microphone" : "Stop sharing"}
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              className="gap-2"
+              disabled={blocked || !s.ready || s.atCap || !canRecord || s.busyAction !== null}
+              onClick={s.resume}
+            >
+              <Play className="size-3.5 fill-current" /> Resume recording
+            </Button>
+            <FinishButton onConfirm={s.finish} disabled={s.busyAction !== null} />
+          </div>
+        </div>
+        {s.atCap && (
+          <p className="text-xs text-muted-foreground">
+            This meeting reached {formatMeetingDuration(MAX_MEETING_MS)}, the longest Orbit records. Finish it
+            to summarize.
+          </p>
+        )}
+        {errorNotice}
+        {s.fatal && <FatalNotice message={s.fatal} />}
+        {s.calendarAgenda && (
+          <div className="rounded-xl border border-primary/25 bg-primary/[0.03] p-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <CalendarClock className="size-3.5 text-primary" />
+              Calendar Agenda
+            </p>
+            <p className="mt-1 whitespace-pre-line text-muted-foreground leading-relaxed">
+              {s.calendarAgenda}
+            </p>
+          </div>
+        )}
+
+        <SideNotes value={s.sideNotes} onChange={s.setSideNotes} />
+        <SpeakerVoices
+          names={voiceNames}
+          people={people}
+          onRename={s.relabelSpeaker}
+          hint="Name the voices before you finish and the summary uses the names."
+        />
+        {s.segments.length > 0 && (
+          <TranscriptDisclosure count={s.segments.length} failed={s.failedCount}>
+            <TranscriptList
+              segments={s.segments}
+              boundaries={s.reconnectSeqs}
+              onRetry={s.failedCount ? s.retryFailedParts : undefined}
+            />
+          </TranscriptDisclosure>
+        )}
+        {discardConfirm}
       </div>
     );
   }
 
   // ── Setup ──────────────────────────────────────────────────────────────────────────
-  const blocked = !canTranscribe || !hasApiKey;
   return (
     <div className="space-y-4">
       {resumable && (
@@ -757,11 +583,7 @@ export function MeetingCapturePanel({
             </p>
             <p className="text-sm text-muted-foreground">
               {formatMeetingDuration(resumable.durationMs)} recorded ·{" "}
-              {new Date(resumable.startedAtIso).toLocaleString(undefined, {
-                weekday: "short",
-                hour: "numeric",
-                minute: "2-digit",
-              })}
+              {formatDayTime(resumable.startedAtIso)}
               {resumePoint && resumePoint.unsent > 0
                 ? ` · ${resumePoint.unsent} part${resumePoint.unsent === 1 ? "" : "s"} still to upload`
                 : ""}
@@ -774,24 +596,36 @@ export function MeetingCapturePanel({
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
-              disabled={busyAction !== null || blocked}
-              onClick={() => void adoptForAnalysis(resumable)}
+              disabled={s.busyAction !== null || blocked}
+              onClick={() => void s.adoptForAnalysis(resumable)}
             >
-              {busyAction === "analyze" ? <Loader2 className="size-4 animate-spin" /> : null}
+              {s.busyAction === "analyze" ? <Loader2 className="size-4 animate-spin" /> : null}
               Summarize it now
             </Button>
             <Button
               variant="outline"
-              disabled={busyAction !== null || blocked || !resumePoint || !(captureSupported || micSupported)}
-              onClick={() => startRecording("resume", captureSupported ? "display" : "mic")}
+              disabled={s.busyAction !== null || blocked || !s.ready || !resumePoint || !canRecord}
+              onClick={() =>
+                resumePoint &&
+                s.startRecording(
+                  {
+                    id: resumable.id,
+                    startSeq: resumePoint.startSeq,
+                    offsetMs: resumePoint.offsetMs,
+                    reload: true,
+                    speakerOffset: resumable.speakerOffset,
+                  },
+                  resumable.micOnly ? "mic" : source
+                )
+              }
             >
               Continue recording
             </Button>
             <Button
               variant="ghost"
               className="text-muted-foreground"
-              disabled={busyAction !== null}
-              onClick={() => void discard(resumable.id)}
+              disabled={s.busyAction !== null}
+              onClick={() => setDiscardId(resumable.id)}
             >
               Discard
             </Button>
@@ -799,7 +633,8 @@ export function MeetingCapturePanel({
         </div>
       )}
 
-      <div className="space-y-5 rounded-2xl border border-border/70 bg-card p-6">
+      <div className="space-y-5 panel p-6">
+        <h2 className="font-medium text-ink">Record a meeting</h2>
         {!captureSupported && micSupported && (
           <div className="rounded-xl border border-border/60 bg-muted/30 px-3 py-3 text-sm">
             <p className="font-medium text-foreground">This browser can&apos;t hear the call itself</p>
@@ -823,10 +658,10 @@ export function MeetingCapturePanel({
             // The gate's verdict first: no key, allowance spent, payment still clearing.
             <AiKeyNotice feature="meeting" reason={aiReason} />
           ) : (
-            <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-3 text-sm dark:border-amber-900/50 dark:bg-amber-950/30">
+            <div className="rounded-xl border border-warning-border bg-warning-surface px-3 py-3 text-sm">
               <p className="font-medium text-foreground">Add a key that can transcribe audio</p>
               <p className="mt-1 text-muted-foreground">
-                Meeting capture transcribes with OpenAI, Gemini or Wispr — Anthropic can&apos;t hear
+                Meeting capture transcribes with OpenAI or Gemini — Anthropic can&apos;t hear
                 audio. Add one in{" "}
                 <Link href="/settings" className="font-medium text-primary underline-offset-2 hover:underline">
                   Settings
@@ -836,15 +671,26 @@ export function MeetingCapturePanel({
             </div>
           ))}
 
+        {canRecord && (
+          <MeetingCalendarSuggestions
+            initialEventKey={candidateKey}
+            onUse={s.applyCalendarMeeting}
+            onStart={(meeting) => {
+              s.applyCalendarMeeting(meeting);
+              s.startRecording(null, source);
+            }}
+          />
+        )}
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="meeting-title">Meeting (optional)</Label>
             <Input
               id="meeting-title"
               placeholder="Weekly sync with Acme"
-              value={title}
+              value={s.title}
               maxLength={200}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => s.setTitle(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
@@ -852,18 +698,20 @@ export function MeetingCapturePanel({
             <Input
               id="meeting-attendees"
               placeholder="Priya Raman, Marcus Lee"
-              value={attendeesText}
-              onChange={(e) => setAttendeesText(e.target.value)}
+              value={s.attendeesText}
+              onChange={(e) => s.setAttendeesText(e.target.value)}
             />
           </div>
         </div>
-        <p className="-mt-2 text-xs text-muted-foreground">
-          Names you list here are spelled the way you typed them, and each becomes a person to review.
-        </p>
 
         {captureSupported && (
+        <details className="group rounded-xl bg-muted/40 text-sm">
+          <summary className="cursor-pointer select-none rounded-xl px-4 py-3 font-medium text-foreground marker:text-muted-foreground">
+            How to share your call &amp; options
+          </summary>
+          <div className="space-y-4 px-4 pb-4">
         <label className="flex items-start gap-2.5 text-sm">
-          <Checkbox className="mt-0.5" checked={includeMic} onCheckedChange={(v) => setIncludeMic(Boolean(v))} />
+          <Checkbox className="mt-0.5" checked={s.includeMic} onCheckedChange={(v) => s.setIncludeMic(Boolean(v))} />
           <span>
             <span className="font-medium text-foreground">Include my microphone</span>
             <span className="block text-xs text-muted-foreground">
@@ -872,10 +720,7 @@ export function MeetingCapturePanel({
             </span>
           </span>
         </label>
-        )}
-
-        {captureSupported && (
-        <div className="grid gap-3 rounded-xl bg-muted/40 p-4 text-sm sm:grid-cols-2">
+        <div className="grid gap-3 text-sm sm:grid-cols-2">
           <div className="space-y-1">
             <p className="flex items-center gap-1.5 font-medium text-foreground">
               <MonitorUp className="size-4 text-muted-foreground" /> Google Meet in a tab
@@ -895,75 +740,132 @@ export function MeetingCapturePanel({
             </p>
           </div>
         </div>
+          </div>
+        </details>
         )}
 
-        {recorder.state === "error" && recorder.error && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/[0.04] p-3"
-          >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">{ERROR_COPY[recorder.error].title}</p>
-              <p className="text-xs text-muted-foreground">{ERROR_COPY[recorder.error].detail}</p>
-            </div>
-          </div>
-        )}
-        {fatal && <FatalNotice message={fatal} />}
+        {errorNotice}
+        {s.fatal && <FatalNotice message={s.fatal} />}
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          {captureSupported ? (
+          {captureSupported && (
             <Button
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
-              disabled={blocked || busyAction !== null}
-              onClick={() => startRecording("new")}
+              disabled={blocked || !s.ready || s.busyAction !== null}
+              {...tourAnchor("meetings.record")}
+              onClick={() => s.startRecording(null, "display")}
             >
               <AudioLines className="size-4" /> Start listening
             </Button>
-          ) : (
+          )}
+          {captureSupported && micSupported && (
+            <Button
+              size="lg"
+              variant="outline"
+              className="gap-2"
+              disabled={blocked || !s.ready || s.busyAction !== null}
+              onClick={() => s.startRecording(null, "mic")}
+            >
+              <Mic className="size-4" /> Just my microphone
+            </Button>
+          )}
+          {!captureSupported && (
             <Button
               size="lg"
               className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90"
-              disabled={blocked || busyAction !== null || !micSupported}
-              onClick={() => startRecording("new", "mic")}
+              disabled={blocked || !s.ready || s.busyAction !== null || !micSupported}
+              {...tourAnchor("meetings.record")}
+              onClick={() => s.startRecording(null, "mic")}
             >
               <Mic className="size-4" /> Record with my microphone
             </Button>
           )}
+          {noteTool && (
+            // A plain link: the app opens it. Desktop only — the start link is documented for desktop apps.
+            <a
+              href={noteTool.href}
+              onClick={noteTool.needsReauth ? undefined : startGranolaWatch}
+              className={cn(buttonVariants({ variant: "outline", size: "lg" }), "hidden gap-2 md:inline-flex")}
+            >
+              {noteTool.id === "granola" && <GranolaMark className="size-4" />}
+              {noteTool.needsReauth ? `Reconnect ${noteTool.label}` : `Start in ${noteTool.label}`}
+            </a>
+          )}
           <p className="text-xs text-muted-foreground">
-            Let everyone on the call know you&apos;re taking notes — some places require everyone&apos;s
-            consent. Orbit keeps the transcript, never the audio. Transcription runs on your AI key — or
-            Orbit&apos;s, on Lifetime (about $0.36 an hour on your own OpenAI key).
+            Let everyone know you&apos;re taking notes — some places require consent. Orbit keeps the
+            transcript, never the audio.
           </p>
         </div>
       </div>
+      {discardConfirm}
     </div>
   );
 }
 
-function Meter({
+/**
+ * Finishing is the one irreversible step — it is what makes Orbit summarize the meeting and
+ * pull people and follow-ups out of it — so it asks first, in place, rather than on a click.
+ */
+function FinishButton({ onConfirm, disabled = false }: { onConfirm: () => void; disabled?: boolean }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <Button disabled={disabled} onClick={() => setAsking(true)}>
+        Finish meeting
+      </Button>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm finishing the meeting">
+      <span className="text-sm text-foreground">Is the meeting over?</span>
+      <Button
+        onClick={() => {
+          setAsking(false);
+          onConfirm();
+        }}
+      >
+        Yes, summarize it
+      </Button>
+      <Button variant="ghost" onClick={() => setAsking(false)}>
+        Not yet
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Memoised, with an icon COMPONENT rather than an element, so it renders only when its label
+ * or muted state changes — not on every engine render (each interim transcript). That is a
+ * memory fix, not a speed one: `useTransform` re-subscribes on every render, and motion's
+ * unsubscribe queues a `frame.read` job holding that render's closures. In a background tab
+ * no frame runs, so those jobs piled up for as long as the meeting stayed hidden (~0.5 MB a
+ * minute, measured with `scripts/bench/meeting-recorder.mjs --heap-diff`).
+ */
+const Meter = memo(function Meter({
   label,
-  icon,
+  icon: Icon,
   level,
   muted = false,
 }: {
   label: string;
-  icon: React.ReactNode;
+  icon: LucideIcon;
   level: MotionValue<number>;
   muted?: boolean;
 }) {
   const scaleX = useTransform(level, [0, 1], [0.02, 1]);
   return (
     <div className={cn("flex items-center gap-2 rounded-xl border border-border/60 px-3 py-2", muted && "opacity-50")}>
-      <span className="text-muted-foreground">{icon}</span>
+      <span className="text-muted-foreground">
+        <Icon className="size-4" />
+      </span>
       <span className="w-28 shrink-0 text-xs text-muted-foreground">{label}</span>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
         <motion.div className="h-full origin-left rounded-full bg-primary" style={{ scaleX }} />
       </div>
     </div>
   );
-}
+});
 
 function FatalNotice({ message }: { message: string }) {
   return (
@@ -971,6 +873,21 @@ function FatalNotice({ message }: { message: string }) {
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
       <p className="text-sm text-foreground">{message}</p>
     </div>
+  );
+}
+
+/**
+ * The transcript, folded away so the notes box is what a live meeting shows. Native
+ * `<details>`; it opens on its own when a part failed, since Retry lives inside.
+ */
+function TranscriptDisclosure({ count, failed, children }: { count: number; failed: number; children: React.ReactNode }) {
+  return (
+    <details open={failed > 0 || undefined} className="rounded-xl border border-border/60">
+      <summary className="cursor-pointer select-none px-3 py-2 text-sm font-medium text-ink marker:text-muted-foreground">
+        Transcript{count > 0 ? ` · ${count} part${count === 1 ? "" : "s"}` : ""}
+      </summary>
+      <div className="px-3 pb-3">{children}</div>
+    </details>
   );
 }
 
@@ -982,108 +899,116 @@ const STATUS_COPY: Record<ChunkUploadStatus, string> = {
   failed: "Couldn't upload this part",
 };
 
+
 function TranscriptList({
   segments,
-  compact = false,
+  interim = "",
+  boundaries,
   onRetry,
 }: {
   segments: SegmentView[];
-  compact?: boolean;
+  /** The sentence being spoken right now, greyed until Deepgram settles on it. */
+  interim?: string;
+  /** Seqs where a new live connection began — Deepgram renumbers speakers across one. */
+  boundaries?: number[];
   onRetry?: () => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);
   const last = segments[segments.length - 1];
+  const boundarySet = useMemo(() => new Set(boundaries ?? []), [boundaries]);
   // Follow the newest line, the way a live caption would — but only nudge the list's own
   // scroll, never the page, so reading back through it is not yanked away.
   useEffect(() => {
     const el = endRef.current?.parentElement;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [last?.seq, last?.text]);
+  }, [last?.seq, last?.text, interim]);
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-ink">Transcript</p>
-        {onRetry && (
+      {onRetry && (
+        <div className="flex justify-end">
           <Button variant="ghost" size="sm" onClick={onRetry}>
             Retry failed parts
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       <div
-        className={cn(
-          "space-y-3 overflow-y-auto rounded-xl border border-border/60 bg-muted/20 p-3 text-sm",
-          compact ? "max-h-48" : "max-h-96"
-        )}
+        className="max-h-96 space-y-3 overflow-y-auto rounded-xl border border-border/60 bg-muted/20 p-3 text-sm"
         aria-live="polite"
       >
-        {segments.map((s) => (
-          <p key={s.seq} className="leading-relaxed">
-            <span className="mr-2 font-mono text-xs tabular-nums text-muted-foreground">
-              {formatElapsed(s.startMs)}
-            </span>
-            {s.status === "done" ? (
-              s.text ? (
-                s.text
-              ) : (
-                <span className="text-muted-foreground italic">(silence)</span>
-              )
-            ) : s.silent && s.status !== "failed" ? (
-              <span className="text-muted-foreground italic">(silence)</span>
-            ) : (
-              <span className={cn("italic", s.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
-                {STATUS_COPY[s.status]}
-                {s.detail && s.status !== "uploading" ? ` — ${s.detail}` : ""}
-              </span>
-            )}
+        <SegmentLines segments={segments} boundarySet={boundarySet} />
+        {/*
+          `aria-hidden`, inside an `aria-live` region on purpose. Deepgram revises the
+          in-progress sentence several times a second, and every revision would otherwise be
+          re-announced from the top — the same aria-live pile-up this repo has been bitten
+          by before. The sentence is announced once, when it lands as a real segment above.
+        */}
+        {interim && (
+          <p aria-hidden className="leading-relaxed text-muted-foreground-subtle">
+            {interim}
           </p>
-        ))}
+        )}
         <div ref={endRef} />
       </div>
     </div>
   );
 }
 
-function parseAttendees(text: string): { name: string }[] {
-  return text
-    .split(/[,;\n]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 50)
-    .map((name) => ({ name }));
-}
+/**
+ * The settled lines, apart from the live one. Memoized so the interim sentence — revised
+ * several times a second — and the elapsed tick re-render one line, not every segment of a
+ * meeting that can run for three hours.
+ */
+const SegmentLines = memo(function SegmentLines({
+  segments,
+  boundarySet,
+}: {
+  segments: SegmentView[];
+  boundarySet: Set<number>;
+}) {
+  // "You", then Speaker 1, 2, ... in order of first appearance — the stored labels' own
+  // numbers skip (`speakerDisplayNames`).
+  const names = useMemo(() => speakerDisplayNames(segments), [segments]);
+  const paragraphs = useMemo(() => groupSegmentsIntoParagraphs(segments, names), [segments, names]);
+  const specialSegments = useMemo(
+    () => segments.filter((s) => s.status === "failed" || (s.silent && s.status !== "done")),
+    [segments]
+  );
 
-function toSelectable(analysis: MeetingAnalysis): SelectableMeetingItem[] {
-  const { digest } = analysis;
-  return [
-    ...digest.actionItems.map((a, i) => ({
-      key: `action:${i}`,
-      kind: "action" as const,
-      text: a.text,
-      owner: a.owner,
-      sourceExcerpt: a.sourceExcerpt,
-      // Your own commitments are the ones you most want reminding of. Other people's are
-      // theirs to track; they start unticked but one click away.
-      checked: a.owner === "me",
-      title: a.text,
-    })),
-    ...digest.blockers.map((b, i) => ({
-      key: `blocker:${i}`,
-      kind: "blocker" as const,
-      text: b.text,
-      owner: b.owner,
-      sourceExcerpt: b.sourceExcerpt,
-      checked: false,
-      title: b.text,
-    })),
-    ...digest.openQuestions.map((q, i) => ({
-      key: `question:${i}`,
-      kind: "question" as const,
-      text: q.text,
-      owner: q.askedBy,
-      sourceExcerpt: q.sourceExcerpt,
-      checked: false,
-      title: q.text,
-    })),
-  ];
-}
+  return (
+    <>
+      {paragraphs.map((p, i) => {
+        const hasBoundary = p.seqs.some((seq) => boundarySet.has(seq));
+        return (
+          <div key={`para-${p.startMs}-${i}`} className="space-y-1">
+            {hasBoundary && (
+              <p className="my-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+                Reconnected — voices after this point may get new numbers.
+              </p>
+            )}
+            <p className="leading-relaxed">
+              <span className="mr-2 font-mono text-xs tabular-nums text-muted-foreground">
+                {formatElapsed(p.startMs)}
+              </span>
+              <span className="mr-1.5 font-medium text-foreground">{p.speakerName}:</span>
+              {p.text}
+            </p>
+          </div>
+        );
+      })}
+      {specialSegments.map((s) => (
+        <div key={`special-${s.seq}`}>
+          <p className="leading-relaxed">
+            <span className="mr-2 font-mono text-xs tabular-nums text-muted-foreground">
+              {formatElapsed(s.startMs)}
+            </span>
+            <span className={cn("italic", s.status === "failed" ? "text-destructive" : "text-muted-foreground")}>
+              {STATUS_COPY[s.status]}
+              {s.detail && s.status !== "uploading" ? ` — ${s.detail}` : ""}
+            </span>
+          </p>
+        </div>
+      ))}
+    </>
+  );
+});

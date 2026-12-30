@@ -27,7 +27,7 @@ import {
   userSettings,
 } from "../src/db/schema";
 import { assertNoForbiddenValues } from "../src/lib/admin-redaction";
-import { recordAccountView } from "../src/lib/admin-operations";
+import { recordAccountView, recordContactView } from "../src/lib/admin-operations";
 import {
   getAdminContactDetail,
   getAdminUserDetail,
@@ -50,6 +50,9 @@ const SECRETS = {
   gmailAccess: "SENTINEL-gmail-access-Threnodyne",
   gmailRefresh: "SENTINEL-gmail-refresh-Ombrishaw",
   chat: "SENTINEL chat transcript — who should I introduce to Wrenfield?",
+  // A WhatsApp or iMessage conversation imported onto a contact: other people's messages,
+  // verbatim, which the console must never show (the privacy policy's operator "Never" list).
+  importedChat: "SENTINEL imported WhatsApp — 14:02 Me: are you free Thursday? / 14:05 Perrin: yes",
 };
 
 /** Real content that SHOULD now come back. */
@@ -122,6 +125,16 @@ async function seed() {
     rawNotes: VISIBLE.rawNotes,
     interactionDate: new Date(),
   });
+  // Older, so the call above stays the most recent interaction the checks below read first.
+  await db.insert(interactions).values({
+    userId: USER,
+    contactId: contact.id,
+    interactionType: "message",
+    source: "whatsapp",
+    rawNotes: SECRETS.importedChat,
+    aiSummary: SECRETS.importedChat.slice(0, 240),
+    interactionDate: new Date(Date.now() - 86_400_000),
+  });
 
   const [thread] = await db
     .insert(chatThreads)
@@ -163,15 +176,8 @@ async function main() {
       detail.identity.imageUrl === "https://img.clerk.test/marisol.png"
   );
 
-  check(
-    "the contact summary carries a real name, not a mask",
-    detail.contacts[0]?.name === VISIBLE.name,
-    detail.contacts[0]?.name
-  );
-  check(
-    "the contact summary carries the email",
-    detail.contacts[0]?.email === VISIBLE.email
-  );
+  // Contact names are no longer on the account read (the inspector pages them through
+  // `listAdminContacts`, checked below); the email rides there too.
   assertNoForbiddenValues(detail, forbidden);
   console.log("  ok  the account inspector carries no credential or transcript");
 
@@ -180,6 +186,7 @@ async function main() {
   // No grant argument exists to pass. That is the point: there is no opt-in left to forget.
   const page = await listAdminContacts(USER);
   check("the contact list is unmasked", page.rows[0]?.name === VISIBLE.name);
+  check("it carries the email", page.rows[0]?.email === VISIBLE.email);
   check("it carries the full record", page.rows[0]?.detail?.notes === VISIBLE.notes);
   check("it carries the phone number", page.rows[0]?.detail?.phone === "+1-555-0100");
   assertNoForbiddenValues(page, forbidden);
@@ -198,6 +205,11 @@ async function main() {
   check(
     "presence counts survived the ungating",
     record.interactions[0]?.hasRawNotes === true
+  );
+  const importedChat = record.interactions.find((i) => i.source === "whatsapp");
+  check(
+    "an imported WhatsApp conversation is listed, but not what it said",
+    Boolean(importedChat) && importedChat?.detail.rawNotes === null && importedChat?.detail.aiSummary === null
   );
   assertNoForbiddenValues(record, forbidden);
   console.log("  ok  the contact record carries no credential or transcript");
@@ -230,6 +242,19 @@ async function main() {
 
   await recordAccountView(ADMIN, USER, new Date(Date.now() + 2 * 60 * 60 * 1000));
   check("a view in a later session does", (await viewRows()).length === 2);
+  /* ------------------------------------------------------------ the contact view row */
+
+  // Not throttled, unlike account.view: the privacy policy says every contact record the
+  // operator opens is recorded with its id, and the detail page has no mutations that
+  // would re-render it on its own.
+  await recordContactView(ADMIN, USER, contactId);
+  await recordContactView(ADMIN, USER, contactId);
+  const contactViews = (await viewRows()).filter((r) => r.action === "contact.view");
+  check("every contact record opened is recorded", contactViews.length === 2, `${contactViews.length}`);
+  check(
+    "each row names the contact",
+    contactViews.every((r) => r.resourceType === "contact" && r.resourceId === contactId)
+  );
 
   await cleanup();
   console.log("\nAll unmasked-inspector checks passed.");

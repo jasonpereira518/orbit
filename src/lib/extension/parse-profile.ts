@@ -20,8 +20,9 @@
  */
 
 import { z } from "zod";
-import { completeJson, parseAiJson, userCanUseAi } from "@/lib/ai";
-import { untrustedPageBlock } from "@/lib/conversation-starters";
+import { parseAiJson, userCanUseAi } from "@/lib/ai";
+import { cachedCompleteJson } from "@/lib/ai-result-cache";
+import { EXTENSION_AI_DEADLINE_MS, untrustedPageBlock } from "@/lib/conversation-starters";
 import type { PageContext, ParsedProfileFields } from "./contract";
 
 const nullStr = z
@@ -90,8 +91,13 @@ export async function parseProfileFields(
 
   let content: string;
   try {
-    content = await completeJson(userId, {
+    // Cached on the exact page text: the panel re-reads a profile every time its tab comes
+    // back into view, and the page has not changed.
+    content = await cachedCompleteJson(userId, {
       operation: "extension.parse",
+      // The route's maxDuration is 30 s; a call allowed 45 s would be cut off by the platform
+      // with nothing recorded. Ends first, so the panel gets its fallback instead.
+      signal: AbortSignal.timeout(EXTENSION_AI_DEADLINE_MS),
       system: SYSTEM,
       user: [
         // What the adapter already knows, so the model corroborates rather than
@@ -105,6 +111,9 @@ export async function parseProfileFields(
         .join("\n\n"),
       temperature: 0.1,
       maxOutputTokens: 4096,
+    }, {
+      ttlDays: 7,
+      accept: (raw) => profileSchema.safeParse(parseAiJson(raw)).success,
     });
   } catch (error) {
     console.warn("[parse-profile] model call failed", error);
@@ -113,7 +122,7 @@ export async function parseProfileFields(
 
   const parsed = profileSchema.safeParse(parseAiJson(content));
   if (!parsed.success) {
-    console.warn("[parse-profile] unparseable response", content.slice(0, 300));
+    console.warn("[parse-profile] unparseable response", { chars: content.length });
     return { ...empty, degradedReason: "ai_error" };
   }
 

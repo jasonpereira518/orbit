@@ -29,18 +29,31 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useMotionValue, type MotionValue } from "motion/react";
+import { getAudioContextCtor } from "@/lib/audio-context";
 import { createDownsampler, encodeWav16, rmsLevel, TARGET_SAMPLE_RATE } from "@/lib/voice-recording";
-import { MAX_MEETING_MS, MeetingChunker, type MeetingChunk } from "@/lib/meeting-chunking";
+import { ABSOLUTE_VOICE_RMS, MAX_MEETING_MS, MeetingChunker, type MeetingChunk } from "@/lib/meeting-chunking";
+import { LoudnessTimeline } from "@/lib/speaker-map";
+import { callKindFromLabel, type CallKind } from "@/lib/call-kind";
 
 const WORKLET_URL = "/orbit-pcm-worklet.js";
 const WORKLET_NAME = "orbit-pcm-recorder";
 const TICK_MS = 500;
-/** Poll the per-source meters every N worklet frames (~30 Hz at 48 kHz). */
-const METER_EVERY_FRAMES = 12;
+/**
+ * Render quanta per worklet message: 12 × 128 = 1,536 samples, ~32 ms at 48 kHz. One message
+ * is one resample, one chunker push and ONE live-socket send, so this sets all three rates —
+ * ~31 a second instead of ~375 — and Deepgram asks for 20–100 ms per send anyway. The
+ * meters are read once per message, the same ~30 Hz they always ran at.
+ */
+const BATCH_QUANTA = 12;
+/** The share's video is never shown or recorded; Chrome just will not give audio without it. */
+const IDLE_VIDEO = { frameRate: { ideal: 1, max: 1 }, width: { max: 320 }, height: { max: 240 } };
 const LEVEL_ATTACK = 0.5;
 const LEVEL_RELEASE = 0.12;
+/** No sound from the shared call for this long, mid-meeting, and the user is asked about it. */
+export const CALL_QUIET_MS = 60_000;
 
-export type MeetingRecorderState = "idle" | "requesting" | "recording" | "error";
+/** `paused`: still holding the share and mic, but not recording — see `pause`. */
+export type MeetingRecorderState = "idle" | "requesting" | "recording" | "paused" | "error";
 
 export type MeetingRecorderErrorCode =
   /** The share picker was closed, or permission was refused. */
@@ -76,7 +89,13 @@ export type MeetingRecorderStart = {
 
 export type UseMeetingRecorderOptions = {
   onChunk: (chunk: RecordedMeetingChunk) => void;
-  onStarted?: (info: { surface: MeetingSurface; micActive: boolean }) => void;
+  /**
+   * Every 16 kHz frame as it arrives, ahead of the chunker — for a live transcription
+   * socket, which must not wait a minute for a chunk. The array is the chunker's own input
+   * and is not retained here, so a listener that keeps it must copy it.
+   */
+  onFrame?: (pcm: Int16Array) => void;
+  onStarted?: (info: { surface: MeetingSurface; micActive: boolean; callKind: CallKind | null }) => void;
   onEnd?: (reason: MeetingRecorderEndReason, elapsedMs: number) => void;
   onError?: (code: MeetingRecorderErrorCode) => void;
   /** The mic was asked for and refused, or dropped mid-call. Recording carries on without it. */
@@ -86,27 +105,45 @@ export type UseMeetingRecorderOptions = {
 export type MeetingRecorderHandle = {
   state: MeetingRecorderState;
   error: MeetingRecorderErrorCode | null;
-  /** 0..1 — the call's audio, measured. */
+  /** 0..1 — the call's audio, measured. Stays 0 in mic-only, where the mic is the only source. */
   callLevel: MotionValue<number>;
   /** 0..1 — the user's microphone. Stays 0 when the mic is off. */
   micLevel: MotionValue<number>;
+  /** Raw per-source loudness over time, for mapping Deepgram's speakers to "you". */
+  loudness: LoudnessTimeline;
   /** This recorder's audio so far, from the sample count. */
   elapsedMs: number;
+  /** `mic` from the click on, so a mic-only start never shows share wording; others once shared. */
   surface: MeetingSurface;
+  /** The microphone is being heard — in mic-only, always, since it is the only source. */
   micActive: boolean;
+  /** Recording right now (false while paused). */
   recording: boolean;
+  /**
+   * The shared call has been silent for `CALL_QUIET_MS` mid-meeting — a share that went
+   * quiet, or the wrong tab. Never set for mic-only recording, where a quiet room is normal.
+   */
+  callQuiet: boolean;
+  /** The user's microphone is muted: the call is still recorded, their side is not. */
+  micMuted: boolean;
+  /**
+   * Mute or unmute the microphone mid-meeting without touching the share or the clock. A no-op
+   * when there is no separate mic (none was asked for, or it was lost) — in mic-only mode the
+   * mic IS the call, so there is nothing to mute without stopping.
+   */
+  setMicMuted: (muted: boolean) => void;
   start: (opts: MeetingRecorderStart) => void;
   stop: () => void;
+  /**
+   * Stop recording WITHOUT letting go of the share or the mic: the last partial chunk is
+   * emitted and frames are dropped until `resume`. Returns this recorder's audio so far, in
+   * ms. Chrome's "sharing" bar and the mic light stay on — `stop` is what turns them off.
+   */
+  pause: () => number;
+  /** Carry on after `pause` with a fresh clock starting at `startOffsetMs` on the meeting's timeline. */
+  resume: (opts: { startSeq?: number; startOffsetMs: number }) => void;
   reset: () => void;
 };
-
-type AudioContextCtor = typeof AudioContext;
-
-function getAudioContextCtor(): AudioContextCtor | null {
-  if (typeof window === "undefined") return null;
-  const w = window as Window & { webkitAudioContext?: AudioContextCtor };
-  return window.AudioContext ?? w.webkitAudioContext ?? null;
-}
 
 /**
  * Whether this browser can record a meeting at all. Desktop Chromium is the only engine
@@ -145,15 +182,31 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
   const [elapsedMs, setElapsedMs] = useState(0);
   const [surface, setSurface] = useState<MeetingSurface>(null);
   const [micActive, setMicActive] = useState(false);
+  const [callQuiet, setCallQuiet] = useState(false);
+  const [micMuted, setMicMutedState] = useState(false);
   const callLevel = useMotionValue(0);
   const micLevel = useMotionValue(0);
+  const loudnessRef = useRef(new LoudnessTimeline());
 
   const ctxRef = useRef<AudioContext | null>(null);
   const displayRef = useRef<MediaStream | null>(null);
   const micRef = useRef<MediaStream | null>(null);
   const nodesRef = useRef<AudioNode[]>([]);
+  const micGainRef = useRef<GainNode | null>(null);
   const workletRef = useRef<AudioWorkletNode | null>(null);
   const chunkerRef = useRef<MeetingChunker | null>(null);
+  /**
+   * What the worklet handler reads on every frame, kept in one mutable bag so `resume` can
+   * swap the chunker and clock without re-wiring the audio graph.
+   */
+  const runRef = useRef<{
+    chunker: MeetingChunker;
+    downsample: ReturnType<typeof createDownsampler>;
+    capMs: number;
+    paused: boolean;
+    lastSoundMs: number;
+    quiet: boolean;
+  } | null>(null);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const sessionRef = useRef(0);
   const endedRef = useRef(true);
@@ -180,6 +233,7 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
       }
     }
     nodesRef.current = [];
+    micGainRef.current = null;
 
     // Stopping every track is what takes down Chrome's "sharing" bar and the mic light.
     // A meeting recorder that keeps either up after Stop is a trust problem.
@@ -196,9 +250,12 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
     ctxRef.current = null;
     if (ctx && ctx.state !== "closed") void ctx.close().catch(() => {});
 
+    runRef.current = null;
     callLevel.set(0);
     micLevel.set(0);
     setMicActive(false);
+    setCallQuiet(false);
+    setMicMutedState(false);
   }, [callLevel, micLevel]);
 
   /** Stop, emit the final chunk, tear down. Safe to call twice. */
@@ -237,6 +294,70 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
     setError(null);
   }, []);
 
+  const setMicMuted = useCallback(
+    (muted: boolean) => {
+      const track = micRef.current?.getAudioTracks()[0];
+      if (!track) return;
+      // A disabled track delivers silence into the graph; the track and the permission stay,
+      // so unmuting is instant and needs no new prompt. (Chrome's mic indicator stays on.)
+      track.enabled = !muted;
+      const ctx = ctxRef.current;
+      const gain = micGainRef.current;
+      if (ctx && gain) {
+        gain.gain.setTargetAtTime(muted ? 0.0 : 1.0, ctx.currentTime, 0.01);
+      }
+      if (muted) micLevel.set(0);
+      setMicMutedState(muted);
+    },
+    [micLevel]
+  );
+
+  const pause = useCallback((): number => {
+    const run = runRef.current;
+    if (endedRef.current || !run || run.paused) return chunkerRef.current?.elapsedMs ?? 0;
+    // From here the worklet handler drops every frame, so the flush below is the last audio
+    // of this stretch and `elapsedMs` stops moving — paused time is not meeting time.
+    run.paused = true;
+    // Stop the graph, not just the handler: a running context keeps the worklet posting and
+    // both analysers working for a pause that can last the rest of the call. The share and
+    // the mic stay open (resume needs no picker); `resume` restarts the context.
+    workletRef.current?.port.postMessage("reset");
+    void ctxRef.current?.suspend().catch(() => {});
+    const last = run.chunker.flush();
+    if (last) cb.current.onChunk(withWav(last));
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    setElapsedMs(run.chunker.elapsedMs);
+    callLevel.set(0);
+    micLevel.set(0);
+    run.quiet = false;
+    setCallQuiet(false);
+    setState("paused");
+    return run.chunker.elapsedMs;
+  }, [callLevel, micLevel]);
+
+  const resume = useCallback((opts: { startSeq?: number; startOffsetMs: number }) => {
+    const run = runRef.current;
+    const ctx = ctxRef.current;
+    if (endedRef.current || !run || !ctx || !run.paused) return;
+    // Same as a hard resume, minus the picker: a new chunker on the meeting's timeline, a new
+    // resampler and loudness timeline. The audio graph and the share are untouched.
+    const chunker = new MeetingChunker({ startSeq: opts.startSeq ?? 0, startOffsetMs: opts.startOffsetMs });
+    chunkerRef.current = chunker;
+    run.chunker = chunker;
+    run.downsample = createDownsampler(ctx.sampleRate);
+    run.capMs = MAX_MEETING_MS - opts.startOffsetMs;
+    run.lastSoundMs = 0;
+    run.quiet = false;
+    loudnessRef.current = new LoudnessTimeline();
+    // `pause` suspended it (and Chrome can suspend an idle background context on its own).
+    if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+    setElapsedMs(0);
+    tickRef.current = setInterval(() => setElapsedMs(chunker.elapsedMs), TICK_MS);
+    run.paused = false;
+    setState("recording");
+  }, []);
+
   const start = useCallback(
     (opts: MeetingRecorderStart) => {
       if (!endedRef.current) return;
@@ -247,9 +368,12 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
       }
       const session = ++sessionRef.current;
       setError(null);
+      setCallQuiet(false);
+      setMicMutedState(false);
       setElapsedMs(0);
-      setSurface(null);
+      setSurface(micOnly ? "mic" : null);
       setState("requesting");
+      loudnessRef.current = new LoudnessTimeline();
 
       // INSIDE THE CLICK, before any await — see `use-voice-recorder.ts`. The share picker
       // can sit open for a while, and a context built after it is liable to come back
@@ -299,8 +423,14 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
           : shared === "browser" || shared === "window" || shared === "monitor"
             ? shared
             : null;
-        // Kept, not stopped — see the header. Disabled so nothing renders it.
-        if (videoTrack) videoTrack.enabled = false;
+        const callKind = micOnly ? null : callKindFromLabel(videoTrack?.label);
+        // Kept, not stopped — see the header. Disabled so nothing renders it, and held to the
+        // cheapest capture again here: the TypeError fallback below asks for plain
+        // `video: true`, which would otherwise capture the full screen at full rate.
+        if (videoTrack) {
+          videoTrack.enabled = false;
+          void videoTrack.applyConstraints(IDLE_VIDEO).catch(() => {});
+        }
 
         // The mic is best-effort. A meeting with only the call's audio is still worth
         // recording, so a refusal carries on without it and says so. In mic-only mode the
@@ -339,6 +469,7 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
           channelCount: 1,
           channelCountMode: "explicit",
           channelInterpretation: "speakers",
+          processorOptions: { batchQuanta: BATCH_QUANTA },
         });
         const nodes: AudioNode[] = [worklet];
 
@@ -350,13 +481,17 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
         nodes.push(callSource, callAnalyser);
 
         let micAnalyser: AnalyserNode | null = null;
+        let micGain: GainNode | null = null;
         if (mic) {
           const micSource = ctx.createMediaStreamSource(mic);
           micAnalyser = ctx.createAnalyser();
           micAnalyser.fftSize = 1024;
-          micSource.connect(worklet);
+          micGain = ctx.createGain();
+          micGainRef.current = micGain;
+          micSource.connect(micGain);
+          micGain.connect(worklet);
           micSource.connect(micAnalyser);
-          nodes.push(micSource, micAnalyser);
+          nodes.push(micSource, micAnalyser, micGain);
         }
         // Never connected to the speakers: the call is already playing, and routing the mic
         // out would be feedback.
@@ -368,33 +503,69 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
         chunkerRef.current = chunker;
         // Stateful: per-frame `downsampleTo16k` drops the fractional tail of every 128-sample
         // frame, which over an hour is most of a minute — see `createDownsampler`.
-        const downsample = createDownsampler(ctx.sampleRate);
-        const capMs = MAX_MEETING_MS - (opts.startOffsetMs ?? 0);
-        const meterBuf = new Float32Array(callAnalyser.fftSize);
-        let frames = 0;
-
+        const run = {
+          chunker,
+          downsample: createDownsampler(ctx.sampleRate),
+          capMs: MAX_MEETING_MS - (opts.startOffsetMs ?? 0),
+          paused: false,
+          lastSoundMs: 0,
+          quiet: false,
+        };
+        runRef.current = run;
+        const callMeterBuf = new Float32Array(callAnalyser.fftSize);
+        const micMeterBuf = new Float32Array(1024);
         worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
-          if (session !== sessionRef.current || chunkerRef.current !== chunker) return;
+          if (session !== sessionRef.current || chunkerRef.current !== run.chunker) return;
+          // Paused: the share is still open but nothing is recorded, metered or streamed.
+          if (run.paused) return;
           const frame = event.data;
           if (!frame || frame.length === 0) return;
+          const { chunker } = run;
 
-          if (++frames % METER_EVERY_FRAMES === 0) {
-            callAnalyser.getFloatTimeDomainData(meterBuf);
-            smooth(callLevel, rmsLevel(meterBuf));
-            if (micAnalyser) {
-              micAnalyser.getFloatTimeDomainData(meterBuf);
-              smooth(micLevel, rmsLevel(meterBuf));
+          // Once per message (~30 Hz, see BATCH_QUANTA).
+          callAnalyser.getFloatTimeDomainData(callMeterBuf);
+          const callRms = rmsLevel(callMeterBuf);
+          // Mic-only: this source IS the microphone, so it moves the mic meter.
+          smooth(micOnly ? micLevel : callLevel, callRms);
+          if (!micOnly) {
+            // Raw loudness, not the meter's dB-scaled `callRms`: the same floor the chunker
+            // calls "sound", so the two cannot disagree about what silence is.
+            if (timeDomainRms(callMeterBuf) >= ABSOLUTE_VOICE_RMS) run.lastSoundMs = chunker.elapsedMs;
+            const quiet = chunker.elapsedMs - run.lastSoundMs > CALL_QUIET_MS;
+            if (quiet !== run.quiet) {
+              run.quiet = quiet;
+              setCallQuiet(quiet);
             }
           }
+          let micRms = 0;
+          if (micAnalyser) {
+            micAnalyser.getFloatTimeDomainData(micMeterBuf);
+            micRms = rmsLevel(micMeterBuf);
+            smooth(micLevel, micRms);
 
-          const resampled = downsample(frame);
+            // Acoustic echo suppression: when the call is speaking and the mic is only hearing
+            // bleed from the speakers (mic is substantially lower than call), duck the mic gain
+            // so call audio doesn't duplicate into the worklet recording.
+            if (micGain) {
+              const callSpeaking = callRms > 0.025;
+              const isBleed = callSpeaking && micRms < callRms * 0.75;
+              const targetGain = isBleed ? 0.0 : 1.0;
+              micGain.gain.setTargetAtTime(targetGain, ctx.currentTime, 0.015);
+            }
+          }
+          // Raw values, not the smoothed motion values above — smoothing is for the eye,
+          // and would blur exactly the loudness contrast the speaker map depends on.
+          loudnessRef.current.push({ atMs: chunker.elapsedMs, mic: micRms, call: callRms });
+
+          const resampled = run.downsample(frame);
           if (resampled.length === 0) return;
+          cb.current.onFrame?.(resampled);
           // Chunk boundaries come from here — the audio clock — never from a timer. This
           // tab spends the meeting in the background, where timers are throttled.
           for (const chunk of chunker.push(resampled)) cb.current.onChunk(withWav(chunk));
 
           // The cap stops and KEEPS the recording, like voice notes.
-          if (chunker.elapsedMs >= capMs) finish("cap");
+          if (chunker.elapsedMs >= run.capMs) finish("cap");
         };
 
         nodesRef.current = nodes;
@@ -416,9 +587,9 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
         }
 
         setSurface(sharedSurface);
-        setMicActive(Boolean(mic));
+        setMicActive(micOnly || Boolean(mic));
         setState("recording");
-        cb.current.onStarted?.({ surface: sharedSurface, micActive: Boolean(mic) });
+        cb.current.onStarted?.({ surface: sharedSurface, micActive: micOnly || Boolean(mic), callKind });
 
         // Display only. The clock the recording actually runs on is the sample count; a
         // throttled interval just makes the number on screen update less often.
@@ -442,12 +613,43 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [state]);
 
+  // A phone that dims and locks stops the microphone, so a mic-only meeting keeps the screen
+  // awake. Asked again on every return to the tab, because a hidden page loses the lock; and
+  // iOS leaves the context interrupted after a lock, so it is resumed here as well.
+  useEffect(() => {
+    if (state !== "recording" || surface !== "mic") return;
+    let lock: WakeLockSentinel | null = null;
+    let done = false;
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      const ctx = ctxRef.current;
+      if (ctx && ctx.state !== "running" && ctx.state !== "closed") void ctx.resume().catch(() => {});
+      if (lock && !lock.released) return;
+      void navigator.wakeLock?.request("screen").then(
+        (l) => {
+          if (done) void l.release().catch(() => {});
+          else lock = l;
+        },
+        () => {}
+      );
+    };
+    wake();
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", wake);
+      void lock?.release().catch(() => {});
+    };
+  }, [state, surface]);
+
   // Unmounting mid-recording (an in-app navigation) must not leave the share or the mic
   // live. The partial chunk is flushed through `finish` so what was heard is still sent.
   useEffect(
     () => () => {
       finish("user");
       teardown();
+      // And a start still waiting on the share picker or mic prompt stops what it is handed.
+      sessionRef.current++;
     },
     [finish, teardown]
   );
@@ -457,14 +659,27 @@ export function useMeetingRecorder(options: UseMeetingRecorderOptions): MeetingR
     error,
     callLevel,
     micLevel,
+    loudness: loudnessRef.current,
     elapsedMs,
     surface,
     micActive,
     recording: state === "recording",
+    callQuiet,
+    micMuted,
+    setMicMuted,
     start,
     stop,
+    pause,
+    resume,
     reset,
   };
+}
+
+/** Plain RMS of a time-domain float buffer (-1..1) — not the meter's dB-scaled `rmsLevel`. */
+function timeDomainRms(buf: Float32Array): number {
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  return Math.sqrt(sum / buf.length);
 }
 
 function smooth(level: MotionValue<number>, measured: number) {
@@ -487,7 +702,7 @@ function withWav(chunk: MeetingChunk): RecordedMeetingChunk {
  */
 async function requestDisplayAudio(): Promise<MediaStream> {
   const options = {
-    video: { frameRate: { ideal: 1, max: 5 }, width: { max: 640 }, height: { max: 480 } },
+    video: IDLE_VIDEO,
     audio: {
       echoCancellation: false,
       noiseSuppression: false,

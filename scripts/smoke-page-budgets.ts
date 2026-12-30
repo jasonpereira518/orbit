@@ -29,11 +29,13 @@
  */
 import "./smoke/_env";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts } from "../src/db/schema";
+import { getEffectivePlanConfig } from "../src/lib/plans/plan-rules";
+import { contacts, interactions } from "../src/db/schema";
 import { getDashboardData } from "../src/lib/reminders";
 import { loadGraphData } from "../src/lib/graph-data";
+import { encodeGraphPayload } from "../src/lib/graph-wire";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
 import { loadSuggestionSignals } from "../src/lib/chat-suggestions-data";
 import {
@@ -45,6 +47,15 @@ import { contactsListSelection } from "../src/lib/contact-avatar-sql";
 import { traced } from "../src/lib/perf-trace";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { scaleContactRows } from "./lib/scale-fixture";
+import { loadKnowledgePeople } from "../src/lib/knowledge-people";
+import { searchKnowledgeContent } from "../src/lib/knowledge-search";
+import { loadKnowledgeTimeline } from "../src/lib/knowledge-timeline";
+import { KNOWLEDGE_TIMELINE_LIMIT } from "../src/lib/knowledge-timeline-types";
+import { KNOWLEDGE_PEOPLE_LIMIT } from "../src/lib/knowledge-people-types";
+import { radarRuns, userSettings } from "../src/db/schema";
+import { claimRadarLease, runRadarForUser } from "../src/lib/radar/run";
+import { loadRadarBriefing, loadRadarPage } from "../src/lib/radar/page-data";
+import { ensureUserSettings } from "../src/lib/user-settings";
 
 const USER = "smoke-page-budgets-user";
 const N = 3000;
@@ -63,14 +74,16 @@ function check(label: string, ok: boolean, detail?: string) {
   }
 }
 
-/** The contacts scan(s) among the captured statements. */
+/** The contacts scan(s) among the captured statements, including ones that open with a CTE. */
 function contactScans(statements: string[]) {
-  return statements.filter((s) => /from\s+"contacts"/i.test(s) && /^\s*select/i.test(s));
+  return statements.filter((s) => /from\s+"contacts"/i.test(s) && /^\s*(select|with)\b/i.test(s));
 }
 
 /** True when the column is selected as a bare value (not merely referenced inside an expression). */
 function selectsBare(statement: string, column: string) {
-  return new RegExp(`"${column}"\\s*(,|\\bfrom\\b)`, "i").test(statement);
+  // A comma followed by a number is a function argument (`substr("profile_image_url", 1, 11)`
+  // reads an 11-character prefix), not the next item of a projection.
+  return new RegExp(`"${column}"\\s*(,(?!\\s*\\d)|\\bfrom\\b)`, "i").test(statement);
 }
 
 type SpecialRow = {
@@ -88,6 +101,8 @@ const DAY_MS = 86_400_000;
 async function reset() {
   const db = await getDb();
   await db.delete(contacts).where(eq(contacts.userId, USER));
+  await db.delete(radarRuns).where(eq(radarRuns.userId, USER));
+  await db.delete(userSettings).where(eq(userSettings.userId, USER));
 }
 
 /** A second, smaller account. Its only job is to give the scaling section a comparison. */
@@ -186,6 +201,15 @@ async function main() {
     })
   )?.id;
   check("fixture: the due-row contact exists", Boolean(dueId));
+  // Follow-ups only alert for people the user has met or talked with (`met-contact.ts`).
+  if (dueId) {
+    await db.insert(interactions).values({
+      userId: USER,
+      contactId: dueId,
+      interactionType: "meeting",
+      interactionDate: new Date(Date.now() - 30 * 86_400_000),
+    });
+  }
 
   // ---- Dashboard ---------------------------------------------------------------------
   console.log("\nDashboard (getDashboardData)…");
@@ -208,7 +232,8 @@ async function main() {
   // Statement count is a cost to watch, not a number to minimise. If it creeps past this,
   // the question to ask is whether something started scanning again, not whether two
   // aggregates can be folded together.
-  check("dashboard issues ≤ 16 statements", dashboardCount <= 16, `got ${dashboardCount}`);
+  // 17, up from 16: `getDueCounts`, the one count of what is due (src/lib/due-counts.ts).
+  check("dashboard issues ≤ 17 statements", dashboardCount <= 17, `got ${dashboardCount}`);
   check("dashboard scans contacts at least once", dashboardScans.length >= 1);
   check(
     "dashboard contacts scan does not pull notes",
@@ -236,6 +261,63 @@ async function main() {
     Boolean(dueId) && dashboard.dueFollowUps.some((c) => c.id === dueId)
   );
 
+  // ---- Radar -------------------------------------------------------------------------
+  console.log("\nRadar (runRadarForUser, loadRadarPage)…");
+  await ensureUserSettings(USER);
+  // Radar is off by default and the dashboard briefing hides for an account that never turned it on.
+  await (await getDb()).update(userSettings).set({ radarEnabledAt: new Date() }).where(eq(userSettings.userId, USER));
+  await claimRadarLease(USER);
+  startQueryCount();
+  const radarRun = await runRadarForUser(USER, { trigger: "manual", ai: false });
+  const radarRunCount = stopQueryCount();
+  const radarRunQueries = capturedQueries();
+  console.log(`  run statements: ${radarRunCount} (${radarRun.candidates} candidates, ${radarRun.recommendations} cards)`);
+  // The nightly pass runs this for every account. Seven windowed signal reads, the
+  // candidate scan, goals, targets, feedback, the live list, one atomic write and the
+  // finish: none of them per contact. smoke-radar-run pins that it is the same at 12
+  // contacts as at 312; this pins the ceiling at 3,000. 24, up from 20: the outcome check
+  // (one UPDATE over the account's recent accepts, `detectRadarOutcomes`), the learned
+  // model's tallies (one grouped read over 90 days of resolved cards, `loadModelTallies`),
+  // the autopilot settings (one read, on nightly and manual runs only), job moves (one
+  // windowed read of `contact_career_moves`), the news probe (one indexed read of the global
+  // news tables with the account's company keys; a write only when it finds news), and the
+  // posts read (recent `contact_signals` posts, one windowed read, LIMIT 200). The nightly
+  // post check itself runs on `schedule` runs only and is not counted here. 28, up from 26 by two reads:
+  // `loadUserFocus` and the email-insights opt-in check (`produceEmailSignals`), one statement that returns nothing
+  // for an account that has not opted in.
+  check("radar run succeeds at 3,000 contacts", radarRun.ok);
+  // 26 + the one constant read of the user's imported skills/job titles (`loadUserFocus`) + the
+  // email-insights opt-in check above = 28. Plus Refresh now's progress: one best-effort UPDATE per
+  // stage entered (at most 9) and per draft (at most 5), constant in the size of the network = 42.
+  check("radar run issues ≤ 42 statements", radarRunCount <= 42, `got ${radarRunCount}`);
+  check(
+    "radar run never pulls notes",
+    radarRunQueries.every((q) => !selectsBare(q, "notes")),
+    radarRunQueries.find((q) => selectsBare(q, "notes"))?.slice(0, 200)
+  );
+  // The app_surface_flags read (page flags + runtime plan rules) is memoized per instance for
+  // 15s and the app shell has always made it by the time a page loads; warm it, as a request has.
+  await getEffectivePlanConfig();
+  startQueryCount();
+  const radarPage = await loadRadarPage(USER);
+  const radarPageCount = stopQueryCount();
+  console.log(`  page statements: ${radarPageCount}`);
+  // 5: the list, one settings read (which also answers "anyone in the network?" and "signals
+  // this week"), the AI key check (two), and what autopilot did; plus, since Radar PR 9a, the
+  // Opportunities lane's finds (introducer joined in, so one). The ceiling is 7.
+  check("radar page issues ≤ 7 statements", radarPageCount <= 7, `got ${radarPageCount}`);
+  const radarJson = JSON.stringify(radarPage);
+  check("radar page payload carries no inline base64", !radarJson.includes("data:image/"));
+  check("radar page payload under 100 KB", radarJson.length < 100_000, `${(radarJson.length / 1024).toFixed(0)} KB`);
+  startQueryCount();
+  const briefing = await loadRadarBriefing(USER);
+  const briefingCount = stopQueryCount();
+  // The dashboard's morning briefing is its own load, started beside the dashboard bundle,
+  // so the dashboard's own budget above does not move. 4 since Radar PR 9b: the run state, the
+  // list, active projects, and the web finds counted into the Opportunities lane.
+  check("dashboard's morning briefing issues ≤ 4 statements", briefingCount <= 4, `got ${briefingCount}`);
+  check("and shows at most three people", briefing.hasRun && briefing.top.length <= 3);
+
   // ---- Graph -------------------------------------------------------------------------
   console.log("\nConstellation (loadGraphData)…");
   startQueryCount();
@@ -248,6 +330,8 @@ async function main() {
   // on the `group by contact_id` the closeness cohort already issues, so they cost nothing.
   // If this number moves again, something started scanning `interactions` a second time.
   check("graph issues ≤ 9 statements", graphCount <= 9, `got ${graphCount}`);
+  // Not vacuous: the checks below would pass over no statements at all.
+  check("graph contacts scans were captured", graphScans.length > 0, `${graphScans.length}`);
   check("graph contacts scan does not pull notes", graphScans.every((s) => !selectsBare(s, "notes")));
   check(
     "graph contacts scan does not pull profile_image_url as a bare column",
@@ -302,17 +386,39 @@ async function main() {
   );
   check("graph still resolves an inline avatar to the avatar route", graphJson.includes("/api/avatars/"));
 
+  // What actually crosses the server-action boundary is the columnar wire form (lib/graph-wire).
+  // Asserting only the object size above would let the encoding regress to a no-op unnoticed.
+  const graphWire = JSON.stringify(encodeGraphPayload(graphAll));
+  const graphAllJson = JSON.stringify(graphAll);
+  // Printed, not just asserted: the headline number belongs in the run log next to the one it
+  // replaced, so a future regression reads as a delta rather than a bare pass.
+  console.log(
+    `  wire    ${(graphWire.length / 1024).toFixed(0)} KB for ${graphAll.contacts.length} contacts ` +
+      `(${(100 * (1 - graphWire.length / graphAllJson.length)).toFixed(0)}% smaller than the object form)`
+  );
+  check(
+    "graph wire under 1.2 MB",
+    graphWire.length < 1_200_000,
+    `${(graphWire.length / 1024).toFixed(0)} KB for ${graphAll.contacts.length} contacts ` +
+      `(${(100 * (1 - graphWire.length / graphAllJson.length)).toFixed(0)}% smaller)`
+  );
+
   // ---- Notifications panel -----------------------------------------------------------
   console.log("\nNotifications panel (loadNotificationPanel)…");
   startQueryCount();
   // withAlerts: false — this budget targets the bounded-query design this phase adds.
   // Account alerts are a separate feature with their own statement budget, covered by
   // smoke-account-alerts.ts.
-  const panel = await loadNotificationPanel(USER, new Date(), { withAlerts: false });
+  const panel = await loadNotificationPanel(USER, new Date(), { withAlerts: false, radar: true });
   const panelCount = stopQueryCount();
   const panelScans = contactScans(capturedQueries());
   console.log(`  statements: ${panelCount}`);
-  check("panel issues ≤ 8 statements", panelCount <= 8, `got ${panelCount}`);
+  // 9, up from 8, and deliberately: Radar's one-line summary (a count and three names off
+  // the recommendations index), measured on, as it is for anyone who can open Radar. It is a
+  // sibling of `items`, never an item, so it adds a statement but no rows to the scaling
+  // bound below.
+  // And one more, 10: `getDueCounts`, the same count the dashboard and the rail read.
+  check("panel issues ≤ 10 statements", panelCount <= 10, `got ${panelCount}`);
   check(
     "panel contacts scan filters on next_follow_up_at",
     panelScans.some((s) => /where[\s\S]*"next_follow_up_at"/i.test(s)),
@@ -326,6 +432,10 @@ async function main() {
     "panel surfaces the due follow-up at row 2900",
     Boolean(dueId) && panel.items.some((i) => i.kind === "follow_up" && i.contactId === dueId)
   );
+  // The met-evidence row above is only for the follow-up assertions. Later budgets (the
+  // knowledge timeline reads interactions, and runs one more statement when any exist) were
+  // measured on a network with none.
+  if (dueId) await db.delete(interactions).where(eq(interactions.contactId, dueId));
 
   // ---- Contacts list projection ------------------------------------------------------
   // The hottest contacts scan in the app, and the one that was NOT guarded here — it
@@ -353,9 +463,19 @@ async function main() {
   );
   const listJson = JSON.stringify(listRows);
   check("contacts list payload carries no inline base64", !listJson.includes("data:image/"));
+  // Asked of rows that are KNOWN to hold an inline photo, not of whichever 50 the planner
+  // returns first: with no ORDER BY, the first 50 depend on the plan, and a plan that reaches
+  // none of the avatar rows made this check fail on CI while it passed locally.
+  const inlineRows = await db
+    .select(contactsListSelection)
+    .from(contacts)
+    .where(and(eq(contacts.userId, USER), sql`substr(${contacts.profileImageUrl}, 1, 11) = 'data:image/'`))
+    .limit(10);
+  check("the fixture has contacts with an inline avatar", inlineRows.length > 0, `${inlineRows.length}`);
   check(
     "contacts list still resolves an inline avatar to the avatar route",
-    listJson.includes("/api/avatars/")
+    inlineRows.length > 0 && inlineRows.every((r) => r.profileImageUrl?.startsWith("/api/avatars/")),
+    inlineRows.find((r) => !r.profileImageUrl?.startsWith("/api/avatars/"))?.profileImageUrl?.slice(0, 80)
   );
 
   // ---- Composer suggestion signals ---------------------------------------------------
@@ -372,7 +492,10 @@ async function main() {
   const suggestionCount = stopQueryCount();
   const suggestionScans = contactScans(capturedQueries());
   console.log(`  statements: ${suggestionCount}`);
-  check("suggestions issue ≤ 12 statements", suggestionCount <= 12, `got ${suggestionCount}`);
+  // Thirteen with Radar released: getAttentionBrief then also reads the user's pending Radar
+  // cards (`listPendingRecommendations`, one bounded read over their own slice, empty for an
+  // account that never turned Radar on). Twelve while Radar was coming soon.
+  check("suggestions issue ≤ 13 statements", suggestionCount <= 13, `got ${suggestionCount}`);
   check(
     "suggestions do not pull notes as a bare column — the emptiness test belongs in the predicate",
     suggestionScans.every((s) => !selectsBare(s, "notes")),
@@ -506,7 +629,7 @@ async function main() {
   );
 
   // ---- Avatar backfill resolver ordering ----------------------------------------------
-  console.log("\nAvatar backfill (resolver ordering: connected account > LinkedIn > Gravatar > Apollo)…");
+  console.log("\nAvatar backfill (resolver ordering: connected account > Gravatar > LinkedIn > Apollo)…");
   {
     const calls: string[] = [];
     const savedPhotos: Record<string, string> = {};
@@ -518,7 +641,7 @@ async function main() {
       persistRemote: async () => null,
       resolveConnectedAccount: async () => {
         calls.push("connected");
-        return "https://connected.example.com/photo.jpg";
+        return { url: "https://connected.example.com/photo.jpg", source: "google" as const };
       },
       resolveLinkedIn: async () => {
         calls.push("linkedin");
@@ -574,7 +697,7 @@ async function main() {
     });
     check(
       "Apollo only runs after connected-account, LinkedIn and Gravatar all miss",
-      calls.join(",") === "connected,linkedin,gravatar,apollo",
+      calls.join(",") === "connected,gravatar,linkedin,apollo",
       calls.join(",")
     );
   }
@@ -597,6 +720,97 @@ async function main() {
   await traced("fast.thing", async () => 1, { thresholdMs: 10_000, now: clock, record: async (e) => void recorded.push(e) });
   check("a call under the threshold is not recorded", recorded.length === 1);
 
+  // ---- Knowledge content search ------------------------------------------------------
+  console.log("\nKnowledge content search (searchKnowledgeContent)…");
+  startQueryCount();
+  const searchHits = await searchKnowledgeContent(USER, "coffee");
+  const searchCount = stopQueryCount();
+  const searchStatements = capturedQueries();
+  const searchScans = contactScans(searchStatements);
+  console.log(`  statements: ${searchCount}`);
+  check("knowledge search issues ≤ 3 statements", searchCount <= 3, `got ${searchCount}`);
+  check(
+    "every knowledge-search contacts scan is bounded by LIMIT",
+    searchScans.every((s) => /\blimit\b/i.test(s)),
+    searchScans.find((s) => !/\blimit\b/i.test(s))?.slice(0, 200)
+  );
+  check(
+    "knowledge search never pulls notes as a bare column",
+    searchScans.every((s) => !selectsBare(s, "notes")),
+    searchScans.find((s) => selectsBare(s, "notes"))?.slice(0, 200)
+  );
+  // A hit is a name, a role, a flag and a 160-character snippet. A stored avatar (up to 120 KB
+  // of base64) riding along on every hit blows through this.
+  check(
+    "knowledge search moves under 900 bytes per hit",
+    JSON.stringify(searchHits).length / Math.max(1, searchHits.length) < 900,
+    `${(JSON.stringify(searchHits).length / Math.max(1, searchHits.length)).toFixed(0)} bytes a hit`
+  );
+  check("knowledge search returns at most 50 people", searchHits.length <= 50, `${searchHits.length}`);
+  check(
+    "knowledge search snippets are short",
+    searchHits.every((h) => (h.snippet?.length ?? 0) <= 160),
+    `${Math.max(0, ...searchHits.map((h) => h.snippet?.length ?? 0))} chars`
+  );
+
+  // ---- Knowledge people index --------------------------------------------------------
+  console.log("\nKnowledge people index (loadKnowledgePeople)…");
+  startQueryCount();
+  const people = await loadKnowledgePeople(USER);
+  const peopleCount = stopQueryCount();
+  const peopleStatements = capturedQueries();
+  const peopleScans = contactScans(peopleStatements);
+  console.log(`  statements: ${peopleCount}`);
+  check("people index issues ≤ 4 statements", peopleCount <= 4, `got ${peopleCount}`);
+  check(
+    "every people-index contacts scan is bounded by LIMIT",
+    peopleScans.length >= 1 && peopleScans.every((s) => /\blimit\b/i.test(s)),
+    peopleScans.find((s) => !/\blimit\b/i.test(s))?.slice(0, 200)
+  );
+  check(
+    "people index never pulls notes as a bare column",
+    peopleScans.every((s) => !selectsBare(s, "notes")),
+    peopleScans.find((s) => selectsBare(s, "notes"))?.slice(0, 200)
+  );
+  check("people index returns at most its limit", people.rows.length <= KNOWLEDGE_PEOPLE_LIMIT, `${people.rows.length}`);
+  check("people index still counts every contact", people.total === N + SPECIAL_ROWS, `${people.total}`);
+  const peopleBytes = JSON.stringify(people).length;
+  console.log(`  ${(peopleBytes / 1024).toFixed(0)} KB, ${(peopleBytes / Math.max(1, people.rows.length)).toFixed(0)} bytes a person`);
+  // A row is a name, a role, a one-line gist and a few flags. An avatar or a whole summary
+  // per row blows through this.
+  check(
+    "people index moves under 700 bytes per person",
+    peopleBytes / Math.max(1, people.rows.length) < 700,
+    `${(peopleBytes / Math.max(1, people.rows.length)).toFixed(0)} bytes a person`
+  );
+
+  // ---- Knowledge timeline ------------------------------------------------------------
+  console.log("\nKnowledge timeline (loadKnowledgeTimeline)…");
+  const timelineContactId = people.rows[0]?.id;
+  if (timelineContactId) {
+    startQueryCount();
+    const timeline = await loadKnowledgeTimeline(USER, timelineContactId);
+    const timelineCount = stopQueryCount();
+    const timelineStatements = capturedQueries();
+    console.log(`  statements: ${timelineCount}`);
+    check("knowledge timeline issues ≤ 3 statements", timelineCount <= 3, `got ${timelineCount}`);
+    check(
+      "knowledge timeline interactions read is bounded by LIMIT",
+      timelineStatements.filter((s) => /from "interactions"/i.test(s)).every((s) => /\blimit\b/i.test(s)),
+      timelineStatements.find((s) => /from "interactions"/i.test(s) && !/\blimit\b/i.test(s))?.slice(0, 200)
+    );
+    check(
+      "knowledge timeline returns at most its limit plus events",
+      timeline.items.length <= KNOWLEDGE_TIMELINE_LIMIT + 20,
+      `${timeline.items.length}`
+    );
+    check(
+      "knowledge timeline text is cut to its cap",
+      timeline.items.every((i) => (i.text?.length ?? 0) <= 600),
+      `${Math.max(0, ...timeline.items.map((i) => i.text?.length ?? 0))} chars`
+    );
+  }
+
   // ---- Payload scaling ---------------------------------------------------------------
   //
   // Everything above runs at ONE account size, so it can prove a payload is narrow but not
@@ -608,7 +822,8 @@ async function main() {
 
   const smallDashboard = await getDashboardData(SCALE_USER);
   const smallGraph = await loadGraphData(SCALE_USER, { profile: Promise.resolve(null), scope: "all" });
-  const smallPanel = await loadNotificationPanel(SCALE_USER, new Date(), { withAlerts: false });
+  const smallPanel = await loadNotificationPanel(SCALE_USER, new Date(), { withAlerts: false, radar: true });
+  const smallPeople = await loadKnowledgePeople(SCALE_USER);
 
   type Surface = {
     name: string;
@@ -641,6 +856,9 @@ async function main() {
     // Bounded in SQL: four limited queries (80 + 100 + 30 + 25) feed `items`. This is the
     // shape the other two should end up in.
     { name: "notifications panel", small: smallPanel.items.length, large: panel.items.length, bound: 235 },
+    // One LIMITed read of the most recently touched people; the account's size only moves the
+    // `total` counter beside it.
+    { name: "knowledge people", small: smallPeople.rows.length, large: people.rows.length, bound: KNOWLEDGE_PEOPLE_LIMIT, flat: true },
   ];
   const sizeRatio = (N + SPECIAL_ROWS) / (SCALE_N + SPECIAL_ROWS);
 
@@ -699,25 +917,21 @@ async function main() {
   //
   // Phase B flips both together: the contacts scan gets an ORDER BY … LIMIT, this check
   // inverts, and the surfaces above get real bounds.
-  // The network scan still reads one row per contact — clustering and constellation
-  // eligibility are whole-network questions that a sample cannot answer — but it is now
-  // NARROW, and that is the property worth pinning. A display column reappearing here would
-  // be selected for the entire account in order to render a few hundred rows, which is the
-  // mistake this whole section exists to catch.
-  //
-  // Identified by `constellation_pin`: the hydration queries below also select from
-  // `contacts`, so the scan has to be named by something only it asks for.
-  const networkScan = dashboardScans.find((q) => selectsBare(q, "constellation_pin"));
-  check("the dashboard's network scan is identifiable", Boolean(networkScan));
-  for (const column of [
-    "full_name", "ai_summary", "email", "title", "last_interaction_at", "created_at",
-  ]) {
-    check(
-      `the network scan does not select ${column}`,
-      Boolean(networkScan) && !selectsBare(networkScan!, column),
-      networkScan?.slice(0, 220)
-    );
-  }
+  // There is no network scan any more. Who the constellation may draw, the cluster counts,
+  // the metrics sample and the histogram are asked of Postgres (src/lib/dashboard-network.ts,
+  // held to the in-memory answers by smoke-dashboard-parity.ts), so no statement brings one
+  // row per contact into memory. Pinned two ways: the old scan's shape is absent, and the
+  // closeness map the page holds covers what it renders, not the account.
+  check(
+    "the dashboard runs no whole-network contact scan",
+    !dashboardScans.some((q) => selectsBare(q, "constellation_pin")),
+    dashboardScans.find((q) => selectsBare(q, "constellation_pin"))?.slice(0, 220)
+  );
+  check(
+    "the dashboard holds closeness only for the contacts it names",
+    dashboard.closenessById.size < N,
+    `${dashboard.closenessById.size} entries for a ${N + SPECIAL_ROWS}-contact account`
+  );
 
   // The dashboard's real size.
   //

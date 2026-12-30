@@ -21,10 +21,18 @@ import {
   linkedinMessagesAdapter,
 } from "@/lib/import-adapters/linkedin-messages";
 import {
+  IMESSAGE_CHAT_IMPORT_TYPE,
+  WHATSAPP_CHAT_IMPORT_TYPE,
+  chatAdapter,
+} from "@/lib/import-adapters/chat";
+import {
   CALENDAR_CSV_IMPORT_TYPE,
   CALENDAR_ICS_IMPORT_TYPE,
   calendarAdapter,
 } from "@/lib/import-adapters/calendar";
+
+import { linkedinSignalsAdapter } from "@/lib/import-adapters/linkedin-signals";
+import { LINKEDIN_EXPORT_IMPORT_TYPE } from "@/lib/linkedin-export-type";
 
 /**
  * Every import type the engine can run, keyed by `imports.import_type`.
@@ -44,8 +52,11 @@ const ADAPTERS: Record<string, ImportAdapter<ImportJobRowPayload>> = {
   [OUTLOOK_CONTACTS_IMPORT_TYPE]: outlookContactsAdapter,
   [CONTACTS_FILE_IMPORT_TYPE]: contactsFileAdapter,
   [LINKEDIN_MESSAGES_IMPORT_TYPE]: linkedinMessagesAdapter,
+  [WHATSAPP_CHAT_IMPORT_TYPE]: chatAdapter("whatsapp"),
+  [IMESSAGE_CHAT_IMPORT_TYPE]: chatAdapter("imessage"),
   [CALENDAR_ICS_IMPORT_TYPE]: calendarAdapter,
   [CALENDAR_CSV_IMPORT_TYPE]: calendarAdapter,
+  [LINKEDIN_EXPORT_IMPORT_TYPE]: linkedinSignalsAdapter,
 };
 
 /**

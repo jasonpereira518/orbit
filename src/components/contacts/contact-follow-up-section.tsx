@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { formatDay } from "@/lib/dates";
+import { useState } from "react";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
-import { Mail, MessageSquare, RefreshCw } from "lucide-react";
+import { Mail, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 
 function LinkedInGlyph({ className }: { className?: string }) {
@@ -19,16 +21,13 @@ function LinkedInGlyph({ className }: { className?: string }) {
 }
 import { toast } from "@/lib/toast";
 import {
-  draftContactFollowUp,
-  sendContactFollowUpEmail,
-  type ContactFollowUpSendOptions,
-} from "@/actions/contacts";
-import {
   clearContactFollowUp,
-  completeFollowUpWithTouch,
   scheduleContactFollowUp,
   scheduleContactFollowUpAt,
+  setKeepInTouchCadence,
 } from "@/actions/reminders";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -37,26 +36,20 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { DatePickerButton, toLocalYmd } from "@/components/ui/date-picker";
-import { Textarea } from "@/components/ui/textarea";
-import { buildLinkedInUrl } from "@/lib/outreach-channels";
+import type { ChannelDetails } from "@/lib/compose-channels";
+import { openCompose } from "@/lib/compose-events";
+import type { ComposeChannel } from "@/lib/compose-text";
+import { KEEP_IN_TOUCH_PRESETS } from "@/lib/keep-in-touch";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
-
-type Platform = "email" | "linkedin" | "sms";
 
 const REMIND_PRESETS = [
   { days: 1, label: "1d" },
   { days: 3, label: "3d" },
   { days: 7, label: "7d" },
 ] as const;
-
-function smsHref(phone: string, body: string) {
-  const digits = phone.replace(/[^\d+]/g, "");
-  const encoded = encodeURIComponent(body);
-  return `sms:${digits}${encoded ? `?&body=${encoded}` : ""}`;
-}
 
 function dueYmd(value: string | Date | null | undefined): string | null {
   if (!value) return null;
@@ -69,18 +62,21 @@ function dueYmd(value: string | Date | null | undefined): string | null {
 
 export function ContactFollowUpSection({
   contactId,
-  contactName,
   nextFollowUpAt,
-  sendOptions,
-  phone,
+  keepInTouchDays,
+  details,
+  onOpenComposer,
   initialIntent,
   bare = false,
 }: {
   contactId: string;
-  contactName: string;
   nextFollowUpAt?: string | Date | null;
-  sendOptions: ContactFollowUpSendOptions;
-  phone?: string | null;
+  /** The interval the user set for this contact, or null if they never did. */
+  keepInTouchDays?: number | null;
+  /** What is saved for reaching them: a channel with nothing has its button off. */
+  details: ChannelDetails;
+  /** For a container that should get out of the composer's way (the "Reach out" sheet). */
+  onOpenComposer?: () => void;
   /** Prefill intent for intro/reach-out drafts (e.g. related person). */
   initialIntent?: string | null;
   /** Skip the outer Card chrome and "Follow up" header — for use inside a
@@ -88,22 +84,19 @@ export function ContactFollowUpSection({
   bare?: boolean;
 }) {
   const router = useRouter();
-  const [platform, setPlatform] = useState<Platform | null>(null);
-  const [draft, setDraft] = useState("");
-  const [intent, setIntent] = useState(initialIntent?.trim() || "");
-  const [pending, start] = useTransition();
-  const [sending, startSend] = useTransition();
-  const [marking, startMark] = useTransition();
-  const [scheduling, startSchedule] = useTransition();
+  const composeLive = useComposeLive();
+  const [scheduling, startSchedule] = useGuardedTransition();
+  const [cadencePending, startCadence] = useGuardedTransition();
+  // Optimistic, because the whole control is four buttons and a round-trip through
+  // `router.refresh()` is long enough to make a click feel dropped. Reset from the prop on
+  // failure so a rejected write cannot leave the UI claiming a cadence that was not saved.
+  const [cadence, setCadence] = useState<number | null>(keepInTouchDays ?? null);
 
   const scheduledYmd = dueYmd(nextFollowUpAt);
   const dueLabel = nextFollowUpAt
     ? (() => {
         try {
-          return new Date(nextFollowUpAt).toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          });
+          return formatDay(nextFollowUpAt);
         } catch {
           return null;
         }
@@ -145,90 +138,40 @@ export function ContactFollowUpSection({
     });
   }
 
-  function draftFor(p: Platform) {
-    setPlatform(p);
-    start(async () => {
+  function saveCadence(days: number | null) {
+    const previous = cadence;
+    setCadence(days);
+    startCadence(async () => {
       try {
-        const result = await draftContactFollowUp(contactId, {
-          channel: p,
-          intent: intent.trim() || undefined,
-        });
-        setDraft(result.body);
-        toast.success("Draft ready");
-      } catch (err) {
-        toast.error(
-          friendlyError(err, TOAST_COPY.draftFollowUpFailed)
+        const result = await setKeepInTouchCadence(contactId, days);
+        setCadence(result.keepInTouchDays);
+        toast.success(
+          result.keepInTouchDays
+            ? `Keeping in touch — every ${result.keepInTouchDays} days`
+            : "Cadence cleared"
         );
+        router.refresh();
+      } catch (err) {
+        setCadence(previous);
+        toast.error(friendlyError(err, "Couldn’t save that cadence — try again?"));
       }
     });
   }
 
-  function openNative() {
-    if (!draft.trim() || !platform) return;
-    if (platform === "email" && sendOptions.email) {
-      const subject = encodeURIComponent(`Following up · ${contactName}`);
-      const body = encodeURIComponent(draft);
-      window.open(
-        `mailto:${sendOptions.email}?subject=${subject}&body=${body}`,
-        "_blank"
-      );
-      return;
-    }
-    if (platform === "linkedin" && sendOptions.linkedinUrl) {
-      void navigator.clipboard.writeText(draft);
-      toast.success("Copied — paste it into LinkedIn");
-      window.open(
-        buildLinkedInUrl(sendOptions.linkedinUrl),
-        "_blank",
-        "noopener,noreferrer"
-      );
-      return;
-    }
-    if (platform === "sms" && phone) {
-      window.location.href = smsHref(phone, draft);
-      return;
-    }
-    toast.error("This contact has no details for that channel yet");
-  }
-
-  function sendEmail() {
-    if (!draft.trim()) return;
-    startSend(async () => {
-      try {
-        await sendContactFollowUpEmail(contactId, draft);
-        toast.success(`Email sent to ${contactName}`);
-        router.refresh();
-      } catch (err) {
-        toast.error(friendlyError(err, "That email didn’t send — try again?"));
-      }
-    });
-  }
-
-  function markSent() {
-    const channel =
-      platform === "email"
-        ? "email"
-        : platform === "linkedin"
-          ? "linkedin_message"
-          : "note";
-    startMark(async () => {
-      try {
-        await completeFollowUpWithTouch(contactId, {
-          channel,
-          notes: draft.trim() || undefined,
-        });
-        toast.success("Follow-up marked sent");
-        router.refresh();
-      } catch (err) {
-        toast.error(
-          friendlyError(err, "Couldn’t mark that follow-up sent — try again?")
-        );
-      }
+  function draftFor(channel: ComposeChannel) {
+    onOpenComposer?.();
+    openCompose({
+      contactId,
+      channel,
+      draft: true,
+      origin: "follow_up",
+      about: initialIntent ?? undefined,
+      reason: dueLabel ? `Follow-up due ${dueLabel}` : undefined,
     });
   }
 
   const platforms: Array<{
-    id: Platform;
+    id: ComposeChannel;
     label: string;
     icon: ReactNode;
     available: boolean;
@@ -237,19 +180,19 @@ export function ContactFollowUpSection({
       id: "email",
       label: "Email",
       icon: <Mail className="size-3.5" />,
-      available: sendOptions.hasEmail,
+      available: details.email,
     },
     {
       id: "linkedin",
       label: "LinkedIn",
       icon: <LinkedInGlyph className="size-3.5" />,
-      available: sendOptions.hasLinkedIn,
+      available: details.linkedin,
     },
     {
       id: "sms",
       label: "Text",
       icon: <MessageSquare className="size-3.5" />,
-      available: Boolean(phone?.trim()),
+      available: details.sms,
     },
   ];
 
@@ -277,6 +220,7 @@ export function ContactFollowUpSection({
               </Button>
             ))}
             <DatePickerButton
+              label="Calendar"
               value={scheduledYmd}
               disabled={scheduling}
               minDate={new Date()}
@@ -314,91 +258,68 @@ export function ContactFollowUpSection({
         </div>
 
         <div>
-          <p className="mb-2 text-xs font-medium text-muted-foreground">
-            Draft for
-          </p>
-          {initialIntent || intent ? (
-            <input
-              type="text"
-              value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-              placeholder="Optional intent (e.g. ask for intro)"
-              className="mb-2 w-full max-w-md rounded-lg border border-border/70 bg-transparent px-3 py-1.5 text-sm outline-none focus:border-border"
-            />
-          ) : null}
-          <div className="flex flex-wrap gap-1.5">
-            {platforms.map((p) => (
-              <Button
-                key={p.id}
-                type="button"
-                size="sm"
-                variant={platform === p.id ? "default" : "outline"}
-                disabled={pending || !p.available}
-                className={cn("h-8 gap-1.5", !p.available && "opacity-40")}
-                title={
-                  p.available
-                    ? `Draft ${p.label} follow-up`
-                    : `Add ${p.label} on this contact first`
-                }
-                onClick={() => draftFor(p.id)}
-              >
-                {p.icon}
-                {p.label}
-              </Button>
-            ))}
-            {draft ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={pending || !platform}
-                className="h-8 gap-1.5"
-                onClick={() => platform && draftFor(platform)}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${pending ? "animate-spin" : ""}`}
-                />
-                Regenerate
-              </Button>
-            ) : null}
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <p className="text-xs font-medium text-muted-foreground">
+              Keep in touch
+            </p>
+            {cadence ? null : (
+              <p className="text-xs text-muted-foreground">Not set</p>
+            )}
           </div>
-        </div>
-
-        {pending && !draft ? (
-          <p className="text-sm text-muted-foreground">Drafting…</p>
-        ) : null}
-
-        {draft ? (
-          <div className="space-y-3">
-            <Textarea
-              rows={7}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              className="resize-y text-sm"
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={openNative}>
-                Open {platform === "sms" ? "Messages" : platform === "linkedin" ? "LinkedIn" : "Mail"}
-              </Button>
-              {platform === "email" && sendOptions.canSendEmail ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {KEEP_IN_TOUCH_PRESETS.map((preset) => {
+              const active = cadence === preset.days;
+              return (
                 <Button
+                  key={preset.days}
                   type="button"
                   size="sm"
-                  disabled={sending || marking}
-                  onClick={sendEmail}
+                  variant={active ? "default" : "outline"}
+                  disabled={cadencePending}
+                  className="h-8 px-2.5"
+                  // Clicking the active interval turns it off, so the control needs no
+                  // separate "off" button competing with the four that mean something.
+                  aria-pressed={active}
+                  onClick={() => saveCadence(active ? null : preset.days)}
                 >
-                  {sending ? "Sending…" : "Send email"}
+                  {preset.label}
                 </Button>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={marking}
-                onClick={markSent}
-              >
-                {marking ? "Saving…" : "Mark sent"}
-              </Button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {cadence
+              ? "Orbit will remind you when it has been this long — and will stop guessing on its own."
+              : "Set an interval and Orbit will surface this contact when it lapses."}
+          </p>
+        </div>
+
+        {composeLive ? (
+          <div>
+            <p className="mb-2 text-xs font-medium text-muted-foreground">
+              Draft for
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {platforms.map((p) => (
+                <Button
+                  key={p.id}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!p.available}
+                  className={cn("h-8 gap-1.5", !p.available && "opacity-40")}
+                  title={
+                    p.available
+                      ? `Draft ${p.label} follow-up`
+                      : `Add ${p.label} on this contact first`
+                  }
+                  onPointerEnter={preloadComposer}
+                  onClick={() => draftFor(p.id)}
+                >
+                  {p.icon}
+                  {p.label}
+                </Button>
+              ))}
             </div>
           </div>
         ) : null}
@@ -412,8 +333,9 @@ export function ContactFollowUpSection({
       <CardHeader>
         <CardTitle as="h2">Follow up</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Schedule a reminder, or pick a channel to draft a message from your
-          history.
+          {composeLive
+            ? "Schedule a reminder, or pick a channel to draft a message from your history."
+            : "Schedule a reminder."}
         </p>
       </CardHeader>
       <CardContent>{content}</CardContent>

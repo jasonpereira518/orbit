@@ -12,10 +12,14 @@ import { contacts } from "@/db/schema";
 import { apiError, apiHandler, apiOk, readJson, deferTelemetry } from "@/lib/api/http";
 import { contactCreateBody, contactsQuery, parseQuery } from "@/lib/api/schemas";
 import { hybridSearchContacts } from "@/lib/hybrid-search";
+import { trackSearchPerformed } from "@/lib/search-events";
 import { createContactForUser } from "@/lib/contact-writes";
 import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
 import { findConfidentDuplicate } from "@/lib/contact-resolve";
 import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
+import { decodeIsoIdCursor, encodeIsoIdCursor } from "@/lib/cursor";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { auditUntrustedWrite, cleanAgentContactFields } from "@/lib/ai-security";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,20 +30,15 @@ export const dynamic = "force-dynamic";
  * tiebreaker a page boundary landing inside that tie would skip or repeat rows.
  */
 function encodeCursor(row: { createdAt: Date | null; id: string }): string {
-  return Buffer.from(`${(row.createdAt ?? new Date(0)).toISOString()}|${row.id}`).toString(
-    "base64url"
-  );
+  return encodeIsoIdCursor((row.createdAt ?? new Date(0)).toISOString(), row.id, "base64url");
 }
 
 function decodeCursor(cursor: string): { createdAt: Date; id: string } | null {
-  try {
-    const [iso, id] = Buffer.from(cursor, "base64url").toString("utf8").split("|");
-    const createdAt = new Date(iso);
-    if (!id || Number.isNaN(createdAt.getTime())) return null;
-    return { createdAt, id };
-  } catch {
-    return null;
-  }
+  const parts = decodeIsoIdCursor(cursor, "base64url");
+  if (!parts) return null;
+  const createdAt = new Date(parts.iso);
+  if (Number.isNaN(createdAt.getTime())) return null;
+  return { createdAt, id: parts.id };
 }
 
 /** The one contact shape the API returns, shared by search, create and webhook payloads. */
@@ -77,7 +76,9 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
   const { q, limit, cursor } = parsed.data;
 
   if (q) {
-    const ranked = await hybridSearchContacts(caller.userId, { query: q, limit });
+    // `publicContact` never exposes notes or opportunities, so they are not read.
+    const ranked = await hybridSearchContacts(caller.userId, { query: q, limit, withProse: false });
+    trackSearchPerformed({ userId: caller.userId, surface: "api", query: q, resultCount: ranked.length });
     return apiOk({ contacts: ranked.map(publicContact) });
   }
 
@@ -119,13 +120,33 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return apiOk({
-    contacts: page.map(publicContact),
+    contacts: (await withShownLastTouch(caller.userId, page)).map(publicContact),
     nextCursor: hasMore ? encodeCursor(page[page.length - 1]) : null,
   });
 });
 
 export const POST = apiHandler({ scope: "write", bucket: "apiWrite" }, async (request, { caller }) => {
-  const body = await readJson(request, contactCreateBody);
+  const parsedBody = await readJson(request, contactCreateBody);
+  // Integration-written text is cleaned exactly like agent-written text: names, titles and
+  // companies reach Orbit's chat prompt as rows, notes reach it verbatim, and a link lands in
+  // an `href`. See `cleanAgentContactFields` and `src/lib/mcp/sanitize.ts`.
+  const cleaned = cleanAgentContactFields({
+    fullName: parsedBody.fullName,
+    company: parsedBody.company,
+    title: parsedBody.title,
+    location: parsedBody.location,
+    linkedinUrl: parsedBody.linkedinUrl,
+    notes: parsedBody.notes,
+    howMet: parsedBody.howMet,
+  });
+  if (cleaned.badUrl) {
+    return apiError({ code: "invalid_request", message: "linkedinUrl must be an http(s) URL.", param: "linkedinUrl" });
+  }
+  if (!cleaned.fields.fullName) {
+    return apiError({ code: "invalid_request", message: "fullName is required.", param: "fullName" });
+  }
+  const body = { ...parsedBody, ...cleaned.fields, fullName: cleaned.fields.fullName };
+  auditUntrustedWrite(caller.userId, "api.contacts", "notes", body.notes);
 
   // Duplicate check before creating, unless explicitly overridden. An integration that
   // re-sends the same person on every run must not fork them into a dozen records — the

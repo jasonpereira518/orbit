@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
-import { ExternalLink, UserPlus } from "lucide-react";
+import { IntentLink } from "@/components/ui/intent-link";
+import { Briefcase, ExternalLink, Eye, GraduationCap, Sparkles, TrendingUp, UserPlus } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   enrichProspect,
@@ -12,9 +12,13 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { MessageEditorRow } from "@/components/outreach/message-editor-row";
 import { OutcomeControls } from "@/components/outreach/outcome-controls";
 import { OutreachActions } from "@/components/outreach/outreach-actions";
+import { DraftPreviewDialog } from "@/components/outreach/draft-preview-dialog";
+import { normalizeCompanyKey } from "@/lib/company-name";
+import type { WarmPath } from "@/lib/warm-paths";
 import { buildLinkedInSearchUrl, buildLinkedInUrl, channelLabel } from "@/lib/outreach-channels";
 import { isAwaitingReply, isDeliveredMessage } from "@/lib/outreach-metrics";
 import type { OutreachChannel, PipelineFilter } from "@/lib/outreach-types";
@@ -26,6 +30,7 @@ export type ProspectRow = {
   fullName: string;
   title: string | null;
   company: string | null;
+  location?: string | null;
   email: string | null;
   phone: string | null;
   linkedinUrl: string | null;
@@ -34,6 +39,8 @@ export type ProspectRow = {
   isDemo?: boolean;
   companyMismatch?: boolean;
   pipeline?: PipelineFilter;
+  avatarUrl?: string | null;
+  enrichment?: Record<string, unknown> | null;
   message?: {
     id: string;
     channel: OutreachChannel;
@@ -43,6 +50,7 @@ export type ProspectRow = {
     stepIndex?: number | null;
     outcome?: string | null;
     scheduledFor?: Date | string | null;
+    sentAt?: Date | string | null;
   } | null;
   messages?: Array<{
     id: string;
@@ -52,19 +60,70 @@ export type ProspectRow = {
   }>;
 };
 
+
+/**
+ * "You already know 2 people at Stripe" — the line that should stop a cold email being sent.
+ *
+ * Renders nothing when there is no connection, which is the common case and must stay quiet;
+ * a row of empty "no warm path" labels would train people to ignore the one that matters.
+ *
+ * Names link straight to the contact, because the next action is reading what you know about
+ * them before asking for anything.
+ */
+function WarmPathNote({
+  company,
+  warmPaths,
+}: {
+  company?: string | null;
+  warmPaths?: Record<string, WarmPath[]>;
+}) {
+  if (!company || !warmPaths) return null;
+  const paths = warmPaths[normalizeCompanyKey(company)];
+  if (!paths?.length) return null;
+
+  return (
+    <div className="mt-1.5 rounded-lg border border-primary/30 bg-primary/5 px-2 py-1.5 text-xs">
+      <span className="font-medium text-ink">
+        You know {paths.length} {paths.length === 1 ? "person" : "people"} here
+      </span>
+      <ul className="mt-1 space-y-0.5">
+        {paths.map((p) => (
+          <li key={p.contactId} className="text-muted-foreground">
+            <IntentLink
+              href={`/contacts/${p.contactId}`}
+              className="text-ink underline-offset-2 hover:underline"
+            >
+              {p.fullName}
+            </IntentLink>
+            {" — "}
+            {p.reasonLabel}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ProspectTable({
   campaignId,
   prospects,
+  warmPaths,
   defaultChannel,
   onUpdated,
 }: {
   campaignId: string;
   prospects: ProspectRow[];
+  /**
+   * Normalised company key -> people the user already knows there. Absent for a company with
+   * nobody behind it, which is why the cell below tests presence rather than length.
+   */
+  warmPaths?: Record<string, WarmPath[]>;
   defaultChannel: OutreachChannel;
   onUpdated?: () => void;
 }) {
   const [pending, start] = useTransition();
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, _setExpanded] = useState<string | null>(null);
+  const [previewProspect, setPreviewProspect] = useState<ProspectRow | null>(null);
 
   function toggleSelection(prospectId: string, checked: boolean) {
     start(async () => {
@@ -111,14 +170,14 @@ export function ProspectTable({
 
   if (!prospects.length) {
     return (
-      <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center text-sm text-muted-foreground">
+      <div className="rounded-3xl border border-dashed border-border/70 p-10 text-center text-sm text-muted-foreground">
         No prospects in this view. Adjust filters or run a search from the campaign wizard.
       </div>
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+    <div className="overflow-hidden rounded-3xl border border-border/70 bg-card">
       {/*
         A table from `md` up, and the same markup reflowed into stacked cards below it.
 
@@ -143,7 +202,7 @@ export function ProspectTable({
           <tbody className="block md:table-row-group">
             {prospects.map((prospect) => {
               const message = prospect.message;
-              const channel = (message?.channel || defaultChannel) as OutreachChannel;
+              const channel = (message?.channel || defaultChannel);
               const isSelected = prospect.status === "selected";
               const awaiting =
                 message &&
@@ -151,6 +210,7 @@ export function ProspectTable({
                   id: message.id,
                   status: message.status,
                   outcome: message.outcome ?? null,
+                  sentAt: message.sentAt ?? null,
                 });
               const delivered =
                 message &&
@@ -158,6 +218,7 @@ export function ProspectTable({
                   id: message.id,
                   status: message.status,
                   outcome: message.outcome ?? null,
+                  sentAt: message.sentAt ?? null,
                 });
               const profileUrl = prospect.linkedinUrl
                 ? buildLinkedInUrl(prospect.linkedinUrl)
@@ -166,6 +227,16 @@ export function ProspectTable({
                 prospect.fullName,
                 prospect.company
               );
+              const enrichment = (prospect.enrichment ?? {});
+              const avatarUrl = prospect.avatarUrl || (typeof enrichment.avatarUrl === "string" ? enrichment.avatarUrl : undefined);
+              const summary = (typeof enrichment.summary === "string" ? enrichment.summary : undefined) || (typeof enrichment.headline === "string" ? enrichment.headline : undefined);
+              const effectivenessScore = typeof enrichment.effectivenessScore === "number" ? enrichment.effectivenessScore : undefined;
+              const scoreReasons = Array.isArray(enrichment.scoreReasons) ? (enrichment.scoreReasons as string[]) : [];
+              const isAlumniMatch = Boolean(enrichment.isAlumniMatch);
+              const matchedSchool = typeof enrichment.matchedSchool === "string" ? enrichment.matchedSchool : undefined;
+              const education = typeof enrichment.education === "string" ? enrichment.education : (typeof enrichment.almaMater === "string" ? enrichment.almaMater : undefined);
+              const newsContext = typeof enrichment.newsContext === "string" ? enrichment.newsContext : undefined;
+              const signals = Array.isArray(enrichment.signals) ? (enrichment.signals as string[]) : [];
 
               return (
                 <tr
@@ -184,65 +255,159 @@ export function ProspectTable({
                     />
                   </td>
                   <td className="min-w-0 md:table-cell md:px-4 md:py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-ink">
-                        {prospect.fullName}
-                      </span>
-                      {profileUrl ? (
-                        <a
-                          href={profileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
-                          title="Open LinkedIn profile"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          LinkedIn
-                        </a>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5">
-                          <a
-                            href={searchUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-primary hover:underline"
-                            title="Search LinkedIn for this person"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            Find on LinkedIn
-                          </a>
-                          <Button
-                            size="xs"
-                            variant="ghost"
-                            disabled={pending}
-                            onClick={() => enrich(prospect.id)}
-                          >
-                            Enrich
-                          </Button>
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-muted-foreground">
-                      {prospect.title || "—"}
-                      {prospect.company ? ` @ ${prospect.company}` : ""}
-                    </div>
-                    <div className="mt-1 flex flex-wrap gap-1">
-                      <Badge variant="outline">{prospect.status}</Badge>
-                      {prospect.isDemo && <Badge variant="outline">Demo</Badge>}
-                      {prospect.companyMismatch && (
-                        <Badge variant="outline">Company mismatch</Badge>
-                      )}
-                      {prospect.pipeline && prospect.pipeline !== "all" && (
-                        <Badge variant="outline">
-                          {prospect.pipeline.replaceAll("_", " ")}
-                        </Badge>
-                      )}
-                      {message?.status && (
-                        <Badge variant="outline">{message.status}</Badge>
-                      )}
-                      {(message?.stepIndex ?? 0) > 0 && (
-                        <Badge variant="outline">Follow-up {message?.stepIndex}</Badge>
-                      )}
+                    <div className="flex items-start gap-3">
+                      <ContactAvatar fullName={prospect.fullName} profileImageUrl={avatarUrl} className="shrink-0" />
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-ink">
+                            {prospect.fullName}
+                          </span>
+                          {profileUrl ? (
+                            <a
+                              href={profileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+                              title="Open LinkedIn profile"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              LinkedIn
+                            </a>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5">
+                              <a
+                                href={searchUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-primary hover:underline"
+                                title="Search LinkedIn for this person"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                Find on LinkedIn
+                              </a>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                disabled={pending}
+                                onClick={() => enrich(prospect.id)}
+                              >
+                                Enrich
+                              </Button>
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-muted-foreground text-xs mt-0.5">
+                          {prospect.title || "—"}
+                          {prospect.company ? ` @ ${prospect.company}` : ""}
+                          {prospect.location ? ` · ${prospect.location}` : ""}
+                        </div>
+
+                        {/* Bio / Summary snippet if present */}
+                        {Boolean(summary) && (
+                          <p className="mt-1 text-2xs text-muted-foreground line-clamp-1 max-w-md">
+                            {summary}
+                          </p>
+                        )}
+
+                        {/* Warm path note */}
+                        <WarmPathNote company={prospect.company} warmPaths={warmPaths} />
+
+                        {/* Why this person */}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {/* Effectiveness Match Badge */}
+                          {typeof effectivenessScore === "number" && (
+                            <span
+                              title={scoreReasons.join(" · ") || "Effectiveness probability"}
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-2xs font-semibold tabular-nums border ${
+                                effectivenessScore >= 80
+                                  ? "border-primary/40 bg-primary/10 text-primary"
+                                  : effectivenessScore >= 60
+                                    ? "border-primary/20 bg-primary/5 text-primary"
+                                    : "border-border/60 bg-muted/40 text-muted-foreground"
+                              }`}
+                            >
+                              <Sparkles className="h-2.5 w-2.5" />
+                              {effectivenessScore}% match
+                            </span>
+                          )}
+
+                          {/* Shared Alumni Match Badge */}
+                          {Boolean(isAlumniMatch && matchedSchool) && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-2xs font-semibold text-primary">
+                              <GraduationCap className="h-3.5 w-3.5" />
+                              Alumni match: {matchedSchool}
+                            </span>
+                          )}
+
+                          {/* Education / Alma Mater Badge */}
+                          {Boolean(education) && !isAlumniMatch && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground max-w-xs truncate"
+                              title={education}
+                            >
+                              <GraduationCap className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{education}</span>
+                            </span>
+                          )}
+
+                          {/* Warm Path Connection Badge */}
+                          {Boolean(prospect.company && warmPaths && warmPaths[normalizeCompanyKey(prospect.company)]?.length) && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
+                              Warm connection
+                            </span>
+                          )}
+
+                          {/* Recent News Hook */}
+                          {Boolean(newsContext) && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground max-w-sm truncate"
+                              title={newsContext}
+                            >
+                              <TrendingUp className="h-3 w-3 shrink-0" />
+                              <span className="truncate">{newsContext}</span>
+                            </span>
+                          )}
+
+                          {/* Hiring Signal */}
+                          {signals.some((s) => /hir|grow|scale|expan/i.test(s)) && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-2xs font-medium text-muted-foreground">
+                              <Briefcase className="h-3 w-3" />
+                              Hiring signal
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Company Growth Signals */}
+                        {signals.length > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {signals.slice(0, 2).map((sig: string) => (
+                              <span key={sig} className="inline-flex items-center rounded-full bg-muted/50 border border-border/40 px-2 py-0.5 text-3xs text-muted-foreground">
+                                {sig}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <Badge variant="outline" className="rounded-full">{prospect.status}</Badge>
+                          {prospect.isDemo && <Badge variant="outline" className="rounded-full">Demo</Badge>}
+                          {prospect.companyMismatch && (
+                            <Badge variant="outline" className="rounded-full">Company mismatch</Badge>
+                          )}
+                          {prospect.pipeline && prospect.pipeline !== "all" && (
+                            <Badge variant="outline" className="rounded-full">
+                              {prospect.pipeline.replaceAll("_", " ")}
+                            </Badge>
+                          )}
+                          {message?.status && (
+                            <Badge variant="outline" className="rounded-full">{message.status}</Badge>
+                          )}
+                          {(message?.stepIndex ?? 0) > 0 && (
+                            <Badge variant="outline" className="rounded-full">Follow-up {message?.stepIndex}</Badge>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="col-start-2 min-w-0 text-muted-foreground md:table-cell md:px-4 md:py-3">
@@ -251,12 +416,12 @@ export function ProspectTable({
                     <div>{prospect.phone || "—"}</div>
                     <div className="mt-2">
                       {prospect.contactId ? (
-                        <Link
+                        <IntentLink
                           href={`/contacts/${prospect.contactId}`}
                           className="text-primary underline-offset-2 hover:underline"
                         >
                           View contact
-                        </Link>
+                        </IntentLink>
                       ) : (
                         <Button
                           size="xs"
@@ -274,7 +439,17 @@ export function ProspectTable({
                     <span className={CELL_LABEL}>Draft</span>
                     {message ? (
                       <div className="space-y-2">
-                        <Badge variant="outline">{channelLabel(channel)}</Badge>
+                        <div className="flex items-center justify-between gap-1">
+                          <Badge variant="outline" className="rounded-full text-2xs">{channelLabel(channel)}</Badge>
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            onClick={() => setPreviewProspect(prospect)}
+                          >
+                            <Eye className="text-primary" aria-hidden />
+                            Preview
+                          </Button>
+                        </div>
                         {expanded === prospect.id ? (
                           <MessageEditorRow
                             campaignId={campaignId}
@@ -288,8 +463,9 @@ export function ProspectTable({
                         ) : (
                           <button
                             type="button"
-                            className="line-clamp-3 text-left text-muted-foreground hover:text-foreground"
-                            onClick={() => setExpanded(prospect.id)}
+                            className="line-clamp-2 text-left text-xs text-muted-foreground hover:text-foreground"
+                            onClick={() => setPreviewProspect(prospect)}
+                            title="Click to preview full draft"
                           >
                             {message.body || "Empty draft — click to edit"}
                           </button>
@@ -330,6 +506,16 @@ export function ProspectTable({
           </tbody>
         </table>
       </div>
+
+      {previewProspect && (
+        <DraftPreviewDialog
+          open={Boolean(previewProspect)}
+          onOpenChange={(open) => !open && setPreviewProspect(null)}
+          campaignId={campaignId}
+          prospect={previewProspect}
+          onUpdated={onUpdated}
+        />
+      )}
     </div>
   );
 }
@@ -339,7 +525,7 @@ export function ProspectTable({
  * the header row that normally names these columns is hidden below `md`.
  */
 const CELL_LABEL =
-  "mb-1 block text-[11px] font-medium uppercase tracking-wide text-muted-foreground/80 md:hidden";
+  "mb-1 block text-2xs font-medium uppercase tracking-wide text-muted-foreground-subtle md:hidden";
 
 export function useSelectedProspectIds(prospects: ProspectRow[]) {
   return useMemo(

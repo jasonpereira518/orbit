@@ -1,5 +1,6 @@
 "use client";
 
+import { isFeedbackAvailable, reportProblem } from "@/lib/feedback-events";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   toast as sonnerToast,
@@ -9,6 +10,12 @@ import { cn } from "@/lib/utils";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { keepNotification } from "@/lib/kept-notifications";
 import { friendlyError } from "@/lib/errors";
+import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
+import { canQueueOffline, queueOfflineAction } from "@/lib/offline-queue-store";
+import type { OfflineIntent } from "@/lib/offline-queue";
+
+/** Said when a change is held for later instead of sent. */
+export const QUEUED_OFFLINE_COPY = "You’re offline — this will sync when you reconnect";
 
 const EXPAND_THRESHOLD = 100;
 
@@ -144,12 +151,22 @@ type Send = (title: ReactNode, data?: ExternalToast) => string | number;
  * update in a `setTimeout`, after the expansion has already rendered, so the height it
  * measures is the expanded one, and the stack offsets update with it.
  */
+/**
+ * The shortest a toast with a button stays up. Sonner's 4s default is enough to read a
+ * confirmation, not to reach its Undo by keyboard (Alt+T, then Tab) or screen reader, and
+ * hover-to-pause helps neither (WCAG 2.2.1). A caller's own `duration` still wins.
+ */
+const ACTION_TOAST_MS = 10_000;
+
 function send(
   sendFn: Send,
   message: string | ReactNode,
   tone: "default" | "error",
   data: ExternalToast | undefined
 ): string | number {
+  if (data?.action && data.duration === undefined) {
+    data = { ...data, duration: ACTION_TOAST_MS };
+  }
   // The id is only known once sonner returns it, but `remeasure` has to exist before
   // that — it is handed to the elements being sent. Hence a holder, not a `let`.
   const sent: { id?: string | number } = {};
@@ -244,54 +261,96 @@ function withKeep(
 }
 
 /** Drop-in toast helpers with See more for long messages (especially errors). */
+/**
+ * Error toasts carry a "Tell Jason" action when they have no action of their own and the
+ * feedback widget is on the page: a failure is exactly when someone has something to report,
+ * and the message opens already saying what went wrong. Pass `action` (or `report: false`)
+ * to opt out.
+ */
+function withReport(
+  message: string | ReactNode,
+  data?: OrbitToastData & { report?: boolean }
+): OrbitToastData | undefined {
+  const { report, ...rest } = data ?? {};
+  if (report === false || rest.action || typeof message !== "string" || !isFeedbackAvailable()) {
+    return data ? rest : data;
+  }
+  return { ...rest, action: { label: "Tell Jason", onClick: () => reportProblem(message) } };
+}
+
+/**
+ * One toast per message, however many times it is asked for.
+ *
+ * Identical toasts stacking up is never what anyone meant: the same save fired from two
+ * places (a child and the parent that handles its callback), a handler run twice by a double
+ * click, or an effect React's dev StrictMode runs twice (the OAuth "X connected" toasts).
+ * Rather than hunt each caller, the helpers below key a toast by its variant, title and
+ * description; asking again while that toast is still on screen updates it in place (a
+ * sonner call with the same `id`) instead of adding a second copy.
+ *
+ * Left alone, because their content is not the whole identity: a toast with its own action
+ * (each Undo carries a different callback, and two "Marked done" rows are two undos), one
+ * that already names its `id` (the import watcher updates its own), and a non-string
+ * message, which has no stable key.
+ */
+const onScreen = new Map<string, string | number>();
+const ONSCREEN_MAX = 50;
+
+function deduped(
+  variant: string,
+  message: string | ReactNode,
+  data: OrbitToastData | undefined,
+  fire: (data: OrbitToastData | undefined) => string | number
+): string | number {
+  if (typeof message !== "string" || data?.action || data?.id !== undefined) return fire(data);
+  const key = `${variant}\u0000${message}\u0000${typeof data?.description === "string" ? data.description : ""}`;
+  const prev = onScreen.get(key);
+  const live = prev !== undefined && sonnerToast.getToasts().some((t) => t.id === prev);
+  const id = fire(live ? { ...data, id: prev } : data);
+  onScreen.delete(key);
+  onScreen.set(key, id);
+  if (onScreen.size > ONSCREEN_MAX) onScreen.delete(onScreen.keys().next().value as string);
+  return id;
+}
+
+/** `message`, `warning`, `success` and `info` differ only in the sonner call they make. */
+function plain(
+  variant: "message" | "warning" | "success" | "info",
+  message: string | ReactNode,
+  data: OrbitToastData | undefined
+): string | number {
+  const fn = (t: ReactNode, d?: ExternalToast) => sonnerToast[variant](t, d);
+  return deduped(variant, message, data, (d) => {
+    if (!d?.action || d.keep === false) return send(fn, message, "default", stripKeep(d));
+    return withKeep("action", message, d, (dd) => send(fn, message, "default", dd));
+  });
+}
+
 export const toast = {
   ...sonnerToast,
-  error(message: string | ReactNode, data?: OrbitToastData) {
-    if (data?.keep === false) {
-      return send((t, d) => sonnerToast.error(t, d), message, "error", {
-        ...stripKeep(data),
-        duration: data.duration ?? 10_000,
-      });
-    }
-    return withKeep("error", message, data, (d) =>
-      send((t, dd) => sonnerToast.error(t, dd), message, "error", {
-        ...d,
-        duration: d.duration ?? 10_000,
-      })
-    );
+  error(message: string | ReactNode, rawData?: OrbitToastData & { report?: boolean }) {
+    // Keyed on what the caller passed: `withReport` adds a "Tell Jason" action to every
+    // error, and that must not exempt errors from the check.
+    return deduped("error", message, rawData, (d) => {
+      const data = withReport(message, d);
+      if (data?.keep === false) {
+        return send((t, dd) => sonnerToast.error(t, dd), message, "error", {
+          ...stripKeep(data),
+          duration: data.duration ?? 10_000,
+        });
+      }
+      return withKeep("error", message, data, (dd) =>
+        send((t, ddd) => sonnerToast.error(t, ddd), message, "error", {
+          ...dd,
+          duration: dd.duration ?? 10_000,
+        })
+      );
+    });
   },
-  message(message: string | ReactNode, data?: OrbitToastData) {
-    if (!data?.action || data.keep === false) {
-      return send((t, d) => sonnerToast.message(t, d), message, "default", stripKeep(data));
-    }
-    return withKeep("action", message, data, (d) =>
-      send((t, dd) => sonnerToast.message(t, dd), message, "default", d)
-    );
-  },
-  warning(message: string | ReactNode, data?: OrbitToastData) {
-    if (!data?.action || data.keep === false) {
-      return send((t, d) => sonnerToast.warning(t, d), message, "default", stripKeep(data));
-    }
-    return withKeep("action", message, data, (d) =>
-      send((t, dd) => sonnerToast.warning(t, dd), message, "default", d)
-    );
-  },
-  success(message: string | ReactNode, data?: OrbitToastData) {
-    if (!data?.action || data.keep === false) {
-      return send((t, d) => sonnerToast.success(t, d), message, "default", stripKeep(data));
-    }
-    return withKeep("action", message, data, (d) =>
-      send((t, dd) => sonnerToast.success(t, dd), message, "default", d)
-    );
-  },
-  info(message: string | ReactNode, data?: OrbitToastData) {
-    if (!data?.action || data.keep === false) {
-      return send((t, d) => sonnerToast.info(t, d), message, "default", stripKeep(data));
-    }
-    return withKeep("action", message, data, (d) =>
-      send((t, dd) => sonnerToast.info(t, dd), message, "default", d)
-    );
-  },
+  message: (message: string | ReactNode, data?: OrbitToastData) => plain("message", message, data),
+  warning: (message: string | ReactNode, data?: OrbitToastData) => plain("warning", message, data),
+  success: (message: string | ReactNode, data?: OrbitToastData) => plain("success", message, data),
+  info: (message: string | ReactNode, data?: OrbitToastData) => plain("info", message, data),
 };
 
 /**
@@ -306,7 +365,7 @@ function reportedNotRestored(result: unknown): boolean {
     typeof result === "object" &&
     result !== null &&
     "restored" in result &&
-    (result as { restored: unknown }).restored === false
+    (result).restored === false
   );
 }
 
@@ -338,11 +397,31 @@ export async function runToastAction<T>(opts: {
   /** Return the inverse for this result, or nothing to offer no Undo. */
   undo?: (result: T) => (() => Promise<unknown>) | null | undefined;
   undone?: string;
+  /**
+   * The same change as a replayable intent (see `offline-queue.ts`). When given, a click
+   * made offline — or one whose request dies on the network — is queued and sent on
+   * reconnect instead of failing. Only for changes that are safe to send twice.
+   */
+  offline?: OfflineIntent;
 }): Promise<T | undefined> {
+  const queue = () => {
+    if (!opts.offline || !queueOfflineAction(opts.offline)) return false;
+    // No Undo: the change has not happened yet, and there is nothing to invert.
+    toast.message(QUEUED_OFFLINE_COPY, { keep: false });
+    return true;
+  };
+
+  if (opts.offline && canQueueOffline() && isOffline()) {
+    queue();
+    return undefined;
+  }
+
   let result: T;
   try {
     result = await opts.run();
+    reportRequestOk();
   } catch (err) {
+    if (reportRequestError(err) && queue()) return undefined;
     toast.error(friendlyError(err, opts.failure));
     return undefined;
   }

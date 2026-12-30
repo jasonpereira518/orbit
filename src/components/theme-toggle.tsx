@@ -2,11 +2,13 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { Moon, Sun } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
+import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { useTheme } from "next-themes";
 import { saveThemePreference } from "@/actions/settings";
 import { Button } from "@/components/ui/button";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
+import { switchTheme, wipeOrigin } from "@/lib/theme-wipe";
 import { cn } from "@/lib/utils";
 
 /**
@@ -29,7 +31,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   const [, start] = useTransition();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotionPreference();
 
   useEffect(() => {
     setMounted(true);
@@ -37,9 +39,9 @@ export function ThemeToggle({ className }: { className?: string }) {
 
   const isDark = mounted && resolvedTheme === "dark";
 
-  function toggleTheme() {
+  function toggleTheme(e: React.MouseEvent<HTMLButtonElement>) {
     const next = isDark ? "light" : "dark";
-    setTheme(next);
+    switchTheme(next, setTheme, wipeOrigin(e.currentTarget));
     start(async () => {
       try {
         await saveThemePreference(next);

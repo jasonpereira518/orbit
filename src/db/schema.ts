@@ -9,8 +9,51 @@ import {
   uuid,
   index,
   uniqueIndex,
+  primaryKey,
+  date,
+  bigint,
 } from "drizzle-orm/pg-core";
+import type { VoiceConfig, VoiceHealthMap, VoiceProvider } from "@/lib/voice/config";
 import { relations, sql } from "drizzle-orm";
+import type {
+  ContactSignalKind,
+  ContactSignalPayload,
+  RadarAiNote,
+  RadarAutopilot,
+  RadarAutopilotAction,
+  RadarCalendarInvite,
+  RadarDraft,
+  RadarEvidence,
+  RadarFeedbackAction,
+  RadarModel,
+  RadarOpportunityKind,
+  RadarOpportunityStatus,
+  RadarPlayState,
+  RadarPlayType,
+  RadarReason,
+  RadarRunStatus,
+  RadarRunTrigger,
+  RadarSteering,
+  RecommendationBucket,
+  RecommendationKind,
+  RecommendationStatus,
+} from "@/lib/radar/types";
+import type { AimKind, Field, Timeline } from "@/lib/about-you";
+// Type-only, and that file imports nothing at all — so the wire shape and the stored shape
+// cannot drift, without the schema dragging any runtime dependency behind it.
+import type { ChatStep as ChatStepRecord } from "@/lib/chat-stream-protocol";
+import type { ChatAttachment } from "@/lib/chat-attachments";
+import type { EvidenceSource as EvidenceSourceRecord } from "@/lib/chat-evidence";
+import type { StoredProposedAction as StoredProposedActionRecord } from "@/lib/chat-proposed-actions";
+import type {
+  EmailEventKind,
+  EmailEventPerson,
+  EmailThreadStatus,
+  ThreadDecision,
+} from "@/lib/email-intel/types";
+import type { RecruiterStage } from "@/lib/recruiter-stages";
+import type { MemorySourceKind } from "@/lib/memory-chunks";
+import type { FeedbackTriage } from "@/lib/feedback-report";
 
 /** Orbit ring a contact sits in. Mirrors `ClosenessBreakdown["tier"]` in `@/lib/closeness`. */
 export type ClosenessTier = "inner" | "mid" | "outer";
@@ -50,13 +93,19 @@ export type ClosenessCohortSnapshot = {
    * recalibrated. Making it required would break every stored cohort at once.
    */
   calendarConnected?: boolean;
+  /**
+   * LinkedIn deep read was on when this distribution was built, so a single-contact rescore
+   * scores with depth and overlap too (`rescoreContact`). Optional for the same reason as
+   * `calendarConnected`; absent reads as off.
+   */
+  deepRead?: boolean;
 };
 
 /**
  * Structural mirror of `ClosenessBreakdown` in `@/lib/closeness`.
  *
  * Declared here rather than imported so `schema.ts` keeps no dependency on the lib layer —
- * drizzle-kit loads this file directly and cannot resolve the `@/` alias. A compile-time
+ * drizzle-kit (since removed) loaded this file directly and could not resolve the `@/` alias. A compile-time
  * assertion in `@/lib/closeness-materialize` keeps the two in step.
  */
 export type StoredClosenessBreakdown = {
@@ -85,6 +134,9 @@ import type {
 } from "@/lib/capture/types";
 import type { CaptureParseHints } from "@/lib/ai";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
+import type { NameGuess } from "@/lib/contact-name-guess";
+import type { NamePronunciation } from "@/lib/voice/say-as";
+import type { FieldSources } from "@/lib/contact-fields";
 
 export const userSettings = pgTable("user_settings", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -93,12 +145,50 @@ export const userSettings = pgTable("user_settings", {
   geminiApiKeyEncrypted: text("gemini_api_key_encrypted"),
   openaiApiKeyEncrypted: text("openai_api_key_encrypted"),
   anthropicApiKeyEncrypted: text("anthropic_api_key_encrypted"),
+  openrouterApiKeyEncrypted: text("openrouter_api_key_encrypted"),
   /**
-   * Wispr Flow transcription. Not an `AiProvider`: Wispr transcribes and does not
-   * complete, so it never participates in provider/model selection. See `src/lib/wispr.ts`.
+   * The account's own TypeSafe key, for Jev — the decision model behind classification and
+   * ranking steps (`src/lib/decisions/`). Optional and BYOK only: with none saved, those
+   * steps run exactly as they did before Jev.
    */
-  wisprApiKeyEncrypted: text("wispr_api_key_encrypted"),
-  aiModel: text("ai_model").default("gemini-3.5-flash"),
+  typesafeApiKeyEncrypted: text("typesafe_api_key_encrypted"),
+  aiModel: text("ai_model").default("gemini-3.8-flash"),
+  /**
+   * The model this account was moved OFF when a default changed under it, so Settings can
+   * say so once and offer the old one back. Null for everyone who chose their own.
+   */
+  aiModelMigratedFrom: text("ai_model_migrated_from"),
+  /**
+   * The user's own standing notes on how answers and drafts should read — tone, length,
+   * sign-off. Free text they wrote, capped and cleaned by `src/lib/writing-instructions.ts`.
+   * Null means none, and every prompt is then byte-identical to what it was before this
+   * column existed. It is content, not a setting: a preferences purge clears it, and it is
+   * never a credential, so it must not take a `_hash`/`_token`/`_secret` suffix (export
+   * redacts those by name).
+   */
+  writingInstructions: text("writing_instructions"),
+  /**
+   * How the user writes, distilled from their recent sent mail (`@/lib/writing-style-profile`):
+   * sentence length, greetings, sign-offs, words they use. Style only, never names or content;
+   * the raw mail is never stored. NULL = never built (built lazily); "" = the user cleared it,
+   * which also means "don't learn". Content like `writingInstructions`: a preferences purge
+   * clears it, and it takes no `_hash`/`_token`/`_secret` suffix.
+   */
+  writingStyleProfile: text("writing_style_profile"),
+  writingStyleProfileUpdatedAt: timestamp("writing_style_profile_updated_at", { withTimezone: true }),
+  /**
+   * Changes the user keeps making to Orbit's drafts, as short rules ("cuts the closing
+   * pleasantry"), distilled from `draft_edits` (`@/lib/draft-edits`). Same states as the style
+   * profile: NULL = none learned yet, "" = turned off (never relearned on its own), text = rules.
+   * Content: a preferences purge clears it.
+   */
+  writingEditLessons: text("writing_edit_lessons"),
+  writingEditLessonsUpdatedAt: timestamp("writing_edit_lessons_updated_at", { withTimezone: true }),
+  /** Appended to email sent from Orbit (direct email). Plain text, and a sanitized HTML twin. */
+  emailSignatureText: text("email_signature_text"),
+  emailSignatureHtml: text("email_signature_html"),
+  /** Which connected mailbox sends when more than one can. NULL = pick automatically. */
+  defaultSendProvider: text("default_send_provider").$type<"gmail" | "outlook">(),
   onboardingCompletedAt: timestamp("onboarding_completed_at", {
     withTimezone: true,
   }),
@@ -106,6 +196,41 @@ export const userSettings = pgTable("user_settings", {
   wizardOfferedAt: timestamp("wizard_offered_at", { withTimezone: true }),
   wizardStep: text("wizard_step"),
   wizardCompletedAt: timestamp("wizard_completed_at", { withTimezone: true }),
+  /**
+   * Which first-run path the person chose on /onboarding: "tour" or "quick". Read by the
+   * admin funnel only; nothing gates on it.
+   */
+  onboardingPath: text("onboarding_path").$type<"tour" | "quick">(),
+  /**
+   * In-app guided tour state. `tourStartedAt` is stamped by the stage → app handoff, in the
+   * same UPDATE as `onboardingCompletedAt`, so the first-run gate never sees a half state.
+   * `tourStop` is the current stop id (null before the handoff and after the finish);
+   * `tourExitedAt` hides the coach rail while keeping the tour resumable; `tourCompletedAt`
+   * ends it. Pure predicates over these live in `src/lib/tour/tour-state.ts`.
+   */
+  tourStartedAt: timestamp("tour_started_at", { withTimezone: true }),
+  tourStop: text("tour_stop"),
+  tourExitedAt: timestamp("tour_exited_at", { withTimezone: true }),
+  tourCompletedAt: timestamp("tour_completed_at", { withTimezone: true }),
+  /**
+   * When the user said they asked LinkedIn for their data archive — set by "I've requested
+   * it" in onboarding, never by merely opening LinkedIn's page. Write-once: re-requesting
+   * does not move it. Only changes the reminder's copy; eligibility does not depend on it.
+   */
+  linkedinExportRequestedAt: timestamp("linkedin_export_requested_at", { withTimezone: true }),
+  /**
+   * When the full-screen "Is your LinkedIn export ready?" reminder was claimed for display.
+   * Write-once, set by an atomic claim, which is what makes it one showing per account
+   * across tabs and devices. See `src/lib/linkedin-export.ts`.
+   */
+  linkedinReminderShownAt: timestamp("linkedin_reminder_shown_at", { withTimezone: true }),
+  /**
+   * When the one-time "your AI credits are here" screen was shown — write-once, claimed in a
+   * single conditional UPDATE so two tabs cannot both play it. See `src/lib/credits-intro.ts`.
+   */
+  creditsIntroShownAt: timestamp("credits_intro_shown_at", { withTimezone: true }),
+  /** Cloud notes: extract new meeting notes found in Drive/OneDrive without asking (still reviewed on /capture). 0/1. */
+  cloudNotesAutoExtract: integer("cloud_notes_auto_extract").default(0).notNull(),
   theme: text("theme").$type<"light" | "dark" | "system">(),
   ycModeEnabled: boolean("yc_mode_enabled").default(false),
   /**
@@ -115,6 +240,8 @@ export const userSettings = pgTable("user_settings", {
    */
   estimatedMonthlyChurnPct: real("estimated_monthly_churn_pct"),
   apolloApiKeyEncrypted: text("apollo_api_key_encrypted"),
+  brightDataApiKeyEncrypted: text("bright_data_api_key_encrypted"),
+  brightDataZone: text("bright_data_zone"),
   resendApiKeyEncrypted: text("resend_api_key_encrypted"),
   twilioAccountSidEncrypted: text("twilio_account_sid_encrypted"),
   twilioAuthTokenEncrypted: text("twilio_auth_token_encrypted"),
@@ -173,6 +300,39 @@ export const userSettings = pgTable("user_settings", {
   lastName: text("last_name"),
   profileImageUrl: text("profile_image_url"),
   /**
+   * How the user describes themselves, in their own words — role, what they are working on,
+   * what they are looking for. Fed to every message Orbit drafts on their behalf.
+   *
+   * Free text rather than title/company columns on purpose: the useful version of this is a
+   * sentence ("backend engineer moving into platform work, looking for a staff role"), and
+   * structured fields would collect a job title nobody needed while missing the part that
+   * makes an ask land. NULL means never written, and every prompt omits the block entirely
+   * rather than saying "unknown" — a model told the sender is unknown writes around it.
+   */
+  senderBio: text("sender_bio"),
+  /**
+   * What the user's own LinkedIn export says about them: headline, industry, current role,
+   * skills and the job titles they have alerts for. Written by the LinkedIn profile imports,
+   * one key per file, so re-importing Skills.csv never touches the headline. The onboarding
+   * About you step is the other writer: it owns `aim` (which the export's "remove" keeps), and
+   * fills `profile`, `role` and `roleKeywords` only where they are empty.
+   *
+   * Deliberately NOT `sender_bio`: that is what the person typed, and an import must not
+   * overwrite it. It feeds ranking (who to reach out to) and a fenced "about you" prompt block,
+   * never the drafts' voice. NULL means nothing imported. Content, so a "preferences" wipe
+   * clears it and the data export includes it.
+   */
+  careerProfile: jsonb("career_profile").$type<CareerProfile>(),
+  /**
+   * Whether a connected mailbox may be read for relationship activity. 0 by default.
+   *
+   * Opt-in rather than implied by the Gmail connection, which users make to import contacts,
+   * sync a calendar or send a follow-up. Quietly turning that into "Orbit now reads who you
+   * email and when" would be a surprise, and the fact that only metadata is stored is not a
+   * reason to skip asking.
+   */
+  emailActivitySync: integer("email_activity_sync").notNull().default(0),
+  /**
    * How this account arrived — captured on FIRST touch of a marketing page and persisted
    * on the first authenticated request. Write-once: a user who lands via a Reddit link,
    * browses for a week and finally signs up after a direct visit was acquired by Reddit,
@@ -189,6 +349,50 @@ export const userSettings = pgTable("user_settings", {
   signupLandingPath: text("signup_landing_path"),
   signupAttributedAt: timestamp("signup_attributed_at", { withTimezone: true }),
   /**
+   * Where `signup_*` came from: `cookie` (the `orbit_attr` first-touch cookie), `direct` (no
+   * cookie on the first app render), or `waitlist` (copied from the waitlist row when the
+   * account was created from an invite, because the cookie lives on the waitlist host and
+   * never reaches the app host). Null on accounts attributed before this column existed.
+   */
+  signupAttributionSource: text("signup_attribution_source").$type<"cookie" | "direct" | "waitlist">(),
+  /**
+   * LAST touch before signup, beside the first touch above: the most recent landing that
+   * carried a channel (the `orbit_attr_last` cookie, overwritten by `src/proxy.ts` on every
+   * such landing). Written once, in the same UPDATE as `signup_*`, so it means "what brought
+   * them back the time they signed up", never a later visit. `source` is the UTM source, else
+   * the referrer host (the precedence `channelOf` uses); `at` is when that landing happened.
+   * All null when the account had no last-touch cookie at signup.
+   */
+  lastTouchSource: text("last_touch_source"),
+  lastTouchMedium: text("last_touch_medium"),
+  lastTouchCampaign: text("last_touch_campaign"),
+  lastTouchLandingPath: text("last_touch_landing_path"),
+  lastTouchAt: timestamp("last_touch_at", { withTimezone: true }),
+  /**
+   * The per-tab analytics session id (the beacon's `pv_sid`) of the first signed-in render. It
+   * lets an operator say "this account's first session came in on /pricing from Reddit"
+   * without storing a visitor identity: it is the same random per-tab uuid page_views already
+   * carries, written once, and it dies with the account.
+   */
+  signupSessionId: text("signup_session_id"),
+  /**
+   * Who this account is for the operator's own numbers. Null = a real customer. `internal` is
+   * the operator, teammates and the showcase account; `tester` is someone invited to try the
+   * product rather than to use it. Both are excluded from every product and revenue aggregate
+   * by default (`src/lib/analytics-internal.ts`); comped is derived from `comped_plan`.
+   */
+  accountKind: text("account_kind").$type<"internal" | "tester">(),
+  /**
+   * When this account first had a personal AI key for any provider. Stamped by
+   * `applyAiKeyChange` and never moved or cleared: the key columns carry no timestamp, so
+   * without this "time to AI ready" is unknowable.
+   */
+  aiKeyAddedAt: timestamp("ai_key_added_at", { withTimezone: true }),
+  /** The `site_invites` row this account was created from. Null for organic and pre-ledger accounts. */
+  inviteId: uuid("invite_id"),
+  /** The waitlist row this account came from, resolved at invite claim. Replaces email-match joins. */
+  interestSignupId: uuid("interest_signup_id"),
+  /**
    * Opaque bearer token for the read-only ICS reminder feed. Stored in plaintext
    * deliberately: the URL must stay re-displayable when the user adds a second device,
    * and `crypto.ts` uses a random IV per call so ciphertext could not be indexed for
@@ -203,13 +407,55 @@ export const userSettings = pgTable("user_settings", {
     withTimezone: true,
   }),
   /**
+   * SHA-256 of the BCC logging address's token, hex — never the token itself.
+   *
+   * Same rule as `calendar_feed_token` two lines up, and for a sharper reason: that one is a
+   * read credential, this one is a WRITE path. Anyone holding the plaintext can put
+   * interactions in this account, so a copy of this table must not hand that over.
+   */
+  /*
+   * Its UNIQUE index (`user_settings_inbound_log_token_uidx`, partial on NOT NULL) is
+   * declared in `src/db/index.ts` rather than here, because this table is the two-argument
+   * `pgTable` form with no index array. Uniqueness is load-bearing, not decorative: a
+   * collision would route one person's mail into another's account.
+   */
+  inboundLogToken: text("inbound_log_token"),
+  inboundLogTokenCreatedAt: timestamp("inbound_log_token_created_at", {
+    withTimezone: true,
+  }),
+  /** Last message accepted at that address, for the "is this working?" line in settings. */
+  inboundLogLastReceivedAt: timestamp("inbound_log_last_received_at", {
+    withTimezone: true,
+  }),
+  /**
+   * The opaque per-account identifier that rides on Deepgram's usage records for dictation
+   * and voice notes, as `shortform:<speechTagId>` (see `src/lib/speech-tag-id.ts`).
+   *
+   * A random value stored here rather than the Clerk user id, because a tag leaves Orbit:
+   * Deepgram's zero-retention flag covers audio and transcripts, not the usage records the
+   * nightly reconciliation job reads back, so a raw account id in them would link every
+   * dictation an account ever makes to that account, in a third party's system, forever.
+   * A meeting needs no such column — it is already tagged with its own session uuid, which
+   * is per-recording and therefore unlinkable on its own.
+   *
+   * Random and stored rather than an HMAC of the user id, because the job has to resolve a
+   * tag for accounts with no `speech_usage` rows at all, which a stored value answers with
+   * one indexed lookup. Minted lazily on the first tagged request, so no backfill is needed.
+   *
+   * Not a credential: it authenticates nothing and grants nothing, which is why it takes no
+   * `_token` suffix. Deliberately NOT in `PRESERVED_SETTINGS_COLUMNS` (user-data.ts) — a
+   * data delete drops the row, so the account's next dictation mints a fresh value and the
+   * link to whatever Deepgram still holds is severed, which is the point of the delete.
+   */
+  speechTagId: text("speech_tag_id"),
+  /**
    * Billing. Entitlements are resolved exclusively from these columns by
    * `src/lib/entitlements.ts` — never by calling Clerk's `has()` or Stripe at a gate.
    * Stripe sells both paid tiers (the Pro subscription and the one-time Lifetime), and
    * its webhook mirrors them here so that background jobs (which have no request
    * context) resolve the same plan the UI does. Same rationale as `email` above.
    */
-  compedPlan: text("comped_plan").$type<"orbit" | "lifetime">(),
+  compedPlan: text("comped_plan").$type<"orbit" | "max" | "lifetime">(),
   lifetimePurchasedAt: timestamp("lifetime_purchased_at", { withTimezone: true }),
   /**
    * The Lifetime Checkout Session this account most recently opened, until it resolves.
@@ -226,7 +472,8 @@ export const userSettings = pgTable("user_settings", {
     withTimezone: true,
   }),
   stripeCustomerId: text("stripe_customer_id"),
-  subscriptionPlan: text("subscription_plan").$type<"orbit">(),
+  /** `orbit` = Orbit Pro. Read from the subscription price's lookup key (pricing v2). */
+  subscriptionPlan: text("subscription_plan").$type<"orbit" | "max">(),
   subscriptionStatus: text("subscription_status").$type<
     "active" | "past_due" | "canceled"
   >(),
@@ -254,6 +501,17 @@ export const userSettings = pgTable("user_settings", {
    */
   subscriptionInterval: text("subscription_interval").$type<"month" | "year">(),
   /**
+   * `created` of the newest Stripe subscription event whose mirror write has been applied.
+   *
+   * Stripe does not deliver in order, and a retried `customer.subscription.updated` from
+   * before a cancellation would otherwise re-grant Pro. `decideStripeEvent` ignores any
+   * subscription-mirror event older than this (see `isStaleSubscriptionEvent`). Checkout
+   * completions are gated by it but never advance it: Stripe stamps the subscription's own
+   * events a second either side of the checkout, so letting checkout advance the clock would
+   * make the real `customer.subscription.created` look stale.
+   */
+  subscriptionEventAt: timestamp("subscription_event_at", { withTimezone: true }),
+  /**
    * Provenance for a comped plan. `compedPlan` alone is a fact with no story, and it
    * outranks every real billing signal in `resolvePlan` permanently — so six months later
    * "why is this account on Lifetime?" has to be answerable from the row itself.
@@ -266,6 +524,47 @@ export const userSettings = pgTable("user_settings", {
   compedNote: text("comped_note"),
   compedAt: timestamp("comped_at", { withTimezone: true }),
   compedBy: text("comped_by"),
+  /**
+   * Start of the subscription's current billing period. The managed-AI allowance resets at
+   * each renewal, so the credit ledger needs the window, not just its end.
+   */
+  subscriptionPeriodStart: timestamp("subscription_period_start", { withTimezone: true }),
+  /**
+   * Founding pricing (pricing v2). Set when an account is created through a beta invitation
+   * — a Clerk invite from the admin console or from a waitlist row — and never inferred
+   * later: "was this person invited?" must be answerable from the row, not from Clerk.
+   * Eligible accounts get the founding coupon on their FIRST paid subscription only.
+   */
+  foundingEligible: boolean("founding_eligible").default(false).notNull(),
+  /** When the founding coupon was applied — the one-time claim. Null = not yet redeemed. */
+  foundingRedeemedAt: timestamp("founding_redeemed_at", { withTimezone: true }),
+  /** End of the three-cycle founding window; a tier switch inside it keeps the discount. */
+  foundingWindowEndsAt: timestamp("founding_window_ends_at", { withTimezone: true }),
+  /** The subscription the founding coupon is attached to. */
+  foundingSubscriptionId: text("founding_subscription_id"),
+  /**
+   * Which AI a paid account runs on by default when it has both: `included` (Orbit's keys,
+   * metered in credits) or `own` (the user's saved key, never metered). Null = the pre-v2
+   * rule, where a saved personal key wins.
+   */
+  aiKeyPreference: text("ai_key_preference").$type<"included" | "own">(),
+  /** The one-time "two packs plus Pro is about the price of Max" prompt, once shown. */
+  maxNudgeSeenAt: timestamp("max_nudge_seen_at", { withTimezone: true }),
+  /** The emails at 80% and 100% of the monthly credits. 1 = on (the default). */
+  creditEmailEnabled: integer("credit_email_enabled").default(1).notNull(),
+  /** The allowance cycle (its start) and level (80 or 100) last emailed — see `credits/notices.ts`. */
+  creditNoticePeriodStart: timestamp("credit_notice_period_start", { withTimezone: true }),
+  creditNoticeLevel: integer("credit_notice_level").default(0).notNull(),
+  /**
+   * SHA-256 of the unsubscribe token in the last credit email sent, so a link only works while
+   * it is on the account (audit L-05; the same binding as `radarDigestUnsubTokenHash`).
+   */
+  creditEmailUnsubTokenHash: text("credit_email_unsub_token_hash"),
+  /**
+   * `updated_at` of the last Clerk `user.created` / `user.updated` applied to this row. An
+   * event no newer than this is a replay or arrived out of order and is ignored (audit L-07).
+   */
+  clerkUserUpdatedAt: timestamp("clerk_user_updated_at", { withTimezone: true }),
   /**
    * The last time this human was present. Two writers, deliberately sharing one column:
    *
@@ -299,6 +598,81 @@ export const userSettings = pgTable("user_settings", {
    */
   recruiterSharing: integer("recruiter_sharing").default(0).notNull(),
   /**
+   * When this account accepted the Terms of Service, and which version.
+   *
+   * Written once from Clerk's `user.created` webhook when Clerk's express-consent checkbox
+   * recorded `legal_accepted_at`, otherwise by the guided-setup checkbox (`acceptTerms` in
+   * src/actions/onboarding-wizard.ts). `termsVersion` is `TERMS_VERSION` from
+   * src/lib/legal.ts at the moment of acceptance, so a later rewrite can tell who accepted
+   * an older text.
+   *
+   * Preserved by every Settings data wipe (PRESERVED_SETTINGS_COLUMNS in user-data.ts):
+   * deleting your contacts does not un-accept the terms you still use the product under.
+   */
+  termsAcceptedAt: timestamp("terms_accepted_at", { withTimezone: true }),
+  termsVersion: text("terms_version"),
+  /**
+   * Whether LinkedIn timeline events are derived with the user's own AI key. Integer, not
+   * boolean, per house convention. Defaults to 1 (schema v108): this used to be an opt-in
+   * (audit A6) with a UI checkbox, but the owner decided deriving events should just happen
+   * — the checkbox is gone and every account is on by default. Turning it on DOES spend the
+   * user's own AI budget, one call per qualifying conversation, capped at
+   * RATE_LIMITS.timelineBackfillDaily per day; that is a deliberate, informed choice, not an
+   * oversight, so do not "fix" this back to defaulting off. There is deliberately no UI
+   * left to flip it — the column survives only as an operator kill switch (set it to 0
+   * directly in the database to stop the spend for one account) and cannot distinguish
+   * "never touched" from "an account that explicitly declined it under the old opt-in", so
+   * there is no way to honour a past decline. Read at the cron sweep's pending-users query
+   * and the runner's own gate — see src/lib/linkedin-timeline-backfill.ts:212 and :300.
+   */
+  timelineBackfillEnabled: integer("timeline_backfill_enabled").default(1).notNull(),
+  /**
+   * Whether the hourly sweep keeps this account's contacts' work history current with web
+   * searches on their own AI key (`/api/work-history/sweep`). Only the background sweep:
+   * LinkedIn pulls and the profile's "Find work history" button run regardless. Integer
+   * 0/1, not boolean, per this table's convention (see `timelineBackfillEnabled`).
+   */
+  workHistoryAutoEnabled: integer("work_history_auto_enabled").default(1).notNull(),
+  /**
+   * Email insights (docs/superpowers/specs/2026-09-30-email-intelligence-design.md). Opt-in,
+   * so it defaults to 0 and is deliberately NOT in `PRESERVED_SETTINGS_COLUMNS`: consent must
+   * not survive a data wipe. The cursor is the watermark (start of the last complete sweep);
+   * next_at is both the schedule and the lease, the same pattern as `work_history_due_at`.
+   */
+  emailIntelEnabled: integer("email_intel_enabled").default(0).notNull(),
+  emailIntelCursorAt: timestamp("email_intel_cursor_at", { withTimezone: true }),
+  emailIntelNextAt: timestamp("email_intel_next_at", { withTimezone: true }),
+  /**
+   * Days between "refresh your LinkedIn export" nudges. Null = the default (30, monthly); 0 = off.
+   * Read by `linkedInRefreshLevel`; set on the LinkedIn integration page.
+   */
+  linkedinRefreshIntervalDays: integer("linkedin_refresh_interval_days"),
+  /**
+   * 1 = chat may make its small, reversible changes itself (a note, a tag, a reminder, a
+   * snooze, ticking something off) instead of asking first; each one lands as a done card
+   * with Undo. Off by default. The gate is `shouldAutoApply` (`@/lib/chat-auto-apply`).
+   * Integer 0/1 per this table's convention.
+   */
+  chatAutoApply: integer("chat_auto_apply").default(0).notNull(),
+  /** 1 = analyze imported conversations with the relationship engine (on by default). */
+  relationshipEngineEnabled: integer("relationship_engine_enabled").default(1).notNull(),
+  /** Sender labels the owner picked as "me" in chat exports (WhatsApp has no "Me"). */
+  chatSelfNames: jsonb("chat_self_names").$type<string[]>().default([]).notNull(),
+  /**
+   * One-shot marker: has this row already been force-flipped to
+   * `timeline_backfill_enabled = 1` by the v108 migration? Exists only so that migration's
+   * `UPDATE` runs exactly once per row rather than every time `alters` re-runs (every future
+   * SCHEMA_VERSION bump or fingerprint change), which would otherwise silently undo an
+   * operator's deliberate kill switch on its next sweep. Same shape as the
+   * `ai_model_migrated_from` marker above it: a row created after v108 is born with this
+   * column at its DEFAULT of 1, so the migration's
+   * `WHERE timeline_backfill_forced_on = 0` never matches it either. Not in
+   * `PRESERVED_SETTINGS_COLUMNS` on purpose: `purgeUserSettings` re-inserts unpreserved
+   * columns at their column default, which is 1, so an unpreserved marker still lands on a
+   * value the migration will never touch again — the flip still never re-runs.
+   */
+  timelineBackfillForcedOn: integer("timeline_backfill_forced_on").default(1).notNull(),
+  /**
    * Operator suspension. Enforced in `requireUserId()` (`src/lib/auth.ts`) rather than in a
    * layout: actions are reachable by direct POST, so the gate has to sit at the one function
    * every page *and* every server action already calls.
@@ -309,9 +683,86 @@ export const userSettings = pgTable("user_settings", {
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   suspendedReason: text("suspended_reason"),
   suspendedBy: text("suspended_by"),
+  /**
+   * When this account was found to be allowed in while the site was in stealth: it existed
+   * before stealth was switched on, it accepted an admin's invitation, or it is an admin.
+   * Written once, the first time a stealth check needs the answer, so the Clerk lookup behind
+   * it is paid once per account rather than once per request (`src/lib/site-access.ts`).
+   * Null means "never checked", not "held" — held accounts are recomputed, never stored.
+   */
+  stealthClearedAt: timestamp("stealth_cleared_at", { withTimezone: true }),
+  /**
+   * Radar's nightly schedule for this account (`src/lib/radar/run.ts`). `radarNextAt` is a
+   * floor, not a promise: GitHub's scheduler lags. `radarLeaseUntil` is the claim that stops
+   * two overlapping passes from running one account twice. `radarLastRunAt` is also the
+   * "has opened Radar" marker the claim reads while the page is coming-soon.
+   */
+  radarNextAt: timestamp("radar_next_at", { withTimezone: true }),
+  radarLeaseUntil: timestamp("radar_lease_until", { withTimezone: true }),
+  radarLastRunAt: timestamp("radar_last_run_at", { withTimezone: true }),
+  /** 1 = the person paused Radar: no nightly run, no AI spend. Integer, per house convention. */
+  radarPaused: integer("radar_paused").default(0).notNull(),
+  /** What this account has taught Radar (`src/lib/radar/model.ts`). Rebuilt by every run. */
+  radarModel: jsonb("radar_model").$type<RadarModel>(),
+  /** Per-kind autopilot opt-in. Autopilot schedules and drafts; it never sends. */
+  radarAutopilot: jsonb("radar_autopilot").$type<RadarAutopilot>().default({}).notNull(),
+  /** 1 = the extension may save LinkedIn posts by known contacts as Radar activity. */
+  radarCaptureLinkedinActivity: integer("radar_capture_linkedin_activity").default(0).notNull(),
+  /** The Monday email. 1 = on (the default). The rest is its claim and unsubscribe state. */
+  radarDigestEnabled: integer("radar_digest_enabled").default(1).notNull(),
+  radarDigestTz: text("radar_digest_tz"),
+  /** ISO week ("2026-W40") of the last digest sent, claimed in one statement before sending. */
+  radarDigestLastWeek: text("radar_digest_last_week"),
+  radarDigestUnsubTokenHash: text("radar_digest_unsub_token_hash"),
+  /** 1 = the daily 5:00 AM local-time pass is enabled. Integer, per house convention. */
+  radarDailyEnabled: integer("radar_daily_enabled").default(1).notNull(),
+  /** 1 = automatically extract active projects from Gmail, calendar, notes. */
+  radarAutoProjects: integer("radar_auto_projects").default(1).notNull(),
+  /** When Radar's web lane (events, people to meet, programs) is next due for this account. */
+  radarWebNextAt: timestamp("radar_web_next_at", { withTimezone: true }),
+  /** Local day ("2026-11-11") of the last same-day Radar email, claimed before sending. */
+  radarMomentLastDay: text("radar_moment_last_day"),
+  /** 1 = email the person the day something on Radar won't keep (at most one a day). */
+  radarMomentEmailEnabled: integer("radar_moment_email_enabled").default(1).notNull(),
+  /**
+   * When the person first pressed "Turn on Radar". Null = never: Radar is off by default and
+   * spends nothing until then. On = set AND `radarPaused` = 0 (`radarIsOn` in run.ts).
+   */
+  radarEnabledAt: timestamp("radar_enabled_at", { withTimezone: true }),
+  /**
+   * When the person last opened the Radar page. Suggestions created after it are "new": the
+   * nav's Radar icon pulses green while there are any (`countNewRadarSuggestions`).
+   */
+  radarOpenedAt: timestamp("radar_opened_at", { withTimezone: true }),
+  /** Continuous event-driven Radar refresh triggers (`src/lib/radar/triggers.ts`). */
+  radarDirtyAt: timestamp("radar_dirty_at", { withTimezone: true }),
+  radarDirtyContactIds: jsonb("radar_dirty_contact_ids").$type<string[]>().default([]).notNull(),
+  /** User-configured Radar v2 steering: focus topics, target roles/orgs, cadence mode. */
+  radarSteering: jsonb("radar_steering").$type<RadarSteering>().default({}).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [
+  /**
+   * One Stripe customer belongs to one account. Partial because NULL is the common value
+   * (every free account, and Lifetime sessions that created no Customer). Checkout never
+   * reuses a customer across accounts, so a violation means a hand edit or a dashboard
+   * subscription carrying the wrong `orbit_user_id` — the webhook then 500s loudly instead
+   * of `findUserIdByStripeCustomerId` silently picking one of two accounts.
+   */
+  uniqueIndex("user_settings_stripe_customer_uidx")
+    .on(t.stripeCustomerId)
+    .where(sql`${t.stripeCustomerId} is not null`),
+  /**
+   * The nightly reconciliation job turns a `shortform:<speechTagId>` tag back into an
+   * account with this index, so the lookup is a direct hit rather than a scan of every
+   * settings row. Unique because a tag that resolved to two accounts would reconcile one
+   * account's Deepgram spend against the other's meter. Partial for the same reason as the
+   * Stripe index above: null is the common value until an account first dictates.
+   */
+  uniqueIndex("user_settings_speech_tag_uidx")
+    .on(t.speechTagId)
+    .where(sql`${t.speechTagId} is not null`),
+]);
 
 export const companies = pgTable(
   "companies",
@@ -338,6 +789,23 @@ export const contacts = pgTable(
     firstName: text("first_name"),
     lastName: text("last_name"),
     preferredName: text("preferred_name"),
+    /**
+     * Set when `fullName` was read from a handle ("jsmith42", "john.doe") rather than given.
+     * `weak` puts a "?" by the name to confirm or change it; null = never checked.
+     * See `@/lib/contact-name-guess`.
+     */
+    nameGuess: jsonb("name_guess").$type<NameGuess>(),
+    /**
+     * How Cosmo says `fullName` (schema 258): Orbit's guess, broad American IPA, or `ipa: null`
+     * for "said fine as is". A guess whose `name` is not the current `fullName` is stale and
+     * ignored. Null = not guessed yet. Filled by the name sweep; see `@/lib/voice/say-as`.
+     */
+    namePronunciation: jsonb("name_pronunciation").$type<NamePronunciation>(),
+    /**
+     * Where each sourced field's value came from and when that fact was true (schema 240).
+     * Null or a missing key = written before sources existed. See `@/lib/contact-fields`.
+     */
+    fieldSources: jsonb("field_sources").$type<FieldSources>(),
     company: text("company"),
     companyId: uuid("company_id").references(() => companies.id, {
       onDelete: "set null",
@@ -351,6 +819,14 @@ export const contacts = pgTable(
     /** Bare X/Twitter handle, no leading "@" — see normalizeXHandle in lib/duplicates. */
     xHandle: text("x_handle"),
     website: text("website"),
+    /**
+     * Public social handles the person chose to add, for Radar's post signals. Plain columns
+     * rather than `contact_identities` kinds: the identity sync releases every kind it does not
+     * derive itself, so a kind added only here would be wiped on the next edit.
+     * `blueskyHandle` is a bare handle ("name.bsky.social"); `mastodonAcct` is "user@host".
+     */
+    blueskyHandle: text("bluesky_handle"),
+    mastodonAcct: text("mastodon_acct"),
     profileImageUrl: text("profile_image_url"),
     /**
      * When we last tried, and failed, to find a photo for this contact.
@@ -361,6 +837,46 @@ export const contacts = pgTable(
      * skips a contact whose last attempt is inside AVATAR_RECHECK_DAYS.
      */
     profileImageCheckedAt: timestamp("profile_image_checked_at"),
+    /**
+     * Where `profileImageUrl` came from: google | outlook | gravatar | apollo | public |
+     * extension | upload. Null = unknown (rows from before this column). Precedence when a
+     * shared LinkedIn photo exists: upload > shared > this contact's own photo.
+     */
+    profileImageSource: text("profile_image_source"),
+    /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
+    /**
+     * When this contact's work history is next due a web-search re-check. NULL = never
+     * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
+     * ten minutes out, so an abandoned claim comes back on its own. Set after every
+     * research outcome by `researchContactWorkHistory` (lib/work-history-research.ts), on a
+     * closeness-tiered, jittered interval — see `nextWorkHistoryDue`.
+     */
+    workHistoryDueAt: timestamp("work_history_due_at", { withTimezone: true }),
+    /**
+     * Automatic work-history checks in a row that found nobody (`not_found` / `unsure`).
+     * At `WORK_HISTORY_MAX_MISSES` the sweep and LinkedIn-pull kicks stop asking; the
+     * profile's own button still searches. Reset by a found history.
+     */
+    workHistoryMisses: integer("work_history_misses").default(0).notNull(),
+    /**
+     * The `linkedin_slug` those misses were against. A new LinkedIn URL is a new slug, so the
+     * streak stops applying by itself — no contact writer has to remember to reset it.
+     */
+    workHistoryMissSlug: text("work_history_miss_slug"),
+    /**
+     * When Jev last skipped this contact's re-check or vetoed its verify search (schema 220).
+     * Set, the next run asks neither gate — never two in a row — and any real search clears it.
+     */
+    workHistoryJevSkippedAt: timestamp("work_history_jev_skipped_at", { withTimezone: true }),
     relationshipScore: integer("relationship_score").default(2).notNull(),
     /**
      * Closeness the user actually asserted, 1–5. NULL means never rated —
@@ -392,7 +908,14 @@ export const contacts = pgTable(
     lastInteractionAt: timestamp("last_interaction_at", { withTimezone: true }),
     nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true }),
     followUpStatus: text("follow_up_status").default("none"),
-
+    /*
+     * `keep_in_touch_days` was built on this branch for exactly the job the four columns
+     * below already do, and is dropped rather than merged alongside them. Main's model is
+     * strictly richer — it records the phrase the user or a note used, when it was stated,
+     * and (in `cadence_source`) WHICH of the two said it, a distinction this branch had no
+     * way to express. Two columns meaning "how often should I speak to this person" is how
+     * one of them silently stops being read.
+     */
     /**
      * A recurring rhythm the notes actually stated — "check in monthly", "ping me every two
      * weeks". Written by the capture save when the model found the phrase and
@@ -413,7 +936,6 @@ export const contacts = pgTable(
     cadenceSource: text("cadence_source").$type<"note" | "user">(),
     /** When it was last stated, so a newer note supersedes an older one rather than racing it. */
     cadenceSetAt: timestamp("cadence_set_at", { withTimezone: true }),
-
     aiSummary: text("ai_summary"),
     notes: text("notes"),
 
@@ -461,7 +983,7 @@ export const contacts = pgTable(
      * the weight classes and why the config is 'simple'.
      */
     sortKey: text("sort_key").generatedAlwaysAs(
-      sql`lower(coalesce(nullif(trim(last_name), ''), split_part(trim(full_name), ' ', -1)))`
+      sql`lower(coalesce(nullif(trim(last_name), ''), nullif(split_part(trim(regexp_replace(full_name, '\\([^)]*\\)', '', 'g')), ' ', -1), ''), split_part(trim(full_name), ' ', -1)))`
     ),
     linkedinSlug: text("linkedin_slug").generatedAlwaysAs(
       sql`lower(nullif(split_part(split_part(split_part(split_part(coalesce(linkedin_url, ''), '/in/', 2), '?', 1), '#', 1), '/', 1), ''))`
@@ -488,6 +1010,11 @@ export const contacts = pgTable(
     index("contacts_user_updated_idx").on(t.userId, t.updatedAt),
     index("contacts_user_closeness_idx").on(t.userId, t.closeness.desc(), t.id.desc()),
     index("contacts_user_recent_idx").on(t.userId, t.updatedAt.desc(), t.id.desc()),
+    index("contacts_user_last_touch_idx").on(
+      t.userId,
+      t.lastInteractionAt.desc().nullsLast(),
+      t.id.desc()
+    ),
     index("contacts_company_id_idx").on(t.companyId),
     // The browser extension resolves a profile to a contact on every panel open;
     // without these, each lookup is a full per-user scan.
@@ -646,6 +1173,65 @@ export const duplicateSuggestions = pgTable(
   ]
 );
 
+/**
+ * What Orbit changed on a contact, and what it would change if asked (schema 240): the
+ * "Changed by Orbit" list with undo, and field suggestions waiting for a yes. `kind` is
+ * "field" here; the names plan adds "rename" / "remove". Blank fills from imports and address
+ * books are not logged (import revert covers them).
+ */
+/**
+ * What Orbit drafted next to what the user actually sent or copied, so the changes they keep
+ * making can be learned (`@/lib/draft-edits`). Only pairs that differ are kept, and only the
+ * newest 30 per user: these are messages to other people. A preferences purge deletes them.
+ */
+export const draftEdits = pgTable(
+  "draft_edits",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /** Where the draft was edited: chat | compose | follow_up | outreach. */
+    surface: text("surface").notNull(),
+    /** email | linkedin | other. */
+    kind: text("kind").notNull(),
+    aiText: text("ai_text").notNull(),
+    finalText: text("final_text").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    /** Set once a learning pass has read it; unread pairs are what triggers the next pass. */
+    learnedAt: timestamp("learned_at", { withTimezone: true }),
+  },
+  (t) => [index("draft_edits_user_idx").on(t.userId, t.createdAt.desc())]
+);
+
+export const contactChanges = pgTable(
+  "contact_changes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    kind: text("kind").default("field").notNull(),
+    /** `FieldKey` for kind "field". */
+    field: text("field"),
+    before: jsonb("before"),
+    after: jsonb("after"),
+    /** `FieldSource` that made or offered the change. */
+    source: text("source"),
+    status: text("status")
+      .$type<"applied" | "suggested" | "undone" | "accepted" | "dismissed">()
+      .default("applied")
+      .notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("contact_changes_user_idx").on(t.userId, t.createdAt.desc()),
+    uniqueIndex("contact_changes_open_suggestion_uidx")
+      .on(t.contactId, t.field)
+      .where(sql`status = 'suggested'`),
+  ]
+);
 
 /**
  * The per-user closeness distribution that `contacts.closeness*` was applied against.
@@ -660,6 +1246,40 @@ export const closenessCohorts = pgTable("closeness_cohorts", {
   contactCount: integer("contact_count").default(0).notNull(),
   computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
   dirtyAt: timestamp("dirty_at", { withTimezone: true }),
+  /** Bumped by every dirty mark; a recalibration clears `dirtyAt` only if it has not moved. */
+  dirtySeq: bigint("dirty_seq", { mode: "number" }).default(0).notNull(),
+  /** The background recalibration currently holding this user, and until when. */
+  recalcClaim: text("recalc_claim"),
+  recalcLeaseUntil: timestamp("recalc_lease_until", { withTimezone: true }),
+});
+
+/**
+ * Each contact's constellation-eligibility tallies (`constellationSignalAggregates`), kept by
+ * triggers on `interactions` (`TOUCH_COUNT_DDL` in `src/db/index.ts`). Never written by the
+ * app. A contact with no counted interaction may have no row: read a missing row as zeros.
+ */
+export const contactTouchCounts = pgTable("contact_touch_counts", {
+  contactId: uuid("contact_id")
+    .primaryKey()
+    .references(() => contacts.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull(),
+  noteInteractions: integer("note_interactions").default(0).notNull(),
+  meetingInteractions: integer("meeting_interactions").default(0).notNull(),
+  messageInbound: integer("message_inbound").default(0).notNull(),
+  messageOutbound: integer("message_outbound").default(0).notNull(),
+  messageUndirected: integer("message_undirected").default(0).notNull(),
+  total: integer("total").default(0).notNull(),
+});
+
+/**
+ * A per-user counter that moves whenever anything the constellation draws changes, kept by
+ * row triggers (`CONSTELLATION_VERSION_DDL` in `src/db/index.ts`). Never written by the app:
+ * read by `readConstellationVersion` so a refetch can skip an unchanged network.
+ */
+export const constellationVersions = pgTable("constellation_versions", {
+  userId: text("user_id").primaryKey(),
+  seq: bigint("seq", { mode: "number" }).default(0).notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const userGoals = pgTable(
@@ -668,10 +1288,122 @@ export const userGoals = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
     text: text("text").notNull(),
+    progress: text("progress"),
+    category: text("category"),
     active: integer("active").default(1).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("user_goals_user_idx").on(t.userId)]
+);
+
+export const userProjects = pgTable(
+  "user_projects",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary"),
+    topics: jsonb("topics").$type<string[]>().default([]).notNull(),
+    status: text("status").$type<"active" | "dormant" | "completed">().default("active").notNull(),
+    detectedFrom: text("detected_from").$type<"gmail" | "calendar" | "notes" | "manual">().notNull(),
+    sourceRefs: jsonb("source_refs").$type<Array<{ type: string; id: string; snippet?: string }>>().default([]),
+    confidence: integer("confidence").default(80).notNull(),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("user_projects_user_status_idx").on(t.userId, t.status),
+    index("user_projects_user_activity_idx").on(t.userId, t.lastActivityAt),
+  ]
+);
+
+/**
+ * Radar's Opportunities lane: events near the person, people to meet, openings and programs.
+ * No contact row on purpose: nothing here enters `contacts` until the person saves it.
+ * `related_contact_ids` are people they already know who connect to it (who is going, who can
+ * introduce, who works there). One row per (user, dedupe_key), so a search that finds the same
+ * thing again updates it. See docs/superpowers/specs/2026-11-10-radar-analyst-design.md.
+ */
+export const radarOpportunities = pgTable(
+  "radar_opportunities",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind").$type<RadarOpportunityKind>().notNull(),
+    title: text("title").notNull(),
+    url: text("url"),
+    why: text("why"),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    evidence: jsonb("evidence").$type<RadarEvidence[]>().default([]).notNull(),
+    relatedContactIds: uuid("related_contact_ids").array().notNull().default(sql`'{}'`),
+    score: integer("score").default(0).notNull(),
+    baseScore: integer("base_score"),
+    aiDelta: integer("ai_delta"),
+    bucket: text("bucket").$type<RecommendationBucket>(),
+    playType: text("play_type").$type<RadarPlayType>(),
+    aiNote: jsonb("ai_note").$type<RadarAiNote>(),
+    draft: jsonb("draft").$type<RadarDraft>(),
+    inputsHash: text("inputs_hash"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    seenCount: integer("seen_count").default(0).notNull(),
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
+    status: text("status").$type<RadarOpportunityStatus>().default("found").notNull(),
+    dismissReason: text("dismiss_reason"),
+    dedupeKey: text("dedupe_key").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("radar_opportunities_user_dedupe_uidx").on(t.userId, t.dedupeKey),
+    index("radar_opportunities_user_status_idx").on(t.userId, t.status),
+  ]
+);
+
+/**
+ * Web push subscriptions, one per browser or installed app the person allowed notifications
+ * on. `endpoint` is the push service URL and is unique; `p256dh` and `auth` are the browser's
+ * public keys for encrypting a message to it. A subscription the push service rejects for good
+ * (404/410) is deleted; `failure_count` counts other failures in a row.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    endpoint: text("endpoint").notNull(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    failureCount: integer("failure_count").default(0).notNull(),
+    lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("push_subscriptions_endpoint_uidx").on(t.endpoint),
+    index("push_subscriptions_user_idx").on(t.userId),
+  ]
+);
+
+/**
+ * Things the person asked Orbit to keep in mind across chats. Read into every chat prompt
+ * (fenced as data). See `@/lib/chat-memory` for the only two ways one is written.
+ */
+export const chatMemories = pgTable(
+  "chat_memories",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    text: text("text").notNull(),
+    /** The chat it was saved from, when it came from a card. Not a foreign key: the memory outlives the chat. */
+    sourceThreadId: uuid("source_thread_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("chat_memories_user_idx").on(t.userId, t.createdAt)]
 );
 
 export const tags = pgTable(
@@ -716,6 +1448,23 @@ export const interactions = pgTable(
     source: text("source"),
     externalId: text("external_id"),
     noteBatchId: uuid("note_batch_id"),
+    /**
+     * The import job that INSERTED this row, or NULL for anything a person logged directly.
+     *
+     * This is what makes an import revertible without guesswork: the undo deletes exactly
+     * the rows carrying its own id and nothing else. It is set in the insert VALUES and
+     * deliberately NOT in the engine's `onConflictDoUpdate` set clause, so a row that
+     * already existed keeps whatever provenance it had — a re-import that merely refreshes
+     * a manually-logged interaction does not thereby claim it, and reverting that import
+     * will not delete a note the user wrote by hand.
+     *
+     * A bare uuid rather than a declared foreign key, matching `noteBatchId` directly above
+     * it: `interactions` is created before `imports` in the bootstrap DDL template, so a
+     * REFERENCES clause in its CREATE TABLE would name a table that does not exist yet. A
+     * dangling id costs nothing here — it is only ever compared for equality, and a purged
+     * import simply stops matching.
+     */
+    importId: uuid("import_id"),
     rawNotes: text("raw_notes"),
     aiSummary: text("ai_summary"),
     topics: jsonb("topics").$type<string[]>().default([]),
@@ -760,6 +1509,8 @@ export const interactions = pgTable(
       .where(sql`interaction_type = 'linkedin_message'`),
     // Soft unique for import dedupe; NULLs allowed (manual notes have no externalId).
     uniqueIndex("interactions_user_external_uidx").on(t.userId, t.externalId),
+    // ADMIN_V2_STATEMENTS: the activity union's per-account time scan.
+    index("interactions_user_created_idx").on(t.userId, t.createdAt),
   ]
 );
 
@@ -770,6 +1521,13 @@ export type ReminderActionKind =
   | "task"
   | "follow_up";
 
+export type ReminderPriority = "critical" | "high" | "normal" | "low";
+export type ReminderCategory =
+  | "action_item"
+  | "next_step"
+  | "waiting_on"
+  | "cadence_followup";
+
 export const reminderLists = pgTable(
   "reminder_lists",
   {
@@ -779,6 +1537,10 @@ export const reminderLists = pgTable(
     nameNormalized: text("name_normalized").notNull(),
     position: integer("position").default(0).notNull(),
     isInbox: integer("is_inbox").default(0).notNull(),
+    /** A key into `LIST_ICONS` (src/lib/reminder-list-style.ts); null = the default glyph. */
+    icon: text("icon"),
+    /** A key into `LIST_COLORS`; null = untinted. */
+    color: text("color"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -807,9 +1569,26 @@ export const reminders = pgTable(
       .$type<ReminderActionKind>()
       .default("task")
       .notNull(),
+    priority: text("priority")
+      .$type<ReminderPriority>()
+      .default("normal")
+      .notNull(),
+    category: text("category")
+      .$type<ReminderCategory>()
+      .default("action_item")
+      .notNull(),
+    timingRationale: text("timing_rationale"),
+    importanceReason: text("importance_reason"),
     createdBy: text("created_by").default("user").notNull(),
     /** Set when the reminder came out of a note paste; links to the results page and drives "From notes". */
     noteBatchId: uuid("note_batch_id"),
+    /**
+     * The import job that created this reminder, or NULL for one a person wrote. Only the
+     * calendar adapter produces these (post-meeting follow-ups); reverting that import
+     * deletes exactly the rows it made. See the same column on `interactions`, including
+     * why this is a bare uuid rather than a declared foreign key.
+     */
+    importId: uuid("import_id"),
     sourceInteractionId: uuid("source_interaction_id").references(() => interactions.id, { onDelete: "set null" }),
     actionItemId: uuid("action_item_id"),
     sourceExcerpt: text("source_excerpt"),
@@ -830,15 +1609,30 @@ export const reminders = pgTable(
     confidenceScore: integer("confidence_score"),
     /** `buildSuggestionItemHash(sourceHash, dueIso, title)`; soft-unique per user (NULLs allowed) so a re-paste cannot recreate a reminder. */
     itemHash: text("item_hash"),
+    /**
+     * The calendar event this reminder is about (a prep or post-meeting reminder): the
+     * provider's per-instance id. Not a `calendar_events` FK — that table keeps only a
+     * two-week window, and a reminder outlives it.
+     */
+    calendarEventKey: text("calendar_event_key"),
+    /**
+     * When the person marked this done. `updated_at` moves on any edit, so "completed when"
+     * was unanswerable. Set by the three completion paths, cleared on reopen. Rows already
+     * done before the column existed were backfilled from `updated_at` (approximate).
+     */
+    completedAt: timestamp("completed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index("reminders_user_status_idx").on(t.userId, t.status),
+    index("reminders_user_priority_idx").on(t.userId, t.priority, t.status),
     index("reminders_due_idx").on(t.userId, t.dueDate),
     index("reminders_list_idx").on(t.userId, t.listId),
     uniqueIndex("reminders_user_item_hash_uidx").on(t.userId, t.itemHash),
     // Created by SCALE_DDL; declared here so the two never disagree again.
     index("reminders_user_contact_idx").on(t.userId, t.contactId),
+    // ADMIN_V2_STATEMENTS (v187): the activity union's per-account time scan.
+    index("reminders_user_created_idx").on(t.userId, t.createdAt),
   ]
 );
 
@@ -878,6 +1672,16 @@ export const suggestedReminders = pgTable(
       .$type<ReminderActionKind>()
       .default("task")
       .notNull(),
+    priority: text("priority")
+      .$type<ReminderPriority>()
+      .default("normal")
+      .notNull(),
+    category: text("category")
+      .$type<ReminderCategory>()
+      .default("action_item")
+      .notNull(),
+    timingRationale: text("timing_rationale"),
+    importanceReason: text("importance_reason"),
     /** 0-100, matching aiSuggestions.confidenceScore's scale. */
     confidenceScore: integer("confidence_score"),
     /** pending | confirmed | discarded */
@@ -892,6 +1696,7 @@ export const suggestedReminders = pgTable(
   },
   (t) => [
     index("suggested_reminders_user_status_idx").on(t.userId, t.status),
+    index("suggested_reminders_user_priority_idx").on(t.userId, t.priority, t.status),
     index("suggested_reminders_batch_idx").on(t.captureBatchId),
     uniqueIndex("suggested_reminders_user_item_uidx").on(t.userId, t.itemHash),
   ]
@@ -918,7 +1723,19 @@ export type NoteBatchResult = {
   mentions: { interactionId: string; contactId: string; text: string; confidence: number; matchedBy: string }[];
   unresolvedMentions: { text: string; context: string | null }[];
   actionItems: { id: string; contactId: string; text: string; reminderId: string | null }[];
-  reminders: { id: string; contactId: string | null; title: string; dueIso: string; dateBasis: ReminderDateBasis; rawDatePhrase: string | null; sourceExcerpt: string | null }[];
+  reminders: {
+    id: string;
+    contactId: string | null;
+    title: string;
+    dueIso: string;
+    dateBasis: ReminderDateBasis;
+    rawDatePhrase: string | null;
+    sourceExcerpt: string | null;
+    priority?: ReminderPriority;
+    category?: ReminderCategory;
+    timingRationale?: string | null;
+    importanceReason?: string | null;
+  }[];
   /**
    * Typed opportunities the batch opened.
    *
@@ -927,8 +1744,10 @@ export type NoteBatchResult = {
    * snapshot. A required field would make those pages throw on `undefined.map`.
    */
   opportunities?: { id: string; contactId: string; kind: string; label: string; dueIso: string | null }[];
+  /** Offers the note took back, with the status Undo returns each to. Absent when there were none. */
+  takenBack?: { id: string; contactId: string; was: "open" | "in_progress" }[];
   skipped: { relative: number; unverifiable: number; past: number; duplicate: number };
-  /** Present only when the batch came from a recorded meeting (`/capture?mode=meeting`). */
+  /** Present only when the batch came from a recorded meeting (`/meetings`). */
   meeting?: NoteBatchMeeting;
 };
 
@@ -954,12 +1773,17 @@ export const noteBatches = pgTable(
     userId: text("user_id").notNull(),
     sourceHash: text("source_hash").notNull(),
     sourceText: text("source_text").notNull(),
-    entryPoint: text("entry_point").$type<"capture" | "profile">().default("capture").notNull(),
+    entryPoint: text("entry_point").$type<"capture" | "profile" | "relationship">().default("capture").notNull(),
     seedContactId: uuid("seed_contact_id"),
     /** The date relative phrases were counted from. */
     anchorDate: timestamp("anchor_date", { withTimezone: true }).notNull(),
     anchorBasis: text("anchor_basis").$type<"note" | "hint" | "upload">().default("upload").notNull(),
-    status: text("status").$type<"saved" | "undone">().default("saved").notNull(),
+    /**
+     * `saving` while a runner writes it, `saved` once every step landed, `failed` when an
+     * attempt threw (`result` holds what landed; `saveNoteBatch` can resume it), `undone`
+     * after the person reverted it. Readers that mean "a finished capture" ask for `saved`.
+     */
+    status: text("status").$type<"saving" | "saved" | "failed" | "undone">().default("saved").notNull(),
     result: jsonb("result").$type<NoteBatchResult>().notNull(),
     /**
      * How the notes got in — typed, voice, photos, a calendar invite, an email. Only ever a
@@ -1032,7 +1856,7 @@ export const interactionMentions = pgTable(
     contactId: uuid("contact_id").notNull().references(() => contacts.id, { onDelete: "cascade" }),
     mentionText: text("mention_text").notNull(),
     confidence: real("confidence").notNull(),
-    matchedBy: text("matched_by").$type<"exact_name" | "name_company" | "first_name_unique" | "user_pick">().notNull(),
+    matchedBy: text("matched_by").$type<"exact_name" | "name_company" | "first_name_unique" | "user_pick" | "decision">().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1060,6 +1884,11 @@ export const actionItems = pgTable(
     /** sha256(interactionId + "|" + lower(btrim(text))) — btrim semantics (ASCII spaces only), mirrored by actionItemHash in src/lib/action-items.ts. */
     itemHash: text("item_hash").notNull(),
     reminderId: uuid("reminder_id").references(() => reminders.id, { onDelete: "set null" }),
+    /**
+     * Who owes this: "me" (the account owner) or "them" (the contact). Written by the
+     * relationship engine from conversations; null on capture items and on rows that predate it.
+     */
+    owedBy: text("owed_by").$type<"me" | "them">(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1088,7 +1917,8 @@ export type OpportunityKind =
   | "advice"
   | "other";
 
-export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed";
+/** `withdrawn` and `expired` are Orbit's own, set by `@/lib/stale-offers`; the rest a person picks. */
+export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed" | "withdrawn" | "expired";
 
 /** Which side is offering. Null is common and correct — most notes do not say. */
 export type OpportunityDirection = "they_offer" | "you_ask";
@@ -1148,10 +1978,10 @@ export const contactOpportunities = pgTable(
 );
 
 export type MeetingSessionStatus = "recording" | "ended" | "analyzed" | "saved" | "discarded";
-export type MeetingSegmentEngine = "wispr" | "whisper" | "gemini" | "silent";
+export type MeetingSegmentEngine = "deepgram" | "whisper" | "gemini" | "silent";
 
 /**
- * One recorded call on `/capture?mode=meeting`. Holds the text of the meeting while it is
+ * One recorded call on `/meetings`. Holds the text of the meeting while it is
  * still happening, so a crashed or closed tab can pick up where it left off — audio is
  * never stored, only what it was transcribed to. `digest` is the analysis
  * (`src/lib/meeting-digest.ts`), written once the call ends.
@@ -1175,11 +2005,35 @@ export const meetingSessions = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     durationMs: integer("duration_ms").default(0).notNull(),
+    /**
+     * Milliseconds of this meeting's clock that Orbit did NOT pay Deepgram for — a chunk
+     * that fell through to the user's own Whisper or Gemini key when Deepgram errored, and
+     * a silent chunk, which is never sent anywhere at all.
+     *
+     * The meeting meter counts Orbit's Deepgram spend, and both metering paths book
+     * `durationMs - offDeepgramMs` rather than the raw elapsed clock. It is stored as the
+     * complement (what Deepgram did not carry) rather than as the covered total because a
+     * fallback chunk raises this by exactly what it raises `durationMs` by, which leaves the
+     * difference flat — so the number both paths book only ever grows, and the
+     * `greatest(...)` high-water upsert in `recordSpeechSeconds` still converges on one
+     * value instead of the two paths each adding their own.
+     *
+     * Only the chunk-recovery path moves it. Live segments arrive over an open Deepgram
+     * socket that is billed for the whole time it is open, including its silences, and the
+     * recorder's coverage gate never uploads a chunk for a stretch the live path carried.
+     */
+    offDeepgramMs: integer("off_deepgram_ms").default(0).notNull(),
     /** Highest segment seq stored, so a resumed recorder continues numbering after it. */
     lastSeq: integer("last_seq").default(-1).notNull(),
     digest: jsonb("digest").$type<MeetingDigest>(),
     digestError: text("digest_error"),
     noteBatchId: uuid("note_batch_id"),
+    /** The calendar event this was recorded from, when started from one (provider instance id). */
+    calendarEventKey: text("calendar_event_key"),
+    /** That event's recurring series, so the next occurrence can open with "last time". */
+    calendarSeriesId: text("calendar_series_id"),
+    /** The notes box from the call (`SideNotes`), saved as typed; edited later on /meetings. */
+    userNotes: text("user_notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -1201,6 +2055,8 @@ export const meetingTranscriptSegments = pgTable(
     endMs: integer("end_ms").notNull(),
     text: text("text").notNull(),
     engine: text("engine").$type<MeetingSegmentEngine>().notNull(),
+    /** Deepgram diarization label ("0", "1", ...), null for engines that don't diarize. */
+    speaker: text("speaker"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1208,6 +2064,31 @@ export const meetingTranscriptSegments = pgTable(
     index("meeting_segments_user_idx").on(t.userId),
   ]
 );
+
+/**
+ * Metered speech-to-text on Orbit's key. One row per meeting session (updated as segments
+ * land) or per short-form recording. Seconds, not requests: Deepgram bills per second and
+ * the plan caps are hours.
+ */
+export const speechUsage = pgTable(
+  "speech_usage",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    kind: text("kind").$type<"meeting" | "shortform">().notNull(),
+    seconds: integer("seconds").default(0).notNull(),
+    source: text("source").$type<"stream" | "file">().notNull(),
+    sessionId: uuid("session_id"),
+    requestId: text("request_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("speech_usage_user_created_idx").on(t.userId, t.createdAt),
+    uniqueIndex("speech_usage_session_uidx").on(t.sessionId),
+  ]
+);
+
+export type SpeechUsageRow = typeof speechUsage.$inferSelect;
 
 /** The stored analysis of a meeting. Mirrors `meetingDigestSchema` in `src/lib/meeting-digest.ts`. */
 export type MeetingDigest = {
@@ -1221,6 +2102,8 @@ export type MeetingDigest = {
   participants: { name: string; present: boolean; context: string | null }[];
   datedQuotes: string[];
   notes: string;
+  /** The calendar invite's agenda, item by item, and whether the call got to it. Absent before v156. */
+  agenda?: { item: string; covered: boolean }[];
 };
 
 /** The structured profile brief. 1:1 with contacts; kept off `contacts` because that table is scanned whole on hot paths. */
@@ -1239,14 +2122,159 @@ export const contactBriefs = pgTable("contact_briefs", {
    */
   nextStep: text("next_step"),
   model: text("model"),
+  /**
+   * sha256 of what the model was asked (system prompt + assembled inputs). A regeneration
+   * whose inputs hash the same returns this brief instead of paying for the same answer
+   * (`generateAndStoreContactBrief`). Null for the deterministic no-model fallback, which
+   * must be replaced as soon as a model can run.
+   */
+  inputHash: text("input_hash"),
+  /**
+   * How this person bears on the user's active goals, as the model judged it. `judged` is the
+   * ids of the goals it was shown, so a goal added since is detectable as "this fit is out of
+   * date" (`goalFitOutOfDate` in lib/contact-brief.ts) without guessing from timestamps; a
+   * goal deleted since needs no regeneration, readers simply drop items whose goal is gone.
+   * `items` holds only goals that genuinely fit, each with a one-sentence reason. Null means
+   * never judged: a brief written before goals existed, or by the deterministic no-model
+   * fallback. Deliberately NOT the same as an empty `items`, which says "looked, and nothing
+   * here maps to your goals".
+   */
+  goalFit: jsonb("goal_fit").$type<{ judged: string[]; items: { goalId: string; why: string }[] } | null>(),
 });
+
+export type RelationshipTopic = { label: string; lastDiscussedAt: string };
+
+/** An unresolved loop too old to remind about. `key` is stable: sha256(interactionId|lower(text)) prefix. */
+export type RelationshipOpenThread = {
+  key: string;
+  text: string;
+  owedBy: "me" | "them" | null;
+  sinceIso: string;
+  interactionId: string;
+  excerpt: string;
+};
+
+/** A stated date that passed within the flag lookback — offered, never written. */
+export type RelationshipRunFlag = {
+  key: string;
+  contactId: string;
+  title: string;
+  dueDateIso: string;
+  sourceExcerpt: string;
+  interactionId: string;
+};
+
+export type RelationshipRunStatus = "queued" | "running" | "waiting_key" | "done" | "failed" | "undone";
+
+export const RELATIONSHIP_KINDS = [
+  "coworker", "classmate", "friend", "family", "mentor", "mentee",
+  "recruiter", "client", "investor", "collaborator", "acquaintance",
+] as const;
+export type RelationshipKind = (typeof RELATIONSHIP_KINDS)[number];
+export type DatePrecision = "day" | "month" | "year";
+/** How you met, from one quoted message. `date` is YYYY-MM-DD; for month/year precision it is the 1st. */
+export type RelationshipOrigin = {
+  text: string;
+  date: string | null;
+  precision: DatePrecision | null;
+  /** One of the six `met_context` values, or null. */
+  context: string | null;
+  excerpt: string;
+  interactionId: string;
+  runId: string;
+  /** What the contact's met fields held before this run wrote them; null when it wrote nothing. */
+  replaced: {
+    howMet: string | null;
+    dateMet: string | null;
+    metContext: string | null;
+    /** Set only when the run moved first_interaction_at: what it was, and what the run set. */
+    firstInteractionAt?: string | null;
+    widenedTo?: string;
+  } | null;
+};
+export type RelationshipKindRecord = { kind: RelationshipKind; excerpt: string; interactionId: string; removed?: true };
+
+/**
+ * The relationship engine's memory of one relationship. "Pending" is NOT stored here: a
+ * contact is pending when it has message interactions newer than the watermark (see
+ * src/lib/relationship-engine/pending.ts).
+ */
+export const relationshipDigests = pgTable(
+  "relationship_digests",
+  {
+    contactId: uuid("contact_id").primaryKey().references(() => contacts.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    whatTheyDo: text("what_they_do"),
+    workingOn: text("working_on"),
+    summary: text("summary"),
+    topics: jsonb("topics").$type<RelationshipTopic[]>().default([]).notNull(),
+    openThreads: jsonb("open_threads").$type<RelationshipOpenThread[]>().default([]).notNull(),
+    messageCount: integer("message_count").default(0).notNull(),
+    sources: jsonb("sources").$type<string[]>().default([]).notNull(),
+    watermarkAt: timestamp("watermark_at", { withTimezone: true }),
+    watermarkInteractionId: uuid("watermark_interaction_id"),
+    historyTruncatedBefore: timestamp("history_truncated_before", { withTimezone: true }),
+    attempts: integer("attempts").default(0).notNull(),
+    lastError: text("last_error"),
+    /** Set while this contact's window is out at a provider batch; keeps it out of the pending set. */
+    batchJobId: uuid("batch_job_id"),
+    batchPendingUntil: timestamp("batch_pending_until", { withTimezone: true }),
+    runId: uuid("run_id"),
+    /** Deep read: how you met, from one quoted message. The first one found wins. */
+    origin: jsonb("origin").$type<RelationshipOrigin>(),
+    /** Deep read: the kind of relationship, quoted. `removed` sticks. */
+    relationship: jsonb("relationship").$type<RelationshipKindRecord>(),
+    /** Short phrases capturing what they need or can offer (`src/lib/relationship-engine/`). */
+    needs: jsonb("needs").$type<string[]>().default([]).notNull(),
+    offers: jsonb("offers").$type<string[]>().default([]).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("relationship_digests_user_idx").on(t.userId)]
+);
+export type RelationshipDigestRow = typeof relationshipDigests.$inferSelect;
+
+/** One engine run: the unit of progress, counts, flags and Undo (via `note_batch_id`). */
+export const relationshipRuns = pgTable(
+  "relationship_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    importId: uuid("import_id"),
+    status: text("status").$type<RelationshipRunStatus>().default("queued").notNull(),
+    claimToken: text("claim_token"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    inlineUsed: integer("inline_used").default(0).notNull(),
+    processed: integer("processed").default(0).notNull(),
+    skipped: integer("skipped").default(0).notNull(),
+    failed: integer("failed").default(0).notNull(),
+    remindersCreated: integer("reminders_created").default(0).notNull(),
+    factsAdded: integer("facts_added").default(0).notNull(),
+    openThreadsAdded: integer("open_threads_added").default(0).notNull(),
+    flags: jsonb("flags").$type<RelationshipRunFlag[]>().default([]).notNull(),
+    noteBatchId: uuid("note_batch_id"),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("relationship_runs_user_status_idx").on(t.userId, t.status),
+    // One active run per user, enforced: two concurrent first passes cannot both insert.
+    uniqueIndex("relationship_runs_one_active_uidx")
+      .on(t.userId)
+      .where(sql`${t.status} in ('queued', 'running', 'waiting_key')`),
+  ]
+);
+export type RelationshipRunRow = typeof relationshipRuns.$inferSelect;
 
 /** One entry on a LinkedIn profile: a job, or a school. */
 export type ContactExperienceKind = "role" | "education";
 /**
  * Where a stored profile came from. Drives precedence in `saveContactProfile`: an
- * extension capture is a page the user actually looked at and always outranks Apollo,
- * which is a third-party inference.
+ * extension capture is a page the user actually looked at and always outranks the two
+ * inferences — `"web"`, a work history the person's own AI model assembled from a web
+ * search (`lib/work-history-research.ts`, the producer every LinkedIn pull uses), and
+ * `"apollo"`, a third-party dataset that no longer has a producer but whose stored rows
+ * remain. The inferences replace each other; neither replaces an extension capture.
  *
  * `"extension"` currently has NO producer — the browser capture path was removed before
  * merge because its DOM readers had never run against a real LinkedIn page. The value and
@@ -1254,7 +2282,66 @@ export type ContactExperienceKind = "role" | "education";
  * `scripts/smoke-contact-profile.ts`, so restoring that path is additive rather than
  * another change to the stored shape.
  */
-export type ContactProfileSource = "extension" | "apollo";
+export type ContactProfileSource = "extension" | "web" | "apollo" | "messages";
+
+/** `user_settings.career_profile`. Every key is optional: each import writes only its own. */
+export type CareerProfile = {
+  profile?: { headline?: string; summary?: string; industry?: string; location?: string };
+  role?: { title: string; company: string };
+  skills?: string[];
+  /** Job titles from saved job alerts and the export's job-seeker preferences, de-duplicated. */
+  roleKeywords?: string[];
+  /** What the person said they want, from the onboarding About you step. */
+  aim?: {
+    kind: AimKind;
+    timeline: Timeline | null;
+    field: Field | null;
+    setAt: string;
+  };
+  /** The confirm screen's "Your major(s)", at most 3. A jsonb key, so no DDL. */
+  majors?: string[];
+  /** The city the person typed in Settings (Radar's events near you). Beats `profile.location`, which an import sets; kept when imports are removed. */
+  city?: string;
+  /** The hashtags the person uses most in their own LinkedIn posts (Shares.csv), at most 8. Imported, so "Remove imported details" clears it. */
+  postTopics?: string[];
+  /** Certifications, honors, projects, volunteering, organizations, publications. Display only. */
+  background?: CareerBackgroundEntry[];
+  /** Every role in Positions.csv, in LinkedIn's order (newest first). Deep read only. */
+  positions?: CareerPosition[];
+  /** Every school in Education.csv with degree and years. Deep read only. */
+  education?: CareerEducation[];
+  importedAt?: string;
+  /** How Cosmo says the user's own name (the name sweep's guess); not imported, so kept by "Remove imported details". */
+  namePronunciation?: NamePronunciation;
+  /** This user's ElevenLabs pronunciation dictionary and the hash of the rules it holds (Cosmo). */
+  voiceDictionary?: { id: string; versionId: string; hash: string };
+  /** The deep read's launch catch-up looked at this person's kept export for their history (deep-read-catch-up.ts). Kept by "Remove imported details", so the catch-up never writes it back. */
+  historyCheckedAt?: string;
+};
+
+/** A LinkedIn date cell: "May 2026" or "2020". `month` is 1–12. */
+export type CareerYearMonth = { year: number; month?: number };
+
+export type CareerPosition = {
+  title: string;
+  company: string;
+  start?: CareerYearMonth;
+  /** Absent means the role is current. */
+  end?: CareerYearMonth;
+  location?: string;
+  description?: string;
+};
+
+export type CareerEducation = { school: string; degree?: string; start?: CareerYearMonth; end?: CareerYearMonth };
+
+export type CareerBackgroundEntry = {
+  kind: "certification" | "honor" | "project" | "volunteering" | "organization" | "publication";
+  title: string;
+  org?: string;
+  /** As LinkedIn writes it: "Mar 2024". */
+  start?: string;
+  end?: string;
+};
 
 export type ProfileSkill = { name: string };
 export type ProfileCertification = { name: string; issuer: string | null; year: number | null };
@@ -1306,6 +2393,7 @@ export const contactProfiles = pgTable(
  * month, and a synthesized `2019-01-01` would claim a precision the source does not have —
  * which any future overlap comparison would silently inherit.
  */
+
 export const contactExperiences = pgTable(
   "contact_experiences",
   {
@@ -1338,6 +2426,47 @@ export const contactExperiences = pgTable(
   ]
 );
 
+export type ContactJobChangeKind = "joined" | "left" | "title_change";
+
+/**
+ * The durable log of a contact's job moves — "left Stripe, joined Ramp as Staff PM".
+ *
+ * `contact_experiences` is replaced wholesale on every capture, so it only ever holds the
+ * latest snapshot; this table is what remembers the transitions between snapshots. Rows
+ * are written by `recordJobChanges` (lib/job-changes.ts) and never rewritten. The unique
+ * `dedupe_key` makes re-detecting the same move a no-op.
+ *
+ * NOT named `contact_job_changes`: open PR #187 (sub-agent-testing-feedback, schema v66)
+ * defines a table by that name with a different shape, and its preview build already
+ * created it on the shared preview database — where `CREATE TABLE IF NOT EXISTS` then
+ * silently kept the other shape and this table's indexes failed the migration. The same
+ * collision would reach production if both merged.
+ */
+export const contactCareerMoves = pgTable(
+  "contact_career_moves",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    contactId: uuid("contact_id")
+      .references(() => contacts.id, { onDelete: "cascade" })
+      .notNull(),
+    kind: text("kind").$type<ContactJobChangeKind>().notNull(),
+    fromOrg: text("from_org"),
+    fromTitle: text("from_title"),
+    toOrg: text("to_org"),
+    toTitle: text("to_title"),
+    startedYear: integer("started_year"),
+    startedMonth: integer("started_month"),
+    source: text("source").$type<ContactProfileSource>().notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    detectedAt: timestamp("detected_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("contact_career_moves_dedupe_uidx").on(t.userId, t.contactId, t.dedupeKey),
+    index("contact_career_moves_contact_idx").on(t.userId, t.contactId, t.detectedAt),
+  ]
+);
+
 export type ImportStats = {
   skipped?: number;
   /**
@@ -1361,6 +2490,16 @@ export type ImportStats = {
    * insert stopped being a plain `DO NOTHING`.
    */
   interactionsLogged?: number;
+  /**
+   * A LinkedIn export (`import_type = 'linkedin_export'`): files kept in `import_files`, files
+   * too big to keep, files that stayed on the device because they are private, and what the
+   * parsed extras added outside `interactions` (target companies, background entries).
+   */
+  filesSaved?: number;
+  filesTooLarge?: number;
+  filesPrivate?: number;
+  targetsAdded?: number;
+  backgroundAdded?: number;
   /**
    * Rows the engine isolated as unwritable and marked `import_job_rows.status = 'failed'`
    * (see `writeWithNarrowing`/`onBadRow` in `import-engine.ts`). Distinct from both
@@ -1386,6 +2525,12 @@ export type ImportStats = {
    * stopped instead of re-walking the mailbox from the start.
    */
   gmailPageToken?: string | null;
+  /**
+   * Outlook recruiter scan's equivalent of `gmailPageToken` — but Graph pagination hands
+   * back a full `@odata.nextLink` URL rather than a bare token, so this stores that whole
+   * URL and is refetched directly on resume, same as the calendar connector's cursor.
+   */
+  outlookNextLink?: string | null;
   /** Messages examined during discovery — the denominator users actually feel. */
   messagesScanned?: number;
   /** Senders that survived the heuristic prefilter and became work rows. */
@@ -1402,16 +2547,64 @@ export type ImportStats = {
    */
   scanAfter?: string;
   scanIsFull?: boolean;
+  /** Recruiting cycle mode requested for the scan. */
+  cycle?: "current" | "july" | "august" | "january";
   /**
    * Job start, used to advance the watermark on completion. Deliberately the start and not
    * the finish — mail that arrived mid-scan was never in this job's result set.
    */
   scanStartedAt?: string;
 
+  // --- Google Drive import ---
+  docsRead?: number;
+  /** Docs skipped because the same text was already saved from an earlier import. */
+  docsAlreadyImported?: number;
+  /**
+   * Past-due commitments worth a look (see `drive-reminder-rules.ts`). Shown in the import's
+   * detail sheet; nothing is written for one unless the person makes it a reminder.
+   */
+  flaggedCommitments?: {
+    id: string;
+    key: string;
+    title: string;
+    personName: string | null;
+    contactId: string | null;
+    dueDateIso: string;
+    sourceExcerpt: string;
+    actionKind: ReminderActionKind;
+    docName: string;
+  }[];
+
   /** Wall-clock milliseconds across every invocation of this job. */
   durationMs?: number;
   /** SQL statements issued across every invocation. The cost this work exists to bound. */
   statements?: number;
+  /**
+   * Why this import stopped, as one of `ImportFailureCode` in `src/lib/import-errors.ts`.
+   *
+   * Classified where the error was thrown, from the error *instance* — a `ReauthRequiredError`
+   * or a Postgres `code` — which the stored message has already thrown away. The renderers
+   * fall back to classifying `error_message` when this is absent, so every row written before
+   * this existed still reads properly and no backfill is needed.
+   *
+   * Lives in `stats` rather than a column of its own precisely because it needs no DDL and no
+   * SCHEMA_VERSION bump.
+   */
+  errorCode?: string;
+
+  /**
+   * The moment this job made its last write, frozen by the engine when it marks the import
+   * `completed` or `failed`. Undo reads it to tell the interactions this import wrote from
+   * the ones that arrived after it; `updated_at` cannot stand in, because an admin retry
+   * bumps that long after the run. Absent on imports written before this field existed, and
+   * undo falls back to `updated_at` for those. See `lib/imports/import-undo.ts`.
+   */
+  runEndedAt?: string;
+
+  /** Set when an import was undone: when, and what went. See `lib/imports/import-undo.ts`. */
+  undoneAt?: string;
+  undoneRemoved?: number;
+  undoneKept?: number;
 };
 
 export const imports = pgTable("imports", {
@@ -1433,9 +2626,62 @@ export const imports = pgTable("imports", {
    */
   stallResumes: integer("stall_resumes").default(0).notNull(),
   stats: jsonb("stats").$type<ImportStats>().default({}),
+  /**
+   * Set once `revertImport` has run. Non-null is the whole "this import has been undone"
+   * flag: the history row renders as reverted, and a second revert is refused rather than
+   * re-running against rows whose contacts are already gone.
+   *
+   * Deliberately not a `status` value. `status` describes how the *job* ended (done,
+   * failed, cancelled) and the stall backstop, the resume path and the progress UI all
+   * branch on it; a reverted import is still a job that completed, and overloading the
+   * column would have every one of those readers treat an unknown status as a stall.
+   */
+  revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  /** What the revert actually managed to undo — see `ImportRevertStats`. */
+  revertStats: jsonb("revert_stats").$type<ImportRevertStats>(),
+  /**
+   * The runner that currently owns this job, and until when. `runImportJob` claims the row
+   * before it touches a chunk and renews the lease per chunk; a second runner (the stall
+   * backstop, an admin retry, a duplicate continuation kick) finds a live lease and leaves.
+   * Without this, two invocations re-claimed the same `processing` rows and every name-only
+   * row was created twice (audit H-04). Same shape as `capture_jobs.claim_token`.
+   */
+  claimToken: text("claim_token"),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/**
+ * The outcome of a revert, recorded because a revert is never unconditionally total and the
+ * user has to be told what it left behind.
+ *
+ * `contactsKept` and `mergesKept` are the honest half: a contact the user has edited since
+ * the import is NOT deleted and a merge they have edited over is NOT rolled back, because
+ * undoing the import must not destroy work done after it — which is the entire defect class
+ * the revert exists to serve in the first place.
+ */
+export type ImportRevertStats = {
+  /** Contacts the import created and the revert deleted. */
+  contactsDeleted?: number;
+  /** Contacts the import created that were edited afterwards, so they were left in place. */
+  contactsKept?: number;
+  /** Contacts the import merged into, restored to their pre-import column values. */
+  mergesReverted?: number;
+  /** Merged-into contacts edited after the import, left exactly as they are. */
+  mergesKept?: number;
+  /** Interactions the import inserted and the revert deleted. */
+  interactionsDeleted?: number;
+  /** Reminders the import inserted and the revert deleted. */
+  remindersDeleted?: number;
+  /**
+   * Rows written before the `outcome` column existed (schema v34). Their contact id is
+   * known but not whether the import created that person or folded into someone who was
+   * already there, so they are counted and skipped — deleting a merged-into contact is
+   * exactly the harm this feature exists to avoid.
+   */
+  rowsUnknown?: number;
+};
 
 /** One row of a LinkedIn connections CSV. Rows written before the payload became a
  *  union carry no `kind`, so it stays optional and absence means LinkedIn. */
@@ -1458,6 +2704,45 @@ export type LinkedInImportRowPayload = {
  */
 export type GmailSenderRowPayload = {
   kind: "gmail_sender";
+  email: string;
+  name: string;
+  firm: string | null;
+  /** Capped at scan time; the classifier only reads the most recent few. */
+  messageIds: string[];
+};
+
+/** One picked Google Doc or Slides deck in a Drive import. `contactIds` is written on success. */
+export type DriveFileRowPayload = {
+  kind: "drive_file";
+  fileId: string;
+  name: string;
+  mimeType: string;
+  /** ISO. Also the date anchor for the parse: "next Tuesday" means next from when it was written. */
+  modifiedTime: string;
+  /** Everyone the doc's save touched. The row's own `contact_id` holds only the first. */
+  contactIds?: string[];
+  /**
+   * `hashSourceNote` of the exported text, written only when the row finishes (`done`). A
+   * done row carrying it is the proof a later import uses to skip the unchanged doc.
+   */
+  sourceHash?: string;
+  /**
+   * How many runs have started reading this row. Bumped before the export; a row that has
+   * been started twice without finishing is skipped rather than retried, so a doc that kills
+   * the function can't loop forever.
+   */
+  attempts?: number;
+  /** How many times Google's rate limit sent this row back to wait for a later run. */
+  rateLimitHandoffs?: number;
+};
+
+/**
+ * One candidate sender from an Outlook recruiter scan — mirrors `GmailSenderRowPayload`
+ * exactly. The unit of work is the sender, not the message, for the same reason: the
+ * classifier needs the whole conversation with a person, not one message in isolation.
+ */
+export type OutlookSenderRowPayload = {
+  kind: "outlook_sender";
   email: string;
   name: string;
   firm: string | null;
@@ -1588,19 +2873,65 @@ export type CalendarEventRowPayload = {
   createFollowUps: boolean;
 };
 
+export type ChatConversationRowPayload = {
+  kind: "chat_conversation";
+  source: "whatsapp" | "imessage";
+  conversationKey: string;
+  isGroup: boolean;
+  title: string;
+  participant: { key: string; displayName: string; phoneE164: string | null; email: string | null };
+  /** Picked or auto-linked in the preview. Must name one of the user's contacts; re-verified by the engine. */
+  resolvedContactId?: string | null;
+  /** 1:1 → true. Group member → true only if the user ticked "add as contact". */
+  createIfUnmatched: boolean;
+  sessions: { startAt: string; endAt: string; messageCount: number; direction: "in" | "out" | null; transcript: string }[];
+};
+
+/**
+ * One per-person note from a kept LinkedIn export (`import_type = 'linkedin_export'`): a
+ * connection-request message, a note the user wrote in LinkedIn, or a recommendation. Matched
+ * to someone already in Orbit and never creates anyone — see `linkedinSignalsAdapter`.
+ */
+export type LinkedInSignalRowPayload = {
+  kind: "linkedin_signal";
+  signal: "invitation_sent" | "invitation_received" | "note" | "recommendation_received" | "recommendation_given";
+  /** Stable across re-uploads of the same export; the interaction's dedupe key. */
+  externalKey: string;
+  date: string | null;
+  fullName: string;
+  linkedinUrl: string | null;
+  company: string | null;
+  title: string | null;
+  text: string;
+};
+
 export type ImportJobRowPayload =
+  | LinkedInSignalRowPayload
   | LinkedInImportRowPayload
   | GmailSenderRowPayload
+  | OutlookSenderRowPayload
   | GoogleContactRowPayload
   | OutlookContactRowPayload
   | ContactsFileRowPayload
   | LinkedInMessageThreadRowPayload
-  | CalendarEventRowPayload;
+  | ChatConversationRowPayload
+  | CalendarEventRowPayload
+  | DriveFileRowPayload;
 
 export function isGmailSenderRow(
   payload: ImportJobRowPayload
 ): payload is GmailSenderRowPayload {
   return payload.kind === "gmail_sender";
+}
+
+export function isDriveFileRow(payload: ImportJobRowPayload): payload is DriveFileRowPayload {
+  return payload.kind === "drive_file";
+}
+
+export function isOutlookSenderRow(
+  payload: ImportJobRowPayload
+): payload is OutlookSenderRowPayload {
+  return payload.kind === "outlook_sender";
 }
 
 export const importJobRows = pgTable(
@@ -1615,6 +2946,23 @@ export const importJobRows = pgTable(
     payload: jsonb("payload").$type<ImportJobRowPayload>().notNull(),
     status: text("status").default("pending").notNull(),
     contactId: uuid("contact_id"),
+    /**
+     * Whether this row's `contactId` names someone the import CREATED or someone who was
+     * already in the network and the import MERGED into. Both statuses are `done` and both
+     * carry a contact id, so without this column the two are indistinguishable — and that
+     * is precisely the distinction an undo turns on. Deleting a merged-into contact would
+     * destroy a person the user had before the import ever ran.
+     *
+     * NULL on every row written before schema v34, and on rows that never reached a
+     * contact (pending, skipped, failed). `revertImport` counts a NULL on a done row as
+     * unknown and leaves that contact alone rather than guessing.
+     */
+    outcome: text("outcome").$type<ImportRowOutcome>(),
+    /**
+     * For `outcome: "merged"` rows only: what the contact's merge-affected columns held
+     * immediately BEFORE this import overwrote them. See `ImportRevertSnapshot`.
+     */
+    revertSnapshot: jsonb("revert_snapshot").$type<ImportRevertSnapshot>(),
     errorMessage: text("error_message"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
@@ -1623,6 +2971,86 @@ export const importJobRows = pgTable(
     index("import_job_rows_import_status_idx").on(t.importId, t.status),
   ]
 );
+
+/**
+ * The raw files of a LinkedIn export, kept so Orbit can read them again when it learns a
+ * new one. Hung off the export's own `imports` row (`import_type = 'linkedin_export'`), so
+ * deleting that row, or the account, takes them with it.
+ *
+ * Only the latest export's files are kept: saving a new export drops the old one's. Files
+ * LinkedIn includes that Orbit has no business holding (receipts, ID verification, the
+ * sign-up IP) never leave the browser — see `linkedInExportRole`.
+ *
+ * `gz` is the file gzipped in the browser, base64 — text rather than bytea so the Neon
+ * HTTP driver and PGlite hand back the same thing. A whole export is ~300 KB this way.
+ */
+export const importFiles = pgTable(
+  "import_files",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    importId: uuid("import_id")
+      .notNull()
+      .references(() => imports.id, { onDelete: "cascade" }),
+    /** Path inside the export, e.g. `Connections.csv` or `Jobs/Saved Jobs.csv`. */
+    path: text("path").notNull(),
+    /** Uncompressed size. */
+    byteSize: integer("byte_size").notNull(),
+    /** `parsed`: Orbit reads it. `stored`: kept, not read (yet). */
+    role: text("role").$type<"parsed" | "stored">().notNull(),
+    gz: text("gz").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("import_files_user_idx").on(t.userId),
+    uniqueIndex("import_files_import_path_uidx").on(t.importId, t.path),
+  ]
+);
+
+/** What an import did with a row: made a new person, or folded into an existing one. */
+export type ImportRowOutcome = "created" | "merged";
+
+/**
+ * The pre-merge value of every column `bulkMergeContactsForUser` can write, plus the stamp
+ * that says whether restoring them is still safe.
+ *
+ * Exactly the sixteen columns in that function's `SET` clause and no others — a snapshot
+ * wider than the write would restore fields the import never touched, which is its own kind
+ * of data loss. Keep the two in step: a column added to the merge must be added here, or a
+ * revert will silently leave that column at its imported value.
+ *
+ * `mergedAt` is the `updated_at` the merge itself stamped. At revert time it is compared
+ * against the contact's current `updated_at`: if they differ, someone has edited this person
+ * since the import, and the snapshot is NOT applied. An undo that overwrites work done after
+ * the thing being undone is not an undo.
+ */
+export type ImportRevertSnapshot = {
+  mergedAt: string;
+  company: string | null;
+  companyId: string | null;
+  title: string | null;
+  email: string | null;
+  phone: string | null;
+  linkedinUrl: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  profileImageUrl: string | null;
+  /** Absent on snapshots taken before schema 157. */
+  profileImageSource?: string | null;
+  source: string | null;
+  howMet: string | null;
+  metContext: string | null;
+  dateMet: string | null;
+  firstInteractionAt: string | null;
+  lastInteractionAt: string | null;
+  /** The sourced fields merges may fill since schema 240. Absent on older snapshots = leave alone. */
+  location?: string | null;
+  school?: string | null;
+  xHandle?: string | null;
+  website?: string | null;
+  industry?: string | null;
+  fieldSources?: FieldSources | null;
+};
 
 export const calendarSubscriptions = pgTable(
   "calendar_subscriptions",
@@ -1666,6 +3094,156 @@ export const aiSuggestions = pgTable(
   (t) => [index("ai_suggestions_user_idx").on(t.userId, t.status)]
 );
 
+/**
+ * Radar's ranked recommendations: at most one live row per (user, contact, kind).
+ *
+ * Written only by the per-user run (`src/lib/radar/run.ts`) and by the person's own clicks.
+ * `reasons` and `evidence` are what the deterministic scorer produced; `ai_note` is the
+ * optional one-line why, kept while `inputs_hash` is unchanged. Terminal rows (accepted,
+ * dismissed, expired) are history for suppression and are pruned after 90 days.
+ */
+export const recommendations = pgTable(
+  "recommendations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<RecommendationKind>().notNull(),
+    score: integer("score").notNull(),
+    bucket: text("bucket").$type<RecommendationBucket>().notNull(),
+    reasons: jsonb("reasons").$type<RadarReason[]>().default([]).notNull(),
+    evidence: jsonb("evidence").$type<RadarEvidence[]>().default([]).notNull(),
+    status: text("status").$type<RecommendationStatus>().default("pending").notNull(),
+    snoozedUntil: timestamp("snoozed_until", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    runId: uuid("run_id"),
+    inputsHash: text("inputs_hash").notNull(),
+    /** Hash of the fenced dossier + goals sent to `radar.analyst`, preventing stale async batch writes. */
+    dossierHash: text("dossier_hash"),
+    aiNote: jsonb("ai_note").$type<RadarAiNote>(),
+    /** The scorer's own number, before learning and the rerank moved it to `score`. */
+    baseScore: integer("base_score"),
+    /** What the bounded AI rerank added or took away (±15), and its one-line angle. */
+    aiDelta: integer("ai_delta"),
+    aiAngle: text("ai_angle"),
+    /** A message written ahead of time for a Today card (`RadarDraft`). */
+    draft: jsonb("draft").$type<RadarDraft>(),
+    /** What autopilot scheduled for this card, so Undo can reverse exactly that. */
+    autopilot: jsonb("autopilot").$type<RadarAutopilotAction>(),
+    /** A suggested calendar invite, prepared ahead of time so the user can send/confirm in 1 click. */
+    suggestedCalendarInvite: jsonb("suggested_calendar_invite").$type<RadarCalendarInvite>(),
+    /** Second contact for Connect / double-opt-in intro plays. */
+    secondaryContactId: uuid("secondary_contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    /** Play execution pattern & multi-step state (e.g. double-opt-in intro progress). */
+    playType: text("play_type").$type<RadarPlayType>(),
+    playState: jsonb("play_state").$type<RadarPlayState>(),
+    /** Reactive pinning deadline once the user has seen or started acting on a card. */
+    pinnedUntil: timestamp("pinned_until", { withTimezone: true }),
+    /** Impressions: stamped when the card is rendered on /radar or in the briefing. */
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    seenCount: integer("seen_count").default(0).notNull(),
+    /** When the person acted on it, and when a conversation followed an accept (≤ 14 days). */
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    // v2 of the live index: `auto_applied` is live too. Renamed rather than altered, so a
+    // database that already has the v1 index (predicate without it) builds the new one.
+    uniqueIndex("recommendations_live_v2_uidx")
+      .on(t.userId, t.contactId, t.kind)
+      .where(sql`${t.status} in ('pending', 'snoozed', 'auto_applied')`),
+    index("recommendations_user_status_score_idx").on(t.userId, t.status, t.score.desc()),
+  ]
+);
+
+/**
+ * One row per Radar run for one account: when, why it ran, and what it wrote. The page's
+ * "Updated 6h ago" stamp and the operator's view of the nightly pass both read it. No FK:
+ * it outlives nothing, and the account purge deletes it explicitly.
+ */
+export const radarRuns = pgTable(
+  "radar_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    trigger: text("trigger").$type<RadarRunTrigger>().notNull(),
+    status: text("status").$type<RadarRunStatus>().default("running").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    durationMs: integer("duration_ms"),
+    stats: jsonb("stats").$type<Record<string, number | boolean | string>>().default({}).notNull(),
+    error: text("error"),
+    /** Where a running run is: the stage's label, 0-100 (monotonic), and "3 of 5" when the stage counts. */
+    stage: text("stage"),
+    progress: integer("progress").default(0).notNull(),
+    detail: text("detail"),
+  },
+  (t) => [index("radar_runs_user_started_idx").on(t.userId, t.startedAt.desc())]
+);
+
+/**
+ * What a person did with a recommendation. The next run reads it so a dismissal sticks and
+ * "not for this person" is permanent. `kind` null means every kind for that contact.
+ */
+export const recommendationFeedback = pgTable(
+  "recommendation_feedback",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    recommendationId: uuid("recommendation_id"),
+    kind: text("kind").$type<RecommendationKind>(),
+    action: text("action").$type<RadarFeedbackAction>().notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("recommendation_feedback_user_contact_idx").on(
+      t.userId,
+      t.contactId,
+      t.createdAt.desc()
+    ),
+  ]
+);
+
+/**
+ * Dated facts about one contact from outside Orbit's own tables: a headline about their
+ * company, a public post, one the extension saved. (Job moves have their own log,
+ * `contact_career_moves`.) Written by the producers in `src/lib/radar/signals/`,
+ * read by the per-user run, deduplicated per account by `dedupe_hash` so the same fact seen
+ * twice is one row. `payload` is sanitized, length-capped third-party text.
+ */
+export const contactSignals = pgTable(
+  "contact_signals",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    contactId: uuid("contact_id")
+      .notNull()
+      .references(() => contacts.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<ContactSignalKind>().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    source: text("source").notNull(),
+    /** The global news item behind a `company_news` signal. No FK: items are pruned. */
+    externalItemId: uuid("external_item_id"),
+    payload: jsonb("payload").$type<ContactSignalPayload>().default({}).notNull(),
+    dedupeHash: text("dedupe_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("contact_signals_dedupe_uidx").on(t.userId, t.dedupeHash),
+    index("contact_signals_user_occurred_idx").on(t.userId, t.occurredAt.desc()),
+  ]
+);
+
 export type AudienceFilters = {
   titles?: string[];
   locations?: string[];
@@ -1679,6 +3257,17 @@ export type AudienceFilters = {
 export type OutreachSequenceStep = {
   delayDays: number;
   intent?: string;
+};
+
+export type CampaignBackgroundJob = {
+  status: "idle" | "running" | "completed" | "failed";
+  phase?: "news_scan" | "people_discovery" | "drafting" | "followups" | "completed";
+  startedAt?: string;
+  completedAt?: string;
+  prospectsAdded?: number;
+  followUpsGenerated?: number;
+  message?: string;
+  error?: string;
 };
 
 export const outreachCampaigns = pgTable(
@@ -1698,6 +3287,7 @@ export const outreachCampaigns = pgTable(
       .$type<OutreachSequenceStep[]>()
       .default([]),
     lastSearchSource: text("last_search_source"),
+    backgroundJob: jsonb("background_job").$type<CampaignBackgroundJob | null>(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -1756,17 +3346,99 @@ export const outreachMessages = pgTable(
     sentAt: timestamp("sent_at", { withTimezone: true }),
     lastActionAt: timestamp("last_action_at", { withTimezone: true }),
     errorMessage: text("error_message"),
+    /** Resend's email id for an email send (Twilio's SID for SMS). The Resend webhook matches on it. */
     deliveryId: text("delivery_id"),
+    /**
+     * The sent email's RFC Message-ID when Orbit knows it (it sets its own for Gmail sends), and
+     * Gmail's thread id: a sequence's later steps reply to them so they land in the same thread.
+     * A Resend send keeps neither here; the follow-up asks Resend for it by `deliveryId`.
+     */
+    rfcMessageId: text("rfc_message_id"),
+    /** The body as Orbit drafted it, before any edit: a send compares against it (`draft_edits`). */
+    aiBody: text("ai_body"),
+    providerThreadId: text("provider_thread_id"),
+    /**
+     * Resend engagement for an email sent on Orbit's Resend account, from the webhook
+     * (`email.delivered` / `email.opened` / `email.clicked`). First timestamp wins; NULL means
+     * not (yet) seen, or the account's own Resend key sent it (its webhooks never reach Orbit).
+     */
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    // Partial (delivery_id IS NOT NULL) in the DDL: the Resend webhook's lookup.
+    index("outreach_messages_delivery_idx").on(t.deliveryId),
     index("outreach_messages_prospect_idx").on(t.prospectId),
     index("outreach_messages_status_idx").on(t.status),
     index("outreach_messages_outcome_idx").on(t.outcome),
     index("outreach_messages_scheduled_idx").on(t.scheduledFor),
   ]
 );
+
+/**
+ * The user's own writing, cut into passages that can be retrieved on their own.
+ *
+ * Why a table of its own rather than more `source_type` rows in `contact_embeddings`: the
+ * semantic arm there selects `contact_id ... order by distance` with a 4x overscan and keeps
+ * the best row per contact, so several rows per contact would spend that overscan on
+ * duplicates of one person and move a recall floor that is currently measured and passing.
+ * And `contact_embeddings.contact_id` is NOT NULL, while a passage may name four people or
+ * none.
+ *
+ * The same warning as `contactEmbeddings` applies to `embedding_vector`: it is created and
+ * indexed at runtime by `migratePgvector`, is deliberately absent from this declaration, and
+ * a schema-diffing tool (`drizzle-kit push`, since removed) would drop it. Migrations here are
+ * hand-written SQL on purpose.
+ */
+export const memoryChunks = pgTable(
+  "memory_chunks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    sourceKind: text("source_kind").$type<MemorySourceKind>().notNull(),
+    sourceId: uuid("source_id").notNull(),
+    /** The passage's primary subject. Null when nobody has been resolved from it yet. */
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "cascade" }),
+    /** Everyone named in it, including mentions — what makes a dinner note findable from any guest. */
+    contactIds: uuid("contact_ids").array().notNull().default(sql`'{}'`),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }),
+    chunkIndex: integer("chunk_index").default(0).notNull(),
+    content: text("content").notNull(),
+    contentHash: text("content_hash").notNull(),
+    /**
+     * md5 of the source this chunk set was built from — the same value on every chunk of one
+     * source. The sweep claims an interaction that has no chunk carrying the hash of its
+     * CURRENT text, which covers "never indexed" and "indexed, then edited" in one predicate.
+     * Nullable because v79 rows predate it; they read as stale once and are re-chunked.
+     */
+    sourceHash: text("source_hash"),
+    /**
+     * The hash that was embedded, which is the staleness predicate: a chunk is pending when
+     * `embedded_hash IS DISTINCT FROM content_hash`. Per chunk, so editing paragraph three
+     * of a note does not re-embed paragraphs one and two, and so it never contends with the
+     * contact-grained `contacts.embedding_stale_at` that five writers already stamp.
+     */
+    embeddedHash: text("embedded_hash"),
+    embedding: jsonb("embedding").$type<number[]>(),
+    /**
+     * The embedding model that produced `embedding`, e.g. "text-embedding-3-small". Vectors
+     * from two models are not comparable, and nothing else records which one a row holds, so
+     * a backend switch used to leave old-space vectors silently queryable. NULL on rows that
+     * predate this column, which read as "unknown, re-embed".
+     */
+    embeddingModel: text("embedding_model"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("memory_chunks_source_uidx").on(t.userId, t.sourceKind, t.sourceId, t.chunkIndex),
+    index("memory_chunks_user_date_idx").on(t.userId, t.occurredAt),
+  ]
+);
+
+export type MemoryChunk = typeof memoryChunks.$inferSelect;
 
 export const contactEmbeddings = pgTable(
   "contact_embeddings",
@@ -1781,6 +3453,8 @@ export const contactEmbeddings = pgTable(
     embedding: jsonb("embedding").$type<number[]>().notNull(),
     content: text("content").notNull(),
     contentHash: text("content_hash"),
+    /** The model that produced `embedding`; see `memoryChunks.embeddingModel`. NULL = unknown. */
+    embeddingModel: text("embedding_model"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1792,11 +3466,10 @@ export const contactEmbeddings = pgTable(
      * `scripts/migrate-embedding-stale.ts`. All four must agree on name AND column list.
      *
      * Nothing at runtime reads this declaration — Orbit's migrations are hand-written SQL,
-     * deliberately, because `drizzle-kit push` drops the runtime-managed
-     * `embedding_vector` column. But `drizzle.config.ts` points `schema` at this file and
-     * `package.json` still ships `db:push`/`db:generate`, so a stale declaration here is a
-     * loaded gun: running either would recreate whatever this says against whatever
-     * `DATABASE_URL` resolves to.
+     * deliberately, because a schema-diffing tool (`drizzle-kit push`, since
+     * removed) drops the runtime-managed `embedding_vector` column. A stale declaration here
+     * would be a loaded gun if such a tool were ever reintroduced: it would recreate whatever
+     * this says against whatever `DATABASE_URL` resolves to.
      *
      * `source_id` is in the key because that is the real uniqueness contract.
      * `upsertContactEmbedding` (`src/lib/search.ts`) keys its existence check on all four
@@ -1817,13 +3490,39 @@ export const contactEmbeddings = pgTable(
   ]
 );
 
+/**
+ * Rows the embedding provider refused on their own, after the backfill bisected a failing
+ * batch down to a single text.
+ *
+ * Without a mark, one poison row fails its 200-row batch on every hourly pass forever and
+ * holds 199 healthy rows hostage with it. A profile row is also un-flagged
+ * (`contacts.embedding_stale_at = NULL`), so an edit re-stamps it and it gets another try; a
+ * meeting has no flag, so `PENDING_MEETINGS` in `embedding-backfill.ts` excludes anything
+ * listed here. `failed_at` is the last failure; `error_kind` is `classifyAiError`'s token.
+ * Purged with the `insights` category.
+ */
+export const embeddingFailures = pgTable(
+  "embedding_failures",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    sourceType: text("source_type").$type<"profile" | "meeting" | "memory_chunk">().notNull(),
+    sourceId: text("source_id").notNull(),
+    errorKind: text("error_kind"),
+    failedAt: timestamp("failed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("embedding_failures_source_uidx").on(t.userId, t.sourceType, t.sourceId),
+  ]
+);
+
 export type RecruiterLinkStatus =
   | "planned"
   | "contacted"
   | "active"
   | "archived";
 
-export type RecruiterLinkSource = "manual" | "gmail" | "chat";
+export type RecruiterLinkSource = "manual" | "gmail" | "outlook" | "chat";
 
 /** Crowdsourced canonical recruiter profile (global, not user-scoped). */
 export const recruiters = pgTable(
@@ -1839,6 +3538,14 @@ export const recruiters = pgTable(
     emailNormalized: text("email_normalized"),
     linkedinUrl: text("linkedin_url"),
     phone: text("phone"),
+    /**
+     * Who created this canonical row. Backfilled from the earliest link written within 120
+     * seconds of the row (Phase 0's `CREATOR_LINK_WINDOW_SECONDS`); null means the creator could not be determined (legacy rows).
+     * `rederiveSharedRecruiterPii` treats a non-null creator as "every shared contact field
+     * must be vouched for by a pooled link". Set to `deleted-account` when the creator's data
+     * is purged, so the strict rule keeps applying.
+     */
+    createdByUserId: text("created_by_user_id"),
     avgRating: integer("avg_rating").default(0).notNull(),
     ratingCount: integer("rating_count").default(0).notNull(),
     logCount: integer("log_count").default(0).notNull(),
@@ -1890,11 +3597,21 @@ export const userRecruiterLinks = pgTable(
     aiSummary: text("ai_summary"),
     companiesMentioned: jsonb("companies_mentioned").$type<string[]>().default([]),
     rolesDiscussed: jsonb("roles_discussed").$type<string[]>().default([]),
+    /** Specific role being interviewed for, extracted from recruiter threads or manually logged. */
+    roleInterviewingFor: text("role_interviewing_for"),
     firstEmailAt: timestamp("first_email_at", { withTimezone: true }),
     lastEmailAt: timestamp("last_email_at", { withTimezone: true }),
     emailCount: integer("email_count").default(0).notNull(),
     /** Most recent Gmail thread with this recruiter, so replies thread correctly. */
     gmailThreadId: text("gmail_thread_id"),
+    /**
+     * This user's own contact details for the recruiter. Contact details live HERE, per link:
+     * the canonical `recruiters` row carries only what sharing users contributed to the pool.
+     * `toPublicRecruiter` reads these first, then pooled values (audit A8).
+     */
+    email: text("email"),
+    phone: text("phone"),
+    linkedinUrl: text("linkedin_url"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -1952,6 +3669,31 @@ export const recruiterMessages = pgTable(
 );
 
 /**
+ * Tracks credit-based contact reveals for shared community recruiters.
+ * When unlocked, contact details (email, LinkedIn) remain permanently viewable by this user.
+ */
+export const recruiterContactUnlocks = pgTable(
+  "recruiter_contact_unlocks",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    recruiterId: uuid("recruiter_id")
+      .notNull()
+      .references(() => recruiters.id, { onDelete: "cascade" }),
+    costCredits: integer("cost_credits").default(1).notNull(),
+    unlockedAt: timestamp("unlocked_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("recruiter_contact_unlocks_user_idx").on(t.userId),
+    index("recruiter_contact_unlocks_recruiter_idx").on(t.recruiterId),
+    uniqueIndex("recruiter_contact_unlocks_user_recruiter_uidx").on(
+      t.userId,
+      t.recruiterId
+    ),
+  ]
+);
+
+/**
  * Where a provider's incremental sync left off. Opaque and provider-shaped, keyed by
  * resource so one column serves every resource a provider exposes — Google Calendar's
  * `syncToken`/`pageToken` today, Gmail's `historyId` and Graph's `deltaLink` later,
@@ -1990,10 +3732,88 @@ export type EventProviderSyncCursor = {
   gmail?: { after?: number; pageToken?: string | null } | null;
 };
 
+/**
+ * A connector's incremental cursor. Deliberately open: a DAV connector stores a ctag, a
+ * Graph connector a delta link, a CRM an updated-since timestamp. One jsonb column beats a
+ * column per provider, and the shape is the connector's business.
+ */
+export type ConnectorSyncCursor = {
+  /** Opaque provider cursor: delta link, page token, sync token. */
+  cursor?: string | null;
+  /** DAV collection tag, for connectors that poll a collection. */
+  ctag?: string | null;
+  /** High-water mark for `updated_since`-style APIs. */
+  syncedThrough?: string | null;
+  /**
+   * The OAuth client id a dynamically registered client was issued (Granola's MCP). Public,
+   * not a secret — but a refresh is refused without the client that obtained the token.
+   */
+  clientId?: string | null;
+  /** Granola: sync only notes in these folders. Absent or empty means every note. */
+  folderIds?: string[] | null;
+  /** Granola: notes still being written when last seen (no summary yet), re-fetched each pass until they close. */
+  deferredIds?: string[] | null;
+  /** Notion: the workspace this grant belongs to, and the people database being synced. */
+  notion?: NotionCursor | null;
+};
+
+/** The `PersonRecord` fields a Notion database column can fill. */
+export type NotionPersonField =
+  | "fullName"
+  | "email"
+  | "phone"
+  | "linkedinUrl"
+  | "company"
+  | "title"
+  | "location"
+  | "notes";
+
+export type NotionCursor = {
+  workspaceId: string | null;
+  workspaceName: string | null;
+  workspaceIcon: string | null;
+  /** The people database (a Notion data source) synced into contacts; null means none chosen. */
+  dataSourceId?: string | null;
+  dataSourceTitle?: string | null;
+  /** Field → Notion property id (ids survive a column rename). */
+  mapping?: Partial<Record<NotionPersonField, string>> | null;
+};
+
 export type ProviderSyncCursor = {
   /** Explicitly nullable, not merely optional: "no cursor yet" and "cursor deliberately
    *  cleared after a 410" are the same state, and callers pass it around as `| null`. */
   calendar?: CalendarSyncCursor | null;
+  /**
+   * Google Contacts' delta position. Safe to keep beside `calendar` ONLY because the Google
+   * lane now writes this whole object once per run (see `syncGoogleConnection`) instead of
+   * each capability overwriting the jsonb with its own single key — which is the erasure the
+   * Gmail-scan comment above describes, and the reason that cursor had to live elsewhere.
+   */
+  contacts?: {
+    syncToken?: string | null;
+    pageToken?: string | null;
+    /** Microsoft only: when the read in progress began, so its watermark survives resumed runs. */
+    readStartedAt?: string | null;
+    /**
+     * People the plan's contact cap held back. Kept here, on the cursor that already exists,
+     * so surfacing "N more waiting" needs no new column and no schema version. A sync that
+     * finds room again (`headroom` above zero) re-reads the whole book and resets this.
+     */
+    blockedByPlan?: number | null;
+  } | null;
+  /** Google: when the contacts lane last finished a pass, for the Google page's "synced X ago". */
+  contactsSyncedAt?: string | null;
+  /**
+   * Google: when the Email activity pass last STARTED and finished cleanly. Its own key because
+   * `last_synced_at` is stamped by the calendar/contacts lane before the mailbox pass runs, so
+   * reading it there made every pass search for mail newer than "right now" and find none.
+   */
+  mailboxSyncedAt?: string | null;
+  /**
+   * Google: an Email activity pass that ran out of pages part-way. `mailboxSyncedAt` waits until
+   * the last page is read, or the mail on the unread ones would never be looked at.
+   */
+  mailboxPage?: { since: string; startedAt: string; pageToken: string } | null;
   /** Same nullability rule as `calendar` above — a cleared cursor is a real state. */
   luma?: EventProviderSyncCursor | null;
   eventbrite?: EventProviderSyncCursor | null;
@@ -2022,7 +3842,13 @@ function syncStateColumns() {
      * routinely lags 5-30 minutes.
      */
     nextSyncAt: timestamp("next_sync_at", { withTimezone: true }),
-    syncStatus: text("sync_status").$type<"idle" | "syncing" | "error">(),
+    /**
+     * `'paused'` is written only by `pauseSync` (Gmail/Outlook meetings switch, see
+     * `provider-connections.ts`) — event provider connections never take that state. Plain
+     * `text` with no CHECK constraint, so this widened union is a type-level fact only; it
+     * needs no migration and no `SCHEMA_VERSION` bump.
+     */
+    syncStatus: text("sync_status").$type<"idle" | "syncing" | "error" | "paused">(),
     /**
      * Lease timestamp, set when a run claims this row. Load-bearing: without it
      * `syncStatus = 'syncing'` latches forever the first time an invocation is killed
@@ -2070,6 +3896,62 @@ export const recruiterScanState = pgTable(
   (t) => [index("recruiter_scan_state_user_idx").on(t.userId)]
 );
 
+/**
+ * Cloud notes: one row per drive Orbit is watching for meeting notes. The row existing IS the
+ * opt-in — created when the Drive/OneDrive read grant lands, deleted on disconnect. Keeps its
+ * own change cursor: `gmail_connections.sync_cursor` belongs to calendar sync.
+ */
+export const cloudNoteSources = pgTable(
+  "cloud_note_sources",
+  {
+    userId: text("user_id").notNull(),
+    provider: text("provider").$type<"google" | "microsoft">().notNull(),
+    /** Drive `changes` page token / Graph delta link. Null until the first pass. */
+    cursor: text("cursor"),
+    /** Set once the first pass has looked back 30 days; later finds are never `from_backfill`. */
+    backfilledAt: timestamp("backfilled_at", { withTimezone: true }),
+    nextScanAt: timestamp("next_scan_at", { withTimezone: true }).defaultNow().notNull(),
+    /** The claim that stops two overlapping cron runs scanning one drive. */
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    lastScanAt: timestamp("last_scan_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.provider] }), index("cloud_note_sources_due_idx").on(t.nextScanAt)]
+);
+
+/**
+ * Cloud notes: one row per doc found (or picked) in a drive. The dedupe, the notification
+ * panel row and the review dialog all read this. `dismissed` never comes back.
+ */
+export const cloudNoteFiles = pgTable(
+  "cloud_note_files",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    provider: text("provider").$type<"google" | "microsoft">().notNull(),
+    fileId: text("file_id").notNull(),
+    name: text("name").notNull(),
+    webUrl: text("web_url"),
+    modifiedAt: timestamp("modified_at", { withTimezone: true }),
+    status: text("status").$type<"found" | "queued" | "dismissed">().default("found").notNull(),
+    /** Why it looked like notes — shown as the hint in the dialog and picker. */
+    reason: text("reason"),
+    detectedBy: text("detected_by").$type<"rules" | "decision" | "picked">().default("rules").notNull(),
+    /** Found by the first look-back, not as a new doc: auto-extract never runs on these. */
+    fromBackfill: integer("from_backfill").default(0).notNull(),
+    captureJobId: uuid("capture_job_id"),
+    /** Stamped once the toast has fired, so it fires once across devices. */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("cloud_note_files_user_file_uidx").on(t.userId, t.provider, t.fileId),
+    index("cloud_note_files_user_status_idx").on(t.userId, t.status),
+  ]
+);
+
 export const gmailConnections = pgTable(
   "gmail_connections",
   {
@@ -2093,6 +3975,13 @@ export const gmailConnections = pgTable(
     /** Last time this connection produced a usable access token. */
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     ...syncStateColumns(),
+    /**
+     * The Google page's per-feature switches. Each pauses only its own lane of the sync
+     * (`syncGoogleConnection`); the connection itself stays armed, so turning meetings off no
+     * longer stops background contacts sync or email-activity logging with it.
+     */
+    calendarSyncEnabled: integer("calendar_sync_enabled").default(1).notNull(),
+    contactsSyncEnabled: integer("contacts_sync_enabled").default(1).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -2127,6 +4016,9 @@ export const outlookConnections = pgTable(
     /** Last time this connection produced a usable access token. */
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     ...syncStateColumns(),
+    /** The Microsoft page's per-feature switches, as on `gmailConnections` (v194). */
+    calendarSyncEnabled: integer("calendar_sync_enabled").default(1).notNull(),
+    contactsSyncEnabled: integer("contacts_sync_enabled").default(1).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -2138,6 +4030,125 @@ export const outlookConnections = pgTable(
   ]
 );
 
+/**
+ * An iCloud CalDAV connection.
+ *
+ * Shaped like `gmail_connections` / `outlook_connections` — same status column, same
+ * `syncStateColumns()` — so `provider-connections.ts` can treat all three alike. The
+ * difference is the credential: Apple has no OAuth for CalDAV, so this holds an
+ * app-specific password the user generated at appleid.apple.com, encrypted at rest.
+ * It is long-lived and revocable only by the user, at Apple.
+ */
+export const appleConnections = pgTable(
+  "apple_connections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull().unique(),
+    /** The Apple ID itself, which is also the calendar owner's address for self-detection. */
+    emailAddress: text("email_address").notNull(),
+    appPasswordEncrypted: text("app_password_encrypted").notNull(),
+    /** Resolved once at connect time; re-resolved only on a reconnect. */
+    principalUrl: text("principal_url"),
+    calendarHomeUrl: text("calendar_home_url"),
+    /**
+     * Always null. Apple grants no scopes for a CalDAV app-specific password — this column
+     * exists only so the shared claim SQL in `provider-connections.ts` (which does
+     * `RETURNING id, user_id, email_address, scopes, sync_cursor, sync_failures` for every
+     * provider, and whose header explicitly rejects per-provider branching) can stay
+     * provider-agnostic. A dead column costs less than a special case.
+     */
+    scopes: text("scopes"),
+    /** Same two values, same reasoning, as the other connection tables. */
+    status: text("status").$type<"active" | "needs_reauth">().default("active").notNull(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    ...syncStateColumns(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("apple_connections_user_idx").on(t.userId),
+    index("apple_connections_due_idx").on(t.nextSyncAt).where(sql`next_sync_at is not null`),
+  ]
+);
+
+/**
+ * One row per calendar Orbit could read, for every provider.
+ *
+ * Before this, the cursor lived on the connection and each provider synced exactly one
+ * calendar — Google's `primary`, Graph's default. iCloud accounts routinely hold several with
+ * no obvious primary, so the choice becomes the user's and the cursor moves down here.
+ *
+ * `provider` + `connectionId` rather than a foreign key: the three connection tables are
+ * separate by design (see `provider-connections.ts`), so there is no single parent to
+ * reference. Deletes are handled explicitly in `user-data.ts`.
+ */
+export const calendarSources = pgTable(
+  "calendar_sources",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    provider: text("provider").$type<"google" | "microsoft" | "apple">().notNull(),
+    connectionId: uuid("connection_id").notNull(),
+    /** The provider's own id: `primary`, a Graph calendar id, or a CalDAV collection path. */
+    calendarId: text("calendar_id").notNull(),
+    displayName: text("display_name"),
+    color: text("color"),
+    /** True for subscribed and other people's calendars. Sub-project 2 must not write to these. */
+    readOnly: integer("read_only").notNull().default(0),
+    enabled: integer("enabled").notNull().default(1),
+    syncCursor: jsonb("sync_cursor").$type<CalendarSyncCursor>(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("calendar_sources_user_idx").on(t.userId),
+    uniqueIndex("calendar_sources_conn_cal_uidx").on(t.connectionId, t.calendarId),
+  ]
+);
+
+/** `response` is the guest's own RSVP (accepted / tentative / declined / needsAction); absent on older rows. */
+export type CalendarEventAttendee = { name: string; email: string; contactId: string | null; response?: string | null };
+
+/**
+ * A mirror of the near calendar — two days back to two weeks ahead — rewritten on every sync
+ * pass (`src/lib/calendar-events.ts`). Not history: `interactions` is that. This is what
+ * "what's on tomorrow" and "prep me for my 3pm" read without a Google round-trip.
+ */
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => calendarSources.id, { onDelete: "cascade" }),
+    /** The provider's per-INSTANCE id. A recurring series shares one iCalUID across instances. */
+    providerEventId: text("provider_event_id").notNull(),
+    icalUid: text("ical_uid"),
+    seriesId: text("series_id"),
+    title: text("title").notNull().default(""),
+    startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+    endAt: timestamp("end_at", { withTimezone: true }),
+    allDay: boolean("all_day").notNull().default(false),
+    location: text("location"),
+    /** The invite's description as plain text, capped — the agenda the summarizer checks against. */
+    agenda: text("agenda"),
+    conferenceUrl: text("conference_url"),
+    conferenceKind: text("conference_kind"),
+    attendees: jsonb("attendees").$type<CalendarEventAttendee[]>().notNull().default([]),
+    attendeeCount: integer("attendee_count").notNull().default(0),
+    guestsHidden: boolean("guests_hidden").notNull().default(false),
+    selfResponse: text("self_response"),
+    organizerEmail: text("organizer_email"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("calendar_events_source_event_uidx").on(t.sourceId, t.providerEventId),
+    index("calendar_events_user_start_idx").on(t.userId, t.startAt),
+  ]
+);
+
 export type ChatRecommendation = {
   contact_id?: string | null;
   recruiter_id?: string | null;
@@ -2145,6 +4156,11 @@ export type ChatRecommendation = {
   reason: string;
   suggested_action: string;
   draft_message: string | null;
+  /**
+   * The draft as the person last left it on the card: written on demand, edited or rewritten.
+   * Shown in place of `draft_message`, which stays the model's original. See `saveDraftEdit`.
+   */
+  edited_draft?: string | null;
 };
 
 export const chatThreads = pgTable(
@@ -2153,6 +4169,29 @@ export const chatThreads = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
     title: text("title"),
+    /** Freeform context the user types for this conversation only — never extracted into contacts. */
+    contextNote: text("context_note"),
+    /**
+     * The client turn id of the last answer the person stopped on purpose (audit L-25). A
+     * dropped connection and a Stop look the same to the server; this is how it tells them
+     * apart: only a stopped turn's question is discarded. See `markTurnStopped`.
+     */
+    stoppedTurnId: text("stopped_turn_id"),
+    /**
+     * Messages the person sent to steer the answer being written, keyed by its client turn
+     * id. The running turn reads them between lookup rounds (`readTurnSteers`); a new turn's
+     * first steer replaces the last turn's. See `addTurnSteer`.
+     */
+    pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
+    /** When the person pinned this conversation to the top of their history; null when not pinned. */
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -2161,6 +4200,29 @@ export const chatThreads = pgTable(
     index("chat_threads_user_updated_idx").on(t.userId, t.updatedAt),
   ]
 );
+
+export const orbitVoiceSessions = pgTable("orbit_voice_sessions", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  userId: text("user_id").notNull(),
+  threadId: uuid("thread_id").notNull().references(() => chatThreads.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  endedAt: timestamp("ended_at", { withTimezone: true }),
+  toolCalls: integer("tool_calls").default(0).notNull(),
+  scope: jsonb("scope").$type<Record<string, Array<[string, string]>>>().default({}).notNull(),
+  timeZone: text("time_zone").default("UTC").notNull(),
+  provider: text("provider").$type<VoiceProvider>().default("elevenlabs").notNull(),
+  fallback: boolean("fallback").default(false).notNull(),
+  connectedAt: timestamp("connected_at", { withTimezone: true }),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  outcome: text("outcome").$type<"starting" | "connected" | "ended" | "failed">().default("starting").notNull(),
+  /** Started as a Cosmo call (feature.cosmo released for this person then): it may apply small changes. */
+  cosmo: boolean("cosmo").default(false).notNull(),
+  /** Why this call may not apply anything more (an injection signal in a lookup). Sticky. */
+  taintedBy: text("tainted_by"),
+  /** Changes this call applied without a click; capped by VOICE_AUTO_APPLY_CAP. */
+  autoApplied: integer("auto_applied").default(0).notNull(),
+}, (t) => [index("orbit_voice_sessions_user_idx").on(t.userId), index("orbit_voice_sessions_thread_idx").on(t.threadId)]);
 
 export const chatMessages = pgTable(
   "chat_messages",
@@ -2188,11 +4250,86 @@ export const chatMessages = pgTable(
     attachedContacts: jsonb("attached_contacts")
       .$type<Array<{ id: string; name: string }>>()
       .default([]),
+    /**
+     * The stages this answer actually ran — see `ChatStep` in `@/lib/chat-stream-protocol`.
+     *
+     * Persisted rather than recomputed because it is a record of one particular run: the
+     * counts, durations and people it names describe the network as it was when the
+     * question was asked. Re-deriving it later would quietly answer a different question.
+     */
+    activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
+    /**
+     * Every source this answer actually cited, keyed by its `[eN]` id — see
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
+     */
+    evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
+    /**
+     * Actions this answer PROPOSED — log a note, set a reminder, schedule a follow-up —
+     * never ones it took. See `@/lib/chat-proposed-actions` for the shape and validation, and
+     * `commitProposedAction` (@/actions/chat-actions) for the only path that turns one into a
+     * real write, which always starts with a person's own click.
+     */
+    proposedActions: jsonb("proposed_actions").$type<StoredProposedActionRecord[]>().default([]),
+    /** Thumbs on the answer. Null until the user says something. */
+    feedback: text("feedback").$type<"up" | "down">(),
+    /** The optional note a thumbs-down can carry. */
+    feedbackNote: text("feedback_note"),
+    /**
+     * Whether this answer answered — see `labelAnswer` in `@/lib/chat-abstention`. Assistant
+     * rows only; null on user rows and on answers stored before v182.
+     */
+    answerOutcome: text("answer_outcome").$type<"answered" | "partial" | "abstained">(),
+    /**
+     * The next questions this answer offered — rule-derived by `deriveFollowUps`, never
+     * model-written. Stored so the chips survive a reload; empty on rows from before v196.
+     */
+    followUps: jsonb("follow_ups").$type<string[]>().default([]),
+    /**
+     * The id the client minted for the turn that wrote this question, so a Stop that reaches
+     * the server after the question was saved can find and discard it. Null on assistant rows,
+     * versioned turns and every row from before SCHEMA_VERSION 174. Assistant proposal
+     * rows may carry chat/voice origin markers; finalized voice turns carry their session
+     * and transcript revision so late retries cannot overwrite a correction.
+     */
+/**
+     * Files attached to this question: their names and the text read from them (never the
+     * bytes). Only on user rows. See `@/lib/chat-attachments`.
+     */
+    attachments: jsonb("attachments").$type<ChatAttachment[]>(),
+        clientTurnId: text("client_turn_id"),
+    /**
+     * Groups the versions of one turn — a user row and its assistant reply share a `slot`.
+     * Every row created from SCHEMA_VERSION 80 onward gets one at insert; a row from before
+     * that has `slot` null and is its own slot, backfilled the first time it is edited or
+     * regenerated (see `resolveVersionTarget` in `@/lib/chat-versions`). Only the LAST turn
+     * in a thread ever grows more than one version — editing an older turn discards what
+     * came after it instead (see `chat-versions.ts`).
+     */
+    slot: uuid("slot"),
+    version: integer("version").default(1).notNull(),
+    /**
+     * Which version of its slot is the one shown and the one prior-turn context reads. A
+     * new version is inserted INACTIVE and flipped in one statement once its answer is
+     * ready, so a stopped or failed regenerate leaves the version it was replacing active.
+     */
+    isActive: boolean("is_active").default(true).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     index("chat_messages_thread_idx").on(t.threadId),
     index("chat_messages_user_idx").on(t.userId),
+    index("chat_messages_slot_idx").on(t.slot),
+    // Guards the version-flip statement rather than application logic: two regenerate
+    // clicks racing to claim "version 2" of the same slot can only ever produce one row —
+    // one PER ROLE, since a version is a pair, a user row and an assistant row, both
+    // legitimately sharing the same (slot, version).
+    uniqueIndex("chat_messages_slot_version_role_uidx")
+      .on(t.slot, t.version, t.role)
+      .where(sql`slot is not null`),
+    // ADMIN_V2_STATEMENTS: the activity union's per-account time scan.
+    index("chat_messages_user_created_idx").on(t.userId, t.createdAt),
   ]
 );
 
@@ -2215,10 +4352,11 @@ export const usageEvents = pgTable(
     userId: text("user_id").notNull(),
     /** Dotted call-site id, e.g. "capture.parse", "chat.answer", "search.embed". */
     operation: text("operation").notNull(),
-    provider: text("provider").$type<"gemini" | "openai" | "anthropic" | "wispr">().notNull(),
+    /** "typesafe" is the decision model (Jev), which is not a selectable chat provider. */
+    provider: text("provider").$type<"gemini" | "openai" | "anthropic" | "openrouter" | "typesafe" | "deepgram">().notNull(),
     model: text("model").notNull(),
     kind: text("kind")
-      .$type<"completion" | "multimodal" | "embedding" | "transcription">()
+      .$type<"completion" | "multimodal" | "embedding" | "transcription" | "decision">()
       .notNull(),
     /**
      * Null means the provider did not report a count — Whisper bills per second of audio
@@ -2234,6 +4372,16 @@ export const usageEvents = pgTable(
      * blank cell beats a confidently wrong dollar figure.
      */
     estimatedCostMicros: integer("estimated_cost_micros"),
+    /** Hosted web searches the call ran (`webSearchJson`); null for every other call. */
+    webSearches: integer("web_searches"),
+    /**
+     * Whether `estimated_cost_micros` is Orbit's own estimate from `ai-pricing.ts` or a
+     * figure the provider reported. OpenRouter returns `usage.cost` on every response;
+     * `ai-pricing.ts` has no OpenRouter slugs at all and is known to run about 5× low for
+     * the ones it does have, so blending the two in one column without a source would make
+     * that error invisible.
+     */
+    costSource: text("cost_source").$type<"estimated" | "reported">().default("estimated").notNull(),
     /**
      * Whose key paid for it. "orbit" = one of Orbit's managed keys, which the AI gate issues
      * only to Lifetime and demo accounts; every row of it counts against the account's
@@ -2254,6 +4402,79 @@ export const usageEvents = pgTable(
 );
 
 /**
+ * One submitted provider batch (`src/lib/ai-batch.ts`).
+ *
+ * Background work — LinkedIn enrichment, timeline events, the recruiter scan — is nobody's
+ * foreground, and every provider bills a batch at half price. The trade is latency: results
+ * arrive minutes to a day later, so the work has to survive being left half-done, which is
+ * what this row is. It holds what the results have to be mapped back onto (`payload`), what
+ * the provider needs deleting afterwards (`provider_meta`), and the estimate the managed
+ * allowance reserves while the batch is in flight.
+ */
+export const aiBatchJobs = pgTable(
+  "ai_batch_jobs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /** The `operation` every request in this batch records, e.g. "recruiter.scan". */
+    operation: text("operation").notNull(),
+    provider: text("provider").$type<"gemini" | "openai" | "anthropic">().notNull(),
+    model: text("model").notNull(),
+    /** Whose key paid, exactly as `usage_events` means it. */
+    keyOwner: text("key_owner").$type<"user" | "orbit">().notNull(),
+    /** The provider's own id for the batch. */
+    providerBatchId: text("provider_batch_id").notNull(),
+    /**
+     * submitted → the provider has it; applied → results written back; failed/cancelled are
+     * terminal and hand the work back to the feature's ordinary path.
+     */
+    status: text("status").$type<"submitted" | "applied" | "failed" | "cancelled">().notNull().default("submitted"),
+    requestCount: integer("request_count").notNull(),
+    /** Pessimistic estimate at batch prices; the managed allowance counts it while in flight. */
+    estCostMicros: integer("est_cost_micros"),
+    /** What the applier needs to map each `custom_id` back onto (contact ids, sender rows…). */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    /** Provider-side leftovers to delete once results are in (OpenAI's input/output files). */
+    providerMeta: jsonb("provider_meta").$type<Record<string, string>>(),
+    attempts: integer("attempts").notNull().default(0),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("ai_batch_jobs_user_idx").on(t.userId, t.status),
+    index("ai_batch_jobs_status_idx").on(t.status, t.createdAt),
+    uniqueIndex("ai_batch_jobs_provider_batch_uidx").on(t.provider, t.providerBatchId),
+  ]
+);
+
+/**
+ * AI answers keyed by exactly what was asked (`src/lib/ai-result-cache.ts`).
+ *
+ * For call sites whose answer is a pure function of their inputs and gets asked again: the
+ * recruiter classifier on a re-scan, the extension re-reading a profile it read yesterday,
+ * a follow-up draft sheet reopened. `input_hash` covers the operation's prompt version and
+ * every input, so a changed prompt or new mail is a miss by construction. Pruned after 30
+ * days by the process-stalled sweep; per-user, and purged with the account's AI data.
+ */
+export const aiResultCache = pgTable(
+  "ai_result_cache",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    operation: text("operation").notNull(),
+    inputHash: text("input_hash").notNull(),
+    result: jsonb("result").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("ai_result_cache_key_uidx").on(t.userId, t.operation, t.inputHash),
+    index("ai_result_cache_created_idx").on(t.createdAt),
+  ]
+);
+
+/**
  * Privileged admin actions. Small by construction — the admin console performs exactly two
  * kinds of write: comping a plan, and revealing one redacted record.
  *
@@ -2268,6 +4489,7 @@ export const usageEvents = pgTable(
  *   onboarding.reset · integration.disconnect · calendar.enable · calendar.disable
  *   account.suspend · account.unsuspend · account.delete
  *   export.download
+ *   account.view · contact.view · auth.sign_in_link
  */
 export const adminAuditLog = pgTable(
   "admin_audit_log",
@@ -2291,6 +4513,39 @@ export const adminAuditLog = pgTable(
     // action, filtered on created_at) — the only admin-console query that leads with
     // admin_user_id. Runs on every account-inspector page view.
     index("admin_audit_log_admin_target_idx").on(t.adminUserId, t.targetUserId, t.createdAt),
+  ]
+);
+
+/**
+ * What an account holder did to their own account's security surface (audit L-23): API keys
+ * created and revoked, data exported, accounts connected and disconnected, the plan changing,
+ * and the account being deleted. The admin console's own actions stay in `admin_audit_log`.
+ *
+ * Keyed by `subject_user_id`, not `user_id`, on purpose, for the reason `admin_audit_log`
+ * uses `target_user_id`: the row recording a self-deletion has to outlive the deletion, so
+ * this table is outside the purge sweep. It holds ids and labels only — never a token, a key,
+ * an email body or anyone's contact data.
+ *
+ * Action names, all written through `src/lib/account-audit.ts`:
+ *   api_key.create · api_key.revoke · data.export · account.delete
+ *   integration.connect · integration.disconnect · plan.change · webhook.secret_rotate
+ */
+export const accountAuditLog = pgTable(
+  "account_audit_log",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    subjectUserId: text("subject_user_id").notNull(),
+    /** Who did it: the person, or a system path acting for them (Stripe, Clerk). */
+    actor: text("actor").$type<"user" | "stripe" | "clerk" | "system">().notNull(),
+    action: text("action").notNull(),
+    resourceType: text("resource_type"),
+    resourceId: text("resource_id"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().default({}).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("account_audit_log_subject_idx").on(t.subjectUserId, t.createdAt),
+    index("account_audit_log_action_idx").on(t.action, t.createdAt),
   ]
 );
 
@@ -2349,6 +4604,70 @@ export const apiKeys = pgTable(
     index("api_keys_user_idx").on(t.userId),
   ]
 );
+
+/**
+ * A message an assistant wrote, waiting for the user to approve or reject it.
+ *
+ * THE TABLE IS THE SAFETY CONTROL, not a queue for convenience. The MCP server has a
+ * `request_send` tool and no send tool: an agent can only ever write a row here, and the
+ * transition from row to sent email happens in a Clerk-authenticated server action a human
+ * triggers, after reading the recipient and the body. An agent talked into exfiltration by a
+ * poisoned note still cannot send anything — it can only ask, visibly, in the user's own
+ * inbox of pending drafts.
+ *
+ * It is NOT `outreach_messages`. Those hang off a prospect and a campaign, so reusing them
+ * would mean inventing a fake campaign per conversation. But sent rows here DO count toward
+ * the same daily send limit (`countSendsToday`), or an assistant would be a way around a cap
+ * the rest of the product respects.
+ */
+export const agentSendRequests = pgTable(
+  "agent_send_requests",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /** Null when the agent wrote to an address that is not in the user's network. */
+    contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    channel: text("channel").$type<"email">().default("email").notNull(),
+    toEmail: text("to_email").notNull(),
+    subject: text("subject"),
+    body: text("body").notNull(),
+    /**
+     * pending → sending → sent, or pending → rejected | expired.
+     *
+     * A send that fails goes back to `pending` with `error_message` set, because the usual
+     * cause is a mailbox that is not connected yet and the draft should survive being fixed.
+     * `failed` is therefore reserved rather than written — kept in the union so a future
+     * terminal failure has a name and does not get spelled as something else.
+     *
+     * `sending` exists so the claim that takes a row out of `pending` is the same statement
+     * that proves nobody else has it: two approve clicks, or a click racing the expiry
+     * sweep, must not both reach Resend.
+     */
+    status: text("status")
+      .$type<"pending" | "sending" | "sent" | "rejected" | "failed" | "expired">()
+      .default("pending")
+      .notNull(),
+    /** Which assistant asked, when the client told us. Shown on the approval card. */
+    clientName: text("client_name"),
+    errorMessage: text("error_message"),
+    deliveryId: text("delivery_id"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    /**
+     * A pending draft is a standing offer to send something, so it must not stand forever:
+     * an approval clicked weeks later would send a message whose context is long gone.
+     */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("agent_send_requests_user_status_idx").on(t.userId, t.status, t.createdAt),
+    index("agent_send_requests_contact_idx").on(t.contactId),
+  ]
+);
+
+export type AgentSendRequest = typeof agentSendRequests.$inferSelect;
 
 /**
  * One scanning session, handed from a signed-in desktop to a phone that is not signed in.
@@ -2440,11 +4759,28 @@ export const captureJobs = pgTable(
     mentionPicks: jsonb("mention_picks").$type<MentionPick[]>().default([]).notNull(),
     /** `capture_photos` ids stored at upload, attached to the batch when the job saves. */
     photoIds: jsonb("photo_ids").$type<string[]>().default([]).notNull(),
+    /**
+     * SHA-256 (hex) of each ORIGINAL file this job was read from, hashed in the browser
+     * before any preparation (`src/lib/capture/file-hash.ts`). Appended per upload part.
+     *
+     * What lets a file dropped again be recognised as already captured
+     * (`findCapturedFiles`) instead of being read, billed and filed twice. A text[] with a
+     * GIN index rather than a side table because the only question ever asked of it is "do
+     * any of these hashes appear in any of this user's jobs" — an `&&` overlap, which GIN
+     * answers from the index.
+     */
+    sourceFileHashes: text("source_file_hashes").array().default(sql`'{}'`).notNull(),
     transcriptionEngine: text("transcription_engine"),
     /** The assembled corpus the model read, and its dedupe hash. Written by the runner only. */
     sourceText: text("source_text"),
     sourceHash: text("source_hash"),
     meetingSessionId: uuid("meeting_session_id"),
+    /**
+     * The `events` row this capture debriefs — set when it was opened from an event ("Log who
+     * you met"). The save marks every saved person as met on that event. Not in `input_hints`
+     * for the same reason as `mentionPicks`; a bare uuid, re-checked against the user at save.
+     */
+    eventId: uuid("event_id"),
     result: jsonb("result").$type<CaptureJobResult>(),
     decisions: jsonb("decisions").$type<CaptureDecisions>().default({}).notNull(),
     claimToken: text("claim_token"),
@@ -2460,6 +4796,9 @@ export const captureJobs = pgTable(
     index("capture_jobs_user_status_idx").on(t.userId, t.status, t.updatedAt),
     index("capture_jobs_stall_idx").on(t.status, t.updatedAt),
     index("capture_jobs_user_batch_idx").on(t.userId, t.batchGroupId),
+    index("capture_jobs_source_file_hashes_idx").using("gin", t.sourceFileHashes),
+    // ADMIN_V2_STATEMENTS (v187): the activity union's per-account time scan.
+    index("capture_jobs_user_created_idx").on(t.userId, t.createdAt),
   ]
 );
 
@@ -2576,6 +4915,9 @@ export const outboundWebhookDeliveries = pgTable(
     lastError: text("last_error"),
     lastAttemptedAt: timestamp("last_attempted_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    /** The drain that owns this row, and until when (audit M-03). See `claimDueDeliveries`. */
+    claimedBy: text("claimed_by"),
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -2619,11 +4961,16 @@ export const cronRuns = pgTable(
  * In Postgres rather than memory because a serverless instance's memory is neither shared
  * nor durable. Bounded by scopes × users; rows are tiny and reused every window.
  */
-export const rateLimitBuckets = pgTable("rate_limit_buckets", {
-  bucket: text("bucket").primaryKey(),
-  windowStartedAt: timestamp("window_started_at", { withTimezone: true }).defaultNow().notNull(),
-  count: integer("count").default(0).notNull(),
-});
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    bucket: text("bucket").primaryKey(),
+    windowStartedAt: timestamp("window_started_at", { withTimezone: true }).defaultNow().notNull(),
+    count: integer("count").default(0).notNull(),
+  },
+  // v176: `pruneRateLimitBuckets` deletes by age; a range scan, not a sequential one.
+  (t) => [index("rate_limit_buckets_window_started_idx").on(t.windowStartedAt)]
+);
 
 /**
  * One row per known ops condition (`src/lib/ops-alerts.ts`), keyed by condition id.
@@ -2881,6 +5228,11 @@ export const feedback = pgTable(
     score: integer("score"),
     text: text("text"),
     /**
+     * The subject line someone gives a new message. Required from the in-app form; older
+     * reports, PMF and churn answers have none, and readers fall back to the text.
+     */
+    subject: text("subject"),
+    /**
      * Which part of Orbit this is about, prefilled from the route and confirmable by the
      * person writing. A column rather than a `context` key because the two are different
      * things: `context` is what the SERVER observed, this is what the PERSON asserted, and
@@ -2910,6 +5262,30 @@ export const feedback = pgTable(
     statusChangedBy: text("status_changed_by"),
     /** What was done about it. Operator prose, not the user's. */
     resolutionNote: text("resolution_note"),
+    /**
+     * The AI triage pass's reading of the report — one-line summary, severity, and an earlier
+     * open report it repeats. Null until the pass has run, and for good if it never could
+     * (no operator account, AI unavailable). See `src/lib/feedback-triage.ts`.
+     */
+    triage: jsonb("triage").$type<FeedbackTriage>(),
+    /**
+     * Bonus AI credits the operator has thanked them with on this report, added up across
+     * every thank-you (each its own `adj:feedback:<id>:<uuid>` grant).
+     */
+    thanksCredits: integer("thanks_credits"),
+    /** When the reporter last opened the conversation. Operator messages after it are unread. */
+    userReadAt: timestamp("user_read_at", { withTimezone: true }),
+    /** When the operator last opened it. The reporter's messages after it are unread. */
+    operatorReadAt: timestamp("operator_read_at", { withTimezone: true }),
+    /** When the reporter last unwrapped a thank-you. Gifts sent after it are still wrapped. */
+    thanksSeenAt: timestamp("thanks_seen_at", { withTimezone: true }),
+    /**
+     * Each side's last keystroke in the conversation, for the typing dots. A row column rather
+     * than server memory because a serverless deploy has none shared between requests; "typing"
+     * means within the last few seconds (`TYPING_FRESH_MS` in feedback-thread.ts).
+     */
+    userTypingAt: timestamp("user_typing_at", { withTimezone: true }),
+    operatorTypingAt: timestamp("operator_typing_at", { withTimezone: true }),
     /** Where they were when they said it — route, plan, contact count. */
     context: jsonb("context").$type<Record<string, unknown>>().default({}).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -2951,6 +5327,12 @@ export const feedbackScreenshots = pgTable(
      * only discovers tables that carry `user_id` — a cascade alone would leave this table
      * permanently outside the leak sweep.
      */
+    /**
+     * The conversation message it was sent with; null for the opening report's screenshots.
+     * No foreign key: the messages table is created after this one, and a message only goes
+     * away with its report, whose delete already cascades here.
+     */
+    messageId: uuid("message_id"),
     userId: text("user_id").notNull(),
     /** 0-based, the order they were attached in. The gallery renders in this order. */
     position: integer("position").notNull().default(0),
@@ -2983,6 +5365,37 @@ export const feedbackScreenshots = pgTable(
 );
 
 /**
+ * The conversation on one feedback report, between the reporter and the operator.
+ *
+ * Opens when the operator first replies — the report itself is the opening message and stays
+ * on `feedback.text`. See `src/lib/feedback-thread.ts`.
+ */
+export const feedbackMessages = pgTable(
+  "feedback_messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    feedbackId: uuid("feedback_id")
+      .notNull()
+      .references(() => feedback.id, { onDelete: "cascade" }),
+    /**
+     * The REPORTER, whoever wrote this message — denormalised so the purge finds every row of
+     * a deleted account's conversations, operator replies included, and the smoke-purge sweep
+     * (which only discovers tables with `user_id`) covers the table.
+     */
+    userId: text("user_id").notNull(),
+    author: text("author").$type<"user" | "operator">().notNull(),
+    body: text("body").notNull(),
+    /** Bonus credits this operator reply carried as a thank-you; the gift card renders under it. */
+    credits: integer("credits"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("feedback_messages_feedback_idx").on(t.feedbackId, t.createdAt),
+    index("feedback_messages_user_idx").on(t.userId),
+  ]
+);
+
+/**
  * The landing page's "Interest list" — a mailing-list opt-in, not a signup gate. Anonymous,
  * so there's no `userId`: the only identity is the email itself.
  *
@@ -3006,7 +5419,14 @@ export const interestListSignups = pgTable(
     landingPath: text("landing_path"),
     /** Opaque, same convention as `user_settings.calendar_feed_token` — mints the one-click
      * unsubscribe link without exposing the row's uuid or requiring a session. */
-    unsubscribeToken: text("unsubscribe_token").notNull(),
+    /**
+     * Plaintext, only on rows written before v177 and not yet backfilled
+     * (`src/lib/interest-list-tokens.ts`). New rows keep the hash for lookups and the
+     * ciphertext for building the link again in a later email (audit L-05).
+     */
+    unsubscribeToken: text("unsubscribe_token"),
+    unsubscribeTokenHash: text("unsubscribe_token_hash"),
+    unsubscribeTokenEncrypted: text("unsubscribe_token_encrypted"),
     unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
     /**
      * Which planet the welcome email showed. Stored rather than recomputed so the note's
@@ -3027,19 +5447,98 @@ export const interestListSignups = pgTable(
      * submitted.
      */
     shareToken: text("share_token"),
+    /** Hash and ciphertext of the share token; the plaintext above only on pre-v177 rows. */
+    shareTokenHash: text("share_token_hash"),
+    shareTokenEncrypted: text("share_token_encrypted"),
     /**
      * The row whose share link brought this signup in — the referrer's `id`. Written once,
      * on insert, never on a rejoin. No FK, like every other cross-row reference here.
      */
     referredById: uuid("referred_by_id"),
+    /**
+     * The highest referral tier (its `at`) this row has been mailed about. Raised with a
+     * conditional update before the mail goes out, so each tier is mailed once (audit L-20).
+     */
+    referralTierMailed: integer("referral_tier_mailed").notNull().default(0),
+    /**
+     * The name on the pass, collected in the join's second step. Null until then — and for
+     * every row from before the step existed, and for anyone who left after step one.
+     * Written once (`saveInterestListNameCore` only fills a null), so a shared link cannot
+     * be used to rename someone.
+     */
+    firstName: text("first_name"),
+    lastName: text("last_name"),
+    /**
+     * The public referral path, `/waitlist/<slug>`: the address's local part, with a numeric
+     * suffix when two addresses share one (`sam`, `sam-2`). Claimed lazily by
+     * `claimReferralSlug` the first time a ticket is read, so rows from before it existed get
+     * one too. Never changes once set — links already sent must keep working — and is kept
+     * after someone leaves, so their old link cannot be re-issued to a stranger.
+     */
+    referralSlug: text("referral_slug"),
+    /**
+     * How many times this person opened their own pass (`?me=` / re-entered their email to
+     * see standing). Debounced in `recordPassCheck` so a refresh or the progress poll cannot
+     * inflate it. Null `passLastCheckedAt` means they have never come back to look.
+     */
+    passCheckCount: integer("pass_check_count").default(0).notNull(),
+    passLastCheckedAt: timestamp("pass_last_checked_at", { withTimezone: true }),
+    /**
+     * When an operator adds someone from an in-person event, the event name shown in the
+     * welcome email ("you filled out the interest form at …"). Null for ordinary web signups.
+     */
+    signupEventLabel: text("signup_event_label"),
+    /** The per-tab analytics session id at join time (the beacon's `pv_sid`), when the page sent one. */
+    joinSessionId: text("join_session_id"),
+    /** The account this person became, set when an invite is claimed. Replaces the email-equality join. */
+    userId: text("user_id"),
+    /** When that happened. Time-to-convert from the waitlist is `converted_at - created_at`. */
+    convertedAt: timestamp("converted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
     uniqueIndex("interest_list_signups_email_uidx").on(t.email),
+    uniqueIndex("interest_list_signups_referral_slug_uidx").on(t.referralSlug),
     uniqueIndex("interest_list_signups_token_uidx").on(t.unsubscribeToken),
     index("interest_list_signups_created_idx").on(t.createdAt),
     uniqueIndex("interest_list_signups_share_token_uidx").on(t.shareToken),
+    uniqueIndex("interest_list_signups_unsub_hash_uidx").on(t.unsubscribeTokenHash),
+    uniqueIndex("interest_list_signups_share_hash_uidx").on(t.shareTokenHash),
     index("interest_list_signups_referred_by_idx").on(t.referredById),
+  ]
+);
+
+/**
+ * One row per voter in the waitlist page's feature poll. `voterKey` is the identity:
+ * `signup:<interest_list_signups.id>` when the visitor came in on a resolving `?me=` pass,
+ * otherwise `cookie:<id>` from the `wp_voter` cookie. It is unique, so a vote is an upsert
+ * and changing your mind moves the row rather than adding one.
+ *
+ * `optionId` is validated against `POLL_OPTIONS` in `lib/waitlist-poll.ts` before insert, and
+ * is deliberately not constrained here: the option list is code, and retiring an option
+ * must not need a migration. Votes for an id no longer listed are ignored by the tally.
+ * `signupId` has no FK, like every other cross-row reference in the interest-list tables.
+ */
+export const waitlistPollVotes = pgTable(
+  "waitlist_poll_votes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** The voter's top pick (most stars; ties to authored order). Kept for the admin console
+     * and older readers; the tally reads `stars`. */
+    optionId: text("option_id").notNull(),
+    voterKey: text("voter_key").notNull(),
+    signupId: uuid("signup_id"),
+    /**
+     * Stars per option id, e.g. `{"network-chat": 2, "events": 1}` (v134). Null on votes cast
+     * before stars existed: those count as the whole base budget on `option_id`.
+     */
+    stars: jsonb("stars").$type<Record<string, number>>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("waitlist_poll_votes_voter_uidx").on(t.voterKey),
+    index("waitlist_poll_votes_option_idx").on(t.optionId),
   ]
 );
 
@@ -3136,6 +5635,8 @@ export type BillingEventKind =
   | "churn"
   | "reactivation"
   | "lifetime"
+  /** A $5 credit pack (pricing v2): one-time cash, never MRR. */
+  | "credit_pack"
   | "payment"
   | "refund"
   | "payment_failed";
@@ -3217,7 +5718,12 @@ export const gateEvents = pgTable(
     userId: text("user_id").notNull(),
     /** A `FeatureKey` from `@/lib/entitlements`, or "contacts" for the free cap. */
     feature: text("feature").notNull(),
-    plan: text("plan").$type<"free" | "orbit" | "lifetime">().notNull(),
+    plan: text("plan").$type<"free" | "orbit" | "max" | "lifetime">().notNull(),
+    /**
+     * The cheapest plan that would have let them through (`unlockPlanFor`). Null on rows
+     * written before pricing v2.
+     */
+    unlockPlan: text("unlock_plan").$type<"free" | "orbit" | "max">(),
     /** Route or action that hit the wall, for locating it in the product. */
     context: jsonb("context").$type<Record<string, unknown>>().default({}).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -3225,7 +5731,112 @@ export const gateEvents = pgTable(
   (t) => [
     index("gate_events_feature_created_idx").on(t.feature, t.createdAt),
     index("gate_events_user_created_idx").on(t.userId, t.createdAt),
+    // ADMIN_V2_STATEMENTS (v187): the retention prune deletes by created_at.
+    index("gate_events_created_idx").on(t.createdAt),
   ]
+);
+
+/**
+ * Managed-AI credits (pricing v2). 1 credit = $0.01 of model cost at Orbit's provider rates,
+ * stored as cost-micros (1 credit = 10,000 micros) so a settlement is exact to the call.
+ *
+ * One row per grant: a cycle's allowance, a purchased pack, or an admin adjustment. The grant
+ * rows ARE the balance — there is no denormalised total to drift. Spendable credit is the sum
+ * of `micros_remaining` over active grants that are usable right now:
+ *  - allowance: inside [period_start, period_end); it never rolls over.
+ *  - pack: while the account is on a plan with managed AI. A downgrade FREEZES packs by this
+ *    rule alone — nothing is written, so a resubscribe finds them exactly as they were.
+ *  - starter: always (a Free account's one-time grant, `starter:<user>`).
+ * Consumption spends allowance first, then starter, then adjustments, then packs oldest-first.
+ *
+ * `grant_key` is the idempotency key: `pack:cs:<checkout session>` for a pack (so a retried
+ * webhook grants once), `allowance:<user>:<period start>` for an allowance.
+ *
+ * `user_id` is nullable so "delete all my data" (which keeps the account) can anonymise the
+ * rows the way it anonymises `billing_events`. Deleting the account itself deletes them
+ * (audit M-09): their keys embed the account id, and the money record is `billing_events`.
+ */
+export const creditGrants = pgTable(
+  "credit_grants",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id"),
+    kind: text("kind").$type<"allowance" | "starter" | "pack" | "adjustment">().notNull(),
+    grantKey: text("grant_key").notNull(),
+    /** The plan whose allowance this is (allowance rows only). */
+    plan: text("plan").$type<"free" | "orbit" | "max" | "lifetime">(),
+    microsGranted: integer("micros_granted").notNull(),
+    microsRemaining: integer("micros_remaining").notNull(),
+    periodStart: timestamp("period_start", { withTimezone: true }),
+    periodEnd: timestamp("period_end", { withTimezone: true }),
+    /** What the buyer paid, in cents (packs only) — the liability is priced from this. */
+    amountCents: integer("amount_cents"),
+    /** The Stripe object behind a pack (`cs_…`), so a refund or dispute can find it. */
+    stripeRef: text("stripe_ref"),
+    status: text("status").$type<"active" | "revoked">().default("active").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    revokedReason: text("revoked_reason"),
+    /** Unused micros taken back by the revocation. */
+    microsRevoked: integer("micros_revoked"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("credit_grants_key_uidx").on(t.grantKey),
+    index("credit_grants_user_idx").on(t.userId, t.kind, t.status),
+    index("credit_grants_stripe_ref_idx").on(t.stripeRef),
+  ]
+);
+
+/**
+ * One row per account that has ever held credits. It carries no balance: it exists to be
+ * LOCKED. Placing a hold first touches this row inside the same atomic batch, so two
+ * concurrent calls for one account serialise and the second sees the first's hold. That is
+ * the whole in-flight guard — at zero credits at most the one call already running finishes.
+ */
+export const creditAccounts = pgTable("credit_accounts", {
+  userId: text("user_id").primaryKey(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * A managed-AI call in flight: its estimated cost is held against the balance until the
+ * call settles at its real token cost, then the row is deleted. A hold whose call died
+ * without settling simply expires — it is never charged.
+ */
+export const creditHolds = pgTable(
+  "credit_holds",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    micros: integer("micros").notNull(),
+    operation: text("operation").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    index("credit_holds_user_idx").on(t.userId, t.expiresAt),
+    index("credit_holds_expires_idx").on(t.expiresAt),
+  ]
+);
+
+/**
+ * Per-plan monthly meters that are counts rather than money or audio seconds: hosted Apollo
+ * enrichments today. One row per (user, meter, period), incremented atomically with a
+ * conditional upsert so the cap holds under concurrency. `period_key` is `YYYY-MM` (UTC).
+ */
+export const planMeterUsage = pgTable(
+  "plan_meter_usage",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    meter: text("meter").$type<"hosted_enrichment">().notNull(),
+    periodKey: text("period_key").notNull(),
+    used: integer("used").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("plan_meter_usage_uidx").on(t.userId, t.meter, t.periodKey)]
 );
 
 /**
@@ -3259,6 +5870,129 @@ export const constellationSettings = pgTable("constellation_settings", {
   /** Inbound/outbound `linkedin_message` counts a contact needs to qualify on messages alone. */
   minInboundMessages: integer("min_inbound_messages").notNull().default(3),
   minOutboundMessages: integer("min_outbound_messages").notNull().default(3),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  /** The admin who last changed it. Kept for the audit trail's benefit, not read by the app. */
+  updatedBy: text("updated_by"),
+});
+
+/**
+ * Site-wide switches an operator flips from the admin console. A single row, pinned by a
+ * CHECK the way `constellation_settings` is.
+ *
+ * `stealth_enabled` is null until an admin first touches it, and null defers to the
+ * `SITE_STEALTH` env var — so a deployment that has never been toggled keeps behaving the
+ * way its environment says. `stealth_since` is when stealth was last switched ON: accounts
+ * created after it need an invitation to get in (`src/lib/site-access.ts`).
+ */
+/**
+ * The brand color Orbit learned for a company or school outside the curated table in
+ * `src/lib/brand-colors.ts` — from the organization's own website icon, or the official
+ * color Wikidata records for it. Global rather than per user: an organization's color is a
+ * public fact, and learning Acme's color once serves everyone who knows someone there.
+ *
+ * `name_key` is `normalizeCompanyName` (trimmed, lowercased, whitespace collapsed), which
+ * SQL can compute too, so a user's companies and schools join to it without a round trip.
+ * A lookup that found nothing is still a row (`hex` null), so it is not retried on every
+ * page load; `src/lib/org-brand-learn.ts` retries those after a while.
+ */
+export const orgBrandColors = pgTable(
+  "org_brand_colors",
+  {
+    nameKey: text("name_key").notNull(),
+    kind: text("kind").$type<"company" | "school">().notNull(),
+    name: text("name").notNull(),
+    hex: text("hex"),
+    domain: text("domain"),
+    source: text("source").$type<"wikidata_color" | "icon" | "none">().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("org_brand_colors_key_uidx").on(t.nameKey, t.kind)]
+);
+
+/**
+ * Cross-user LinkedIn photo cache, keyed by the profile slug (`contacts.linkedin_slug`, so
+ * reads JOIN on it). Global: no user_id. `imageUrl` null = looked and found nothing. Public
+ * lookups (Unavatar, Microlink) only; never an extension capture (those stay with the
+ * account) nor a mailbox or enrichment provider's photo.
+ * A row is deleted once no contact in any account carries the slug; `blockedAt` rows stay
+ * (admin takedown) so the slug is never fetched again.
+ */
+export const linkedinAvatars = pgTable(
+  "linkedin_avatars",
+  {
+    slug: text("slug").primaryKey(),
+    imageUrl: text("image_url"),
+    source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
+    blockedAt: timestamp("blocked_at", { withTimezone: true }),
+    blockedBy: text("blocked_by"),
+  },
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
+);
+
+/**
+ * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
+ * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
+ * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
+ * contact in any account has the address; `blockedAt` rows stay (admin takedown).
+ */
+export const emailAvatars = pgTable("email_avatars", {
+  emailHash: text("email_hash").primaryKey(),
+  imageUrl: text("image_url"),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  blockedBy: text("blocked_by"),
+});
+
+/**
+ * Work history found by a public web search (`src/lib/public-work-history.ts`), shared across
+ * accounts by LinkedIn profile slug like `linkedinAvatars`: only confident web answers, never
+ * an extension capture, a typed field or an import. A blocked row (admin takedown) has no answer
+ * and stops the slug being shared or rewritten.
+ */
+export const publicWorkHistory = pgTable("public_work_history", {
+  slug: text("slug").primaryKey(),
+  answer: jsonb("answer").$type<{ headline: string | null; experiences: unknown[]; sources: Array<{ url: string; title: string | null }> }>(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  blockedBy: text("blocked_by"),
+});
+
+export const siteSettings = pgTable("site_settings", {
+  id: integer("id").primaryKey().default(1),
+  stealthEnabled: boolean("stealth_enabled"),
+  stealthSince: timestamp("stealth_since", { withTimezone: true }),
+  /**
+   * Whether the waitlist page shows its "Take it for a spin" product demo. Null means never
+   * set, which reads as ON: the switch exists to take the demo down, not to put it up.
+   */
+  waitlistDemoEnabled: boolean("waitlist_demo_enabled"),
+  /**
+   * The admin console's managed-AI switch. True = paused: Pro and Max fall back to "add your
+   * own key" and no call runs on Orbit's provider keys. Null = never set, which reads as
+   * running everywhere (`managedAiPausedDefault`). The `ORBIT_MANAGED_AI=off` env kill switch
+   * still wins over this.
+   */
+  managedAiPaused: boolean("managed_ai_paused"),
+  /**
+   * The admin console's web-search switch. True = no hosted web search runs for anyone, on
+   * any key (`src/lib/web-search-budget.ts`). Null = never set, which reads as running.
+   */
+  webSearchPaused: boolean("web_search_paused"),
+  /** Orbit Voice is opt-in, including for admins. No row/null means off. */
+  orbitVoiceEnabled: boolean("orbit_voice_enabled").default(false),
+  orbitVoiceChangedAt: timestamp("orbit_voice_changed_at", { withTimezone: true }),
+  orbitVoiceConfig: jsonb("orbit_voice_config").$type<VoiceConfig>(),
+  orbitVoiceHealth: jsonb("orbit_voice_health").$type<VoiceHealthMap>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   /** The admin who last changed it. Kept for the audit trail's benefit, not read by the app. */
   updatedBy: text("updated_by"),
@@ -3594,8 +6328,11 @@ export const extensionUsage = pgTable("extension_usage", {
     .notNull(),
   aiCount: integer("ai_count").default(0).notNull(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  /** First authenticated request ever. Written once; `window_started_at` is overwritten every minute. */
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
+  /** The extension build that made the latest request (`X-Orbit-Extension-Version`), semver only. */
+  version: text("version"),
 });
-
 
 /* ==================================================================================
  * Events — conferences, meetups and parties you attended.
@@ -3810,7 +6547,7 @@ export const eventAttendees = pgTable(
     attendeeRole: text("attendee_role").$type<"attendee" | "host" | "speaker">(),
     /** Which acquisition path produced this row. Rendered as a badge, so it must be honest. */
     source: text("source")
-      .$type<"paste" | "csv" | "screenshot" | "page" | "calendar" | "luma" | "eventbrite">()
+      .$type<"paste" | "csv" | "screenshot" | "page" | "calendar" | "extension" | "luma" | "eventbrite">()
       .default("paste")
       .notNull(),
     /** The provider's own guest id, where there is one. */
@@ -4006,6 +6743,65 @@ export const eventProviderConnections = pgTable(
 );
 
 /**
+ * Every connector credential that is not Gmail or Outlook.
+ *
+ * One table with a `connector_id` discriminator, unlike `gmail_connections` /
+ * `outlook_connections`, which are byte-identical twins kept apart only because migrating
+ * them is a one-way door (see `provider-connections.ts`). Nothing here is deployed yet, so
+ * the generic shape costs nothing and saves ~20 near-identical tables.
+ *
+ * `capabilities` is the enabled-capability list, and the reason write-back is opt-in: a
+ * connection can hold a scope without Orbit acting on it, so revoking a capability is a row
+ * update rather than an OAuth round trip.
+ */
+export const connectorConnections = pgTable(
+  "connector_connections",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /** Matches a `ConnectorManifest.id` in `src/lib/connectors/registry.ts`. */
+    connectorId: text("connector_id").notNull(),
+    authKind: text("auth_kind")
+      .$type<"oauth2" | "api_key" | "dav_password" | "api_token">()
+      .notNull(),
+    /** Account name or workspace, shown so a user can tell two connections apart. */
+    label: text("label"),
+    /** Remote account/workspace/portal id, when the provider has one. */
+    accountRef: text("account_ref"),
+    apiKeyEncrypted: text("api_key_encrypted"),
+    accessTokenEncrypted: text("access_token_encrypted"),
+    refreshTokenEncrypted: text("refresh_token_encrypted"),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    scopes: text("scopes"),
+    /**
+     * Enabled capability ids. Reads are written at connect time; a write capability lands
+     * here only when the user turns it on, which is what keeps Orbit from putting rows in
+     * someone else's system because a scope happened to be granted.
+     */
+    capabilities: jsonb("capabilities").$type<string[]>().default([]).notNull(),
+    /**
+     * Exactly two values, matching the Gmail/Outlook and event-provider rule: disconnecting
+     * deletes the row, so a third value nothing writes would be dead code.
+     */
+    status: text("status").$type<"active" | "needs_reauth">().default("active").notNull(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    ...syncStateColumns(),
+    // The shared helper types this as `ProviderSyncCursor`, whose shape is Google/Outlook's.
+    // A connector's cursor is its own business — a DAV ctag, a Graph delta link, an
+    // updated-since mark — so the column keeps one name and one DDL line but its own type.
+    syncCursor: jsonb("sync_cursor").$type<ConnectorSyncCursor>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("connector_connections_user_uidx").on(t.userId, t.connectorId),
+    index("connector_connections_due_idx")
+      .on(t.nextSyncAt)
+      .where(sql`next_sync_at is not null`),
+  ]
+);
+
+/**
  * One row per page view, written by `POST /api/track` from the client beacon in
  * `src/components/analytics/pageview-beacon.tsx`.
  *
@@ -4069,11 +6865,41 @@ export const pageViews = pgTable(
      */
     isBot: boolean("is_bot").notNull().default(false),
     /**
+     * Orbit's own traffic: an admin or the showcase account, or a browser an admin opted out
+     * from `/admin/analytics`. Kept rather than dropped for the same reason as `isBot`, and
+     * filtered out of every aggregate by `admin-analytics.ts`. The read side ALSO excludes
+     * admin user ids at query time, so rows from before this column existed are covered
+     * without a backfill that would have to know `ADMIN_USER_IDS` inside a migration.
+     */
+    isInternal: boolean("is_internal").notNull().default(false),
+    /**
      * Milliseconds on the page, patched best-effort by the `pagehide` beacon. NULL means
      * the beacon never landed — a tab killed, a crashed browser, a blocked request. That
      * is not zero, and summing it as zero would understate every average on the page.
      */
     dwellMs: integer("dwell_ms"),
+    /**
+     * Milliseconds until the page's content was on screen: navigation start to the moment
+     * no loading skeleton is left. Set once, best-effort, by the `load` beacon (see
+     * `src/lib/nav-timing.ts`). NULL when it was never measured — the tab was hidden, the
+     * page never settled within the cap, or the beacon was lost. Not zero.
+     */
+    loadMs: integer("load_ms"),
+    /**
+     * How `load_ms` was measured. `hard` = a full document load (from `timeOrigin`, so it
+     * includes TTFB and any cold start); `soft` = a client-side navigation (from the
+     * router's transition start). The two are different populations and are never mixed.
+     */
+    navType: text("nav_type").$type<"hard" | "soft">(),
+    /**
+     * Core Web Vitals for a document's FIRST view only (a client-side navigation has no LCP),
+     * from `useReportWebVitals` via the `vitals` beacon. Each is the largest value reported
+     * (they only grow over a page's life), NULL when never reported. CLS is stored ×1000 as
+     * an integer (`cls_milli` 100 = CLS 0.1).
+     */
+    lcpMs: integer("lcp_ms"),
+    inpMs: integer("inp_ms"),
+    clsMilli: integer("cls_milli"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -4082,6 +6908,7 @@ export const pageViews = pgTable(
     index("page_views_session_idx").on(t.sessionId, t.createdAt),
     index("page_views_visitor_idx").on(t.visitorHash, t.createdAt),
     index("page_views_country_created_idx").on(t.country, t.createdAt),
+    index("page_views_internal_created_idx").on(t.isInternal, t.createdAt),
   ]
 );
 
@@ -4114,6 +6941,7 @@ export type ChatMessage = typeof chatMessages.$inferSelect;
 export type Recruiter = typeof recruiters.$inferSelect;
 export type UserRecruiterLink = typeof userRecruiterLinks.$inferSelect;
 export type RecruiterMessage = typeof recruiterMessages.$inferSelect;
+export type RecruiterContactUnlock = typeof recruiterContactUnlocks.$inferSelect;
 export type RecruiterScanState = typeof recruiterScanState.$inferSelect;
 export type GmailConnection = typeof gmailConnections.$inferSelect;
 export type UsageEvent = typeof usageEvents.$inferSelect;
@@ -4134,6 +6962,173 @@ export type NewEventRecord = typeof events.$inferInsert;
 export type EventAttendeeRecord = typeof eventAttendees.$inferSelect;
 export type NewEventAttendeeRecord = typeof eventAttendees.$inferInsert;
 export type EventProviderConnection = typeof eventProviderConnections.$inferSelect;
+export type ConnectorConnection = typeof connectorConnections.$inferSelect;
+
+/**
+ * What an Orbit row is called in someone else's system.
+ *
+ * Write-back needs this to be an update rather than a duplicate the second time: without a
+ * recorded remote id, re-sending a follow-up creates a second task. Keyed by connection, so
+ * disconnecting and reconnecting starts clean rather than pointing at rows the new grant may
+ * not even be able to see.
+ */
+export const externalLinks = pgTable(
+  "external_links",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    connectorId: text("connector_id").notNull(),
+    /** `reminder` | `interaction` | `contact` — the Orbit side. */
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    /** The provider's id for the same thing. */
+    remoteId: text("remote_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("external_links_entity_uidx").on(
+      t.userId,
+      t.connectorId,
+      t.entityType,
+      t.entityId
+    ),
+  ]
+);
+
+export type ExternalLink = typeof externalLinks.$inferSelect;
+
+/**
+ * Pending writes to other people's systems.
+ *
+ * Deliberately the same shape and the same retry rules as `outbound_webhook_deliveries`: an
+ * at-least-once queue with a jittered ladder and a dead state. The unique index only keeps a
+ * still-`pending` row from being queued twice — a retried server action against an action
+ * already in flight is a no-op. It does NOT block re-queuing a `delivered` or `dead` row:
+ * `enqueueOutbox` revives those in place with a fresh payload (see its own doc comment),
+ * because a completed follow-up must be re-sendable and a provider outage must not
+ * permanently poison the key. What stops two DRAINS from both sending the same claimed row
+ * is the drain's own claim-with-lease (see `drainOutbox` in `src/lib/connectors/outbox.ts`),
+ * not this index.
+ *
+ * Each column here does exactly one job, deliberately. Three rounds of double-delivery bugs
+ * on this table all came from one column doing two: `next_attempt_at` was the retry schedule
+ * AND the lease AND the lock, and `attempts` was the retry counter AND the mutual-exclusion
+ * token — so `enqueueOutbox`'s perfectly reasonable `attempts: 0` reset on a revive handed a
+ * long-gone drain a token that matched a live row (ABA). Now: `next_attempt_at` means only
+ * "when to retry", `attempts` means only "how many tries so far", and ownership lives in
+ * `claimed_by`/`claimed_until`, which nothing but the claim and its release ever writes.
+ */
+export const connectorOutbox = pgTable(
+  "connector_outbox",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    connectorId: text("connector_id").notNull(),
+    /** `writeTask` | `logActivity` | `writeContact`, matching the manifest's capabilities. */
+    action: text("action").notNull(),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    payload: jsonb("payload").notNull(),
+    status: text("status")
+      .$type<"pending" | "delivered" | "failed" | "dead">()
+      .default("pending")
+      .notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    /** ONLY "when to retry". Never a lease, never a lock — see the table comment. */
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    /**
+     * The identity of the drain that currently holds this row, or NULL when nobody does.
+     *
+     * A fresh uuid per claim, never reused, so a write from a long-abandoned owner can never
+     * match a live row no matter what any business rule resets in between. Every write that
+     * follows a delivery carries `AND claimed_by = <the uuid I claimed with>`.
+     */
+    claimedBy: uuid("claimed_by"),
+    /** When that claim lapses and another drain may take the row. Always set from `now()`. */
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    /** First 200 characters only, like every other error column here. */
+    lastError: text("last_error"),
+    lastAttemptedAt: timestamp("last_attempted_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("connector_outbox_action_uidx").on(
+      t.userId,
+      t.connectorId,
+      t.action,
+      t.entityType,
+      t.entityId
+    ),
+    // The drain's only scan.
+    index("connector_outbox_due_idx").on(t.status, t.nextAttemptAt),
+  ]
+);
+
+export type ConnectorOutboxRow = typeof connectorOutbox.$inferSelect;
+
+export type EmailProviderId = "gmail" | "outlook" | "demo";
+export type EmailOrigin = "compose" | "follow_up" | "chat" | "agent" | "recruiter";
+export type EmailSendStatus = "queued" | "sending" | "sent" | "failed" | "canceled";
+export type EmailFailureKind = "auth" | "permanent" | "ambiguous" | "exhausted";
+export type EmailAttachmentRef = { blobKey: string; filename: string; contentType: string; size: number };
+
+/**
+ * One person-to-person email, from enqueue to delivery. The single path every 1:1 send in
+ * Orbit takes (spec: docs/superpowers/specs/2026-09-29-direct-email-design.md). Claim/lease
+ * columns follow `connector_outbox`: `claimed_by` + `lease_until` are evaluated on the
+ * DATABASE clock, and every post-send write is guarded on `claimed_by`.
+ */
+export const emailSends = pgTable(
+  "email_sends",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    provider: text("provider").$type<EmailProviderId>().notNull(),
+    fromEmail: text("from_email").notNull(),
+    fromName: text("from_name"),
+    to: jsonb("to_emails").$type<string[]>().notNull(),
+    cc: jsonb("cc").$type<string[]>().default([]).notNull(),
+    bcc: jsonb("bcc").$type<string[]>().default([]).notNull(),
+    subject: text("subject").notNull(),
+    bodyText: text("body_text").notNull(),
+    bodyHtml: text("body_html"),
+    contactIds: jsonb("contact_ids").$type<string[]>().default([]).notNull(),
+    origin: text("origin").$type<EmailOrigin>().notNull(),
+    originRef: text("origin_ref"),
+    idempotencyKey: text("idempotency_key"),
+    status: text("status").$type<EmailSendStatus>().default("queued").notNull(),
+    sendAt: timestamp("send_at", { withTimezone: true }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    attempts: integer("attempts").default(0).notNull(),
+    claimedBy: uuid("claimed_by"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    lastError: text("last_error"),
+    failureKind: text("failure_kind").$type<EmailFailureKind>(),
+    rfcMessageId: text("rfc_message_id").notNull(),
+    providerMessageId: text("provider_message_id"),
+    providerThreadId: text("provider_thread_id"),
+    inReplyToSendId: uuid("in_reply_to_send_id"),
+    inReplyToRfcId: text("in_reply_to_rfc_id"),
+    attachments: jsonb("attachments").$type<EmailAttachmentRef[]>().default([]).notNull(),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // Partial in the DDL (active + ambiguous rows only): a canceled or definitely-failed
+    // send frees its key so the same draft can be sent again.
+    uniqueIndex("email_sends_idempotency_uidx").on(t.userId, t.idempotencyKey),
+    // The drain's scan (partial on status = 'queued' in the DDL).
+    index("email_sends_due_idx").on(t.sendAt),
+    index("email_sends_user_created_idx").on(t.userId, t.createdAt),
+    index("email_sends_user_status_idx").on(t.userId, t.status),
+    index("email_sends_contact_ids_idx").using("gin", t.contactIds),
+  ]
+);
+
+export type EmailSendRecord = typeof emailSends.$inferSelect;
 export type EventAlias = typeof eventAliases.$inferSelect;
 export type EventCompany = typeof eventCompanies.$inferSelect;
 export type TargetCompany = typeof targetCompanies.$inferSelect;
@@ -4144,6 +7139,26 @@ export type NewContactMerge = typeof contactMerges.$inferInsert;
 export type DuplicateSuggestion = typeof duplicateSuggestions.$inferSelect;
 export type NewDuplicateSuggestion = typeof duplicateSuggestions.$inferInsert;
 export type PageView = typeof pageViews.$inferSelect;
+
+/**
+ * One number per (UTC day, metric, dimension), written by the daily rollup
+ * (`src/lib/metrics-rollup.ts`) so trend charts read a few hundred rows instead of re-scanning
+ * every event table. `dim` is '' for an undimensioned metric (never NULL, so it can sit in the
+ * primary key). Recomputed and upserted for the last three days on every run, so it is
+ * idempotent and late writes settle. KEPT FOREVER: a few dozen rows a day, no user ids, nothing
+ * to purge.
+ */
+export const metricsDaily = pgTable(
+  "metrics_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    metric: text("metric").notNull(),
+    dim: text("dim").notNull().default(""),
+    value: bigint("value", { mode: "number" }).notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.metric, t.dim] })]
+);
 export type NewPageView = typeof pageViews.$inferInsert;
 
 /* ------------------------------------------------------------------------------------
@@ -4168,7 +7183,7 @@ export const planUpgradeEvents = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
-    plan: text("plan").$type<"orbit" | "lifetime">().notNull(),
+    plan: text("plan").$type<"orbit" | "max" | "lifetime">().notNull(),
     source: text("source")
       .$type<"subscription" | "lifetime" | "comp">()
       .notNull(),
@@ -4202,3 +7217,215 @@ export const adminProviderSnapshots = pgTable(
 
 export type PlanUpgradeEventRow = typeof planUpgradeEvents.$inferSelect;
 export type AdminProviderSnapshotRow = typeof adminProviderSnapshots.$inferSelect;
+
+/**
+ * Stripe event ids whose effects have been applied — the webhook's dedupe ledger.
+ *
+ * Separate from `webhook_deliveries` on purpose: that table deliberately has NO unique index
+ * on (source, event_id), because the retry count is the most useful thing it records.
+ * Only `handled` outcomes are written here, so an event that was ignored for a reason that
+ * can change (an unattributed customer) is still re-evaluated when Stripe retries it. No user
+ * column: nothing here identifies a person.
+ */
+export const stripeProcessedEvents = pgTable("stripe_processed_events", {
+  eventId: text("event_id").primaryKey(),
+  eventType: text("event_type").notNull(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * One row per `purgeUserData` call: the ledger that makes a deletion resumable.
+ *
+ * `completed_steps` grows as each step lands, so the nightly job re-runs only what is left
+ * (every step is an idempotent WHERE-user delete). After `PURGE_MAX_ATTEMPTS` the run is
+ * marked `failed` and the ops sweep raises `purge.stuck`.
+ *
+ * `target_user_id`, not `user_id`: `scripts/smoke-purge.ts` sweeps every table with a
+ * `userId` column and requires zero rows after a purge, and this record must outlive the
+ * purge it describes — the same convention as `admin_audit_log.target_user_id`. A Clerk id
+ * is inert once the account is gone; finished runs are pruned after 30 days.
+ */
+export const dataPurgeRuns = pgTable(
+  "data_purge_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    targetUserId: text("target_user_id").notNull(),
+    categories: jsonb("categories").$type<string[]>().default([]).notNull(),
+    keepSettings: boolean("keep_settings").default(true).notNull(),
+    fullPurge: boolean("full_purge").default(false).notNull(),
+    completedSteps: jsonb("completed_steps").$type<string[]>().default([]).notNull(),
+    status: text("status").$type<"running" | "done" | "failed">().default("running").notNull(),
+    attempts: integer("attempts").default(1).notNull(),
+    lastError: text("last_error"),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).defaultNow().notNull(),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("data_purge_runs_status_attempt_idx").on(t.status, t.lastAttemptAt),
+    index("data_purge_runs_target_idx").on(t.targetUserId),
+  ]
+);
+
+export type StripeProcessedEventRow = typeof stripeProcessedEvents.$inferSelect;
+export type DataPurgeRunRow = typeof dataPurgeRuns.$inferSelect;
+
+/** One row per Gmail thread the email-insights sweep has judged. Metadata only, never a body. */
+export const emailThreads = pgTable(
+  "email_threads",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    provider: text("provider").$type<"gmail">().default("gmail").notNull(),
+    threadId: text("thread_id").notNull(),
+    lastMessageId: text("last_message_id").notNull(),
+    subject: text("subject").default("").notNull(),
+    participants: jsonb("participants").$type<string[]>().default([]).notNull(),
+    lastDirection: text("last_direction").$type<"in" | "out">().default("in").notNull(),
+    decision: text("decision").$type<ThreadDecision>().notNull(),
+    triageScore: integer("triage_score").default(0).notNull(),
+    status: text("status").$type<EmailThreadStatus>().notNull(),
+    /** The P2 extractor's claim lifecycle (same shape as capture_jobs). Unused until then. */
+    claimToken: uuid("claim_token"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    stallResumes: integer("stall_resumes").default(0).notNull(),
+    processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("email_threads_thread_uidx").on(t.userId, t.provider, t.threadId),
+    index("email_threads_pending_idx").on(t.userId, t.status).where(sql`status = 'pending_ai'`),
+  ]
+);
+
+/** What an email meant: a hiring-stage change now, jobs/news/events once the extractor lands. */
+export const emailEvents = pgTable(
+  "email_events",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    threadRowId: uuid("thread_row_id")
+      .notNull()
+      .references(() => emailThreads.id, { onDelete: "cascade" }),
+    source: text("source").$type<"rule" | "ai">().default("rule").notNull(),
+    kind: text("kind").$type<EmailEventKind>().notNull(),
+    company: text("company"),
+    role: text("role"),
+    stage: text("stage"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    summary: text("summary").notNull(),
+    evidenceQuote: text("evidence_quote").default("").notNull(),
+    confidence: real("confidence").default(0).notNull(),
+    people: jsonb("people").$type<EmailEventPerson[]>().default([]).notNull(),
+    asks: jsonb("asks").$type<string[]>().default([]).notNull(),
+    dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    // One rule-derived event per kind per thread; AI events (P2) replace by source instead.
+    uniqueIndex("email_events_rule_uidx").on(t.threadRowId, t.kind).where(sql`source = 'rule'`),
+    index("email_events_user_idx").on(t.userId, t.occurredAt),
+  ]
+);
+
+/**
+ * The person's corrections to the Recruiting board, which is a view over `email_events`: one
+ * row per company they have hidden ("Not a job") or whose stage they set by hand.
+ *
+ * Kept apart from the events on purpose. Events are rewritten by every sweep (a thread's rule
+ * event is replaced as the thread moves), and a correction written onto one would be lost the
+ * next time mail arrives on that thread — or, for a company's NEXT thread, never applied at
+ * all. Keyed by `companyKey()` (`src/lib/recruiting-board.ts`), so it follows the company.
+ */
+export const recruitingOverrides = pgTable(
+  "recruiting_overrides",
+  {
+    userId: text("user_id").notNull(),
+    companyKey: text("company_key").notNull(),
+    /** "Not a job". New mail never clears it; only "Put it back" does. */
+    hiddenAt: timestamp("hidden_at", { withTimezone: true }),
+    /** A stage set by hand. It holds until mail dated after `stageAt` says otherwise. */
+    stage: text("stage").$type<RecruiterStage>(),
+    stageAt: timestamp("stage_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.companyKey] })]
+);
+
+/**
+ * Orbit's own record of an invitation. Clerk is still the system that sends and redeems it,
+ * but it keeps no wave, no link to the waitlist row, and an admin list capped at 25 — so
+ * "how many of wave 2 signed up?" was an email match against audit-log text. One row per
+ * invitation Orbit issued (or per existing account it granted access to).
+ *
+ * `email` is lowercased and is the fallback join; `interest_list_signup_id` and
+ * `accepted_user_id` are the real keys. `wave_id` is an operator-chosen label (`w1`, `w2`).
+ * No FK on any cross-row reference, like the interest-list tables.
+ */
+export const siteInvites = pgTable(
+  "site_invites",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    email: text("email").notNull(),
+    interestListSignupId: uuid("interest_list_signup_id"),
+    waveId: text("wave_id"),
+    clerkInvitationId: text("clerk_invitation_id"),
+    source: text("source").$type<"waitlist" | "manual" | "existing_account">().notNull().default("manual"),
+    invitedBy: text("invited_by"),
+    emailed: boolean("emailed").notNull().default(false),
+    sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+    acceptedUserId: text("accepted_user_id"),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("site_invites_clerk_invitation_uidx").on(t.clerkInvitationId),
+    index("site_invites_email_idx").on(t.email),
+    index("site_invites_wave_sent_idx").on(t.waveId, t.sentAt),
+    index("site_invites_accepted_user_idx").on(t.acceptedUserId),
+  ]
+);
+
+/**
+ * Append-only product telemetry for the actions that leave no row of their own: an install,
+ * a refused action, an MCP tool call, a click that never became data. Domain tables stay the
+ * source of truth for anything they already record.
+ *
+ * `properties` holds ids, enums, counts, booleans and durations ONLY — validated against the
+ * event's zod schema in `src/lib/product-events.ts` — never note content, names, prompts,
+ * outputs, emails or URLs. `id` is the dedupe key: a retried write is the same event.
+ * `actor = 'system'` marks events no person caused, so activity counts can leave them out.
+ */
+export const productEvents = pgTable(
+  "product_events",
+  {
+    id: uuid("id").primaryKey(),
+    name: text("name").notNull(),
+    version: integer("version").notNull().default(1),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(),
+    userId: text("user_id"),
+    sessionId: text("session_id"),
+    surface: text("surface").$type<"web" | "extension" | "mcp" | "api" | "cron" | "webhook">().notNull(),
+    actor: text("actor").$type<"user" | "system">().notNull(),
+    isInternal: boolean("is_internal").notNull().default(false),
+    properties: jsonb("properties").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("product_events_name_occurred_idx").on(t.name, t.occurredAt),
+    index("product_events_user_occurred_idx").on(t.userId, t.occurredAt),
+    index("product_events_session_idx").on(t.sessionId),
+    // ADMIN_V2_STATEMENTS (v187): the retention prune deletes by created_at.
+    index("product_events_created_idx").on(t.createdAt),
+  ]
+);
+
+export type SiteInvite = typeof siteInvites.$inferSelect;
+export type NewSiteInvite = typeof siteInvites.$inferInsert;
+export type ProductEvent = typeof productEvents.$inferSelect;
+export type NewProductEvent = typeof productEvents.$inferInsert;
+export type UserProject = typeof userProjects.$inferSelect;
+export type NewUserProject = typeof userProjects.$inferInsert;

@@ -73,12 +73,15 @@ export function DictationButton({
   level,
   disabled,
   onToggle,
+  className,
 }: {
   state: DictationState;
   /** 0..1 speech energy. A MotionValue so the ring never re-renders the thread. */
   level: MotionValue<number>;
   disabled: boolean;
   onToggle: (source: "pointer" | "keyboard") => void;
+  /** Extra classes — e.g. a resting-state border where the mic sits alone rather than inline beside a text field. */
+  className?: string;
 }) {
   const reduced = usePrefersReducedMotion();
 
@@ -119,6 +122,7 @@ export function DictationButton({
           "bg-primary text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground",
         state === "requesting" && "bg-primary/12 text-primary",
         errored && "text-destructive",
+        className,
       )}
     >
       {/* The state cue, floating over the mic rather than sitting in a row under the
@@ -139,7 +143,7 @@ export function DictationButton({
               // offset leaves the bubble overlapping the pill's top border.
               "absolute bottom-full left-1/2 z-20 mb-3 -translate-x-1/2",
               "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full",
-              "border border-border/70 bg-popover px-2.5 py-1 text-[11px] text-primary shadow-md",
+              "border border-border/70 bg-popover px-2.5 py-1 text-2xs text-primary shadow-md",
               // Load-bearing: the bubble overhangs the composer and would otherwise
               // swallow clicks aimed at the text field.
               "pointer-events-none",

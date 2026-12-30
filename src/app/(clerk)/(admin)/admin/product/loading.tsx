@@ -1,3 +1,4 @@
+import { ProductSectionTabs } from "@/components/admin/admin-tabs";
 import { AdminLoading } from "@/components/admin/loading-shells";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -14,19 +15,16 @@ function ToggleRows({ count }: { count: number }) {
   );
 }
 
-/** Mirrors /admin/product: header, preview, the constellation filter, then the toggle panels. */
+/** Mirrors /admin/product (Pages): header, the tab row, the two preview cards, then the page list. */
 export default function AdminProductLoading() {
   return (
     <AdminLoading
       title="Product"
       subtitle="Loading surfaces…"
+      tabs={<ProductSectionTabs />}
       blocks={[
-        { panel: true, title: "Preview", body: <Skeleton className="h-3 w-full max-w-md" /> },
-        { panel: true, title: "Constellation", height: "h-44" },
-        { panel: true, title: "Pages", body: <ToggleRows count={4} /> },
-        { panel: true, title: "Dashboard cards", body: <ToggleRows count={3} /> },
-        { panel: true, title: "Widgets", body: <ToggleRows count={1} /> },
-        { panel: true, title: "Settings sections", body: <ToggleRows count={3} /> },
+        { panel: true, title: "Preview", body: <Skeleton className="h-10 w-full max-w-xl" /> },
+        { panel: true, title: "Pages, in sidebar order", body: <ToggleRows count={8} /> },
       ]}
     />
   );

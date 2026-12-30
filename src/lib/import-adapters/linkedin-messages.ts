@@ -1,16 +1,14 @@
 import type { LinkedInMessageThreadRowPayload } from "@/db/schema";
 import type { ImportAdapter, InteractionInsert } from "@/lib/import-engine";
 import { kickLinkedInTimelineBackfill } from "@/lib/linkedin-timeline-backfill";
-import { enrichContactsFromMessages } from "@/lib/message-enrichment";
+import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
+import { HOW_MET_LABEL } from "@/lib/contact-fields";
 
 /**
- * The `imports.import_type` value LinkedIn messages import jobs carry.
- *
- * Lives here rather than in `import-job-dispatch.ts` (which re-exports it, so every
- * existing call site is unchanged) so the adapter registry can key on it without importing
- * the dispatcher — the dispatcher reaches the engine, and the engine reaches the registry.
+ * Defined in a leaf module: importing it from here pulled this adapter's graph (timeline
+ * backfill, `ai.ts`, the relationship engine) into every signed-in page.
  */
-export const LINKEDIN_MESSAGES_IMPORT_TYPE = "linkedin_messages";
+export { LINKEDIN_MESSAGES_IMPORT_TYPE } from "@/lib/import-adapters/linkedin-import-types";
 
 /**
  * Earliest and latest valid message dates in a conversation, or `null` if none parse.
@@ -62,6 +60,8 @@ function messageDateRange(payload: LinkedInMessageThreadRowPayload): {
  * so the repeat is a genuine no-op either way.
  */
 export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayload> = {
+  // LinkedIn starts another conversation for every InMail and group, so one person has several.
+  samePersonPaths: [["linkedinUrl"]],
   identity(payload) {
     // Today's importer skips a conversation with no resolvable LinkedIn profile URL —
     // `startLinkedInMessagesImport` only ever produces rows like that when called directly
@@ -84,7 +84,7 @@ export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayl
       linkedinUrl: payload.linkedinUrl || undefined,
       source: "linkedin_messages",
       relationshipScore: 2,
-      howMet: "LinkedIn messages",
+      howMet: HOW_MET_LABEL.linkedinMessages,
       metContext: "online",
       tagNames: ["linkedin", "messages"],
       // Real conversation history, not import time: closeness scoring reads both
@@ -106,7 +106,7 @@ export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayl
       firstName: payload.firstName || undefined,
       lastName: payload.lastName || undefined,
       source: "linkedin_messages",
-      howMet: "LinkedIn messages",
+      howMet: HOW_MET_LABEL.linkedinMessages,
       metContext: "online",
       // `date_met` still only fills in if unset (COALESCE) — harmless here since create
       // already populated it, kept for parity with the LinkedIn connections adapter.
@@ -152,24 +152,16 @@ export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayl
   },
 
   /**
-   * AI enrichment, restored per Task 14 fix round 1: `enrichContactsFromMessages` re-reads
-   * each contact's `interactions` rows itself (see `src/lib/message-enrichment.ts` — it
-   * queries by `contactId` + `interactionType: "linkedin_message"`, nothing from this job's
-   * payloads), so it fits the engine's once-per-job finalization seam exactly, the same
-   * shape as `recalibrateCloseness`/`refreshOutreachSuggestions`. Kept off the per-chunk
-   * path deliberately: it makes one AI provider call per contact, and running it per chunk
-   * instead of once per job would reintroduce a per-row provider round trip — exactly what
-   * Phase 2 removed from the embedding path.
+   * Understanding the conversations — what each person does, what you talk about, what is
+   * open, and the dated follow-ups — is the relationship engine's job
+   * (src/lib/relationship-engine/). It is KICKED, never run here: finalize has no time
+   * budget, and one model call per contact across a 500-conversation import cannot fit in
+   * this invocation. The touched contacts are already pending by construction (they have
+   * messages past their watermark), so the kick needs no ids.
    */
   async finalize(userId, contactIds) {
     if (contactIds.length === 0) return;
-    await enrichContactsFromMessages(userId, contactIds);
-    // Timeline-event derivation (reach-out / meeting / in-person) is kicked, not run: it is
-    // one AI completion per contact with no cap, so running it here would do inline what
-    // `enrichContactsFromMessages` above only gets away with by silently capping itself at
-    // 40 contacts. `kickLinkedInTimelineBackfill` hands it to a time-boxed, self-continuing
-    // runner that finishes the whole set across as many invocations as it takes — see
-    // `src/lib/linkedin-timeline-backfill.ts` for why it cannot live on this seam.
+    await kickRelationshipRun(userId);
     await kickLinkedInTimelineBackfill(userId);
   },
 };

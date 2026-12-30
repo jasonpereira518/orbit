@@ -3,7 +3,7 @@ import { CircleAlert, MousePointerClick, UserX, WifiOff } from "lucide-react";
 import type { MatchCandidate } from "@contract";
 import { APP_URL } from "@/lib/env";
 import { relativeTime } from "@/lib/format";
-import { isPersonPage } from "@/lib/page";
+import { isConnectionsPage, isPersonPage, isScanPage } from "@/lib/page";
 import {
   IdentityZone,
   PanelHeader,
@@ -15,8 +15,11 @@ import { Notice } from "./components/Notice";
 import { Button, Meta, Skeleton } from "./components/ui";
 import { AmbiguousView } from "./views/AmbiguousView";
 import { CaptureView } from "./views/CaptureView";
+import { EventRosterView } from "./views/EventRosterView";
+import { LogConnectionsView } from "./views/LogConnectionsView";
 import { GrantAccessView } from "./views/GrantAccessView";
 import { KnownContactView } from "./views/KnownContactView";
+import { ScanPageView } from "./views/ScanPageView";
 import { usePanel } from "./state/usePanel";
 
 const TIER_WORD = {
@@ -30,6 +33,22 @@ export function App() {
   const [forceCreate, setForceCreate] = useState(false);
   const [sealed, setSealed] = useState(false);
   const [signInClicked, setSignInClicked] = useState(false);
+  // "Add to Orbit" ends in the known-contact view rising in under the closed seal (`arrived`).
+  // A new page resets both; any ordinary resolve ends the rise, so it plays once.
+  const [arrived, setArrived] = useState(false);
+  const pageUrl = state.page?.url ?? null;
+  const [seen, setSeen] = useState({ url: pageUrl, settling: state.settling, resolving: state.resolving });
+  if (seen.url !== pageUrl || seen.settling !== state.settling || seen.resolving !== state.resolving) {
+    if (seen.url !== pageUrl) {
+      setSealed(false);
+      setArrived(false);
+    } else if (state.resolving) {
+      setArrived(false);
+    } else if (seen.settling && !state.settling) {
+      setArrived(true);
+    }
+    setSeen({ url: pageUrl, settling: state.settling, resolving: state.resolving });
+  }
 
   const contact = state.resolved?.contact ?? null;
   // Offline with prior data for *this same page* (usePanel only keeps
@@ -88,6 +107,9 @@ export function App() {
         </VerdictZone>
       );
     }
+    // An event page is about the room, not a person: no contact verdict to give.
+    if (state.page?.roster) return <VerdictZone>Event guest list</VerdictZone>;
+    if (state.page && isConnectionsPage(state.page)) return <VerdictZone>Your connections</VerdictZone>;
     if (state.resolving || !state.resolved) return <VerdictSkeleton />;
 
     if (contact) {
@@ -199,6 +221,11 @@ export function App() {
       );
     }
 
+    // A guest list needs nothing from resolve — it is ready the moment the page is read.
+    if (state.page?.roster) return <EventRosterView page={state.page} api={api} />;
+    // Connections: "Log at an event" needs nothing from resolve either.
+    if (state.page && isConnectionsPage(state.page)) return <LogConnectionsView page={state.page} api={api} />;
+
     if (state.resolving || !state.resolved || !state.page) {
       return (
         <div className="flex-1 space-y-2 px-3 py-3">
@@ -208,6 +235,9 @@ export function App() {
         </div>
       );
     }
+
+    // The feed has no one to resolve; the Scan card below is the whole panel there.
+    if (isScanPage(state.page) && !isPersonPage(state.page)) return null;
 
     if (!isPersonPage(state.page) && state.resolved.status === "none") {
       return (
@@ -227,6 +257,7 @@ export function App() {
           state={state}
           api={api}
           onChanged={() => void refresh()}
+          arrived={arrived}
         />
       );
     }
@@ -254,24 +285,41 @@ export function App() {
         api={api}
         onDirtyChange={setDirty}
         onSaved={() => {
-          // The Seal: the ring closes around the avatar, then the panel
-          // converges on the known-contact view for the person just added.
-          // The user should feel they've arrived at knowing this person, not
-          // that they received a receipt.
+          // The Seal: the ring closes around the avatar while the panel stays
+          // put, dimmed, and re-reads the person; then the known-contact view
+          // rises in under it. The user should feel they've arrived at knowing
+          // this person, not that they received a receipt.
           setSealed(true);
           setForceCreate(false);
-          window.setTimeout(() => void refresh(), 200);
+          void refresh({ quiet: true });
         }}
       />
     );
   };
+
+  const content = body();
+  const main = content ? (
+    <div
+      className="flex min-h-0 flex-1 flex-col"
+      style={{
+        opacity: state.settling ? 0.6 : 1,
+        transition: "opacity var(--transition-duration-base, 180ms) var(--ease-house, cubic-bezier(0.22, 1, 0.36, 1))",
+      }}
+    >
+      {content}
+    </div>
+  ) : null;
 
   return (
     <>
       <PanelHeader />
       <IdentityZone page={state.page} sealed={sealed} stale={staleOffline} />
       {verdict()}
-      {body()}
+      {main}
+      {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
+      {state.page && isScanPage(state.page) && state.me && (
+        <ScanPageView api={api} enabled={state.me.capabilities.radarCaptureLinkedinActivity === true} />
+      )}
     </>
   );
 }

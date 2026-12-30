@@ -49,14 +49,18 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
   // give "Interactions and notes" back rather than stranding it on.
-  const [picked, setPicked] = useState<Set<DataCategory>>(
-    () => new Set(DATA_CATEGORY_IDS)
-  );
+  // Starts empty: on a delete nobody can undo, the user picks what goes, not what stays.
+  const [picked, setPicked] = useState<Set<DataCategory>>(() => new Set());
   const [typed, setTyped] = useState("");
   const [footprint, setFootprint] = useState<Record<
     DataCategory,
     number
   > | null>(null);
+  // Set when a delete stopped part-way; the dialog stays open to say what happened.
+  const [partial, setPartial] = useState<{
+    deleted: DataCategory[];
+    pending: DataCategory[];
+  } | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -78,9 +82,13 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   const confirmed = typed.trim().toLowerCase() === CONFIRMATION;
   const ready = effective.size > 0 && confirmed && !pending;
 
-  const reset = () => {
-    setPicked(new Set(DATA_CATEGORY_IDS));
+  // Every way out (Cancel, Esc, the backdrop, a finished delete) leaves the dialog blank,
+  // so it never reopens with boxes still ticked or the word still typed.
+  const close = () => {
+    setOpen(false);
+    setPicked(new Set());
     setTyped("");
+    setPartial(null);
   };
 
   const toggle = (id: DataCategory) => {
@@ -105,9 +113,17 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
         // Cross-tab best-effort: graph listeners can react via storage events.
         localStorage.setItem("orbit:stop-operations", String(Date.now()));
 
-        const { deleted } = await deleteAllData(chosen);
-        setOpen(false);
-        reset();
+        const { deleted, pending: stillPending } = await deleteAllData(chosen);
+        if (stillPending.length > 0) {
+          setPartial({ deleted, pending: stillPending });
+          setTyped("");
+          toast.warning(
+            `Deleted ${deleted.length} of ${deleted.length + stillPending.length} categories — Orbit will finish the rest on its own`
+          );
+          router.refresh();
+          return;
+        }
+        close();
         toast.success(
           deleted.length === DATA_CATEGORY_IDS.length
             ? "All data deleted"
@@ -123,10 +139,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) reset();
-      }}
+      onOpenChange={(next) => (next ? setOpen(true) : close())}
     >
       <span onClick={() => setOpen(true)}>{trigger}</span>
 
@@ -167,7 +180,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           </div>
         </div>
 
-        <ul className="-mx-1 max-h-[45vh] space-y-1 overflow-y-auto px-1">
+        <ul className="-mx-1 max-h-[45dvh] space-y-1 overflow-y-auto px-1">
           {DATA_CATEGORY_META.map((category) => {
             const isLocked = locked.has(category.id);
             const checked = effective.has(category.id);
@@ -216,6 +229,22 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           })}
         </ul>
 
+        {partial && (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-snug"
+          >
+            <p className="font-medium text-foreground">Part of this is still being deleted</p>
+            <p className="mt-1 text-muted-foreground">
+              Done: {labelsFor(partial.deleted)}
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Still to go: {labelsFor(partial.pending)}. Orbit retries these on its own within a
+              day — there’s nothing more you need to do
+            </p>
+          </div>
+        )}
+
         <label className="block space-y-1.5">
           <span className="text-xs font-medium">
             Type {CONFIRMATION} to confirm
@@ -233,7 +262,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setOpen(false)}
+            onClick={close}
             disabled={pending}
           >
             Cancel
@@ -248,10 +277,19 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
               ? "Deleting…"
               : effective.size === DATA_CATEGORY_IDS.length
                 ? "Delete everything"
-                : `Delete ${effective.size} ${effective.size === 1 ? "category" : "categories"}`}
+                : effective.size === 0
+                  ? "Delete selected"
+                  : `Delete ${effective.size} ${effective.size === 1 ? "category" : "categories"}`}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
+}
+
+function labelsFor(ids: readonly DataCategory[]): string {
+  if (ids.length === 0) return "nothing yet";
+  return DATA_CATEGORY_META.filter((c) => ids.includes(c.id))
+    .map((c) => c.label)
+    .join(", ");
 }

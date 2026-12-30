@@ -26,6 +26,7 @@ import {
   normalizePhone,
   nameSimilarity,
   DUPLICATE_MERGE_CONFIDENCE,
+  DUPLICATE_REVIEW_CONFIDENCE,
 } from "../src/lib/duplicates";
 import type { Contact } from "../src/db/schema";
 
@@ -192,7 +193,7 @@ function expectMatch(
 {
   const seed = contact({ fullName: "John Smith", company: "Acme" });
   const matches = matchAgainst([seed], { fullName: "Jon Smith", company: "Acme" });
-  expectMatch(matches, "Similar name + company", 0.87, "fuzzy across first-token buckets");
+  expectMatch(matches, "Similar name + company", 0.8, "fuzzy across first-token buckets");
   if (nameSimilarity("Jon Smith", "John Smith") < 0.88) {
     throw new Error("fixture broken: these names are not similar enough to reach the tier");
   }
@@ -202,7 +203,7 @@ function expectMatch(
 {
   const seed = contact({ fullName: "Katherine Johnson", title: "Mathematician" });
   const matches = matchAgainst([seed], { fullName: "Katherine Johnsen", title: "Mathematician" });
-  expectMatch(matches, "Similar name + title", 0.85, "fuzzy across last-token buckets");
+  expectMatch(matches, "Similar name + title", 0.75, "fuzzy across last-token buckets");
 }
 
 // 9. A contact sitting in two buckets (both name tokens starting the same) must still be
@@ -212,6 +213,37 @@ function expectMatch(
   const matches = matchAgainst([seed], { fullName: "Sam Sample", company: "Acme" });
   if (matches.length !== 1) {
     throw new Error(`double-bucket contact reported ${matches.length} times, expected 1`);
+  }
+}
+
+// 9b. A similar-sounding name is a question, never an answer. Whole-name edit distance
+//     cannot tell a typo from a different person: "Rob Martinez" / "Bob Martinez" score 0.92
+//     and "Anna Lopez" / "Ana Lopez" 0.89, and both used to clear DUPLICATE_MERGE_CONFIDENCE
+//     with a shared company and fold two people into one. They must still be OFFERED (above
+//     the review floor) but never reach the line write paths merge on.
+{
+  const cases: [string, string][] = [
+    ["Bob Martinez", "Rob Martinez"],
+    ["Ana Lopez", "Anna Lopez"],
+    ["Sara Lee", "Sarah Lee"],
+  ];
+  for (const [existing, incoming] of cases) {
+    const seed = contact({ fullName: existing, company: "Acme", title: "Engineer" });
+    for (const probe of [
+      { fullName: incoming, company: "Acme" },
+      { fullName: incoming, title: "Engineer" },
+    ]) {
+      const hit = matchAgainst([seed], probe).find((m) => m.contact.id === seed.id);
+      if (!hit) throw new Error(`${incoming} / ${existing}: expected to be offered for review, got nothing`);
+      if (hit.confidence >= DUPLICATE_MERGE_CONFIDENCE) {
+        throw new Error(
+          `${incoming} auto-merges into ${existing} at ${hit.confidence}: a name that only looks similar must stay below ${DUPLICATE_MERGE_CONFIDENCE}`
+        );
+      }
+      if (hit.confidence < DUPLICATE_REVIEW_CONFIDENCE) {
+        throw new Error(`${incoming} / ${existing}: ${hit.confidence} is below the review floor`);
+      }
+    }
   }
 }
 
@@ -295,6 +327,99 @@ function expectMatch(
   if (identityKeysFor({ email: "not-an-address" }).length) {
     throw new Error("a string without @ is not an email identity");
   }
+}
+
+// Two different LinkedIn profiles are two people, unless it looks like one person who
+// changed their profile URL: the exact same name at the same company.
+{
+  const li = (slug: string) => `https://www.linkedin.com/in/${slug}`;
+  const top = (existing: Partial<Contact>, probe: Parameters<typeof matchAgainst>[1]) =>
+    matchAgainst([contact(existing)], probe)[0];
+  const merges = (m: { confidence: number } | undefined) =>
+    Boolean(m && m.confidence >= DUPLICATE_MERGE_CONFIDENCE);
+
+  // The case that merged 54,750 rows of a 60k import: similar name, same title, different
+  // company and profile.
+  const titleOnly = top(
+    { fullName: "Person20 Batch20", linkedinUrl: li("batch-person-20"), company: "Company 20", title: "Senior Engineer" },
+    { fullName: "Person250 Batch250", linkedinUrl: li("batch-person-250"), company: "Company 250", title: "Senior Engineer" }
+  );
+  if (merges(titleOnly)) throw new Error(`different profiles, similar name + title merged: ${JSON.stringify(titleOnly)}`);
+  if (!titleOnly || !titleOnly.reason.includes("different LinkedIn profile")) {
+    throw new Error("different profiles, similar name + title: should still be offered for review");
+  }
+  const jon = top(
+    { fullName: "John Smith", linkedinUrl: li("john-smith-1a2b"), company: "Acme", title: "Software Engineer" },
+    { fullName: "Jon Smith", linkedinUrl: li("jonsmith"), company: "Globex", title: "Software Engineer" }
+  );
+  if (merges(jon)) throw new Error("Jon/John Smith at different companies with different profiles merged");
+  const exactNameTitle = top(
+    { fullName: "Dana Lee", linkedinUrl: li("dana-lee-1"), company: "Acme", title: "Designer" },
+    { fullName: "Dana Lee", linkedinUrl: li("dana-lee-2"), company: "Globex", title: "Designer" }
+  );
+  if (merges(exactNameTitle)) throw new Error("same name + title across different profiles and companies merged");
+
+  // A profile URL change: same person, same employer.
+  const renamedUrl = top(
+    { fullName: "Priya Raman", linkedinUrl: li("priya-raman-7c9d"), company: "Stripe", title: "PM" },
+    { fullName: "Priya Raman", linkedinUrl: li("priyaraman"), company: "Stripe", title: "PM" }
+  );
+  if (!merges(renamedUrl) || !renamedUrl!.reason.includes("LinkedIn profile changed")) {
+    throw new Error(`renamed profile URL should merge: ${JSON.stringify(renamedUrl)}`);
+  }
+  // A similar name is not enough, even at the same company in the same role: it is asked
+  // about, not merged (two colleagues can be a letter apart).
+  const similarSameRole = top(
+    { fullName: "Jon Smith", linkedinUrl: li("jon-smith-1a2b"), company: "Acme", title: "Software Engineer" },
+    { fullName: "Jonn Smith", linkedinUrl: li("jonn-smith"), company: "Acme", title: "Software Engineer" }
+  );
+  if (merges(similarSameRole) || !similarSameRole) {
+    throw new Error(`similar name, same company and role, different profiles: should be offered, not merged: ${JSON.stringify(similarSameRole)}`);
+  }
+  // …nor in a different role.
+  const colleagues = top(
+    { fullName: "Jon Smith", linkedinUrl: li("jon-smith-1a2b"), company: "Acme", title: "Software Engineer" },
+    { fullName: "Jonn Smith", linkedinUrl: li("jonn-smith"), company: "Acme", title: "Recruiter" }
+  );
+  if (merges(colleagues)) throw new Error("similar names, same company, different roles and profiles merged");
+
+  // Unchanged when either side has no profile, or both share one.
+  const noProfile = top(
+    { fullName: "Person20 Batch20", company: "Company 20", title: "Senior Engineer" },
+    { fullName: "Person25 Batch20", linkedinUrl: li("p25"), company: "Company 25", title: "Senior Engineer" }
+  );
+  // (0.75 is the plain "Similar name + title" tier; the profile rule above did not touch it.)
+  if (!noProfile || noProfile.confidence !== 0.75) throw new Error(`no profile on one side should be unchanged: ${JSON.stringify(noProfile)}`);
+  const sameProfile = top(
+    { fullName: "A B", linkedinUrl: li("ab") },
+    { fullName: "Someone Else", linkedinUrl: li("ab") }
+  );
+  if (!sameProfile || sameProfile.confidence !== 0.98) throw new Error("same LinkedIn URL should still match at 0.98");
+}
+
+// One inbox, one phone line, one common name: shared, so never proof of one person.
+{
+  const best = (a: Partial<Parameters<typeof matchAgainst>[1]>, b: Partial<Parameters<typeof matchAgainst>[1]>) =>
+    matchAgainst([{ id: "a", email: null, linkedinUrl: null, xHandle: null, company: null, title: null, fullName: "", ...a } as never], b)[0];
+  const expect = (label: string, ok: boolean, got: unknown) => {
+    if (!ok) throw new Error(`${label}: ${JSON.stringify(got)}`);
+  };
+  const inbox = best({ fullName: "Jane Doe", email: "info@acme.com" }, { fullName: "Bob Smith", email: "info@acme.com" });
+  expect("two people on info@ are not a match", !inbox, inbox);
+  const inboxSame = best({ fullName: "Jane Doe", email: "info@acme.com" }, { fullName: "Jane Doe", email: "info@acme.com" });
+  expect("the same name on info@ still is", inboxSame?.confidence === 0.95, inboxSame);
+  const line = best({ fullName: "Alice Park", phone: "+14155550100" }, { fullName: "Tom Reed", phone: "+14155550100" });
+  expect("two people on one phone line are asked about, not merged", line !== undefined && !line.strong && line.confidence < 0.85, line);
+  const nick = best({ fullName: "Michael Torres", phone: "+14155550100" }, { fullName: "Mike Torres", phone: "+14155550100" });
+  expect("one person's phone under a nickname still merges", nick?.confidence === 0.95, nick);
+  const mom = best({ fullName: "Linda Reed", phone: "+14155550100" }, { fullName: "Mom", phone: "+14155550100" });
+  expect("a phone saved under one word still merges", mom?.confidence === 0.95, mom);
+  const namesake = best({ fullName: "Michael Chen", title: "Software Engineer", company: "Google" }, { fullName: "Michael Chen", title: "Software Engineer", company: "Meta" });
+  expect("same name and title at two companies is asked about", namesake !== undefined && namesake.confidence < 0.85, namesake);
+  const suffix = best({ fullName: "Michael Chen", title: "Engineer", company: "Acme" }, { fullName: "Michael Chen", title: "Engineer", company: "Acme, Inc." });
+  expect("Acme and Acme, Inc. are one company", suffix !== undefined && suffix.confidence >= 0.85, suffix);
+  const personal = best({ fullName: "Jane Doe", email: "jane@x.com" }, { fullName: "J. Smith-Doe", email: "jane@x.com" });
+  expect("a personal address is still proof, whatever the name", personal?.confidence === 0.95, personal);
 }
 
 console.log("duplicate index smoke tests passed");

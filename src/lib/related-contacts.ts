@@ -1,4 +1,6 @@
+import type { NameGuess } from "@/lib/contact-name-guess";
 import type { PeerEdgeReason } from "@/lib/network-metrics";
+import { mentionsName, nameAliases } from "@/lib/name-mentions";
 
 export type RelatedReason =
   | PeerEdgeReason
@@ -42,6 +44,8 @@ export type RelatedContact = {
   email: string | null;
   phone: string | null;
   aiSummary: string | null;
+  /** Filled in with the display columns; a weak one puts a "?" by the name. */
+  nameGuess?: NameGuess | null;
   relationshipScore: number | null;
   reason: RelatedReason;
   reasonLabel: string;
@@ -73,22 +77,122 @@ function contactCorpus(c: RelatedContactCandidate) {
     c.notes || "",
     ...(c.sharedInterests || []),
   ]
-    .join(" ")
-    .toLowerCase();
+    .join("\n");
 }
 
-function nameAliases(c: RelatedContactCandidate) {
-  const names = new Set<string>();
-  const full = c.fullName.trim();
-  const preferred = (c.preferredName || "").trim();
-  if (full.length >= 3) names.add(full.toLowerCase());
-  if (preferred.length >= 3) names.add(preferred.toLowerCase());
-  const parts = full.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    const last = parts[parts.length - 1];
-    if (last.length >= 4) names.add(last.toLowerCase());
+/**
+ * SQL `LIKE` patterns that match every text in which `contactCorpus` could contain one of
+ * `aliases` — a SUPERSET prefilter, so a caller can fetch the wide text columns
+ * (`notes`, `aiSummary`, `keyFacts`) only for the rows that could possibly mention the
+ * source, and still get exactly what `findRelatedContacts` would have computed from every
+ * row. The exact test still runs in JS on the rows the prefilter lets through.
+ *
+ * Why it is a superset, given a text piece `p` (a text column or one jsonb string element)
+ * and the SQL side lowering `p` with `RELATED_SQL_LOWER` (related-contacts-sql.ts):
+ *   - The corpus joins its pieces with a line break, which no name holds, so a match lies
+ *     inside one piece, and a pattern is built from one U+0020-free segment of the alias.
+ *   - `String#toLowerCase` maps each code point to exactly one code point except U+0130
+ *     (to "i" + U+0307), and sends a non-ASCII code point to ASCII only for U+0130 and
+ *     U+212A (KELVIN SIGN, to "k"); verified over every code point. The SQL lowering does
+ *     A-Z, U+212A and U+0130 exactly that way and leaves every other character alone, so
+ *     the two lowered strings are code-point aligned and agree at every position where the
+ *     JS one is ASCII. Locale-independent on purpose: `lower()`/`ILIKE` follow the
+ *     database collation, which the JS side does not.
+ *   - So the pattern keeps ASCII characters (with `\`, `%`, `_` escaped) and turns every
+ *     non-ASCII code point into `_` (exactly one character).
+ */
+export function mentionLikePatterns(aliases: string[]): string[] {
+  const patterns = new Set<string>();
+  for (const alias of aliases) {
+    // `mentionsOtherSignals` skips these, so they can never produce a mention.
+    if (alias.length < 3) continue;
+    const segment = alias
+      .split(" ")
+      .reduce((best, s) => (s.length > best.length ? s : best), "");
+    if (!segment) continue;
+    let body = "";
+    for (const ch of segment) {
+      const cp = ch.codePointAt(0)!;
+      if (cp >= 0x80) body += "_";
+      else if (ch === "\\" || ch === "%" || ch === "_") body += `\\${ch}`;
+      else body += ch;
+    }
+    patterns.add(`%${body}%`);
   }
-  return [...names];
+  return [...patterns];
+}
+
+/** One already-lowered text as a `LIKE` body: ASCII kept (escaped), anything else `_`. See `mentionLikePatterns`. */
+export function likeBody(lowered: string): string {
+  let body = "";
+  for (const ch of lowered) {
+    const cp = ch.codePointAt(0)!;
+    if (cp >= 0x80) body += "_";
+    else if (ch === "\\" || ch === "%" || ch === "_") body += `\\${ch}`;
+    else body += ch;
+  }
+  return body;
+}
+
+/**
+ * What a candidate's narrow columns must look like for `bestReason` to give it anything
+ * but a mention, as SUPERSET prefilters for SQL (the same argument as `mentionLikePatterns`:
+ * the SQL side lowers with `RELATED_SQL_LOWER` (related-contacts-sql.ts), code-point aligned with JS where JS
+ * is ASCII, and every non-ASCII code point is a `_`). The exact test still runs in JS.
+ *
+ * - `phrase`: `normalizePhrase(x) === key` needs the raw text to hold the key's space-free
+ *   segments in order, so `%seg1%seg2%` matches it. Null when the source cannot match
+ *   (empty company; howMet or school under three characters).
+ * - `interests`: two of the source's interests in the candidate's needs at least one
+ *   element equal to one of them; lowered here, for `interestTextPattern` or `likeBody`.
+ *   Null when the source has fewer than two.
+ * - `corpus`: the source's own corpus, which a candidate's NAME can appear in.
+ *
+ * Returns null when the source's own jsonb is not an array of strings: then scoring is
+ * not shaped the way this reasons about, and the caller reads every contact as before.
+ */
+export function relatedCandidateFilter(source: RelatedContactCandidate): {
+  companyId: string | null;
+  company: string | null;
+  howMet: string | null;
+  school: string | null;
+  interests: string[] | null;
+  corpus: string;
+} | null {
+  const stringArray = (v: unknown) => v == null || (Array.isArray(v) && v.every((t) => typeof t === "string"));
+  if (!stringArray(source.sharedInterests) || !stringArray(source.keyFacts)) return null;
+  const phrase = (value: string | null | undefined, min: number) => {
+    const key = normalizePhrase(value);
+    if (key.length < Math.max(min, 1)) return null;
+    return `%${key.split(" ").filter(Boolean).map(likeBody).join("%")}%`;
+  };
+  const interests = source.sharedInterests ?? [];
+  return {
+    companyId: source.companyId || null,
+    company: phrase(source.company, 1),
+    howMet: phrase(source.howMet, 3),
+    school: phrase(source.school, 3),
+    interests: interests.length >= 2 ? [...new Set(interests.map((t) => t.toLowerCase()))] : null,
+    corpus: contactCorpus(source).toLowerCase(),
+  };
+}
+
+/**
+ * The characters JS's `\s` (and so `trim()` and `split(/\s+/)`) counts as whitespace, and
+ * as many spaces: SQL `translate()`s a name with these before splitting it, so it splits
+ * exactly where JS would. Spelled out rather than a regex `\s`, whose meaning in Postgres
+ * follows the database locale.
+ */
+export const JS_WHITESPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+export const JS_WHITESPACE_AS_SPACES = " ".repeat(JS_WHITESPACE.length);
+
+/**
+ * An interest as a `LIKE` body over a jsonb array's text, or null when it cannot be one.
+ * `jsonb::text` writes a string element verbatim except for `"`, `\` and control
+ * characters, which it escapes; an interest without them appears in the text as is.
+ */
+export function interestTextPattern(lowered: string): string | null {
+  return /["\\\u0000-\u001f]/.test(lowered) ? null : `%${likeBody(lowered)}%`;
 }
 
 /**
@@ -99,6 +203,7 @@ function nameAliases(c: RelatedContactCandidate) {
  */
 type ContactSignals = {
   corpus: string;
+  corpusLower: string;
   aliases: string[];
   tagSet: Set<string>;
   interestSet: Set<string>;
@@ -109,8 +214,10 @@ function buildContactSignals(
 ): Map<string, ContactSignals> {
   const map = new Map<string, ContactSignals>();
   for (const c of contacts) {
+    const corpus = contactCorpus(c);
     map.set(c.id, {
-      corpus: contactCorpus(c),
+      corpus,
+      corpusLower: corpus.toLowerCase(),
       aliases: nameAliases(c),
       tagSet: new Set((c.tags || []).map((t) => t.toLowerCase())),
       interestSet: new Set((c.sharedInterests || []).map((t) => t.toLowerCase())),
@@ -123,7 +230,7 @@ function mentionsOtherSignals(a: ContactSignals, b: ContactSignals) {
   if (!a.corpus) return false;
   return b.aliases.some((alias) => {
     if (alias.length < 3) return false;
-    return a.corpus.includes(alias);
+    return mentionsName(a.corpus, a.corpusLower, alias);
   });
 }
 
@@ -247,7 +354,7 @@ export function findRelatedContacts(
     const weight = REASON_WEIGHT[reason];
     const strengthBoost = (other.relationshipScore ?? 2) * 4;
 
-    const otherCorpus = otherSignals.corpus;
+    const otherCorpus = otherSignals.corpusLower;
     let introBoost = 0;
     if (goalTokens.length > 0 && otherCorpus) {
       const hits = goalTokens.filter((t) => otherCorpus.includes(t)).length;

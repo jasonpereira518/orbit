@@ -2,14 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { MoreHorizontal, RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   listLinkedInRefreshTargets,
   refreshContactsFromLinkedIn,
+  type LinkedInRefreshTarget,
 } from "@/actions/contacts";
 import { LINKEDIN_REFRESH_BATCH_SIZE } from "@/lib/outreach-types";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import {
   finishBackgroundJob,
@@ -23,37 +31,56 @@ type RefreshProgress = {
   total: number;
 };
 
+/**
+ * The contacts list's "⋯" menu, holding "Update from LinkedIn": a network-wide, paid,
+ * background re-check of LinkedIn profiles. It used to be a plain "Refresh" button beside Add
+ * contact, which reads as "reload the list" (CONTACTS-3), so it now sits one menu away and
+ * asks first, saying how many people it will check.
+ */
 export function RefreshContactsButton() {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [progress, setProgress] = useState<RefreshProgress | null>(null);
+  const [targets, setTargets] = useState<LinkedInRefreshTarget[] | null>(null);
+  const [counting, setCounting] = useState(false);
+
+  /** Counts who would be checked, then asks; nothing is fetched from LinkedIn until confirmed. */
+  async function askToUpdate() {
+    if (pending || counting) return;
+    setCounting(true);
+    try {
+      const { targets } = await listLinkedInRefreshTargets();
+      if (targets.length === 0) {
+        toast.message("No contacts to refresh", {
+          description: "All contacts have verified names and profile photos",
+        });
+        return;
+      }
+      setTargets(targets);
+    } catch (err) {
+      toast.error(friendlyError(err, "Couldn’t refresh your contacts — try again?"));
+    } finally {
+      setCounting(false);
+    }
+  }
 
   const pct =
     progress && progress.total > 0
       ? Math.min(100, Math.round((progress.done / progress.total) * 100))
       : 0;
 
-  async function handleRefresh() {
+  async function handleRefresh(targets: LinkedInRefreshTarget[]) {
     if (pending) return;
     setPending(true);
     setProgress({ done: 0, total: 0 });
     const jobId = `linkedin-refresh-${Date.now()}`;
 
     try {
-      const { targets, hasApollo } = await listLinkedInRefreshTargets();
-
-      if (targets.length === 0) {
-        toast.message("No LinkedIn profiles to refresh", {
-          description: "Add LinkedIn URLs to your contacts first",
-        });
-        return;
-      }
-
       setProgress({ done: 0, total: targets.length });
       startBackgroundJob({
         id: jobId,
         kind: "linkedin-refresh",
-        label: "Refreshing contacts from LinkedIn",
+        label: "Refreshing contacts, names, and photos",
         done: 0,
         total: targets.length,
         startedAt: Date.now(),
@@ -62,8 +89,9 @@ export function RefreshContactsButton() {
       let refreshed = 0;
       let unmatched = 0;
       let failed = 0;
-      let avatarOnly = !hasApollo;
       let rateLimited = false;
+      let namesFixed = 0;
+      let avatarsUpdated = 0;
 
       for (let i = 0; i < targets.length; i += LINKEDIN_REFRESH_BATCH_SIZE) {
         const chunk = targets.slice(i, i + LINKEDIN_REFRESH_BATCH_SIZE);
@@ -73,7 +101,8 @@ export function RefreshContactsButton() {
         refreshed += result.refreshed;
         unmatched += result.unmatched;
         failed += result.failed;
-        if (result.avatarOnly) avatarOnly = true;
+        namesFixed += result.namesFixed ?? 0;
+        avatarsUpdated += result.avatarsUpdated ?? 0;
         if (result.rateLimited) rateLimited = true;
         const done = Math.min(i + chunk.length, targets.length);
         setProgress({ done, total: targets.length });
@@ -82,31 +111,28 @@ export function RefreshContactsButton() {
 
       let resultMessage: string;
       if (refreshed > 0) {
-        resultMessage = avatarOnly
-          ? `Updated photos for ${refreshed} contact${refreshed === 1 ? "" : "s"}`
-          : `Refreshed ${refreshed} contact${refreshed === 1 ? "" : "s"} from LinkedIn`;
-        toast.success(
-          resultMessage,
-          avatarOnly
-            ? {
-                description: hasApollo
-                  ? "Photos refreshed — roles and schools need a paid Apollo plan"
-                  : "Photos refreshed — add an Apollo key in Settings to update roles and schools too",
-              }
-            : undefined
-        );
+        if (namesFixed > 0 && avatarsUpdated > 0) {
+          resultMessage = `Refreshed ${refreshed} contact${refreshed === 1 ? "" : "s"} (${namesFixed} real name${namesFixed === 1 ? "" : "s"} resolved, ${avatarsUpdated} photo${avatarsUpdated === 1 ? "" : "s"} added)`;
+        } else if (namesFixed > 0) {
+          resultMessage = `Refreshed ${refreshed} contact${refreshed === 1 ? "" : "s"} (${namesFixed} real name${namesFixed === 1 ? "" : "s"} resolved)`;
+        } else if (avatarsUpdated > 0) {
+          resultMessage = `Updated photos for ${avatarsUpdated} contact${avatarsUpdated === 1 ? "" : "s"}`;
+        } else {
+          resultMessage = `Refreshed ${refreshed} contact${refreshed === 1 ? "" : "s"} from LinkedIn`;
+        }
+        toast.success(resultMessage);
       } else if (rateLimited) {
-        resultMessage = "Photo lookup rate limited";
+        resultMessage = "LinkedIn lookup rate limited";
         toast.message(resultMessage, {
           description:
-            "LinkedIn photos aren’t available right now — try again in a few minutes",
+            "LinkedIn isn’t available right now — try again in a few minutes",
         });
       } else {
         resultMessage = "No profiles updated";
         toast.message(resultMessage, {
           description:
             unmatched > 0
-              ? "Couldn’t find public photos for these profiles — check each is a public linkedin.com/in/… link"
+              ? "Couldn’t find public details for these profiles — check each is a public linkedin.com/in/… link"
               : "Nothing changed",
         });
       }
@@ -131,20 +157,31 @@ export function RefreshContactsButton() {
     }
   }
 
+  // Progress is spoken from a live region beside the button, not from the button itself: a
+  // button can't carry aria-value* (and turning it into a progressbar mid-run took its role
+  // away). Quarter steps, so a 300-contact run doesn't announce every photo.
+  const spokenProgress = pending
+    ? progress && progress.total > 0
+      ? `Refreshing contacts, ${Math.floor(pct / 25) * 25}% done`
+      : "Refreshing contacts"
+    : "";
+
+  const count = targets?.length ?? 0;
+
   return (
-    <Button
-      type="button"
-      variant="outline"
-      disabled={pending}
-      className="relative gap-1.5 overflow-hidden pl-3.5"
-      aria-busy={pending}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={pending ? pct : undefined}
-      role={pending ? "progressbar" : undefined}
-      onClick={() => void handleRefresh()}
-    >
-      {pending ? (
+    <>
+    <span role="status" className="sr-only">
+      {spokenProgress}
+    </span>
+    {pending ? (
+      // While it runs, the menu gives way to the progress the job reports.
+      <Button
+        type="button"
+        variant="outline"
+        disabled
+        className="relative gap-1.5 overflow-hidden pl-3.5"
+        aria-busy
+      >
         <span
           aria-hidden
           className="pointer-events-none absolute inset-y-1 left-1 w-1 overflow-hidden rounded-full bg-border/80"
@@ -157,16 +194,37 @@ export function RefreshContactsButton() {
             style={progress ? { height: `${pct}%` } : undefined}
           />
         </span>
-      ) : null}
-      <RefreshCw
-        className={cn("h-4 w-4", pending && "animate-spin")}
-        aria-hidden
-      />
-      {pending && progress && progress.total > 0
-        ? `${progress.done}/${progress.total}`
-        : pending
-          ? "Refreshing…"
-          : "Refresh"}
-    </Button>
+        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden />
+        {progress && progress.total > 0 ? `${progress.done}/${progress.total}` : "Updating…"}
+      </Button>
+    ) : (
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button variant="outline" size="icon" aria-label="More contact actions" className="tap-target" disabled={counting}>
+              <MoreHorizontal aria-hidden />
+            </Button>
+          }
+        />
+        <DropdownMenuContent align="end" className="w-auto min-w-48">
+          <DropdownMenuItem onClick={() => void askToUpdate()}>
+            <RefreshCw aria-hidden /> Update from LinkedIn…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )}
+    <ConfirmDialog
+      open={targets !== null}
+      onOpenChange={(open) => {
+        if (!open) setTargets(null);
+      }}
+      title="Update from LinkedIn?"
+      description={`Check ${count} LinkedIn profile${count === 1 ? "" : "s"} for new roles, names and photos. This runs in the background.`}
+      confirmLabel="Update"
+      onConfirm={() => {
+        if (targets) void handleRefresh(targets);
+      }}
+    />
+    </>
   );
 }

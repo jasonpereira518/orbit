@@ -39,7 +39,7 @@ export function DueNotificationsWatcher() {
 
     let cancelled = false;
     running.current = true;
-    (async () => {
+    void (async () => {
       try {
         if (!swReady.current) {
           await registerNotificationServiceWorker();
@@ -50,6 +50,7 @@ export function DueNotificationsWatcher() {
           if (cancelled) break;
           await showDesktopNotification({
             id: item.id,
+            kind: "due",
             title: item.title,
             body: item.body,
             url: item.url,

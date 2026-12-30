@@ -11,20 +11,18 @@ import {
   type Highlight,
 } from "@/components/marketing/marketing-doc";
 import type { TocItem } from "@/components/marketing/doc-toc";
-import {
-  FREE_CONTACT_LIMIT,
-  LIFETIME_INTRO_PRICE,
-  LIFETIME_INTRO_SEATS,
-  LIFETIME_STANDARD_PRICE,
-} from "@/lib/plan-limits";
+import { FREE_CONTACT_LIMIT } from "@/lib/plan-limits";
+import { CREDIT_PACK_CREDITS, CREDIT_PACK_PRICE_CENTS, FOUNDING_AMOUNT_OFF_CENTS, FOUNDING_MONTHS } from "@/lib/stripe-config";
+import { PLAN_CONFIG, formatPlanPrice } from "@/lib/plans/plan-config";
+import { LEGAL_LAST_UPDATED } from "@/lib/legal";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Orbit",
+  title: "Terms of Service",
   description:
     "The agreement covering your use of Orbit: what you can expect from the product, and what it expects from you.",
 };
 
-const LAST_UPDATED = "September 16, 2026";
+const LAST_UPDATED = LEGAL_LAST_UPDATED;
 const OPERATOR = "Jason Pereira";
 
 const HIGHLIGHTS: readonly Highlight[] = [
@@ -142,6 +140,12 @@ export default function TermsPage() {
           <p>
             Provide accurate account information, and keep it current. One
             person, one account — don&apos;t share logins or resell access.
+            Orbit records when you accepted these Terms and which version.
+          </p>
+          <p>
+            You can delete your account yourself, at any time, in Settings under
+            Data and privacy. Deleting it erases your Orbit data, cancels an
+            active Orbit Pro or Orbit Max subscription, and removes your sign-in.
           </p>
         </DocSection>
 
@@ -220,10 +224,12 @@ export default function TermsPage() {
           title="Third-party services and your API keys"
         >
           <p>
-            Orbit integrates with services including Clerk, hosted Postgres,
-            Vercel, Stripe, AI providers (Google Gemini, OpenAI, Anthropic),
-            Apollo, Resend, Twilio, Google and Microsoft mail and calendar, and
-            LinkedIn CSV exports. Each has its own terms and privacy policy, and
+            Orbit integrates with services including Clerk, Vercel, Neon, Stripe,
+            AI providers (Google Gemini, OpenAI, Anthropic), Apollo,
+            Resend, Twilio, Google (Gmail, Contacts and Calendar), Microsoft
+            (Outlook contacts), Eventbrite, Luma and Partiful. The{" "}
+            <Link href="/privacy">Privacy Policy</Link> lists every service that
+            receives data and why. Each has its own terms and privacy policy, and
             your use of them through Orbit is also subject to those.
           </p>
           <p>
@@ -237,41 +243,38 @@ export default function TermsPage() {
             becomes impractical to maintain.
           </p>
           <p>
-            On Orbit Lifetime, AI features can also run on Orbit&apos;s own
-            provider accounts instead of a key you supply — see AI features
-            below.
+            Included AI (the Free Plan’s allowance, and Orbit Pro and Orbit Max) is
+            different: it runs on Orbit&apos;s own accounts with those providers, is
+            paid for by your plan and measured in credits (see{" "}
+            <a href="#plans">Plans and payment</a>), and the provider does not
+            bill you.
           </p>
         </DocSection>
 
         <DocSection id="ai" index={8} title="AI features">
           <p>
-            AI features are optional, and nothing is sent until you use one.
-            When you do, relevant content from your Orbit data is sent to an AI
-            provider so it can generate a response. Which account pays for it
-            depends on your plan:
+            Most AI features are optional and run only when you use them; when
+            you do, relevant content from your Orbit data is sent to an AI
+            provider you selected so it can generate a response. A few run
+            automatically in the background instead — see below. Every plan includes a monthly AI
+            allowance, and the Free Plan also gets a one-time starter grant.
+            Included AI draws on a shared budget Orbit sets aside for it, and
+            may pause for everyone when that budget runs out; your own key keeps
+            working when it does. Included AI runs on Orbit&apos;s own provider
+            accounts and uses your plan&apos;s credits. If you add a key of your own and choose it
+            in Settings, those calls run on your key instead, your provider
+            bills you, and no credits are used.
           </p>
-          <ul>
-            <li>
-              <strong>Free Plan and Orbit Pro.</strong>{" "}
-              AI runs on an API key you
-              supply, and that provider bills you directly.
-            </li>
-            <li>
-              <strong>Orbit Lifetime.</strong>{" "}
-              AI runs on Orbit&apos;s own
-              provider accounts, at no extra charge, up to a monthly allowance —
-              your usage this month is shown in Settings. Once it is used, AI
-              needs a key of your own until the allowance resets at the start of
-              the next month (UTC). If you add a key of your own, Orbit uses it
-              instead of its accounts, with no allowance, and that provider bills
-              you directly.
-            </li>
-          </ul>
           <p>
-            For AI on its own accounts, Orbit chooses the provider and model and
-            may change them. It may also pause that AI temporarily — during a
-            provider outage, for example, or to stop abuse — in which case a key
-            of your own keeps working.
+            Some AI work runs in the background: search indexing, and — after
+            a LinkedIn import — reading the imported conversations, without you
+            turning anything on first. A thread with nothing in it to understand
+            gets no AI call. On every plan, background AI
+            work on Orbit&apos;s accounts uses credits too, and pauses once
+            half a month&apos;s credits or fewer remain, so what you ask for
+            yourself comes first. Settings shows the last 30 days of AI usage
+            and its estimated cost. For calls on your own key, the bill itself comes
+            from your provider; included AI shows as credits used.
           </p>
           <p>
             AI output is probabilistic. It can be inaccurate, outdated,
@@ -283,6 +286,22 @@ export default function TermsPage() {
             </strong>
             . You remain responsible for every message that leaves your account,
             regardless of which tool drafted it.
+          </p>
+          <p>
+            Radar&apos;s suggestions can be wrong, including the people and
+            events it finds on the web: a person may not be who Radar thinks,
+            and an event may move or be cancelled. Check before you act on one.
+            Radar never contacts anyone for you. It suggests and drafts, and it
+            only schedules reminders when you ask or turn on autopilot. You are
+            responsible for any introduction or message you send.
+          </p>
+          <p>
+            Cosmo, Orbit&apos;s voice assistant, can mishear you and can be
+            wrong. It reads an email back before sending it and sends only after
+            you say &ldquo;send it&rdquo; or click; you are responsible for what
+            you confirm. When it fills in a form for you, check it before you
+            save or send it. How many minutes of Cosmo a month your plan
+            includes may change.
           </p>
         </DocSection>
 
@@ -300,14 +319,15 @@ export default function TermsPage() {
         <DocSection id="plans" index={10} title="Plans and payment">
           <p>
             The Free Plan covers up to {FREE_CONTACT_LIMIT} contacts and costs
-            nothing. Paid plans — Orbit Pro, billed monthly or annually, and
-            Orbit Lifetime, a one-time purchase — lift that cap. Orbit Lifetime
-            is not limited in number and does not sell out; its{" "}
-            <em>introductory price</em> of ${LIFETIME_INTRO_PRICE} applies to the
-            first {LIFETIME_INTRO_SEATS} buyers, after which it becomes $
-            {LIFETIME_STANDARD_PRICE}. Current prices are on the{" "}
-            <Link href="/pricing">pricing page</Link> and apply from the moment
-            you subscribe.
+            nothing, and includes a small AI allowance each month plus a one-time
+            starter grant. Orbit Pro and Orbit Max are subscriptions, billed
+            monthly or yearly (a year paid up front is two months free), that lift that cap and include AI, along with the
+            other allowances listed on the pricing page. Current prices are on
+            the <Link href="/pricing">pricing page</Link> and apply from the
+            moment you subscribe. Orbit Lifetime is no longer sold. Accounts
+            that already have it keep it, with every Orbit Max feature and{" "}
+            {PLAN_CONFIG.lifetime.monthlyCredits} AI credits a month, but not
+            credit packs; they can still add their own key.
           </p>
           <ul>
             <li>
@@ -317,23 +337,72 @@ export default function TermsPage() {
               if you later drop back to Free.
             </li>
             <li>
-              <strong>Cancel whenever you like.</strong> Orbit Pro runs to the
-              end of the period you have already paid for, then your account
-              returns to the Free Plan. Cancelling part-way through a period
-              does not trigger a pro-rated refund.
+              <strong>Cancel whenever you like.</strong> Cancel in Settings, or
+              write to us through the <Link href="/contact">contact page</Link>,
+              and your subscription ends at the close of the period you have
+              already paid for; deleting your account in Settings cancels it
+              immediately. Cancelling part-way through a period does not trigger
+              a pro-rated refund — except that an annual plan cancelled within 14
+              days of its yearly charge is refunded in full on request.
             </li>
             <li>
-              <strong>Payments are handled by our providers.</strong>{" "}
-              Subscriptions run through Clerk&apos;s billing and the one-time
-              tier through Stripe. Their terms govern the transaction itself,
-              and taxes are added where the law requires.
+              <strong>Switching plans.</strong> Moving from Pro to Max, or from
+              monthly to annual billing, takes effect at once and you pay the
+              difference for the rest of the period; moving from Max to Pro, or
+              from annual to monthly, takes effect when the period you&apos;ve
+              paid for ends.
+            </li>
+            <li>
+              <strong>Payments are handled by Stripe.</strong> Orbit Pro, Orbit
+              Max and credit packs are sold through Stripe, whose terms govern the
+              transaction itself, and taxes are added where the law requires.
+              Orbit never sees your card.
+            </li>
+            <li>
+              <strong>Refunds and chargebacks end what they paid for.</strong> If
+              a payment is refunded in full, or reversed after a lost dispute, the
+              plan it paid for ends when Orbit records it and your account returns
+              to the Free Plan. Nothing in your account is deleted.
             </li>
             <li>
               <strong>AI, enrichment, and sending costs are separate.</strong>{" "}
               Where a feature runs on your own provider key, that provider bills
-              you directly and no Orbit plan covers it. The one exception is AI
-              on Orbit Lifetime, which Orbit covers up to the monthly allowance
-              described in AI features.
+              you directly and no Orbit plan covers it. Included AI on every plan
+              is covered by your plan&apos;s credits.
+            </li>
+            <li>
+              <strong>Credits.</strong> Included AI is measured in credits: one
+              credit is one cent of the provider&apos;s list price for the work
+              done. Your plan&apos;s monthly credits reset each month — on an
+              annual plan too, on the same day each month — and do not roll over.
+              On the Free Plan, the monthly allowance resets on the 1st of each
+              month (UTC), the one-time starter grant is used once and does not
+              reset. When your credits run out, included AI stops until they
+              reset or you add a pack; at most the one request already in progress
+              finishes. Orbit never charges you automatically for more.
+            </li>
+            <li>
+              <strong>Credit packs.</strong> On the Free Plan, Pro and Max you can buy{" "}
+              {CREDIT_PACK_CREDITS} credits for {formatPlanPrice(CREDIT_PACK_PRICE_CENTS)}.
+              Pack credits are used after your monthly credits and do not expire.
+              On a plan without packs, unused pack credits are kept but
+              can&apos;t be used; they come back on a plan that has them. A
+              pack is refundable on request until any of its credits are used.
+              If a pack&apos;s payment is refunded, or reversed after a lost
+              dispute, the pack&apos;s unused credits are removed.
+            </li>
+            <li>
+              <strong>Founding pricing.</strong> An account created from a beta
+              invitation gets its first paid subscription, if billed monthly, at
+              a founding price for its first {FOUNDING_MONTHS} monthly invoices:{" "}
+              {formatPlanPrice(FOUNDING_AMOUNT_OFF_CENTS.orbit)} off Orbit Pro or{" "}
+              {formatPlanPrice(FOUNDING_AMOUNT_OFF_CENTS.max)} off Orbit Max.
+              Founding pricing does not apply to annual billing, which is already
+              discounted, and ends if a founding subscription moves to annual
+              billing. If you switch between Pro and Max during those months, the
+              founding price for the new plan applies to the invoices that
+              remain. After that, the regular price applies. Founding pricing
+              applies once per account.
             </li>
           </ul>
           <p>
@@ -359,11 +428,11 @@ export default function TermsPage() {
 
         <DocSection id="termination" index={12} title="Suspension and termination">
           <p>
-            You can stop using Orbit at any time and delete your data or your
-            whole account from Settings. We may suspend or terminate access if
-            you materially breach these Terms, if your use puts the service or
-            other people at risk, or if we discontinue the product — and we will
-            give notice where it is reasonable to do so.
+            You can stop using Orbit at any time, and delete some or all of your
+            data, or your whole account, from Settings. We may suspend or
+            terminate access if you materially breach these Terms, if your use
+            puts the service or other people at risk, or if we discontinue the
+            product — and we will give notice where it is reasonable to do so.
           </p>
           <p>
             Export what you want to keep before you go. After termination, your

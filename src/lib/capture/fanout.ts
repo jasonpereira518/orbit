@@ -69,7 +69,13 @@ export const FALLBACK_RETRY_MS = 15_000;
 export const MAX_FANOUT_ATTEMPTS = 4;
 
 export type UploadOutcome =
-  | { ok: true; jobId: string; notice?: string | null }
+  | {
+      ok: true;
+      jobId: string;
+      notice?: string | null;
+      /** The server recognised the text as already captured and did not read it again. */
+      duplicate?: boolean;
+    }
   | { ok: false; error: string; status: number; retryAfterSec: number | null };
 
 export type FanoutSummary = {
@@ -121,6 +127,26 @@ export function readyEntries(
     .slice(0, slots);
 }
 
+/**
+ * `readyEntries` for a caller that also remembers which ids it has already started.
+ *
+ * The hook's pump runs from an effect, and an effect can run again against a list that does
+ * not yet show an upload it started as `uploading`. An id in `started` therefore always holds
+ * a slot and is never returned, whatever its status in `entries` says — which is what stops
+ * one note being uploaded twice, and a stale list opening more than `concurrency` slots.
+ */
+export function startableEntries(
+  entries: readonly FanoutEntry[],
+  started: ReadonlySet<string>,
+  now: number,
+  concurrency = DEFAULT_FANOUT_CONCURRENCY
+): FanoutEntry[] {
+  const view = entries.map((e) =>
+    started.has(e.id) && e.status !== "uploading" ? { ...e, status: "uploading" as const } : e
+  );
+  return readyEntries(view, now, concurrency);
+}
+
 /** Apply an upload's outcome to one entry. Returns a new entry; never mutates. */
 export function applyOutcome(
   entry: FanoutEntry,
@@ -128,6 +154,10 @@ export function applyOutcome(
   now: number
 ): FanoutEntry {
   const attempts = entry.attempts + 1;
+  if (outcome.ok && outcome.duplicate) {
+    // Not queued: nothing is being read, and no job is left behind to wait on.
+    return { ...entry, status: "skipped", jobId: null, error: null, notice: outcome.notice ?? null, retryAt: null, attempts };
+  }
   if (outcome.ok) {
     return {
       ...entry,

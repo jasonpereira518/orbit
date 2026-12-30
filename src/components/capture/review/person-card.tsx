@@ -10,7 +10,8 @@ import { ClosenessControl } from "@/components/capture/review/closeness-control"
 import { PersonFields, type PersonFieldValues } from "@/components/capture/review/person-fields";
 import { PlanetBadge } from "@/components/capture/review/planet-badge";
 import { SaveTargetChoice } from "@/components/capture/review/save-target-choice";
-import type { ClosenessLevel } from "@/lib/capture/closeness";
+import { closenessLabel, type ClosenessLevel } from "@/lib/capture/closeness";
+import { planetForCloseness } from "@/lib/capture/planets";
 import type { BulkNotePersonPreview } from "@/lib/capture/types";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ export type PersonDraft = {
   fields: PersonFieldValues;
   mergeContactId: string | null;
   closeness: ClosenessLevel;
+  closenessChosen?: boolean;
 };
 
 export function PersonCardBody({
@@ -33,7 +35,7 @@ export function PersonCardBody({
   idPrefix,
 }: {
   item: BulkNotePersonPreview;
-  /** Card position — also the planet. */
+  /** Card position — picks the planet within the person's orbit ring. */
   index: number;
   total: number;
   draft: PersonDraft;
@@ -60,19 +62,37 @@ export function PersonCardBody({
       >
         <div className="flex items-start gap-4 pr-16">
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">
               {index + 1} of {total}
             </p>
             <h3 className="mt-0.5 truncate font-[family-name:var(--font-display)] text-2xl leading-tight text-ink">{name}</h3>
             {subline && <p className="mt-0.5 truncate text-sm text-muted-foreground">{subline}</p>}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {draft.mergeContactId && (
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-3xs">
                   Already in your network
                 </Badge>
               )}
+              {/* Filled from a web lookup: say what, and link the page so it can be checked. */}
+              {item.web?.filled.length ? (
+                <Badge variant="outline" className="max-w-full truncate text-3xs font-normal">
+                  {item.web.sourceUrl ? (
+                    <a href={item.web.sourceUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                      From the web: {item.web.filled.join(", ")}
+                    </a>
+                  ) : (
+                    <>From the web: {item.web.filled.join(", ")}</>
+                  )}
+                </Badge>
+              ) : null}
+              {/* A combined upload has a card per person per note — say which note. */}
+              {item.noteLabel && (
+                <Badge variant="outline" className="max-w-full truncate text-3xs font-normal">
+                  From {item.noteLabel}
+                </Badge>
+              )}
               {item.sharedNoteTexts.length > 0 && (
-                <Badge variant="secondary" className="text-[10px]">
+                <Badge variant="secondary" className="text-3xs">
                   Includes shared note
                 </Badge>
               )}
@@ -82,8 +102,9 @@ export function PersonCardBody({
         </div>
         <PlanetBadge
           index={index}
+          closeness={draft.closeness}
           size={compact ? "sm" : "md"}
-          title={`Card ${index + 1} of ${total}`}
+          title={`${planetForCloseness(draft.closeness, index).label} · ${closenessLabel(draft.closeness)}`}
           className={cn("absolute -top-2 right-4 drop-shadow-md sm:right-5", compact && "top-3")}
         />
         {handleProps && (
@@ -99,6 +120,7 @@ export function PersonCardBody({
         topics={item.parsed.topics}
         sharedNoteTexts={item.sharedNoteTexts}
         sourceText={item.notes}
+        connections={item.parsed.connections ?? []}
         compact={compact}
       />
 
@@ -113,7 +135,7 @@ export function PersonCardBody({
         <ClosenessControl
           name={`${idPrefix}-closeness`}
           value={draft.closeness}
-          onChange={(closeness) => onDraft({ closeness })}
+          onChange={(closeness) => onDraft({ closeness, closenessChosen: true })}
         />
       </div>
     </div>

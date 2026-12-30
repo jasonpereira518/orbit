@@ -1,4 +1,5 @@
-import { fromWallClockInput } from "@/lib/events/wall-clock";
+import { fromWallClockInput, offsetMinutes } from "@/lib/events/wall-clock";
+import { ianaFromWindowsZone } from "@/lib/windows-zones";
 
 export type ParsedCalendarEvent = {
   uid: string;
@@ -7,8 +8,14 @@ export type ParsedCalendarEvent = {
   location: string;
   start: Date | null;
   end: Date | null;
-  attendees: Array<{ name: string; email: string }>;
+  /**
+   * `partstat` (ICS `PARTSTAT`) and `resource` (a room or equipment `CUTYPE`) come from ICS only,
+   * and only when the line says — the iCloud window reads them to find the owner's own answer.
+   */
+  attendees: Array<{ name: string; email: string; partstat?: string; resource?: boolean }>;
   organizer: { name: string; email: string } | null;
+  /** A `DTSTART` that is a date, not a time. ICS only; Google says so in its own field. */
+  allDay?: boolean;
   /**
    * The event's own link, from the ICS `URL` property or Google's `source.url`.
    *
@@ -27,6 +34,8 @@ export type ParsedCalendarEvent = {
    * event could display as 2am.
    */
   timezone?: string | null;
+  /** The zone is one that used to be read as UTC. `recurrence.ts` keeps the ids such a series has. */
+  onceReadAsUtc?: true;
   /**
    * False when the source said the guest list is hidden from guests.
    *
@@ -40,6 +49,24 @@ export type ParsedCalendarEvent = {
    * confirmed event you were only invited to is still `CONFIRMED`); this is the user's.
    */
   selfResponse?: string | null;
+  /**
+   * The raw RRULE value (no `RRULE:` prefix), when the source is a recurring master.
+   * Parsing it is `recurrence.ts`'s job; this type only carries it.
+   */
+  rrule?: string | null;
+  /** EXDATE instants, already resolved against the event's TZID. */
+  exDates?: Date[] | null;
+  /**
+   * The `RECURRENCE-ID` instant, when this VEVENT is an OVERRIDE of one occurrence of a
+   * recurring series sharing its `uid` — the original (pre-override) scheduled instant of the
+   * occurrence being replaced, not this VEVENT's own (possibly moved) `start`. Resolved against
+   * its own `TZID`, falling back to the `DTSTART` zone when the line carries none — exactly as
+   * `exDates` already does.
+   *
+   * `null`/absent means this VEVENT is a plain event or a recurring master, never an override.
+   * `recurrence.ts`'s `expandEvent`/`expandIcsEvents` are what actually consume this.
+   */
+  recurrenceId?: Date | null;
 };
 
 /**
@@ -48,11 +75,15 @@ export type ParsedCalendarEvent = {
  * cheapest real evidence available.
  */
 export const CALENDAR_BACKFILL_DAYS = 730;
+/** How far ahead a calendar upload reads. */
+export const CALENDAR_LOOKAHEAD_DAYS = 14;
 
 /**
  * Windows calendar events to a lookback of `CALENDAR_BACKFILL_DAYS` through
  * the next 14 days, for the one-time calendar upload
- * (`previewCalendarImport` / `confirmCalendarImport`).
+ * (`previewCalendarImport` / `confirmCalendarImport`). An event whose date could
+ * not be read is left out: there is no day to log it on, and logging it as today
+ * told the user they had just met.
  *
  * This window is specific to that one-time backfill. If an ongoing-sync
  * consumer is ever added, it must pass its own (shorter) lookback explicitly
@@ -64,15 +95,15 @@ export const CALENDAR_BACKFILL_DAYS = 730;
  * exports there throw at build time.
  */
 export function windowCalendarEvents(
-  events: ParsedCalendarEvent[]
+  events: ParsedCalendarEvent[],
+  now: Date = new Date()
 ): ParsedCalendarEvent[] {
-  const now = Date.now();
+  const from = now.getTime() - CALENDAR_BACKFILL_DAYS * 86400000;
+  const to = now.getTime() + CALENDAR_LOOKAHEAD_DAYS * 86400000;
   return events.filter((e) => {
-    if (!e.start) return true;
+    if (!e.start) return false;
     const t = e.start.getTime();
-    return (
-      t >= now - CALENDAR_BACKFILL_DAYS * 86400000 && t <= now + 14 * 86400000
-    );
+    return t >= from && t <= to;
   });
 }
 
@@ -88,14 +119,24 @@ function unescapeIcs(value: string) {
     .replace(/\\\\/g, "\\");
 }
 
-/** The `TZID=` parameter off a property line, e.g. `DTSTART;TZID=America/New_York:2026…`. */
-function tzidOf(block: string, name: string): string | null {
-  const line = block
-    .split(/\r?\n/)
-    .find((candidate) => new RegExp(`^${name}[;:]`, "i").test(candidate));
-  if (!line) return null;
-  const hit = /;TZID=([^:;]+)/i.exec(line.slice(0, line.indexOf(":") + 1));
-  return hit ? hit[1]!.trim() : null;
+/** The `TZID=` parameter as written, unquoted: `TZID="Eastern Standard Time"` is legal too. */
+function rawTzidOfLine(line: string): string | null {
+  const hit = /^[^:]*;TZID=(?:"([^"]+)"|([^:;]+))/i.exec(line);
+  return (hit?.[1] ?? hit?.[2])?.trim() || null;
+}
+
+/**
+ * The zone of a single property line, e.g. `DTSTART;TZID=America/New_York:2026…`, with Outlook's
+ * Windows names ("Eastern Standard Time") as the IANA zone they mean.
+ */
+function tzidOf(line: string): string | null {
+  const raw = rawTzidOfLine(line);
+  return ianaFromWindowsZone(raw) ?? raw;
+}
+
+/** The whole line of a property, e.g. `DTSTART;TZID=America/New_York:2026…`, or "". */
+function lineOf(block: string, name: string): string {
+  return block.split(/\r?\n/).find((candidate) => new RegExp(`^${name}[;:]`, "i").test(candidate)) ?? "";
 }
 
 function parseIcsDate(raw: string, timezone?: string | null): Date | null {
@@ -189,7 +230,35 @@ function getAllPropLines(block: string, name: string): string[] {
  * Minimal VEVENT parser for calendar exports (.ics).
  * Supports SUMMARY, DESCRIPTION, LOCATION, DTSTART/DTEND, ATTENDEE, ORGANIZER, UID.
  */
-export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
+/**
+ * Whether a payload is plausibly an iCalendar file at all.
+ *
+ * `parseIcsEvents` returns `[]` for a truncated export, an HTML error page saved as
+ * .ics, and an empty string alike — byte-identical to a valid calendar containing no
+ * events. The upload UI reported all of them the same cheerful way: a green toast
+ * reading "0 events in window · 0 with matches". Someone whose export was cut short was
+ * told, confidently, that they had no meetings.
+ *
+ * Deliberately separate from `parseIcsEvents`, which stays total: the feed sync and the
+ * capture ingest both parse payloads where an empty result is a normal outcome, and only
+ * the upload path has a human to tell.
+ */
+export function looksLikeCalendar(icsText: string): boolean {
+  const text = icsText.trim();
+  if (!text) return false;
+  // A VCALENDAR wrapper is required by RFC 5545 and present in every real export.
+  if (!/BEGIN:VCALENDAR/i.test(text)) return false;
+  // A calendar with no VEVENT at all is legitimate (a subscribed-but-empty feed), so the
+  // wrapper alone is enough to say "this is a calendar".
+  return true;
+}
+
+/**
+ * `floatingZone` is the user's zone, for a caller that knows it: a time written with no zone, or
+ * with one `offsetMinutes` can't place, is on their clock.
+ * Without it such a time is read in the server's zone.
+ */
+export function parseIcsEvents(icsText: string, floatingZone?: string): ParsedCalendarEvent[] {
   const unfolded = unfoldIcs(icsText);
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
   const events: ParsedCalendarEvent[] = [];
@@ -200,12 +269,20 @@ export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
     const description = getProp(block, "DESCRIPTION");
     const location = getProp(block, "LOCATION");
     const uid = getProp(block, "UID") || `${summary}-${getProp(block, "DTSTART")}`;
-    const timezone = tzidOf(block, "DTSTART");
-    const start = parseIcsDate(getProp(block, "DTSTART"), timezone);
-    const end = parseIcsDate(getProp(block, "DTEND"), tzidOf(block, "DTEND") ?? timezone);
+    const startLine = lineOf(block, "DTSTART");
+    const timezone = tzidOf(startLine);
+    const zoneFor = (tzid: string | null) =>
+      floatingZone && offsetMinutes(tzid) === null ? floatingZone : tzid;
+    const start = parseIcsDate(getProp(block, "DTSTART"), zoneFor(timezone));
+    const end = parseIcsDate(getProp(block, "DTEND"), zoneFor(tzidOf(lineOf(block, "DTEND")) ?? timezone));
 
     const attendees = getAllPropLines(block, "ATTENDEE")
-      .map(parsePerson)
+      .map((line) => {
+        const params = line.slice(0, line.indexOf(":") + 1);
+        const partstat = /;PARTSTAT=([^;:]+)/i.exec(params)?.[1]?.toUpperCase();
+        const resource = /;CUTYPE=(RESOURCE|ROOM)[;:]/i.test(params);
+        return { ...parsePerson(line), ...(partstat ? { partstat } : {}), ...(resource ? { resource } : {}) };
+      })
       .filter((p) => p.email || p.name);
 
     // A personal feed (Luma, Partiful) that lists anyone lists exactly one person: its owner.
@@ -213,13 +290,34 @@ export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
     const attendeeLines = getAllPropLines(block, "ATTENDEE");
     const selfResponse =
       attendeeLines.length === 1
-        ? /;PARTSTAT=([^;:]+)/i.exec(attendeeLines[0]!.slice(0, attendeeLines[0]!.indexOf(":") + 1))?.[1] ?? null
+        ? /;PARTSTAT=([^;:]+)/i.exec(attendeeLines[0].slice(0, attendeeLines[0].indexOf(":") + 1))?.[1] ?? null
         : null;
 
     const organizerLine = block
       .split(/\r?\n/)
       .find((l) => /^ORGANIZER[;:]/i.test(l));
     const organizer = organizerLine ? parsePerson(organizerLine) : null;
+
+    const rrule = getProp(block, "RRULE") || null;
+    const exDates = getAllPropLines(block, "EXDATE")
+      .flatMap((line) => {
+        const zone = tzidOf(line) ?? timezone;
+        return line
+          .slice(line.indexOf(":") + 1)
+          .split(",")
+          .map((raw) => parseIcsDate(raw.trim(), zone));
+      })
+      .filter((d): d is Date => d !== null);
+
+    // RECURRENCE-ID marks this VEVENT as an override of one occurrence of a series sharing its
+    // UID — resolved the same TZID-aware way as EXDATE, falling back to DTSTART's zone.
+    const recurrenceIdLine = block.split(/\r?\n/).find((l) => /^RECURRENCE-ID[;:]/i.test(l));
+    const recurrenceId = recurrenceIdLine
+      ? parseIcsDate(
+          recurrenceIdLine.slice(recurrenceIdLine.indexOf(":") + 1).trim(),
+          tzidOf(recurrenceIdLine) ?? timezone
+        )
+      : null;
 
     if (!summary && !attendees.length && !start) continue;
 
@@ -238,7 +336,13 @@ export function parseIcsEvents(icsText: string): ParsedCalendarEvent[] {
       url: getProp(block, "URL") || null,
       status: getProp(block, "STATUS") || null,
       timezone,
+      // A Windows name, or any name in quotes.
+      ...(ianaFromWindowsZone(rawTzidOfLine(startLine)) || /;TZID="/i.test(startLine) ? { onceReadAsUtc: true as const } : {}),
+      ...(/^\d{8}$/.test(getProp(block, "DTSTART").trim()) ? { allDay: true } : {}),
       selfResponse,
+      rrule,
+      exDates: exDates.length > 0 ? exDates : null,
+      recurrenceId,
     });
   }
 
@@ -251,7 +355,8 @@ export type CalendarCsvRow = {
   end: Date | null;
   description: string;
   location: string;
-  attendees: string;
+  /** One entry per person: a name, an address, or both. */
+  attendees: string[];
 };
 
 /** Best-effort Google Calendar / Outlook CSV mapping. */
@@ -273,6 +378,16 @@ export function mapCalendarCsvRow(row: Record<string, string>): CalendarCsvRow {
     get("End", "End Date", "Ends", "DTEND") +
     (get("End Time") ? ` ${get("End Time")}` : "");
 
+  // Outlook's columns separate people with ";" and write a name as "Lee, Dana", so there a comma
+  // only ends a person who has already given an address.
+  const outlookPeople = [get("Required Attendees"), get("Optional Attendees"), get("Meeting Organizer", "Organizer")];
+  const attendees = [
+    ...get("Attendees", "Guests", "Participants").split(/[,;]/),
+    ...outlookPeople.flatMap((people) => people.replace(/(@[^;,]*),/g, "$1;").split(";")),
+  ]
+    .map((person) => person.trim())
+    .filter(Boolean);
+
   const start = startRaw.trim() ? new Date(startRaw) : null;
   const end = endRaw.trim() ? new Date(endRaw) : null;
 
@@ -282,7 +397,7 @@ export function mapCalendarCsvRow(row: Record<string, string>): CalendarCsvRow {
     end: end && !Number.isNaN(end.getTime()) ? end : null,
     description: get("Description", "Notes"),
     location: get("Location"),
-    attendees: get("Attendees", "Guests", "Participants"),
+    attendees,
   };
 }
 

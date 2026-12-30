@@ -1,8 +1,14 @@
 import { eq } from "drizzle-orm";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
+import { PLAN_CONFIG, type Plan } from "@/lib/plans/plan-config";
+import { consumePlanMeter, meterResetsAt } from "@/lib/plan-meters";
+import { recordGateHitThrottled } from "@/lib/gate-events";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
-import { decryptOrNull } from "@/lib/crypto";
+import { decryptAndRewrap } from "@/lib/crypto-rewrap";
+import { UserFacingError } from "@/lib/errors";
+import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { normalizeCompanyKey } from "@/lib/company-name";
 import {
   LINKEDIN_REFRESH_BATCH_SIZE,
@@ -10,22 +16,15 @@ import {
   type NormalizedProspect,
   type OutreachSearchSource,
 } from "@/lib/outreach-types";
-import { getEntitlements } from "@/lib/entitlements";
-import type { IncomingExperience } from "@/lib/contact-profile";
+import { entitlementsFromSettings, getEntitlements } from "@/lib/entitlements";
+import { sleep } from "@/lib/async";
+import { backoffMs } from "@/lib/http/retry";
 
 const APOLLO_SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/search";
 const APOLLO_MATCH_URL = "https://api.apollo.io/api/v1/people/match";
 const APOLLO_TIMEOUT_MS = 10_000;
 const APOLLO_MAX_ATTEMPTS = 3;
 const APOLLO_BATCH_CONCURRENCY = 3;
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function jitteredBackoffMs(attempt: number) {
-  return 300 * 2 ** attempt + Math.floor(Math.random() * 250);
-}
 
 async function apolloFetch(
   url: string,
@@ -63,7 +62,7 @@ async function apolloFetch(
     const waitMs =
       Number.isFinite(retryAfter) && retryAfter > 0
         ? Math.min(retryAfter * 1000, 8_000)
-        : jitteredBackoffMs(attempt);
+        : backoffMs(attempt);
     await sleep(waitMs);
   }
   return lastResponse!;
@@ -114,29 +113,91 @@ export type LinkedInProfileEnrichment = {
   school: string | null;
   profileImageUrl: string | null;
   linkedinUrl: string | null;
-  /** Empty when Apollo returned no history — never null, so callers need no guard. */
-  experiences: IncomingExperience[];
 };
 
-export async function getApolloApiKey(userId: string): Promise<string | null> {
-  const db = await getDb();
-  const settings = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, userId),
-  });
-  const personal = decryptOrNull(settings?.apolloApiKeyEncrypted);
-  if (personal) return personal;
+/** Shown once a user has spent the day's share of Orbit's hosted Apollo key. */
+export const APOLLO_DAILY_LIMIT_MESSAGE =
+  "You’ve used today’s Apollo lookups on Orbit’s key — add your own Apollo key in Settings, or try again tomorrow";
 
-  // Enrichment has no quota anywhere in the product — unlike sending, which every plan
-  // caps at DAILY_SEND_LIMIT a day — so Orbit's shared Apollo key is the one cost a
-  // one-time payment cannot fund forever. It stays subscription-only; Lifetime and Free
-  // users add their own key in Settings, which the short-circuit above already prefers.
-  const { canUseHostedEnrichment } = await getEntitlements(userId);
-  if (!canUseHostedEnrichment) return null;
-  return process.env.APOLLO_API_KEY || null;
+/** Shown when a plan's monthly enrichments on Orbit's Apollo key are used. */
+export function apolloMonthlyLimitMessage(plan: Plan, limit: number): string {
+  const resets = meterResetsAt().toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  const upgrade = plan === "orbit" ? ", move to Max for 25 a month," : "";
+  return `You’ve used this month’s ${limit} contact enrichments on Orbit’s key — add your own Apollo key in Settings${upgrade} or wait until ${resets}`;
 }
 
-export async function userHasApolloKey(userId: string): Promise<boolean> {
-  return Boolean(await getApolloApiKey(userId));
+/** A caller's already-loaded `user_settings` row, so the key check need not re-read it. */
+type LoadedSettingsRow = typeof userSettings.$inferSelect;
+
+async function resolveApolloKey(
+  userId: string,
+  // Optional: a caller already holding the account's row (e.g. `getSettings`) passes it and
+  // skips the re-read. Omitted, this reads the row exactly as before.
+  loadedSettings?: LoadedSettingsRow
+): Promise<{ apiKey: string; hosted: boolean } | null> {
+  const settings =
+    loadedSettings ??
+    (await (await getDb()).query.userSettings.findFirst({
+      where: eq(userSettings.userId, userId),
+    }));
+  const personal = await decryptAndRewrap(settings?.apolloApiKeyEncrypted, {
+    table: userSettings,
+    column: userSettings.apolloApiKeyEncrypted,
+    idColumn: userSettings.userId,
+    id: userId,
+  });
+  if (personal) return { apiKey: personal, hosted: false };
+
+  // Orbit's shared Apollo key: no plan includes it (`hostedEnrichment` is off everywhere), so
+  // this returns null unless a plan turns the flag back on. `spendHostedApollo` still caps it.
+  const { canUseHostedEnrichment } = loadedSettings
+    ? entitlementsFromSettings(userId, loadedSettings, await getEffectivePlanConfig())
+    : await getEntitlements(userId);
+  if (!canUseHostedEnrichment) return null;
+  const hosted = process.env.APOLLO_API_KEY || null;
+  return hosted ? { apiKey: hosted, hosted: true } : null;
+}
+
+export async function getApolloApiKey(
+  userId: string,
+  loadedSettings?: LoadedSettingsRow
+): Promise<string | null> {
+  return (await resolveApolloKey(userId, loadedSettings))?.apiKey ?? null;
+}
+
+/**
+ * Counts `units` hosted calls. A user's own key never gets here.
+ *
+ * Enrichments are capped per MONTH by plan (`PLAN_CONFIG[plan].hostedEnrichmentsPerMonth`,
+ * currently 0 everywhere: no plan reaches this path). Searches only run in
+ * the unshipped Outreach and Leads surfaces and keep just the daily abuse ceiling, which
+ * also stays under enrichments.
+ */
+async function spendHostedApollo(userId: string, kind: "search" | "enrich", units = 1): Promise<void> {
+  if (kind === "enrich") {
+    const { plan } = await getEntitlements(userId);
+    const limit = PLAN_CONFIG[plan].hostedEnrichmentsPerMonth;
+    if (!(await consumePlanMeter(userId, "hosted_enrichment", units, limit))) {
+      await recordGateHitThrottled({ userId, feature: "hostedEnrichment", plan, context: { monthly: limit } });
+      throw new UserFacingError(apolloMonthlyLimitMessage(plan, limit));
+    }
+  }
+  const policy = kind === "search" ? RATE_LIMITS.apolloSearch : RATE_LIMITS.apolloEnrich;
+  try {
+    for (let i = 0; i < units; i++) {
+      await consumeBucket(`apollo.${kind}`, userId, policy);
+    }
+  } catch (err) {
+    if (isRateLimitedError(err)) throw new UserFacingError(APOLLO_DAILY_LIMIT_MESSAGE);
+    throw err;
+  }
+}
+
+export async function userHasApolloKey(
+  userId: string,
+  loadedSettings?: LoadedSettingsRow
+): Promise<boolean> {
+  return Boolean(await getApolloApiKey(userId, loadedSettings));
 }
 
 function personLocation(person: ApolloPerson) {
@@ -173,62 +234,6 @@ function extractSchool(person: ApolloPerson): string | null {
   return null;
 }
 
-/**
- * Apollo dates are ISO-ish strings ("2019-01-01"), often with a placeholder day and
- * sometimes only a year. Split into parts rather than parsed into a `Date`: the day is
- * fabricated, and storing it would claim a precision the source does not have.
- */
-function splitApolloDate(raw: string | null | undefined): {
-  year: number | null;
-  month: number | null;
-} {
-  const value = raw?.trim();
-  if (!value) return { year: null, month: null };
-  const match = value.match(/^(\d{4})(?:-(\d{2}))?/);
-  if (!match) return { year: null, month: null };
-  const year = Number(match[1]);
-  const month = match[2] ? Number(match[2]) : null;
-  return {
-    year: Number.isFinite(year) ? year : null,
-    month: month !== null && month >= 1 && month <= 12 ? month : null,
-  };
-}
-
-/**
- * Apollo folds schooling into `employment_history` and marks it with a degree, a major, or
- * `kind: "education"` — the same test `extractSchool` above already relies on.
- */
-export function apolloEmploymentToExperiences(person: {
-  employment_history?: ApolloEmployment[] | null;
-}): IncomingExperience[] {
-  const history = person.employment_history ?? [];
-  return history
-    .map((job): IncomingExperience | null => {
-      const organization = job.organization_name?.trim();
-      if (!organization) return null;
-      const isEducation =
-        Boolean(job.degree?.trim()) ||
-        Boolean(job.major?.trim()) ||
-        job.kind?.toLowerCase() === "education";
-      const start = splitApolloDate(job.start_date);
-      const end = splitApolloDate(job.end_date);
-      return {
-        kind: isEducation ? "education" : "role",
-        organization,
-        title: (isEducation ? job.degree?.trim() : job.title?.trim()) || null,
-        fieldOfStudy: isEducation ? job.major?.trim() || null : null,
-        location: null,
-        description: null,
-        startYear: start.year,
-        startMonth: start.month,
-        endYear: end.year,
-        endMonth: end.month,
-        isCurrent: Boolean(job.current) && !isEducation,
-      };
-    })
-    .filter((e): e is IncomingExperience => e !== null);
-}
-
 function normalizeLinkedInProfile(
   person: ApolloPerson
 ): LinkedInProfileEnrichment {
@@ -246,7 +251,6 @@ function normalizeLinkedInProfile(
     school: extractSchool(person),
     profileImageUrl: photo,
     linkedinUrl: person.linkedin_url?.trim() || null,
-    experiences: apolloEmploymentToExperiences(person),
   };
 }
 
@@ -271,7 +275,7 @@ function normalizePerson(person: ApolloPerson): NormalizedProspect | null {
     phone: phone?.trim() || null,
     linkedinUrl: person.linkedin_url?.trim() || null,
     location: personLocation(person) || null,
-    enrichment: person as Record<string, unknown>,
+    enrichment: person,
   };
 }
 
@@ -298,19 +302,15 @@ function mockCompanyName(filters: AudienceFilters, index: number) {
   if (fromKeywords) {
     // Use a meaningful phrase, not the first token + "Labs"
     const cleaned = fromKeywords
-      .replace(/\b(recruiters?|for|or|and|the|a|an)\b/gi, " ")
+      // `at`, `in` and `with` matter as much as the rest: "recruiters at Stripe"
+      // otherwise produced prospects working at a company called "at Stripe", with
+      // addresses @atstripe.example.com.
+      .replace(/\b(recruiters?|for|or|and|the|a|an|at|in|with|from)\b/gi, " ")
       .replace(/\s+/g, " ")
       .trim();
     if (cleaned.length >= 3) return cleaned.split(" ").slice(0, 4).join(" ");
   }
   return `Demo Company ${index}`;
-}
-
-function mockDomain(filters: AudienceFilters, company: string) {
-  if (filters.organizationDomains?.[0]?.trim()) {
-    return filters.organizationDomains[0].trim().replace(/^www\./, "");
-  }
-  return `${company.toLowerCase().replace(/[^a-z0-9]+/g, "")}.example.com`;
 }
 
 function mockProspects(filters: AudienceFilters, page: number): NormalizedProspect[] {
@@ -348,14 +348,18 @@ function mockProspects(filters: AudienceFilters, page: number): NormalizedProspe
       "Martinez",
     ][i];
     const company = mockCompanyName(filters, n);
-    const domain = mockDomain(filters, company);
     const slug = `${first.toLowerCase()}-${last.toLowerCase()}-${n}`;
     return {
       externalId: `demo-${normalizeCompanyKey(company).replace(/\s+/g, "-")}-${n}`,
       fullName: `${first} ${last}`,
       title,
       company,
-      email: `${first.toLowerCase()}.${last.toLowerCase()}@${domain}`,
+      // `.invalid` is reserved by RFC 6761 and can never resolve. A fixed reserved domain
+      // rather than one derived from the company or the audience filters: nothing Orbit
+      // invents may carry an address that could route, and a domain built from the user's
+      // own search terms is one edit away from being one.
+      email: `${first.toLowerCase()}.${last.toLowerCase()}@demo.orbit.invalid`,
+      // The reserved 555 range, kept: it is the phone equivalent of `.invalid`.
       phone: n % 3 === 0 ? `+1415555${String(1000 + n).slice(-4)}` : null,
       linkedinUrl: `https://www.linkedin.com/in/${slug}`,
       location,
@@ -414,9 +418,9 @@ export async function searchPeople(
   total: number;
   source: OutreachSearchSource;
 }> {
-  const apiKey = await getApolloApiKey(userId);
+  const key = await resolveApolloKey(userId);
 
-  if (!apiKey) {
+  if (!key) {
     return {
       prospects: mockProspects(filters, page),
       total: 50,
@@ -424,9 +428,11 @@ export async function searchPeople(
     };
   }
 
+  if (key.hosted) await spendHostedApollo(userId, "search");
+
   const response = await apolloFetch(
     APOLLO_SEARCH_URL,
-    apiKey,
+    key.apiKey,
     buildSearchBody(filters, page)
   );
 
@@ -481,17 +487,18 @@ export async function enrichPerson(
   externalId: string,
   hints?: { email?: string; linkedinUrl?: string; fullName?: string }
 ): Promise<NormalizedProspect | null> {
-  const apiKey = await getApolloApiKey(userId);
-  if (!apiKey || externalId.startsWith("demo-")) {
+  const key = await resolveApolloKey(userId);
+  if (!key || externalId.startsWith("demo-")) {
     return null;
   }
+  if (key.hosted) await spendHostedApollo(userId, "enrich");
 
   const body: Record<string, unknown> = {};
   if (hints?.email) body.email = hints.email;
   if (hints?.linkedinUrl) body.linkedin_url = hints.linkedinUrl;
   if (hints?.fullName) body.name = hints.fullName;
 
-  const response = await apolloFetch(APOLLO_MATCH_URL, apiKey, body);
+  const response = await apolloFetch(APOLLO_MATCH_URL, key.apiKey, body);
 
   if (!response.ok) return null;
 
@@ -520,15 +527,16 @@ export async function enrichPeopleFromLinkedIn(
     );
   }
 
-  const maybeApiKey = await getApolloApiKey(userId);
-  if (!maybeApiKey) {
+  const key = await resolveApolloKey(userId);
+  if (!key) {
     throw new Error(
       "Add an Apollo API key in Settings → Outreach to refresh LinkedIn profiles."
     );
   }
+  if (key.hosted) await spendHostedApollo(userId, "enrich", people.length);
   // Rebind post-guard so the hoisted matchOne closure sees `string`, not
   // `string | null`.
-  const apiKey = maybeApiKey;
+  const apiKey = key.apiKey;
 
   const results: (LinkedInProfileEnrichment | null)[] = new Array(people.length);
   let nextIndex = 0;
@@ -546,8 +554,8 @@ export async function enrichPeopleFromLinkedIn(
     if (!response.ok) {
       const text = await response.text();
       if (response.status === 403) {
-        throw new Error(
-          "Apollo people enrichment is not available on your current plan. Upgrade at apollo.io or use a paid API key."
+        throw new UserFacingError(
+          "Apollo people enrichment isn’t on your current plan — upgrade at apollo.io or use a paid API key"
         );
       }
       throw new Error(

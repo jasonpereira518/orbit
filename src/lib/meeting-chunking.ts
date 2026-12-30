@@ -4,7 +4,7 @@
  * drive every boundary under plain node — the same split as `voice-recording.ts`.
  *
  * WHY CHUNK AT ALL. Every engine in the transcription chain has a per-request ceiling
- * (Wispr's is six minutes), Vercel refuses bodies over 4.5MB, and an hour of meeting held
+ * (Whisper's is 25 MB), Vercel refuses bodies over 4.5MB, and an hour of meeting held
  * in memory until Stop is an hour lost to one crashed tab. So the recorder sends about a
  * minute at a time and the transcript grows while the call is still going.
  *
@@ -39,7 +39,7 @@ const QUIET_FRAMES = Math.ceil(QUIET_WINDOW_MS / FRAME_MS);
  * A frame this loud is sound, whatever the room. -50 dBFS: well under speech (typically
  * -35 to -15) and over the floor of a muted tab, which is exact digital zero.
  */
-const ABSOLUTE_VOICE_RMS = 0.003;
+export const ABSOLUTE_VOICE_RMS = 0.003;
 /** Less than this much sound in a whole chunk and it is silence — no transcription call. */
 const MIN_VOICED_MS = 300;
 const MIN_VOICED_FRAMES = Math.ceil(MIN_VOICED_MS / FRAME_MS);
@@ -177,7 +177,7 @@ export class MeetingChunker {
     let floor = 1;
     let peak = 0;
     for (let i = 0; i < this.recent.length; i++) {
-      const r = this.recent[i]!;
+      const r = this.recent[i];
       if (r < floor) floor = r;
       if (r > peak && r < 1) peak = r;
     }

@@ -6,27 +6,38 @@ import { after } from "next/server";
 import { getDb } from "@/db";
 import {
   recruiters,
+  recruiterContactUnlocks,
   userRecruiterLinks,
   userSettings,
-  type RecruiterLinkSource,
   type RecruiterLinkStatus,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { requireRecruitersUser } from "@/lib/plan-guards";
+import { parseInput } from "@/lib/action";
+import { logRecruiterInputSchema, recruiterLinkPatchSchema } from "@/lib/recruiter-action-input";
+import { getEntitlements } from "@/lib/entitlements";
+import { getCreditBalance, settleCredits } from "@/lib/credits/ledger";
+import { creditsToMicros } from "@/lib/credits/grants";
 import {
+  MIN_RECRUITERS_FOR_SHARING,
   communityScore,
-  ensureUserLink,
+  getUserRecruiterCount,
   isViewerSharing,
   listPoolDiscoveries,
   pooledRecruiterIds,
   recomputeRecruiterRating,
   resweepUserRatings,
   searchCanonicalRecruiters,
+  pooledIdsForViewer,
+  rederiveSharedRecruiterPii,
+  resolveRecruiterPii,
   toPublicRecruiter,
-  upsertCanonicalRecruiter,
+  unlockedRecruiterIdsForViewer,
   type PublicRecruiter,
 } from "@/lib/recruiters";
-import { asActionResult, UserFacingError } from "@/lib/errors";
+import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { logRecruiterForUser, updateMyLinkForUser, type LogRecruiterInput } from "@/lib/recruiter-writes";
+import { reportError } from "@/lib/report-error";
 
 function revalidateRecruiterPaths(id?: string) {
   revalidatePath("/recruiters");
@@ -47,8 +58,11 @@ export async function listDiscoverRecruiters(
     q,
     limit: 40,
   });
-  // Every row here is pooled by construction, and none is linked by this viewer.
-  return rows.map((r) => toPublicRecruiter(r, null, true));
+  const unlocked = await unlockedRecruiterIdsForViewer(
+    userId,
+    rows.map((r) => r.id)
+  );
+  return rows.map((r) => toPublicRecruiter(r, null, true, unlocked.has(r.id)));
 }
 
 export async function listMyRecruiters(): Promise<PublicRecruiter[]> {
@@ -59,7 +73,8 @@ export async function listMyRecruiters(): Promise<PublicRecruiter[]> {
     with: { recruiter: true },
     orderBy: [desc(userRecruiterLinks.updatedAt)],
   });
-  return links.map((l) => toPublicRecruiter(l.recruiter, l));
+  const pooled = await pooledIdsForViewer(userId, links.map((l) => l.recruiterId));
+  return links.map((l) => toPublicRecruiter(l.recruiter, l, pooled.has(l.recruiterId), true));
 }
 
 export async function getRecruiter(id: string): Promise<PublicRecruiter | null> {
@@ -83,24 +98,42 @@ export async function getRecruiter(id: string): Promise<PublicRecruiter | null> 
     if (!sharing) return null;
     const pooled = await pooledRecruiterIds([id]);
     if (!pooled.has(id)) return null;
-    return toPublicRecruiter(row, null, true);
   }
 
-  return toPublicRecruiter(row, link);
+  const isPooled = (await pooledIdsForViewer(userId, [id])).has(id);
+  const isUnlocked = link ? true : (await unlockedRecruiterIdsForViewer(userId, [id])).has(id);
+
+  return toPublicRecruiter(row, link ?? null, isPooled, isUnlocked);
 }
 
-/** Current sharing state, for the toggle card. */
-export async function getRecruiterSharing(): Promise<{ enabled: boolean }> {
+/** Current sharing state and recruiter count for the toggle card. */
+export async function getRecruiterSharing(): Promise<{
+  enabled: boolean;
+  recruiterCount: number;
+  minRequired: number;
+}> {
   const userId = await requireUserId();
-  return { enabled: await isViewerSharing(userId) };
+  const [enabled, recruiterCount] = await Promise.all([
+    isViewerSharing(userId),
+    getUserRecruiterCount(userId),
+  ]);
+  return { enabled, recruiterCount, minRequired: MIN_RECRUITERS_FOR_SHARING };
 }
 
 /**
- * Flip the global opt-in. The rating resweep is deferred because one flip re-aggregates
- * every recruiter this user links to, and the toggle should return immediately.
+ * Flip the global opt-in. Requires at least 5 recruiters logged to enable sharing.
  */
 export async function setRecruiterSharing(enabled: boolean) {
   const userId = await requireRecruitersUser();
+  if (enabled) {
+    const count = await getUserRecruiterCount(userId);
+    if (count < MIN_RECRUITERS_FOR_SHARING) {
+      throw new UserFacingError(
+        `You need at least ${MIN_RECRUITERS_FOR_SHARING} recruiters in your list to join the shared pool (you currently have ${count}/${MIN_RECRUITERS_FOR_SHARING})`
+      );
+    }
+  }
+
   const db = await getDb();
   await db
     .update(userSettings)
@@ -112,12 +145,101 @@ export async function setRecruiterSharing(enabled: boolean) {
       await resweepUserRatings(userId);
       revalidatePath("/recruiters");
     } catch (err) {
-      console.error("[recruiters] rating resweep failed", err);
+      reportError(err, { where: "action.recruiters.rating-resweep", userId, level: "warning" });
     }
   });
 
   revalidateRecruiterPaths();
   return { enabled };
+}
+
+/**
+ * Unlock a shared community recruiter's contact information (email, LinkedIn) using 1 credit.
+ * Once unlocked, it stays permanently accessible for this user.
+ */
+export async function unlockRecruiterContact(recruiterId: string): Promise<
+  ActionResult<{ email: string | null; linkedinUrl: string | null; phone: string | null }>
+> {
+  return asActionResult(async () => {
+    const userId = await requireRecruitersUser();
+    const sharing = await isViewerSharing(userId);
+    if (!sharing) {
+      throw new UserFacingError(
+        "You must share at least 5 recruiters with the pool to unlock recruiter contact details"
+      );
+    }
+
+    const db = await getDb();
+    const recruiter = await db.query.recruiters.findFirst({
+      where: eq(recruiters.id, recruiterId),
+    });
+    if (!recruiter) {
+      throw new UserFacingError("Recruiter not found");
+    }
+
+    // 1. Check if already unlocked or user's own recruiter
+    const ownLink = await db.query.userRecruiterLinks.findFirst({
+      where: and(
+        eq(userRecruiterLinks.userId, userId),
+        eq(userRecruiterLinks.recruiterId, recruiterId)
+      ),
+    });
+    if (ownLink) {
+      return {
+        email: ownLink.email || recruiter.email,
+        linkedinUrl: ownLink.linkedinUrl || recruiter.linkedinUrl,
+        phone: ownLink.phone || recruiter.phone,
+      };
+    }
+
+    const existingUnlock = await db.query.recruiterContactUnlocks.findFirst({
+      where: and(
+        eq(recruiterContactUnlocks.userId, userId),
+        eq(recruiterContactUnlocks.recruiterId, recruiterId)
+      ),
+    });
+    if (existingUnlock) {
+      return {
+        email: recruiter.email,
+        linkedinUrl: recruiter.linkedinUrl,
+        phone: recruiter.phone,
+      };
+    }
+
+    // 2. Check user's spendable credits
+    const { plan } = await getEntitlements(userId);
+    const settings = await db.query.userSettings.findFirst({
+      where: eq(userSettings.userId, userId),
+    });
+    const balance = await getCreditBalance(userId, plan, settings);
+    if (balance.spendable < creditsToMicros(1)) {
+      throw new UserFacingError(
+        "You need at least 1 credit to unlock this recruiter’s contact details"
+      );
+    }
+
+    // 3. Settle 1 credit in the ledger
+    const ledgerOp = "recruiter.unlock";
+    await settleCredits({
+      userId,
+      operation: ledgerOp,
+      micros: creditsToMicros(1),
+    });
+
+    // 4. Record the permanent unlock
+    await db.insert(recruiterContactUnlocks).values({
+      userId,
+      recruiterId,
+      costCredits: 1,
+    });
+
+    revalidateRecruiterPaths(recruiterId);
+    return {
+      email: recruiter.email,
+      linkedinUrl: recruiter.linkedinUrl,
+      phone: recruiter.phone,
+    };
+  });
 }
 
 /** Per-recruiter exception to the global opt-in. */
@@ -138,130 +260,40 @@ export async function setLinkShared(recruiterId: string, shared: boolean) {
     .where(eq(userRecruiterLinks.id, link.id));
 
   await recomputeRecruiterRating(recruiterId);
+  // This link just joined or left the pool: the shared row re-derives what is still vouched for.
+  await rederiveSharedRecruiterPii(recruiterId, { withdrawn: link });
   revalidateRecruiterPaths(recruiterId);
   return { shared };
 }
 
-export type LogRecruiterInput = {
-  fullName: string;
-  firm?: string;
-  specialty?: string[];
-  email?: string;
-  linkedinUrl?: string;
-  phone?: string;
-  status?: RecruiterLinkStatus;
-  notes?: string;
-  personalRating?: number;
-  source?: RecruiterLinkSource;
-  /** When logging an existing directory entry */
-  recruiterId?: string;
-};
+export type { LogRecruiterInput } from "@/lib/recruiter-writes";
 
 export async function logRecruiter(input: LogRecruiterInput) {
   return asActionResult(async () => {
+    const parsed = parseInput(logRecruiterInputSchema, input, "recruiters.logRecruiter");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
     const userId = await requireRecruitersUser();
-    const fullName = input.fullName?.trim();
-    if (!fullName && !input.recruiterId) {
-      throw new UserFacingError("Add the recruiter’s name first");
-    }
-
-    let recruiterId = input.recruiterId;
-
-    if (recruiterId) {
-      const db = await getDb();
-      const existing = await db.query.recruiters.findFirst({
-        where: eq(recruiters.id, recruiterId),
-      });
-      if (!existing) throw new Error("Recruiter not found");
-      if (fullName || input.email || input.firm || input.linkedinUrl) {
-        await upsertCanonicalRecruiter({
-          fullName: fullName || existing.fullName,
-          firm: input.firm ?? existing.firm,
-          specialty: input.specialty,
-          email: input.email ?? existing.email,
-          linkedinUrl: input.linkedinUrl ?? existing.linkedinUrl,
-          phone: input.phone ?? existing.phone,
-        });
-      }
-    } else {
-      const created = await upsertCanonicalRecruiter({
-        fullName: fullName!,
-        firm: input.firm,
-        specialty: input.specialty,
-        email: input.email,
-        linkedinUrl: input.linkedinUrl,
-        phone: input.phone,
-      });
-      recruiterId = created.id;
-    }
-
-    const rating =
-      typeof input.personalRating === "number" &&
-      input.personalRating >= 1 &&
-      input.personalRating <= 5
-        ? input.personalRating
-        : null;
-
-    await ensureUserLink({
-      userId,
-      recruiterId: recruiterId!,
-      status: input.status || "planned",
-      notes: input.notes || null,
-      source: input.source || "manual",
-      personalRating: rating,
-    });
-
-    if (rating !== null) {
-      await recomputeRecruiterRating(recruiterId!);
-    }
-
-    revalidateRecruiterPaths(recruiterId);
-    return { id: recruiterId! };
+    // The writes — shared row, the user's own link, the rating — are in `logRecruiterForUser`,
+    // shared with chat.
+    const { id } = await logRecruiterForUser(userId, parsed.value);
+    revalidateRecruiterPaths(id);
+    return { id };
   });
 }
 
 export async function updateMyLink(
   recruiterId: string,
-  patch: {
+  rawPatch: {
     status?: RecruiterLinkStatus;
     notes?: string | null;
     personalRating?: number | null;
   }
 ) {
+  const parsed = parseInput(recruiterLinkPatchSchema, rawPatch, "recruiters.updateMyLink");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireRecruitersUser();
-  const db = await getDb();
-  const link = await db.query.userRecruiterLinks.findFirst({
-    where: and(
-      eq(userRecruiterLinks.userId, userId),
-      eq(userRecruiterLinks.recruiterId, recruiterId)
-    ),
-  });
-  if (!link) throw new Error("You have not logged this recruiter yet");
-
-  const rating =
-    patch.personalRating === undefined
-      ? undefined
-      : patch.personalRating === null
-        ? null
-        : patch.personalRating >= 1 && patch.personalRating <= 5
-          ? patch.personalRating
-          : undefined;
-
-  await db
-    .update(userRecruiterLinks)
-    .set({
-      status: patch.status ?? link.status,
-      notes: patch.notes !== undefined ? patch.notes : link.notes,
-      personalRating:
-        rating !== undefined ? rating : link.personalRating,
-      updatedAt: new Date(),
-    })
-    .where(eq(userRecruiterLinks.id, link.id));
-
-  if (rating !== undefined) {
-    await recomputeRecruiterRating(recruiterId);
-  }
-
+  const changed = await updateMyLinkForUser(userId, recruiterId, parsed.value);
+  if (!changed) throw new Error("You have not logged this recruiter yet");
   revalidateRecruiterPaths(recruiterId);
 }
 
@@ -278,6 +310,8 @@ export async function loadRecruitersForChat(
     orderBy: [desc(userRecruiterLinks.updatedAt)],
     limit: 20,
   });
+  // Chat recites what it is given, so it gets only the details this viewer may read.
+  const pooledPersonal = await pooledIdsForViewer(userId, personal.map((l) => l.recruiterId));
 
   const q = question.toLowerCase();
   const tokens = q
@@ -302,8 +336,9 @@ export async function loadRecruitersForChat(
         notes: l.notes,
         contactId: l.contactId,
         piiUnlocked: true,
-        email: r.email,
-        linkedinUrl: r.linkedinUrl,
+        ...(({ email, linkedinUrl }) => ({ email, linkedinUrl }))(
+          resolveRecruiterPii(r, l, pooledPersonal.has(r.id))
+        ),
         score: 100 + personalBoost + tokenHits * 10 + communityScore(r),
       };
     })

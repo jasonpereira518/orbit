@@ -1,8 +1,11 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { calendarSubscriptions } from "@/db/schema";
+import { decryptOrNull, encrypt } from "@/lib/crypto";
 import { parseIcsEvents, type ParsedCalendarEvent } from "@/lib/calendar-import";
-import { classifyCalendarEvent, counterpartsOf } from "@/lib/calendar-classify";
+import { peopleOnEvent } from "@/lib/calendar-classify";
+import { expandIcsEvents, latestPastOccurrences, seriesUidOf } from "@/lib/recurrence";
+import { decideCalendarEvents } from "@/lib/decisions/calendar";
 import { calendarEventsToCandidates } from "@/lib/events/discovery/from-calendar";
 import { recordDiscoveryCandidates } from "@/lib/events/discovery/record";
 import { calendarExternalIdBase } from "@/lib/ingest/external-id";
@@ -13,6 +16,10 @@ import {
   type NetworkEvent,
 } from "@/lib/ingest/events";
 import type { ReminderInsert } from "@/lib/import-engine";
+import { ownIdentity } from "@/lib/own-identity";
+import { reportError } from "@/lib/report-error";
+import { ERROR_SOURCES } from "@/lib/error-events";
+import { EventPageError, guardedFetchText } from "@/lib/events/guarded-fetch";
 
 const SYNC_WINDOW_PAST_MS = 90 * 86400000;
 const SYNC_WINDOW_FUTURE_MS = 60 * 86400000;
@@ -37,20 +44,46 @@ function meetingNote(event: ParsedCalendarEvent) {
     .join("\n");
 }
 
-async function fetchIcs(url: string) {
-  const res = await fetch(url, {
-    headers: {
-      Accept: "text/calendar, text/plain, */*",
-      "User-Agent": "OrbitNetworkingTracker/1.0",
-    },
-    // Avoid Next fetch caching of private calendar feeds
-    cache: "no-store",
-    redirect: "follow",
-  });
-  if (!res.ok) {
-    throw new Error(icsFetchErrorMessage(url, res.status));
+/** A private feed of a busy calendar runs to a few MB; bounded so one cannot exhaust memory. */
+const MAX_ICS_BYTES = 10_000_000;
+
+const ICS_CONTENT_TYPES = [
+  "text/calendar",
+  "text/plain",
+  "text/x-vcalendar",
+  "application/ics",
+  "application/x-ics",
+  "application/octet-stream",
+] as const;
+
+/**
+ * Fetch a subscribed feed. The URL is the user's, and the scheduler re-fetches it with
+ * nobody watching, so it goes through `guardedFetchText`: the SSRF guard on every redirect
+ * hop, a timeout, and a body cap. A plain `fetch` with `redirect: "follow"` let a feed at
+ * `https://attacker/x` 302 to the metadata address or a private host, and echoed the
+ * status back in the error.
+ *
+ * Rows saved before feeds were https-only are upgraded rather than failed.
+ */
+async function fetchIcs(rawUrl: string) {
+  const url = rawUrl.replace(/^(?:webcal|http):\/\//i, "https://");
+  let text: string;
+  try {
+    const page = await guardedFetchText(url, {
+      accept: "text/calendar, text/plain;q=0.9, */*;q=0.1",
+      contentTypes: ICS_CONTENT_TYPES,
+      maxBytes: MAX_ICS_BYTES,
+      onOverflow: "error",
+      timeoutMs: 20_000,
+      wrongTypeMessage: "URL did not return a valid ICS calendar feed",
+      errorSource: ERROR_SOURCES.eventProviderSync,
+    });
+    text = page.text;
+  } catch (error) {
+    const status = error instanceof EventPageError && /returned (\d{3})/.exec(error.message);
+    if (status) throw new Error(icsFetchErrorMessage(url, Number(status[1])));
+    throw error;
   }
-  const text = await res.text();
   if (!/BEGIN:VCALENDAR/i.test(text) && !/BEGIN:VEVENT/i.test(text)) {
     throw new Error("URL did not return a valid ICS calendar feed");
   }
@@ -109,7 +142,9 @@ export async function applyNetworkingEvents(
     source?: string;
   }
 ): Promise<CalendarSyncStats> {
-  const selfEmails = options?.selfEmails || [];
+  // Theirs whether or not they filled in "Your email on this calendar".
+  const own = await ownIdentity(userId);
+  const selfEmails = [...(options?.selfEmails || []), ...own.emails];
   const createFollowUps = options?.createFollowUps !== false;
   const source = options?.source || "calendar_sync";
 
@@ -128,25 +163,9 @@ export async function applyNetworkingEvents(
   try {
     const candidates = calendarEventsToCandidates(windowed, selfEmails, "ics");
     if (candidates.length > 0) await recordDiscoveryCandidates(userId, candidates);
-  } catch {
-    // Never allowed to fail the calendar import that triggered it.
-  }
-
-  const networkEvents: NetworkEvent[] = [];
-  for (const event of windowed) {
-    if (!event.start) continue;
-    const classification = classifyCalendarEvent(event, selfEmails);
-    if (!classification.keep) continue;
-    const people = counterpartsOf(event, selfEmails);
-    if (people.length === 0) continue;
-    networkEvents.push({
-      externalIdBase: calendarExternalIdBase(event.uid),
-      type: "meeting",
-      timestamp: event.start,
-      participants: people.map((p) => ({ name: p.name || null, email: p.email || null })),
-      summary: event.summary || null,
-      notes: meetingNote(event),
-    });
+  } catch (err) {
+    // Never allowed to fail the calendar import that triggered it; reported (throttled).
+    reportError(err, { where: "job.calendar.discovery", userId, level: "warning" });
   }
 
   const ctx = await openIngestContext(userId, {
@@ -158,8 +177,35 @@ export async function applyNetworkingEvents(
     // one contact by the next sync, silently and permanently. Name+company and name+title
     // still fold; a name on its own now becomes a review suggestion instead.
     // `calendarAdapter` keeps 0.6 because it only annotates and never creates or merges.
-    reminders: createFollowUps ? postMeetingReminder : undefined,
+    //
+    // `reminders` is set below, once `networkEvents` exists: `seriesFollowUpEligibility` needs
+    // the whole batch to pick each series' one eligible occurrence, not just the single event a
+    // per-event callback sees.
   });
+  // The decision model reads every event the rules would keep before any becomes a contact
+  // (decisions/calendar.ts), so the context — which carries the account's engines — opens
+  // first. Without Jev the rules decide exactly as before.
+  const { decided } = await decideCalendarEvents(ctx.engines, windowed, selfEmails);
+  const networkEvents: NetworkEvent[] = [];
+  for (const { event, classification } of decided) {
+    if (!event.start) continue;
+    if (!classification.keep) continue;
+    const people = peopleOnEvent(event, selfEmails, own.name);
+    if (people.length === 0) continue;
+    networkEvents.push({
+      externalIdBase: calendarExternalIdBase(event.uid),
+      type: "meeting",
+      timestamp: event.start,
+      participants: people.map((p) => ({ name: p.name || null, email: p.email || null, knownOnly: p.knownOnly })),
+      summary: event.summary || null,
+      notes: meetingNote(event),
+    });
+  }
+
+  if (createFollowUps) {
+    ctx.options.reminders = makePostMeetingReminder(seriesFollowUpEligibility(networkEvents));
+  }
+
   const ingested = await ingestEvents(ctx, networkEvents);
   await finalizeIngest(ctx);
 
@@ -174,41 +220,96 @@ export async function applyNetworkingEvents(
 }
 
 /**
+ * Which occurrence of each series is allowed to PRODUCE a post-meeting follow-up in THIS batch:
+ * the `externalIdBase` of its latest past one (`latestPastOccurrences`), subject to
+ * `postMeetingReminder`'s own 21-day rule. This governs which occurrence is even considered
+ * within one sync; `makePostMeetingReminder`'s series-keyed description is what additionally
+ * makes the series get at most one follow-up EVER, across every sync that follows — see that
+ * function's own comment.
+ */
+function seriesFollowUpEligibility(events: NetworkEvent[]): Set<string> {
+  const latest = latestPastOccurrences(
+    events.map((e) => ({ uid: e.externalIdBase.replace(/^cal:/, ""), start: e.timestamp })),
+    new Date()
+  );
+  return new Set([...latest].map((uid) => `cal:${uid}`));
+}
+
+/**
  * A nudge two days after a meeting that has already happened.
  *
- * The description embeds the event uid on purpose: ingest dedupes reminders on
- * `(contactId, description)`, so this is what makes a re-sync of the same calendar reproduce
- * a byte-identical candidate that gets filtered out rather than inserted again.
+ * The description embeds the SERIES uid, not the occurrence uid, and that is what makes this
+ * one follow-up per series EVER, not just within one sync batch. Ingest dedupes reminders on
+ * `(contactId, description)` against every row already in the table, so a byte-identical
+ * description is what lets a later sync's candidate be filtered out rather than inserted again.
+ * An ICS subscription resyncs every 30 minutes, and `seriesFollowUpEligibility` picks a new
+ * "most recent past occurrence" each time one advances — so keying the description on the
+ * OCCURRENCE uid (the previous shape of this function) meant every sync where that eligible
+ * occurrence changed minted a byte-DIFFERENT description, and nothing ever pruned the old one:
+ * a daily standup accrued a new live reminder every day (up to ~21 at once), a weekly 1:1 one a
+ * week forever — the exact pile the eligibility set exists to prevent, just accrued across
+ * syncs instead of within one. Keying on `seriesUidOf(uid)` instead makes the SAME series
+ * produce the SAME description on every sync, so only the first ever gets past the dedupe check,
+ * regardless of which occurrence within the series happens to be eligible when it runs.
  */
-function postMeetingReminder(
-  event: NetworkEvent,
-  contactId: string,
-  userId: string
-): ReminderInsert[] {
-  const now = Date.now();
-  const eventAt = event.timestamp.getTime();
-  // Only for meetings that have happened, and only recently enough to still be worth a nudge.
-  if (eventAt > now) return [];
-  if ((now - eventAt) / 86400000 > 21) return [];
+function makePostMeetingReminder(eligible: Set<string>) {
+  return function postMeetingReminder(
+    event: NetworkEvent,
+    contactId: string,
+    userId: string
+  ): ReminderInsert[] {
+    if (!eligible.has(event.externalIdBase)) return [];
 
-  const due = new Date(eventAt + 2 * 86400000);
-  if (due.getTime() < now) due.setTime(now + 2 * 86400000);
+    // `externalIdBase` is `cal:<uid>`.
+    const uid = event.externalIdBase.replace(/^cal:/, "");
+    const now = Date.now();
+    const eventAt = event.timestamp.getTime();
+    // Only for meetings that have happened, and only recently enough to still be worth a nudge.
+    if (eventAt > now) return [];
+    if ((now - eventAt) / 86400000 > 21) return [];
 
-  // `externalIdBase` is `cal:<uid>`; the uid is what the old writer put in the description.
-  const uid = event.externalIdBase.replace(/^cal:/, "");
-  return [
-    {
-      userId,
-      contactId,
-      title: `Follow up after ${event.summary || "meeting"}`,
-      description: `You met with them. Event ${uid}`,
-      dueDate: due,
-      status: "pending",
-      reminderType: "post_meeting",
-      actionKind: "follow_up",
-      createdBy: "calendar_sync",
-    },
-  ];
+    const due = new Date(eventAt + 2 * 86400000);
+    if (due.getTime() < now) due.setTime(now + 2 * 86400000);
+
+    return [
+      {
+        userId,
+        contactId,
+        title: `Follow up after ${event.summary || "meeting"}`,
+        description: `You met with them. Event ${seriesUidOf(uid)}`,
+        dueDate: due,
+        status: "pending",
+        reminderType: "post_meeting",
+        actionKind: "follow_up",
+        createdBy: "calendar_sync",
+      },
+    ];
+  };
+}
+
+/**
+ * A subscription's feed URL at rest. A Google "secret address" IS read access to that
+ * calendar, so it is stored encrypted like the OAuth tokens beside it. Rows saved before
+ * Oct 13 2026 hold the plain URL; both read back (`scripts/backfill-encrypt-ics-urls.ts`
+ * converts them).
+ */
+export function sealIcsUrl(url: string): string {
+  return encrypt(url);
+}
+
+/** The feed URL to fetch, from either stored form; null when it cannot be decrypted. */
+export function openIcsUrl(stored: string): string | null {
+  return /^(?:https?|webcal):\/\//i.test(stored) ? stored : decryptOrNull(stored);
+}
+
+/** What a page shows for a subscription: the host, never the path that carries the secret. */
+export function maskIcsUrl(stored: string): string {
+  const url = openIcsUrl(stored);
+  try {
+    return url ? `${new URL(url.replace(/^webcal:/i, "https:")).origin}/…` : "Calendar link";
+  } catch {
+    return "Calendar link";
+  }
 }
 
 export async function syncCalendarSubscription(
@@ -226,8 +327,22 @@ export async function syncCalendarSubscription(
   if (!sub.enabled) throw new Error("Calendar subscription is disabled");
 
   try {
-    const ics = await fetchIcs(sub.icsUrl);
-    const events = parseIcsEvents(ics);
+    const url = openIcsUrl(sub.icsUrl);
+    if (!url) throw new Error("This calendar link can’t be read any more — remove it and add it again");
+    const ics = await fetchIcs(url);
+    const parsed = parseIcsEvents(ics);
+    // Same window `applyNetworkingEvents` filters to below (SYNC_WINDOW_PAST_MS /
+    // SYNC_WINDOW_FUTURE_MS) — expansion must not manufacture occurrences that filter would
+    // have dropped anyway, and must not miss ones just inside it.
+    const now = Date.now();
+    const window = {
+      from: new Date(now - SYNC_WINDOW_PAST_MS),
+      to: new Date(now + SYNC_WINDOW_FUTURE_MS),
+    };
+    // Groups by uid first, so a RECURRENCE-ID override VEVENT replaces the occurrence it
+    // overrides in place rather than surfacing as a second, independent event — see
+    // `expandIcsEvents`'s own comment.
+    const events = expandIcsEvents(parsed, window);
     const stats = await applyNetworkingEvents(userId, events, {
       selfEmails: sub.selfEmail ? [sub.selfEmail] : [],
       createFollowUps: true,
@@ -327,6 +442,7 @@ export async function syncDueCalendarSubscriptions(userId: string) {
       const stats = await syncCalendarSubscription(userId, sub.id);
       results.push({ id: sub.id, stats });
     } catch (err) {
+      reportError(err, { where: "job.calendar.sync-due", userId, level: "warning", extra: { subscriptionId: sub.id } });
       results.push({
         id: sub.id,
         error: err instanceof Error ? err.message : "Sync failed",

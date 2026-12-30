@@ -1,14 +1,30 @@
+import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
+import { listChatThreads } from "@/actions/chat";
 import { getSettings } from "@/actions/settings";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { ChatPanelLazy } from "@/components/chat/chat-panel-lazy";
+import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
+
+export const metadata = { title: "Chat" };
 
 /** Ask/chat server actions call AI providers — allow longer serverless runs. */
 export const maxDuration = 60;
 
 export default async function ChatPage() {
+  const gate = await pageVisibilityGate("page.chat");
+  if (gate) return gate;
+
   // AI runs on the user's own key, or on Orbit's for Lifetime: when neither applies, say so
   // here, before the first question fails, rather than in a toast after it.
-  const settings = await getSettings();
+  //
+  // The history list is read here too, beside the settings rather than after them, so the
+  // rail paints with it instead of fetching once the panel mounts. The same action the panel
+  // calls, so the same rows; a failure hands the panel `null`, and it reads the list itself.
+  const [settings, initialThreads] = await Promise.all([
+    getSettings(),
+    listChatThreads().catch(() => null),
+  ]);
 
   return (
     /**
@@ -28,24 +44,25 @@ export default async function ChatPage() {
      * header: the raised Capture button overlaps the page bottom, and a smaller offset put
      * the composer under it. Measured at 375x812: page top 89px, Capture top 735px. The
      * safe-area term matters in standalone mode, where the nav rides above the home bar.
+     *
+     * Under 500px tall (a landscape phone, 200% zoom) the shell scrolls instead of fitting
+     * the viewport (app-shell.tsx), and a viewport-relative height left the thread 0px tall.
      */
-    <div className="flex h-[calc(100dvh-11rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-4 overflow-hidden md:h-[calc(100dvh-4rem)]">
-      <div className="shrink-0">
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          Chat with your network
-        </h1>
+    <div className="flex h-[calc(100dvh-11.375rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-4 overflow-hidden md:h-[calc(100dvh-4rem)] [@media(max-height:500px)]:h-[30rem]">
+      <RenderStamp />
+      <PageHeader className="shrink-0" title="Chat with your network">
         {/* Hidden on phones: the empty chat card says the same thing, and every line here
             comes out of the message area. */}
         <p className="mt-1 hidden text-muted-foreground sm:block">
           Ask who can help, who to follow up with, or who knows what.
         </p>
-      </div>
+      </PageHeader>
       {!settings.hasApiKey && (
         <div className="shrink-0">
           <AiKeyNotice feature="chat" reason={settings.ai.reason} compact />
         </div>
       )}
-      <ChatPanelLazy />
+      <ChatPanelLazy initialThreads={initialThreads} />
     </div>
   );
 }

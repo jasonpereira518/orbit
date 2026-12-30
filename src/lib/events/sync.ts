@@ -2,7 +2,7 @@
  * The Luma / Eventbrite sync pass.
  *
  * Rides inside `runSyncPass` in `src/lib/sync-scheduler.ts`, so it inherits the existing
- * every-15-minutes GitHub Actions schedule (`.github/workflows/ops.yml` -> `POST
+ * every-15-minutes QStash schedule (`scripts/qstash-schedules.ts` -> `POST
  * /api/sync/run`, Bearer `$CRON_SECRET`) and the single `sync.run` ledger row. No new cron,
  * no new route, no new secret.
  *
@@ -26,6 +26,7 @@
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
 import {
   claimDueEventConnections,
+  deleteEventConnection,
   markEventSyncResult,
   markNeedsReauth,
   type ClaimedEventConnection,
@@ -42,14 +43,9 @@ import {
 } from "@/lib/events/connectors/eventbrite";
 import { upsertProviderEvent, upsertProviderAttendees } from "@/lib/events/provider-writes";
 import { IcsFeedGoneError, syncIcsFeed } from "@/lib/events/discovery/from-ics-feed";
-import {
-  scanGmailForEvents,
-  type GmailScanCursor,
-} from "@/lib/events/discovery/from-gmail";
-import { getValidAccessToken } from "@/lib/gmail";
-import type { EventProviderSyncCursor } from "@/db/schema";
 import type { FetchPageDeps } from "@/lib/events/guarded-fetch";
 import type { ProviderAttendee, ProviderEvent, ProviderPage } from "@/lib/events/types";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 
 /** Matches `CONNECTIONS_PER_RUN` in the calendar scheduler. */
 const CONNECTIONS_PER_RUN = 5;
@@ -103,34 +99,6 @@ async function syncFeed(
   const discovered = await syncIcsFeed(conn.userId, conn.secret, conn.provider, deps);
   stats.eventsUpserted += discovered.created + discovered.attached;
   await markEventSyncResult(conn.id, { ok: true, cursor: null });
-  stats.synced++;
-}
-
-/**
- * The opt-in mailbox scan.
- *
- * Rides on the Gmail grant the user already has — this connection row stores no secret at
- * all, it IS the opt-in — and keeps its own cursor here rather than in `gmail_connections`,
- * whose `sync_cursor` belongs to the calendar sync and is replaced wholesale on every run.
- */
-async function syncGmail(
-  conn: ClaimedEventConnection,
-  stats: EventSyncStats,
-  deps: { getAccessToken: (userId: string) => Promise<string>; scan: typeof scanGmailForEvents }
-): Promise<void> {
-  const accessToken = await deps.getAccessToken(conn.userId);
-  const cursor = (conn.cursor ?? null) as (EventProviderSyncCursor & { gmail?: GmailScanCursor }) | null;
-
-  const result = await deps.scan(conn.userId, accessToken, cursor?.gmail ?? null);
-  stats.eventsUpserted += result.stats.created + result.stats.attached;
-
-  await markEventSyncResult(conn.id, {
-    ok: true,
-    cursor: { ...(cursor ?? {}), gmail: result.cursor } as EventProviderSyncCursor,
-    // Mid-listing: come back immediately rather than waiting out the half-hour cadence, or a
-    // year of backlog would take days to walk at 100 messages per run.
-    nextSyncAt: result.cursor.pageToken ? new Date() : undefined,
-  });
   stats.synced++;
 }
 
@@ -192,11 +160,6 @@ export async function runEventSyncPass(
     deadline?: number;
     /** How a calendar feed is fetched. Injectable so a test never reaches the network. */
     feedDeps?: FetchPageDeps;
-    /** The mailbox scan's token minter and scanner. Injectable for the same reason. */
-    gmailDeps?: {
-      getAccessToken: (userId: string) => Promise<string>;
-      scan: typeof scanGmailForEvents;
-    };
   } = {}
 ): Promise<EventSyncStats> {
   const stats: EventSyncStats = {
@@ -223,14 +186,12 @@ export async function runEventSyncPass(
     try {
       // Dispatch on HOW this connection authenticates, not on which company it points at:
       // `luma` is a host API key and `luma_ics` a personal feed, and they share nothing but
-      // a brand. `gmail` is handled in its own pass — see `from-gmail.ts`.
+      // a brand.
       if (conn.authKind === "ics") await syncFeed(conn, stats, options.feedDeps);
-      else if (conn.authKind === "google_grant") {
-        await syncGmail(conn, stats, {
-          getAccessToken: options.gmailDeps?.getAccessToken ?? getValidAccessToken,
-          scan: options.gmailDeps?.scan ?? scanGmailForEvents,
-        });
-      } else if (conn.authKind === "api_key" || conn.authKind === "oauth") {
+      // The retired confirmation-email scan (`gmail`, the only `google_grant` row): removed
+      // the first time it is claimed, so leftover rows clean themselves up with no migration.
+      else if (conn.authKind === "google_grant") await deleteEventConnection(conn.userId, conn.provider);
+      else if (conn.authKind === "api_key" || conn.authKind === "oauth") {
         await syncHostApi(conn, stats, passDeadline);
       }
     } catch (error) {
@@ -245,14 +206,19 @@ export async function runEventSyncPass(
         error instanceof EventbriteAuthError ||
         error instanceof IcsFeedGoneError
       ) {
-        await markNeedsReauth(conn.id, (error as Error).message).catch(() => {});
+        await markNeedsReauth(conn.id, (error).message).catch(
+          reportAndContinue({ where: "job.event-sync.mark-reauth", userId: conn.userId }, undefined)
+        );
         continue;
       }
+      // Retryable, so it backs off and tries again; reported (throttled) so a provider that
+      // fails for everyone is visible across accounts, which a per-row sync_error is not.
+      reportError(error, { where: "job.event-sync", userId: conn.userId, level: "warning", extra: { provider: conn.provider } });
       await markEventSyncResult(conn.id, {
         ok: false,
         error: error instanceof Error ? error.message : String(error),
         retryable: true,
-      }).catch(() => {});
+      }).catch(reportAndContinue({ where: "job.event-sync.mark-result", userId: conn.userId }, undefined));
     }
   }
 

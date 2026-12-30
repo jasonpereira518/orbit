@@ -1,12 +1,25 @@
 "use server";
 
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userGoals } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
-import { listActiveGoalTextsForUser } from "@/lib/user-goals";
+import { refreshRadarAfterResponse } from "@/lib/radar/run";
+import {
+  addGoalForUser,
+  deleteGoalForUser,
+  listActiveGoalTextsForUser,
+  goalSnapshotSchema,
+  restoreGoalForUser,
+  updateGoalProgressForUser,
+  MAX_GOAL_CATEGORY_CHARS,
+  MAX_PROGRESS_CHARS,
+  type GoalSnapshot,
+} from "@/lib/user-goals";
+import { z } from "zod";
+import { parseInput } from "@/lib/action";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
-import { asActionResult, UserFacingError } from "@/lib/errors";
+import { UserFacingError, asActionResult } from "@/lib/errors";
 
 export async function listGoals() {
   const userId = await requireUserId();
@@ -22,32 +35,41 @@ export async function listActiveGoalTexts() {
 }
 
 /** Validation comes back as data — see `asActionResult` in lib/errors.ts. */
-export async function addGoal(text: string) {
+/** Caps the client can't skip: progress as `addGoalForUser` checks it, and a short category. */
+const addGoalOptionsSchema = z
+  .object({
+    progress: z.string().max(MAX_PROGRESS_CHARS).nullish(),
+    category: z.string().trim().max(MAX_GOAL_CATEGORY_CHARS).nullish(),
+  })
+  .optional();
+
+export async function addGoal(
+  text: string,
+  options?: { progress?: string | null; category?: string | null }
+) {
+  return asActionResult(async () => {
+    const parsed = parseInput(addGoalOptionsSchema, options, "goals.add");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    const userId = await requireUserId();
+    const row = await addGoalForUser(userId, text, parsed.value);
+    refreshRadarAfterResponse(userId);
+    revalidateGoalPaths();
+    return row;
+  });
+}
+
+export async function updateGoalProgress(id: string, progress: string | null) {
   return asActionResult(async () => {
     const userId = await requireUserId();
-    const trimmed = text.trim();
-    if (!trimmed) throw new UserFacingError("Write the goal first");
-    if (trimmed.length > 200) {
-      throw new UserFacingError("Keep the goal under 200 characters");
-    }
-
-    const db = await getDb();
-    const [row] = await db
-      .insert(userGoals)
-      .values({
-        userId,
-        text: trimmed,
-        active: 1,
-      })
-      .returning();
-
+    const row = await updateGoalProgressForUser(userId, id, progress);
+    refreshRadarAfterResponse(userId);
     revalidateGoalPaths();
     return row;
   });
 }
 
 function revalidateGoalPaths() {
-  for (const path of ["/settings", "/graph", "/contacts", "/dashboard"]) {
+  for (const path of ["/settings", "/graph", "/contacts", "/dashboard", "/radar"]) {
     revalidatePathIfRequestScoped(path);
   }
 }
@@ -63,21 +85,10 @@ function revalidateGoalPaths() {
  */
 export async function deleteGoal(id: string) {
   const userId = await requireUserId();
-  const db = await getDb();
-  const [deleted] = await db
-    .delete(userGoals)
-    .where(and(eq(userGoals.id, id), eq(userGoals.userId, userId)))
-    .returning();
-
+  const snapshot = await deleteGoalForUser(userId, id);
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
-  return deleted
-    ? {
-        id: deleted.id,
-        text: deleted.text,
-        active: deleted.active,
-        createdAt: deleted.createdAt.toISOString(),
-      }
-    : null;
+  return snapshot;
 }
 
 /**
@@ -86,37 +97,14 @@ export async function deleteGoal(id: string) {
  * is always the signed-in user, the text is re-validated as `addGoal` would, and an id
  * that already exists is left alone rather than overwritten.
  */
-export async function restoreGoal(snapshot: {
-  id: string;
-  text: string;
-  active: number;
-  createdAt: string;
-}) {
+export async function restoreGoal(snapshot: GoalSnapshot) {
+  // A malformed snapshot is answered the way the restore has always answered one it can't
+  // use: nothing restored (the toast's Undo then says so), before any auth or write.
+  const parsed = parseInput(goalSnapshotSchema, snapshot, "goals.restoreGoal");
+  if (!parsed.ok) return { restored: false };
   const userId = await requireUserId();
-  const text = typeof snapshot?.text === "string" ? snapshot.text.trim() : "";
-  const createdAt = new Date(snapshot?.createdAt);
-  if (
-    typeof snapshot?.id !== "string" ||
-    !text ||
-    text.length > 200 ||
-    Number.isNaN(createdAt.getTime())
-  ) {
-    return { restored: false };
-  }
-
-  const db = await getDb();
-  const inserted = await db
-    .insert(userGoals)
-    .values({
-      id: snapshot.id,
-      userId,
-      text,
-      active: snapshot.active === 0 ? 0 : 1,
-      createdAt,
-    })
-    .onConflictDoNothing()
-    .returning();
-
+  const result = await restoreGoalForUser(userId, parsed.value);
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
-  return { restored: inserted.length > 0 };
+  return result;
 }

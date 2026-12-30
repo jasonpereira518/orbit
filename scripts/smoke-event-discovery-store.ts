@@ -44,7 +44,6 @@ import {
   requeueUnreadEvents,
 } from "../src/lib/events/enrich-queue";
 import { IcsFeedGoneError, syncIcsFeed } from "../src/lib/events/discovery/from-ics-feed";
-import { scanGmailForEvents } from "../src/lib/events/discovery/from-gmail";
 import type { DiscoveryCandidate } from "../src/lib/events/discovery/types";
 
 const USER = "event-discovery-smoke-user";
@@ -377,112 +376,6 @@ END:VCALENDAR`;
     check("and the feed created no contacts either", (await contactCount()) === 0);
   }
 
-  console.log("\na confirmation email, end to end");
-  {
-    const before = await eventCount();
-    const scan = await scanGmailForEvents(USER, "token", null, {
-      now: new Date("2026-06-02T00:00:00Z"),
-      deps: {
-        listPage: async () => ({ messages: [{ id: "msg-9", threadId: "t9" }], nextPageToken: null }),
-        headers: async () => [
-          {
-            id: "msg-9",
-            threadId: "t9",
-            from: "Partiful <hello@partiful.com>",
-            subject: "You're going to Rooftop Dinner",
-            snippet: "",
-            internalDate: Date.parse("2026-05-20T00:00:00Z"),
-            to: "",
-            listUnsubscribe: "",
-            listId: "",
-            precedence: "",
-          },
-        ],
-        links: async () => [
-          {
-            id: "msg-9",
-            threadId: "t9",
-            from: "Partiful <hello@partiful.com>",
-            subject: "You're going to Rooftop Dinner",
-            snippet: "",
-            internalDate: Date.parse("2026-05-20T00:00:00Z"),
-            to: "",
-            listUnsubscribe: "",
-            listId: "",
-            precedence: "",
-            authenticationResults: "dkim=pass header.d=partiful.com",
-            links: [
-              "https://partiful.com/e/kX9fT2vQ?t=PERSONALTOKEN",
-              "https://partiful.com/unsubscribe",
-            ],
-          },
-        ],
-      },
-    });
-
-    check("the email produced an event", scan.stats.created === 1, JSON.stringify(scan.stats));
-    check("and it exists", (await eventCount()) === before + 1);
-
-    const created = (await listEventsForUser(USER)).find((e) => e.discoveredVia === "gmail");
-    check("badged as coming from email", created !== undefined);
-    check("the RSVP was read from the subject", created?.rsvpStatus === "going", String(created?.rsvpStatus));
-    // The `?t=` on a Partiful link is the RECIPIENT's token. It must never be stored, let
-    // alone rendered back as a clickable link on the event page.
-    check("the personal token is stripped", created?.url?.includes("PERSONALTOKEN") === false, String(created?.url));
-
-    const evidence = rowsOf<{ evidence: Record<string, unknown> }>(
-      await db().execute(sql`
-        SELECT evidence FROM event_aliases
-         WHERE user_id = ${USER} AND value = 'gmail:msg-9'
-      `)
-    )[0]?.evidence;
-    // Enough to answer "why is this here?", and nothing more: no body, no snippet, no
-    // addresses. This table must never become a copy of the user's mail.
-    check("the subject is kept as evidence", evidence?.subject === "You're going to Rooftop Dinner", JSON.stringify(evidence));
-    check("with the sender's domain", evidence?.fromDomain === "partiful.com");
-    check("and nothing else", Object.keys(evidence ?? {}).sort().join(",") === "fromDomain,receivedAt,subject", Object.keys(evidence ?? {}).join(","));
-
-    // Re-scanning the same mailbox is a no-op: the message id is the key.
-    const again = await scanGmailForEvents(USER, "token", null, {
-      now: new Date("2026-06-02T00:00:00Z"),
-      deps: {
-        listPage: async () => ({ messages: [{ id: "msg-9", threadId: "t9" }], nextPageToken: null }),
-        headers: async () => [
-          {
-            id: "msg-9",
-            threadId: "t9",
-            from: "Partiful <hello@partiful.com>",
-            subject: "You're going to Rooftop Dinner",
-            snippet: "",
-            internalDate: null,
-            to: "",
-            listUnsubscribe: "",
-            listId: "",
-            precedence: "",
-          },
-        ],
-        links: async () => [
-          {
-            id: "msg-9",
-            threadId: "t9",
-            from: "Partiful <hello@partiful.com>",
-            subject: "You're going to Rooftop Dinner",
-            snippet: "",
-            internalDate: null,
-            to: "",
-            listUnsubscribe: "",
-            listId: "",
-            precedence: "",
-            authenticationResults: "dkim=pass header.d=partiful.com",
-            links: ["https://partiful.com/e/kX9fT2vQ"],
-          },
-        ],
-      },
-    });
-    check("re-scanning creates nothing", again.stats.created === 0, JSON.stringify(again.stats));
-    check("and the mailbox scan created no contacts", (await contactCount()) === 0);
-  }
-
   console.log("\npeople you keep seeing");
   {
     await reset();
@@ -626,6 +519,30 @@ END:VCALENDAR`;
       JSON.stringify(past) === JSON.stringify(["Last week", "Last month", "No date"]),
       JSON.stringify(past)
     );
+
+    // A day with no time (the add dialog's UTC midnight, no zone) lasts until that day ends for the
+    // user. In New York the 13th used to end at 8 PM on the 12th.
+    await reset();
+    await make("All day the 13th", new Date("2026-09-13T00:00:00Z"));
+    await createEventForUser(USER, { title: "Midnight UTC with a zone", startsAt: new Date("2026-09-13T00:00:00Z"), timezone: "America/New_York" });
+    const titlesAt = async (when: "upcoming" | "past", at: string, tz: string) =>
+      (await listEventsForUser(USER, 100, { when, now: new Date(at), tz })).map((e) => e.title).join(" | ");
+    const both = "All day the 13th | Midnight UTC with a zone";
+    check("before it: upcoming", (await titlesAt("upcoming", "2026-09-12T23:00:00Z", "America/New_York")).split(" | ").sort().join(" | ") === both);
+    check("the evening before, New York: still upcoming", (await titlesAt("upcoming", "2026-09-13T00:30:00Z", "America/New_York")) === "All day the 13th", await titlesAt("upcoming", "2026-09-13T00:30:00Z", "America/New_York"));
+    check("  and an event with a real start time is judged by it", (await titlesAt("past", "2026-09-13T00:30:00Z", "America/New_York")) === "Midnight UTC with a zone");
+    check("that evening, New York: still upcoming", (await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York")) === "All day the 13th");
+    check("the day after, New York: past", (await titlesAt("upcoming", "2026-09-14T04:30:00Z", "America/New_York")) === "");
+    // The same day as an event page gives it (first day = last day), and as chat stored it (noon).
+    await reset();
+    await make("One-day page", new Date("2026-09-13T00:00:00Z"), new Date("2026-09-13T00:00:00Z"));
+    await make("From chat", new Date("2026-09-13T12:00:00Z"));
+    const bothForms = "From chat | One-day page";
+    check("both other ways a day is stored last the day too", (await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York")).split(" | ").sort().join(" | ") === bothForms, await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York"));
+    check("  and no longer", (await titlesAt("upcoming", "2026-09-14T04:30:00Z", "America/New_York")) === "");
+    await reset();
+    await make("All day the 13th", new Date("2026-09-13T00:00:00Z"));
+    check("the day after, Tokyo: past", (await titlesAt("upcoming", "2026-09-13T15:30:00Z", "Asia/Tokyo")) === "");
   }
 
   console.log("\ncovers for events that never had a page read");

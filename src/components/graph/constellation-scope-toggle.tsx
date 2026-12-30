@@ -1,5 +1,6 @@
 "use client";
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useSyncExternalStore } from "react";
 import { Loader2, Stars, Users } from "lucide-react";
 import {
@@ -11,6 +12,7 @@ import {
 import {
   getGraphScopeState,
   requestGraphScope,
+  scopeToggleLabel,
   subscribeGraphScope,
 } from "@/lib/graph/scope-signal";
 import { cn } from "@/lib/utils";
@@ -66,12 +68,7 @@ export function ConstellationScopeToggle({ className }: { className?: string }) 
   if (!state.available) return null;
 
   const showingAll = state.scope === "all";
-  const total = state.total.toLocaleString();
-  const label = state.loading
-    ? `Loading all ${total} connections…`
-    : showingAll
-      ? `Showing all ${total} connections. Show only the people you have engaged with.`
-      : `Showing ${state.shown.toLocaleString()} of ${total} — the people you have engaged with. Show all ${total} connections.`;
+  const label = scopeToggleLabel(state);
 
   return (
     <TooltipProvider>
@@ -87,6 +84,7 @@ export function ConstellationScopeToggle({ className }: { className?: string }) 
               aria-busy={state.loading}
               role="switch"
               aria-checked={showingAll}
+              {...tourAnchor("graph.show-all")}
               aria-label={label}
               className={cn(
                 "relative inline-flex shrink-0 items-center justify-between rounded-full border p-0.5",

@@ -7,6 +7,8 @@ import {
   reminders,
   suggestedReminders,
   type ReminderActionKind,
+  type ReminderPriority,
+  type ReminderCategory,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import {
@@ -15,10 +17,16 @@ import {
 } from "@/lib/suggested-reminder-utils";
 import { revalidateReminderPaths } from "@/lib/reminder-paths";
 import { getInboxListId, findReminderListForUser } from "@/lib/reminder-lists";
+import { assertReminderContactOwned, trackFollowUpSet } from "@/lib/reminder-writes";
+import { track } from "@/lib/product-events";
+import { eventId } from "@/lib/product-event-ids";
 import {
   inferReminderActionKind,
   isReminderActionKind,
 } from "@/lib/reminder-action-kind";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import { suggestedReminderListOptionsSchema, suggestedReminderPatchSchema } from "@/lib/reminder-input";
 
 export type SuggestedReminderRow = {
   id: string;
@@ -30,15 +38,22 @@ export type SuggestedReminderRow = {
   sourceExcerpt: string;
   actionKind: ReminderActionKind;
   confidenceScore: number | null;
+  priority: ReminderPriority;
+  category: ReminderCategory;
+  timingRationale: string | null;
+  importanceReason: string | null;
   contactId: string | null;
   contactName: string | null;
   createdAt: Date;
 };
 
-export async function listSuggestedReminders(options?: {
+export async function listSuggestedReminders(rawOptions?: {
   status?: "pending" | "all";
   limit?: number;
 }): Promise<SuggestedReminderRow[]> {
+  const parsed = parseInput(suggestedReminderListOptionsSchema, rawOptions, "suggested-reminders.listSuggestedReminders");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const options = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const status = options?.status ?? "pending";
@@ -52,7 +67,8 @@ export async function listSuggestedReminders(options?: {
             eq(suggestedReminders.status, "pending")
           ),
     orderBy: [asc(suggestedReminders.dueDate)],
-    limit: options?.limit ?? 50,
+    // Bounded: a server action's arguments come from any client.
+    limit: Math.min(Math.max(Math.trunc(Number(options?.limit) || 50), 1), 200),
   });
 
   if (!rows.length) return [];
@@ -83,6 +99,10 @@ export async function listSuggestedReminders(options?: {
     sourceExcerpt: r.sourceExcerpt,
     actionKind: r.actionKind,
     confidenceScore: r.confidenceScore,
+    priority: r.priority,
+    category: r.category,
+    timingRationale: r.timingRationale,
+    importanceReason: r.importanceReason,
     contactId: r.contactId,
     contactName: r.contactId ? nameById.get(r.contactId) ?? null : null,
     createdAt: r.createdAt,
@@ -106,7 +126,7 @@ async function loadPendingSuggestion(userId: string, id: string) {
 
 export async function confirmSuggestedReminder(
   id: string,
-  patch?: {
+  rawPatch?: {
     title?: string;
     description?: string | null;
     /** YYYY-MM-DD */
@@ -116,6 +136,9 @@ export async function confirmSuggestedReminder(
     actionKind?: ReminderActionKind;
   }
 ) {
+  const parsed = parseInput(suggestedReminderPatchSchema, rawPatch, "suggested-reminders.confirmSuggestedReminder");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const patch = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const row = await loadPendingSuggestion(userId, id);
@@ -128,6 +151,7 @@ export async function confirmSuggestedReminder(
     : row.dueDate;
   const contactId =
     patch?.contactId !== undefined ? patch.contactId : row.contactId;
+  if (patch?.contactId !== undefined) await assertReminderContactOwned(userId, patch.contactId);
 
   let listId = patch?.listId || (await getInboxListId(userId));
   if (patch?.listId) {
@@ -163,6 +187,10 @@ export async function confirmSuggestedReminder(
       reminderType: EXTRACTED_DATE_REMINDER_TYPE,
       actionKind,
       createdBy: "ai",
+      priority: row.priority,
+      category: row.category,
+      timingRationale: row.timingRationale,
+      importanceReason: row.importanceReason,
     })
     .returning();
 
@@ -180,6 +208,9 @@ export async function confirmSuggestedReminder(
         eq(suggestedReminders.userId, userId)
       )
     );
+
+  // The person confirmed what Orbit extracted from their notes: a follow-up they set, by suggestion.
+  trackFollowUpSet(userId, reminder, "suggestion");
 
   revalidateReminderPaths(contactId);
   return { reminderId: reminder.id, contactId };
@@ -200,6 +231,10 @@ export async function discardSuggestedReminder(id: string) {
         eq(suggestedReminders.userId, userId)
       )
     );
+
+  // `loadPendingSuggestion` refused a resolved row, so this is the one discard. `reminder_id`
+  // holds the suggestion's id (no reminder exists).
+  track("followup_dismissed", { reminder_id: id }, { userId, id: eventId("followup_dismissed", id) });
 
   revalidateReminderPaths(row.contactId);
 }

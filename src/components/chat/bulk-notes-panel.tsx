@@ -1,20 +1,21 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { History, X } from "lucide-react";
-import { addDays, format, formatDistanceToNow } from "date-fns";
+import { longRelativeLabel } from "@/lib/relative-date";
 import { toast } from "@/lib/toast";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
 import {
   confirmBulkCapture,
-  ingestCaptureMedia,
   parseBulkCaptureNotes,
   type BulkParseOptions,
 } from "@/actions/capture";
 import type { BulkNotePersonPreview, SuggestedReminderPreview } from "@/lib/capture/types";
+import { ingestCaptureMediaInParts } from "@/lib/capture/ingest-media-in-parts";
 import type { MeetingExtraReminderInput } from "@/lib/note-batch-save";
 import { SuggestedRemindersReview } from "@/components/capture/suggested-reminders-review";
 import { capturePhotoSrc } from "@/components/capture/capture-source-meta";
@@ -46,10 +47,12 @@ import {
   useScanDropZone,
 } from "@/components/scan/scan-controls";
 import { finishBackgroundJob, startBackgroundJob } from "@/lib/background-jobs";
-import { releaseScanPage, type ScanPage } from "@/lib/scan-capture";
+import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import type { SaveNoteBatchOutput } from "@/lib/note-batch-save";
 import {
   pickLockedParticipant,
+  windowDueDate,
+  windowFromToday,
   withLockedSeedPerson,
   type PreviewMention,
 } from "@/lib/note-batches";
@@ -59,9 +62,15 @@ import type {
   SharedNoteContext,
 } from "@/lib/ai";
 import { friendlyError, isMissingAiApiKeyError, MISSING_AI_API_KEY_MESSAGE } from "@/lib/errors";
+import {
+  extractLinkedInProfileRefs,
+  isLinkedInOnlyPaste,
+  type LinkedInLookupSummary,
+} from "@/lib/linkedin-paste";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Field as FormField } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -89,6 +98,7 @@ type ReviewItem = BulkNotePersonPreview & {
   mergeContactId: string | null;
   createReminder: boolean;
   relationshipScore: number;
+  closenessChosen?: boolean;
   tagNames: string;
   followUpDays: number;
   /** Locked to `lockedParticipantId` — the panel was opened from that contact's profile. */
@@ -115,6 +125,40 @@ const CAPTURE_FILE_ACCEPT = [
   ".m4a",
   ".ogg",
 ].join(",");
+
+/**
+ * What to tell the user when a pasted profile could not be looked up. Silent on the happy
+ * path — a resolved profile needs no explanation, and a guessed name needs one.
+ */
+function linkedInLookupNotice(lookup: LinkedInLookupSummary | null | undefined): string | null {
+  if (!lookup) return null;
+  const parts: string[] = [];
+
+  if (lookup.degraded === "no_key") {
+    parts.push("No Apollo API key, so role and company weren't filled in. Add one in Settings.");
+  } else if (lookup.degraded === "plan") {
+    parts.push("Your Apollo plan doesn't include profile lookups, so role and company weren't filled in.");
+  } else if (lookup.degraded === "error") {
+    parts.push("The profile lookup didn't answer, so only the URL came through.");
+  }
+
+  // Said separately from the reason: a guessed name is the part worth a second look, and
+  // it is guessed whether the lookup was unavailable or simply had no record of them.
+  if (lookup.guessed > 0) {
+    parts.push(
+      lookup.guessed === 1
+        ? "The name was read from the URL — check it before saving."
+        : `${lookup.guessed} names were read from their URLs — check them before saving.`
+    );
+  }
+
+  if (lookup.dropped > 0) {
+    parts.push(
+      `${lookup.dropped} more ${lookup.dropped === 1 ? "profile was" : "profiles were"} left out — paste them in a second batch.`
+    );
+  }
+  return parts.join(" ") || null;
+}
 
 /** Debounce for the draft autosave: long enough not to write on every keystroke. */
 const DRAFT_SAVE_DELAY_MS = 500;
@@ -284,8 +328,6 @@ export function BulkNotesPanel({
   const [hasApiKey, setHasApiKey] = useState(hasApiKeyProp ?? true);
   /** Why AI can't run, when it can't — which notice to show. See `AiKeyNotice`. */
   const [aiReason, setAiReason] = useState<AiAccessDenial | null>(null);
-  /** Whether to mention a fallback at all — see `ingestPayloads`. */
-  const [wisprConfigured, setWisprConfigured] = useState(false);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -293,11 +335,9 @@ export function BulkNotesPanel({
     getSettings()
       .then((settings) => {
         if (cancelled) return;
-        // `hasApiKeyProp` is the server's answer and stays authoritative when given; only
-        // the Wispr flag needs this round-trip.
+        // `hasApiKeyProp` is the server's answer and stays authoritative when given.
         if (hasApiKeyProp === undefined) setHasApiKey(settings.hasApiKey);
         setAiReason(settings.ai.reason);
-        setWisprConfigured(Boolean(settings.hasWisprKey));
       })
       .catch(() => {
         // Keep extract enabled; the action returns a clear error if needed.
@@ -419,6 +459,11 @@ export function BulkNotesPanel({
     setRestoredJustNow(false);
   }
 
+  // A paste of nothing but profile URLs is looked up directly, with no model pass — so it
+  // must stay available when there is no AI key, which is exactly when it matters most.
+  const pastedProfiles = useMemo(() => extractLinkedInProfileRefs(notes), [notes]);
+  const linkedInOnly = pastedProfiles.length > 0 && isLinkedInOnlyPaste(notes);
+
   const accepted = useMemo(
     () => items.filter((i) => i.decision === "accepted"),
     [items]
@@ -509,6 +554,7 @@ export function BulkNotesPanel({
           mergeContactId: i.mergeContactId,
           createReminder: i.createReminder,
           relationshipScore: i.relationshipScore,
+          closenessChosen: i.closenessChosen === true,
           tagNames: i.tagNames
             .split(",")
             .map((t) => t.trim())
@@ -600,6 +646,9 @@ export function BulkNotesPanel({
 
     const totalBytes = pages.reduce((sum, page) => sum + page.bytes, 0);
     if (totalBytes > CAPTURE_MAX_UPLOAD_BYTES) {
+      // Refused before the transition whose `finally` releases them, so release here: each
+      // page's preview is an object URL over a ~1 MB Blob that nothing else will revoke.
+      for (const page of pages) releaseScanPage(page);
       toast.error(
         `Those pages total ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)}, so try fewer at a time`
       );
@@ -628,7 +677,7 @@ export function BulkNotesPanel({
         total: 0,
       });
       try {
-        const res = await ingestCaptureMedia({
+        const res = await ingestCaptureMediaInParts({
           files: pages.map((page) => ({
             filename: page.filename,
             mimeType: page.mimeType,
@@ -648,7 +697,7 @@ export function BulkNotesPanel({
         setNotes(res.text);
         setCaptureHints(res.hints || null);
         setIngestSources(res.sources || []);
-        setFileName(pages.length === 1 ? pages[0]!.filename : `${pages.length} pages`);
+        setFileName(pages.length === 1 ? pages[0].filename : `${pages.length} pages`);
         if (wasEmpty && hasApiKey) runParse(res.text, res.hints || null);
       } catch (err) {
         const message = friendlyError(err, "Couldn’t read those pages — try again?");
@@ -683,7 +732,7 @@ export function BulkNotesPanel({
         if (totalBytes > CAPTURE_MAX_UPLOAD_BYTES) {
           toast.error(
             files.length === 1
-              ? `${files[0]!.name} is ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload`
+              ? `${files[0].name} is ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload`
               : `Those ${files.length} files total ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload, so try smaller batches`
           );
           return;
@@ -698,7 +747,7 @@ export function BulkNotesPanel({
         );
         await ingestPayloads(
           payloads,
-          files.length === 1 ? files[0]!.name : `${files.length} files ingested`,
+          files.length === 1 ? files[0].name : `${files.length} files ingested`,
           "Ready — check the text, then extract people"
         );
       } catch (err) {
@@ -756,7 +805,7 @@ export function BulkNotesPanel({
     label: string,
     successMessage: string
   ) {
-    const res = await ingestCaptureMedia({ text: notes, files: payloads });
+    const res = await ingestCaptureMediaInParts({ text: notes, files: payloads });
     if (!res.ok) {
       toast.error(refusalMessage(res.error));
       return;
@@ -782,18 +831,6 @@ export function BulkNotesPanel({
         res.photosNotKept === 1
           ? "Read the photo, but couldn’t keep a copy for your history"
           : `Read ${res.photosNotKept} photos, but couldn’t keep copies for your history`
-      );
-    }
-
-    // A silent downgrade is the failure mode worth naming. Someone who configured Wispr
-    // and got Whisper — because the key was rejected, or the service was down — would
-    // otherwise notice only that the names came back spelled wrong, with no reason given.
-    // Said once, quietly, and only when a Wispr key exists to have been used.
-    if (res.transcriptionEngine && res.transcriptionEngine !== "wispr" && wisprConfigured) {
-      toast.info(
-        res.transcriptionEngine === "whisper"
-          ? "Transcribed with Whisper — Wispr didn’t answer"
-          : "Transcribed with Gemini — Wispr didn’t answer"
       );
     }
   }
@@ -878,6 +915,11 @@ export function BulkNotesPanel({
         ? `, ${found.length} ${found.length === 1 ? "date" : "dates"}`
         : "";
       toast.success(`Found ${peopleLabel}${dateLabel}`);
+
+      // Say when a name was read off the URL rather than looked up, so a guess is never
+      // mistaken for profile data on the card that follows.
+      const lookupNote = linkedInLookupNotice(res.linkedinLookup);
+      if (lookupNote) toast.message(lookupNote);
     } catch (err) {
       // Only unexpected throws reach here — a missing key comes back as
       // `res.ok === false` above — so the key message is no longer the
@@ -942,11 +984,18 @@ export function BulkNotesPanel({
           {...(compact ? {} : dropProps)}
           className={cn(
             "space-y-3 transition-colors",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6 space-y-4",
+            !compact && "panel p-6 space-y-4",
             !compact && dragging && "border-dashed border-import-scan bg-import-scan/5"
           )}
         >
-          {!hasApiKey && <AiKeyNotice feature="capture" reason={aiReason} />}
+          {!hasApiKey && (
+            <>
+              <AiKeyNotice feature="capture" reason={aiReason} />
+              <p className="-mt-1 text-xs text-muted-foreground">
+                Pasting a LinkedIn profile URL on its own still works without a key.
+              </p>
+            </>
+          )}
           {restoredAt !== null && (
             <div
               role="status"
@@ -958,7 +1007,7 @@ export function BulkNotesPanel({
                   Unsaved notes restored — last edited{" "}
                   {restoredJustNow
                     ? "just now"
-                    : formatDistanceToNow(new Date(restoredAt), { addSuffix: true })}
+                    : longRelativeLabel(new Date(restoredAt))}
                 </span>
               </span>
               <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={discardDraft}>
@@ -1008,7 +1057,7 @@ export function BulkNotesPanel({
             )}
             {compact && (
               <p className="mt-1 text-xs text-muted-foreground">
-                Multi-person notes (text / voice / photo / .ics / .eml) →
+                Notes, a LinkedIn URL, or a file (voice / photo / .ics / .eml) →
                 extract → review → save.
               </p>
             )}
@@ -1018,8 +1067,8 @@ export function BulkNotesPanel({
               className={cn("mt-2", compact ? "min-h-[140px]" : "min-h-[220px]")}
               placeholder={
                 compact
-                  ? `Met Sarah Chen at AWS Summit — Codex partnerships at OpenAI...\n\nMarcus Lee (Stripe) offered an intro...`
-                  : `AWS Summit afterparty — talked with a few people over drinks about AI tooling.\n\nMet Sarah Chen — she leads Codex partnerships at OpenAI...\n\nAlso caught up with Marcus Lee (Stripe, recruiting). He offered an intro to their AI infra team...\n\nQuick note on Priya Nair from the same night — still at Notion, exploring agent workflows.`
+                  ? `Met Sarah Chen at AWS Summit — Codex partnerships at OpenAI...\n\nOr just: linkedin.com/in/sarah-chen`
+                  : `AWS Summit afterparty — talked with a few people over drinks about AI tooling.\n\nMet Sarah Chen — she leads Codex partnerships at OpenAI...\n\nAlso caught up with Marcus Lee (Stripe, recruiting). He offered an intro to their AI infra team...\n\nOr paste nothing but a profile URL:\nhttps://www.linkedin.com/in/sarah-chen`
               }
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -1110,12 +1159,20 @@ export function BulkNotesPanel({
           )}
 
           <Button
-            disabled={pending || !notes.trim() || !hasApiKey}
+            disabled={pending || !notes.trim() || (!hasApiKey && !linkedInOnly)}
             size={compact ? "sm" : "default"}
             className="w-full bg-primary text-primary-foreground hover:bg-primary/90 sm:w-auto"
             onClick={() => runParse(notes)}
           >
-            {pending ? "Parsing…" : "Extract people"}
+            {linkedInOnly
+              ? pending
+                ? "Looking up…"
+                : pastedProfiles.length === 1
+                  ? "Look up profile"
+                  : `Look up ${pastedProfiles.length} profiles`
+              : pending
+                ? "Parsing…"
+                : "Extract people"}
           </Button>
         </div>
       )}
@@ -1282,7 +1339,7 @@ export function BulkNotesPanel({
         <div
           className={cn(
             "space-y-4",
-            !compact && "rounded-2xl border border-border/70 bg-card p-6"
+            !compact && "panel p-6"
           )}
         >
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1336,7 +1393,7 @@ export function BulkNotesPanel({
                       </span>
                     ) : null}
                   </span>
-                  <Badge variant="secondary" className="text-[10px]">
+                  <Badge variant="secondary" className="text-3xs">
                     {item.mergeContactId ? "Update" : "New"}
                   </Badge>
                 </li>
@@ -1360,8 +1417,9 @@ export function BulkNotesPanel({
           {(() => {
             const itemCount = accepted.reduce((n, i) => n + i.parsed.action_items.length, 0);
             if (itemCount === 0) return null;
+            const anchorDay = new Date(`${anchorIso}T12:00:00`);
             const dueLabel = anchorIso
-              ? format(addDays(new Date(`${anchorIso}T12:00:00`), 14), "MMM d")
+              ? formatDay(windowFromToday(windowDueDate(anchorDay), anchorDay, new Date()))
               : "in 2 weeks";
             return (
               <p className="text-xs text-muted-foreground">
@@ -1447,7 +1505,7 @@ function PersonReviewCard({
   return (
     <div
       className={cn(
-        "space-y-3 rounded-2xl border border-border/70 bg-card shadow-sm",
+        "space-y-3 panel shadow-sm",
         compact ? "p-3.5" : "p-5 space-y-4"
       )}
     >
@@ -1456,13 +1514,18 @@ function PersonReviewCard({
           {item.parsed.name || "Unnamed person"}
         </p>
         <div className="flex flex-wrap gap-1.5">
+          {item.parsed.linkedin_url && (
+            <Badge variant="secondary" className="text-3xs">
+              From LinkedIn
+            </Badge>
+          )}
           {item.sharedNoteTexts.length > 0 && (
-            <Badge variant="secondary" className="text-[10px]">
+            <Badge variant="secondary" className="text-3xs">
               Includes shared note
             </Badge>
           )}
           {item.suggestedMergeId && (
-            <Badge variant="secondary" className="text-[10px]">
+            <Badge variant="secondary" className="text-3xs">
               Likely existing
             </Badge>
           )}
@@ -1477,24 +1540,28 @@ function PersonReviewCard({
       >
         <Field label="Name" lowConfidence={lowConfidence.has("name")}>
           <Input
+            autoComplete="off"
             value={item.parsed.name || ""}
             onChange={(e) => updateParsed({ name: e.target.value })}
           />
         </Field>
         <Field label="Company" lowConfidence={lowConfidence.has("company")}>
           <Input
+            autoComplete="off"
             value={item.parsed.company || ""}
             onChange={(e) => updateParsed({ company: e.target.value })}
           />
         </Field>
         <Field label="Role" lowConfidence={lowConfidence.has("role")}>
           <Input
+            autoComplete="off"
             value={item.parsed.role || ""}
             onChange={(e) => updateParsed({ role: e.target.value })}
           />
         </Field>
         <Field label="Met at" lowConfidence={lowConfidence.has("met_at")}>
           <Input
+            autoComplete="off"
             value={item.parsed.met_at || ""}
             onChange={(e) => updateParsed({ met_at: e.target.value })}
           />
@@ -1553,7 +1620,7 @@ function PersonReviewCard({
       {(item.parsed.topics || []).length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {item.parsed.topics.map((t) => (
-            <Badge key={t} variant="secondary" className="text-[10px]">
+            <Badge key={t} variant="secondary" className="text-3xs">
               {t}
             </Badge>
           ))}
@@ -1570,8 +1637,13 @@ function PersonReviewCard({
             &apos;s timeline
           </p>
         ) : (
-          <>
-            <p className="text-xs font-medium">Save as</p>
+          // One named group, so each choice is announced as part of "Save as".
+          <div
+            role="radiogroup"
+            aria-labelledby={`save-as-${item.key}`}
+            className="space-y-1.5"
+          >
+            <p id={`save-as-${item.key}`} className="text-xs font-medium">Save as</p>
             <label className="flex items-center gap-2 text-xs">
               <input
                 type="radio"
@@ -1605,18 +1677,18 @@ function PersonReviewCard({
                 />
                 <span>
                   Update{" "}
-                  <Link
+                  <IntentLink
                     href={`/contacts/${d.id}`}
                     className="text-primary underline"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {d.fullName}
-                  </Link>
+                  </IntentLink>
                   {d.company ? ` (${d.company})` : ""}
                 </span>
               </label>
             ))}
-          </>
+          </div>
         )}
       </div>
 
@@ -1636,6 +1708,7 @@ function PersonReviewCard({
               onChange({
                 ...item,
                 relationshipScore: Number(e.target.value),
+                closenessChosen: true,
               })
             }
           />
@@ -1669,6 +1742,10 @@ function PersonReviewCard({
   );
 }
 
+/**
+ * A labelled review field. One the parser was unsure of is outlined in amber and says so in
+ * words too, so the warning doesn't rest on color (or a bare asterisk) alone.
+ */
 function Field({
   label,
   children,
@@ -1679,16 +1756,15 @@ function Field({
   lowConfidence?: boolean;
 }) {
   return (
-    <div className={cn("space-y-1", lowConfidence && "rounded-lg")}>
-      <Label
-        className={cn(
-          "text-xs",
-          lowConfidence && "text-amber-700 dark:text-amber-400"
-        )}
-      >
-        {label}
-        {lowConfidence ? " *" : ""}
-      </Label>
+    <FormField
+      label={label}
+      description={lowConfidence ? "Check this — the notes weren’t clear" : undefined}
+      className="space-y-1"
+      labelClassName={cn(
+        "text-xs",
+        lowConfidence && "text-amber-700 dark:text-warning"
+      )}
+    >
       <div
         className={cn(
           lowConfidence &&
@@ -1697,6 +1773,6 @@ function Field({
       >
         {children}
       </div>
-    </div>
+    </FormField>
   );
 }

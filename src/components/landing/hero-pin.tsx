@@ -3,10 +3,9 @@
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
 import { scrub01 } from "@/lib/motion";
-import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { LandingSolarSystem } from "@/components/landing/landing-visuals";
-import { useIsLg } from "@/components/landing/use-is-lg";
+import { useHeroSplit } from "@/components/landing/use-is-lg";
 
 /* Resting camera angle — keep in sync with BASE_TILT_X/Y in
  * hero-solar-system.tsx (not imported: a value import would pull the
@@ -33,6 +32,10 @@ const RING_LABELS = [
  * reduced-motion CSS clamp nor MotionConfig touches them — this component
  * is the single reduced-motion gate for the scene: reduced ⇒ no pin, no
  * bindings, static composition with the claim as a normal flow section.
+ *
+ * The bindings wait for `reduced`, but the layout is CSS (`motion-reduce:`), so
+ * the server's HTML already has its final height. It used to shrink once React
+ * ran, which left anyone who followed a link to a section too far down the page.
  */
 export const HeroPin = forwardRef<
   HTMLElement,
@@ -43,7 +46,9 @@ export const HeroPin = forwardRef<
 >(function HeroPin({ heroCopy, claim }, ref) {
   const wrapRef = useRef<HTMLElement | null>(null);
   const reduced = usePrefersReducedMotion();
-  const isLg = useIsLg();
+  // Side-by-side layout (theme.css hero-split): only then does the system
+  // travel sideways to the frame centre as the camera pulls back.
+  const split = useHeroSplit();
 
   // Hooks run unconditionally; `reduced` gates the *bindings* below.
   const { scrollYProgress } = useScroll({
@@ -63,7 +68,7 @@ export const HeroPin = forwardRef<
 
   // Beat 2 (p 0→0.55): camera pulls back and the ecliptic flattens
   // face-on; the system recenters onto measured targets — horizontally to
-  // the frame's center (lg only), vertically centered in the space between
+  // the frame's center (split layout only), vertically centered in the space between
   // the claim copy and the frame bottom, shrinking below the max scale
   // whenever the full composition wouldn't fit the viewport.
   const CAM_SCALE_MAX = 0.68;
@@ -108,7 +113,7 @@ export const HeroPin = forwardRef<
       // the whole composition (plus label margins) fits, then center it in
       // the leftover space.
       const baseRingR =
-        el.offsetWidth * (RING_LABELS[RING_LABELS.length - 1]!.r / SOLAR_VIEW);
+        el.offsetWidth * (RING_LABELS[RING_LABELS.length - 1].r / SOLAR_VIEW);
       const claimBottom = claimRef.current
         ? claimRef.current.getBoundingClientRect().bottom - frameRect.top
         : frameRect.height * 0.3;
@@ -134,7 +139,7 @@ export const HeroPin = forwardRef<
     ro.observe(frame);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [reduced, isLg, camX, camY]);
+  }, [reduced, split, camX, camY]);
 
   // Beat 3 (p 0.45→0.84): cadence rings brighten, claim + labels arrive.
   const cadenceOpacity = useTransform(scrollYProgress, (v) => scrub01(v, 0.45, 0.7));
@@ -153,13 +158,10 @@ export const HeroPin = forwardRef<
   }
 
   return (
-    <section ref={setWrapRef} className={reduced ? "relative" : "relative h-[260svh]"}>
+    <section ref={setWrapRef} className="relative h-[260svh] motion-reduce:h-auto">
       <div
         ref={frameRef}
-        className={cn(
-          "flex flex-col",
-          reduced ? "min-h-svh" : "sticky top-0 h-svh overflow-hidden"
-        )}
+        className="sticky top-0 flex h-svh flex-col overflow-hidden motion-reduce:static motion-reduce:h-auto motion-reduce:min-h-svh motion-reduce:overflow-visible"
       >
         {/* Fixed header overlays the hero; reserve its height so copy/grid
          * stay vertically centered where they were when the header lived here. */}
@@ -167,10 +169,11 @@ export const HeroPin = forwardRef<
 
         {/* py-4 below md: pt-2/pb-6 pushed the whole stack ~8px above centre,
           * which read as a top-heavy hero with dead space under the system. */}
-        <main className="relative z-10 flex min-h-0 flex-1 flex-col justify-center px-8 py-4 md:px-10 md:pb-10 md:pt-4">
-          <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-center px-8 py-4 md:px-10 md:pb-10 md:pt-4">
+          <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 hero-split:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] hero-split:gap-12">
+            {/* Above the planets, which cross behind the words on the way back from sign-in. */}
             <motion.div
-              className="max-w-3xl"
+              className="relative z-[1] max-w-3xl"
               style={
                 reduced
                   ? undefined
@@ -182,6 +185,8 @@ export const HeroPin = forwardRef<
 
             <motion.div
               ref={camWrapRef}
+              // The first-visit sky warp streams out of this box's centre (starfield.tsx).
+              data-sky-warp-origin
               // Below md the stage is sized against the viewport, not the
               // column. The outermost orbit ring paints ~0.57 x the stage
               // from centre (Neptune at 234 of 440 view units, widened by the
@@ -190,11 +195,15 @@ export const HeroPin = forwardRef<
               // .landing-root's clip edge. 78vw keeps the whole system
               // on screen while still letting it bleed past the 32px gutter.
               // The svh term is what keeps it fitting on short viewports.
-              className="relative mx-auto aspect-square w-[min(78vw,40svh,400px)] sm:w-[min(78vw,44svh,440px)] md:w-[min(100%,44svh,400px)] lg:mx-0 lg:w-full lg:max-w-[min(100%,560px)] lg:justify-self-end"
+              // Stacked portrait tablets take up to 35rem of the height they
+              // have; in the split layout the svh term keeps the system clear
+              // of the header on short landscape windows (the camera fit in
+              // measure() adapts to whatever box this ends up).
+              className="relative mx-auto aspect-square w-[min(78vw,40svh,400px)] sm:w-[min(78vw,44svh,440px)] md:w-[min(100%,44svh,35rem)] hero-split:mx-0 hero-split:w-full hero-split:max-w-[min(100%,35rem,calc(100svh-11rem))] hero-split:justify-self-end"
               style={
                 reduced
                   ? undefined
-                  : { scale: camScale, x: isLg ? camX : 0, y: camY }
+                  : { scale: camScale, x: split ? camX : 0, y: camY }
               }
             >
               <LandingSolarSystem
@@ -205,7 +214,7 @@ export const HeroPin = forwardRef<
                   {RING_LABELS.map((label, i) => (
                     <motion.span
                       key={label.text}
-                      className="absolute left-1/2 inline-block -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#05070f]/70 px-2.5 py-1 text-[10px] uppercase tracking-[0.2em] text-[#f2c14e]"
+                      className="absolute left-1/2 inline-block -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#05070f]/70 px-2.5 py-1 text-3xs uppercase tracking-[0.2em] text-[#f2c14e]"
                       style={{
                         top: `${50 - label.side * (label.r / SOLAR_VIEW) * 100}%`,
                         opacity: labelOpacities[i],
@@ -218,12 +227,12 @@ export const HeroPin = forwardRef<
               )}
             </motion.div>
           </div>
-        </main>
+        </div>
 
         {!reduced && (
           <motion.div
             ref={claimRef}
-            className="pointer-events-none absolute inset-x-0 top-[9svh] z-20 px-8 text-center md:px-6"
+            className="pointer-events-none absolute inset-x-0 top-[max(9svh,5.5rem)] z-20 px-8 text-center motion-reduce:hidden md:px-6"
             style={{ opacity: claimOpacity, y: claimY }}
           >
             <div className="mx-auto max-w-2xl">{claim}</div>
@@ -231,11 +240,9 @@ export const HeroPin = forwardRef<
         )}
       </div>
 
-      {reduced && (
-        <div className="relative z-10 px-8 py-24 text-center md:px-10">
-          <div className="mx-auto max-w-2xl">{claim}</div>
-        </div>
-      )}
+      <div className="relative z-10 hidden px-8 py-24 text-center motion-reduce:block md:px-10">
+        <div className="mx-auto max-w-2xl">{claim}</div>
+      </div>
     </section>
   );
 });

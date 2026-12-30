@@ -1,9 +1,11 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
+import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { formatDistanceToNow } from "date-fns";
 import {
   Copy,
   Mail,
@@ -14,12 +16,15 @@ import {
   Coffee,
 } from "lucide-react";
 import { runToastAction, toast } from "@/lib/toast";
+import { copyText } from "@/lib/clipboard";
 import {
   draftFollowUpResponse,
   moveReminderToList,
 } from "@/actions/reminders";
-import type { ReminderActionKind } from "@/db/schema";
+import type { ReminderActionKind, ReminderPriority, ReminderCategory } from "@/db/schema";
 import { ACTION_KIND_LABELS } from "@/lib/reminder-action-kind";
+import { dueDayOf, dueLabelFor, ymdInZone } from "@/lib/reminder-due-bucket";
+import { reminderTypeLabel, reminderTypeStyle } from "@/lib/reminder-display";
 import { ReminderDoneSnooze } from "@/components/reminders/reminder-done-snooze";
 import { ReminderFormDialog } from "@/components/reminders/reminder-form-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -28,39 +33,21 @@ import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
-const TYPE_LABELS: Record<string, string> = {
-  manual: "Task",
-  capture: "From capture",
-  post_meeting: "Post-meeting",
-  generated: "Auto-generated",
-  ai_suggested: "AI suggested",
-  extracted_date: "From notes",
-};
-
-const TYPE_STYLES: Record<string, string> = {
-  manual: "bg-muted text-muted-foreground",
-  capture: "bg-violet-500/15 text-violet-800 dark:text-violet-200",
-  post_meeting: "bg-sky-500/15 text-sky-800 dark:text-sky-200",
-  generated: "bg-muted text-muted-foreground",
-  ai_suggested: "bg-violet-500/15 text-violet-800 dark:text-violet-200",
-  extracted_date: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
-};
-
+/**
+ * Due text on the viewer's calendar — the same rule the reminders page uses
+ * (`reminder-due-bucket.ts`), so a card and a row never disagree about "overdue". Computed
+ * in the browser's zone, which the server can't know; the span suppresses the hydration
+ * warning for the one render where the two differ.
+ */
 function dueLabel(dueDate: Date | string | null | undefined) {
-  if (!dueDate) return null;
-  const d = new Date(dueDate);
-  if (Number.isNaN(d.getTime())) return null;
-  const overdue = d <= new Date();
-  if (overdue) {
-    const days = Math.max(
-      1,
-      Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24))
-    );
-    return { text: `Overdue ${days} day${days === 1 ? "" : "s"}`, overdue: true };
-  }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const label = dueLabelFor(dueDayOf(dueDate, tz), ymdInZone(new Date(), tz));
+  if (!label) return null;
   return {
-    text: `Due ${formatDistanceToNow(d, { addSuffix: true })}`,
-    overdue: false,
+    text: label.bucket === "overdue" || label.bucket === "today" || label.bucket === "tomorrow"
+      ? label.text
+      : `Due ${label.text}`,
+    overdue: label.bucket === "overdue",
   };
 }
 
@@ -85,6 +72,9 @@ export function ReminderCard({
   showListMove = false,
   compact = false,
   noteBatchId,
+  priority,
+  category,
+  timingRationale,
 }: {
   id: string;
   title: string;
@@ -102,12 +92,17 @@ export function ReminderCard({
   compact?: boolean;
   /** When this reminder came from a confirmed note paste, links the type chip back to its results page. */
   noteBatchId?: string | null;
+  priority?: ReminderPriority;
+  category?: ReminderCategory;
+  timingRationale?: string | null;
+  importanceReason?: string | null;
 }) {
   const due = dueLabel(dueDate);
-  const typeLabel = noteBatchId ? "From notes" : TYPE_LABELS[reminderType] ?? "Task";
+  const typeLabel = reminderTypeLabel(reminderType, noteBatchId);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [draft, setDraft] = useState<string | null>(null);
+  const [purpose, setPurpose] = useState("");
   const [moving, startMove] = useTransition();
   const [editing, setEditing] = useState(false);
 
@@ -116,6 +111,7 @@ export function ReminderCard({
       try {
         const result = await draftFollowUpResponse(id);
         setDraft(result.body);
+        setPurpose(result.purpose);
       } catch (err) {
         toast.error(
           friendlyError(err, TOAST_COPY.draftFollowUpFailed)
@@ -141,12 +137,18 @@ export function ReminderCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">{title}</p>
+            <PriorityChip priority={priority} />
+            {category === "waiting_on" && (
+              <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-3xs font-medium text-sky-700 dark:text-sky-300">
+                Waiting on them
+              </span>
+            )}
             {noteBatchId ? (
               <Link
                 href={`/capture/${noteBatchId}`}
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide hover:underline",
-                  TYPE_STYLES[reminderType] ?? TYPE_STYLES.manual
+                  "rounded-full px-2 py-0.5 text-3xs font-medium uppercase tracking-wide hover:underline",
+                  reminderTypeStyle(reminderType)
                 )}
               >
                 {typeLabel}
@@ -154,40 +156,51 @@ export function ReminderCard({
             ) : (
               <span
                 className={cn(
-                  "rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",
-                  TYPE_STYLES[reminderType] ?? TYPE_STYLES.manual
+                  "rounded-full px-2 py-0.5 text-3xs font-medium uppercase tracking-wide",
+                  reminderTypeStyle(reminderType)
                 )}
               >
                 {typeLabel}
               </span>
             )}
             {!compact && (
-              <span className="rounded-full bg-muted/80 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+              <span className="rounded-full bg-muted/80 px-2 py-0.5 text-3xs font-medium uppercase tracking-wide text-muted-foreground">
                 {kindLabel}
               </span>
             )}
           </div>
           {contactId && contactName && (
-            <Link
+            <IntentLink
               href={`/contacts/${contactId}`}
-              className="mt-0.5 block text-xs text-primary hover:underline"
+              // 6px under the chips: the "From notes" chip above is a link too, and two small
+              // tap targets need 24px between their centres (WCAG 2.5.8, axe target-size).
+              className="mt-1.5 block text-xs text-primary hover:underline"
             >
               {contactName}
-            </Link>
+            </IntentLink>
           )}
           {description && (
             <ExpandableText text={description} lines={2} className="mt-1" />
           )}
           {due && (
+            // The label is the viewer's calendar day (see `dueLabel` above), which the
+            // server can't know — it renders in its own zone — so the one hydrating render
+            // may differ. That's a timezone difference, not a data mismatch.
             <p
+              suppressHydrationWarning
               className={cn(
                 "mt-1 text-xs",
                 due.overdue
-                  ? "font-medium text-amber-700 dark:text-amber-300"
+                  ? "font-medium text-warning"
                   : "text-muted-foreground"
               )}
             >
               {due.text}
+              {timingRationale && (
+                <span className="ml-1.5 italic text-3xs text-muted-foreground-subtle">
+                  · {timingRationale}
+                </span>
+              )}
             </p>
           )}
 
@@ -207,7 +220,7 @@ export function ReminderCard({
                 ) : (
                   <NotebookPen className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                {actionKind === "meet" ? "Log meeting" : "Log"}
+                {actionKind === "meet" ? "Log meeting" : "Log a note"}
               </Link>
             )}
             {actionKind === "call" && contactPhone && (
@@ -246,16 +259,12 @@ export function ReminderCard({
 
           {showListMove && lists && lists.length > 1 && (
             <div className="mt-2">
-              <label className="sr-only" htmlFor={`move-${id}`}>
-                Move to list
-              </label>
-              <select
-                id={`move-${id}`}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-xs"
+              <SimpleSelect
+                aria-label="Move to list"
+                className="w-auto text-xs"
                 disabled={moving}
                 value={listId ?? ""}
-                onChange={(e) => {
-                  const next = e.target.value;
+                onValueChange={(next) => {
                   if (!next || next === listId) return;
                   const previous = listId;
                   const nextName = lists.find((l) => l.id === next)?.name;
@@ -272,22 +281,17 @@ export function ReminderCard({
                     }).then(() => undefined)
                   );
                 }}
-              >
-                {lists.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                options={lists.map((l) => ({ value: l.id, label: l.name }))}
+              />
             </div>
           )}
         </div>
-        <div className="flex shrink-0 items-start gap-1">
+        <div className="flex shrink-0 items-start gap-1 pointer-coarse:gap-4">
           <Button
             type="button"
             size="icon-sm"
             variant="ghost"
-            className="text-muted-foreground"
+            className="tap-target relative text-muted-foreground"
             aria-label="Edit reminder"
             onClick={() => setEditing(true)}
           >
@@ -310,6 +314,7 @@ export function ReminderCard({
           dueDate,
           listId,
           contactId,
+          contactName,
           actionKind,
         }}
       />
@@ -317,7 +322,7 @@ export function ReminderCard({
       {draft && (
         <div className="mt-3 rounded-lg bg-muted/50 p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            <p className="text-3xs font-medium uppercase tracking-wide text-muted-foreground">
               Draft follow-up
             </p>
             <Button
@@ -325,15 +330,20 @@ export function ReminderCard({
               size="sm"
               variant="ghost"
               className="h-7 px-2 text-xs"
-              onClick={() => {
-                void navigator.clipboard.writeText(draft);
-                toast.success(TOAST_COPY.copied);
+              onClick={async () => {
+                if (await copyText(draft)) toast.success(TOAST_COPY.copied);
+                else toast.error(TOAST_COPY.copyFailed);
               }}
             >
               <Copy className="mr-1 h-3 w-3" />
               Copy
             </Button>
           </div>
+          {purpose ? (
+            <p className="mb-1.5 text-xs text-muted-foreground">
+              <span className="font-medium">Purpose</span> · {purpose}
+            </p>
+          ) : null}
           <p className="whitespace-pre-wrap text-sm text-muted-foreground">
             {draft}
           </p>

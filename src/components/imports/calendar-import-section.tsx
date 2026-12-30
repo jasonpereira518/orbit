@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -14,7 +15,9 @@ import {
   ImportProgress,
 } from "@/components/imports/import-utils";
 import { startImportJob, useImportJob } from "@/lib/import-job-runner";
+import { fitsInOneRequest } from "@/lib/capture-limits";
 import { friendlyError } from "@/lib/errors";
+import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 type CalendarPreview = Awaited<ReturnType<typeof previewCalendarImport>>;
@@ -102,9 +105,14 @@ export function CalendarImportSection({
           fileName={calendarFileName}
           onFile={async (file) => {
             const lower = file.name.toLowerCase();
+            const text = await file.text();
+            if (!fitsInOneRequest(text)) {
+              toast.error(IMPORT_COPY.tooLarge);
+              return;
+            }
             setCalendarKind(lower.endsWith(".csv") ? "csv" : "ics");
             setCalendarFileName(file.name);
-            setCalendarText(await file.text());
+            setCalendarText(text);
             setCalendarPreview(null);
           }}
         />
@@ -135,9 +143,7 @@ export function CalendarImportSection({
                     `${res.windowedEvents} events in window · ${res.matchedEventCount} with matches`,
                   );
                 } catch (err) {
-                  toast.error(
-                    friendlyError(err, TOAST_COPY.previewFailed),
-                  );
+                  toast.error(friendlyError(err, TOAST_COPY.previewFailed));
                 }
               })
             }
@@ -195,7 +201,7 @@ export function CalendarImportSection({
                       <td className="px-3 py-2">{row.summary}</td>
                       <td className="px-3 py-2 text-muted-foreground">
                         {row.start
-                          ? new Date(row.start).toLocaleDateString()
+                          ? formatDay(row.start)
                           : "—"}
                       </td>
                       <td className="px-3 py-2">

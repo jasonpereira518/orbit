@@ -1,20 +1,20 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
+import { escapeLike } from "@/lib/contact-search-rank";
 import { resolvePlan, type Plan, type PlanSource } from "@/lib/entitlements";
-import type { AdminUserRow } from "@/lib/admin-metrics";
+import { cachedAdminAggregates } from "@/lib/admin-metrics";
 import { PRESENCE_WINDOW_MS } from "@/lib/presence-window";
+import { maxDate, num, toDate, type AdminUserRow } from "@/lib/admin-metrics";
 
 /**
  * The paginated roster query.
  *
- * `/admin/users` used to load every account and filter, sort and slice in JS. Its comment
- * said paging was impossible because a derived sort ("most contacts") could not be pushed
- * into the base query. That was true of the *shape* it used — six independent aggregate
- * scans joined in JS afterwards — but not of the problem: as CTEs joined onto
- * `user_settings`, the derived columns are in the base query, so ORDER BY and LIMIT can
- * live in SQL where they belong. The CTEs each scan their table once, exactly as the old
- * fan-out did, so the cost is unchanged while the result set stops growing with the
- * account count.
+ * `/admin/users` used to load every account and filter, sort and slice in JS. Now the
+ * derived per-user counts are joined onto `user_settings` as an `agg` CTE, so ORDER BY and
+ * LIMIT live in SQL. The counts themselves come from `admin-metrics`' memoized aggregates
+ * (`cachedAdminAggregates`, ten minutes), passed in as ONE jsonb parameter and unpacked with
+ * `jsonb_to_recordset` — not five whole-table GROUP BYs per sort and page, and not a VALUES
+ * list, which would hit the 65k bind-parameter ceiling at a few thousand accounts.
  *
  * `loadAdminUserRows()` in `admin-metrics.ts` is deliberately kept for `/admin` and
  * `/admin/billing`, which genuinely need every row to build the funnel and the alert list.
@@ -35,7 +35,7 @@ export type RosterSort =
   | "ai"
   | "email";
 
-export type RosterPlanFilter = "all" | "free" | "orbit" | "lifetime" | "comped";
+export type RosterPlanFilter = "all" | "free" | "orbit" | "max" | "lifetime" | "comped";
 
 export type RosterStateFilter =
   | "all"
@@ -111,12 +111,11 @@ export function isRosterSort(value: unknown): value is RosterSort {
  */
 const PLAN_SQL = `
   CASE
-    WHEN s.comped_plan = 'lifetime' THEN 'lifetime'
-    WHEN s.comped_plan = 'orbit' THEN 'orbit'
+    WHEN s.comped_plan IN ('lifetime', 'max', 'orbit') THEN s.comped_plan
     WHEN s.lifetime_purchased_at IS NOT NULL THEN 'lifetime'
-    WHEN s.subscription_plan = 'orbit'
+    WHEN s.subscription_plan IN ('orbit', 'max')
      AND (s.subscription_status = 'active' OR s.subscription_period_end > now())
-      THEN 'orbit'
+      THEN s.subscription_plan
     ELSE 'free'
   END`;
 
@@ -125,6 +124,7 @@ const HAS_PROVIDER_KEY_SQL = `
   CASE coalesce(s.ai_provider, 'gemini')
     WHEN 'openai' THEN s.openai_api_key_encrypted IS NOT NULL
     WHEN 'anthropic' THEN s.anthropic_api_key_encrypted IS NOT NULL
+    WHEN 'openrouter' THEN s.openrouter_api_key_encrypted IS NOT NULL
     ELSE s.gemini_api_key_encrypted IS NOT NULL
   END`;
 
@@ -141,15 +141,16 @@ type RosterRecord = {
   ai_provider: string | null;
   ai_model: string | null;
   has_provider_key: boolean;
-  comped_plan: "orbit" | "lifetime" | null;
+  comped_plan: "orbit" | "max" | "lifetime" | null;
   comped_note: string | null;
   comped_at: string | Date | null;
   lifetime_purchased_at: string | Date | null;
-  subscription_plan: "orbit" | null;
+  subscription_plan: "orbit" | "max" | null;
   subscription_status: "active" | "past_due" | "canceled" | null;
   subscription_period_end: string | Date | null;
   stripe_customer_id: string | null;
   suspended_at: string | Date | null;
+  account_kind: "internal" | "tester" | null;
   contacts: number;
   interactions: number;
   imports: number;
@@ -164,31 +165,6 @@ type RosterRecord = {
   last_write_at: string | Date | null;
   total_count: string | number;
 };
-
-/** `sum(int4)` promotes to bigint, which both drivers serialize as a string. */
-function num(value: string | number | null | undefined): number {
-  if (value == null) return 0;
-  const n = typeof value === "number" ? value : Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
-
-/** Raw `sql<Date>` aggregates come back as strings on PGlite and Neon alike. */
-function toDate(value: Date | string | null | undefined): Date | null {
-  if (value == null) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
-function maxDate(...values: Array<Date | string | null | undefined>): Date | null {
-  let best: Date | null = null;
-  for (const raw of values) {
-    const d = toDate(raw);
-    if (!d) continue;
-    if (!best || d.getTime() > best.getTime()) best = d;
-  }
-  return best;
-}
 
 function toRow(record: RosterRecord): AdminUserRow {
   // Plan comes from `resolvePlan` over the billing columns, NOT from PLAN_SQL. The SQL
@@ -228,6 +204,7 @@ function toRow(record: RosterRecord): AdminUserRow {
     aiModel: record.ai_model,
     hasProviderKey: Boolean(record.has_provider_key),
     suspendedAt: toDate(record.suspended_at),
+    accountKind: record.account_kind,
     counts: {
       contacts: num(record.contacts),
       interactions: num(record.interactions),
@@ -256,7 +233,7 @@ function buildPredicates(query: RosterQuery) {
     // Prefix rather than substring, so the index stays usable and the box cannot be used to
     // enumerate accounts by fragment. Matched against the user id as well as the email:
     // pasting a Clerk id — whole or partial — is the most common way this box gets used.
-    const prefix = `${q.toLowerCase()}%`;
+    const prefix = `${escapeLike(q.toLowerCase())}%`;
     parts.push(
       sql`(lower(coalesce(s.email, '')) LIKE ${prefix}
            OR lower(s.user_id) LIKE ${prefix}
@@ -273,6 +250,8 @@ function buildPredicates(query: RosterQuery) {
   }
 
   switch (query.state ?? "all") {
+    case "all":
+      break;
     case "live":
       // Interpolated as an interval rather than compared against a JS `now`: the cutoff has
       // to be evaluated by the database at query time, or a cached render would filter
@@ -304,56 +283,122 @@ function buildPredicates(query: RosterQuery) {
   return sql.join(parts, sql` AND `);
 }
 
-function rosterSql(query: RosterQuery, limit: number, offset: number) {
+/** One `agg` row per account, the shape the CTE's `jsonb_to_recordset` column list reads. */
+type AggRecord = {
+  user_id: string;
+  contacts: number;
+  interactions: number;
+  imports: number;
+  chat_messages: number;
+  ai_calls: number;
+  ai_failures: string;
+  in_tokens: string;
+  out_tokens: string;
+  cost_micros: string;
+  first_interaction_at: string | null;
+  first_contact_at: string | null;
+  last_write_at: string | null;
+};
+
+/**
+ * The per-user counts, from `admin-metrics`' memoized aggregates instead of five whole-table
+ * GROUP BYs on every load, sort and page. Counts may lag by up to `ADMIN_AGGREGATES_TTL_MS`;
+ * `user_settings` (plans, suspensions, new signups) is still read live.
+ */
+async function rosterAggregates(): Promise<AggRecord[]> {
+  const { contactAgg, interactionAgg, importAgg, chatAgg, usageAgg } =
+    await cachedAdminAggregates();
+  const out = new Map<string, AggRecord>();
+  const at = (userId: string) => {
+    let r = out.get(userId);
+    if (!r) {
+      r = {
+        user_id: userId,
+        contacts: 0,
+        interactions: 0,
+        imports: 0,
+        chat_messages: 0,
+        ai_calls: 0,
+        ai_failures: "0",
+        in_tokens: "0",
+        out_tokens: "0",
+        cost_micros: "0",
+        first_interaction_at: null,
+        first_contact_at: null,
+        last_write_at: null,
+      };
+      out.set(userId, r);
+    }
+    return r;
+  };
+  const touch = (r: AggRecord, lastAt: Date | string | null) => {
+    const d = maxDate(r.last_write_at, lastAt);
+    r.last_write_at = d ? d.toISOString() : null;
+  };
+  const iso = (v: Date | string | null) => toDate(v)?.toISOString() ?? null;
+
+  for (const c of contactAgg) {
+    const r = at(c.userId);
+    r.contacts = num(c.n);
+    r.first_contact_at = iso(c.firstAt);
+    touch(r, c.lastAt);
+  }
+  for (const i of interactionAgg) {
+    const r = at(i.userId);
+    r.interactions = num(i.n);
+    r.first_interaction_at = iso(i.firstAt);
+    touch(r, i.lastAt);
+  }
+  for (const im of importAgg) {
+    const r = at(im.userId);
+    r.imports = num(im.n);
+    touch(r, im.lastAt);
+  }
+  for (const ch of chatAgg) {
+    const r = at(ch.userId);
+    r.chat_messages = num(ch.n);
+    touch(r, ch.lastAt);
+  }
+  for (const u of usageAgg) {
+    const r = at(u.userId);
+    r.ai_calls = num(u.n);
+    // Strings, so bigint sums past 2^53 survive the JSON round trip into SQL.
+    r.ai_failures = String(u.failures ?? "0");
+    r.in_tokens = String(u.inTok ?? "0");
+    r.out_tokens = String(u.outTok ?? "0");
+    r.cost_micros = String(u.costMicros ?? "0");
+    touch(r, u.lastAt);
+  }
+  return [...out.values()];
+}
+
+function rosterSql(
+  query: RosterQuery,
+  limit: number,
+  offset: number,
+  aggregates: AggRecord[]
+) {
   const sort: RosterSort = isRosterSort(query.sort) ? query.sort : "signup";
   const dir = query.dir ?? DEFAULT_SORT_DIR[sort];
   const direction = dir === "asc" ? "ASC" : "DESC";
 
   return sql`
     WITH agg AS (
-      SELECT
-        u.user_id,
-        max(u.contacts)          AS contacts,
-        max(u.interactions)      AS interactions,
-        max(u.imports)           AS imports,
-        max(u.chat_messages)     AS chat_messages,
-        max(u.ai_calls)          AS ai_calls,
-        max(u.ai_failures)       AS ai_failures,
-        max(u.in_tokens)         AS in_tokens,
-        max(u.out_tokens)        AS out_tokens,
-        max(u.cost_micros)       AS cost_micros,
-        max(u.first_interaction_at) AS first_interaction_at,
-        max(u.first_contact_at)  AS first_contact_at,
-        max(u.last_write_at)     AS last_write_at
-      FROM (
-        SELECT user_id, count(*)::int AS contacts, 0 AS interactions, 0 AS imports,
-               0 AS chat_messages, 0 AS ai_calls, 0::bigint AS ai_failures,
-               0::bigint AS in_tokens, 0::bigint AS out_tokens, 0::bigint AS cost_micros,
-               NULL::timestamptz AS first_interaction_at,
-               min(created_at) AS first_contact_at, max(created_at) AS last_write_at
-        FROM contacts GROUP BY user_id
-        UNION ALL
-        SELECT user_id, 0, count(*)::int, 0, 0, 0, 0::bigint, 0::bigint, 0::bigint,
-               0::bigint, min(created_at), NULL::timestamptz, max(created_at)
-        FROM interactions GROUP BY user_id
-        UNION ALL
-        SELECT user_id, 0, 0, count(*)::int, 0, 0, 0::bigint, 0::bigint, 0::bigint,
-               0::bigint, NULL::timestamptz, NULL::timestamptz, max(created_at)
-        FROM imports GROUP BY user_id
-        UNION ALL
-        SELECT user_id, 0, 0, 0, count(*)::int, 0, 0::bigint, 0::bigint, 0::bigint,
-               0::bigint, NULL::timestamptz, NULL::timestamptz, max(created_at)
-        FROM chat_messages GROUP BY user_id
-        UNION ALL
-        SELECT user_id, 0, 0, 0, 0, count(*)::int,
-               coalesce(sum(CASE WHEN success = 0 THEN 1 ELSE 0 END), 0),
-               coalesce(sum(input_tokens), 0),
-               coalesce(sum(output_tokens), 0),
-               coalesce(sum(estimated_cost_micros), 0),
-               NULL::timestamptz, NULL::timestamptz, max(created_at)
-        FROM usage_events GROUP BY user_id
-      ) u
-      GROUP BY u.user_id
+      SELECT * FROM jsonb_to_recordset(${JSON.stringify(aggregates)}::jsonb) AS x(
+        user_id text,
+        contacts int,
+        interactions int,
+        imports int,
+        chat_messages int,
+        ai_calls int,
+        ai_failures bigint,
+        in_tokens bigint,
+        out_tokens bigint,
+        cost_micros bigint,
+        first_interaction_at timestamptz,
+        first_contact_at timestamptz,
+        last_write_at timestamptz
+      )
     )
     SELECT
       s.user_id, s.email, s.created_at, s.last_active_at,
@@ -363,7 +408,7 @@ function rosterSql(query: RosterQuery, limit: number, offset: number) {
       (${sql.raw(HAS_PROVIDER_KEY_SQL)}) AS has_provider_key,
       s.comped_plan, s.comped_note, s.comped_at,
       s.lifetime_purchased_at, s.subscription_plan, s.subscription_status,
-      s.subscription_period_end, s.stripe_customer_id, s.suspended_at,
+      s.subscription_period_end, s.stripe_customer_id, s.suspended_at, s.account_kind,
       coalesce(agg.contacts, 0)      AS contacts,
       coalesce(agg.interactions, 0)  AS interactions,
       coalesce(agg.imports, 0)       AS imports,
@@ -393,7 +438,9 @@ export async function loadAdminRoster(
   const pageSize = Math.min(Math.max(query.pageSize ?? ROSTER_PAGE_SIZE, 1), MAX_PAGE_SIZE);
   const page = Math.max(query.page ?? 1, 1);
 
-  const result = await db.execute(rosterSql(query, pageSize, (page - 1) * pageSize));
+  const result = await db.execute(
+    rosterSql(query, pageSize, (page - 1) * pageSize, await rosterAggregates())
+  );
   const records = rowsOf<RosterRecord>(result);
 
   // `count(*) OVER ()` rides along on every row, so the total costs no second query — but
@@ -414,7 +461,9 @@ export async function loadAdminRosterAll(
   query: Omit<RosterQuery, "page" | "pageSize"> = {}
 ): Promise<AdminUserRow[]> {
   const db = await getDb();
-  const result = await db.execute(rosterSql(query, ROSTER_EXPORT_LIMIT, 0));
+  const result = await db.execute(
+    rosterSql(query, ROSTER_EXPORT_LIMIT, 0, await rosterAggregates())
+  );
   return rowsOf<RosterRecord>(result).map(toRow);
 }
 

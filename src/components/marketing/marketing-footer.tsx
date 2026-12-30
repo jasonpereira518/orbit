@@ -1,10 +1,10 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { cn } from "@/lib/utils";
 
 const LINKS = [
   { href: "/pricing", label: "Pricing" },
+  { href: "/connect", label: "Connect" },
   { href: "/interest", label: "Interest list" },
   { href: "/privacy", label: "Privacy" },
   { href: "/contact", label: "Contact" },
@@ -24,12 +24,9 @@ const LINK_CLASS =
  */
 export function MarketingFooter({
   className,
-  children,
 }: {
-  /** Width and horizontal padding: each page's column differs. */
+  /** Width and padding: each page's column differs. */
   className?: string;
-  /** Decoration anchored on the footer's own box (the landing page's glow). */
-  children?: ReactNode;
 }) {
   return (
     <footer
@@ -38,7 +35,6 @@ export function MarketingFooter({
         className
       )}
     >
-      {children}
       <Link href="/" className="flex min-h-11 items-center gap-2.5" aria-label="Orbit home">
         <OrbitLogo size="sm" />
         <span className="font-[family-name:var(--font-display)] text-[17px] tracking-tight text-[#e8f3f1]">

@@ -21,10 +21,13 @@
  * idempotency keys, not details. `timezone` is derived from the page and is displayed, not
  * typed — a free-text zone field would be a new way to get the arithmetic wrong.
  */
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { Field } from "@/components/ui/field";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
   DialogContent,
@@ -75,7 +78,7 @@ export function EditEventDialog({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedTransition();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [form, setForm] = useState({
     title: event.title,
@@ -87,11 +90,12 @@ export function EditEventDialog({
     url: event.url ?? "",
     organizerName: event.organizerName ?? "",
     organizerUrl: event.organizerUrl ?? "",
-    attendanceMode: (event.attendanceMode ?? UNSET) as string,
+    attendanceMode: (event.attendanceMode ?? UNSET),
   });
 
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+  const [titleError, setTitleError] = useState<string | null>(null);
 
   // At the event's own instant: an IANA zone name resolves to a different offset in summer
   // than in winter, and the label has to name the one the fields are actually being read in.
@@ -100,7 +104,7 @@ export function EditEventDialog({
 
   function save() {
     if (!form.title.trim()) {
-      toast.error("Give the event a name first");
+      setTitleError("Give the event a name first");
       return;
     }
     start(async () => {
@@ -146,7 +150,7 @@ export function EditEventDialog({
 
   return (
     <Dialog open onOpenChange={(next) => (next ? null : onClose())}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl" showCloseButton>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl" showCloseButton>
         <DialogHeader>
           <DialogTitle>Edit event</DialogTitle>
           <DialogDescription>
@@ -156,10 +160,15 @@ export function EditEventDialog({
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="sm:col-span-2">
-            <Label htmlFor="e-title">Name</Label>
-            <Input id="e-title" value={form.title} onChange={(e) => set("title")(e.target.value)} className="mt-1" />
-          </div>
+          <Field label="Name" required error={titleError} className="sm:col-span-2">
+            <Input
+              value={form.title}
+              onChange={(e) => {
+                set("title")(e.target.value);
+                setTitleError(null);
+              }}
+            />
+          </Field>
 
           <div>
             <Label htmlFor="e-starts">Starts{zone ? ` (${zone})` : ""}</Label>
@@ -220,31 +229,27 @@ export function EditEventDialog({
           </div>
         </div>
 
-        {confirmingDelete ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-3 py-2.5">
-            <p className="text-sm text-ink">Delete this event?</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              The guest list goes with it. Anyone you already added stays in your contacts, and
-              this event stays on their timeline.
-            </p>
-            <div className="mt-2 flex gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setConfirmingDelete(false)} disabled={pending}>
-                Keep it
-              </Button>
-              <Button variant="destructive" size="sm" onClick={remove} disabled={pending}>
-                {pending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-                Delete event
-              </Button>
-            </div>
-          </div>
-        ) : null}
+        <ConfirmDialog
+          open={confirmingDelete}
+          onOpenChange={setConfirmingDelete}
+          title="Delete this event?"
+          description="The guest list goes with it. Anyone you already added stays in your contacts, and this event stays on their timeline."
+          confirmLabel={
+            <>
+              <Trash2 className="size-3.5" />
+              Delete event
+            </>
+          }
+          destructive
+          onConfirm={remove}
+        />
 
         <DialogFooter className="sm:justify-between">
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setConfirmingDelete(true)}
-            disabled={pending || confirmingDelete}
+            disabled={pending}
             className="text-muted-foreground hover:text-destructive"
           >
             <Trash2 className="size-4" aria-hidden />

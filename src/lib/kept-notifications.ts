@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { createExternalStore, listen } from "@/lib/create-external-store";
 
 /**
  * Toasts that outlive their four seconds.
@@ -42,7 +43,6 @@ const MAX_ENTRIES = 30;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 const entries = new Map<string, KeptNotification>();
-const listeners = new Set<() => void>();
 
 /**
  * Action callbacks, held separately because they are closures and cannot be
@@ -54,6 +54,7 @@ const liveActions = new Map<string, () => void>();
 
 let cachedList: KeptNotification[] = [];
 let hydrated = false;
+let stopStorage: (() => void) | null = null;
 
 const EMPTY: KeptNotification[] = [];
 
@@ -73,7 +74,7 @@ function persist() {
 function emit() {
   recompute();
   persist();
-  for (const listener of listeners) listener();
+  store.emit();
 }
 
 function prune() {
@@ -91,6 +92,34 @@ function prune() {
     for (const entry of byNewest.slice(MAX_ENTRIES)) {
       entries.delete(entry.id);
       liveActions.delete(entry.id);
+    }
+  }
+}
+
+/**
+ * Two entries that say the same thing are one problem, not two: a flaky network
+ * fires the same "Couldn’t save" toast every retry, and a list of identical rows
+ * buries whatever else went wrong. Ids are unique per toast, so repeats are
+ * matched on what the row would show.
+ */
+function sameThing(a: KeptNotification, b: KeptNotification) {
+  return (
+    a.tone === b.tone &&
+    a.title === b.title &&
+    (a.description ?? "") === (b.description ?? "")
+  );
+}
+
+/** Drop every entry that repeats another, keeping the newest of each. */
+function collapseRepeats() {
+  const byNewest = Array.from(entries.values()).sort((a, b) => b.at - a.at);
+  const kept: KeptNotification[] = [];
+  for (const entry of byNewest) {
+    if (kept.some((k) => sameThing(k, entry))) {
+      entries.delete(entry.id);
+      liveActions.delete(entry.id);
+    } else {
+      kept.push(entry);
     }
   }
 }
@@ -120,6 +149,7 @@ function hydrate() {
         entries.set(entry.id, entry);
       }
     }
+    collapseRepeats();
     prune();
     recompute();
   } catch {
@@ -137,7 +167,19 @@ export function keepNotification(
   hydrate();
   if (entries.has(entry.id)) return;
   const { onAction, ...rest } = entry;
-  entries.set(entry.id, { ...rest, at: entry.at ?? Date.now(), read: false });
+  const next: KeptNotification = {
+    ...rest,
+    at: entry.at ?? Date.now(),
+    read: false,
+  };
+  // A repeat replaces the earlier row (fresh time, fresh action) instead of stacking.
+  for (const [id, existing] of entries) {
+    if (sameThing(existing, next)) {
+      entries.delete(id);
+      liveActions.delete(id);
+    }
+  }
+  entries.set(entry.id, next);
   if (onAction) liveActions.set(entry.id, onAction);
   prune();
   emit();
@@ -177,32 +219,41 @@ export function runKeptAction(id: string) {
   liveActions.get(id)?.();
 }
 
-function subscribe(listener: () => void) {
+/**
+ * A second tab writing the mirror should not silently diverge from this one. One listener
+ * for the store, not one per subscriber: each would re-read the mirror and notify every
+ * subscriber, so N mounted readers did N² work per write.
+ */
+function onStorage(event: StorageEvent) {
+  if (event.key !== STORAGE_KEY) return;
+  hydrated = false;
+  entries.clear();
   hydrate();
-  listeners.add(listener);
-  // A second tab writing the mirror should not silently diverge from this one.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
-    hydrated = false;
-    entries.clear();
-    hydrate();
-    for (const l of listeners) l();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
+  // Undo closures for entries the other tab removed would otherwise be held forever:
+  // `prune` only walks `entries`, so it can never find them.
+  for (const id of liveActions.keys()) {
+    if (!entries.has(id)) liveActions.delete(id);
+  }
+  // `hydrate` returns early when the other tab removed the key outright.
+  recompute();
+  store.emit();
 }
 
-function getSnapshot() {
-  return cachedList;
-}
-
-function getServerSnapshot() {
-  return EMPTY;
-}
+const store = createExternalStore<KeptNotification[]>({
+  getSnapshot: () => cachedList,
+  getServerSnapshot: () => EMPTY,
+  beforeSubscribe: hydrate,
+  onSubscribe(count) {
+    if (count === 1) stopStorage = listen<StorageEvent>(window, "storage", onStorage);
+  },
+  onUnsubscribe(count) {
+    if (count === 0) {
+      stopStorage?.();
+      stopStorage = null;
+    }
+  },
+});
 
 export function useKeptNotifications() {
-  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
 }

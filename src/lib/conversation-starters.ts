@@ -16,6 +16,8 @@
  * worse than none, because it teaches the user to stop trusting the feature.
  */
 
+import { promptNow } from "@/lib/user-clock";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { z } from "zod";
 import type {
   ConversationStarter,
@@ -25,13 +27,26 @@ import type {
   StarterMode,
   StartersResponse as StartersResult,
 } from "@/lib/extension/contract";
-import { completeJson, parseAiJson, userCanUseAi } from "@/lib/ai";
+import { parseAiJson, userCanUseAi } from "@/lib/ai";
+import { cachedCompleteJson } from "@/lib/ai-result-cache";
+import { fenceUntrusted } from "@/lib/ai-security";
+import { gateSkips, gateText } from "@/lib/decisions/gates";
+import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { daysAgo } from "@/lib/duplicates";
+import { renderWritingPreferences } from "@/lib/writing-instructions";
 import {
   buildConversationTranscript,
   buildProfileBlock,
   type ContactRow,
 } from "@/lib/follow-up-drafts";
+import { scrubPunctuation } from "@/lib/message-format";
+
+/**
+ * How long an extension route lets its model call run. The routes' `maxDuration` is 30 s and the
+ * transport's own deadline 45 s, so a slow provider used to be ended by the platform with
+ * nothing recorded; this ends it first and the panel falls back.
+ */
+export const EXTENSION_AI_DEADLINE_MS = 25_000;
 
 export type StarterContact = {
   id: string;
@@ -71,6 +86,11 @@ export type StarterContext = {
   networkOverlap: { companies: string[]; schools: string[] };
   /** Field-level disagreements between the page and the stored record. */
   changes: FieldChange[];
+  /**
+   * The user's own style notes. Set by the extension route from the signed-in user's row and
+   * nowhere else — the extension client never sends it, so it cannot be forged from a page.
+   */
+  writingInstructions?: string | null;
 };
 
 const DEFAULT_LIMIT = 3;
@@ -484,13 +504,28 @@ const startersResponseSchema = z.object({
  * `page.text.blob` is scraped from a page an attacker can control, so it is
  * fenced and explicitly labelled as untrusted data. Control characters are
  * stripped so a payload can't fake the fence.
+ *
+ * The closer is a fixed sigil (`PAGE`), which on its own is forgeable: a page
+ * with a line reading exactly `PAGE` would end the fence early and everything
+ * after it would read as prompt. So any line that could be taken for either
+ * delimiter is neutralised with a `| ` prefix — the only string that closes
+ * the fence is the one this function writes. (Deterministic rather than a
+ * nonce so the draft-prompt goldens stay byte-stable.)
  */
+const PAGE_DELIMITER_LINE = /^[ \t]*(?:<<<[ \t]*)?PAGE[ \t]*$/gim;
+
+/** Page text sent to the model. The extension's payload is client-supplied, so its size is too. */
+export const MAX_PAGE_BLOB_CHARS = 40_000;
+
 export function untrustedPageBlock(page: PageContext): string {
-  const blob = page.text.blob
-     
+  const blob = Array.from(String(page.text.blob ?? "").slice(0, MAX_PAGE_BLOB_CHARS * 2))
+    .slice(0, MAX_PAGE_BLOB_CHARS)
+    .join("")
+    .replace(/[\uD800-\uDBFF]$/, "")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, " ")
     .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
+    .replace(PAGE_DELIMITER_LINE, (line) => `| ${line.trim()}`)
     .trim();
   if (!blob) return "";
   return [
@@ -534,7 +569,7 @@ function userPrompt(ctx: StarterContext, limit: number): string {
   const blocks: string[] = [];
 
   if (ctx.contact) {
-    blocks.push(buildProfileBlock(ctx.contact as ContactRow));
+    blocks.push(fenceUntrusted("CONTACT", buildProfileBlock(ctx.contact as ContactRow)));
     const transcript = buildConversationTranscript(
       ctx.recentInteractions.map((i) => ({
         interactionType: i.interactionType,
@@ -548,7 +583,7 @@ function userPrompt(ctx: StarterContext, limit: number): string {
         rawNotes: i.rawNotes,
       }))
     );
-    if (transcript) blocks.push(`Recent conversations:\n${transcript}`);
+    if (transcript) blocks.push(`Recent conversations:\n${fenceUntrusted("HISTORY", transcript)}`);
     if (ctx.tags.length) blocks.push(`Tags: ${ctx.tags.join(", ")}`);
     if (ctx.openReminders.length) {
       blocks.push(
@@ -593,6 +628,10 @@ function userPrompt(ctx: StarterContext, limit: number): string {
       : "Your active goals: (none specified)"
   );
 
+  // Before the scraped page text, so the untrusted block stays the last thing in the prompt.
+  const writing = renderWritingPreferences(ctx.writingInstructions);
+  if (writing) blocks.push(writing);
+
   const untrusted = untrustedPageBlock(ctx.page);
   if (untrusted) blocks.push(untrusted);
 
@@ -634,7 +673,8 @@ function salvageStarters(content: string): ConversationStarter[] {
 export async function generateConversationStarters(
   userId: string,
   ctx: StarterContext,
-  limit: number = DEFAULT_LIMIT
+  limit: number = DEFAULT_LIMIT,
+  options?: { engines?: Engines }
 ): Promise<StartersResult> {
   const fallback = heuristicStarters(ctx, limit);
   const lowSignal = startersAreLowSignal(fallback);
@@ -648,18 +688,42 @@ export async function generateConversationStarters(
     };
   }
 
+  // With nothing person-specific to work from, the model writes the same three polite
+  // openers about any stranger, and it writes them slowly — the panel waits on this call.
+  // A decision model that is sure there is no material here returns the heuristics now,
+  // labelled as the thin result it is. Without one, the call runs exactly as before.
+  const engines = options?.engines ?? (await openEngines(userId));
+  if (await gateSkips(engines, "starters", { material: gateText(userPrompt(ctx, limit)) })) {
+    return { mode: ctx.mode, starters: fallback, degraded: true, degradedReason: "no_signal" };
+  }
+
   let content: string;
   try {
-    content = await completeJson(userId, {
-      operation: "extension.starters",
-      system: systemPrompt(ctx.mode, limit),
-      user: userPrompt(ctx, limit),
-      temperature: 0.6,
-      // Matches the house default. A tighter budget looks generous for three
-      // short sentences, but reasoning models spend this allowance before they
-      // emit any answer, and the response comes back truncated mid-word.
-      maxOutputTokens: 4096,
-    });
+    // The panel follows the tab, so the same profile is asked about every time the user
+    // comes back to it. Same page, same notes → the starters it already wrote.
+    content = await cachedCompleteJson(
+      userId,
+      {
+        operation: "extension.starters",
+        // See extension/parse-profile.ts: the route's 30 s limit, so end before it.
+        signal: AbortSignal.timeout(EXTENSION_AI_DEADLINE_MS),
+        // Date only: cached per page, so a clock here would defeat the cache.
+        system: `${promptNow(await viewerTimeZone(userId), new Date(), { time: false })}\n${systemPrompt(ctx.mode, limit)}`,
+        user: userPrompt(ctx, limit),
+        temperature: 0.6,
+        // Matches the house default. A tighter budget looks generous for three
+        // short sentences, but reasoning models spend this allowance before they
+        // emit any answer, and the response comes back truncated mid-word.
+        maxOutputTokens: 4096,
+      },
+      {
+        ttlDays: 7,
+        accept: (raw) => {
+          const reply = startersResponseSchema.safeParse(parseAiJson(raw));
+          return reply.success && reply.data.starters.some((s) => s.basis.trim() && s.text.trim());
+        },
+      }
+    );
   } catch (error) {
     console.warn("[starters] model call failed", error);
     return {
@@ -675,8 +739,9 @@ export async function generateConversationStarters(
   if (parsed.success) {
     candidates = parsed.data.starters.map((s, i) => ({
       id: `a${i}`,
-      text: s.text.trim(),
-      kind: s.kind as StarterKind,
+      // The house bans (`@/lib/message-format`): a starter is a line the user sends.
+      text: scrubPunctuation(s.text.trim()),
+      kind: s.kind,
       basis: s.basis.trim(),
       source: "ai" as const,
     }));
@@ -688,10 +753,8 @@ export async function generateConversationStarters(
   // shared history, so drop it and let a grounded heuristic take the slot.
   const grounded = candidates.filter((s) => s.basis.length > 0 && s.text);
   if (grounded.length === 0) {
-    console.warn(
-      "[starters] no grounded suggestions returned",
-      content.slice(0, 400)
-    );
+    // A length, not the text: this is model output built from a profile and a history.
+    console.warn("[starters] no grounded suggestions returned", { chars: content.length });
     return {
       mode: ctx.mode,
       starters: fallback,

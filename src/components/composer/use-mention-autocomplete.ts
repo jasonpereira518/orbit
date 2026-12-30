@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { searchEventsForPicker, type EventPickerOption } from "@/actions/chat";
@@ -33,13 +34,7 @@ const MAX_PEOPLE = 5;
 const MAX_EVENTS = 3;
 
 function eventDate(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  return d.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  return formatDay(iso);
 }
 
 export type MentionAutocompleteState = {
@@ -97,6 +92,7 @@ export function useMentionAutocomplete(
     const run = ++runRef.current;
     // Inside the timer, not the effect body: a keystroke that gets debounced away should
     // never have flashed a loading state.
+    // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the async body catches its own errors; nothing can reject out of it
     const timer = setTimeout(async () => {
       setLoading(true);
       try {

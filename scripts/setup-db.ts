@@ -11,6 +11,12 @@ import { sql } from "drizzle-orm";
 
   const EXPECTED_TABLES = [
   "user_settings",
+  "credit_grants",
+  "credit_accounts",
+  "credit_holds",
+  "plan_meter_usage",
+  "stripe_processed_events",
+  "data_purge_runs",
   "companies",
   "contacts",
   "user_goals",
@@ -22,6 +28,7 @@ import { sql } from "drizzle-orm";
   "imports",
   "ai_suggestions",
   "contact_embeddings",
+  "embedding_failures",
   "calendar_subscriptions",
   "outreach_campaigns",
   "outreach_prospects",
@@ -44,10 +51,18 @@ import { sql } from "drizzle-orm";
   "error_events",
   "app_surface_flags",
   "interest_list_signups",
+  "waitlist_poll_votes",
   "feedback",
   "feedback_screenshots",
   "broadcasts",
   "broadcast_recipients",
+  "recommendations",
+  "radar_runs",
+  "recommendation_feedback",
+  "contact_signals",
+  "email_threads",
+  "email_events",
+  "recruiting_overrides",
 ] as const;
 
 async function main() {
@@ -110,7 +125,11 @@ async function main() {
   console.log("✓ Schema ready and read/write OK");
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Explicit exits: PGlite keeps handles open, so without one a successful run never returns.
+main().then(
+  () => process.exit(0),
+  (e) => {
+    console.error(e);
+    process.exit(1);
+  }
+);

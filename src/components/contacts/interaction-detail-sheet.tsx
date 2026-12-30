@@ -1,9 +1,12 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useCallback, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { format, formatDistanceToNow } from "date-fns";
+import { IntentLink } from "@/components/ui/intent-link";
+import { format } from "date-fns";
+import { longRelativeLabel } from "@/lib/relative-date";
 import {
   ArrowDown,
   ArrowUp,
@@ -27,14 +30,7 @@ import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,6 +60,7 @@ import {
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
+import { editTarget } from "@/lib/interaction-edit";
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -85,8 +82,16 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
  * Contact identity is deliberately absent: this only opens from that contact's own profile, so
  * a name and avatar would restate the page behind it.
  */
+/** The fields a timeline row already has, so the header can draw before the detail lands. */
+export type InteractionPreview = {
+  id: string;
+  interactionType: string;
+  interactionDate: Date | string;
+};
+
 export function InteractionDetailSheet({
   interactionId,
+  preview,
   canReorder,
   onReorder,
   canStep,
@@ -94,6 +99,7 @@ export function InteractionDetailSheet({
   onOpenChange,
 }: {
   interactionId: string | null;
+  preview?: InteractionPreview | null;
   canReorder: { up: boolean; down: boolean };
   onReorder: (direction: -1 | 1) => void;
   /** Whether a newer/older interaction exists to step to. */
@@ -102,10 +108,13 @@ export function InteractionDetailSheet({
   onStep: (direction: -1 | 1) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [detail, setDetail] = useState<InteractionDetail | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  // Derived, like `loading`: the form is open only on the interaction its fields were seeded
+  // from. Stepping away, or the sheet losing its row under a refresh, closes it with no
+  // effect to keep in step, and Save can only write to the id the fields came from.
+  const editing = editTarget(editingId, interactionId) !== null;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
 
@@ -140,35 +149,38 @@ export function InteractionDetailSheet({
   /** Closing resets here rather than in an effect, so reopening never flashes stale detail. */
   function close() {
     setDetail(null);
-    setEditing(false);
+    setEditingId(null);
     setConfirmOpen(false);
     setChecked(new Set());
     onOpenChange(false);
   }
 
   function beginEdit() {
-    if (!detail) return;
+    // The footer still shows while the next interaction loads; don't seed from the old one.
+    if (!detail || detail.id !== interactionId) return;
     setFormType(normalizeInteractionType(detail.interactionType));
     setFormDate(format(new Date(detail.interactionDate), "yyyy-MM-dd"));
     setFormSummary((detail.aiSummary || "").trim());
     setFormNotes((detail.rawNotes || "").trim());
-    setEditing(true);
+    setEditingId(detail.id);
   }
 
   function saveEdit() {
-    if (!detail) return;
+    const id = editTarget(editingId, interactionId);
+    if (!id || !detail) return;
+    // Only a day that was changed: sent back as it stood, it would move the note to noon.
+    const moved = formDate !== format(new Date(detail.interactionDate), "yyyy-MM-dd");
     start(async () => {
       try {
-        await updateInteraction(detail.id, {
+        await updateInteraction(id, {
           interactionType: formType,
-          interactionDate: formDate,
+          ...(moved ? { interactionDate: formDate } : {}),
           aiSummary: formSummary.trim(),
           rawNotes: formNotes.trim(),
         });
         toast.success("Interaction updated");
-        setEditing(false);
-        await load(detail.id);
-        router.refresh();
+        setEditingId(null);
+        await load(id);
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
       }
@@ -182,7 +194,6 @@ export function InteractionDetailSheet({
         await resummarizeInteraction(detail.id);
         toast.success("Summary refreshed");
         await load(detail.id);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t summarize those notes — try again?")
@@ -199,7 +210,6 @@ export function InteractionDetailSheet({
         await deleteInteraction(detail.id);
         toast.success("Interaction deleted");
         close();
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.deleteFailed));
       }
@@ -211,7 +221,6 @@ export function InteractionDetailSheet({
     start(async () => {
       try {
         await setActionItemStatus(id, "done");
-        router.refresh();
       } catch (err) {
         setChecked((prev) => {
           const next = new Set(prev);
@@ -227,8 +236,17 @@ export function InteractionDetailSheet({
 
   // Read off the spec at the point of use: binding a lookup's result to a capitalized
   // local reads as constructing a component during render.
-  const typeSpec = interactionTypeSpec(detail?.interactionType ?? null);
-  const typeFamily = interactionFamilySpec(detail?.interactionType ?? null);
+  // While the detail loads, the header shows what the clicked row already knows about the same
+  // interaction — its type and date — instead of "Interaction · Loading…". Only a preview for
+  // the interaction actually requested; the body still waits for the detail.
+  const header =
+    detail && detail.id === interactionId
+      ? detail
+      : preview && preview.id === interactionId
+        ? preview
+        : null;
+  const typeSpec = interactionTypeSpec(header?.interactionType ?? null);
+  const typeFamily = interactionFamilySpec(header?.interactionType ?? null);
   const hasNotes = Boolean(detail?.rawNotes?.trim());
   const canMove = canReorder.up || canReorder.down;
 
@@ -252,16 +270,16 @@ export function InteractionDetailSheet({
             </span>
             <div className="min-w-0 flex-1">
               <SheetTitle>
-                {detail
-                  ? interactionTypeLabel(detail.interactionType)
+                {header
+                  ? interactionTypeLabel(header.interactionType)
                   : "Interaction"}
               </SheetTitle>
               {/* Not truncated: at the panel's desktop width the compact date fits on one
                   line, and on a narrow viewport wrapping to two reads better than clipping
                   the year off the end. */}
               <SheetDescription>
-                {detail
-                  ? `${format(new Date(detail.interactionDate), "EEE, MMM d, yyyy")} · ${formatDistanceToNow(new Date(detail.interactionDate), { addSuffix: true })}`
+                {header
+                  ? `${formatDay(header.interactionDate)} · ${longRelativeLabel(new Date(header.interactionDate))}`
                   : "Loading…"}
               </SheetDescription>
             </div>
@@ -271,7 +289,7 @@ export function InteractionDetailSheet({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  disabled={pending || !canStep.newer}
+                  disabled={pending || editing || !canStep.newer}
                   aria-label="Newer interaction"
                   onClick={() => onStep(-1)}
                 >
@@ -281,7 +299,7 @@ export function InteractionDetailSheet({
                   type="button"
                   size="icon-sm"
                   variant="ghost"
-                  disabled={pending || !canStep.older}
+                  disabled={pending || editing || !canStep.older}
                   aria-label="Older interaction"
                   onClick={() => onStep(1)}
                 >
@@ -303,8 +321,12 @@ export function InteractionDetailSheet({
         ) : editing ? (
           <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-2">
             <div className="space-y-2">
-              <Label>Type</Label>
-              <div className="grid grid-cols-3 gap-1.5">
+              <Label id="interaction-edit-type-label">Type</Label>
+              <div
+                role="group"
+                aria-labelledby="interaction-edit-type-label"
+                className="grid grid-cols-3 gap-1.5"
+              >
                 {SELECTABLE_INTERACTION_TYPES.map((t) => {
                   const fam = interactionFamilySpec(t.value);
                   const on = t.value === formType;
@@ -336,11 +358,11 @@ export function InteractionDetailSheet({
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-interaction-date">Date</Label>
-              <Input
+              <DatePickerButton
                 id="edit-interaction-date"
-                type="date"
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                className="w-full justify-start font-normal"
+                value={formDate || null}
+                onSelect={setFormDate}
               />
             </div>
             <div className="space-y-2">
@@ -381,7 +403,7 @@ export function InteractionDetailSheet({
             {detail.topics.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {detail.topics.map((topic) => (
-                  <Badge key={topic} variant="outline" className="text-[11px]">
+                  <Badge key={topic} variant="outline" className="text-2xs">
                     {topic}
                   </Badge>
                 ))}
@@ -422,7 +444,7 @@ export function InteractionDetailSheet({
                           {item.reminderId ? (
                             <Badge
                               variant="outline"
-                              className="mt-1 text-[10px]"
+                              className="mt-1 text-3xs"
                             >
                               reminder set
                             </Badge>
@@ -477,13 +499,13 @@ export function InteractionDetailSheet({
                 <SectionLabel>Also came up</SectionLabel>
                 <div className="flex flex-wrap gap-1.5">
                   {detail.mentions.map((m) => (
-                    <Link
+                    <IntentLink
                       key={m.contactId}
                       href={`/contacts/${m.contactId}`}
                       className="rounded-full border border-border/60 px-2.5 py-1 text-xs text-ink transition-colors hover:border-primary/50 hover:text-primary"
                     >
                       {m.fullName}
-                    </Link>
+                    </IntentLink>
                   ))}
                 </div>
               </div>
@@ -528,7 +550,7 @@ export function InteractionDetailSheet({
                   size="sm"
                   variant="ghost"
                   disabled={pending}
-                  onClick={() => setEditing(false)}
+                  onClick={() => setEditingId(null)}
                 >
                   Cancel
                 </Button>
@@ -603,30 +625,20 @@ export function InteractionDetailSheet({
         ) : null}
       </SheetContent>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent showCloseButton={false} className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Delete this interaction?</DialogTitle>
-            <DialogDescription>
-              Its notes and action items go with it. Reminders it created are
-              kept. This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-2">
-            <Button
-              variant="outline"
-              disabled={pending}
-              onClick={() => setConfirmOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button variant="destructive" disabled={pending} onClick={remove}>
-              <Trash2 className="size-3.5" />
-              Delete interaction
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Delete this interaction?"
+        description="Its notes and action items go with it. Reminders it created are kept. This cannot be undone."
+        confirmLabel={
+          <>
+            <Trash2 className="size-3.5" />
+            Delete interaction
+          </>
+        }
+        destructive
+        onConfirm={remove}
+      />
     </Sheet>
   );
 }

@@ -15,10 +15,14 @@
  * Nothing here merges anything. It reads.
  */
 
+import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
+import { rememberedDuplicateCount } from "@/lib/duplicate-count-memo";
 import { contacts, duplicateSuggestions, interactions } from "@/db/schema";
 import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
+import { NO_ENGINES, type Engines } from "@/lib/decisions/engine";
+import { rankDuplicatePairs } from "@/lib/decisions/duplicates";
 
 export type DuplicateCandidate = {
   id: string;
@@ -42,6 +46,11 @@ export type DuplicatePair = {
   /** The contact that should survive by default: the older of the two. */
   keep: DuplicateCandidate;
   merge: DuplicateCandidate;
+  /**
+   * The decision model's (or the person's own model's) read on the pair: P(same person).
+   * A hint and an order only — nothing on this list merges without the person's click.
+   */
+  decision?: { engine: "jev" | "llm"; sameProbability: number };
 };
 
 const CANDIDATE_COLUMNS = {
@@ -163,29 +172,43 @@ export async function findNameCollisions(
   limit = 100
 ): Promise<DuplicatePair[]> {
   const db = await getDb();
+  // Only names that occur more than once can pair, so find those first (one pass with a
+  // hash aggregate) and self-join just their rows. Joining the whole table to itself on the
+  // name let the planner pick a nested loop over `a.id < b.id` once a network passed a few
+  // thousand people: 13 ms at 500 contacts, 28 s at 5,000, O(n²) beyond. Both CTEs are
+  // read twice, so Postgres materialises them rather than inlining them into each side.
   const rows = await db.execute(sql`
+    WITH named AS (
+      SELECT id, lower(btrim(full_name)) AS name_key, company, title
+        FROM contacts
+       WHERE user_id = ${userId}
+         AND btrim(coalesce(full_name, '')) <> ''
+    ),
+    shared AS (
+      SELECT n.*
+        FROM named n
+       WHERE n.name_key IN (SELECT name_key FROM named GROUP BY name_key HAVING count(*) > 1)
+    )
     SELECT a.id::text AS a_id,
            b.id::text AS b_id,
            false AS same_company
-      FROM contacts a
-      JOIN contacts b
-        ON b.user_id = a.user_id
-       AND lower(btrim(b.full_name)) = lower(btrim(a.full_name))
+      FROM shared a
+      JOIN shared b
+        ON b.name_key = a.name_key
        -- Each unordered pair once, not twice.
        AND a.id < b.id
-     WHERE a.user_id = ${userId}
-       AND btrim(coalesce(a.full_name, '')) <> ''
+     WHERE
        -- A shared name AND a shared employer or role clears the confidence line, so the
        -- sweep in duplicate-sweep.ts has already merged it. Only the bare-name case is a
        -- question; proposing anything else would be asking about a settled matter.
        -- (No backticks in this prose: it lives inside a template literal.)
-       AND NOT (btrim(coalesce(a.company, '')) <> ''
+           NOT (btrim(coalesce(a.company, '')) <> ''
                 AND lower(btrim(a.company)) = lower(btrim(b.company)))
        AND NOT (btrim(coalesce(a.title, '')) <> ''
                 AND lower(btrim(a.title)) = lower(btrim(b.title)))
        AND NOT EXISTS (
          SELECT 1 FROM duplicate_suggestions s
-          WHERE s.user_id = a.user_id
+          WHERE s.user_id = ${userId}
             AND s.status <> 'pending'
             AND s.contact_a_id = LEAST(a.id, b.id)
             AND s.contact_b_id = GREATEST(a.id, b.id))
@@ -237,14 +260,46 @@ function dedupePairs(proposed: DuplicatePair[]): DuplicatePair[] {
   return out.sort((a, b) => b.confidence - a.confidence);
 }
 
-export async function getDuplicateReview(userId: string): Promise<DuplicateReview> {
+export async function getDuplicateReview(
+  userId: string,
+  opts: { engines?: Engines } = {}
+): Promise<DuplicateReview> {
   const [recorded, scanned] = await Promise.all([
     findPendingSuggestions(userId),
     findNameCollisions(userId),
   ]);
   // Recorded suggestions first: they carry a `suggestionId`. Ordering only matters for that
   // — either way the pair is dismissible, because dismissal is keyed on the two contact ids.
-  return { proposed: dedupePairs([...recorded, ...scanned]) };
+  const proposed = dedupePairs([...recorded, ...scanned]);
+
+  // Every name-only pair scores 0.6, so without a model the queue has no real order. With
+  // one, the pairs it thinks are the same person come first, and each carries its read.
+  // Ranking with a model is metered per page load (`duplicateHints`, audit M-07); past it the
+  // queue still loads, in rule order.
+  let engines = opts.engines ?? NO_ENGINES;
+  if (opts.engines && proposed.length) {
+    try {
+      await consumeBucket("duplicateHints", userId, RATE_LIMITS.duplicateHints);
+    } catch (err) {
+      if (!isRateLimitedError(err)) throw err;
+      engines = NO_ENGINES;
+    }
+  }
+  const decisions = await rankDuplicatePairs(
+    userId,
+    engines,
+    proposed.map((p) => ({ a: p.keep.id, b: p.merge.id }))
+  ).catch(() => proposed.map(() => null));
+  proposed.forEach((pair, i) => {
+    const d = decisions[i];
+    if (d) pair.decision = d;
+  });
+  return {
+    proposed: proposed
+      .map((pair, i) => ({ pair, i }))
+      .sort((x, y) => (y.pair.decision?.sameProbability ?? -1) - (x.pair.decision?.sameProbability ?? -1) || x.i - y.i)
+      .map((x) => x.pair),
+  };
 }
 
 /**
@@ -254,10 +309,13 @@ export async function getDuplicateReview(userId: string): Promise<DuplicateRevie
  * render, the number is only used to decide whether to show a link and what badge to put on
  * it, and "99+" is as actionable as an exact figure.
  */
-export async function countDuplicatesAwaitingReview(userId: string): Promise<number> {
-  const [recorded, scanned] = await Promise.all([
-    findPendingSuggestions(userId, 99),
-    findNameCollisions(userId, 99),
-  ]);
-  return dedupePairs([...recorded, ...scanned]).length;
+export function countDuplicatesAwaitingReview(userId: string): Promise<number> {
+  // Remembered per instance for a minute; see duplicate-count-memo.ts.
+  return rememberedDuplicateCount(userId, async () => {
+    const [recorded, scanned] = await Promise.all([
+      findPendingSuggestions(userId, 99),
+      findNameCollisions(userId, 99),
+    ]);
+    return dedupePairs([...recorded, ...scanned]).length;
+  });
 }

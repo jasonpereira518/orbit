@@ -35,6 +35,29 @@ export const CAPTURE_BODY_SIZE_LIMIT = "32mb";
 export const CAPTURE_MAX_UPLOAD_BYTES = 22 * 1024 * 1024;
 
 /**
+ * The largest request body Vercel lets reach a function: 4.5MB, on every plan.
+ *
+ * It sits UNDER both limits above, and it is enforced first: Vercel refuses the request
+ * (a plain-text 413) before any of our code runs. So `CAPTURE_MAX_UPLOAD_BYTES` is the
+ * size of one capture, never one request. A capture bigger than a request goes up in
+ * parts; see `planUploadBatches` in `src/lib/capture/upload-batches.ts`.
+ */
+export const PLATFORM_REQUEST_BODY_MAX_BYTES = 4.5 * 1024 * 1024;
+
+/**
+ * Raw file bytes per multipart request (`/api/capture/jobs`). Half a megabyte under the
+ * platform cap leaves room for the form fields and the multipart framing.
+ */
+export const CAPTURE_REQUEST_FILE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Raw file bytes per request when the files travel base64 inside JSON or a server action
+ * (the phone scan and the bulk notes panel). Base64 costs 4 bytes per 3, so 3MB of files
+ * is 4MB on the wire, with the same headroom for the rest of the body.
+ */
+export const CAPTURE_BASE64_REQUEST_FILE_BYTES = 3 * 1024 * 1024;
+
+/**
  * The largest single meeting chunk the chunk route accepts, in raw WAV bytes.
  *
  * Bound by Vercel, not by Next: a serverless function refuses request bodies over 4.5MB
@@ -47,4 +70,34 @@ export const MEETING_CHUNK_MAX_BYTES = 4 * 1024 * 1024;
 /** Format bytes for an error message — "24.6 MB". */
 export function formatUploadSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * The most import text one Server Action call can carry: 90% of the platform cap.
+ *
+ * Import text travels as a JSON-serialised action argument, and quotes, newlines and
+ * non-ASCII escape to more bytes than the raw text, so the cap itself is not the limit.
+ * Vercel refuses a bigger request before any of our code runs (a plain-text 413), which the
+ * browser reports as an unreadable file; this check says so first, in words.
+ *
+ * ponytail: no chunked upload for import text yet. If real users hit this, generalise the
+ * staged-rows upload in `src/lib/chat-import-preview.ts` (beginStaging / appendStagedRows /
+ * startStaged) instead of raising the number.
+ */
+export const IMPORT_TEXT_MAX_BYTES = Math.floor(PLATFORM_REQUEST_BODY_MAX_BYTES * 0.9);
+
+/** True when `text` (measured as UTF-8 bytes, what is actually sent) fits one request. */
+export function fitsInOneRequest(text: string) {
+  // Characters never outnumber bytes, so a long string is over before it is encoded.
+  return text.length <= IMPORT_TEXT_MAX_BYTES && new TextEncoder().encode(text).length <= IMPORT_TEXT_MAX_BYTES;
+}
+
+/**
+ * True when an import's whole confirm call fits one request: its text AND the `ids` that
+ * travel beside it in the same action argument (`text` alone can fit while `text + ids` is
+ * a 413). Not exact (field names and fileName are not counted), which the 10% headroom in
+ * `IMPORT_TEXT_MAX_BYTES` absorbs.
+ */
+export function importPayloadFits(text: string | null, ids: readonly string[] = []) {
+  return fitsInOneRequest((text ?? "") + JSON.stringify(ids));
 }

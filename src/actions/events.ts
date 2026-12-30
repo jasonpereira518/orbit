@@ -1,5 +1,6 @@
 "use server";
 
+import { recordAccountAudit } from "@/lib/account-audit";
 /**
  * Server actions for the events surface.
  *
@@ -10,22 +11,20 @@
  * actions are reachable by direct POST, so a check anywhere else is not a check.
  */
 import { cookies } from "next/headers";
-import { after } from "next/server";
 import { revalidatePath } from "next/cache";
-import { requireSyncUser, requireUserForSurface } from "@/lib/plan-guards";
+import { requireSyncUser, requireUserForReleasedSurface } from "@/lib/plan-guards";
+import { requireReleasedSurface } from "@/lib/surface-visibility";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { fetchEventPage, EventPageError } from "@/lib/events/fetch-page";
 import { canonicalizeEventUrl } from "@/lib/events/canonical-url";
 import { enrichEvent } from "@/lib/events/enrich";
 import { IcsFeedGoneError, syncIcsFeed } from "@/lib/events/discovery/from-ics-feed";
 import {
-  combineResolutions,
   dismissEventForUser,
-  resolveAliases,
   restoreEventForUser,
   tombstoneAliasesForEvent,
 } from "@/lib/events/discovery/aliases";
-import { claimEventAliases, keysForEvent } from "@/lib/events/discovery/record";
+import { findOrCreateEventByLink } from "@/lib/events/discovery/record";
 import {
   eventsTogetherForRoster,
   listEventsTogetherForContact,
@@ -46,12 +45,10 @@ import { whoToTalkTo, type WhoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { explainAttendeeForUser } from "@/lib/events/explain";
 import { userCanUseAi } from "@/lib/ai";
 import { getAiAccessStatus } from "@/lib/ai-access";
-import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
+import { refusalCopyFor } from "@/lib/ai-access-copy";
 import { diffEventAgainstPage, type EventFieldChange } from "@/lib/events/resync";
-import { resolveThemeColor } from "@/lib/events/theme";
 import { parseRosterCsv, parseRosterText } from "@/lib/events/parse-roster";
 import {
-  createEventForUser,
   deleteEventForUser,
   getEventForUser,
   listEventsForUser,
@@ -62,11 +59,11 @@ import {
   updateAttendeeForUser,
   deleteAttendeeForUser,
   upsertEventAttendees,
+  type CreateEventInput,
   type EventListRow,
   type UpdateAttendeeResult,
 } from "@/lib/events/store";
 import {
-  connectAttendees,
   previewConnect,
   restampEventInteractions,
   type ConnectPreviewRow,
@@ -79,15 +76,59 @@ import {
   type EventConnectionSummary,
 } from "@/lib/events/connections";
 import { buildEventbriteAuthUrl, eventbriteOAuthConfig } from "@/lib/events/connectors/eventbrite-oauth";
-import { listCalendarEvents } from "@/lib/events/connectors/luma";
+import {
+  EventbriteAuthError,
+  listEventAttendees,
+  listOrganizationEvents,
+  listOrganizations,
+} from "@/lib/events/connectors/eventbrite";
+import {
+  upsertProviderAttendees,
+  upsertProviderEvent,
+} from "@/lib/events/provider-writes";
+import { LumaAuthError, listCalendarEvents } from "@/lib/events/connectors/luma";
+import { isDemoWorkspace } from "@/lib/demo-workspace";
+import { listCalendarSources } from "@/lib/calendar-sources";
 import type {
   AttendeeRole,
-  ConnectSummary,
   EventConnectionProvider,
   RosterRow,
 } from "@/lib/events/types";
+import {
+  dismissRecommendedEventForUser,
+  getRecommendedEventsStatus,
+  getRecommendedUpcomingEvents,
+  restoreRecommendedEventForUser,
+  type RecommendedEvent,
+  type RecommendedEventsStatus,
+} from "@/lib/events/recommendations";
+import { eventStart } from "@/lib/radar/find-day";
+import { markOpportunitySaved } from "@/lib/radar/opportunities";
+import {
+  findAttendeeLinkedIn,
+  batchFindRosterLinkedIns,
+} from "@/lib/events/linkedin-finder";
+import { getDb } from "@/db";
+import { eventProviderConnections } from "@/db/schema";
+import { and, eq } from "drizzle-orm";
+import { decryptOrNull } from "@/lib/crypto";
 import type { EventRecord } from "@/db/schema";
-import { ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { GOOGLE_SCOPES, hasScope } from "@/lib/google-scopes";
+import { actionFailure } from "@/lib/action-failure";
+import { optionalClientDate } from "@/lib/input/dates";
+import { parseInput } from "@/lib/action";
+import {
+  EVENT_ATTENDANCE_MODES,
+  EVENT_ROLES,
+  EVENT_TEXT_MAX,
+  createEventInputSchema,
+  recommendedEventSchema,
+  repeatCoAttendeesOptionsSchema,
+  updateAttendeePatchSchema,
+  updateEventPatchSchema,
+} from "@/lib/events/action-input";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 const OAUTH_STATE_COOKIE = "orbit_eventbrite_oauth_state";
 const SURFACE = "page.events";
@@ -97,23 +138,29 @@ function revalidateEvents(eventId?: string) {
   if (eventId) revalidatePath(`/events/${eventId}`);
 }
 
-/** The events page's two tabs, read together: one auth check, two queries in parallel. */
+/**
+ * The events page's two tabs, read together: one auth check, two queries in parallel.
+ *
+ * A read, and only a read. Casual parties are hidden once, when discovery creates them
+ * (`recordCandidates`); hiding them again here undid "Add back" on the next page load.
+ */
 export async function listEventsByTab(): Promise<{
   upcoming: EventListRow[];
   past: EventListRow[];
 }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
+  const tz = await viewerTimeZone(userId);
   const [upcoming, past] = await Promise.all([
-    listEventsForUser(userId, 100, { when: "upcoming", now }),
-    listEventsForUser(userId, 100, { when: "past", now }),
+    listEventsForUser(userId, 100, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, 100, { when: "past", now, tz }),
   ]);
   return { upcoming, past };
 }
 
 /** Everything the user has said "not mine" to, so a mistake is one click from undone. */
 export async function listHiddenEvents(): Promise<EventListRow[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   return listEventsForUser(userId, 100, { hidden: true });
 }
 
@@ -127,11 +174,13 @@ export async function getRepeatCoAttendees(options?: {
   limit?: number;
   includeWeak?: boolean;
 }): Promise<RepeatPerson[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(repeatCoAttendeesOptionsSchema, options, "events.get-repeat-co-attendees");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const self = await loadSelfIdentity(userId);
   return listRepeatCoAttendees(userId, {
-    limit: options?.limit ?? 8,
-    includeWeak: options?.includeWeak ?? false,
+    limit: parsed.value?.limit ?? 8,
+    includeWeak: parsed.value?.includeWeak ?? false,
     // The user is on every one of their own rosters; without this they are the top result.
     selfKeys: self.keyStrings,
   });
@@ -139,17 +188,17 @@ export async function getRepeatCoAttendees(options?: {
 
 /** Every event a contact shares with the user. Rendered on the contact page. */
 export async function getEventsWithContact(contactId: string): Promise<EventTogether[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   return listEventsTogetherForContact(userId, contactId);
 }
 
 export async function getEvent(eventId: string): Promise<EventRecord | null> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   return getEventForUser(userId, eventId);
 }
 
 export async function getRoster(eventId: string): Promise<RosterRow[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   return listRosterForUser(userId, eventId);
 }
 
@@ -162,7 +211,7 @@ export async function getRoster(eventId: string): Promise<RosterRow[]> {
 export async function getRosterHistory(
   eventId: string
 ): Promise<Array<{ attendeeId: string; eventsTogether: number }>> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const history = await eventsTogetherForRoster(userId, eventId);
   return [...history.entries()]
     .filter(([, value]) => value.count > 1)
@@ -179,7 +228,10 @@ export async function createEvent(input: {
   notes?: string | null;
 }): Promise<ActionResult<{ id: string; existing?: boolean }>> {
   return asActionResult(async () => {
-    const userId = await requireUserForSurface(SURFACE);
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const parsed = parseInput(createEventInputSchema, input, "events.create-event");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    input = parsed.value;
     const title = input.title.trim();
     if (!title) throw new UserFacingError("Give the event a name first");
 
@@ -187,53 +239,33 @@ export async function createEvent(input: {
     // the host is down, the link needs a login — and the pasted URL would otherwise persist
     // with the user's own Luma guest token in it, rendered back as a link on the event page.
     const outcome = input.url ? canonicalizeEventUrl(input.url) : null;
-    const url = outcome?.kind === "ok" ? outcome.candidates[0]! : input.url ?? null;
+    const url = outcome?.kind === "ok" ? outcome.candidates[0] : input.url ?? null;
 
     // Already here? Discovery may have added this event days ago, and a user pasting its link
     // means "show me this", not "make me a second one". Taking them to the row they already
     // have is also how they find the roster they have already built on it.
-    const keys = keysForEvent({ url });
-    if (keys.length > 0) {
-      const known = combineResolutions(keys, await resolveAliases(userId, keys));
-      if (known.eventId) {
-        // A pasted link is an explicit statement and outranks a previous "not mine" — the
-        // dismissal was an answer about a suggestion, not about this.
-        if (known.dismissed) await restoreEventForUser(userId, known.eventId);
-        revalidateEvents(known.eventId);
-        return { id: known.eventId, existing: true };
-      }
+    const found = await findOrCreateEventByLink(
+      userId,
+      {
+        title,
+        startsAt: optionalClientDate(input.startsAt, "start time"),
+        venue: input.venue ?? null,
+        city: input.city ?? null,
+        url,
+        role: input.role ?? "attended",
+        notes: input.notes ?? null,
+      },
+      "manual"
+    );
+    if (found.existing) {
+      revalidateEvents(found.id);
+      return { id: found.id, existing: true };
     }
-
-    const event = await createEventForUser(userId, {
-      title,
-      startsAt: input.startsAt ? new Date(input.startsAt) : null,
-      venue: input.venue ?? null,
-      city: input.city ?? null,
-      url,
-      role: input.role ?? "attended",
-      notes: input.notes ?? null,
-      // Seeded from the title so the card has an identity immediately; enrichment may improve
-      // it, but nothing renders grey in the meantime.
-      ...seedTheme(url ?? title),
-    });
-
-    // Claimed with `repoint`, which is what makes a paste override a tombstone: if this link
-    // was dismissed as a suggestion last week, asking for it by hand today wins.
-    if (keys.length > 0) await claimEventAliases(userId, event.id, keys, "manual");
-
-    if (input.url) {
-      // Off the request path: the user should land on their event, not wait on someone
-      // else's web server. `enrich_status` on the row is how the UI shows this is in flight.
-      after(() => enrichEvent(userId, event.id, input.url!).catch(() => {}));
-    }
+    // No background page read here: the dialog awaits `enrichEventFromUrl` right after this,
+    // and a second read in `after()` fetched the same page twice for every link.
     revalidateEvents();
-    return { id: event.id };
+    return { id: found.id };
   });
-}
-
-function seedTheme(seed: string) {
-  const theme = resolveThemeColor({ seed });
-  return { themeColor: theme.color, themeSource: theme.source };
 }
 
 /**
@@ -247,9 +279,9 @@ export async function enrichEventFromUrl(
   eventId: string,
   url: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   try {
-    await consumeBucket(userId, "eventEnrich", RATE_LIMITS.eventEnrich);
+    await consumeBucket("eventEnrich", userId, RATE_LIMITS.eventEnrich);
   } catch (error) {
     if (isRateLimitedError(error)) {
       return { ok: false, error: error.message };
@@ -260,6 +292,45 @@ export async function enrichEventFromUrl(
   if (result.restamped > 0) revalidatePath("/contacts");
   revalidateEvents(eventId);
   return result;
+}
+
+/**
+ * The fields an edit may change, copied one by one and type-checked.
+ *
+ * Never spread the argument: this is a public POST endpoint, and `updateEventForUser`'s
+ * `.set()` writes any key that names a real column — `userId` included, which moved an
+ * event (with a phishing link or a tracking cover) into someone else's account.
+ */
+function pickEventEdits(patch: Record<string, unknown>) {
+  const text = (key: string, nullable = true): string | null | undefined => {
+    const value = patch[key];
+    if (value === undefined) return undefined;
+    if (value === null && nullable) return null;
+    if (typeof value !== "string") throw new UserFacingError(`Invalid ${key}`);
+    return value.slice(0, EVENT_TEXT_MAX);
+  };
+  const out: Partial<Record<string, unknown>> = {};
+  const title = text("title", false);
+  if (title !== undefined) out.title = title;
+  for (const key of ["venue", "city", "description", "organizerName", "organizerUrl", "notes"]) {
+    const value = text(key);
+    if (value !== undefined) out[key] = value;
+  }
+  if (patch.attendanceMode !== undefined) {
+    const mode = patch.attendanceMode;
+    if (mode !== null && !EVENT_ATTENDANCE_MODES.includes(mode as never)) {
+      throw new UserFacingError("Invalid attendance mode");
+    }
+    out.attendanceMode = mode;
+  }
+  if (patch.role !== undefined) {
+    if (!EVENT_ROLES.includes(patch.role as never)) throw new UserFacingError("Invalid role");
+    out.role = patch.role;
+  }
+  return out as Pick<
+    CreateEventInput,
+    "title" | "venue" | "city" | "description" | "organizerName" | "organizerUrl" | "notes" | "attendanceMode" | "role"
+  >;
 }
 
 /**
@@ -286,7 +357,10 @@ export async function updateEvent(
     role?: "attended" | "hosted";
   }
 ): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(updateEventPatchSchema, patch, "events.update-event");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  patch = parsed.value;
   // Read before and after so the interactions already written from this event can be brought
   // back in step — the note and date they carry are derived from exactly these fields.
   const before = await getEventForUser(userId, eventId);
@@ -300,10 +374,10 @@ export async function updateEvent(
   }
 
   const asDate = (value: string | null | undefined) =>
-    value === undefined ? undefined : value ? new Date(value) : null;
+    value === undefined ? undefined : optionalClientDate(value, "event time");
 
   await updateEventForUser(userId, eventId, {
-    ...patch,
+    ...pickEventEdits(patch),
     ...(url === undefined ? {} : { url: url || null }),
     startsAt: asDate(patch.startsAt),
     endsAt: asDate(patch.endsAt),
@@ -321,13 +395,13 @@ export async function updateEvent(
 export async function previewResync(
   eventId: string
 ): Promise<{ ok: true; changes: EventFieldChange[] } | { ok: false; error: string }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return { ok: false, error: "That event no longer exists" };
   if (!event.url) return { ok: false, error: "This event has no link to refresh from" };
 
   try {
-    await consumeBucket(userId, "eventEnrich", RATE_LIMITS.eventEnrich);
+    await consumeBucket("eventEnrich", userId, RATE_LIMITS.eventEnrich);
   } catch (error) {
     if (isRateLimitedError(error)) {
       return { ok: false, error: "Too many lookups just now — try again in a few minutes" };
@@ -341,7 +415,10 @@ export async function previewResync(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof EventPageError ? error.message : "Couldn’t read that page — try again?",
+      error:
+        error instanceof EventPageError
+          ? error.message
+          : await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync"),
     };
   }
 }
@@ -355,13 +432,13 @@ export async function previewResync(
  * the contents of a row.
  */
 export async function resyncEvent(eventId: string): Promise<{ ok: boolean; error?: string }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return { ok: false, error: "That event no longer exists" };
   if (!event.url) return { ok: false, error: "This event has no link to refresh from" };
 
   try {
-    await consumeBucket(userId, "eventEnrich", RATE_LIMITS.eventEnrich);
+    await consumeBucket("eventEnrich", userId, RATE_LIMITS.eventEnrich);
   } catch (error) {
     if (isRateLimitedError(error)) {
       return { ok: false, error: "Too many lookups just now — try again in a few minutes" };
@@ -398,7 +475,7 @@ async function restampFromEvent(
 }
 
 export async function deleteEvent(eventId: string): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   // Before the delete, not after: the FK would null these anyway, but a discovery pass
   // running in the gap could otherwise re-create the event from the very keys we are about
   // to orphan — and it would come back with the same link, minutes later, looking like a bug.
@@ -415,13 +492,13 @@ export async function deleteEvent(eventId: string): Promise<void> {
  * which is what stops the next sync of the same calendar adding it straight back.
  */
 export async function dismissEvent(eventId: string): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   await dismissEventForUser(userId, eventId);
   revalidateEvents(eventId);
 }
 
 export async function restoreEvent(eventId: string): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   await restoreEventForUser(userId, eventId);
   revalidateEvents(eventId);
 }
@@ -432,7 +509,7 @@ export async function setEventThemeColor(
   color: string,
   source: "image" | "manual"
 ): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   if (!/^#[0-9a-f]{6}$/i.test(color)) return;
   const existing = await getEventForUser(userId, eventId);
   if (!existing) return;
@@ -452,7 +529,7 @@ export async function importAttendeesFromText(
   text: string,
   kind: "paste" | "screenshot" = "paste"
 ): Promise<{ added: number; skipped: number; deduped: number }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const parsed = parseRosterText(text);
   await upsertEventAttendees(userId, eventId, parsed.attendees, kind);
   revalidateEvents(eventId);
@@ -463,7 +540,7 @@ export async function importAttendeesFromCsv(
   eventId: string,
   csv: string
 ): Promise<{ added: number; skipped: number; deduped: number }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const parsed = parseRosterCsv(csv);
   await upsertEventAttendees(userId, eventId, parsed.attendees, "csv");
   revalidateEvents(eventId);
@@ -475,7 +552,7 @@ export async function setSpokeTo(
   attendeeIds: string[],
   spokeTo: boolean
 ): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   await setSpokeToForUser(userId, eventId, attendeeIds, spokeTo);
   revalidateEvents(eventId);
 }
@@ -501,7 +578,10 @@ export async function updateAttendee(
     attendeeRole: AttendeeRole | null;
   }
 ): Promise<UpdateAttendeeResult> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(updateAttendeePatchSchema, patch, "events.update-attendee");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  patch = parsed.value;
   const blank = (value: string | null) => {
     const text = value?.trim();
     return text ? text : null;
@@ -526,7 +606,7 @@ export async function updateAttendee(
  * roster row is a guest-list entry, not the record of having met them.
  */
 export async function deleteAttendee(eventId: string, attendeeId: string): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   await deleteAttendeeForUser(userId, attendeeId);
   revalidateEvents(eventId);
 }
@@ -535,15 +615,14 @@ export async function deleteAttendee(eventId: string, attendeeId: string): Promi
  * Who on this roster is already in your network.
  *
  * Built on `previewConnect` rather than a second, cheaper matcher on purpose. The badge this
- * feeds and the connect preview must never disagree — "already a contact" above a preview
- * that says "create" reads as a bug — and reuse is the only way to guarantee they agree at
- * the same threshold against the same index.
+ * feeds and the old connect preview had to agree at the same threshold against the same index,
+ * and ingest still matches at that floor.
  *
  * Only unconnected rows are asked about: a row with a `contactId` is already known to be
  * linked, and asking would pay for a match we already have.
  */
 export async function matchRosterToNetwork(eventId: string): Promise<ConnectPreviewRow[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return [];
   const roster = await listRosterForUser(userId, eventId);
@@ -552,38 +631,11 @@ export async function matchRosterToNetwork(eventId: string): Promise<ConnectPrev
   return previewConnect(userId, event, unlinked);
 }
 
-/** A dry run, so the user sees who will merge and who will be created before committing. */
-export async function previewConnectAttendees(
-  eventId: string,
-  attendeeIds: string[]
-): Promise<ConnectPreviewRow[]> {
-  const userId = await requireUserForSurface(SURFACE);
-  const event = await getEventForUser(userId, eventId);
-  if (!event) throw new Error("That event no longer exists.");
-  return previewConnect(userId, event, attendeeIds);
-}
-
-export async function addSpokenToConnections(
-  eventId: string,
-  attendeeIds: string[]
-): Promise<ConnectSummary & { remaining: number }> {
-  const userId = await requireUserForSurface(SURFACE);
-  const event = await getEventForUser(userId, eventId);
-  if (!event) throw new Error("That event no longer exists.");
-
-  const summary = await connectAttendees(userId, event, attendeeIds);
-  revalidateEvents(eventId);
-  // These people are now contacts, so the surfaces that count them are stale.
-  revalidatePath("/contacts");
-  revalidatePath("/dashboard");
-  return summary;
-}
-
 export async function removeSpokenToConnection(
   eventId: string,
   attendeeId: string
 ): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   // Deliberately does not delete the contact — see the confirmation copy in the roster.
   await unlinkAttendeeForUser(userId, attendeeId);
   revalidateEvents(eventId);
@@ -601,7 +653,7 @@ export async function removeSpokenToConnection(
 export async function getWhoToTalkTo(
   eventId: string
 ): Promise<(WhoToTalkTo & { aiAvailable: boolean }) | null> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return null;
   const [result, aiAvailable] = await Promise.all([
@@ -625,15 +677,15 @@ export async function explainAttendee(
   eventId: string,
   attendeeId: string
 ): Promise<{ ok: boolean; why?: string; opener?: string; error?: string }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const ai = await getAiAccessStatus(userId);
   if (!ai.ready) {
     // The gate's own words: "add a key", "this month's included AI is used", "still clearing".
-    return { ok: false, error: AI_ACCESS_COPY[ai.reason ?? "key_required"] };
+    return { ok: false, error: refusalCopyFor(ai.reason, ai.plan) };
   }
 
   try {
-    await consumeBucket(userId, "eventWhy", RATE_LIMITS.eventWhy);
+    await consumeBucket("eventWhy", userId, RATE_LIMITS.eventWhy);
   } catch (error) {
     if (isRateLimitedError(error)) {
       return { ok: false, error: "That's a lot of suggestions — try again in a bit." };
@@ -650,7 +702,7 @@ export async function explainAttendee(
 
 /** Who was there as an organisation, and who you already know at each. */
 export async function getEventCompanies(eventId: string): Promise<EventCompanyRow[]> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   return loadEventCompanyPanel(userId, eventId);
 }
 
@@ -665,7 +717,7 @@ export async function importEventCompanies(
   text: string,
   role: "exhibitor" | "sponsor" | "host" | "employer" = "employer"
 ): Promise<{ added: number; skipped: number; deduped: number }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const parsed = parseCompanyList(text);
   const added = await upsertEventCompanies(
     userId,
@@ -681,7 +733,7 @@ export async function dismissEventCompanyRow(
   eventId: string,
   id: string
 ): Promise<void> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   await dismissEventCompany(userId, id);
   revalidateEvents(eventId);
 }
@@ -692,7 +744,7 @@ export async function addTargetCompanyFromEvent(
   name: string,
   priority: 1 | 2 | 3 = 2
 ): Promise<{ ok: boolean; error?: string }> {
-  const userId = await requireUserForSurface(SURFACE);
+  const userId = await requireUserForReleasedSurface(SURFACE);
   const result = await addTargetCompany(userId, name, priority);
   revalidateEvents(eventId);
   return result;
@@ -703,18 +755,26 @@ export async function addTargetCompanyFromEvent(
 export async function getEventConnections(): Promise<{
   connections: EventConnectionSummary[];
   eventbriteConfigured: boolean;
-  /** Whether the mailbox scan can be offered at all — it rides on an existing Google grant. */
-  googleConnected: boolean;
+  /**
+   * A calendar calendar-discovery reads: Google with the calendar scope, or an Outlook or iCloud
+   * calendar source.
+   */
+  calendarConnected: boolean;
 }> {
-  const userId = await requireUserForSurface(SURFACE);
-  const [connections, grant] = await Promise.all([
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  const [connections, grant, sources, demo] = await Promise.all([
     listEventConnections(userId),
     findGmailGrant(userId),
+    listCalendarSources(userId),
+    isDemoWorkspace(userId),
   ]);
   return {
-    connections,
+    // The gmail rows are the retired confirmation-email scan; nothing reads them any more.
+    connections: connections.filter((c) => c.provider !== "gmail"),
     eventbriteConfigured: eventbriteOAuthConfig().configured,
-    googleConnected: grant !== null,
+    // The demo workspace stores no OAuth grant but reads as connected everywhere else.
+    calendarConnected:
+      demo || hasScope(grant?.scopes, GOOGLE_SCOPES.calendar) || sources.some((s) => s.provider !== "google"),
   };
 }
 
@@ -727,12 +787,18 @@ export async function getEventConnections(): Promise<{
  */
 export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?: string }> {
   const userId = await requireSyncUser();
+  await requireReleasedSurface(userId, SURFACE);
   const key = apiKey.trim();
   if (!key) return { ok: false, error: "Paste your Luma API key first" };
 
   try {
     await listCalendarEvents(key, null);
-  } catch {
+  } catch (error) {
+    // Only a 401/403 means the key is wrong. A Luma outage or a network error used to get
+    // the same "didn't accept that key" line, sending people to fix a key that was fine.
+    if (!(error instanceof LumaAuthError)) {
+      return { ok: false, error: await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma") };
+    }
     return {
       ok: false,
       error: "Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account",
@@ -747,6 +813,69 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
   });
   revalidateEvents();
   return { ok: true };
+}
+
+/**
+ * Store an Eventbrite Private Token (API Key).
+ *
+ * Validated by checking organization access before saving: an invalid token fails
+ * immediately with clear guidance rather than silently failing later.
+ */
+export async function connectEventbriteKey(
+  apiKey: string
+): Promise<{ ok: boolean; error?: string }> {
+  const userId = await requireSyncUser();
+  await requireReleasedSurface(userId, SURFACE);
+  const token = apiKey.trim();
+  if (!token) return { ok: false, error: "Paste your Eventbrite token first" };
+
+  try {
+    const orgs = await listOrganizations(token);
+    const org = orgs[0];
+    if (!org) {
+      return {
+        ok: false,
+        error: "That Eventbrite account has no organization to sync — create one on Eventbrite first",
+      };
+    }
+
+    await upsertEventConnection(userId, {
+      provider: "eventbrite",
+      authKind: "api_key",
+      secret: token,
+      label: org.name || "Eventbrite",
+      accountRef: org.id,
+    });
+
+    try {
+      const events = await listOrganizationEvents(token, org.id, null);
+      for (const ev of events.items) {
+        const eventId = await upsertProviderEvent(userId, "eventbrite", ev);
+        const attendees = await listEventAttendees(token, ev.providerEventId, null);
+        await upsertProviderAttendees(userId, eventId, attendees.items, "eventbrite");
+      }
+    } catch {
+      // Background sync will catch up if network is constrained
+    }
+
+    revalidateEvents();
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof EventbriteAuthError) {
+      return {
+        ok: false,
+        error: "Eventbrite didn’t accept that token — check your private token and try again",
+      };
+    }
+    return {
+      ok: false,
+      error: await actionFailure(
+        error,
+        "Couldn’t reach Eventbrite just now — try again",
+        "events.connect-eventbrite"
+      ),
+    };
+  }
 }
 
 /**
@@ -768,6 +897,7 @@ export async function connectEventFeed(
   feedUrl: string
 ): Promise<{ ok: boolean; error?: string; found?: number }> {
   const userId = await requireSyncUser();
+  await requireReleasedSurface(userId, SURFACE);
   const raw = feedUrl.trim();
   if (!raw) return { ok: false, error: "Paste your calendar link first" };
 
@@ -796,56 +926,16 @@ export async function connectEventFeed(
       // `net-guard` and the fetcher both produce user-facing messages already.
       return { ok: false, error: error.message };
     }
-    return { ok: false, error: "That calendar link couldn’t be read — check it and try again?" };
-  }
-}
-
-/**
- * Turn the confirmation-email scan on or off.
- *
- * `gmail.readonly` is a Google RESTRICTED scope. The user granted it for calendar and contact
- * history; reading their mail for event confirmations is a different purpose, so it gets its
- * own explicit switch rather than riding along on a grant made for something else.
- *
- * The connection row IS the consent: no row, no scan. Turning it off deletes the row, which
- * takes the stored scan position with it — there is nothing else to delete, because the scan
- * keeps no message content anywhere.
- */
-export async function setGmailEventScan(
-  enabled: boolean
-): Promise<{ ok: boolean; error?: string }> {
-  const userId = await requireSyncUser();
-
-  if (!enabled) {
-    await deleteEventConnection(userId, "gmail");
-    revalidateEvents();
-    return { ok: true };
-  }
-
-  // Requires the Gmail grant to exist already. This switch never asks for a new scope — if
-  // the user has not connected Google at all, the honest answer is to send them there.
-  const connection = await findGmailGrant(userId);
-  if (!connection) {
     return {
       ok: false,
-      error: "Connect Google first — Orbit scans the mailbox you have already connected.",
+      error: await actionFailure(error, "That calendar link couldn’t be read — check it and try again?", "events.connect-feed", { provider }),
     };
   }
-
-  await upsertEventConnection(userId, {
-    provider: "gmail",
-    authKind: "google_grant",
-    // No secret: the token comes from the Gmail connection at scan time, so nothing is
-    // duplicated here and revoking Google revokes this too.
-    secret: "",
-    label: connection.emailAddress ?? "Gmail",
-  });
-  revalidateEvents();
-  return { ok: true };
 }
 
 export async function startEventbriteOAuth(): Promise<{ url: string }> {
   const userId = await requireSyncUser();
+  await requireReleasedSurface(userId, SURFACE);
   const config = eventbriteOAuthConfig();
   if (!config.configured) {
     throw new Error(
@@ -880,5 +970,191 @@ export async function disconnectEventProvider(
 ): Promise<void> {
   const userId = await requireSyncUser();
   await deleteEventConnection(userId, provider);
+  await recordAccountAudit({ userId, action: "integration.disconnect", resourceType: provider });
   revalidateEvents();
 }
+
+/**
+ * Get personalized upcoming event recommendations relative to past event history.
+ */
+export async function getRecommendedEvents(): Promise<RecommendedEvent[]> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  return getRecommendedUpcomingEvents(userId);
+}
+
+/**
+ * Add a recommended event to the user's upcoming events.
+ */
+export async function addRecommendedEvent(
+  rec: RecommendedEvent
+): Promise<ActionResult<{ id: string; existing?: boolean }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const parsed = parseInput(recommendedEventSchema, rec, "events.add-recommended-event");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    rec = parsed.value;
+    const found = await findOrCreateEventByLink(
+      userId,
+      {
+        title: rec.title,
+        startsAt: eventStart(rec.startsAt ? new Date(rec.startsAt) : null),
+        endsAt: rec.endsAt ? new Date(rec.endsAt) : null,
+        venue: rec.venue,
+        city: rec.city,
+        url: rec.url,
+        description: rec.description,
+        organizerName: rec.organizerName,
+        attendanceMode: rec.attendanceMode,
+        coverImageUrl: rec.coverImageUrl,
+        themeColor: rec.themeColor,
+        role: "attended",
+        rsvpStatus: "going",
+      },
+      "page"
+    );
+    // A Radar find (the Recommended tab's ids are `radar_opportunities` rows) is now the person's.
+    await markOpportunitySaved(userId, rec.id);
+
+    revalidateEvents(found.id);
+    return { id: found.id, existing: found.existing };
+  });
+}
+
+/** Whether Radar is on and which city it searches: what the Recommended tab's empty state says. */
+export async function getRecommendedEventsState(): Promise<RecommendedEventsStatus> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  return getRecommendedEventsStatus(userId);
+}
+
+/** Hide a suggestion for good. It is a Radar find, so it leaves Radar's list as well. */
+export async function dismissRecommendedEvent(id: string): Promise<ActionResult<{ dismissed: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await dismissRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("That suggestion has already changed — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { dismissed: true as const };
+  });
+}
+
+/** Undo for `dismissRecommendedEvent`. */
+export async function restoreRecommendedEvent(id: string): Promise<ActionResult<{ restored: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await restoreRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("Couldn’t bring that suggestion back — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { restored: true as const };
+  });
+}
+
+/**
+ * Save the user's notes on an event. They live on `events.notes` only: chat reads them through
+ * `get_event_roster`. (They are not mirrored to `interactions`, whose rows belong to a contact.)
+ */
+export async function saveEventNotes(
+  eventId: string,
+  notes: string
+): Promise<ActionResult<{ success: boolean; savedAt: string }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    await updateEventForUser(userId, eventId, { notes: notes.trim() || null });
+    revalidateEvents(eventId);
+    return { success: true, savedAt: new Date().toISOString() };
+  });
+}
+
+/**
+ * Automatically locate and update the LinkedIn profile for an individual attendee.
+ */
+export async function findAttendeeLinkedInAction(
+  eventId: string,
+  attendeeId: string
+): Promise<ActionResult<{ linkedinUrl: string | null; source?: string }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await findAttendeeLinkedIn(userId, eventId, attendeeId);
+    if (!result.ok) {
+      throw new UserFacingError(result.error ?? "Couldn’t find a verified LinkedIn profile");
+    }
+    revalidateEvents(eventId);
+    return { linkedinUrl: result.linkedinUrl, source: result.source };
+  });
+}
+
+/**
+ * Batch resolve LinkedIn profiles for all attendees missing one on this roster.
+ */
+export async function batchFindRosterLinkedInsAction(
+  eventId: string
+): Promise<ActionResult<{ found: number; total: number; urls: Record<string, string> }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await batchFindRosterLinkedIns(userId, eventId);
+    revalidateEvents(eventId);
+    return result;
+  });
+}
+
+/**
+ * Trigger an immediate sync for a connected event provider (Luma, Partiful, Eventbrite).
+ */
+export async function triggerProviderSync(
+  provider: EventConnectionProvider
+): Promise<ActionResult<{ count: number }>> {
+  return asActionResult(async () => {
+    const userId = await requireSyncUser();
+    const db = await getDb();
+    const [row] = await db
+      .select({
+        provider: eventProviderConnections.provider,
+        accountRef: eventProviderConnections.accountRef,
+        apiKeyEncrypted: eventProviderConnections.apiKeyEncrypted,
+        accessTokenEncrypted: eventProviderConnections.accessTokenEncrypted,
+      })
+      .from(eventProviderConnections)
+      .where(
+        and(
+          eq(eventProviderConnections.userId, userId),
+          eq(eventProviderConnections.provider, provider)
+        )
+      )
+      .limit(1);
+
+    if (!row) {
+      throw new UserFacingError(`${provider} is not connected`);
+    }
+
+    const secret = decryptOrNull(row.apiKeyEncrypted ?? row.accessTokenEncrypted);
+    if (!secret) {
+      throw new UserFacingError(`Connection credentials missing or expired`);
+    }
+
+    let found = 0;
+    if (provider === "luma_ics" || provider === "partiful_ics") {
+      const stats = await syncIcsFeed(userId, secret, provider);
+      found = stats.created + stats.attached;
+    } else if (provider === "luma") {
+      const result = await listCalendarEvents(secret, null);
+      found = result.items.length;
+    } else if (provider === "eventbrite") {
+      const orgs = await listOrganizations(secret);
+      const orgId = row.accountRef ?? orgs[0]?.id;
+      if (orgId) {
+        const events = await listOrganizationEvents(secret, orgId, null);
+        for (const ev of events.items) {
+          const eventId = await upsertProviderEvent(userId, "eventbrite", ev);
+          found++;
+          const attendees = await listEventAttendees(secret, ev.providerEventId, null);
+          await upsertProviderAttendees(userId, eventId, attendees.items, "eventbrite");
+        }
+      }
+    }
+
+    revalidateEvents();
+    return { count: found };
+  });
+}
+

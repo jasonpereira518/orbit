@@ -3,7 +3,6 @@ import {
   LayoutDashboard,
   Users,
   Sparkles,
-  Upload,
   Send,
   MessageSquare,
   Network,
@@ -12,33 +11,51 @@ import {
   Bell,
   BookOpen,
   PartyPopper,
+  Radar,
+  AudioLines,
 } from "lucide-react";
 
 export type AppNavItem = {
   href: string;
   label: string;
   icon: LucideIcon;
+  /**
+   * Prefetch the WHOLE route — its data, not just its loading skeleton — while the link is
+   * on screen. A click then renders from the client cache with no skeleton, which is the
+   * only way past React's 300ms Suspense reveal hold on a first visit.
+   *
+   * Applied by the phone nav only, where a tap gives no hover to prefetch on. The desktop
+   * sidebar full-prefetches every link on hover/focus instead (see app-sidebar.tsx).
+   *
+   * It costs a full server render of the destination on every page that shows the link, so
+   * it is reserved for pages that are both visited daily and bounded in cost — Dashboard,
+   * Contacts (paginated) and Reminders — and never for a heavy one (Constellation returns
+   * every engaged contact). See `fullPrefetch` below for how it is applied.
+   */
+  prefetchFull?: boolean;
 };
 
 const DASHBOARD: AppNavItem = {
   href: "/dashboard",
   label: "Dashboard",
   icon: LayoutDashboard,
+  // Excluded at first: heavy accounts' dashboards had hit the function time limit, and a
+  // full prefetch starts that render from every page. Measured since, with
+  // `scripts/dev/dashboard-scale.ts`: bounded rows (Phase B) and the slim closeness read
+  // put a 10,000-contact dashboard at ~0.5 s with 50 ms per statement, 15 statements flat
+  // at every size — the same order as Contacts. So it is prefetched like the other two.
+  prefetchFull: true,
 };
 const CONTACTS: AppNavItem = {
   href: "/contacts",
   label: "Contacts",
   icon: Users,
+  prefetchFull: true,
 };
 const CAPTURE: AppNavItem = {
   href: "/capture",
   label: "Capture",
   icon: Sparkles,
-};
-const IMPORTS: AppNavItem = {
-  href: "/imports",
-  label: "Imports",
-  icon: Upload,
 };
 const EVENTS: AppNavItem = {
   href: "/events",
@@ -51,6 +68,7 @@ const REMINDERS: AppNavItem = {
   href: "/reminders",
   label: "Reminders",
   icon: Bell,
+  prefetchFull: true,
 };
 const CHAT: AppNavItem = {
   href: "/chat",
@@ -67,32 +85,49 @@ const OUTREACH: AppNavItem = {
   label: "Outreach",
   icon: Send,
 };
+const RADAR: AppNavItem = {
+  href: "/radar",
+  label: "Radar",
+  icon: Radar,
+};
+const MEETINGS: AppNavItem = {
+  href: "/meetings",
+  label: "Meetings",
+  icon: AudioLines,
+};
 const KNOWLEDGE: AppNavItem = {
   href: "/knowledge",
   label: "Knowledge",
   icon: BookOpen,
 };
 
-/** Primary sidebar destinations (above the "Coming soon" divider) */
+/** Primary sidebar destinations, in the code's default order (the operator's order and the "Coming soon" divider are applied in `AppSidebar`). */
 export const APP_NAV_CORE: AppNavItem[] = [
   DASHBOARD,
+  RADAR,
   CONTACTS,
   CAPTURE,
+  MEETINGS,
   REMINDERS,
   CHAT,
-  IMPORTS,
   CONSTELLATION,
+  KNOWLEDGE,
+  EVENTS,
 ];
 
 /**
- * Items under the "Coming soon" divider (Settings is rendered separately).
- *
- * The name is stale for Knowledge, which has shipped — it stays in this group rather than
- * moving up to `APP_NAV_CORE` because the divider's label describes Events and Outreach,
- * the two items that actually are coming soon (`comingSoon` in `src/lib/surfaces.ts`), and
- * splitting the group over one released item was a deliberate no per product decision.
+ * Destinations after the core list (Settings is rendered separately). It has no group of its
+ * own in the sidebar: `AppSidebar` merges core and extras, applies the operator's order, groups
+ * `APP_NAV_SPECIAL_HREFS` under "Special features", and puts whatever is currently marked
+ * coming soon below the divider.
  */
-export const APP_NAV_EXTRAS: AppNavItem[] = [EVENTS, OUTREACH, KNOWLEDGE];
+export const APP_NAV_EXTRAS: AppNavItem[] = [OUTREACH];
+
+/**
+ * Pages the sidebar groups under "Special features", in default order. A page marked coming
+ * soon overrides this and sits under the "Coming soon" divider instead.
+ */
+export const APP_NAV_SPECIAL_HREFS: readonly string[] = ["/events", "/outreach"];
 
 export const APP_NAV_SETTINGS: AppNavItem = {
   href: "/settings",
@@ -116,14 +151,31 @@ export const MOBILE_BOTTOM_NAV: Array<
   { id: "more", label: "More", icon: MoreHorizontal },
 ];
 
+/**
+ * Everything the phone bar does not carry, so together with `MOBILE_BOTTOM_NAV` it reaches every
+ * page the desktop sidebar lists (`APP_NAV`). Settings is last: it is the one destination the
+ * phone nav used to leave out, so on a phone it was only reachable through ⌘K's search.
+ * `scripts/smoke-nav-parity.ts` fails when a sidebar page is missing from the two lists.
+ */
 export const MOBILE_MORE_NAV = [
   REMINDERS,
-  IMPORTS,
+  RADAR,
   CONSTELLATION,
+  MEETINGS,
   EVENTS,
   OUTREACH,
   KNOWLEDGE,
+  APP_NAV_SETTINGS,
 ];
+
+/**
+ * The `prefetch` prop for a nav link: `true` (whole route) for `prefetchFull` items that are
+ * not the page already on screen, otherwise the default (the route down to its
+ * `loading.tsx`). Prefetching the current page would pay for a render nobody can click to.
+ */
+export function fullPrefetch(item: AppNavItem, active: boolean): true | undefined {
+  return item.prefetchFull && !active ? true : undefined;
+}
 
 export function isNavActive(pathname: string, href: string) {
   if (href === "/contacts") {

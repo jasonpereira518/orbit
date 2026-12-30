@@ -1,15 +1,38 @@
+import { formatDay } from "@/lib/dates";
+import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import Link from "next/link";
+import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
-import { Lock, Mail, Phone, ExternalLink } from "lucide-react";
+import { Mail, Phone, ExternalLink, Star } from "lucide-react";
 import { getRecruiter, getRecruiterSharing } from "@/actions/recruiters";
 import { RecruiterLogForm } from "@/components/recruiters/recruiter-log-form";
+import { RecruiterUnlockButton } from "@/components/recruiters/recruiter-unlock-button";
 import { requireUserId } from "@/lib/auth";
 import { getEntitlements } from "@/lib/entitlements";
 import { RecruitersLocked } from "@/components/locked-feature";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { RecruiterLinkEditor } from "@/components/recruiters/recruiter-link-editor";
+import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { RenderStamp } from "@/components/layout/render-stamp";
+import { isUuid } from "@/lib/ids";
+import { PageHeader } from "@/components/layout/page-header";
+
+/** Request-memoized so `generateMetadata` and the page share one read. */
+const loadRecruiter = cache((id: string) => getRecruiter(id));
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const recruiter = await loadRecruiter(id).catch(() => null);
+  return { title: recruiter?.fullName || "Recruiter" };
+}
 
 function formatAvg(avgRating: number) {
   if (!avgRating) return "—";
@@ -21,12 +44,16 @@ export default async function RecruiterDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  const gate = await pageVisibilityGate("page.recruiters");
+  if (gate) return gate;
+
   const { id } = await params;
+  if (!isUuid(id)) notFound();
   const { canUseRecruiters } = await getEntitlements(await requireUserId());
-  if (!canUseRecruiters) return <RecruitersLocked />;
+  if (!canUseRecruiters) return <RecruitersLocked config={await getEffectivePlanConfig()} />;
 
   const [recruiter, { enabled: sharingEnabled }] = await Promise.all([
-    getRecruiter(id),
+    loadRecruiter(id),
     getRecruiterSharing(),
   ]);
   if (!recruiter) notFound();
@@ -38,56 +65,56 @@ export default async function RecruiterDetailPage({
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link
-            href="/recruiters"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            ← Recruiters
-          </Link>
-          <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl text-ink">
-            {recruiter.fullName}
-          </h1>
-          <p className="mt-1 text-muted-foreground">
-            {recruiter.firm || "Unknown firm"}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {recruiter.specialty.map((s) => (
-              <Badge key={s} variant="secondary">
-                {s}
-              </Badge>
-            ))}
+      <RenderStamp />
+      <PageHeader
+        back={{ fallbackHref: "/recruiters", label: "Recruiters" }}
+        title={recruiter.fullName}
+        description={recruiter.firm ? <CompanyChip name={recruiter.firm} className="font-medium" /> : "Unknown firm"}
+        actions={
+          <div className="rounded-xl border border-border/70 bg-card px-4 py-3 text-center text-sm">
+            {recruiter.ratingCount > 0 ? (
+              <>
+                <p className="text-2xl font-medium text-ink">
+                  <Star aria-hidden className="mr-1.5 inline size-5 -translate-y-0.5 fill-current" />
+                  <span className="sr-only">Rated </span>
+                  {formatAvg(recruiter.avgRating)}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {recruiter.ratingCount} ratings · {recruiter.logCount} logs
+                </p>
+              </>
+            ) : (
+              <>
+                {/* Aggregates only count links shared into the pool, so this is the
+                    normal state for a recruiter nobody else has shared — not an error. */}
+                <p className="text-sm font-medium text-muted-foreground">
+                  No community ratings
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {link?.personalRating
+                    ? `You rated them ${link.personalRating}/5`
+                    : "Nobody has shared a rating yet"}
+                </p>
+              </>
+            )}
           </div>
+        }
+      >
+        {recruiter.role && (
+          <p className="mt-1 text-sm font-medium text-foreground">
+            Interviewing for: <span className="text-primary">{recruiter.role}</span>
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {recruiter.specialty.map((s) => (
+            <Badge key={s} variant="secondary">
+              {s}
+            </Badge>
+          ))}
         </div>
-        <div className="rounded-xl border border-border/70 bg-card px-4 py-3 text-center text-sm">
-          {recruiter.ratingCount > 0 ? (
-            <>
-              <p className="text-2xl font-medium text-ink">
-                ★ {formatAvg(recruiter.avgRating)}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {recruiter.ratingCount} ratings · {recruiter.logCount} logs
-              </p>
-            </>
-          ) : (
-            <>
-              {/* Aggregates only count links shared into the pool, so this is the
-                  normal state for a recruiter nobody else has shared — not an error. */}
-              <p className="text-sm font-medium text-muted-foreground">
-                No community ratings
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {link?.personalRating
-                  ? `You rated them ${link.personalRating}/5`
-                  : "Nobody has shared a rating yet"}
-              </p>
-            </>
-          )}
-        </div>
-      </div>
+      </PageHeader>
 
-      <div className="rounded-2xl border border-border/70 bg-card p-5">
+      <div className="panel p-5">
         <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
           Contact
         </h2>
@@ -132,28 +159,25 @@ export default async function RecruiterDetailPage({
               )}
           </ul>
         ) : (
-          <div className="mt-3 flex items-start gap-3 rounded-xl bg-muted/40 p-4 text-sm">
-            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-            <div>
-              <p className="font-medium">Contact details are locked</p>
-              <p className="mt-1 text-muted-foreground">
-                Log that you&apos;ve interacted with (or plan to contact) this
-                recruiter to unlock email, phone, and LinkedIn.
-              </p>
-            </div>
+          <div className="mt-3">
+            <RecruiterUnlockButton
+              recruiterId={recruiter.id}
+              hasEmail={recruiter.hasEmail}
+              hasLinkedin={recruiter.hasLinkedin}
+            />
           </div>
         )}
       </div>
 
       {(summary || companies.length > 0 || roles.length > 0) && (
-        <div className="rounded-2xl border border-border/70 bg-card p-5">
+        <div className="panel p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
               Your history
             </h2>
             {/* Stated plainly because this text is distilled from the user's inbox.
                 It lives on the link, never on the shared recruiter row. */}
-            <Badge variant="outline" className="text-[10px]">
+            <Badge variant="outline" className="text-3xs">
               Private to you
             </Badge>
           </div>
@@ -169,8 +193,8 @@ export default async function RecruiterDetailPage({
               </p>
               <div className="mt-1.5 flex flex-wrap gap-2">
                 {companies.map((c) => (
-                  <Badge key={c} variant="secondary">
-                    {c}
+                  <Badge key={c} variant="secondary" className="h-auto gap-1.5 py-1">
+                    <CompanyChip name={c} size="sm" />
                   </Badge>
                 ))}
               </div>
@@ -194,7 +218,7 @@ export default async function RecruiterDetailPage({
             <p className="mt-4 text-xs text-muted-foreground">
               {link.emailCount} email{link.emailCount === 1 ? "" : "s"}
               {link.lastEmailAt
-                ? ` · last on ${new Date(link.lastEmailAt).toLocaleDateString()}`
+                ? ` · last on ${formatDay(link.lastEmailAt)}`
                 : ""}
             </p>
           ) : null}
@@ -211,7 +235,7 @@ export default async function RecruiterDetailPage({
           sharingEnabled={sharingEnabled}
         />
       ) : (
-        <div className="rounded-2xl border border-border/70 bg-card p-5">
+        <div className="panel p-5">
           <h2 className="font-[family-name:var(--font-display)] text-lg text-ink">
             Log your interaction
           </h2>

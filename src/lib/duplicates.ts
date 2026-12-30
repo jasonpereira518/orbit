@@ -1,4 +1,10 @@
 import type { Contact } from "@/db/schema";
+import { companyMatchKeys } from "@/lib/events/company-list-parse";
+import { ROLE_EMAIL_LOCALS, classifyName } from "@/lib/names/classify";
+import { compareNames } from "@/lib/names/compare";
+import { nameKey, nameSimilarity } from "@/lib/names/key";
+import { sameGivenName } from "@/lib/names/nicknames";
+import { formatPersonName } from "@/lib/names/parse";
 
 /**
  * The columns duplicate detection actually reads.
@@ -11,17 +17,18 @@ import type { Contact } from "@/db/schema";
 export type DuplicateSubject = Pick<
   Contact,
   "id" | "fullName" | "email" | "linkedinUrl" | "xHandle" | "company" | "title"
->;
+> & { phone?: string | null };
 
 /**
  * The line between "confident enough to merge on its own" and "ask a human".
  *
  * At or above it a match is folded automatically; below it the two contacts are both kept
  * and the pair becomes a `duplicate_suggestions` row for the review page. The tiers that
- * clear it are every identifier match plus name+company (0.90), name+title (0.85) and the
- * fuzzy variants (0.87/0.85). The only tier that does not is a bare full-name match at
- * 0.60 — two people genuinely can share a name and nothing else, so that one is a question,
- * not an answer.
+ * clear it are every identifier match plus exact name+company (0.90) and exact name+title
+ * (0.85). The tiers that do not are a bare full-name match at 0.60 — two people genuinely
+ * can share a name and nothing else — and the fuzzy-name variants (0.80/0.75): edit distance
+ * over a whole name cannot tell a typo from a different person ("Rob Martinez" / "Bob
+ * Martinez" score 0.92, "Anna Lopez" / "Ana Lopez" 0.89), so those are questions, not answers.
  *
  * Merging on this threshold is safe in a way it was not before: `contact_merges` archives
  * the losing contact whole, so a wrong automatic merge is visible in the recent-merges list
@@ -31,59 +38,57 @@ export type DuplicateSubject = Pick<
  */
 export const DUPLICATE_MERGE_CONFIDENCE = 0.85;
 
+/** Where a match is worth putting in front of a person, though never acting on unattended. */
+export const DUPLICATE_REVIEW_CONFIDENCE = 0.7;
+
+/**
+ * The most a name match can score against someone with a different LinkedIn profile, unless
+ * it looks like one person who changed their profile URL (see `findDuplicateCandidatesIndexed`).
+ * The bare-name tier: a question for the review page, never an automatic merge.
+ */
+export const DIFFERENT_PROFILE_CONFIDENCE = 0.6;
+
+/** Fuzzy-name tiers: below DUPLICATE_MERGE_CONFIDENCE on purpose (see its note), above REVIEW. */
+const FUZZY_NAME_COMPANY_CONFIDENCE = 0.8;
+const FUZZY_NAME_TITLE_CONFIDENCE = 0.75;
+
+/** The same name and title at two different companies: a common pairing, so asked, not merged. */
+const NAME_TITLE_OTHER_COMPANY_CONFIDENCE = 0.8;
+
+/** One phone number under two unrelated full names: an office line, a couple, or a new surname. */
+const SHARED_PHONE_CONFIDENCE = 0.75;
+
 function normalize(s: string | null | undefined) {
   return (s || "").trim().toLowerCase();
 }
 
-/** Strip punctuation/accents-ish noise for fuzzy name compares. */
-function normalizeName(s: string | null | undefined) {
-  return normalize(s)
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9\s]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/**
+ * The exact-name key: the name as it would be stored (`formatPersonName`), lower-cased. A row
+ * saved before names were formatted ("DOE, JANE") and the same person arriving formatted
+ * ("Jane Doe") meet on one key; otherwise a re-sync with no identifier makes a duplicate.
+ */
+function exactNameKey(s: string | null | undefined) {
+  return normalize(formatPersonName(s)?.fullName ?? s);
 }
 
-function levenshtein(a: string, b: string) {
-  if (a === b) return 0;
-  if (!a.length) return b.length;
-  if (!b.length) return a.length;
-  const prev = new Array(b.length + 1);
-  const curr = new Array(b.length + 1);
-  for (let j = 0; j <= b.length; j++) prev[j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    curr[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
-    }
-    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
-  }
-  return prev[b.length];
-}
-
-/** 0–1 similarity from edit distance; short names need near-exact match. */
-export function nameSimilarity(a: string | null | undefined, b: string | null | undefined) {
-  const left = normalizeName(a);
-  const right = normalizeName(b);
-  if (!left || !right) return 0;
-  if (left === right) return 1;
-  const maxLen = Math.max(left.length, right.length);
-  if (maxLen < 4) return 0;
-  const distance = levenshtein(left, right);
-  return Math.max(0, 1 - distance / maxLen);
-}
+/** Punctuation, accents and case folded away for fuzzy name compares. */
+const normalizeName = nameKey;
+export { nameSimilarity };
 
 /**
  * MUST stay equal to the `linkedin_slug` generated column in `src/db/index.ts`
  * (`lower(split_part(linkedin_url, '/in/', 2) …)`) — the column and this function are two
  * spellings of one rule, and `contact_identities` rows are written from this one.
+ *
+ * Returns "" when there is no `/in/<slug>`, exactly where the column is NULL. It used to fall
+ * back to the whole normalised URL, which gave a company or school page a non-empty "slug":
+ * two different people pasted with their employer's page then matched at 0.98 and
+ * auto-merged. "" is "no signal" to every caller (no identity key, no duplicate match).
  */
 export function linkedinSlug(url: string | null | undefined) {
   if (!url) return "";
   const match = url.match(/linkedin\.com\/in\/([^/?#]+)/i);
-  return match ? match[1].toLowerCase() : normalize(url);
+  return match ? match[1].toLowerCase() : "";
 }
 
 /**
@@ -130,52 +135,37 @@ export function normalizePhone(value: string | null | undefined) {
 }
 
 /**
+ * For entries of one name in one address book: a number without its country code, as "07911 123456"
+ * and "+44 7911 123456" are one. Never enough to tell a person by without the name.
+ */
+export function phoneTail(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "").replace(/^0+/, "");
+  // Ten digits are a whole number in most places, and nine where eleven with the code are: "+33 6 12 34 56 78".
+  return digits.slice(digits.length === 11 && !digits.startsWith("1") ? -9 : -10);
+}
+
+/** The notes of two entries for one person: whatever either says is kept, and said once. */
+export function bothNotes<T extends string | undefined>(kept: T, other: T): T | string {
+  return kept && other && !kept.includes(other) ? `${kept}\n\n${other}` : kept || other;
+}
+
+/**
+ * What the in-memory index files a phone under: E.164, or the digits as written when a number has
+ * no country code ("07911 123456"), so the same entry read twice is one person. Never stored as an
+ * identity: across two books those digits can be two people's.
+ */
+function phoneMatchKey(value: string | null | undefined): string {
+  const digits = (value ?? "").replace(/\D/g, "");
+  return normalizePhone(value) || (digits.length >= 7 ? `as-written:${digits}` : "");
+}
+
+/**
  * Mailbox local parts that belong to an organisation rather than a person. A shared inbox
  * is not an identity — without this, importing `info@acme.com` for three different people
  * at Acme would collapse all three into one contact, and the unique index on
  * `contact_identities` would make that collapse mandatory rather than merely likely.
  */
-const ROLE_EMAIL_LOCALS = new Set([
-  "info",
-  "hello",
-  "hi",
-  "contact",
-  "contactus",
-  "admin",
-  "support",
-  "help",
-  "sales",
-  "team",
-  "office",
-  "mail",
-  "email",
-  "enquiries",
-  "inquiries",
-  "billing",
-  "accounts",
-  "accounting",
-  "finance",
-  "hr",
-  "jobs",
-  "careers",
-  "recruiting",
-  "press",
-  "media",
-  "marketing",
-  "legal",
-  "privacy",
-  "security",
-  "abuse",
-  "postmaster",
-  "webmaster",
-  "noreply",
-  "no-reply",
-  "donotreply",
-  "do-not-reply",
-  "notifications",
-  "newsletter",
-  "subscriptions",
-]);
+// `ROLE_EMAIL_LOCALS` lives in `@/lib/names/classify`, FROZEN there.
 
 /** True when an address identifies a mailbox rather than a person. */
 export function isRoleEmail(value: string | null | undefined) {
@@ -236,6 +226,16 @@ export function identityKeysFor(input: IdentityInput): IdentityKey[] {
   );
 }
 
+/**
+ * Two full names that cannot be one person written two ways ("Alice Park", "Tom Reed"). A
+ * first name alone ("Mom", "Al") says too little to overrule a phone number, so both have to
+ * be full names.
+ */
+export function clearlyDifferentPeople(a: string | null | undefined, b: string | null | undefined): boolean {
+  const full = (name: string | null | undefined) => classifyName(name).verdict === "person_full";
+  return full(a) && full(b) && compareNames(a, b) === "different";
+}
+
 export type DuplicateMatch<T extends DuplicateSubject = DuplicateSubject> = {
   contact: T;
   reason: string;
@@ -259,6 +259,7 @@ export type DuplicateIndex = {
   byLinkedin: Map<string, DuplicateSubject[]>;
   byX: Map<string, DuplicateSubject[]>;
   byEmail: Map<string, DuplicateSubject[]>;
+  byPhone: Map<string, DuplicateSubject[]>;
   byNameCompany: Map<string, DuplicateSubject[]>;
   byNameTitle: Map<string, DuplicateSubject[]>;
   byName: Map<string, DuplicateSubject[]>;
@@ -305,6 +306,7 @@ function emptyIndex(): DuplicateIndex {
     byLinkedin: new Map(),
     byX: new Map(),
     byEmail: new Map(),
+    byPhone: new Map(),
     byNameCompany: new Map(),
     byNameTitle: new Map(),
     byName: new Map(),
@@ -320,7 +322,7 @@ function emptyIndex(): DuplicateIndex {
  * which silently under-merged mid-batch contacts. One body cannot drift from itself.
  */
 export function addToDuplicateIndex(index: DuplicateIndex, contact: DuplicateSubject) {
-  const name = normalize(contact.fullName);
+  const name = exactNameKey(contact.fullName);
   const email = normalize(contact.email);
   const linkedin = linkedinSlug(contact.linkedinUrl);
   const xHandle = normalizeXHandle(contact.xHandle);
@@ -330,10 +332,28 @@ export function addToDuplicateIndex(index: DuplicateIndex, contact: DuplicateSub
   if (linkedin) pushTo(index.byLinkedin, linkedin, contact);
   if (xHandle) pushTo(index.byX, xHandle, contact);
   if (email) pushTo(index.byEmail, email, contact);
+  const phone = phoneMatchKey(contact.phone);
+  if (phone) pushTo(index.byPhone, phone, contact);
   if (name && company) pushTo(index.byNameCompany, compositeKey(name, company), contact);
   if (name && title) pushTo(index.byNameTitle, compositeKey(name, title), contact);
   if (name) pushTo(index.byName, name, contact);
   for (const key of fuzzyBucketKeys(contact.fullName)) pushTo(index.fuzzyBuckets, key, contact);
+}
+
+/**
+ * File a contact under one more identifier it owns in `contact_identities` (a second email,
+ * a phone, an older LinkedIn URL), so a record carrying that identifier finds them. Values
+ * arrive already normalized by `identityKeysFor`.
+ */
+export function addIdentityToIndex(index: DuplicateIndex, key: { kind: string; value: string }, contact: DuplicateSubject) {
+  const map =
+    key.kind === "email" ? index.byEmail
+    : key.kind === "phone_e164" ? index.byPhone
+    : key.kind === "linkedin_slug" ? index.byLinkedin
+    : key.kind === "x_handle" ? index.byX
+    : null;
+  if (!map || map.get(key.value)?.includes(contact)) return;
+  pushTo(map, key.value, contact);
 }
 
 export function buildDuplicateIndex(existing: DuplicateSubject[]): DuplicateIndex {
@@ -347,6 +367,7 @@ export type DuplicateProbe = {
   email?: string | null;
   linkedinUrl?: string | null;
   xHandle?: string | null;
+  phone?: string | null;
   company?: string | null;
   title?: string | null;
 };
@@ -365,7 +386,7 @@ export function findDuplicateCandidatesIndexed(
   index: DuplicateIndex,
   incoming: DuplicateProbe
 ): DuplicateMatch[] {
-  const name = normalize(incoming.fullName);
+  const name = exactNameKey(incoming.fullName);
   const email = normalize(incoming.email);
   const linkedin = linkedinSlug(incoming.linkedinUrl);
   const xHandle = normalizeXHandle(incoming.xHandle);
@@ -374,6 +395,31 @@ export function findDuplicateCandidatesIndexed(
 
   const matched = new Set<DuplicateSubject>();
   const matches: DuplicateMatch[] = [];
+
+  /**
+   * A name match against someone on a DIFFERENT LinkedIn profile. Two profiles are two
+   * people unless it looks like one person who changed their profile URL: the exact same
+   * name at the same company. Anything else is held below `DUPLICATE_MERGE_CONFIDENCE`, so it
+   * is asked about rather than merged: similar names sharing a title ("Jon Smith"/"John
+   * Smith", both "Software Engineer") were being folded into one contact. A similar name is
+   * never enough on its own here, even at the same company in the same role: two colleagues
+   * can be one letter apart, and a wrong merge costs more than one review prompt.
+   */
+  const nameMatch = (contact: DuplicateSubject, reason: string, confidence: number): DuplicateMatch => {
+    const theirs = linkedin ? linkedinSlug(contact.linkedinUrl) : "";
+    if (!theirs || theirs === linkedin) return { contact, reason, confidence, strong: false };
+    const sameCompany = Boolean(company) && company === normalize(contact.company);
+    const exactName = Boolean(name) && name === exactNameKey(contact.fullName);
+    if (sameCompany && exactName) {
+      return { contact, reason: `${reason} (LinkedIn profile changed)`, confidence, strong: false };
+    }
+    return {
+      contact,
+      reason: `${reason}, different LinkedIn profile`,
+      confidence: Math.min(confidence, DIFFERENT_PROFILE_CONFIDENCE),
+      strong: false,
+    };
+  };
 
   const addAll = (
     contacts: DuplicateSubject[] | undefined,
@@ -384,13 +430,28 @@ export function findDuplicateCandidatesIndexed(
     for (const contact of contacts || []) {
       if (matched.has(contact)) continue;
       matched.add(contact);
-      matches.push({ contact, reason, confidence, strong });
+      matches.push(strong ? { contact, reason, confidence, strong } : nameMatch(contact, reason, confidence));
     }
   };
 
   if (linkedin) addAll(index.byLinkedin.get(linkedin), "Same LinkedIn URL", 0.98, true);
   if (xHandle) addAll(index.byX.get(xHandle), "Same X handle", 0.97, true);
-  if (email) addAll(index.byEmail.get(email), "Same email", 0.95, true);
+  if (email) {
+    // info@ and team@ are shared by everyone there, so one only counts for the same name
+    // (or a record that has none). `identityKeysFor` leaves them out for the same reason.
+    const holders = index.byEmail.get(email);
+    const sameInbox = isRoleEmail(email)
+      ? holders?.filter((c) => !name || !exactNameKey(c.fullName) || compareNames(incoming.fullName, c.fullName) !== "different")
+      : holders;
+    addAll(sameInbox, "Same email", 0.95, true);
+  }
+  const phone = phoneMatchKey(incoming.phone);
+  if (phone) {
+    const holders = index.byPhone.get(phone) ?? [];
+    const others = new Set(holders.filter((c) => clearlyDifferentPeople(incoming.fullName, c.fullName)));
+    addAll(holders.filter((c) => !others.has(c)), "Same phone", 0.95, true);
+    addAll([...others], "Same phone, different name", SHARED_PHONE_CONFIDENCE, false);
+  }
   if (name && company)
     addAll(
       index.byNameCompany.get(compositeKey(name, company)),
@@ -398,8 +459,19 @@ export function findDuplicateCandidatesIndexed(
       0.9,
       false
     );
-  if (name && title)
-    addAll(index.byNameTitle.get(compositeKey(name, title)), "Same name + title", 0.85, false);
+  if (name && title) {
+    const companyKeys = companyMatchKeys(incoming.company);
+    for (const contact of index.byNameTitle.get(compositeKey(name, title)) ?? []) {
+      const theirs = companyMatchKeys(contact.company);
+      const elsewhere = companyKeys.length > 0 && theirs.length > 0 && !theirs.some((k) => companyKeys.includes(k));
+      addAll(
+        [contact],
+        elsewhere ? "Same name + title, different company" : "Same name + title",
+        elsewhere ? NAME_TITLE_OTHER_COMPANY_CONFIDENCE : 0.85,
+        false
+      );
+    }
+  }
   if (name) addAll(index.byName.get(name), "Same full name", 0.6, false);
 
   // Fuzzy fallback, scoped to the buckets the incoming name belongs to. A contact can sit in
@@ -407,21 +479,21 @@ export function findDuplicateCandidatesIndexed(
   for (const key of fuzzyBucketKeys(incoming.fullName)) {
     for (const contact of index.fuzzyBuckets.get(key) || []) {
       if (matched.has(contact)) continue;
-      const fuzzy = nameSimilarity(incoming.fullName, contact.fullName);
-      if (fuzzy < 0.88) continue;
+      // A similar name only counts alongside a shared company or title, so those two string
+      // comparisons go first and the edit distance runs only when one of them holds. Same
+      // matches, same order; but buckets grow with the network, and computing the distance
+      // for every member was 53% of an import's CPU (20k-row LinkedIn import, --cpu-prof).
       const sameCompany = company && company === normalize(contact.company);
       const sameTitle = title && title === normalize(contact.title);
+      if (!sameCompany && !sameTitle) continue;
+      const fuzzy = nameSimilarity(incoming.fullName, contact.fullName);
+      if (fuzzy < 0.88) continue;
       if (sameCompany) {
         matched.add(contact);
-        matches.push({
-          contact,
-          reason: "Similar name + company",
-          confidence: 0.87,
-          strong: false,
-        });
+        matches.push(nameMatch(contact, "Similar name + company", FUZZY_NAME_COMPANY_CONFIDENCE));
       } else if (sameTitle) {
         matched.add(contact);
-        matches.push({ contact, reason: "Similar name + title", confidence: 0.85, strong: false });
+        matches.push(nameMatch(contact, "Similar name + title", FUZZY_NAME_TITLE_CONFIDENCE));
       }
     }
   }
@@ -451,4 +523,66 @@ export function daysAgo(date: Date | string | null | undefined) {
   if (!date) return Infinity;
   const d = typeof date === "string" ? new Date(date) : date;
   return Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+// ── Loose name candidates (review cards) ──────────────────────────────────────────────
+
+export type LooseNameSubject = DuplicateSubject & {
+  preferredName?: string | null;
+  lastInteractionAt?: Date | string | null;
+};
+
+/**
+ * Candidates the exact matcher cannot see, for a review card to OFFER (never to merge on):
+ * "Mike" or "Mike Torres" for Michael Torres, "Jose Ruiz" for José Ruiz, a first name the
+ * user only ever wrote alone. Every score stays below `DUPLICATE_MERGE_CONFIDENCE` except
+ * an accent-only difference with the same company, which is the exact tier spelled twice.
+ */
+export function findLooseNameCandidates<T extends LooseNameSubject>(
+  existing: readonly T[],
+  incoming: { fullName?: string | null; company?: string | null },
+): DuplicateMatch<T>[] {
+  const tokens = normalizeName(incoming.fullName).split(" ").filter(Boolean);
+  if (!tokens.length) return [];
+  const folded = tokens.join(" ");
+  const company = normalizeName(incoming.company);
+  const first = tokens[0];
+  const last = tokens.length > 1 ? tokens[tokens.length - 1] : null;
+
+  const out: DuplicateMatch<T>[] = [];
+  const firstOnly: T[] = [];
+  for (const c of existing) {
+    const theirTokens = normalizeName(c.fullName).split(" ").filter(Boolean);
+    if (!theirTokens.length) continue;
+    const theirs = theirTokens.join(" ");
+    const sameCompany = Boolean(company) && company === normalizeName(c.company);
+    if (theirs === folded) {
+      out.push({ contact: c, reason: sameCompany ? "Same name + company" : "Same name", confidence: sameCompany ? 0.9 : 0.6, strong: false });
+      continue;
+    }
+    const theirFirst = theirTokens[0];
+    const preferred = normalizeName(c.preferredName);
+    const givenMatches = sameGivenName(first, theirFirst) || (preferred && sameGivenName(first, preferred));
+    if (!givenMatches) continue;
+    if (last) {
+      if (theirTokens.length > 1 && theirTokens[theirTokens.length - 1] === last) {
+        out.push({ contact: c, reason: "Same surname, nickname of their first name", confidence: sameCompany ? 0.8 : 0.7, strong: false });
+      }
+    } else {
+      firstOnly.push(c);
+    }
+  }
+
+  // A first name alone: one contact by that name is a good guess, several are a short list.
+  if (firstOnly.length === 1) {
+    out.push({ contact: firstOnly[0], reason: "Only contact with this first name", confidence: 0.7, strong: false });
+  } else if (firstOnly.length > 1) {
+    const recency = (c: T) => (c.lastInteractionAt ? new Date(c.lastInteractionAt).getTime() : 0);
+    const sameCo = (c: T) => (company && company === normalizeName(c.company) ? 1 : 0);
+    firstOnly
+      .sort((a, b) => sameCo(b) - sameCo(a) || recency(b) - recency(a))
+      .slice(0, 5)
+      .forEach((c) => out.push({ contact: c, reason: "Same first name", confidence: sameCo(c) ? 0.7 : 0.6, strong: false }));
+  }
+  return out.sort((a, b) => b.confidence - a.confidence);
 }

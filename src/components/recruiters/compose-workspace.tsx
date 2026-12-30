@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
 import { useMemo, useState, useTransition } from "react";
 import { AlertTriangle, Loader2, Mail, Send, Trash2 } from "lucide-react";
 import {
@@ -12,6 +13,7 @@ import {
 import type { RecruiterDraft } from "@/lib/recruiter-message-types";
 import { startGmailOAuth, type GmailSendIdentity } from "@/actions/gmail";
 import { Button } from "@/components/ui/button";
+import { CompanyChip } from "@/components/recruiters/company-chip";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,7 +80,7 @@ export function ComposeWorkspace({
         <SendIdentityCard identity={identity} />
         {identity.connected && !canSend && <ReconnectBanner />}
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div>
             <h2 className="font-medium text-ink">1. What do you want to say?</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -88,22 +90,17 @@ export function ComposeWorkspace({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="compose-intent">Message intent</Label>
-            <select
+            <SimpleSelect
               id="compose-intent"
-              className="flex h-9 w-full max-w-sm rounded-lg border border-input bg-transparent px-3 text-sm"
+              className="max-w-sm"
               value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-            >
-              {intents.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onValueChange={setIntent}
+              options={intents}
+            />
           </div>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-medium text-ink">2. Who should get it?</h2>
@@ -144,14 +141,15 @@ export function ComposeWorkspace({
                     <Checkbox
                       checked={picked.has(r.id)}
                       onCheckedChange={() => setPicked((p) => toggle(p, r.id))}
+                      aria-label={`Include ${r.fullName}`}
                     />
                     <span className="min-w-0 flex-1 text-sm">
                       <span className="block font-medium">{r.fullName}</span>
                       <span className="block text-muted-foreground">
-                        {r.firm || "Unknown firm"} · {r.email}
+                        {r.firm ? <CompanyChip name={r.firm} size="sm" className="align-middle" /> : "Unknown firm"} · {r.email}
                       </span>
                       {!r.hasHistory && (
-                        <span className="mt-0.5 block text-xs text-muted-foreground/80">
+                        <span className="mt-0.5 block text-xs text-muted-foreground-subtle">
                           No history yet — the draft will be more generic.
                         </span>
                       )}
@@ -210,7 +208,7 @@ export function ComposeWorkspace({
       <SendIdentityCard identity={identity} />
       {identity.connected && !canSend && <ReconnectBanner />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 panel p-5">
         <div>
           <h2 className="font-medium text-ink">
             {drafts.length} draft{drafts.length === 1 ? "" : "s"} ready
@@ -292,7 +290,7 @@ export function ComposeWorkspace({
         {drafts.map((d) => (
           <li
             key={d.id}
-            className="space-y-3 rounded-2xl border border-border/70 bg-card p-5"
+            className="space-y-3 panel p-5"
           >
             <div className="flex items-start gap-3">
               <Checkbox
@@ -301,6 +299,7 @@ export function ComposeWorkspace({
                   setSelectedDrafts((p) => toggle(p, d.id))
                 }
                 className="mt-1"
+                aria-label={`Select draft to ${d.recruiterName}`}
               />
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-ink">{d.recruiterName}</p>
@@ -371,7 +370,7 @@ function SendIdentityCard({ identity }: { identity: GmailSendIdentity }) {
       className={
         mismatch
           ? "rounded-2xl border border-border/70 bg-muted/40 p-5"
-          : "rounded-2xl border border-border/70 bg-card p-5"
+          : "panel p-5"
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -410,7 +409,7 @@ function SendIdentityCard({ identity }: { identity: GmailSendIdentity }) {
             onClick={() =>
               start(async () => {
                 try {
-                  const { url } = await startGmailOAuth("/recruiters/compose");
+                  const { url } = await startGmailOAuth({ purpose: "send", returnTo: "/recruiters/compose" });
                   window.location.href = url;
                 } catch (err) {
                   toast.error(friendlyError(err, TOAST_COPY.connectFailed));
@@ -426,7 +425,7 @@ function SendIdentityCard({ identity }: { identity: GmailSendIdentity }) {
   );
 }
 
-/** Shown when the Gmail connection predates the send scope. */
+/** Shown when the Gmail grant does not include gmail.send. */
 function ReconnectBanner() {
   const [pending, start] = useTransition();
   return (
@@ -434,12 +433,10 @@ function ReconnectBanner() {
       <div className="flex gap-3">
         <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
         <div>
-          <p className="font-medium text-foreground">
-            Reconnect Gmail to send
-          </p>
+          <p className="font-medium text-foreground">Allow Gmail to send</p>
           <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-            Your Gmail connection was made before Orbit could send on your behalf. You
-            can draft now, but sending needs permission you haven&apos;t granted yet.
+            You can draft now. Sending from your own address needs Google’s permission to
+            send as you, which Orbit asks for only when you want it.
           </p>
         </div>
       </div>
@@ -449,7 +446,7 @@ function ReconnectBanner() {
         onClick={() =>
           start(async () => {
             try {
-              const { url } = await startGmailOAuth("/recruiters/compose");
+              const { url } = await startGmailOAuth({ purpose: "send", returnTo: "/recruiters/compose" });
               window.location.href = url;
             } catch (err) {
               toast.error(friendlyError(err, TOAST_COPY.connectFailed));

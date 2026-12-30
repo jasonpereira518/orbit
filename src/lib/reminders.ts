@@ -1,5 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { getDb } from "@/db";
+import { and, asc, desc, eq, getTableColumns, gte, inArray, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { getDb, rowsOf, runAtomicWrite, type AtomicStatement } from "@/db";
+import { awaitingReplies, awaitingReplyDescription } from "@/lib/awaiting-reply";
 import {
   actionItems,
   aiSuggestions,
@@ -9,22 +10,42 @@ import {
   userGoals,
 } from "@/db/schema";
 import { daysAgo } from "@/lib/duplicates";
+import { track } from "@/lib/product-events";
+import { eventId } from "@/lib/product-event-ids";
+import type { FOLLOWUP_VIA } from "@/lib/product-event-schemas";
 import { isCometContact } from "@/lib/comet";
-import {
-  buildConstellationClusters,
-  toNamedGraphClusters,
-} from "@/lib/constellation-clusters";
-import { computeNetworkMetrics, selectMetricsSample } from "@/lib/network-metrics";
+import { metContactIds } from "@/lib/met-contact";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
+import { clusterCountsFromTallies, clusterRefFor } from "@/lib/constellation-clusters";
+import { computeNetworkMetrics } from "@/lib/network-metrics";
+import { rememberedPeerLinkSummary } from "@/lib/network-metrics-memo";
 import {
   getDashboardCounts,
-  getDashboardVocabularies,
   getGoalAlignedContactIds,
 } from "@/lib/dashboard-aggregates";
-import { getClosenessCohort } from "@/lib/closeness-cohort";
+import { getDueCounts } from "@/lib/due-counts";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
+import { ensureStoredScoresCurrent, type ClosenessScalars } from "@/lib/closeness-cohort";
+import {
+  closenessScalarExtras,
+  loadChartContacts,
+  loadChartGroups,
+  loadClusterTallies,
+  loadDueCandidates,
+  loadMetricsSample,
+  loadScoreDistribution,
+  scalarsOf,
+} from "@/lib/dashboard-network";
+import { compareDueFollowUps, DUE_FOLLOW_UP_CAP } from "@/lib/due-follow-ups";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
-import { contactHasNotesSql } from "@/lib/contact-notes-sql";
+import { keepInTouchDescription } from "@/lib/keep-in-touch";
 import { getConstellationConfig } from "@/lib/constellation-config";
-import { constellationEligibility } from "@/lib/constellation-eligibility";
+import {
+  DORMANT_DAYS,
+  LINKEDIN_QUIET_MAX_DAYS,
+  LINKEDIN_QUIET_MIN_DAYS,
+  idleThresholdFor,
+} from "@/lib/outreach-thresholds";
 
 /**
  * The suggestion types `buildOutreachSuggestions` OWNS — it deletes and rebuilds exactly
@@ -35,40 +56,17 @@ import { constellationEligibility } from "@/lib/constellation-eligibility";
  * this process cannot re-derive, so adding it here would wipe every job signal the moment
  * somebody opened the dashboard.
  */
+/** How long a dismissed person stays out of the suggestions. */
+const DISMISSED_QUIET_DAYS = 30;
+
 const AUTO_SUGGESTION_TYPES = [
   "dormant_high_value",
   "post_event",
   "linkedin_thread_quiet",
+  "awaiting_reply",
 ] as const;
 
 const MAX_AUTO_SUGGESTIONS = 12;
-
-/**
- * How long without a touch counts as dormant, when the person never said otherwise.
- *
- * A stated cadence replaces this per contact: somebody you agreed to speak with quarterly is
- * not dormant on day 31, and telling them they have "gone quiet" on schedule is how a
- * suggestion queue loses credibility.
- */
-const DORMANT_DAYS = 30;
-
-/**
- * How long a LinkedIn thread sits before it counts as gone quiet.
- *
- * Only the LOWER bound is cadence-aware. The upper bound (90 days) exists to stop ancient
- * threads resurfacing forever and has nothing to do with an agreed rhythm, so a quarterly
- * cadence must not drag it out to a year. Asymmetric on purpose.
- */
-const LINKEDIN_QUIET_MIN_DAYS = 14;
-const LINKEDIN_QUIET_MAX_DAYS = 90;
-
-/**
- * The idle window a contact's own cadence supplies, clamped to what the column allows.
- * Null-safe: a contact who never stated one falls back to the caller's default.
- */
-function idleThresholdFor(cadenceDays: number | null | undefined, fallback: number) {
-  return typeof cadenceDays === "number" && cadenceDays > 0 ? cadenceDays : fallback;
-}
 
 /**
  * The dashboard's "Constellation preview" card is a decorative, non-interactive
@@ -83,14 +81,17 @@ const GRAPH_PREVIEW_CONTACT_CAP = 150;
 const GOAL_ALIGNED_CAP = 5;
 /** Rows on the "recently updated" card. */
 const RECENT_CONTACT_CAP = 6;
-/** Rows on the "due follow-ups" card. */
-const DUE_FOLLOW_UP_CAP = 12;
 /** Rows on the reminders card. */
 const REMINDER_CAP = 20;
 /** Rows on the suggestions card. */
 const SUGGESTION_CAP = 40;
 
 const AUTO_TYPE_PRIORITY: Record<(typeof AUTO_SUGGESTION_TYPES)[number], number> = {
+  // Above post_event: an unanswered message names a specific thing the user did and a
+  // specific decision to make about it, where the others describe a state of the
+  // relationship. It is also the only one with a closing window — past 30 days
+  // `dormant_high_value` says something more useful.
+  awaiting_reply: 4,
   post_event: 3,
   linkedin_thread_quiet: 2,
   dormant_high_value: 1,
@@ -134,16 +135,17 @@ function isDiscoveryEligible(c: {
  * in `getDashboardData` de-duplicates on read for that case (and for rows already
  * written by one).
  */
-const suggestionRefreshInFlight = new Map<string, Promise<void>>();
+const suggestionRefreshInFlight = new Map<string, Promise<number>>();
 
-export function refreshOutreachSuggestions(userId: string): Promise<void> {
+/** The shared rebuild, resolving with how many suggestions it inserted. */
+function refreshOutreachSuggestionsCounted(userId: string): Promise<number> {
   const existing = suggestionRefreshInFlight.get(userId);
   if (existing) return existing;
 
-  // Result discarded on purpose: no caller reads the inserted rows, and a shared promise
-  // must not hand two callers the same mutable array.
+  // Rows discarded on purpose: no caller reads the inserted rows, and a shared promise
+  // must not hand two callers the same mutable array. Only the count survives.
   const run = buildOutreachSuggestions(userId)
-    .then(() => undefined)
+    .then((rows) => rows.length)
     .finally(() => {
       suggestionRefreshInFlight.delete(userId);
     });
@@ -151,44 +153,64 @@ export function refreshOutreachSuggestions(userId: string): Promise<void> {
   return run;
 }
 
+export function refreshOutreachSuggestions(userId: string): Promise<void> {
+  return refreshOutreachSuggestionsCounted(userId).then(() => undefined);
+}
+
 async function buildOutreachSuggestions(userId: string) {
   const db = await getDb();
-  // Only what the candidate predicates below read. This ran unprojected — every column,
-  // notes and inline avatars included — on a first dashboard visit.
-  const all = await db.query.contacts.findMany({
-    where: eq(contacts.userId, userId),
-    columns: {
-      id: true,
-      fullName: true,
-      preferredName: true,
-      priorityLevel: true,
-      relationshipScore: true,
-      lastInteractionAt: true,
-      firstInteractionAt: true,
-      nextFollowUpAt: true,
-      // A rhythm the person stated in a note. Projected explicitly — this query lists its
-      // columns, so a threshold that reads `cadenceDays` without this line gets `undefined`
-      // and silently falls back to the default for everybody.
-      cadenceDays: true,
-      cadencePhrase: true,
-      // Read by `isDiscoveryEligible`. Required, not optional, on that predicate's parameter:
-      // an optional field here would let a caller forget the column and quietly never
-      // suppress anything, with nothing failing to say so.
-      constellationPin: true,
-    },
-  });
-
-  // Clear pending auto suggestions so we regenerate fresh ones
-  // (preserve user-facing AI suggestions like score_bump from enrichment)
-  await db
-    .delete(aiSuggestions)
-    .where(
-      and(
-        eq(aiSuggestions.userId, userId),
-        eq(aiSuggestions.status, "pending"),
-        inArray(aiSuggestions.suggestionType, [...AUTO_SUGGESTION_TYPES])
+  // The two reads are independent of each other and of the suggestion rows, so they go
+  // out together; the delete and the insert follow as one atomic write at the end.
+  const [all, messageStatRows] = await Promise.all([
+    // Only what the candidate predicates below read. This ran unprojected — every column,
+    // notes and inline avatars included — on a first dashboard visit.
+    db.query.contacts.findMany({
+      where: eq(contacts.userId, userId),
+      columns: {
+        id: true,
+        fullName: true,
+        preferredName: true,
+        priorityLevel: true,
+        relationshipScore: true,
+        lastInteractionAt: true,
+        firstInteractionAt: true,
+        nextFollowUpAt: true,
+        // A rhythm the person stated in a note. Projected explicitly — this query lists its
+        // columns, so a threshold that reads `cadenceDays` without this line gets `undefined`
+        // and silently falls back to the default for everybody.
+        cadenceDays: true,
+        cadencePhrase: true,
+        // Read by `isDiscoveryEligible`. Required, not optional, on that predicate's parameter:
+        // an optional field here would let a caller forget the column and quietly never
+        // suppress anything, with nothing failing to say so.
+        constellationPin: true,
+      },
+    }),
+    // Per-contact count / latest / earliest LinkedIn message, aggregated in Postgres. This
+    // used to pull every linkedin_message row with every column (raw_notes included) just to
+    // fold them into these three figures in JS. `interaction_date` is NOT NULL, so the old
+    // `interactionDate || createdAt` fallback never reached createdAt; mapWith runs the
+    // column's own driver mapper, so max/min come back as the same Date values.
+    db
+      .select({
+        contactId: interactions.contactId,
+        count: sql<number>`count(*)::int`,
+        last: sql<Date>`max(${interactions.interactionDate})`.mapWith(
+          interactions.interactionDate
+        ),
+        first: sql<Date>`min(${interactions.interactionDate})`.mapWith(
+          interactions.interactionDate
+        ),
+      })
+      .from(interactions)
+      .where(
+        and(
+          eq(interactions.userId, userId),
+          eq(interactions.interactionType, "linkedin_message")
+        )
       )
-    );
+      .groupBy(interactions.contactId),
+  ]);
 
   type Candidate = {
     suggestionType: (typeof AUTO_SUGGESTION_TYPES)[number];
@@ -207,7 +229,7 @@ async function buildOutreachSuggestions(userId: string) {
       return;
     }
     const existingPri =
-      AUTO_TYPE_PRIORITY[existing.suggestionType as keyof typeof AUTO_TYPE_PRIORITY] ?? 0;
+      AUTO_TYPE_PRIORITY[existing.suggestionType] ?? 0;
     const nextPri =
       AUTO_TYPE_PRIORITY[candidate.suggestionType] ?? 0;
     if (
@@ -219,10 +241,51 @@ async function buildOutreachSuggestions(userId: string) {
     }
   }
 
+  // Who is waiting on an answer.
+  //
+  // `DISTINCT ON` gives the single most recent interaction per contact in one indexed pass,
+  // rather than loading every interaction and reducing in JS — this runs on the dashboard.
+  // The ORDER BY must lead with `contact_id` for DISTINCT ON, and the `id` tiebreak keeps
+  // the result stable when two rows share a timestamp (a bulk note paste does exactly that).
+  const lastTouches = rowsOf<{
+    contact_id: string;
+    direction: "in" | "out" | null;
+    interaction_date: string | Date | null;
+  }>(
+    await db.execute(sql`
+      SELECT DISTINCT ON (contact_id)
+        contact_id, direction, interaction_date
+      FROM interactions
+      WHERE user_id = ${userId}
+      ORDER BY contact_id, interaction_date DESC, id DESC
+    `)
+  );
+  const byId = new Map(all.map((c) => [c.id, c]));
+  for (const { contactId, daysWaiting } of awaitingReplies(
+    lastTouches.map((r) => ({
+      contactId: r.contact_id,
+      direction: r.direction,
+      interactionDate: r.interaction_date,
+    }))
+  )) {
+    const c = byId.get(contactId);
+    // `isDiscoveryEligible` still applies: a contact with a follow-up already scheduled is
+    // covered, and one pinned off the constellation has been told to leave them alone.
+    if (!c || !isDiscoveryEligible(c)) continue;
+    upsertCandidate(c.id, {
+      suggestionType: "awaiting_reply",
+      title: `Nudge ${contactDisplayName(c)}`,
+      description: awaitingReplyDescription(daysWaiting),
+      relatedContactIds: [c.id],
+      confidenceScore: 85,
+    });
+  }
+
   const dormantHighValue = all.filter(
     (c) =>
       isDiscoveryEligible(c) &&
-      (c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
+      // An interval someone set is the ask itself, so it needs no star and no strength.
+      (c.cadenceDays !== null || c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
       daysAgo(c.lastInteractionAt) >= idleThresholdFor(c.cadenceDays, DORMANT_DAYS)
   );
   for (const c of dormantHighValue) {
@@ -233,33 +296,25 @@ async function buildOutreachSuggestions(userId: string) {
       // Quoting the person back to themselves is the whole point of storing the phrase: "you
       // said check in monthly" is a reason, where "gone quiet" is just an observation.
       description: c.cadencePhrase
-        ? `You said "${c.cadencePhrase}" — last touch ${idle} day${idle === 1 ? "" : "s"} ago`
-        : `Gone quiet — last touch ${idle} day${idle === 1 ? "" : "s"} ago`,
+        ? `You said "${c.cadencePhrase}" — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`
+        : c.cadenceDays !== null
+        ? keepInTouchDescription(c.cadenceDays, idle)
+        : `Gone quiet — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`,
       relatedContactIds: [c.id],
       confidenceScore: 80,
     });
   }
 
-  const withMessageHistory = await db.query.interactions.findMany({
-    where: and(
-      eq(interactions.userId, userId),
-      eq(interactions.interactionType, "linkedin_message")
-    ),
-  });
   const messageStats = new Map<
     string,
     { count: number; last: Date; first: Date }
   >();
-  for (const m of withMessageHistory) {
-    const d = m.interactionDate || m.createdAt;
-    const prev = messageStats.get(m.contactId);
-    if (!prev) {
-      messageStats.set(m.contactId, { count: 1, last: d, first: d });
-    } else {
-      prev.count += 1;
-      if (d > prev.last) prev.last = d;
-      if (d < prev.first) prev.first = d;
-    }
+  for (const m of messageStatRows) {
+    messageStats.set(m.contactId, {
+      count: Number(m.count),
+      last: m.last,
+      first: m.first,
+    });
   }
 
   for (const c of all) {
@@ -282,39 +337,64 @@ async function buildOutreachSuggestions(userId: string) {
     });
   }
 
-  for (const c of all) {
-    if (!isDiscoveryEligible(c)) continue;
-    if (!c.firstInteractionAt) continue;
-    const days = daysAgo(c.firstInteractionAt);
-    if (days < 7 || days > 21) continue;
-    if (
-      c.lastInteractionAt &&
-      c.lastInteractionAt.getTime() !== c.firstInteractionAt.getTime()
-    ) {
-      continue;
-    }
-    upsertCandidate(c.id, {
-      suggestionType: "post_event",
-      title: `Reach out to ${contactDisplayName(c)}`,
-      description: `Recent intro ${days} day${days === 1 ? "" : "s"} ago — no follow-up logged yet`,
-      relatedContactIds: [c.id],
-      confidenceScore: 85,
-    });
-  }
+  // There is deliberately no "recent intro" suggestion any more. It fired for any contact whose
+  // first and last interaction matched 7-21 days ago, and creating a contact stamps both, so it
+  // meant "imported two weeks ago", not "you met". `post_event` stays in AUTO_SUGGESTION_TYPES
+  // only so a rebuild clears rows an earlier version wrote.
 
+  // Only people the user has actually met or talked with (`met-contact.ts`). Applied last, to
+  // the already-chosen candidates, so every rule above stays as it was.
+  // And nobody dismissed lately: the rule that suggested them still holds, so without this the
+  // next rebuild brought them straight back. Counted from when the suggestion was made, the
+  // only date the row keeps; a rebuild remakes pending rows, so that is close to the dismissal.
+  const [met, dismissed] = await Promise.all([
+    metContactIds(userId),
+    db.query.aiSuggestions.findMany({
+      where: and(
+        eq(aiSuggestions.userId, userId),
+        eq(aiSuggestions.status, "dismissed"),
+        inArray(aiSuggestions.suggestionType, [...AUTO_SUGGESTION_TYPES]),
+        gte(aiSuggestions.createdAt, new Date(Date.now() - DISMISSED_QUIET_DAYS * 86_400_000))
+      ),
+      columns: { relatedContactIds: true },
+    }),
+  ]);
+  const leaveAlone = new Set(dismissed.flatMap((row) => row.relatedContactIds ?? []));
+  const rank = (s: { relatedContactIds: string[] }) => followUpCandidateScore(byId.get(s.relatedContactIds[0])!);
   const suggestions = [...candidateByContact.values()]
-    .sort((a, b) => b.confidenceScore - a.confidenceScore)
+    .filter((s) => met.has(s.relatedContactIds[0]) && !leaveAlone.has(s.relatedContactIds[0]))
+    // Every lapsed interval scores the same, so a tie goes to who matters more and is more overdue.
+    .sort((a, b) => b.confidenceScore - a.confidenceScore || rank(b) - rank(a))
     .slice(0, MAX_AUTO_SUGGESTIONS);
 
-  if (suggestions.length) {
-    await db.insert(aiSuggestions).values(
-      suggestions.map((s) => ({
-        userId,
-        ...s,
-        status: "pending",
-      }))
-    );
-  }
+  // Clear pending auto suggestions and write the fresh ones in one atomic write (one
+  // request on neon-http), so a reader never lands between the two and sees none.
+  // (preserve user-facing AI suggestions like score_bump from enrichment)
+  await runAtomicWrite(db, (tx) => {
+    const statements: AtomicStatement[] = [
+      tx
+        .delete(aiSuggestions)
+        .where(
+          and(
+            eq(aiSuggestions.userId, userId),
+            eq(aiSuggestions.status, "pending"),
+            inArray(aiSuggestions.suggestionType, [...AUTO_SUGGESTION_TYPES])
+          )
+        ),
+    ];
+    if (suggestions.length) {
+      statements.push(
+        tx.insert(aiSuggestions).values(
+          suggestions.map((s) => ({
+            userId,
+            ...s,
+            status: "pending",
+          }))
+        )
+      );
+    }
+    return statements;
+  });
 
   return suggestions;
 }
@@ -367,7 +447,12 @@ export async function generateDueFollowUps(userId: string, limit = 8) {
       .map((c) => c.id)
   );
 
+  // Only people the user has actually met or talked with: "Generate more" books a follow-up
+  // that is due now, which is a bell badge and a desktop alert (see `met-contact.ts`).
+  const met = await metContactIds(userId);
+
   const candidates = all
+    .filter((c) => met.has(c.id))
     .filter((c) => !alreadyDueIds.has(c.id))
     .filter((c) => {
       // Skip people with a future follow-up still more than a day away
@@ -400,30 +485,46 @@ export async function generateDueFollowUps(userId: string, limit = 8) {
         inArray(reminders.contactId, candidateIds),
         eq(reminders.status, "pending")
       ),
-      columns: { id: true, contactId: true },
+      // `createdBy` is projected because the guard below turns on it. Without it every
+      // existing reminder looks system-generated and hand-written ones get overwritten.
+      columns: { id: true, contactId: true, createdBy: true },
     });
-    const reminderIdByContact = new Map(
-      existingReminders.map((r) => [r.contactId, r.id])
+    const existingByContact = new Map(
+      existingReminders.map((r) => [r.contactId, r])
     );
 
     const rowsToInsert: (typeof reminders.$inferInsert)[] = [];
+    const reminderRetitles: SQL[] = [];
+    // Contacts this pass actually acted on. Not `candidateIds`: the guard below skips anyone
+    // whose reminder a person wrote, and stamping `next_follow_up_at` on them would move a
+    // date the user set from a queue that decided not to touch them.
+    const actedOn: string[] = [];
 
     for (const contact of candidates) {
       const name = contact.preferredName || contact.fullName;
       const title = `Follow up with ${name}`;
-      const existingReminderId = reminderIdByContact.get(contact.id);
+      const existing = existingByContact.get(contact.id);
 
-      if (existingReminderId) {
-        await db
-          .update(reminders)
-          .set({
-            title,
-            dueDate: now,
-            reminderType: "generated",
-            actionKind: "follow_up",
-            createdBy: "system",
-          })
-          .where(eq(reminders.id, existingReminderId));
+      if (existing) {
+        // Never rewrite what a person wrote.
+        //
+        // The UPDATE below sets title, due_date, reminder_type, action_kind AND
+        // created_by on every row it touches, so pressing "Generate more" turned a
+        // hand-written "Send the intro deck", due 30 Oct, into "Follow up with X" due now
+        // — and relabelled it `system`, destroying the evidence it was ever user-authored.
+        // No undo, no confirmation, no toast.
+        //
+        // A user-authored reminder means this contact is already handled, so skip them
+        // entirely rather than bringing the date forward: the queue exists to surface
+        // people with nothing planned, and the user has plainly planned something.
+        //
+        // Restored for the second time here. This guard was added on this branch, lost to
+        // main's first bulk rewrite of this loop, restored in that merge, and lost again to
+        // the retitle rewrite. If it goes a third time, `smoke-no-silent-data-loss.ts` is
+        // the test that catches it.
+        if (existing.createdBy !== "system") continue;
+        reminderRetitles.push(sql`(${existing.id}::uuid, ${title}::text)`);
+        actedOn.push(contact.id);
       } else {
         rowsToInsert.push({
           userId,
@@ -436,7 +537,23 @@ export async function generateDueFollowUps(userId: string, limit = 8) {
           createdBy: "system",
           status: "pending",
         });
+        actedOn.push(contact.id);
       }
+    }
+
+    // Every existing reminder in one statement rather than one per candidate. Candidates
+    // are distinct contacts and the map holds one reminder per contact, so no id repeats.
+    if (reminderRetitles.length) {
+      await db.execute(sql`
+        UPDATE reminders AS r
+           SET title = v.title,
+               due_date = ${now},
+               reminder_type = 'generated',
+               action_kind = 'follow_up',
+               created_by = 'system'
+          FROM (VALUES ${sql.join(reminderRetitles, sql`, `)}) AS v(id, title)
+         WHERE r.id = v.id AND r.user_id = ${userId}
+      `);
     }
 
     if (rowsToInsert.length) {
@@ -450,9 +567,9 @@ export async function generateDueFollowUps(userId: string, limit = 8) {
         followUpStatus: "pending",
         updatedAt: now,
       })
-      .where(and(inArray(contacts.id, candidateIds), eq(contacts.userId, userId)));
+      .where(and(inArray(contacts.id, actedOn), eq(contacts.userId, userId)));
 
-    created = candidates.length;
+    created = actedOn.length;
   }
 
   await refreshOutreachSuggestions(userId);
@@ -484,8 +601,13 @@ export async function ensureOutreachSuggestions(userId: string) {
     columns: { id: true },
   });
   if (existing) return false;
-  await refreshOutreachSuggestions(userId);
-  return true;
+  // True when the queue may have changed under a concurrent read: this build inserted
+  // rows, or it joined a rebuild someone else started (whose delete could have removed rows
+  // that read saw). A build of our own that found nothing to suggest changed nothing — no
+  // auto row existed for its delete to remove — so there is nothing to re-read.
+  const joined = suggestionRefreshInFlight.has(userId);
+  const inserted = await refreshOutreachSuggestionsCounted(userId);
+  return joined || inserted > 0;
 }
 
 export async function maybeRefreshOutreachSuggestions(userId: string) {
@@ -519,6 +641,13 @@ export async function maybeRefreshOutreachSuggestions(userId: string) {
  */
 type ContactDetailColumns = {
   fullName: string;
+  company: string | null;
+  school: string | null;
+  relationshipScore: number;
+  priorityLevel: number;
+  nextFollowUpAt: Date | null;
+  /** The stored closeness scalars, as the cohort's `byId` held them; undefined when unscored. */
+  scalars: ClosenessScalars | undefined;
   preferredName: string | null;
   title: string | null;
   email: string | null;
@@ -561,6 +690,11 @@ async function hydrateContactDetail(
       id: true,
       fullName: true,
       preferredName: true,
+      company: true,
+      school: true,
+      relationshipScore: true,
+      priorityLevel: true,
+      nextFollowUpAt: true,
       title: true,
       email: true,
       phone: true,
@@ -577,13 +711,19 @@ async function hydrateContactDetail(
       howMet: true,
       metContext: true,
     },
-    extras: { avatarUrl: clientAvatarUrlSql.as("avatar_url") },
+    extras: { avatarUrl: clientAvatarUrlSql.as("avatar_url"), ...closenessScalarExtras },
     with: { contactTags: { with: { tag: true } } },
   });
 
   for (const r of rows) {
     out.set(r.id, {
       fullName: r.fullName,
+      company: r.company ?? null,
+      school: r.school ?? null,
+      relationshipScore: r.relationshipScore,
+      priorityLevel: r.priorityLevel,
+      nextFollowUpAt: r.nextFollowUpAt ?? null,
+      scalars: scalarsOf(r),
       preferredName: r.preferredName ?? null,
       title: r.title ?? null,
       email: r.email ?? null,
@@ -636,254 +776,293 @@ async function loadRecentContacts(userId: string) {
       updatedAt: true,
       profileImageUrl: false,
     },
-    extras: { avatarUrl: clientAvatarUrlSql.as("avatar_url") },
+    extras: { avatarUrl: clientAvatarUrlSql.as("avatar_url"), ...closenessScalarExtras },
     orderBy: (c, { desc }) => [desc(c.updatedAt), desc(c.id)],
     limit: RECENT_CONTACT_CAP,
   });
+}
+
+/**
+ * "This contact's follow-up is due", in SQL, for a correlated `contacts` row aliased `due`.
+ *
+ * The same test `getDashboardData` applies in JavaScript to build `dueFollowUpIds`
+ * (`new Date(nextFollowUpAt) <= now`), against the SAME `now`: a JS Date carries
+ * milliseconds and the column carries microseconds, so the stored value is truncated to the
+ * millisecond first, exactly as parsing it into a Date does. Without that, a follow-up
+ * stamped in the same millisecond as `now` but a few microseconds after it would be due to
+ * the JavaScript list and not due here.
+ */
+function followUpDueSql(alias: SQL, now: Date) {
+  return sql`date_trunc('milliseconds', ${alias}.next_follow_up_at) <= ${now.toISOString()}::timestamptz`;
+}
+
+/** A canonical (lower-case) uuid: the only text `c.id = x::uuid` can match exactly as a JS string compare would. */
+const CANONICAL_UUID_RE = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
+/**
+ * The reminders card: the first `REMINDER_CAP` pending reminders in due order, and how many
+ * there are in all — the filter, the cap and the count in one statement. Besides generated
+ * reminders, it drops the one a day preset books beside a due contact's clock (same instant,
+ * title `Follow up with <name>`), since the Due follow-ups row already shows it.
+ *
+ * It used to read every pending reminder (every column, `description` and `source_excerpt`
+ * included), drop in JavaScript the generated reminders whose contact already sits on the
+ * due list, and then keep twenty of them and a `.length`. The drop is a pure predicate, so it
+ * runs here instead; `count(*) over ()` is evaluated before the LIMIT, so it is the count of
+ * every row that passed the filter, not of the twenty returned.
+ *
+ * "Already on the due list" is `dueFollowUpIds` in `getDashboardData`: a contact OF THIS
+ * ACCOUNT whose `next_follow_up_at <= now` — hence the `user_id` on the correlated row.
+ *
+ * The whole row is kept, not only the fields the card renders: the rows go out as the
+ * loader's return value, which the behavior golden pins field for field, and twenty rows is
+ * no longer the cost that mattered.
+ */
+export async function loadDashboardReminders(userId: string, now: Date) {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      ...getTableColumns(reminders),
+      total: sql<number>`count(*) over ()`.mapWith(Number),
+    })
+    .from(reminders)
+    .where(
+      and(
+        eq(reminders.userId, userId),
+        eq(reminders.status, "pending"),
+        // Drops a reminder whose contact is on the due list when it is either generated, or
+        // the reminder a day preset booked beside the clock (same instant, the scheduler's own
+        // wording). `exists` is never NULL, so this NOT never meets one.
+        sql`not (
+          ${reminders.contactId} is not null
+          and exists (
+            select 1 from ${contacts} due
+            where due.id = ${reminders.contactId}
+              and due.user_id = ${userId}
+              and ${followUpDueSql(sql.raw("due"), now)}
+              and (
+                ${reminders.reminderType} = 'generated'
+                or (
+                  due.next_follow_up_at = ${reminders.dueDate}
+                  and ${reminders.title} = 'Follow up with ' || coalesce(nullif(due.preferred_name, ''), due.full_name)
+                )
+              )
+          )
+        )`
+      )
+    )
+    .orderBy(
+      sql`case
+        when ${reminders.priority} = 'critical' then 0
+        when ${reminders.priority} = 'high' then 1
+        when ${reminders.priority} = 'normal' then 2
+        else 3
+      end asc`,
+      asc(reminders.dueDate)
+    )
+    .limit(REMINDER_CAP);
+  const total = rows[0]?.total ?? 0;
+  return {
+    rows: rows.map(({ total: _total, ...row }) => row),
+    total,
+  };
+}
+
+/**
+ * The suggestions card: the first `SUGGESTION_CAP` pending suggestions by confidence, and how
+ * many there are in all, with the card's three filters applied in SQL:
+ *
+ *   1. One row per (suggestion type, first related contact — or the row's own id when it
+ *      has none): the first in `confidence_score DESC` order wins. `row_number()` over that
+ *      partition in that order is the JavaScript `seen` set, which kept the first row of each
+ *      key in the same order. It dedupes BEFORE the next two filters, as the loop did (a key
+ *      was marked seen even when its row was then dropped).
+ *   2. A suggestion about a contact that no longer exists in this account is dropped
+ *      (`related_contact_ids` is jsonb, so a delete does not cascade to it).
+ *   3. A suggestion about a contact whose follow-up is already due is dropped.
+ *
+ * "Has no contact" is JavaScript falsiness of `relatedContactIds?.[0]`: missing, JSON null or
+ * the empty string. A contact id is compared as text, as the `Set<string>` lookup did, so
+ * it is cast to uuid (for the primary key) only when it is already canonical text.
+ */
+export async function loadDashboardSuggestions(userId: string, now: Date) {
+  const db = await getDb();
+  const cols = getTableColumns(aiSuggestions);
+  const firstContact = sql`(${aiSuggestions.relatedContactIds} ->> 0)`;
+  const ranked = db
+    .select({
+      ...cols,
+      firstContactId: sql<string | null>`${firstContact}`.as("first_contact_id"),
+      rn: sql<number>`row_number() over (
+        partition by ${aiSuggestions.suggestionType}, coalesce(${firstContact}, ${aiSuggestions.id}::text)
+        order by ${aiSuggestions.confidenceScore} desc
+      )`.as("rn"),
+    })
+    .from(aiSuggestions)
+    .where(and(eq(aiSuggestions.userId, userId), eq(aiSuggestions.status, "pending")))
+    .as("ranked");
+  // Every column of the table, in the table's order, read back through the subquery — the
+  // same row shape `findMany` returned.
+  const rowFields = Object.fromEntries(
+    Object.keys(cols).map((key) => [key, ranked[key as keyof typeof cols]])
+  ) as { [K in keyof typeof cols]: (typeof ranked)[K] };
+  const rows = await db
+    .select({ ...rowFields, total: sql<number>`count(*) over ()`.mapWith(Number) })
+    .from(ranked)
+    .where(
+      and(
+        sql`${ranked.rn} = 1`,
+        sql`(
+          coalesce(${ranked.firstContactId}, '') = ''
+          or exists (
+            select 1 from ${contacts} due
+            where due.user_id = ${userId}
+              and due.id = case when ${ranked.firstContactId} ~ ${CANONICAL_UUID_RE}
+                                then ${ranked.firstContactId}::uuid end
+              and not coalesce(${followUpDueSql(sql.raw("due"), now)}, false)
+          )
+        )`
+      )
+    )
+    .orderBy(desc(ranked.confidenceScore))
+    .limit(SUGGESTION_CAP);
+  const total = rows[0]?.total ?? 0;
+  return {
+    rows: rows.map(({ total: _total, ...row }) => row),
+    total,
+  };
 }
 
 export async function getDashboardData(
   userId: string,
   // userName may be a promise so the Clerk profile fetch can run concurrently
   // with the DB queries below (its only consumer is graphPreview.summary).
-  options?: { userName?: string | Promise<string | undefined> }
+  // `now` is for tests that pin the clock; the page never passes it.
+  options?: { userName?: string | Promise<string | undefined>; tz?: string; now?: Date }
 ) {
   const db = await getDb();
 
-  // Promise.resolve pins a single execution: a drizzle query builder is a lazy
-  // thenable that re-runs on every await, so handing the bare builder to the
-  // cohort would quietly issue the same scan twice.
-  const contactRowsPromise = Promise.resolve(
-    db.query.contacts.findMany({
-      where: eq(contacts.userId, userId),
-      // Explicit projection rather than the whole row, and deliberately WITHOUT the two
-      // wide columns: `notes` (multi-KB) and `profile_image_url` (base64 up to 120 KB).
-      // Together they were most of the bytes this scan moved for every contact, and the
-      // dashboard stripped both before rendering. The constellation preview searched
-      // notes; it now matches /graph, which never had them. The browser-safe avatar URL
-      // is computed in SQL instead (`avatarUrl` below). `contacts_user_updated_idx` backs
-      // the ordering. `scripts/smoke-page-budgets.ts` asserts this shape.
-      // ONLY what the whole network is needed for: clustering (company, school) and
-      // constellation eligibility (the pin, notes, stated closeness, priority, the next
-      // follow-up and a tag COUNT). Everything a contact needs in order to be *rendered* —
-      // name, title, contact details, avatar, timestamps, the wide text — belongs to a
-      // bounded set and is fetched by `hydrateContactDetail`.
-      //
-      // `last_interaction_at` is gone from here specifically: it was the widest field on the
-      // row, and the only whole-network question it answered was "how many are dormant",
-      // which `getDashboardCounts` now asks Postgres.
-      //
-      // The `contact_tags` JOIN is gone for the same reason. Eligibility wants a count, not
-      // the names, and the vocabulary that wanted names is `getDashboardVocabularies`.
-      columns: {
-        id: true,
-        company: true,
-        school: true,
-        relationshipScore: true,
-        statedCloseness: true,
-        priorityLevel: true,
-        constellationPin: true,
-        nextFollowUpAt: true,
-        // Kept, unlike the rest of the display columns, because it is an ORDERING key rather
-        // than something rendered: orbit scores are integers 1-5, so the preview's "closest
-        // 150" is mostly a tie, and which 150 appear has always been decided by the scan's
-        // `updated_at DESC` order underneath that sort. Dropping it would silently change
-        // who is on the chart.
-        updatedAt: true,
-      },
-      extras: {
-        // Computed, never the column — see contact-notes-sql.ts and the budget smoke.
-        hasNotes: contactHasNotesSql.as("has_notes"),
-      },
-      // The join key alone. Eligibility wants a tag COUNT, and the vocabulary that wanted
-      // tag NAMES is `getDashboardVocabularies` now — so this carries one narrow row per
-      // tag rather than a whole tags row (id, user, name, timestamp) per tag.
-      //
-      // NOT a correlated `(select count(*) …)` in `extras`: written that way it returned
-      // zero for every contact rather than failing, which quietly made every tag-qualified
-      // contact ineligible for the constellation. Drizzle builds the correlation for a
-      // declared relation; hand-writing it here did not.
-      with: { contactTags: { columns: { contactId: true } } },
-      // The order the preview and the metrics sample break ties in. `id` makes it total.
-      orderBy: (c, { desc }) => [desc(c.updatedAt), desc(c.id)],
-    })
-  );
+  // Taken BEFORE the reads, not after them: the reminder and suggestion filters run in SQL
+  // and have to agree with the due follow-ups about which contacts are due, so all three
+  // are judged against this one instant.
+  const now = options?.now ?? new Date();
+  const constellationConfig = await getConstellationConfig();
+  // The constellation preview mirrors /graph: engaged-only by default. It has no "show all"
+  // of its own — the link into /graph is where that lives — so this is always the engaged scope.
+  const previewFilterActive = constellationConfig.enabled;
+
+  // The whole-network questions — who is on the chart, which clusters they fall in, the
+  // metrics sample, the histogram — are asked of Postgres over the stored scores
+  // (dashboard-network.ts), not answered by loading every contact, every score and every
+  // tally into memory. The stored scores first have to be what the cohort read would have
+  // made them (`ensureStoredScoresCurrent`); that check runs alongside the reads, and on the
+  // rare render where it rescored anyone the score-dependent reads are simply taken again.
+  const chartOptions = { filterActive: previewFilterActive, thresholds: constellationConfig.thresholds };
+  const scoreReads = () =>
+    Promise.all([loadMetricsSample(userId), loadScoreDistribution(userId), loadDueCandidates(userId)]);
+  const firstScoreReads = scoreReads();
+  firstScoreReads.catch(() => {});
 
   const [
-    scannedRows,
+    rescored,
     pendingReminders,
     suggestions,
     goals,
-    closenessCohort,
-    constellationConfig,
     counts,
-    vocabularies,
+    due,
     goalAlignedIds,
+    clusterTallies,
+    chartGroups,
   ] = await Promise.all([
-    contactRowsPromise,
-    db.query.reminders.findMany({
-      where: and(
-        eq(reminders.userId, userId),
-        eq(reminders.status, "pending")
-      ),
-      orderBy: (r, { asc }) => [asc(r.dueDate)],
-    }),
-    db.query.aiSuggestions.findMany({
-      where: and(
-        eq(aiSuggestions.userId, userId),
-        eq(aiSuggestions.status, "pending")
-      ),
-      orderBy: (s, { desc }) => [desc(s.confidenceScore)],
-    }),
+    ensureStoredScoresCurrent(userId),
+    // Filtered, capped and counted in SQL — see the two loaders. Both judge "due" against
+    // the same `now` as the due follow-ups below.
+    loadDashboardReminders(userId, now),
+    loadDashboardSuggestions(userId, now),
     db.query.userGoals.findMany({
       where: and(eq(userGoals.userId, userId), eq(userGoals.active, 1)),
       orderBy: (g, { desc }) => [desc(g.createdAt)],
     }),
-    // No longer donates the scan above: that scan is now narrow, and the cohort builder
-    // needs the wide text columns to score goal relevance. The donation only ever mattered
-    // on the REBUILD path — the normal path reads each contact's stored breakdown and never
-    // looks at these rows at all — so what this gives up is one scan on the rare render that
-    // also has to recalibrate, in exchange for every other render carrying five fewer
-    // columns per contact. `ClosenessCohortRow` is typed precisely so this trade has to be
-    // made deliberately rather than discovered.
-    getClosenessCohort(userId),
-    getConstellationConfig(),
-    // Aggregates Postgres answers better than a pass over the scan would — and, more to the
-    // point, each one lets a column come off that scan. See dashboard-aggregates.ts.
+    // Aggregates Postgres answers better than a pass over the network would. See
+    // dashboard-aggregates.ts.
     getDashboardCounts(userId),
-    getDashboardVocabularies(userId),
+    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then((tz) => getDueCounts(userId, tz, now)),
     getGoalAlignedContactIds(userId, GOAL_ALIGNED_CAP),
+    loadClusterTallies(userId),
+    // Who may be drawn, grouped by what their cluster depends on. Eligibility is decided in
+    // SQL by the same predicate as `constellationEligibility` (which `loadGraphData` uses).
+    loadChartGroups(userId, chartOptions),
   ]);
+  const [sampleRows, distribution, dueCandidates] = rescored ? await scoreReads() : await firstScoreReads;
 
-  // `profileImageUrl` keeps its name for the cards that render these rows, but it is now
-  // the browser-safe URL from SQL — never the stored data: URL.
-  // The scan is minimal now, so nothing below reads a display field off it. These rows
-  // answer exactly two whole-network questions — who clusters with whom, and who is on the
-  // chart — and every contact that gets rendered is hydrated by id afterwards.
-  const lightContacts = scannedRows;
-  const lightById = new Map(lightContacts.map((c) => [c.id, c]));
-  /** Every contact in the account, by id. The scan's one remaining whole-network duty. */
-  const allContactIds = new Set(lightContacts.map((c) => c.id));
+  // `selectMetricsSample`, answered by Postgres: exactly the contacts the link analysis reads.
+  const metricsSampleIds = sampleRows.map((c) => c.id);
 
-  // Constellation eligibility, for the whole network. Same shared predicate as
-  // `loadGraphData` — this payload path is a parallel implementation, so the decision has to
-  // come from one place or the two surfaces will quietly disagree about who is on the chart.
-  const eligibleIds = new Set<string>();
-  for (const c of lightContacts) {
-    const { eligible } = constellationEligibility(
-      closenessCohort.constellationSignals.get(c.id),
-      {
-        pin: c.constellationPin ?? null,
-        hasNotesText: Boolean(c.hasNotes),
-        statedCloseness: c.statedCloseness ?? null,
-        priorityLevel: c.priorityLevel ?? 0,
-        nextFollowUpAt: c.nextFollowUpAt ?? null,
-        // A COUNT from SQL, where this used to be `(c.tags ?? []).length` over a joined
-        // array of tag rows. The predicate only ever wanted the number.
-        tagCount: c.contactTags.length,
-      },
-      constellationConfig.thresholds
-    );
-    if (eligible) eligibleIds.add(c.id);
+  // Computed over the WHOLE network, not the capped preview.
+  const previewEligibleCount = chartGroups.reduce((sum, g) => sum + g.eligible, 0);
+  // Clusters are decided by counts over the whole network (a company with two contacts
+  // anywhere is a cluster), so the counts come from per-value tallies; the chart's contacts
+  // are assigned to one by the columns they are grouped on.
+  const clusterCounts = clusterCountsFromTallies(clusterTallies);
+  const groupRefs = chartGroups.map((g) => ({ group: g, ref: clusterRefFor(g, clusterCounts) }));
+  // The preview draws constellations only — no lone stars. Keep a contact only when at
+  // least one other shown contact shares its company/school cluster; singletons and Deep
+  // Space are individual connections, which belong on /graph.
+  const shownPerCluster = new Map<string, number>();
+  for (const { group, ref } of groupRefs) {
+    if (ref.kind !== "other") shownPerCluster.set(ref.id, (shownPerCluster.get(ref.id) ?? 0) + group.n);
   }
-
-  // `selectMetricsSample` is the same function `computeNetworkMetrics` samples with, so
-  // these are exactly the contacts the link analysis will read — not a query that resembles
-  // that set.
-  const metricsSampleIds = selectMetricsSample(lightContacts, closenessCohort.byId).map(
-    (c) => c.id
-  );
-
-  const orbitScoreOf = (c: { id: string; relationshipScore: number | null }) =>
-    closenessCohort.byId.get(c.id)?.orbitScore ?? 2;
-
-  // The preview mirrors /graph: engaged-only by default. It has no "show all" of its own —
-  // the link into /graph is where that lives — so this is always the engaged scope.
-  const previewFilterActive = constellationConfig.enabled;
-  const previewEligibleCount = eligibleIds.size;
-  const previewVisibleContacts = previewFilterActive
-    ? lightContacts.filter((c) => eligibleIds.has(c.id))
-    : lightContacts;
-
+  const visibleGroups = groupRefs.filter(({ ref }) => (shownPerCluster.get(ref.id) ?? 0) >= 2).map(({ group }) => group);
+  const visibleCount = visibleGroups.reduce((sum, g) => sum + g.n, 0);
   // Filter FIRST, then cap. Capping first would spend the budget on contacts that are about
-  // to be hidden and render far fewer than the cap allows.
-  const previewIds = (
-    previewVisibleContacts.length > GRAPH_PREVIEW_CONTACT_CAP
-      ? [...previewVisibleContacts]
-          .sort((a, b) => orbitScoreOf(b) - orbitScoreOf(a))
-          .slice(0, GRAPH_PREVIEW_CONTACT_CAP)
-      : previewVisibleContacts
-  ).map((c) => c.id);
-
-  const now = new Date();
-  const dueFollowUpIds = new Set(
-    lightContacts
-      .filter((c) => c.nextFollowUpAt && new Date(c.nextFollowUpAt) <= now)
-      .map((c) => c.id)
-  );
-
-  const tierRank = { inner: 0, mid: 1, outer: 2 } as const;
-  const dueFollowUpOrder = lightContacts
-    .filter((c) => dueFollowUpIds.has(c.id))
-    .sort((a, b) => {
-      const aTime = a.nextFollowUpAt ? new Date(a.nextFollowUpAt).getTime() : 0;
-      const bTime = b.nextFollowUpAt ? new Date(b.nextFollowUpAt).getTime() : 0;
-      if (aTime !== bTime) return aTime - bTime;
-      const aTier = closenessCohort.byId.get(a.id)?.tier ?? "outer";
-      const bTier = closenessCohort.byId.get(b.id)?.tier ?? "outer";
-      const tierDiff = tierRank[aTier] - tierRank[bTier];
-      if (tierDiff !== 0) return tierDiff;
-      const priorityDiff = (b.priorityLevel || 0) - (a.priorityLevel || 0);
-      if (priorityDiff !== 0) return priorityDiff;
-      // Without a final tiebreaker two contacts due the same day, in the same tier, at the
-      // same priority order arbitrarily, and the list this is sliced to twelve from
-      // reshuffles on every load.
-      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
-    });
-  const dueFollowUpTopIds = dueFollowUpOrder.slice(0, DUE_FOLLOW_UP_CAP).map((c) => c.id);
-
-  // The reminder and suggestion lists are filtered and capped HERE, before hydration, so
-  // that the contacts hydrated are exactly the contacts rendered. Filtering afterwards
-  // would hydrate the first twenty pending reminders and then render a different twenty,
-  // leaving the card unable to name its own subjects.
-  const filteredReminders = pendingReminders.filter((r) => {
-    if (r.reminderType !== "generated") return true;
-    if (!r.contactId) return true;
-    return !dueFollowUpIds.has(r.contactId);
+  // to be hidden and render far fewer than the cap allows. Over the cap, the highest orbit
+  // scores win, ties in the dashboard's order.
+  const previewRows = await loadChartContacts(userId, {
+    ...chartOptions,
+    groups: visibleGroups.map(({ company, school, industry }) => ({ company, school, industry })),
+    limit: GRAPH_PREVIEW_CONTACT_CAP,
+    byOrbitScore: visibleCount > GRAPH_PREVIEW_CONTACT_CAP,
   });
+  const previewIds = previewRows.map((c) => c.id);
+  const chartById = new Map(previewRows.map((c) => [c.id, c]));
 
-  // Belt and braces against a cross-instance rebuild race writing the same suggestion
-  // twice (see refreshOutreachSuggestions): one row per contact and type, whatever the
-  // table holds. Also repairs rows a previous race already wrote, with no migration.
-  const seenSuggestionKeys = new Set<string>();
-  const filteredSuggestions = suggestions.filter((s) => {
-    const contactId = s.relatedContactIds?.[0];
-    const key = `${s.suggestionType}:${contactId ?? s.id}`;
-    if (seenSuggestionKeys.has(key)) return false;
-    seenSuggestionKeys.add(key);
-    if (!contactId) return true;
-    // `related_contact_ids` is a jsonb array, so deleting a contact does not cascade to
-    // its suggestions. Left in, the card renders a row headed "Contact" with a real-looking
-    // "gone quiet 105 days ago" under it — a ghost of someone the user removed. The
-    // rebuild clears them on its own TTL; this stops them being shown in the meantime.
-    //
-    // Tested against the light scan's ids, which is every contact in the account. It used
-    // to test `contactById`, which was the same set only because that map held everyone;
-    // now that it holds the rendered contacts, using it here would drop every suggestion
-    // whose subject is not already on screen.
-    if (!allContactIds.has(contactId)) return false;
-    return !dueFollowUpIds.has(contactId);
-  });
+  // Shared with `loadDueFollowUps`, which answers this list for the MCP and chat tools
+  // without the rest of the dashboard: the same candidates, judged against this `now`.
+  const dueTiers = {
+    byId: new Map(dueCandidates.flatMap((c) => (c.tier ? [[c.id, { tier: c.tier }] as const] : []))),
+  };
+  const dueFollowUpTopIds = dueCandidates
+    .map((c) => ({
+      id: c.id,
+      priorityLevel: c.priority_level,
+      nextFollowUpAt: c.next_follow_up_at == null ? null : new Date(c.next_follow_up_at),
+    }))
+    .filter((c) => c.nextFollowUpAt && c.nextFollowUpAt <= now)
+    .sort((a, b) => compareDueFollowUps(a, b, dueTiers))
+    .slice(0, DUE_FOLLOW_UP_CAP)
+    .map((c) => c.id);
+
+  // The reminder and suggestion lists arrive filtered and capped (`loadDashboardReminders`,
+  // `loadDashboardSuggestions`), before hydration, so that the contacts hydrated are exactly
+  // the contacts rendered. Filtering afterwards would hydrate the first twenty pending
+  // reminders and then render a different twenty, leaving the card unable to name its own
+  // subjects. The suggestion filter is also the belt and braces against a cross-instance
+  // rebuild race writing the same suggestion twice (see refreshOutreachSuggestions), and
+  // keeps suggestions about deleted contacts — ghosts, since `related_contact_ids` is jsonb
+  // and does not cascade — off the card.
+  const filteredReminders = pendingReminders.rows;
+  const filteredSuggestions = suggestions.rows;
 
   // Bounded: at most REMINDER_CAP + SUGGESTION_CAP contacts, and exactly the ones the two
   // cards will name through `contactMeta`.
   const referencedIds = [
-    ...filteredReminders.slice(0, REMINDER_CAP).map((r) => r.contactId),
-    ...filteredSuggestions.slice(0, SUGGESTION_CAP).map((s) => s.relatedContactIds?.[0]),
+    ...filteredReminders.map((r) => r.contactId),
+    ...filteredSuggestions.map((s) => s.relatedContactIds?.[0]),
   ].filter((id): id is string => Boolean(id));
 
-  // ONE hydration for every bounded set that needs a renderable contact.
-  const [detail, recentContacts] = await Promise.all([
+  // ONE hydration for every bounded set that needs a renderable contact. It carries the
+  // narrow columns and stored scalars too, so every lookup below is by id into it.
+  const [detail, recentRows] = await Promise.all([
     hydrateContactDetail(userId, [
       ...metricsSampleIds,
       ...previewIds,
@@ -893,60 +1072,71 @@ export async function getDashboardData(
     ]),
     loadRecentContacts(userId),
   ]);
+  const lightById = detail;
 
+  // Only the contacts something on this page names: the hydrated ones and the recent ones.
+  // `tierForContact` reads it for exactly those, where it used to be every contact's scores.
+  const closenessById = new Map<string, ClosenessScalars>();
+  for (const [id, d] of detail) if (d.scalars) closenessById.set(id, d.scalars);
+  const recentContacts = recentRows.map(({ raw: _raw, closeness: _closeness, orbit_score: _orbitScore, tier: _tier, scored: _scored, ...c }) => {
+    const scalars = scalarsOf({ raw: _raw, closeness: _closeness, orbit_score: _orbitScore, tier: _tier, scored: _scored });
+    if (scalars) closenessById.set(c.id, scalars);
+    return c;
+  });
+
+  const metricsSample = metricsSampleIds.flatMap((id) => {
+    const d = detail.get(id);
+    if (!d) return [];
+    return [{
+      id,
+      fullName: d.fullName,
+      preferredName: d.preferredName,
+      company: d.company,
+      school: d.school,
+      title: d.title,
+      relationshipScore: d.relationshipScore ?? 2,
+      lastInteractionAt: d.lastInteractionAt,
+      nextFollowUpAt: null,
+      tags: d.tags,
+      notes: null,
+      aiSummary: d.aiSummary,
+      keyFacts: d.keyFacts,
+      howMet: d.howMet,
+      sharedInterests: d.sharedInterests,
+    }];
+  });
   const networkMetrics = computeNetworkMetrics(
-    metricsSampleIds.flatMap((id) => {
-      const d = detail.get(id);
-      const light = lightById.get(id);
-      if (!d || !light) return [];
-      return [{
-        id,
-        fullName: d.fullName,
-        preferredName: d.preferredName,
-        company: light.company ?? null,
-        school: light.school ?? null,
-        title: d.title,
-        relationshipScore: light.relationshipScore ?? 2,
-        lastInteractionAt: d.lastInteractionAt,
-        nextFollowUpAt: null,
-        tags: d.tags,
-        notes: null,
-        aiSummary: d.aiSummary,
-        keyFacts: d.keyFacts,
-        howMet: d.howMet,
-        sharedInterests: d.sharedInterests,
-      }];
-    }),
-    closenessCohort.byId,
-    counts.totalContacts
+    metricsSample,
+    new Map(sampleRows.flatMap((r) => {
+      const scalars = scalarsOf(r);
+      return scalars ? [[r.id, scalars] as const] : [];
+    })),
+    counts.totalContacts,
+    rememberedPeerLinkSummary(metricsSample),
+    distribution.tierCounts
   );
-
-  // The cohort IS the closeness map. It used to be rebuilt as a joined copy of every
-  // contact (`contactsWithNetwork`) so that consumers could read `.tier` off it; they can
-  // read it here, from the map the cohort already returned.
-  const closenessById = closenessCohort.byId;
 
   /** The full graph-contact shape, built only for the contacts the preview draws. */
   const graphContacts = previewIds.flatMap((id) => {
     const d = detail.get(id);
-    const light = lightById.get(id);
-    if (!d || !light) return [];
-    const closeness = closenessById.get(id);
+    const chart = chartById.get(id);
+    if (!d || !chart) return [];
+    const closeness = scalarsOf(chart);
     const lastAt = d.lastInteractionAt ?? null;
     return [{
       id,
       fullName: d.fullName,
       preferredName: d.preferredName,
-      company: light.company ?? null,
-      school: light.school ?? null,
+      company: chart.company ?? null,
+      school: chart.school ?? null,
       title: d.title,
-      relationshipScore: light.relationshipScore ?? 2,
+      relationshipScore: chart.relationship_score ?? 2,
       closeness: closeness?.closeness ?? 0,
       closenessTier: closeness?.tier ?? ("outer" as const),
       orbitScore: closeness?.orbitScore ?? 2,
       lastInteractionAt: lastAt,
-      hasLoggedInteraction: closenessCohort.interactedIds.has(id),
-      nextFollowUpAt: light.nextFollowUpAt ?? null,
+      hasLoggedInteraction: Boolean(chart.interacted),
+      nextFollowUpAt: chart.next_follow_up_at == null ? null : new Date(chart.next_follow_up_at),
       tags: d.tags,
       aiSummary: d.aiSummary,
       keyFacts: d.keyFacts,
@@ -961,33 +1151,15 @@ export async function getDashboardData(
       website: d.website,
       profileImageUrl: d.profileImageUrl,
       dormant: isCometContact(lastAt),
-      substantive: eligibleIds.has(id),
+      substantive: Boolean(chart.eligible),
     }];
   });
 
   const userName = (await options?.userName) || "You";
 
-  // Clusters still see the whole network — a cluster's count is "how many people at Acme",
-  // which a capped sample cannot answer — but they only ever needed three columns, and the
-  // light scan has them.
-  const { clusters: builtClusters } = buildConstellationClusters(lightContacts);
-  const clusters = toNamedGraphClusters(builtClusters);
-
-  // companies, schools and tags come from `getDashboardVocabularies`, not from a pass over
-  // the scan. That is what lets the `contact_tags` join come off it: eligibility needs a tag
-  // COUNT, which is a scalar subquery, where the vocabulary needed the tag NAMES.
-  const { companies, schools, tags } = vocabularies;
-
-  const scoreCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  // The histogram stays in JavaScript on purpose. `orbitScore` here is the cohort's, not the
-  // `orbit_score` column — those agree for a scored contact and diverge for an unscored one
-  // — and the cohort is already in memory, so counting it costs nothing while asking
-  // Postgres would cost a round trip AND answer a subtly different question. The note in
-  // dashboard-aggregates.ts records this in full.
-  for (const c of lightContacts) {
-    const s = Math.min(5, Math.max(1, orbitScoreOf(c) || 2));
-    scoreCounts[s] = (scoreCounts[s] || 0) + 1;
-  }
+  // From SQL over the same stored scores the cohort held: the cohort's orbit score (not the
+  // `orbit_score` column — they diverge for an unscored contact, which counts as 2 here).
+  const scoreCounts = distribution.scoreCounts;
   // Both from SQL: `dormantCount` is why `last_interaction_at` — the widest column on the
   // row — no longer has to be selected for every contact.
   const dormantCount = counts.dormantCount;
@@ -996,7 +1168,7 @@ export async function getDashboardData(
   // Ranked and capped by Postgres (`getGoalAlignedContactIds`), then joined to the rows the
   // card renders. Goal relevance is a stored component of the closeness breakdown, so this
   // is an ordered read of a column — never a pass over every contact's summary and facts.
-  const goalAlignedContacts = goalAlignedIds.flatMap(({ id, goalRelevance }) => {
+  const goalAlignedContacts = goalAlignedIds.flatMap(({ id, goalRelevance, reason, companyName }) => {
     const d = detail.get(id);
     const light = lightById.get(id);
     if (!d || !light) return [];
@@ -1006,7 +1178,10 @@ export async function getDashboardData(
       preferredName: d.preferredName,
       company: light.company ?? null,
       title: d.title,
+      profileImageUrl: d.profileImageUrl,
       goalRelevance,
+      reason,
+      companyName,
     }];
   });
 
@@ -1041,8 +1216,14 @@ export async function getDashboardData(
     preferredName: string | null;
     title: string | null;
     company: string | null;
+    avatarUrl?: string | null;
+    lastInteractionAt?: Date | null;
   }>();
   const contactNameById = new Map<string, string>();
+  // What the rows say, not what the graph is drawn from.
+  const shownTouch = new Map(
+    (await withShownLastTouch(userId, [...detail].map(([id, d]) => ({ id, lastInteractionAt: d.lastInteractionAt ?? null })))).map((r) => [r.id, r.lastInteractionAt])
+  );
   for (const [id, d] of detail) {
     contactById.set(id, {
       id,
@@ -1050,6 +1231,8 @@ export async function getDashboardData(
       preferredName: d.preferredName,
       title: d.title,
       company: lightById.get(id)?.company ?? null,
+      avatarUrl: d.profileImageUrl ?? null,
+      lastInteractionAt: shownTouch.get(id) ?? null,
     });
     contactNameById.set(id, d.preferredName || d.fullName);
   }
@@ -1060,6 +1243,7 @@ export async function getDashboardData(
       preferredName: c.preferredName ?? null,
       title: c.title ?? null,
       company: c.company ?? null,
+      avatarUrl: c.avatarUrl ?? null,
     });
     contactNameById.set(c.id, c.preferredName || c.fullName);
   }
@@ -1077,16 +1261,18 @@ export async function getDashboardData(
       totalContacts: counts.totalContacts,
       // The count of everyone due, not the length of the capped list below — the stat and
       // the card answer different questions and the card only ever showed twelve.
-      dueFollowUps: counts.dueFollowUpCount,
+      dueFollowUps: due.followUps,
       strongConnections: strongTies,
-      pendingReminders: filteredReminders.length,
+      pendingReminders: pendingReminders.total,
+      // Due, not all pending: the tile says "Due reminders" and agrees with the rail and the bell.
+      dueReminders: due.reminders,
       topCompany: null as { name: string; count: number } | null,
     },
     recentContacts,
-    dueFollowUps,
-    reminders: filteredReminders.slice(0, REMINDER_CAP),
-    suggestions: filteredSuggestions.slice(0, SUGGESTION_CAP),
-    totalSuggestions: filteredSuggestions.length,
+    dueFollowUps: dueFollowUps.map((c) => ({ ...c, lastInteractionAt: shownTouch.get(c.id) ?? null })),
+    reminders: filteredReminders,
+    suggestions: filteredSuggestions,
+    totalSuggestions: suggestions.total,
     goals,
     networkMetrics,
     goalAlignedContacts,
@@ -1095,15 +1281,13 @@ export async function getDashboardData(
     contactById,
     // Layout (nodes/edges) is computed client-side in NetworkGraph from contacts.
     graphPreview: {
+      // Only what `DashboardGraphPreview` reads: the drawn contacts and the user's name. The
+      // company/school/tag vocabularies and named clusters (a GROUP BY over every contact,
+      // 524 ms at 100k contacts) were built for a filter UI the preview never had.
       contacts: graphPreviewContacts,
-      companies,
-      schools,
-      tags,
-      clusters,
       userId,
       summary: {
         total: counts.totalContacts,
-        companyCount: companies.length,
         scoreCounts,
         // Absolute-tier count, matching /graph — see the note there on why the
         // quota rings above cannot be used for this.
@@ -1151,6 +1335,13 @@ export type SnoozeSnapshot = {
   contactId: string | null;
   previousNextFollowUpAt: string | null;
   previousFollowUpStatus: string | null;
+  /**
+   * `reminders.completed_at` before the snooze, present only when the reminder was done:
+   * snoozing puts it back to pending (so it is no longer completed) and an Undo that
+   * restores "done" must restore when it was done too. Optional so a snapshot minted
+   * before the field existed still validates and still undoes.
+   */
+  previousCompletedAt?: string | null;
 };
 
 export async function snoozeReminder(
@@ -1158,16 +1349,28 @@ export async function snoozeReminder(
   reminderId: string,
   days = 7
 ): Promise<SnoozeSnapshot | null> {
-  const db = await getDb();
   const due = new Date();
   // Same 1..90 clamp as `scheduleContactFollowUp`. Both write `contacts.nextFollowUpAt`
   // for the same contact by different routes (the dashboard's day presets vs. the
   // reminder row's snooze), so they must not disagree about what a day count means.
   due.setDate(due.getDate() + Math.max(1, Math.min(90, days)));
+  return snoozeReminderTo(userId, reminderId, due);
+}
 
+/**
+ * Snooze to a chosen instant — the reminders page's picker ("Tomorrow", "This weekend", a
+ * calendar day). Same writes and same Undo snapshot as `snoozeReminder`, which is this with
+ * a day count.
+ */
+export async function snoozeReminderTo(
+  userId: string,
+  reminderId: string,
+  due: Date
+): Promise<SnoozeSnapshot | null> {
+  const db = await getDb();
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
-    columns: { id: true, contactId: true, dueDate: true, status: true },
+    columns: { id: true, contactId: true, dueDate: true, status: true, completedAt: true },
   });
   if (!reminder) return null;
 
@@ -1182,7 +1385,12 @@ export async function snoozeReminder(
 
   await db
     .update(reminders)
-    .set({ dueDate: due, status: "pending" })
+    // Snoozing a done reminder reopens it; it is no longer completed.
+    .set(
+      reminder.status === "done"
+        ? { dueDate: due, status: "pending", completedAt: null }
+        : { dueDate: due, status: "pending" }
+    )
     .where(and(eq(reminders.id, reminderId), eq(reminders.userId, userId)));
 
   // Keep contact due clock aligned with reminder snooze.
@@ -1199,6 +1407,14 @@ export async function snoozeReminder(
       );
   }
 
+  // One fact per (reminder, new due day): a retried or double-invoked snooze to the same day
+  // is the same event. Fire-and-forget; telemetry never fails the snooze.
+  track(
+    "followup_snoozed",
+    { reminder_id: reminderId },
+    { userId, id: eventId("followup_snoozed", reminderId, due.toISOString().slice(0, 10)) }
+  );
+
   return {
     reminderId,
     snoozedTo: due.toISOString(),
@@ -1209,6 +1425,9 @@ export async function snoozeReminder(
       ? contact.nextFollowUpAt.toISOString()
       : null,
     previousFollowUpStatus: contact?.followUpStatus ?? null,
+    ...(reminder.status === "done"
+      ? { previousCompletedAt: reminder.completedAt ? reminder.completedAt.toISOString() : null }
+      : {}),
   };
 }
 
@@ -1226,9 +1445,13 @@ export async function unsnoozeReminder(
 
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, snap.reminderId), eq(reminders.userId, userId)),
-    columns: { dueDate: true },
+    columns: { dueDate: true, status: true },
   });
   if (!reminder || reminder.dueDate?.getTime() !== snoozedTo) {
+    return { restored: false };
+  }
+  // A reminder finished since the snooze must not come back to life.
+  if (snap.previousStatus === "pending" && reminder.status !== "pending") {
     return { restored: false };
   }
 
@@ -1237,6 +1460,10 @@ export async function unsnoozeReminder(
     .set({
       dueDate: snap.previousDueDate ? new Date(snap.previousDueDate) : null,
       status: snap.previousStatus,
+      // Restoring "done" restores when it was done; restoring "pending" leaves it cleared.
+      ...(snap.previousStatus === "done" && typeof snap.previousCompletedAt === "string" && !Number.isNaN(Date.parse(snap.previousCompletedAt))
+        ? { completedAt: new Date(snap.previousCompletedAt) }
+        : {}),
     })
     .where(and(eq(reminders.id, snap.reminderId), eq(reminders.userId, userId)));
 
@@ -1267,23 +1494,120 @@ export type CompletionSnapshot = {
   reminderId: string;
   previousStatus: string;
   closedActionItemIds: string[];
+  clearedFollowUp?: ClearedFollowUp;
+};
+
+/**
+ * Present on a snapshot only when completing or deleting the reminder also cleared the contact's
+ * follow-up clock, because the reminder WAS that follow-up (same contact, same due instant).
+ * Optional so a snapshot minted before the field existed still validates and still undoes.
+ */
+export type ClearedFollowUp = {
+  contactId: string;
+  previousNextFollowUpAt: string;
+  previousFollowUpStatus: string | null;
+};
+
+/**
+ * Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
+ * outreach queue, the extension, capture) writes the SAME instant to the reminder and to
+ * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing or
+ * deleting it ends the follow-up. A different instant is a separate commitment and leaves the
+ * clock alone. Returns what Undo needs to put it back.
+ */
+async function clearFollowUpOf(
+  userId: string,
+  reminder: { contactId: string | null; dueDate: Date | null }
+): Promise<ClearedFollowUp | undefined> {
+  if (!reminder.contactId || !reminder.dueDate) return undefined;
+  const db = await getDb();
+  const mine = and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId));
+  const contact = await db.query.contacts.findFirst({
+    where: mine,
+    columns: { nextFollowUpAt: true, followUpStatus: true },
+  });
+  if (contact?.nextFollowUpAt?.getTime() !== reminder.dueDate.getTime()) return undefined;
+  await db
+    .update(contacts)
+    .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
+    .where(mine);
+  return {
+    contactId: reminder.contactId,
+    previousNextFollowUpAt: reminder.dueDate.toISOString(),
+    previousFollowUpStatus: contact.followUpStatus ?? null,
+  };
+}
+
+/**
+ * Undo `clearFollowUpOf`, only while the clock is still what it left (cleared): a follow-up
+ * booked since is newer and wins — the same rule as `unsnoozeReminder`.
+ */
+async function restoreFollowUp(userId: string, cleared: ClearedFollowUp): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      nextFollowUpAt: new Date(cleared.previousNextFollowUpAt),
+      followUpStatus: cleared.previousFollowUpStatus,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, cleared.contactId), eq(contacts.userId, userId), isNull(contacts.nextFollowUpAt)));
+}
+
+/**
+ * Days between completing a follow-up and when it was due, rounded to the nearest whole day:
+ * positive when late, negative when early, 0 within about half a day either way. Due dates are
+ * date-only (noon UTC), so "completed the next morning" reads as 1 day late and "completed
+ * two days before" as 2 early, where truncating would call both of those a day less.
+ * `null` for a reminder with no due date, where "late" has no meaning (the property is then
+ * omitted from the event).
+ */
+export function daysLate(completedAt: Date, dueDate: Date | null): number | null {
+  if (!dueDate) return null;
+  // `|| 0` turns -0 (a completion a few hours early) into 0.
+  return Math.round((completedAt.getTime() - dueDate.getTime()) / 86_400_000) || 0;
+}
+
+export type CompleteReminderOptions = {
+  /**
+   * Which control completed it, for `followup_completed`. Defaults to "list". Pass `null` to
+   * stamp `completed_at` without recording the event (a completion the person did not make).
+   */
+  via?: (typeof FOLLOWUP_VIA)[number] | null;
 };
 
 export async function completeReminder(
   userId: string,
-  reminderId: string
+  reminderId: string,
+  options: CompleteReminderOptions = {}
 ): Promise<CompletionSnapshot | null> {
   const db = await getDb();
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, contactId: true, dueDate: true },
   });
   if (!reminder) return null;
 
-  await db
+  // `completed_at` is stamped on the transition only. A reminder that is already done keeps
+  // the instant it was first completed (a double-click, a retry, an offline replay), and a
+  // legacy done row stays NULL = unknown rather than being dated to today. The guard also
+  // makes the transition atomic, so exactly one of two racing calls records the event.
+  const completedAt = new Date();
+  const transitioned = await db
     .update(reminders)
-    .set({ status: "done" })
-    .where(and(eq(reminders.id, reminderId), eq(reminders.userId, userId)));
+    .set({ status: "done", completedAt })
+    .where(and(eq(reminders.id, reminderId), eq(reminders.userId, userId), ne(reminders.status, "done")))
+    .returning(); // bare: a field selector breaks over the Db union
+
+  if (transitioned.length > 0 && options.via !== null) {
+    const late = daysLate(completedAt, reminder.dueDate);
+    // Deterministic id: the same completion replayed lands on the same row.
+    track(
+      "followup_completed",
+      { reminder_id: reminderId, via: options.via ?? "list", ...(late === null ? {} : { days_late: late }) },
+      { userId, id: eventId("followup_completed", reminderId, completedAt.toISOString()), occurredAt: completedAt }
+    );
+  }
 
   // Only the OPEN items. This used to set every linked item to done, which also
   // re-stamped `completedAt` on items finished days earlier — a silent rewrite of when
@@ -1300,10 +1624,13 @@ export async function completeReminder(
     )
     .returning();
 
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
+
   return {
     reminderId,
     previousStatus: reminder.status,
     closedActionItemIds: closed.map((row) => row.id),
+    ...(clearedFollowUp ? { clearedFollowUp } : {}),
   };
 }
 
@@ -1326,7 +1653,12 @@ export async function reopenReminder(
 
   await db
     .update(reminders)
-    .set({ status: snap.previousStatus })
+    // Reopened: no longer completed. (Never "done" here: `validCompletionSnapshot` refuses it.)
+    .set(
+      snap.previousStatus === "done"
+        ? { status: snap.previousStatus }
+        : { status: snap.previousStatus, completedAt: null }
+    )
     .where(and(eq(reminders.id, snap.reminderId), eq(reminders.userId, userId)));
 
   if (snap.closedActionItemIds.length > 0) {
@@ -1336,10 +1668,69 @@ export async function reopenReminder(
       .where(
         and(
           eq(actionItems.userId, userId),
+          // The ids come from the client: only this reminder's items, as completing it closed.
+          eq(actionItems.reminderId, snap.reminderId),
           inArray(actionItems.id, snap.closedActionItemIds)
         )
       );
   }
 
+  if (snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
+
   return { restored: true };
+}
+
+/**
+ * What `dismissReminder` changed. Deleting a reminder is a soft delete to `dismissed` —
+ * the status a note-batch undo already writes — so the row's `item_hash` keeps blocking a
+ * re-paste from recreating it, and so an Undo has something to put back.
+ */
+export type DismissSnapshot = {
+  reminderId: string;
+  previousStatus: string;
+  clearedFollowUp?: ClearedFollowUp;
+};
+
+export async function dismissReminder(
+  userId: string,
+  reminderId: string
+): Promise<DismissSnapshot | null> {
+  const db = await getDb();
+  const reminder = await db.query.reminders.findFirst({
+    where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
+    columns: { status: true, contactId: true, dueDate: true },
+  });
+  if (!reminder || reminder.status === "dismissed") return null;
+
+  await db
+    .update(reminders)
+    .set({ status: "dismissed" })
+    .where(and(eq(reminders.id, reminderId), eq(reminders.userId, userId)));
+
+  // One per reminder: a dismiss, restore and second dismiss is still "dismissed once".
+  track("followup_dismissed", { reminder_id: reminderId }, { userId, id: eventId("followup_dismissed", reminderId) });
+
+  const clearedFollowUp = await clearFollowUpOf(userId, reminder);
+  return { reminderId, previousStatus: reminder.status, ...(clearedFollowUp ? { clearedFollowUp } : {}) };
+}
+
+/** Reverse a `dismissReminder`, only while the reminder is still dismissed. */
+export async function restoreDismissedReminder(
+  userId: string,
+  snap: DismissSnapshot
+): Promise<{ restored: boolean }> {
+  const db = await getDb();
+  const restored = await db
+    .update(reminders)
+    .set({ status: snap.previousStatus })
+    .where(
+      and(
+        eq(reminders.id, snap.reminderId),
+        eq(reminders.userId, userId),
+        eq(reminders.status, "dismissed")
+      )
+    )
+    .returning(); // bare: a field selector breaks over the Db union
+  if (restored.length > 0 && snap.clearedFollowUp) await restoreFollowUp(userId, snap.clearedFollowUp);
+  return { restored: restored.length > 0 };
 }

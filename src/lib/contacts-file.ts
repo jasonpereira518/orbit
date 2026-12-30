@@ -1,5 +1,13 @@
 import Papa from "papaparse";
-import { isRoleEmail } from "@/lib/duplicates";
+import { bothNotes, isRoleEmail, linkedinSlug, phoneTail } from "@/lib/duplicates";
+import { headerFields } from "@/lib/imports/csv-header";
+import {
+  looksLikeConnectionsExport,
+  looksLikeMessagesExport,
+  stripLinkedInConnectionsPreamble,
+} from "@/lib/linkedin-connections";
+import { nameKey } from "@/lib/names/key";
+import { displayNameFor } from "@/lib/names/from-identifier";
 
 /**
  * Address-book file parsing: vCard (.vcf) and the contacts CSVs Google and Outlook export.
@@ -57,15 +65,10 @@ export class ContactsFileError extends Error {
 }
 
 /**
- * The largest file the browser will even read.
- *
- * Deliberately far above `MAX_CONTACTS_FILE_CHARS`, because the raw file is not what gets
- * uploaded: an iCloud or Android export embeds every contact photo as base64, and a few hundred
- * photos is tens of megabytes of pixels around a few hundred kilobytes of names.
- * `compactContactsFileText` strips those in the browser before anything is sent, so this only
- * has to stop someone feeding `file.text()` something absurd.
+ * The largest file the browser will even read. Lives in the dependency-free `import-constants`
+ * so the /imports page can read it without this module (and papaparse) in its first load.
  */
-export const MAX_CONTACTS_FILE_BYTES = 50 * 1024 * 1024;
+export { MAX_CONTACTS_FILE_BYTES } from "@/lib/imports/import-constants";
 
 /**
  * The most text the server actions will parse — measured after `compactContactsFileText`.
@@ -463,7 +466,7 @@ function rowFromParts(parts: {
   const family = tidy(parts.family);
   const assembled = tidy([given, tidy(parts.additional), family].filter(Boolean).join(" "));
   const email = parts.email.trim();
-  const fullName = tidy(parts.displayName) || assembled || (email ? email.split("@")[0] : "");
+  const fullName = displayNameFor({ name: tidy(parts.displayName) || assembled, email, linkedinUrl: parts.linkedinUrl });
   if (!fullName) return null;
   return {
     fullName,
@@ -596,6 +599,8 @@ const CSV_FIELDS = {
     "company name",
     "organization",
     "employer",
+    "associated company",
+    "account name",
   ],
   title: ["organization title", "organization 1 - title", "job title", "position"],
   email: [
@@ -606,6 +611,7 @@ const CSV_FIELDS = {
     "e-mail 2 address",
     "e-mail 3 address",
     "email 2",
+    "emails",
   ],
   phone: [
     "primary phone",
@@ -628,22 +634,17 @@ const CSV_FIELDS = {
   notes: ["notes", "note"],
 } as const;
 
-/** Headers a LinkedIn Connections export carries; "connected on" is the one nothing else has. */
-function looksLikeLinkedInConnections(head: string) {
-  return head.includes("first name") && head.includes("last name") && head.includes("connected on");
-}
-
-function looksLikeLinkedInMessages(head: string) {
-  return head.includes("conversation id") && head.includes("conversation title");
-}
-
 type HeaderIndex = Map<string, string>;
 
+/** Header name to column. `first_name`, `first-name` and `firstName` are found as "first name" too. */
 function headerIndex(fields: string[]): HeaderIndex {
   const index: HeaderIndex = new Map();
-  for (const field of fields) {
-    const key = field.trim().toLowerCase();
+  const add = (key: string, field: string) => {
     if (key && !index.has(key)) index.set(key, field);
+  };
+  for (const field of fields) add(field.trim().toLowerCase(), field);
+  for (const field of fields) {
+    add(field.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-\s]+/g, " ").trim().toLowerCase(), field);
   }
   return index;
 }
@@ -703,8 +704,10 @@ function numberedValues(
   return out;
 }
 
-function csvFormat(index: HeaderIndex): ContactsFileFormat {
-  const has = (key: string) => index.has(key);
+function csvFormat(fields: string[]): ContactsFileFormat {
+  // As the two exports write them: a hand-made `given_name` sheet is neither.
+  const names = new Set(fields.map((field) => field.trim().toLowerCase()));
+  const has = (key: string) => names.has(key);
   if (
     has("e-mail 1 - value") ||
     has("phone 1 - value") ||
@@ -720,21 +723,44 @@ function csvFormat(index: HeaderIndex): ContactsFileFormat {
   return "csv";
 }
 
+/**
+ * Whether these header fields describe people rather than something else entirely.
+ *
+ * Exported because detection asks the same question before it routes a dropped CSV here, and
+ * a second copy of the answer would be the drift this file just finished removing. It is
+ * deliberately permissive — one name or email column is enough — because the refusal it
+ * guards is the last resort, not a filter.
+ */
+export function looksLikeContactsCsv(fields: string[]): boolean {
+  const index = headerIndex(fields);
+  if (numberedColumns(fields, "e-mail").length > 0) return true;
+  return [
+    ...CSV_FIELDS.fullName,
+    ...CSV_FIELDS.firstName,
+    ...CSV_FIELDS.lastName,
+    ...CSV_FIELDS.email,
+  ].some((key) => index.has(key));
+}
+
 function parseContactsCsv(text: string): {
   format: ContactsFileFormat;
   rows: ContactsFileRow[];
   unnamed: number;
   malformed: number;
 } {
-  const head = text.slice(0, 5000).toLowerCase();
-  if (looksLikeLinkedInConnections(head)) {
+  // Field-based, not a substring scan of the first 5KB, so that one definition of "this is a
+  // LinkedIn export" serves both this refusal and the detection that routes a dropped file.
+  // The preamble strip is load-bearing: a real Connections.csv opens with three `Notes:` lines,
+  // so parsing it unstripped yields the preamble as the header and matches nothing.
+  const guardFields = headerFields(stripLinkedInConnectionsPreamble(text));
+  if (looksLikeConnectionsExport(guardFields)) {
     throw new ContactsFileError(
       "This looks like a LinkedIn Connections export — upload it on the LinkedIn connections card, which keeps each person’s profile link and when you connected"
     );
   }
-  if (looksLikeLinkedInMessages(head)) {
+  if (looksLikeMessagesExport(guardFields)) {
     throw new ContactsFileError(
-      "This looks like a LinkedIn Messages export — upload it on the Messages tab instead"
+      "This looks like a LinkedIn Messages export — upload it on the LinkedIn messages card instead"
     );
   }
 
@@ -744,16 +770,11 @@ function parseContactsCsv(text: string): {
   });
   const fields = (parsed.meta.fields ?? []).filter((f) => f.trim());
   const index = headerIndex(fields);
-  const format = csvFormat(index);
+  const format = csvFormat(fields);
 
   const emailColumns = numberedColumns(fields, "e-mail");
   const phoneColumns = numberedColumns(fields, "phone");
-  const recognised =
-    emailColumns.length > 0 ||
-    [...CSV_FIELDS.fullName, ...CSV_FIELDS.firstName, ...CSV_FIELDS.lastName, ...CSV_FIELDS.email].some(
-      (key) => index.has(key)
-    );
-  if (!recognised) {
+  if (!looksLikeContactsCsv(fields)) {
     const found = fields.length
       ? ` (it has ${fields.slice(0, 6).join(", ")}${fields.length > 6 ? "…" : ""})`
       : "";
@@ -763,7 +784,7 @@ function parseContactsCsv(text: string): {
   }
 
   const titleKeys: readonly string[] =
-    format === "csv" ? [...CSV_FIELDS.title, "title"] : CSV_FIELDS.title;
+    format === "csv" ? [...CSV_FIELDS.title, "title", "role"] : CSV_FIELDS.title;
   const urlHeaders = fields.filter((f) => /web ?site|web page|url|linkedin|profile/i.test(f));
 
   const rows: ContactsFileRow[] = [];
@@ -772,7 +793,8 @@ function parseContactsCsv(text: string): {
     // Numbered (Google) columns first, then the named ones (Outlook, a hand-made sheet). A
     // file only ever has one kind, so the order only matters for how ties are broken.
     const emails = numberedValues(record, emailColumns, cleanEmail);
-    const plainEmail = cleanEmail(firstMultiValue(cell(record, index, CSV_FIELDS.email)));
+    // One cell may list several ("a@x.com; b@y.com"): the first that is an address.
+    const plainEmail = cell(record, index, CSV_FIELDS.email).split(/:::|[;,]/).map(cleanEmail).find(Boolean);
     if (plainEmail) emails.push({ value: plainEmail, rank: Infinity });
     const phones = numberedValues(record, phoneColumns, (v) => v.trim());
     const plainPhone = firstMultiValue(cell(record, index, CSV_FIELDS.phone));
@@ -804,14 +826,6 @@ function parseContactsCsv(text: string): {
 // Shared
 // ---------------------------------------------------------------------------------------------
 
-function nameKey(value: string) {
-  return value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
 
 /**
  * Collapse contacts that appear more than once in the same file — common, because exports
@@ -834,7 +848,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   const keysOf = (row: ContactsFileRow) => {
     const email = row.email.toLowerCase();
-    const digits = row.phone.replace(/\D/g, "");
+    const digits = phoneTail(row.phone);
     return {
       email: email && !isRoleEmail(email) ? email : "",
       namePhone: digits.length >= 5 ? `${nameKey(row.fullName)}|${digits}` : "",
@@ -843,9 +857,10 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   for (const row of rows) {
     const keys = keysOf(row);
-    const existing =
-      (keys.email ? byEmail.get(keys.email) : undefined) ??
-      (keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined);
+    // Two profiles are two people, whatever else they share.
+    const existing = [keys.email ? byEmail.get(keys.email) : undefined, keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined].find(
+      (at) => at !== undefined && !(kept[at].linkedinUrl && row.linkedinUrl && linkedinSlug(kept[at].linkedinUrl) !== linkedinSlug(row.linkedinUrl))
+    );
 
     if (existing === undefined) {
       const at = kept.push({ ...row }) - 1;
@@ -856,6 +871,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
     merged++;
     const target = kept[existing];
+    target.notes = bothNotes(target.notes, row.notes);
     for (const field of Object.keys(target) as (keyof ContactsFileRow)[]) {
       if (!target[field] && row[field]) target[field] = row[field];
     }

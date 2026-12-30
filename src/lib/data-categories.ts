@@ -50,7 +50,7 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "insights",
     label: "AI suggestions and search index",
     description:
-      "Suggested edits, the closeness snapshot, and the embeddings behind search and chat. Orbit rebuilds these from whatever contacts remain.",
+      "Suggested edits, Radar’s list and what you did with it, the closeness snapshot, the embeddings behind search and chat, and AI answers Orbit saved to reuse. Orbit rebuilds these from whatever contacts remain.",
   },
   {
     id: "notes",
@@ -74,7 +74,7 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "connections",
     label: "Connected accounts",
     description:
-      "Gmail, Outlook, calendar subscriptions and event-provider tokens. Orbit stops syncing and you would reconnect from scratch.",
+      "Gmail, Outlook and iCloud connections, the meetings Orbit keeps from your calendars for the next two weeks, guest lookups, calendar subscriptions and event-provider tokens. Orbit stops syncing and you would reconnect from scratch.",
   },
   {
     id: "events",
@@ -96,13 +96,13 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "recruiters",
     label: "Recruiter links and messages",
     description:
-      "Recruiters you linked yourself to, your ratings of them, your drafts and sent messages, and the Gmail scan's watermark of how far it has read. The shared recruiter directory itself stays.",
+      "Recruiters you linked yourself to, your ratings of them, your drafts and sent messages, and the Gmail and Outlook scans' record of how far they have read. The shared recruiter directory itself stays.",
   },
   {
     id: "api",
     label: "API keys and webhooks",
     description:
-      "Personal API keys, webhook endpoints and their delivery log. Anything built against them stops working immediately.",
+      "Personal API keys, webhook endpoints and their delivery log, and the browsers allowed to show Orbit notifications. Anything built against them stops working immediately.",
   },
   {
     id: "activity",
@@ -175,3 +175,54 @@ export function lockedByImplication(
   for (const id of picked) out.delete(id);
   return out;
 }
+
+/** A unit of `purgeUserData`: a category, or the full-purge-only billing anonymisation. */
+export type PurgeStepKey = DataCategory | "billing";
+
+/** Attempts (the first run plus nightly resumes) before a purge run is marked failed. */
+export const PURGE_MAX_ATTEMPTS = 5;
+
+export function isDataCategory(value: string): value is DataCategory {
+  return (DATA_CATEGORY_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * The ordered steps for an already-expanded selection. `preferences` (the `user_settings`
+ * reset) always runs LAST, after billing, exactly as `purgeUserData` always has — the
+ * settings row is what every other step's bookkeeping hangs off.
+ */
+export function planPurgeSteps(
+  categories: readonly string[],
+  fullPurge: boolean
+): PurgeStepKey[] {
+  const selected = new Set(categories);
+  const steps: PurgeStepKey[] = DATA_CATEGORY_META.map((c) => c.id).filter(
+    (id) => id !== "preferences" && selected.has(id)
+  );
+  if (fullPurge) steps.push("billing");
+  if (selected.has("preferences")) steps.push("preferences");
+  return steps;
+}
+
+export type DisconnectProvider = "gmail" | "outlook" | "granola" | "notion";
+
+/**
+ * What "Also delete what Orbit imported from this account" deletes, as whole categories
+ * from the registry above, so the dialog can show each one's own label and description.
+ * Only categories an account actually fills and that stay within it: Gmail and Outlook both
+ * feed the recruiter scan. Neither offers `contacts` — that category is every contact, not
+ * "the ones this account imported".
+ */
+export const DISCONNECT_DELETE_CATEGORIES: Readonly<
+  Record<DisconnectProvider, readonly DataCategory[]>
+> = {
+  gmail: ["recruiters"],
+  outlook: ["recruiters"],
+  // Granola only adds to contacts and meetings, which stay: nothing of its own to offer.
+  granola: [],
+  // Same for Notion: pages become notes on contacts, rows become contacts, and both stay.
+  notion: [],
+};
+
+/** Where a user removes Orbit's Outlook access themselves (no app-side revoke exists). */
+export const MICROSOFT_ACCOUNT_URL = "https://myaccount.microsoft.com/";

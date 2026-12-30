@@ -1,15 +1,17 @@
+import { authErrorResponse, rateLimitGuard } from "@/lib/api/route-error";
+import { sameOriginGuard } from "@/lib/api/same-origin";
 import { NextResponse } from "next/server";
 import { MEETING_CHUNK_MAX_BYTES } from "@/lib/capture-limits";
-import { friendlyError, isMissingAiApiKeyError, MISSING_AI_API_KEY_MESSAGE } from "@/lib/errors";
-import { isPaywallError } from "@/lib/entitlements";
+import { chunkFailureResponse } from "@/lib/meeting-chunk-errors";
+import { reportedFailure } from "@/lib/report-error";
 import { ingestMeetingChunk } from "@/lib/meeting-sessions";
-import { requireUserForSurface } from "@/lib/plan-guards";
-import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { requireMeetingsUser } from "@/lib/plan-guards";
+import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
-// One chunk is one transcription, but the engine chain can fall through Wispr's 60s
-// deadline before Whisper even starts.
-export const maxDuration = 120;
+// One chunk is one transcription, whose own deadline is 90s (`TRANSCRIBE_TIMEOUT_MS`).
+// Deepgram (90 s) then the fallback engine (90 s) can both run for one chunk.
+export const maxDuration = 180;
 
 /**
  * One chunk of a live meeting: raw 16 kHz WAV in, its transcript out.
@@ -26,25 +28,24 @@ export const maxDuration = 120;
  * The custom header is also the CSRF guard: a cross-site form cannot set it, and a
  * cross-site `fetch` that does is preflighted and refused.
  *
- * Responses the recorder acts on: 200 stored (possibly a repeat), 409 another tab owns the
- * session, 410 the meeting was saved or discarded, 413 too big, 422 no transcription key
- * (stop retrying), 429 with Retry-After, 502 transcription failed (retry).
+ * Responses the recorder acts on: 200 stored (possibly a repeat), 402 this month's meeting
+ * hours are gone so recovery is refused too (stop retrying), 409 another tab owns the
+ * session, 410 the meeting was saved or discarded, 413 too big, 422 no usable
+ * transcription key — missing, rejected, out of credit or unknown model (stop retrying),
+ * 429 with Retry-After, 502 transcription failed (retry).
  */
 type Params = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, ctx: Params) {
   let userId: string;
   try {
-    userId = await requireUserForSurface("page.capture");
+    userId = await requireMeetingsUser();
   } catch (err) {
-    const status = isPaywallError(err) ? 403 : 401;
-    return NextResponse.json({ error: friendlyError(err, "Sign in to record a meeting") }, { status });
+    return authErrorResponse(err, "Sign in to record a meeting");
   }
 
-  const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== new URL(request.url).host) {
-    return NextResponse.json({ error: "Cross-origin upload refused" }, { status: 403 });
-  }
+  const refused = sameOriginGuard(request, { message: "Cross-origin upload refused" });
+  if (refused) return refused;
 
   const recorderId = request.headers.get("x-orbit-recorder");
   if (!recorderId) {
@@ -65,17 +66,8 @@ export async function POST(request: Request, ctx: Params) {
     return NextResponse.json({ error: "That chunk is too large" }, { status: 413 });
   }
 
-  try {
-    await consumeBucket("meetingChunk", userId, RATE_LIMITS.meetingChunk);
-  } catch (err) {
-    if (isRateLimitedError(err)) {
-      return NextResponse.json(
-        { error: err.message },
-        { status: 429, headers: { "Retry-After": String(err.retryAfterSec) } }
-      );
-    }
-    throw err;
-  }
+  const limited = await rateLimitGuard(() => consumeBucket("meetingChunk", userId, RATE_LIMITS.meetingChunk));
+  if (limited) return limited;
 
   let wav: Uint8Array | null = null;
   if (!silent) {
@@ -94,7 +86,10 @@ export async function POST(request: Request, ctx: Params) {
   try {
     const result = await ingestMeetingChunk(userId, id, meta, wav);
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      // 429 here is another upload of this same chunk mid-transcription: the recorder waits
+      // and retries, and then gets the stored segment back as a duplicate.
+      const headers = result.status === 429 ? { "Retry-After": String(result.retryAfterSec) } : undefined;
+      return NextResponse.json({ error: result.error }, { status: result.status, headers });
     }
     return NextResponse.json({
       seq: result.seq,
@@ -103,19 +98,19 @@ export async function POST(request: Request, ctx: Params) {
       duplicate: result.duplicate,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "";
-    // No key is not a transient failure: retrying every chunk of an hour-long call against
-    // it would be a thousand identical errors. 422 tells the recorder to stop and say so.
-    if (isMissingAiApiKeyError(message)) {
-      return NextResponse.json(
-        { error: MISSING_AI_API_KEY_MESSAGE, code: "no-transcription-key" },
-        { status: 422 }
-      );
+    // A key problem is terminal to the recorder: no key, one the provider refuses, an
+    // empty balance or a model it does not have fail every later chunk identically.
+    const refusal = chunkFailureResponse(err);
+    if (refusal.status === 422) {
+      return NextResponse.json(refusal.body, { status: 422 });
     }
-    return NextResponse.json(
-      { error: friendlyError(err, "Couldn’t transcribe that part of the meeting") },
-      { status: 502 }
-    );
+    // Anything else is retried by the recorder; report it so a failing provider is visible.
+    const failure = reportedFailure(err, "Couldn’t transcribe that part of the meeting", {
+      where: "route.meeting-chunk",
+      userId,
+      extra: { sessionId: id },
+    });
+    return NextResponse.json({ error: failure.error, ref: failure.ref }, { status: 502 });
   }
 }
 

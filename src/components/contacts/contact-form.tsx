@@ -1,24 +1,29 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { SimpleSelect } from "@/components/ui/select";
+import { DatePickerButton } from "@/components/ui/date-picker";
+import { useEffect, useRef, useState } from "react";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
 import {
-  createContact,
+  createContactDetailed,
   getContactFieldSuggestions,
   lookupLinkedInProfile,
   updateContact,
   type ContactFieldSuggestions,
   type ContactInput,
 } from "@/actions/contacts";
+import { queueContactWorkHistory } from "@/actions/contact-profile";
 import { MET_CONTEXTS, MET_CONTEXT_LABELS, type MetContext } from "@/lib/met-context";
 import { SuggestInput } from "@/components/contacts/suggest-input";
 import { Button } from "@/components/ui/button";
+import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { prefersReducedMotion } from "@/lib/motion-preference";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 const EMPTY_SUGGESTIONS: ContactFieldSuggestions = {
@@ -42,12 +47,30 @@ function looksLikeLinkedInProfile(url: string) {
   }
 }
 
+/** The fields a LinkedIn lookup can fill, and how it fills them. */
+const FILL_KEYS = ["title", "company", "location", "school", "email", "linkedinUrl"] as const;
+type FillKey = (typeof FILL_KEYS)[number];
+type FillProfile = Partial<Record<FillKey, string | null>>;
+
+function mergeProfile<F extends Record<FillKey, string>>(f: F, profile: FillProfile): F {
+  const next = { ...f };
+  // Role is the primary autofill; always take LinkedIn title when present.
+  if (profile.title) next.title = profile.title;
+  if (profile.company && !f.company.trim()) next.company = profile.company;
+  if (profile.location && !f.location.trim()) next.location = profile.location;
+  if (profile.school && !f.school.trim()) next.school = profile.school;
+  if (profile.email && !f.email.trim()) next.email = profile.email;
+  if (profile.linkedinUrl) next.linkedinUrl = profile.linkedinUrl;
+  return next;
+}
+
 export function ContactForm({
   initial,
   contactId,
   className,
   onSuccess,
   redirectOnSuccess = true,
+  compact = false,
 }: {
   initial?: Partial<ContactInput> & { tags?: string[] };
   contactId?: string;
@@ -55,11 +78,22 @@ export function ContactForm({
   onSuccess?: (contact: { id: string }) => void;
   /** Set to false when embedding the form somewhere that manages its own navigation (e.g. the setup wizard). */
   redirectOnSuccess?: boolean;
+  /**
+   * Just who they are and how you met, in three rows: onboarding's "add someone by hand"
+   * has to fit one screen. Everything else is on the profile afterwards.
+   */
+  compact?: boolean;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedTransition();
   const [lookingUp, setLookingUp] = useState(false);
+  // A save that failed on the server. The toast can time out or be missed; this stays by the
+  // button until the next attempt.
+  const [formError, setFormError] = useState<string | null>(null);
   const lastLookupUrl = useRef<string>("");
+  // The LinkedIn URL the contact had when the form opened, so a save only searches for work
+  // history when the profile is new or changed — not on every edit of an unrelated field.
+  const initialLinkedInUrl = useRef((initial?.linkedinUrl || "").trim());
   const [suggestions, setSuggestions] =
     useState<ContactFieldSuggestions>(EMPTY_SUGGESTIONS);
   const [form, setForm] = useState({
@@ -78,6 +112,8 @@ export function ContactForm({
     phone: initial?.phone || "",
     linkedinUrl: initial?.linkedinUrl || "",
     website: initial?.website || "",
+    blueskyHandle: initial?.blueskyHandle || "",
+    mastodonAcct: initial?.mastodonAcct || "",
     notes: initial?.notes || "",
     industry: initial?.industry || "",
     sharedInterests: (initial?.sharedInterests || []).join("\n"),
@@ -122,6 +158,21 @@ export function ContactForm({
     };
   }, []);
 
+  // The form as last rendered, for diffing a LinkedIn fill against what the user sees.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  });
+  // Fields the last LinkedIn fill changed get a gold wash that fades (`.fill-wash`); the class
+  // alternates with each fill so a second one replays. Under reduced motion it is a still tint
+  // that clears when the field is focused.
+  const [wash, setWash] = useState<{ keys: ReadonlySet<FillKey>; n: number }>(() => ({
+    keys: new Set(),
+    n: 0,
+  }));
+  const washed = (key: FillKey) =>
+    wash.keys.has(key) ? (wash.n % 2 ? "fill-wash" : "fill-wash-alt") : undefined;
+
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
@@ -148,6 +199,18 @@ export function ContactForm({
     });
   }
 
+  /**
+   * A saved LinkedIn URL is a LinkedIn pull: queue a web search for their work history.
+   * Returns at once; the history lands on the profile when the search finishes.
+   * Best-effort — the contact itself is already saved.
+   */
+  async function queueWorkHistory(savedId: string, linkedinUrl: string | undefined) {
+    const url = linkedinUrl?.trim();
+    if (!url || url === initialLinkedInUrl.current) return;
+    initialLinkedInUrl.current = url;
+    await queueContactWorkHistory(savedId).catch(() => null);
+  }
+
   async function autofillFromLinkedIn(url: string) {
     const trimmed = url.trim();
     if (!looksLikeLinkedInProfile(trimmed)) return;
@@ -156,28 +219,29 @@ export function ContactForm({
     lastLookupUrl.current = trimmed;
     setLookingUp(true);
     try {
-      const profile = await lookupLinkedInProfile({
+      const result = await lookupLinkedInProfile({
         linkedinUrl: trimmed,
         fullName: form.fullName,
         email: form.email,
       });
+      if (!result.ok) {
+        lastLookupUrl.current = "";
+        toast.error(result.error);
+        return;
+      }
+      const profile = result.value;
       if (!profile) {
         toast.message("Couldn’t find a matching LinkedIn profile");
         return;
       }
 
-      setForm((f) => {
-        const next = { ...f };
-        // Role is the primary autofill; always take LinkedIn title when present.
-        if (profile.title) next.title = profile.title;
-        if (profile.company && !f.company.trim()) next.company = profile.company;
-        if (profile.location && !f.location.trim())
-          next.location = profile.location;
-        if (profile.school && !f.school.trim()) next.school = profile.school;
-        if (profile.email && !f.email.trim()) next.email = profile.email;
-        if (profile.linkedinUrl) next.linkedinUrl = profile.linkedinUrl;
-        return next;
-      });
+      const before = formRef.current;
+      const after = mergeProfile(before, profile);
+      setForm((f) => mergeProfile(f, profile));
+      setWash((w) => ({
+        keys: new Set(FILL_KEYS.filter((k) => after[k] !== before[k])),
+        n: w.n + 1,
+      }));
 
       if (profile.title) {
         toast.success(`Role filled: ${profile.title}`);
@@ -197,11 +261,17 @@ export function ContactForm({
   return (
     <form
       className={cn(
-        "space-y-4 rounded-2xl border border-border/70 bg-card p-6",
+        "space-y-4 panel p-6",
         className
       )}
+      onFocus={(e) => {
+        const key = (e.target as HTMLElement).dataset.fill as FillKey | undefined;
+        if (!key || !wash.keys.has(key) || !prefersReducedMotion()) return;
+        setWash((w) => ({ ...w, keys: new Set([...w.keys].filter((k) => k !== key)) }));
+      }}
       onSubmit={(e) => {
         e.preventDefault();
+        setFormError(null);
         start(async () => {
           try {
             const payload: ContactInput = {
@@ -218,6 +288,8 @@ export function ContactForm({
               phone: form.phone.trim(),
               linkedinUrl: form.linkedinUrl.trim(),
               website: form.website.trim(),
+              blueskyHandle: form.blueskyHandle.trim(),
+              mastodonAcct: form.mastodonAcct.trim(),
               notes: form.notes.trim(),
               industry: form.industry.trim(),
               sharedInterests: form.sharedInterests
@@ -241,250 +313,343 @@ export function ContactForm({
             };
             if (contactId) {
               await updateContact(contactId, payload);
+              await queueWorkHistory(contactId, payload.linkedinUrl);
               toast.success("Contact updated");
               onSuccess?.({ id: contactId });
               if (redirectOnSuccess) router.push(`/contacts/${contactId}`);
             } else {
-              const c = await createContact(payload);
-              toast.success("Added to your orbit");
+              // The detailed action says whether this made a new person or landed on one
+              // already here, so the toast can tell the truth about which happened.
+              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
+              await queueWorkHistory(c.id, payload.linkedinUrl);
+              toast.success(outcome === "created" ? TOAST_COPY.contactAdded : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
             }
-            router.refresh();
+            // An update revalidates `/contacts/{id}` (the profile this form edits on) and a
+            // redirect fetches the new page, so either way the fresh render has arrived. Only a
+            // create that stays put (onboarding) has nothing re-rendered for it (SRV-1).
+            if (!contactId && !redirectOnSuccess) router.refresh();
           } catch (err) {
-            toast.error(friendlyError(err, TOAST_COPY.saveFailed));
+            const message = friendlyError(err, TOAST_COPY.saveFailed);
+            toast.error(message);
+            setFormError(message);
           }
         });
       }}
     >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Full name" required>
-          <Input
-            required
-            value={form.fullName}
-            onChange={(e) => set("fullName", e.target.value)}
-            placeholder="Jason Pereira"
-          />
-        </Field>
-        <Field label="Preferred name">
-          <Input
-            value={form.preferredName}
-            onChange={(e) => set("preferredName", e.target.value)}
-            placeholder="Jason"
-          />
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          label="LinkedIn URL"
-          hint={
-            lookingUp
-              ? "Looking up profile…"
-              : "Paste a profile URL to autofill role"
-          }
-        >
-          <Input
-            type="url"
-            value={form.linkedinUrl}
-            onChange={(e) => {
-              lastLookupUrl.current = "";
-              set("linkedinUrl", e.target.value);
-            }}
-            onBlur={(e) => {
-              void autofillFromLinkedIn(e.target.value);
-            }}
-            placeholder="https://linkedin.com/in/..."
-            disabled={lookingUp}
-          />
-        </Field>
-        <Field label="Website">
-          <Input
-            type="url"
-            value={form.website}
-            onChange={(e) => set("website", e.target.value)}
-            placeholder="https://jasonpereira.live"
-          />
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Company">
-          <Input
-            value={form.company}
-            onChange={(e) => set("company", e.target.value)}
-            placeholder="Amazon Web Services (AWS)"
-          />
-        </Field>
-        <Field label="Role" hint="Autofills from LinkedIn when available">
-          <Input
-            value={form.title}
-            onChange={(e) => set("title", e.target.value)}
-            placeholder="Solutions Architect intern"
-          />
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Location">
-          <SuggestInput
-            value={form.location}
-            onChange={(v) => set("location", v)}
-            onSelect={selectLocation}
-            suggestions={suggestions.locations}
-            placeholder="New York, NY"
-          />
-        </Field>
-        <Field label="School">
-          <SuggestInput
-            value={form.school}
-            onChange={(v) => set("school", v)}
-            onSelect={selectSchool}
-            suggestions={suggestions.schools}
-            placeholder="Columbia University"
-          />
-        </Field>
-      </div>
-      <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4">
-        <div>
-          <p className="text-sm font-medium text-ink">How you met</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Context, when it happened, and any details you want to remember.
-          </p>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Context">
-            <select
-              className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-              value={form.metContext}
-              onChange={(e) =>
-                set("metContext", e.target.value as MetContext | "")
-              }
-            >
-              <option value="">Select…</option>
-              {MET_CONTEXTS.map((value) => (
-                <option key={value} value={value}>
-                  {MET_CONTEXT_LABELS[value]}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Date met">
+      {compact ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Full name" required>
+              <Input
+                autoComplete="off"
+                required
+                value={form.fullName}
+                onChange={(e) => set("fullName", e.target.value)}
+                placeholder="Full name"
+              />
+            </Field>
+            <Field label="LinkedIn URL" description={lookingUp ? "Looking up profile…" : "Paste a profile URL to autofill role"}>
+              <Input
+                autoComplete="off"
+                type="url"
+                value={form.linkedinUrl}
+                data-fill="linkedinUrl"
+                className={washed("linkedinUrl")}
+                onChange={(e) => {
+                  lastLookupUrl.current = "";
+                  set("linkedinUrl", e.target.value);
+                }}
+                onBlur={(e) => {
+                  void autofillFromLinkedIn(e.target.value);
+                }}
+                placeholder="https://linkedin.com/in/..."
+                disabled={lookingUp}
+              />
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Company">
+              <Input
+                autoComplete="off"
+                value={form.company}
+                data-fill="company"
+                className={washed("company")}
+                onChange={(e) => set("company", e.target.value)}
+                placeholder="Company"
+              />
+            </Field>
+            <Field label="Role">
+              <Input
+                autoComplete="off"
+                value={form.title}
+                data-fill="title"
+                className={washed("title")}
+                onChange={(e) => set("title", e.target.value)}
+                placeholder="Role"
+              />
+            </Field>
+          </div>
+          <Field label="How you met">
             <Input
-              type="date"
-              value={form.dateMet}
-              onChange={(e) => set("dateMet", e.target.value)}
+              autoComplete="off"
+              value={form.howMet}
+              onChange={(e) => set("howMet", e.target.value)}
+              placeholder="Google NYC event, introduced by Alex…"
+            />
+          </Field>
+        </>
+      ) : (
+        <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Full name" required>
+            <Input
+              autoComplete="off"
+              required
+              value={form.fullName}
+              onChange={(e) => set("fullName", e.target.value)}
+              placeholder="Full name"
+            />
+          </Field>
+          <Field label="Preferred name">
+            <Input
+              autoComplete="off"
+              value={form.preferredName}
+              onChange={(e) => set("preferredName", e.target.value)}
+              placeholder="Preferred name"
             />
           </Field>
         </div>
-        <Field label="Details">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="LinkedIn URL"
+            description={
+              lookingUp
+                ? "Looking up profile…"
+                : "Paste a profile URL to autofill role"
+            }
+          >
+            <Input
+              autoComplete="off"
+              type="url"
+              value={form.linkedinUrl}
+                data-fill="linkedinUrl"
+                className={washed("linkedinUrl")}
+              onChange={(e) => {
+                lastLookupUrl.current = "";
+                set("linkedinUrl", e.target.value);
+              }}
+              onBlur={(e) => {
+                void autofillFromLinkedIn(e.target.value);
+              }}
+              placeholder="https://linkedin.com/in/..."
+              disabled={lookingUp}
+            />
+          </Field>
+          <Field label="Website">
+            <Input
+              autoComplete="off"
+              type="url"
+              value={form.website}
+              onChange={(e) => set("website", e.target.value)}
+              placeholder="https://jasonpereira.live"
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Bluesky">
+            <Input
+              autoComplete="off"
+              value={form.blueskyHandle}
+              onChange={(e) => set("blueskyHandle", e.target.value)}
+              placeholder="name.bsky.social"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </Field>
+          <Field label="Mastodon">
+            <Input
+              autoComplete="off"
+              value={form.mastodonAcct}
+              onChange={(e) => set("mastodonAcct", e.target.value)}
+              placeholder="name@mastodon.social"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Company">
+            <Input
+              autoComplete="off"
+              value={form.company}
+                data-fill="company"
+                className={washed("company")}
+              onChange={(e) => set("company", e.target.value)}
+              placeholder="Company"
+            />
+          </Field>
+          <Field label="Role" description="Autofills from LinkedIn when available">
+            <Input
+              autoComplete="off"
+              value={form.title}
+                data-fill="title"
+                className={washed("title")}
+              onChange={(e) => set("title", e.target.value)}
+              placeholder="Role"
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Location">
+            <SuggestInput
+              value={form.location}
+              data-fill="location"
+              className={washed("location")}
+              onChange={(v) => set("location", v)}
+              onSelect={selectLocation}
+              suggestions={suggestions.locations}
+              placeholder="New York, NY"
+            />
+          </Field>
+          <Field label="School">
+            <SuggestInput
+              value={form.school}
+              data-fill="school"
+              className={washed("school")}
+              onChange={(v) => set("school", v)}
+              onSelect={selectSchool}
+              suggestions={suggestions.schools}
+              placeholder="School"
+            />
+          </Field>
+        </div>
+        <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4">
+          <div>
+            <p className="text-sm font-medium text-ink">How you met</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Context, when it happened, and any details you want to remember.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Context">
+              <SimpleSelect
+                value={form.metContext}
+                onValueChange={(v) => set("metContext", v as MetContext | "")}
+                placeholder="Select…"
+                options={[
+                  { value: "", label: "Not set" },
+                  ...MET_CONTEXTS.map((value) => ({ value, label: MET_CONTEXT_LABELS[value] })),
+                ]}
+              />
+            </Field>
+            <Field label="Date met">
+              <DatePickerButton
+                value={form.dateMet || null}
+                onSelect={(ymd) => set("dateMet", ymd)}
+                onClear={() => set("dateMet", "")}
+                className="w-full justify-start font-normal"
+              />
+            </Field>
+          </div>
+          <Field label="Details">
+            <Textarea
+              rows={2}
+              value={form.howMet}
+              onChange={(e) => set("howMet", e.target.value)}
+              placeholder="Google NYC event, introduced by Alex, coffee chat about internships…"
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Email">
+            <Input
+              autoComplete="off"
+              type="email"
+              value={form.email}
+                data-fill="email"
+                className={washed("email")}
+              onChange={(e) => set("email", e.target.value)}
+              placeholder="jason@orbit.com"
+            />
+          </Field>
+          <Field label="Phone">
+            <Input
+              autoComplete="off"
+              type="tel"
+              value={form.phone}
+              onChange={(e) => set("phone", e.target.value)}
+              placeholder="+1 555 123 4567"
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Strength (1–5)">
+            <Input
+              autoComplete="off"
+              type="number"
+              min={1}
+              max={5}
+              value={form.relationshipScore}
+              onChange={(e) => {
+                setStrengthRated(true);
+                set("relationshipScore", Number(e.target.value));
+              }}
+            />
+          </Field>
+          <Field label="Priority (0–3)">
+            <Input
+              autoComplete="off"
+              type="number"
+              min={0}
+              max={3}
+              value={form.priorityLevel}
+              onChange={(e) => set("priorityLevel", Number(e.target.value))}
+            />
+          </Field>
+        </div>
+        <Field label="Industry">
+          <Input
+            autoComplete="off"
+            value={form.industry}
+            onChange={(e) => set("industry", e.target.value)}
+            placeholder="Cloud computing, venture capital…"
+          />
+        </Field>
+        <Field label="Shared interests (one per line)">
           <Textarea
-            rows={2}
-            value={form.howMet}
-            onChange={(e) => set("howMet", e.target.value)}
-            placeholder="Google NYC event, introduced by Alex, coffee chat about internships…"
+            rows={3}
+            value={form.sharedInterests}
+            onChange={(e) => set("sharedInterests", e.target.value)}
+            placeholder={"AI agents\nClimbing\nStartups"}
           />
         </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Email">
+        <Field label="Tags (comma-separated)">
           <Input
-            type="email"
-            value={form.email}
-            onChange={(e) => set("email", e.target.value)}
-            placeholder="jason@orbit.com"
+            autoComplete="off"
+            value={form.tagNames}
+            onChange={(e) => set("tagNames", e.target.value)}
+            placeholder="AI, OpenAI, internship"
           />
         </Field>
-        <Field label="Phone">
-          <Input
-            type="tel"
-            value={form.phone}
-            onChange={(e) => set("phone", e.target.value)}
-            placeholder="+1 555 123 4567"
+        <Field label="Notes">
+          <Textarea
+            rows={4}
+            value={form.notes}
+            onChange={(e) => set("notes", e.target.value)}
           />
         </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Strength (1–5)">
-          <Input
-            type="number"
-            min={1}
-            max={5}
-            value={form.relationshipScore}
-            onChange={(e) => {
-              setStrengthRated(true);
-              set("relationshipScore", Number(e.target.value));
-            }}
-          />
-        </Field>
-        <Field label="Priority (0–3)">
-          <Input
-            type="number"
-            min={0}
-            max={3}
-            value={form.priorityLevel}
-            onChange={(e) => set("priorityLevel", Number(e.target.value))}
-          />
-        </Field>
-      </div>
-      <Field label="Industry">
-        <Input
-          value={form.industry}
-          onChange={(e) => set("industry", e.target.value)}
-          placeholder="Cloud computing, venture capital…"
-        />
-      </Field>
-      <Field label="Shared interests (one per line)">
-        <Textarea
-          rows={3}
-          value={form.sharedInterests}
-          onChange={(e) => set("sharedInterests", e.target.value)}
-          placeholder={"AI agents\nClimbing\nStartups"}
-        />
-      </Field>
-      <Field label="Tags (comma-separated)">
-        <Input
-          value={form.tagNames}
-          onChange={(e) => set("tagNames", e.target.value)}
-          placeholder="AI, OpenAI, internship"
-        />
-      </Field>
-      <Field label="Notes">
-        <Textarea
-          rows={4}
-          value={form.notes}
-          onChange={(e) => set("notes", e.target.value)}
-        />
-      </Field>
+        </>
+      )}
+      <FormError>{formError}</FormError>
       <Button
         type="submit"
         disabled={pending || lookingUp}
         className="bg-primary text-primary-foreground hover:bg-primary/90"
       >
-        {pending ? "Saving…" : contactId ? "Save changes" : "Create contact"}
+        {pending ? "Saving…" : contactId ? "Save" : "Add contact"}
       </Button>
     </form>
-  );
-}
-
-function Field({
-  label,
-  children,
-  required,
-  hint,
-}: {
-  label: string;
-  children: React.ReactNode;
-  required?: boolean;
-  hint?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label>
-        {label}
-        {required ? " *" : ""}
-      </Label>
-      {children}
-      {hint ? (
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      ) : null}
-    </div>
   );
 }

@@ -106,11 +106,45 @@ async function main() {
   );
   check("an empty URL is not fetchable", isUnfetchableImageUrl("  "));
 
+  // ---- Tier 1: Direct LinkedIn public profile scrape succeeds (100% free) ------
+  const DIRECT_PHOTO = "https://media.licdn.com/dms/image/v2/D4E03AQ/profile-displayphoto-shrink_800_800/profile-displayphoto-shrink_800_800/0/1?e=1";
+  const DIRECT_HTML = `<html><head><meta property="og:image" content="${DIRECT_PHOTO}"></head><body></body></html>`;
+
+  await withFetch(
+    (url) => {
+      if (url.includes("linkedin.com/in/")) {
+        return new Response(DIRECT_HTML, { status: 200, headers: { "Content-Type": "text/html" } });
+      }
+      if (url.includes("media.licdn.com")) {
+        return jpegResponse();
+      }
+      return new Response(null, { status: 500 });
+    },
+    async (calls) => {
+      const stored = await fetchLinkedInPhotoUrl("tier-direct", LINKEDIN_URL, null);
+      check(
+        "direct scraper resolves a photo",
+        Boolean(stored?.startsWith("data:image/")),
+        String(stored).slice(0, 48)
+      );
+      check(
+        "direct LinkedIn profile was fetched",
+        calls.some((u) => u.includes("linkedin.com/in/")),
+        calls.join(", ")
+      );
+      check(
+        "neither unavatar nor microlink was touched on direct hit",
+        !calls.some((u) => u.includes("unavatar.io") || u.includes("api.microlink.io")),
+        calls.join(", ")
+      );
+    }
+  );
+
   // ---- Free tier succeeds: no metered quota is spent ----------------------------
   await withFetch(
     (url) => (url.includes("unavatar.io") ? jpegResponse() : new Response(null, { status: 500 })),
     async (calls) => {
-      const stored = await fetchLinkedInPhotoUrl("tier-1", LINKEDIN_URL);
+      const stored = await fetchLinkedInPhotoUrl("tier-1", LINKEDIN_URL, null);
       check(
         "the free tier resolves a photo",
         Boolean(stored?.startsWith("data:image/")),
@@ -143,7 +177,7 @@ async function main() {
       return jpegResponse();
     },
     async (calls) => {
-      const stored = await fetchLinkedInPhotoUrl("tier-2", LINKEDIN_URL);
+      const stored = await fetchLinkedInPhotoUrl("tier-2", LINKEDIN_URL, null);
       check(
         "microlink still backs up a free-tier miss",
         Boolean(stored?.startsWith("data:image/")),
@@ -267,7 +301,7 @@ async function main() {
       let thrown: unknown = null;
       let stored: string | null = null;
       try {
-        stored = await fetchLinkedInPhotoUrl("quota-1", LINKEDIN_URL);
+        stored = await fetchLinkedInPhotoUrl("quota-1", LINKEDIN_URL, null);
       } catch (err) {
         thrown = err;
       }
@@ -279,7 +313,7 @@ async function main() {
 
       const before = calls.filter((u) => u.includes("unavatar.io")).length;
       try {
-        await fetchLinkedInPhotoUrl("quota-2", LINKEDIN_URL);
+        await fetchLinkedInPhotoUrl("quota-2", LINKEDIN_URL, null);
       } catch {
         // expected: still deferred
       }
@@ -333,6 +367,54 @@ async function main() {
     }
   );
   check("a genuine miss IS cooldown-stamped", marked2.includes("miss-1"));
+
+  // A source the caller could not stand up at all is the same situation as a quota refusal:
+  // that contact never got a real look, so it must stay retryable. This is what turned an
+  // expired Google token into a 500 for the whole batch before — the pre-flight index build
+  // threw outside the per-contact guard.
+  const marked3: string[] = [];
+  const unavailable = await runAvatarBackfillBatch(
+    [{ id: "no-index-1", linkedinUrl: null, email: "someone@example.com", remoteUrl: null }],
+    {
+      deadline: Date.now() + 5_000,
+      persistRemote: async () => null,
+      resolveLinkedIn: async () => null,
+      resolveGravatar: async () => null,
+      save: async () => {},
+      markChecked: async (id) => void marked3.push(id),
+      sourcesUnavailable: { connectedAccount: true },
+    }
+  );
+  check(
+    "a contact whose connected-account index never built is NOT cooldown-stamped",
+    marked3.length === 0,
+    `markChecked called for ${marked3.join(",")}`
+  );
+  check(
+    "…and is not handed back as a skipId",
+    unavailable.failedIds.length === 0,
+    unavailable.failedIds.join(",")
+  );
+
+  // The flag is scoped to the contacts that source could have answered for — without this
+  // check the fix would pass just as well if it disabled the cooldown for everyone.
+  const marked4: string[] = [];
+  await runAvatarBackfillBatch(
+    [{ id: "no-email-1", linkedinUrl: LINKEDIN_URL, email: null, remoteUrl: null }],
+    {
+      deadline: Date.now() + 5_000,
+      persistRemote: async () => null,
+      resolveLinkedIn: async () => null,
+      resolveGravatar: async () => null,
+      save: async () => {},
+      markChecked: async (id) => void marked4.push(id),
+      sourcesUnavailable: { connectedAccount: true },
+    }
+  );
+  check(
+    "a contact that source could never have answered for IS still stamped",
+    marked4.includes("no-email-1")
+  );
 
   if (failures > 0) {
     console.error(`\n${failures} avatar tier check(s) failed`);

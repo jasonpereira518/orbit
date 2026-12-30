@@ -9,17 +9,20 @@
  * decision is written to the server as it is made; the deck itself keeps only the
  * per-card drafts (what you edited) and the animation state.
  */
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion, useDragControls, useMotionValue, useReducedMotion, useTransform, type PanInfo } from "motion/react";
+import { AnimatePresence, motion, useDragControls, useMotionValue, useTransform, type PanInfo } from "motion/react";
+import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
 import { ArrowLeft, Check, Clock, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DecisionStamp } from "@/components/capture/review/decision-stamp";
 import { PersonCardBody, type PersonDraft } from "@/components/capture/review/person-card";
 import { PlanetBadge } from "@/components/capture/review/planet-badge";
 import { clampCloseness } from "@/lib/capture/closeness";
-import { planetForIndex } from "@/lib/capture/planets";
-import { defaultMergeId, parseTagNames, peopleDecisions } from "@/lib/capture/review-reducer";
-import type { BulkNotePersonPreview, CaptureDecision, CaptureDecisionKind, CaptureDecisions } from "@/lib/capture/types";
+import { summaryToTakeaways } from "@/lib/capture/person-enrichment";
+import { planetForCloseness } from "@/lib/capture/planets";
+import { clearVerdict, defaultMergeId, parseTagNames, peopleDecisions } from "@/lib/capture/review-reducer";
+import type { BulkNotePersonPreview, CaptureDecision, CaptureDecisionKind, CaptureDecisions, CapturePendingCard } from "@/lib/capture/types";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
 import { DUR, EASE_HOUSE, SPRING_PILL } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -27,7 +30,10 @@ import { cn } from "@/lib/utils";
 const COMMIT_DISTANCE = 120;
 const COMMIT_VELOCITY = 600;
 
-export function draftFromItem(item: BulkNotePersonPreview, decision: CaptureDecision | undefined, preferredContactId?: string | null): PersonDraft {
+/** How long a card's edits sit before they are written to the job, so a reload brings them back. */
+const DRAFT_SAVE_DELAY_MS = 600;
+
+export function draftFromItem(item: BulkNotePersonPreview, decision: CaptureDecision | CapturePendingCard | undefined, preferredContactId?: string | null): PersonDraft {
   const edits = decision?.edits ?? {};
   return {
     fields: {
@@ -36,10 +42,34 @@ export function draftFromItem(item: BulkNotePersonPreview, decision: CaptureDeci
       role: edits.role ?? item.parsed.role ?? "",
       metAt: edits.metAt ?? item.parsed.met_at ?? "",
       tags: (decision?.tagNames?.length ? decision.tagNames : item.parsed.tags ?? []).join(", "),
-      summary: edits.summary ?? item.parsed.summary ?? "",
+      // A decision from before takeaways existed carries a `summary` edit instead.
+      takeaways:
+        edits.takeaways ??
+        (edits.summary != null ? summaryToTakeaways(edits.summary) : null) ??
+        (item.parsed.takeaways?.length ? item.parsed.takeaways : summaryToTakeaways(item.parsed.summary)),
+      personalDetails: edits.personalDetails ?? item.parsed.personal_details ?? [],
+      work: (() => {
+        const w = edits.work !== undefined ? edits.work : (item.parsed.work ?? null);
+        return {
+          team: w?.team ?? "",
+          building: w?.building ?? "",
+          priorities: w?.priorities ?? [],
+          hiring: w?.hiring ?? "",
+          lookingFor: w?.looking_for ?? "",
+        };
+      })(),
+      phone: edits.phone ?? item.parsed.phone ?? "",
+      xHandle: edits.xHandle ?? item.parsed.x_handle ?? "",
+      website: edits.website ?? item.parsed.website ?? "",
+      school: edits.school ?? item.parsed.school ?? "",
+      industry: edits.industry ?? item.parsed.industry ?? "",
+      email: edits.email ?? item.parsed.email ?? "",
+      linkedinUrl: edits.linkedinUrl ?? item.parsed.linkedin_url ?? "",
+      location: edits.location ?? item.parsed.location ?? "",
     },
     mergeContactId: decision ? decision.mergeContactId : defaultMergeId(item, preferredContactId),
     closeness: clampCloseness(decision?.relationshipScore ?? item.parsed.relationship_score_suggestion),
+    closenessChosen: decision?.closenessChosen ?? false,
   };
 }
 
@@ -49,13 +79,30 @@ export function decisionFromDraft(kind: CaptureDecisionKind, index: number, draf
     index,
     mergeContactId: draft.mergeContactId,
     relationshipScore: draft.closeness,
+    closenessChosen: draft.closenessChosen ?? false,
     tagNames: parseTagNames(draft.fields.tags),
     edits: {
       name: draft.fields.name.trim() || null,
       company: draft.fields.company.trim() || null,
       role: draft.fields.role.trim() || null,
       metAt: draft.fields.metAt.trim() || null,
-      summary: draft.fields.summary.trim() || null,
+      takeaways: draft.fields.takeaways.map((t) => t.trim()).filter(Boolean),
+      personalDetails: draft.fields.personalDetails.map((t) => t.trim()).filter(Boolean),
+      work: {
+        team: draft.fields.work.team.trim() || null,
+        building: draft.fields.work.building.trim() || null,
+        priorities: draft.fields.work.priorities.map((t) => t.trim()).filter(Boolean),
+        hiring: draft.fields.work.hiring.trim() || null,
+        looking_for: draft.fields.work.lookingFor.trim() || null,
+      },
+      phone: draft.fields.phone.trim() || null,
+      xHandle: draft.fields.xHandle.trim() || null,
+      website: draft.fields.website.trim() || null,
+      school: draft.fields.school.trim() || null,
+      industry: draft.fields.industry.trim() || null,
+      email: draft.fields.email.trim() || null,
+      linkedinUrl: draft.fields.linkedinUrl.trim() || null,
+      location: draft.fields.location.trim() || null,
     },
     decidedAt: new Date().toISOString(),
   };
@@ -89,7 +136,9 @@ export function PersonDeck({
   preferredContactId,
   lockedName,
   onDecide,
+  onDecideBulk,
   onBack,
+  onSaveDraft,
   onStartOver,
 }: {
   items: BulkNotePersonPreview[];
@@ -99,14 +148,25 @@ export function PersonDeck({
   preferredContactId?: string | null;
   lockedName?: string | null;
   onDecide: (key: string, decision: CaptureDecision) => void;
-  /** Reopen the previous card (its decision is cleared). */
+  onDecideBulk?: (decisions: Record<string, CaptureDecision>) => void;
+  /** Reopen the previous card (its verdict is cleared; what was edited on it stays). */
   onBack: (key: string) => void;
+  /** A card edited but not yet decided, a moment after the last keystroke — stored so a reload keeps it. */
+  onSaveDraft?: (key: string, card: CapturePendingCard) => void;
   /** Abandon the whole capture. */
   onStartOver?: () => void;
 }) {
   const people = peopleDecisions(decisions);
   const [drafts, setDrafts] = useState<Record<string, PersonDraft>>({});
-  const reduced = useReducedMotion() ?? false;
+  // ponytail: a pending save is dropped, not flushed, when the deck goes away — the last
+  // 600ms of typing before leaving the page is the ceiling. Flush on pagehide if that bites.
+  const draftSave = useRef<number | null>(null);
+  const dropDraftSave = useCallback(() => {
+    if (draftSave.current !== null) window.clearTimeout(draftSave.current);
+    draftSave.current = null;
+  }, []);
+  useEffect(() => dropDraftSave, [dropDraftSave]);
+  const reduced = useReducedMotionPreference() ?? false;
   const [custom, setCustom] = useState<Custom>({ dir: 1, leaving: "back", reduced });
   /** The card whose stamp is forced on for its fly-out — only that card, never the next. */
   const [leaving, setLeaving] = useState<Leaving>(null);
@@ -118,14 +178,39 @@ export function PersonDeck({
   const current = items[index] ?? null;
   const next = items[index + 1] ?? null;
   const previousDecided = useMemo(() => {
-    for (let i = index - 1; i >= 0; i--) if (people[items[i]!.key]) return i;
+    for (let i = index - 1; i >= 0; i--) if (people[items[i].key]) return i;
     return -1;
   }, [index, items, people]);
 
-  const draftFor = useCallback(
-    (item: BulkNotePersonPreview) => drafts[item.key] ?? draftFromItem(item, people[item.key], preferredContactId),
-    [drafts, people, preferredContactId]
+  const remainingUndecided = useMemo(
+    () => items.filter((it) => !people[it.key]),
+    [items, people]
   );
+
+  // From the stored card, decided or not: a card reopened by Back, or edited before a
+  // reload, comes back with what was typed on it.
+  const stored = decisions.people;
+  const draftFor = useCallback(
+    (item: BulkNotePersonPreview) => drafts[item.key] ?? draftFromItem(item, stored?.[item.key], preferredContactId),
+    [drafts, stored, preferredContactId]
+  );
+
+  const acceptAllRemaining = useCallback(() => {
+    dropDraftSave();
+    const bulk: Record<string, CaptureDecision> = {};
+    for (const it of remainingUndecided) {
+      const itemIdx = items.findIndex((item) => item.key === it.key);
+      const draft = draftFor(it);
+      bulk[it.key] = decisionFromDraft("accept", itemIdx >= 0 ? itemIdx : 0, draft);
+    }
+    if (onDecideBulk) {
+      onDecideBulk(bulk);
+    } else {
+      for (const [k, d] of Object.entries(bulk)) {
+        onDecide(k, d);
+      }
+    }
+  }, [draftFor, dropDraftSave, items, onDecide, onDecideBulk, remainingUndecided]);
 
   useEffect(() => {
     rootRef.current?.focus({ preventScroll: true });
@@ -134,6 +219,8 @@ export function PersonDeck({
   const decide = useCallback(
     (kind: CaptureDecisionKind) => {
       if (!current) return;
+      // The verdict carries the edits; a draft write landing after it would undo the verdict.
+      dropDraftSave();
       const draft = draftFor(current);
       setCustom({ dir: 1, leaving: kind, reduced });
       // Two renders on purpose: first the stamp lands on THIS card, then the card leaves.
@@ -146,34 +233,53 @@ export function PersonDeck({
       const decision = decisionFromDraft(kind, index, draft);
       window.setTimeout(() => onDecide(current.key, decision), 40);
     },
-    [current, draftFor, index, items.length, next, onDecide]
+    [current, draftFor, dropDraftSave, index, items.length, next, onDecide, reduced]
   );
 
   const back = useCallback(() => {
     if (previousDecided < 0) return;
     setCustom({ dir: -1, leaving: "back", reduced });
-    const prev = items[previousDecided]!;
+    const prev = items[previousDecided];
     setAnnounce(`Back to ${prev.parsed.name || "the previous person"}, ${previousDecided + 1} of ${items.length}.`);
     onBack(prev.key);
-  }, [items, onBack, previousDecided]);
+  }, [items, onBack, previousDecided, reduced]);
 
-
-  function onKeyDown(e: React.KeyboardEvent) {
-    const target = e.target as HTMLElement;
-    if (target.closest("input, textarea, select, [contenteditable]")) return;
-    if (e.key === "ArrowRight") decide("accept");
-    else if (e.key === "ArrowLeft") decide("reject");
-    else if (e.key === "ArrowDown" || e.key.toLowerCase() === "s") decide("skip");
-    else if (e.key === "Backspace" || e.key.toLowerCase() === "z") back();
-    else return;
-    e.preventDefault();
-  }
+  // The shortcuts under the card work wherever focus is while the deck is open — it used to
+  // need focus inside the deck, which is mostly fields. Still never while typing, never with
+  // a modifier (⌘← is the browser's Back), and never inside a control that uses the arrows
+  // itself or a dialog or menu open over the deck.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest("input, textarea, select, [contenteditable], [role=radiogroup], [role=dialog], [role=menu], [role=listbox]")) return;
+      if (e.key === "ArrowRight") decide("accept");
+      else if (e.key === "ArrowLeft") decide("reject");
+      else if (e.key === "ArrowDown" || e.key.toLowerCase() === "s") decide("skip");
+      else if (e.key === "Backspace" || e.key.toLowerCase() === "z") back();
+      else return;
+      e.preventDefault();
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [decide, back]);
 
   if (!current) return null;
-  const planet = planetForIndex(index);
+  const planet = planetForCloseness(draftFor(current).closeness, index);
+
+  function editDraft(item: BulkNotePersonPreview, patch: Partial<PersonDraft>) {
+    const draft = { ...draftFor(item), ...patch };
+    setDrafts((prev) => ({ ...prev, [item.key]: draft }));
+    if (!onSaveDraft) return;
+    dropDraftSave();
+    draftSave.current = window.setTimeout(() => {
+      draftSave.current = null;
+      onSaveDraft(item.key, clearVerdict(decisionFromDraft("skip", index, draft)));
+    }, DRAFT_SAVE_DELAY_MS);
+  }
 
   return (
-    <div ref={rootRef} tabIndex={-1} onKeyDown={onKeyDown} className="space-y-3 outline-none">
+    <div ref={rootRef} tabIndex={-1} className="space-y-3 outline-none">
       {/* Progress: one segment per card, the current one in its planet's colour. */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-1 gap-1" aria-hidden>
@@ -196,14 +302,20 @@ export function PersonDeck({
           })}
         </div>
         <div className="flex items-center gap-1">
+          {remainingUndecided.length > 1 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs font-medium border-primary/30 text-primary hover:bg-primary/10"
+              onClick={acceptAllRemaining}
+              title="Keep all remaining people with their suggested details"
+            >
+              <Check className="mr-1 size-3.5" /> Keep all ({remainingUndecided.length})
+            </Button>
+          )}
           <Button variant="ghost" size="sm" className="text-muted-foreground" disabled={previousDecided < 0} onClick={back}>
             <Undo2 className="size-3.5" /> Back
           </Button>
-          {onStartOver && (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onStartOver}>
-              Start over
-            </Button>
-          )}
         </div>
       </div>
 
@@ -224,11 +336,11 @@ export function PersonDeck({
           >
             <div className="flex items-center gap-3 pr-16">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Up next</p>
+                <p className="text-2xs font-medium uppercase tracking-wider text-muted-foreground">Up next</p>
                 <p className="truncate font-[family-name:var(--font-display)] text-xl text-ink">{next.parsed.name || "Unnamed person"}</p>
               </div>
             </div>
-            <PlanetBadge index={index + 1} size="sm" className="absolute right-5 top-4 opacity-80" />
+            <PlanetBadge index={index + 1} closeness={draftFor(next).closeness} size="sm" className="absolute right-5 top-4 opacity-80" />
           </motion.div>
         )}
 
@@ -241,7 +353,7 @@ export function PersonDeck({
             custom={custom}
             leaving={leaving?.key === current.key ? leaving.kind : null}
             draft={draftFor(current)}
-            onDraft={(patch) => setDrafts((prev) => ({ ...prev, [current.key]: { ...draftFor(current), ...patch } }))}
+            onDraft={(patch) => editDraft(current, patch)}
             lockedName={lockedName}
             onSwipe={decide}
           />
@@ -255,7 +367,7 @@ export function PersonDeck({
       */}
       <div
         ref={actionRowRef}
-        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 flex items-center justify-center gap-3 rounded-2xl border border-border/60 bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:static md:mx-0 md:rounded-none md:border-0 md:bg-transparent md:py-1 md:shadow-none md:backdrop-blur-none"
+        className="sticky bottom-[calc(var(--orbit-bottom-nav)+0.5rem)] z-20 -mx-4 flex items-center justify-center gap-3 rounded-2xl border border-border/60 bg-card/95 px-4 py-3 shadow-lg backdrop-blur md:static md:mx-0 md:rounded-none md:border-0 md:bg-transparent md:py-1 md:shadow-none md:backdrop-blur-none"
       >
         <Button
           type="button"
@@ -275,6 +387,7 @@ export function PersonDeck({
           type="button"
           size="icon-lg"
           aria-label="Keep this person"
+          {...tourAnchor("capture.keep")}
           title="Keep (→)"
           className="size-14 rounded-full bg-primary text-primary-foreground shadow-md hover:bg-primary/90"
           onClick={() => decide("accept")}
@@ -282,9 +395,18 @@ export function PersonDeck({
           <Check className="size-6" />
         </Button>
       </div>
-      <p className="hidden text-center text-[11px] text-muted-foreground md:block">
+      <p className="hidden text-center text-2xs text-muted-foreground md:block">
         <ArrowLeft className="inline size-3" /> not now · <span className="font-medium">→</span> keep · <span className="font-medium">↓</span> later · drag the name to swipe
       </p>
+      {/* Last in the deck, after the card and its three actions: it used to be the first Tab
+          stop, one keypress from discarding the whole capture. */}
+      {onStartOver && (
+        <div className="flex justify-center">
+          <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onStartOver}>
+            Start over
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

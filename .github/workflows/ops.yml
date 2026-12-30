@@ -1,36 +1,33 @@
-# The scheduler Orbit's Hobby plan does not have.
+# Deploy drift and an outside health probe, every three hours. NOT the scheduler: everything
+# Orbit runs on a clock is started by ONE outside thirty-minute tick (`/api/cron/tick`, the
+# jobs listed in `src/lib/schedules.ts`), set as a free QStash schedule by
+# `scripts/qstash-schedules.ts`.
 #
-# Vercel Hobby runs crons at most once a day, so this workflow drives everything that needs
-# to happen more often: the known-condition ops sweep (every ten minutes), the process-stalled
-# job (hourly), the connector sync (every fifteen minutes) and the job-feed sweep (hourly).
-# It also tells the ops sweep where `main` is, so production pinned to an old deploy by a
-# failed build shows up as `deploy.drift`.
+# Every three hours, not more: each run wakes the Neon Free database (the health probe and
+# the sweep both query it) at a time GitHub picks, outside the tick's windows, and every
+# wake costs about five minutes of compute. Drift is judged over six hours anyway.
 #
-# EVERY step below is gated on an explicit schedule, never on "not that other one". A `!=`
-# gate silently widens the moment a cron line is added — which is exactly what adding the
-# job-feed line would have done to the ops sweep and the webhook drain, roughly doubling
-# their cadence with nothing to say so. Manual runs are allowed by naming
-# `workflow_dispatch` outright rather than by relying on an empty `github.event.schedule`.
+# GitHub used to drive all of it, and on this public repository it fired ~36 of ~350
+# scheduled runs a day (Oct 2026), rotating through ten cron lines, so the ten-minute sweep
+# and the Better Stack heartbeat it pings ran every two to four hours. What is left here is
+# what QStash cannot do and what tolerates GitHub's lag:
+#   - `deploy.drift`: only a checkout knows where `main` is, so this sweep posts its sha.
+#     The tick's sweeps carry none, and the sweep keeps a drift verdict they cannot judge.
+#   - the health probe, which pages Slack if production answers anything but 200 — a check
+#     from outside Vercel and QStash both.
+# On a public repository GitHub disables schedules after 60 days without a commit; that now
+# costs drift detection only. See docs/RUNBOOK.md → Scheduled workflows were disabled.
 #
-# Caveats, both absorbed by the Better Stack heartbeat the sweep pings on success: GitHub
-# schedules routinely lag 5–30 minutes under load, and on a public repository they are
-# disabled after 60 days without a commit. If the heartbeat goes quiet, look here first.
-#
-# The same caveats make `next_sync_at` a floor rather than a promise for the connector sync
-# below: nothing may assume a fixed interval between runs.
-#
-# Secrets: APP_URL (https://orbit.jasonpereira.live), CRON_SECRET (the same value as the
+# Secrets: APP_URL (https://myorbitnetwork.com), CRON_SECRET (the same value as the
 # Vercel env var), SLACK_OPS_CRITICAL_WEBHOOK_URL (for the "app is down" fallback).
+#
+# The repository is public, and so are these logs: each job step prints its HTTP status
+# only. What a job did (counts, condition ids, error refs) is in cron_runs and Sentry.
 name: ops
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
-    - cron: "7 * * * *"
-    - cron: "*/15 * * * *"
-    # Offset from the :07 import backstop so the two long-running hourly jobs are never in
-    # flight together.
-    - cron: "23 * * * *"
+    - cron: "15 */3 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -43,12 +40,54 @@ permissions:
 jobs:
   sweep:
     runs-on: ubuntu-latest
+    # The sweep's own ceiling (curl --max-time 55) plus checkout and the health probe.
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
           ref: main
+
+      # THE BUG THIS EXISTS FOR: this workflow reported green for days while doing nothing
+      # at all. A scan of 60 scheduled runs (2026-09-14 to 2026-09-17) found not one gated
+      # step executing — no ops sweep, no webhook drain, no connector sync, no job-feed
+      # sweep — and every one of those runs is a green tick in the Actions tab.
+      #
+      # The cause is that the repository has no Actions secrets configured. `APP_URL` is
+      # empty, so the probe below curls "/api/health" with no host, fails to connect, and
+      # reports `HTTP 000000` (curl's own `-w` output and the `|| echo` fallback, run
+      # together). Every step downstream is gated on `steps.health.outcome == 'success'`,
+      # so all of them skip — correctly, and silently.
+      #
+      # The alert that exists for precisely this moment could not fire either:
+      # `SLACK_OPS_CRITICAL_WEBHOOK_URL` is also unset, and that step exits 0 when it is. So
+      # the one path designed to say "production is unreachable" was disabled by the same
+      # missing configuration, and said nothing.
+      #
+      # Hence this step. A scheduler that cannot reach the thing it schedules is BROKEN, not
+      # idle, and it must go red. Failing every ten minutes until somebody sets a secret is
+      # the intended behaviour: noisy is the point, and the alternative is what happened
+      # here — an unconfigured cron reporting success for as long as nobody looked.
+      - name: Check this workflow is configured at all
+        run: |
+          echo "event=[${{ github.event_name }}] schedule=[${{ github.event.schedule }}]"
+          missing=""
+          [ -n "$APP_URL" ] || missing="$missing APP_URL"
+          [ -n "$CRON_SECRET" ] || missing="$missing CRON_SECRET"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing - every scheduled step below will skip. Set them in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          # A warning, not an error: without it a down probe cannot page anyone, but the
+          # sweeps still work, and refusing to sweep because the alerting is unconfigured
+          # would be the tail wagging the dog.
+          if [ -z "$SLACK_OPS_CRITICAL_WEBHOOK_URL" ]; then
+            echo "::warning::SLACK_OPS_CRITICAL_WEBHOOK_URL is unset - a failed health probe will be recorded here but will not page anyone."
+          fi
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SLACK_OPS_CRITICAL_WEBHOOK_URL: ${{ secrets.SLACK_OPS_CRITICAL_WEBHOOK_URL }}
 
       - name: Health probe
         id: health
@@ -56,7 +95,13 @@ jobs:
         run: |
           code=$(curl -sS -o /tmp/health.json -w '%{http_code}' --max-time 15 "$APP_URL/api/health" || echo "000")
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          echo "health: HTTP $code"; cat /tmp/health.json 2>/dev/null; echo
+          echo "health: HTTP $code"
+          # Surfaced as an annotation because `continue-on-error: true` makes this step's own
+          # conclusion always `success`. A red probe is otherwise invisible in the run
+          # summary, and every gated step below skips with nothing on screen to explain why.
+          if [ "$code" != "200" ]; then
+            echo "::error::health probe returned $code - every scheduled step below will skip"
+          fi
           test "$code" = "200"
         env:
           APP_URL: ${{ secrets.APP_URL }}
@@ -69,81 +114,29 @@ jobs:
             exit 0
           fi
           curl -sS --max-time 10 -X POST -H 'content-type: application/json' \
-            --data "{\"text\":\":rotating_light: *[critical] /api/health answered HTTP ${{ steps.health.outputs.code }}* from the scheduler. If the uptime monitor agrees, production is down.\"}" \
+            --data "{\"text\":\":rotating_light: *[critical] /api/health answered HTTP ${{ steps.health.outputs.code }}* from the GitHub probe. If the uptime monitor agrees, production is down.\"}" \
             "$SLACK_OPS_CRITICAL_WEBHOOK_URL"
         env:
           SLACK_OPS_CRITICAL_WEBHOOK_URL: ${{ secrets.SLACK_OPS_CRITICAL_WEBHOOK_URL }}
 
-      # Ten-minute schedule only, plus manual runs. Named explicitly rather than excluded
-      # from the others: the cadence of the alerting path is a decision, and it must not
-      # change as a side effect of somebody adding an unrelated cron line.
+      # `continue-on-error` above lets the page step run, but it also kept every run green
+      # while production answered 402 (from Nov 20, 2026). A down probe now ends the run red.
+      - name: Fail the run when production is down
+        if: steps.health.outcome == 'failure'
+        run: |
+          echo "::error::production answered HTTP ${{ steps.health.outputs.code }}"
+          exit 1
+
+      # The drift sweep: the same route the tick starts every thirty minutes, plus where `main` is.
       - name: Run the ops sweep
-        if: (github.event.schedule == '*/10 * * * *' || github.event_name == 'workflow_dispatch') && steps.health.outcome == 'success'
+        if: (github.event.schedule == '15 */3 * * *' || github.event_name == 'workflow_dispatch') && steps.health.outcome == 'success'
         run: |
           main_sha=$(git rev-parse HEAD)
           main_at=$(git log -1 --format=%cI)
-          curl -sS --fail-with-body --max-time 55 -X POST \
+          curl -sS --fail -o /dev/null -w 'HTTP %{http_code}\n' --max-time 55 -X POST \
             -H "Authorization: Bearer $CRON_SECRET" -H 'content-type: application/json' \
             --data "{\"mainSha\":\"$main_sha\",\"mainCommittedAt\":\"$main_at\"}" \
             "$APP_URL/api/ops/sweep"
-        env:
-          APP_URL: ${{ secrets.APP_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-
-      - name: Run the stalled-import backstop (hourly)
-        if: github.event.schedule == '7 * * * *' && steps.health.outcome == 'success'
-        run: |
-          curl -sS --fail-with-body --max-time 300 \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "$APP_URL/api/imports/process-stalled"
-        env:
-          APP_URL: ${{ secrets.APP_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-
-      # Outbound webhook retries. Rides the existing ten-minute schedule rather than adding a
-      # line of its own: a delivery that failed can wait ten minutes, and the drain has its own
-      # route so its latency never delays the sweep above.
-      - name: Drain outbound webhooks
-        if: (github.event.schedule == '*/10 * * * *' || github.event_name == 'workflow_dispatch') && steps.health.outcome == 'success'
-        run: |
-          curl -sS --fail-with-body --max-time 55 -X POST \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "$APP_URL/api/webhooks/outbound/drain"
-        env:
-          APP_URL: ${{ secrets.APP_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-
-      # Continuous connector sync (Google Calendar today). Its own schedule rather than a
-      # rider on the ten-minute sweep: that sweep is the alerting path and is already budgeted
-      # to 55s, and a provider call of unpredictable latency must not make the alert cadence
-      # hostage to Google being slow.
-      #
-      # Gated on the schedule only. A `secrets.*` reference in an `if:` is not permitted and
-      # fails the whole workflow at parse time — see commit e9bc98e.
-      - name: Run the connector sync (every 15 minutes)
-        if: github.event.schedule == '*/15 * * * *' && steps.health.outcome == 'success'
-        run: |
-          curl -sS --fail-with-body --max-time 300 -X POST \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "$APP_URL/api/sync/run"
-        env:
-          APP_URL: ${{ secrets.APP_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
-
-      # The internship feed. Hourly and on its own line, never a rider on the ten-minute
-      # sweep: it pulls a file of over 10 MB from a third-party CDN, and the alerting path's
-      # cadence must not be hostage to how fast GitHub feels like serving it. Same argument
-      # as the connector sync above, for the same reason.
-      #
-      # 300s to match the route's own ceiling. A first run against an empty cursor can reach
-      # it; the sweep stops cleanly at a chunk boundary and the next run resumes, so a
-      # timeout here costs an hour rather than any data.
-      - name: Run the job-feed sweep (hourly)
-        if: github.event.schedule == '23 * * * *' && steps.health.outcome == 'success'
-        run: |
-          curl -sS --fail-with-body --max-time 300 -X POST \
-            -H "Authorization: Bearer $CRON_SECRET" \
-            "$APP_URL/api/jobs/feed/sweep"
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}

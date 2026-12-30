@@ -13,7 +13,9 @@ import { and, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, reminders } from "@/db/schema";
 import type { Contact } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { computeCloseness } from "@/lib/closeness";
+import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import {
   heuristicStarters,
   pageValue,
@@ -28,6 +30,8 @@ import {
   type DuplicateMatch,
 } from "@/lib/duplicates";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
+import { companyKey } from "@/lib/company-family";
+import { recentMoveAsFieldChanges } from "@/lib/job-changes";
 import type {
   ContactFieldSuggestion,
   ContactSnapshot,
@@ -37,6 +41,8 @@ import type {
   PageContext,
   ResolveResponse,
 } from "./contract";
+import { splitName } from "@/lib/names/parse";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /** Above this, and alone, a match is shown directly as "you know this person". */
 const CONFIDENT_CONFIDENCE = 0.9;
@@ -53,16 +59,6 @@ function escapeLike(value: string) {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
-/** Split a display name the way the contact form does: first token, rest. */
-function splitName(fullName: string | null) {
-  if (!fullName) return { firstName: null, lastName: null };
-  const parts = fullName.trim().split(/\s+/);
-  if (parts.length < 2) return { firstName: parts[0] ?? null, lastName: null };
-  return {
-    firstName: parts[0],
-    lastName: parts.slice(1).join(" "),
-  };
-}
 
 export type PageProbe = {
   fullName: string | null;
@@ -152,6 +148,19 @@ async function loadCandidates(userId: string, probe: PageProbe) {
   return db.query.contacts.findMany({
     where: and(eq(contacts.userId, userId), or(...clauses)),
     limit: CANDIDATE_LIMIT,
+    // What the matcher compares (`DuplicateSubject`) plus `location` for the page diff.
+    // This runs on every profile the extension opens, and the whole row carried each
+    // candidate's notes and stored avatar (base64, up to ~120 KB) for up to 50 rows.
+    columns: {
+      id: true,
+      fullName: true,
+      email: true,
+      linkedinUrl: true,
+      xHandle: true,
+      company: true,
+      title: true,
+      location: true,
+    },
   });
 }
 
@@ -205,9 +214,13 @@ export async function buildSnapshot(
 
   const row = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
+    // Shared photo first, then the own one in its browser-safe form: never raw base64 or the
+    // negative-cache marker.
+    extras: { clientAvatarUrl: clientAvatarUrlSql.as("client_avatar_url") },
     with: {
       contactTags: { with: { tag: true } },
       interactions: {
+        where: hasHappened(),
         orderBy: [sql`${interactions.interactionDate} DESC`],
         limit: RECENT_INTERACTIONS,
       },
@@ -230,7 +243,8 @@ export async function buildSnapshot(
     .filter(Boolean)
     .slice(0, 5);
 
-  const lastInteractionAt = row.lastInteractionAt;
+  const [shown] = await withShownLastTouch(userId, [row]);
+  const lastInteractionAt = shown.lastInteractionAt;
   const gapDays = lastInteractionAt ? daysAgo(lastInteractionAt) : null;
 
   const snapshot: ContactSnapshot = {
@@ -242,7 +256,9 @@ export async function buildSnapshot(
     location: row.location,
     linkedinUrl: row.linkedinUrl,
     xHandle: row.xHandle,
-    photoUrl: row.profileImageUrl,
+    // The extension is another origin and its wire contract is https-only, so the
+    // same-origin `/api/avatars/{id}` form (an inline photo) is dropped, as in extension search.
+    photoUrl: row.clientAvatarUrl?.startsWith("https://") ? row.clientAvatarUrl : null,
     relationshipScore: row.relationshipScore,
     priorityLevel: row.priorityLevel,
     closeness: closeness.closeness,
@@ -280,7 +296,7 @@ export async function buildSnapshot(
   return {
     snapshot,
     starterContext: {
-      contact: row,
+      contact: shown,
       tags,
       recentInteractions: row.interactions.map((i) => ({
         interactionType: i.interactionType,
@@ -320,7 +336,9 @@ export function diffPageAgainstContact(
   if (contact.title && differs(probe.title, contact.title)) {
     changes.push({ field: "title", from: contact.title, to: probe.title! });
   }
-  if (contact.company && differs(probe.company, contact.company)) {
+  // "Ramp, Inc." on the page is not a move from "Ramp".
+  const pageCompany = companyKey(probe.company);
+  if (contact.company && pageCompany && pageCompany !== companyKey(contact.company)) {
     changes.push({ field: "company", from: contact.company, to: probe.company! });
   }
   if (contact.location && differs(probe.location, contact.location)) {
@@ -511,17 +529,19 @@ export async function buildStarterContext(
   if (contactId) {
     const bundle = await buildSnapshot(userId, contactId, goals);
     if (bundle) {
-      const db = await getDb();
-      const row = await db.query.contacts.findFirst({
-        where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
-        columns: { title: true, company: true, location: true },
-      });
+      // The snapshot already read this contact's row; reading it again for three of its
+      // columns was a second round trip for the same values.
+      const pageChanges = diffPageAgainstContact(probe, bundle.snapshot);
       return {
         ...bundle.starterContext,
         mode: "warm",
         page,
         networkOverlap: { companies: [], schools: [] },
-        changes: row ? diffPageAgainstContact(probe, row) : [],
+        // The page agreeing with Orbit can mean a move the work-history check already
+        // recorded — still worth a congratulations.
+        changes: pageChanges.length
+          ? pageChanges
+          : await recentMoveAsFieldChanges(userId, contactId).catch(() => []),
       };
     }
   }

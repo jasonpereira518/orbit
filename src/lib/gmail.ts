@@ -1,53 +1,30 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { gmailConnections } from "@/db/schema";
-import { decrypt, encrypt } from "@/lib/crypto";
+import { encrypt } from "@/lib/crypto";
+import { decryptAndRewrapStrict } from "@/lib/crypto-rewrap";
 import { ReauthRequiredError, isRefreshRejection } from "@/lib/errors";
+import {
+  GOOGLE_SCOPES,
+  googleScopesFor,
+  hasScope,
+  unionScopes,
+  type GooglePurpose,
+} from "@/lib/google-scopes";
 
-const GOOGLE_CONTACTS_SCOPE = "https://www.googleapis.com/auth/contacts.readonly";
+export { hasGmailReadScope } from "@/lib/google-scopes";
+import { googleFetchWithRetry as gmailFetchWithRetry } from "@/lib/google-fetch";
+import { readUpstream } from "@/lib/http/parse-response";
+import {
+  gmailMessageListSchema,
+  gmailMessageSchema,
+  gmailThreadSchema,
+  googlePeoplePageSchema,
+  googleUserInfoSchema,
+} from "@/lib/upstream/gmail";
 
-/**
- * Gmail's "Units per minute per user" quota is cost-based, not request-count-based, so a
- * heavy scan can trip it well before any individual endpoint's own rate limit. A 403 for
- * that reason (`rateLimitExceeded` / `quotaExceeded` / `userRateLimitExceeded`, distinct
- * from a genuine permission-denied 403) and any 429 are transient and worth waiting out
- * rather than failing the whole scan.
- */
-const GMAIL_MAX_RETRIES = 5;
-
-async function isRetryableGmailResponse(res: Response): Promise<boolean> {
-  if (res.status === 429) return true;
-  if (res.status !== 403) return false;
-  const text = await res.clone().text();
-  return /rateLimitExceeded|quotaExceeded|userRateLimitExceeded/i.test(text);
-}
-
-/**
- * Wraps `fetch` with exponential backoff (plus jitter) on quota/rate-limit responses,
- * honoring `Retry-After` when Google sends one. A fresh `AbortSignal.timeout` is created
- * per attempt — reusing one across retries would leave later attempts pre-aborted.
- */
-async function gmailFetchWithRetry(
-  url: string | URL,
-  init: { method?: string; headers?: HeadersInit; body?: BodyInit; timeoutMs: number }
-): Promise<Response> {
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, {
-      method: init.method,
-      headers: init.headers,
-      body: init.body,
-      signal: AbortSignal.timeout(init.timeoutMs),
-    });
-    if (res.ok || attempt >= GMAIL_MAX_RETRIES || !(await isRetryableGmailResponse(res))) {
-      return res;
-    }
-    const retryAfterSeconds = Number(res.headers.get("retry-after"));
-    const delayMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
-      ? retryAfterSeconds * 1000
-      : Math.min(30_000, 500 * 2 ** attempt) + Math.random() * 250;
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-  }
-}
+/** Token exchange and refresh sit on the shared sync path; a hung provider must not hold it. */
+const OAUTH_FETCH_TIMEOUT_MS = 10_000;
 
 /**
  * Sending as the user, rather than through Orbit's own Resend domain, is what makes a
@@ -58,7 +35,7 @@ async function gmailFetchWithRetry(
  * security assessment. Adding it here also invalidates existing consents — every
  * already-connected user must reconnect, which is why `hasSendScope` exists.
  */
-const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
+const GMAIL_SEND_SCOPE = GOOGLE_SCOPES.gmailSend;
 
 /**
  * Read-only access to the user's calendar, for continuous meeting sync.
@@ -69,39 +46,40 @@ const GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send";
  * scopes would — but, exactly like the send scope, it does not retroactively apply to consents
  * already granted, which is why `hasCalendarScope` exists.
  */
-const GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
+const GOOGLE_CALENDAR_SCOPE = GOOGLE_SCOPES.calendar;
 
-const GMAIL_SCOPES = [
-  "https://www.googleapis.com/auth/gmail.readonly",
-  GMAIL_SEND_SCOPE,
-  "https://www.googleapis.com/auth/userinfo.email",
-  GOOGLE_CONTACTS_SCOPE,
-  GOOGLE_CALENDAR_SCOPE,
-  "openid",
-].join(" ");
+// No module-wide scope list any more: each entry point asks for its own scope through
+// `googleScopesFor(purpose)` in src/lib/google-scopes.ts (audit B5).
 
-/** True once a connection has re-consented to the People API scope. */
+/** True once a connection has consented to the People API scope. */
 export function hasContactsScope(scopes: string | null | undefined) {
-  return Boolean(scopes?.includes(GOOGLE_CONTACTS_SCOPE));
+  return hasScope(scopes, GOOGLE_SCOPES.contacts);
 }
 
-/** True once a connection has re-consented to sending. Connections made before the
- *  send scope shipped return false and must reconnect before they can send. */
+/** True once a connection has consented to sending. */
 export function hasSendScope(scopes: string | null | undefined) {
-  return Boolean(scopes?.includes(GMAIL_SEND_SCOPE));
+  return hasScope(scopes, GMAIL_SEND_SCOPE);
 }
 
 /**
- * True once a connection has re-consented to calendar access.
- *
- * The scheduler must check this before claiming a Google connection for calendar sync: a
- * token minted before this scope shipped is still perfectly valid for Gmail and Contacts, and
- * will keep working — but every Calendar API call it makes returns 403. Without the probe
- * that surfaces as a stream of failures on healthy connections, walking them up the backoff
- * ladder for a problem only the user can fix by reconnecting.
+ * True once a connection has consented to calendar access. The scheduler must check this
+ * before claiming a Google connection for calendar sync: a token without the scope works
+ * for Gmail and Contacts but every Calendar API call returns 403.
  */
 export function hasCalendarScope(scopes: string | null | undefined) {
-  return Boolean(scopes?.includes(GOOGLE_CALENDAR_SCOPE));
+  return hasScope(scopes, GOOGLE_CALENDAR_SCOPE);
+}
+
+/**
+ * True once a connection can read mail.
+ *
+ * Checked before email activity sync for the same reason `hasCalendarScope` is checked
+ * before calendar sync: a token minted before a scope shipped stays valid for everything
+ * else and returns 403 for that one API, which without a probe reads as a healthy
+ * connection failing repeatedly.
+ */
+export function hasMailReadScope(scopes: string | null | undefined) {
+  return Boolean(scopes?.includes("https://www.googleapis.com/auth/gmail.readonly"));
 }
 
 /** Canonical Gmail OAuth callback path — must match Google Cloud authorized redirect URIs. */
@@ -173,7 +151,7 @@ export function getGmailOAuthConfigSummary(): {
   };
 }
 
-export function buildGmailAuthUrl(state: string) {
+export function buildGmailAuthUrl(state: string, purposes: readonly GooglePurpose[]) {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   if (!clientId) throw new Error("GOOGLE_CLIENT_ID is not configured");
   const redirectUri = getGoogleRedirectUri();
@@ -182,15 +160,18 @@ export function buildGmailAuthUrl(state: string) {
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: GMAIL_SCOPES,
+    scope: googleScopesFor(purposes).join(" "),
     access_type: "offline",
     prompt: "consent",
+    // Incremental authorization: the new token also covers what this person granted
+    // earlier, so asking for calendar later does not drop contacts.
+    include_granted_scopes: "true",
     state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-type TokenResponse = {
+export type TokenResponse = {
   access_token: string;
   refresh_token?: string;
   expires_in?: number;
@@ -208,6 +189,7 @@ export async function exchangeCodeForTokens(code: string): Promise<TokenResponse
 
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
@@ -234,6 +216,7 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenResponse> 
 
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(OAUTH_FETCH_TIMEOUT_MS),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       refresh_token: refreshToken,
@@ -255,11 +238,29 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenResponse> 
   return res.json();
 }
 
+type GmailConnectionRow = typeof gmailConnections.$inferSelect;
+
+/**
+ * Stores a Gmail OAuth grant and decides two things the caller cannot: whether this
+ * connect just armed calendar sync, and whether it just replaced a different Google
+ * account.
+ *
+ * Arming: `nextSyncAt` is only set when the union of old and new scopes covers calendar.
+ * A contacts-only (or mail-only) grant is left unscheduled — arming it unconditionally
+ * used to get the row claimed by the scheduler, disarmed for a missing scope, and the UI
+ * then told someone who never asked for calendar that their sync was paused.
+ *
+ * Inheriting: the row is keyed by `userId` alone, so reconnecting with a *different*
+ * Google account would otherwise keep the previous account's scope union and calendar
+ * cursor. Comparing the normalized previous and incoming email catches that switch here —
+ * the only place it can be noticed — and drops the old scopes and sync cursor instead of
+ * carrying them into the new account.
+ */
 export async function upsertGmailConnection(
   userId: string,
   tokens: TokenResponse,
   emailAddress: string
-) {
+): Promise<{ row: GmailConnectionRow; switchedFrom: string | null }> {
   const db = await getDb();
   const expiresAt = tokens.expires_in
     ? new Date(Date.now() + tokens.expires_in * 1000)
@@ -269,34 +270,68 @@ export async function upsertGmailConnection(
     where: eq(gmailConnections.userId, userId),
   });
 
+  const normalized = emailAddress?.trim().toLowerCase() ?? null;
+  const previous = existing?.emailAddress?.trim().toLowerCase() ?? null;
+  // A different Google account is a different mailbox and a different calendar: its grant
+  // cannot inherit the last account's scopes, and its cursor would resume a sync that never
+  // happened here. The row is keyed by Orbit's user, so this is the only place to notice.
+  const switchedFrom = previous && normalized && previous !== normalized ? existing!.emailAddress : null;
+
   const accessEnc = encrypt(tokens.access_token);
   const refreshEnc = tokens.refresh_token
     ? encrypt(tokens.refresh_token)
-    : existing?.refreshTokenEncrypted || null;
+    : switchedFrom
+      ? // A different account's refresh token would mint access tokens for the OLD
+        // mailbox under a row everyone believes now belongs to the new one.
+        null
+      : existing?.refreshTokenEncrypted || null;
+
+  const scopes = switchedFrom ? unionScopes(null, tokens.scope) : unionScopes(existing?.scopes, tokens.scope);
+  // Only a grant that covers calendar belongs in the sync queue. A grant without calendar is
+  // never queued — arming a contacts-only grant unconditionally used to get the row claimed
+  // by the scheduler, disarmed for a missing scope, and left the UI saying "Calendar sync
+  // paused" to someone who never asked for calendar. A row the old code armed by mistake
+  // heals here on its next connect.
+  const armed = hasCalendarScope(scopes);
+  // The pause is the person's own choice (`pauseSync`) and only they undo it (`resumeSync`,
+  // the Meetings switch) — reconnecting the SAME account to add another feature (mail, say)
+  // must not silently arm meetings back on. A different account already drops `syncStatus`
+  // via `switchedFrom` above, so switching accounts still starts fresh and armed.
+  const pausedByUser = !switchedFrom && existing?.syncStatus === "paused";
 
   if (existing) {
-    const [updated] = await db
+    const [row] = await db
       .update(gmailConnections)
       .set({
         emailAddress,
         accessTokenEncrypted: accessEnc,
         refreshTokenEncrypted: refreshEnc,
         tokenExpiresAt: expiresAt,
-        scopes: tokens.scope || GMAIL_SCOPES,
+        scopes,
         status: "active",
-        // Re-arm: this is the only path from needs_reauth back to active, so it is also
-        // the only place a disarmed connection can rejoin the sync schedule.
-        nextSyncAt: new Date(),
+        nextSyncAt: armed && !pausedByUser ? new Date() : null,
         syncFailures: 0,
         syncError: null,
+        // A different account starts with every lane on, as a pause did before v192. The same
+        // account reconnecting keeps its switches: they aren't in this update at all.
+        ...(switchedFrom
+          ? {
+              syncCursor: null,
+              syncStatus: null,
+              syncStartedAt: null,
+              lastSyncedAt: null,
+              calendarSyncEnabled: 1,
+              contactsSyncEnabled: 1,
+            }
+          : {}),
         updatedAt: new Date(),
       })
       .where(eq(gmailConnections.id, existing.id))
       .returning();
-    return updated;
+    return { row, switchedFrom };
   }
 
-  const [created] = await db
+  const [row] = await db
     .insert(gmailConnections)
     .values({
       userId,
@@ -304,13 +339,47 @@ export async function upsertGmailConnection(
       accessTokenEncrypted: accessEnc,
       refreshTokenEncrypted: refreshEnc,
       tokenExpiresAt: expiresAt,
-      scopes: tokens.scope || GMAIL_SCOPES,
+      scopes,
       status: "active",
-      nextSyncAt: new Date(),
+      nextSyncAt: armed ? new Date() : null,
     })
     .returning();
-  return created;
+  return { row, switchedFrom };
 }
+
+/**
+ * Stores a refreshed access token — and only the token.
+ *
+ * A refresh is not a reconnect. `upsertGmailConnection` re-arms calendar sync (resets
+ * `next_sync_at`, `sync_failures`, `sync_error`) because the OAuth callback is the one place
+ * a person proves they want the connection back. Running that on every hourly refresh meant
+ * calendar-sync backoff never converged and a connection the scheduler had disarmed was
+ * re-armed by any unrelated Gmail action. Status is not touched either: a refresh only
+ * happens on an `active` row.
+ *
+ * Google usually omits `refresh_token` on a refresh; when it does rotate one, keep it.
+ */
+export async function storeRefreshedGmailToken(
+  userId: string,
+  tokens: TokenResponse
+): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(gmailConnections)
+    .set({
+      accessTokenEncrypted: encrypt(tokens.access_token),
+      ...(tokens.refresh_token
+        ? { refreshTokenEncrypted: encrypt(tokens.refresh_token) }
+        : {}),
+      tokenExpiresAt: tokens.expires_in
+        ? new Date(Date.now() + tokens.expires_in * 1000)
+        : null,
+      updatedAt: new Date(),
+    })
+    .where(eq(gmailConnections.userId, userId));
+}
+
+const GMAIL_SESSION_EXPIRED = "Gmail session expired — reconnect";
 
 /**
  * Marks a connection as needing reconnection. Best-effort: health telemetry must never
@@ -347,7 +416,21 @@ async function touchLastSynced(conn: { id: string; lastSyncedAt: Date | null }) 
   }
 }
 
-export async function getValidAccessToken(userId: string): Promise<string> {
+/**
+ * A usable access token, refreshing when it would expire within `minValidityMs`.
+ *
+ * `minValidityMs` defaults to a minute. A caller that will keep using the token for a
+ * long, time-boxed job (the recruiter scan) asks for its whole budget instead, so the token
+ * cannot expire half-way through a page of fetches.
+ *
+ * A dead grant is thrown as `ReauthRequiredError` itself, not re-wrapped: the sync scheduler
+ * decides retryable-or-not on the class, and a plain `Error` made it retry — re-arming the
+ * row `markNeedsReauth` had just parked.
+ */
+export async function getValidAccessToken(
+  userId: string,
+  opts: { minValidityMs?: number } = {}
+): Promise<string> {
   const db = await getDb();
   // No `status` predicate here on purpose. Filtering it out would make a needs_reauth row
   // invisible and turn a precise "session expired — reconnect" into a wrong
@@ -357,46 +440,60 @@ export async function getValidAccessToken(userId: string): Promise<string> {
   });
   if (!conn) throw new Error("Gmail is not connected");
   if (conn.status !== "active") {
-    throw new Error("Gmail session expired — reconnect");
+    throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED);
   }
 
+  const minValidityMs = opts.minValidityMs ?? 60_000;
   const expiresSoon =
     conn.tokenExpiresAt &&
-    conn.tokenExpiresAt.getTime() < Date.now() + 60_000;
+    conn.tokenExpiresAt.getTime() < Date.now() + minValidityMs;
 
   if (!expiresSoon) {
     await touchLastSynced(conn);
-    return decrypt(conn.accessTokenEncrypted);
+    return decryptAndRewrapStrict(conn.accessTokenEncrypted, {
+      table: gmailConnections,
+      column: gmailConnections.accessTokenEncrypted,
+      idColumn: gmailConnections.id,
+      id: conn.id,
+    });
   }
 
   if (!conn.refreshTokenEncrypted) {
     await markNeedsReauth(userId);
-    throw new Error("Gmail session expired — reconnect");
+    throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED);
   }
 
   let refreshed;
   try {
-    refreshed = await refreshAccessToken(decrypt(conn.refreshTokenEncrypted));
+    refreshed = await refreshAccessToken(
+      await decryptAndRewrapStrict(conn.refreshTokenEncrypted, {
+        table: gmailConnections,
+        column: gmailConnections.refreshTokenEncrypted,
+        idColumn: gmailConnections.id,
+        id: conn.id,
+      })
+    );
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
       await markNeedsReauth(userId);
-      throw new Error("Gmail session expired — reconnect");
+      throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED);
     }
     throw err;
   }
 
-  // The upsert resets status to "active", which is the only path back from needs_reauth.
-  await upsertGmailConnection(userId, refreshed, conn.emailAddress);
+  await storeRefreshedGmailToken(userId, refreshed);
   await touchLastSynced({ id: conn.id, lastSyncedAt: null });
   return refreshed.access_token;
 }
 
 export async function fetchGoogleProfileEmail(accessToken: string) {
-  const res = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+  const res = await gmailFetchWithRetry("https://www.googleapis.com/oauth2/v2/userinfo", {
     headers: { Authorization: `Bearer ${accessToken}` },
+    timeoutMs: 10_000,
   });
+  // "profile" stays in this message: the callback's classifyOAuthFailure keys on it.
   if (!res.ok) throw new Error("Failed to load Google profile");
-  const data = (await res.json()) as { email?: string };
+  const data = await readUpstream(res, googleUserInfoSchema, "Google userinfo");
   if (!data.email) throw new Error("Google account has no email");
   return data.email;
 }
@@ -413,42 +510,35 @@ export type GooglePeopleContact = {
   photoUrl: string | null;
 };
 
-type PeopleApiPerson = {
-  resourceName?: string;
-  names?: Array<{ displayName?: string; givenName?: string; familyName?: string }>;
-  organizations?: Array<{ name?: string; title?: string }>;
-  emailAddresses?: Array<{ value?: string }>;
-  phoneNumbers?: Array<{ value?: string }>;
-  photos?: Array<{ url?: string; default?: boolean }>;
-};
-
-/** One-shot fetch of all Google Contacts (People API), paging until exhausted. */
+/**
+ * One-shot fetch of all Google Contacts (People API), paging until exhausted.
+ *
+ * `personFields` narrows the read for a caller that uses only some of the fields; fields
+ * not requested come back as their empty defaults. The name fields decide which people are
+ * kept, so every mask must include `names`.
+ */
 export async function fetchGooglePeopleContacts(
-  accessToken: string
+  accessToken: string,
+  personFields = "names,emailAddresses,organizations,photos,phoneNumbers"
 ): Promise<GooglePeopleContact[]> {
   const people: GooglePeopleContact[] = [];
   let pageToken: string | undefined;
 
   do {
     const url = new URL("https://people.googleapis.com/v1/people/me/connections");
-    url.searchParams.set(
-      "personFields",
-      "names,emailAddresses,organizations,photos,phoneNumbers"
-    );
+    url.searchParams.set("personFields", personFields);
     url.searchParams.set("pageSize", "200");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
 
-    const res = await fetch(url, {
+    const res = await gmailFetchWithRetry(url, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      timeoutMs: 30_000,
     });
     if (!res.ok) {
       const text = await res.text();
       throw new Error(`Google Contacts fetch failed: ${text.slice(0, 200)}`);
     }
-    const data = (await res.json()) as {
-      connections?: PeopleApiPerson[];
-      nextPageToken?: string;
-    };
+    const data = await readUpstream(res, googlePeoplePageSchema, "Google People connections");
 
     for (const person of data.connections || []) {
       const name = person.names?.[0];
@@ -473,67 +563,19 @@ export async function fetchGooglePeopleContacts(
   return people.filter((p) => p.fullName || p.firstName || p.lastName);
 }
 
-const RECRUITER_TITLE_RE =
-  /\b(recruiter|talent\s*acquisition|sourcer|staffing|headhunter|talent\s*partner|technical\s*recruiter)\b/i;
+/**
+ * These are provider-agnostic (they operate on generic from/subject/snippet
+ * strings) and now live in `recruiter-detect.ts` so `outlook.ts`'s scan support can share
+ * them instead of duplicating. Re-exported here so every existing import site
+ * (`gmail-scan-processor.ts` and others) keeps working unchanged.
+ */
+export {
+  AGENCY_DOMAIN_HINTS,
+  parseFromHeader,
+  firmFromEmail,
+  looksLikeRecruiter,
+} from "@/lib/recruiter-detect";
 
-export const AGENCY_DOMAIN_HINTS = [
-  "robertwalters",
-  "michaelpage",
-  "hays",
-  "roberthalf",
-  "kforce",
-  "aerotek",
-  "randstad",
-  "adecco",
-  "manpower",
-  "teksystems",
-  "insightglobal",
-  "cybercoders",
-  "jeffersonfrank",
-  "harveynash",
-];
-
-export function parseFromHeader(from: string): { name: string; email: string } | null {
-  const match = from.match(/^(?:"?([^"<]*)"?\s*)?<?([^\s<>]+@[^\s<>]+)>?$/);
-  if (!match) return null;
-  const email = match[2].trim().toLowerCase();
-  let name = (match[1] || "").trim().replace(/^"|"$/g, "");
-  if (!name) {
-    name = email.split("@")[0].replace(/[._]/g, " ");
-  }
-  return { name, email };
-}
-
-export function firmFromEmail(email: string): string | null {
-  const domain = email.split("@")[1];
-  if (!domain) return null;
-  const base = domain.split(".")[0];
-  if (!base || ["gmail", "yahoo", "outlook", "hotmail", "icloud"].includes(base)) {
-    return null;
-  }
-  return base.charAt(0).toUpperCase() + base.slice(1);
-}
-
-export function looksLikeRecruiter(opts: {
-  from: string;
-  subject: string;
-  snippet: string;
-}): boolean {
-  const blob = `${opts.from} ${opts.subject} ${opts.snippet}`;
-  if (RECRUITER_TITLE_RE.test(blob)) return true;
-  const emailMatch = opts.from.match(/@([^\s>]+)/);
-  const domain = emailMatch?.[1]?.toLowerCase() || "";
-  if (AGENCY_DOMAIN_HINTS.some((h) => domain.includes(h))) return true;
-  if (
-    /\b(open\s+role|hiring|job\s+opportunity|opportunity\s+with|are\s+you\s+open)\b/i.test(
-      blob
-    ) &&
-    /\b(recruit|talent|staffing|hiring\s+for)\b/i.test(blob)
-  ) {
-    return true;
-  }
-  return false;
-}
 
 /**
  * Gmail-side keyword filter. Everything downstream is far more expensive than this —
@@ -581,6 +623,9 @@ export const RECRUITER_SENT_QUERY_TERMS =
  */
 export const ATS_SENDER_DOMAINS = [
   "greenhouse.io",
+  // Greenhouse's and Workable's candidate mail goes out from these rather than the brand domain.
+  "greenhouse-mail.io",
+  "workablemail.com",
   "lever.co",
   "myworkday.com",
   "icims.com",
@@ -695,10 +740,7 @@ export async function listGmailMessagePage(
   if (!res.ok) {
     throw new Error(`Gmail list failed: ${(await res.text()).slice(0, 200)}`);
   }
-  const data = (await res.json()) as {
-    messages?: GmailMessageRef[];
-    nextPageToken?: string;
-  };
+  const data = await readUpstream(res, gmailMessageListSchema, "Gmail message list");
   return {
     messages: data.messages || [],
     nextPageToken: data.nextPageToken || null,
@@ -709,7 +751,14 @@ export type GmailHeaderSummary = {
   id: string;
   threadId: string;
   from: string;
+  /** Recipients, raw and comma-separated. Needed to tell who a sent message went to. */
   to: string;
+  /**
+   * Optional, unlike `to`: this was added for email-activity sync, and every fixture and
+   * caller that predates it builds a summary without one. Required, it would have forced a
+   * meaningless `cc: ""` into each of them.
+   */
+  cc?: string;
   subject: string;
   snippet: string;
   internalDate: number | null;
@@ -764,6 +813,27 @@ export async function mapWithConcurrency<T, R>(
   return out;
 }
 
+const MESSAGE_METADATA_QS =
+  "format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject" +
+  "&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Id&metadataHeaders=Precedence";
+
+function headerSummary(msg: RawGmailMessage, ref: GmailMessageRef) {
+  const internal = Number(msg.internalDate);
+  return {
+    id: ref.id,
+    threadId: msg.threadId || ref.threadId,
+    from: headerValue(msg, "From"),
+    to: headerValue(msg, "To"),
+    cc: headerValue(msg, "Cc"),
+    subject: headerValue(msg, "Subject"),
+    snippet: msg.snippet || "",
+    internalDate: Number.isFinite(internal) ? internal : null,
+    listUnsubscribe: headerValue(msg, "List-Unsubscribe"),
+    listId: headerValue(msg, "List-Id"),
+    precedence: headerValue(msg, "Precedence"),
+  } satisfies GmailHeaderSummary;
+}
+
 export async function fetchGmailHeaders(
   accessToken: string,
   refs: GmailMessageRef[],
@@ -772,32 +842,26 @@ export async function fetchGmailHeaders(
   const results = await mapWithConcurrency(refs, concurrency, async (ref) => {
     try {
       const res = await gmailFetchWithRetry(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Id&metadataHeaders=Precedence`,
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${ref.id}?${MESSAGE_METADATA_QS}`,
         {
           headers: { Authorization: `Bearer ${accessToken}` },
           timeoutMs: 10_000,
         }
       );
+      // A 401 is the session, not the message. Returning null here used to count a whole
+      // page of expired-token failures as "scanned, nothing recruiter-shaped".
+      if (res.status === 401) throw new ReauthRequiredError("Gmail session expired — reconnect");
       if (!res.ok) return null;
-      const msg = (await res.json()) as RawGmailMessage;
-      const internal = Number(msg.internalDate);
-      return {
-        id: ref.id,
-        threadId: msg.threadId || ref.threadId,
-        from: headerValue(msg, "From"),
-        to: headerValue(msg, "To"),
-        subject: headerValue(msg, "Subject"),
-        snippet: msg.snippet || "",
-        internalDate: Number.isFinite(internal) ? internal : null,
-        listUnsubscribe: headerValue(msg, "List-Unsubscribe"),
-        listId: headerValue(msg, "List-Id"),
-        precedence: headerValue(msg, "Precedence"),
-      } satisfies GmailHeaderSummary;
-    } catch {
+      return headerSummary(await readUpstream(res, gmailMessageSchema, "Gmail message"), ref);
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) throw err;
       return null;
     }
   });
-  return results.filter((r): r is GmailHeaderSummary => r !== null);
+  // `NonNullable<typeof r>` rather than naming the type: the constructed object sets `cc`
+  // while `GmailHeaderSummary` leaves it optional, and a predicate has to narrow to the
+  // inferred element type, not to a wider one.
+  return results.filter((r): r is NonNullable<typeof r> => r !== null);
 }
 
 function decodeBase64Url(data: string) {
@@ -827,86 +891,6 @@ function extractBody(payload: RawGmailMessage["payload"]): string {
   return "";
 }
 
-/**
- * Every URL in a message, hrefs included.
- *
- * `extractBody` above strips tags wholesale, which throws away every `href` — fine for a
- * classifier reading prose, useless for finding the event link in a confirmation email, where
- * the link is almost always behind a button and appears nowhere in the visible text.
- *
- * Deliberately dumb about what it collects. The caller decides what counts as an event link
- * (`extractEventLinks` in `src/lib/events/platforms`, which accepts only known platforms), and
- * a collector that tried to be clever here would be the thing deciding which URL in somebody's
- * mail gets fetched.
- */
-function collectLinks(payload: RawGmailMessage["payload"], out: string[], depth = 0): string[] {
-  if (!payload || depth > 8 || out.length > 200) return out;
-  const data = payload.body?.data;
-  if (data) {
-    const text = decodeBase64Url(data);
-    if (payload.mimeType === "text/html") {
-      for (const hit of text.matchAll(/href=["']([^"']+)["']/gi)) {
-        if (hit[1]) out.push(hit[1]);
-      }
-    }
-    for (const hit of text.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) out.push(hit[0]);
-  }
-  for (const part of payload.parts || []) collectLinks(part, out, depth + 1);
-  return out;
-}
-
-/**
- * One message, reduced to the few facts event discovery needs.
- *
- * `authenticationResults` is here for one reason: this path reads a link out of an email and
- * then FETCHES it. A "From: lu.ma" header is free to forge, so the DKIM verdict is what makes
- * the sender check mean anything at all.
- *
- * No body. Nothing downstream stores or reasons over message content — see `from-gmail.ts`.
- */
-export type GmailLinkMessage = GmailHeaderSummary & {
-  authenticationResults: string;
-  links: string[];
-};
-
-export async function fetchGmailMessageLinks(
-  accessToken: string,
-  ids: string[],
-  concurrency = 4
-): Promise<GmailLinkMessage[]> {
-  const results = await mapWithConcurrency(ids, concurrency, async (id) => {
-    try {
-      const res = await gmailFetchWithRetry(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`,
-        {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          timeoutMs: 15_000,
-        }
-      );
-      if (!res.ok) return null;
-      const msg = (await res.json()) as RawGmailMessage;
-      const internal = Number(msg.internalDate);
-      return {
-        id,
-        threadId: msg.threadId || "",
-        from: headerValue(msg, "From"),
-        to: headerValue(msg, "To"),
-        subject: headerValue(msg, "Subject"),
-        snippet: msg.snippet || "",
-        internalDate: Number.isFinite(internal) ? internal : null,
-        listUnsubscribe: headerValue(msg, "List-Unsubscribe"),
-        listId: headerValue(msg, "List-Id"),
-        precedence: headerValue(msg, "Precedence"),
-        authenticationResults: headerValue(msg, "Authentication-Results"),
-        links: collectLinks(msg.payload, []).slice(0, 200),
-      } satisfies GmailLinkMessage;
-    } catch {
-      return null;
-    }
-  });
-  return results.filter((r): r is GmailLinkMessage => r !== null);
-}
-
 export type GmailMessageContent = GmailHeaderSummary & { body: string };
 
 export async function fetchGmailMessages(
@@ -923,8 +907,12 @@ export async function fetchGmailMessages(
           timeoutMs: 15_000,
         }
       );
+      // A 401 is the session, not the message. Returning null here let a revoked grant read
+      // as "this sender has no mail", so the recruiter scan rejected every sender and moved
+      // its watermark past them. Thrown, it fails the scan with needs_reconnect instead.
+      if (res.status === 401) throw new ReauthRequiredError("Gmail session expired — reconnect");
       if (!res.ok) return null;
-      const msg = (await res.json()) as RawGmailMessage;
+      const msg = await readUpstream(res, gmailMessageSchema, "Gmail message");
       const internal = Number(msg.internalDate);
       return {
         id,
@@ -941,7 +929,8 @@ export async function fetchGmailMessages(
         // characters and add nothing the classifier needs.
         body: extractBody(msg.payload).slice(0, 4000),
       } satisfies GmailMessageContent;
-    } catch {
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) throw err;
       return null;
     }
   });
@@ -1036,22 +1025,20 @@ function parseBatchParts(body: string, boundary: string): Map<string, unknown> {
   return out;
 }
 
-async function fetchThreadBatch(
+/**
+ * One `batch/gmail/v1` request: a GET per id, answered as parsed JSON keyed by id. Parts that
+ * failed or did not parse are simply absent, so the caller retries them one by one.
+ */
+async function batchGetJson(
   accessToken: string,
-  threadIds: string[]
-): Promise<GmailThreadSummary[]> {
-  const boundary = `orbit_batch_${threadIds.length}_${threadIds[0]}`;
+  ids: string[],
+  pathFor: (id: string) => string
+): Promise<Map<string, unknown>> {
+  const boundary = `orbit_batch_${ids.length}_${ids[0]}`;
   const body =
-    threadIds
+    ids
       .map((id) =>
-        [
-          `--${boundary}`,
-          "Content-Type: application/http",
-          `Content-ID: <${id}>`,
-          "",
-          `GET /gmail/v1/users/me/threads/${id}?${THREAD_METADATA_QS}`,
-          "",
-        ].join("\r\n")
+        [`--${boundary}`, "Content-Type: application/http", `Content-ID: <${id}>`, "", `GET ${pathFor(id)}`, ""].join("\r\n")
       )
       .join("\r\n") + `\r\n--${boundary}--`;
 
@@ -1064,6 +1051,7 @@ async function fetchThreadBatch(
     body,
     timeoutMs: 30_000,
   });
+  if (res.status === 401) throw new ReauthRequiredError("Gmail session expired — reconnect");
   if (!res.ok) {
     throw new Error(`Gmail batch failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
   }
@@ -1074,15 +1062,56 @@ async function fetchThreadBatch(
   const mark = responseBoundary?.[1] || responseBoundary?.[2];
   if (!mark) throw new Error("Gmail batch response had no boundary");
 
-  const parsed = parseBatchParts(await res.text(), mark);
+  return parseBatchParts(await res.text(), mark);
+}
+
+async function fetchThreadBatch(
+  accessToken: string,
+  threadIds: string[]
+): Promise<GmailThreadSummary[]> {
+  const parsed = await batchGetJson(accessToken, threadIds, (id) => `/gmail/v1/users/me/threads/${id}?${THREAD_METADATA_QS}`);
   const threads: GmailThreadSummary[] = [];
   for (const id of threadIds) {
     const raw = parsed.get(id);
     if (!raw) continue;
-    const thread = parseThread(raw as RawGmailThread, id);
+    const thread = parseThread(raw, id);
     if (thread) threads.push(thread);
   }
   return threads;
+}
+
+/**
+ * `fetchGmailHeaders`, fifty messages to a request through the batch endpoint.
+ *
+ * A discovery page is up to a hundred messages, and one at a time (eight in flight) that was
+ * a dozen round trips back to back per page. Same quota, same answer, same order; a refused
+ * batch or a missing part falls back to the single GET, so a batch outage only costs speed.
+ */
+export async function fetchGmailHeadersBatched(
+  accessToken: string,
+  refs: GmailMessageRef[],
+  concurrency = 8
+): Promise<GmailHeaderSummary[]> {
+  const found = new Map<string, GmailHeaderSummary>();
+  for (let i = 0; i < refs.length; i += GMAIL_BATCH_SIZE) {
+    const chunk = refs.slice(i, i + GMAIL_BATCH_SIZE);
+    let parsed = new Map<string, unknown>();
+    try {
+      parsed = await batchGetJson(accessToken, chunk.map((r) => r.id), (id) => `/gmail/v1/users/me/messages/${id}?${MESSAGE_METADATA_QS}`);
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) throw err;
+    }
+    const missing: GmailMessageRef[] = [];
+    for (const ref of chunk) {
+      const raw = parsed.get(ref.id);
+      if (raw) found.set(ref.id, headerSummary(raw, ref));
+      else missing.push(ref);
+    }
+    if (missing.length > 0) {
+      for (const h of await fetchGmailHeaders(accessToken, missing, concurrency)) found.set(h.id, h);
+    }
+  }
+  return refs.flatMap((ref) => found.get(ref.id) ?? []);
 }
 
 /** Single-thread fetch. The fallback when a batch is refused, and the retry for a lost part. */
@@ -1098,10 +1127,50 @@ export async function fetchGmailThread(
         timeoutMs: 15_000,
       }
     );
+    // A 401 is the session, not the thread — same reasoning as `fetchGmailHeaders`.
+    if (res.status === 401) throw new ReauthRequiredError("Gmail session expired — reconnect");
     if (!res.ok) return null;
-    return parseThread((await res.json()) as RawGmailThread, threadId);
-  } catch {
+    return parseThread(await readUpstream(res, gmailThreadSchema, "Gmail thread"), threadId);
+  } catch (err) {
+    if (err instanceof ReauthRequiredError) throw err;
     return null;
+  }
+}
+
+/** The newest `max` messages of a thread, oldest first, each with its text body (cut hard). */
+export function parseThreadMessages(
+  raw: { id?: string; messages?: RawGmailMessage[] },
+  threadId: string,
+  max = 4
+): GmailMessageContent[] {
+  const messages = raw.messages ?? [];
+  return messages.slice(-max).map((msg) => ({
+    ...toHeaderSummary(msg, threadId),
+    // The same cut as `fetchGmailMessages`: quoted reply chains run to tens of thousands of
+    // characters and add nothing the extractor needs.
+    body: extractBody(msg.payload).slice(0, 4000),
+  }));
+}
+
+/**
+ * A thread's newest messages with their text, for the email-insights extractor. One
+ * `threads.get?format=full` call, which also carries the user's own replies. Returns `[]` on
+ * any failure: the caller counts that as a stalled attempt, not an error.
+ */
+export async function fetchGmailThreadMessages(
+  accessToken: string,
+  threadId: string,
+  opts: { max?: number } = {}
+): Promise<GmailMessageContent[]> {
+  try {
+    const res = await gmailFetchWithRetry(
+      `https://gmail.googleapis.com/gmail/v1/users/me/threads/${threadId}?format=full`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 20_000 }
+    );
+    if (!res.ok) return [];
+    return parseThreadMessages((await res.json()) as RawGmailThread, threadId, opts.max ?? 4);
+  } catch {
+    return [];
   }
 }
 

@@ -15,11 +15,16 @@
 import { z } from "zod";
 import type {
   ContactSearchResponse,
+  EventRosterRequest,
+  LogConnectionsRequest,
   ParseRequest,
   FollowUpRequest,
   LogInteractionRequest,
   PageContext,
   ResolveRequest,
+  SaveActivityRequest,
+  ScanMatchRequest,
+  ScanSaveRequest,
   SaveContactRequest,
   StartersRequest,
 } from "./contract";
@@ -71,9 +76,15 @@ const pageIdentitySchema = z.object({
   photoUrl: extractedField,
 });
 
+/**
+ * Sized to the body cap: a guest with a profile link is ~100 bytes on the wire, so 400 of them
+ * leave room under MAX_BODY_BYTES. The adapter sends the first 400 and says it cut the rest.
+ */
+export const MAX_ROSTER_GUESTS = 400;
+
 export const pageContextSchema = z.object({
   schemaVersion: z.literal(1),
-  site: z.enum(["linkedin", "x", "gmail", "generic"]),
+  site: z.enum(["linkedin", "x", "gmail", "luma", "partiful", "generic"]),
   adapterVersion: z.string().max(32),
   kind: z.enum(["person", "thread", "list", "company", "post", "unknown"]),
   url: z.string().trim().max(2_048),
@@ -88,7 +99,22 @@ export const pageContextSchema = z.object({
         subtitle: z.string().max(300).optional(),
       })
     )
-    .max(10)
+    // 10 on a search or network list; 25 on Connections, for "Log at an event".
+    .max(25)
+    .optional(),
+  roster: z
+    .object({
+      title: z.string().trim().max(300),
+      guests: z
+        .array(
+          z.object({
+            name: z.string().max(200),
+            profileUrl: z.string().max(2_048).optional(),
+            subtitle: z.string().max(300).optional(),
+          })
+        )
+        .max(MAX_ROSTER_GUESTS),
+    })
     .optional(),
   text: z.object({
     // The outer bound catches abuse; the transform handles the normal case of a
@@ -101,6 +127,7 @@ export const pageContextSchema = z.object({
     truncated: z.boolean(),
     charCount: z.number().int().nonnegative(),
     fromSelection: z.boolean(),
+    postBody: z.string().max(4000).optional(),
   }),
   warnings: z.array(z.string().max(64)).max(20),
 });
@@ -111,6 +138,25 @@ export const resolveRequestSchema = z.object({
 
 export const parseRequestSchema = z.object({
   page: pageContextSchema,
+});
+
+export const eventRosterRequestSchema = z.object({
+  page: pageContextSchema,
+});
+
+/** MAX_LOGGED_CONNECTIONS (lib/extension/log-connections.ts): the debrief's guest cap. */
+export const logConnectionsRequestSchema = z.object({
+  eventId: z.uuid(),
+  people: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(200),
+        profileUrl: z.string().max(2_048).optional(),
+        subtitle: z.string().max(300).optional(),
+      })
+    )
+    .min(1)
+    .max(25),
 });
 
 export const startersRequestSchema = z.object({
@@ -188,14 +234,43 @@ export const followUpRequestSchema = z.intersection(
   followUpSchema
 );
 
+export const saveActivityRequestSchema = z.object({
+  contactId: z.uuid(),
+  excerpt: z.string().trim().min(1).max(4000),
+  url: z.string().trim().max(2000).nullish(),
+  seenAt: z.iso.datetime().nullish(),
+});
+
+export const scanMatchRequestSchema = z.object({
+  authors: z.array(z.string().trim().min(1).max(500)).min(1).max(25),
+});
+
+export const scanSaveRequestSchema = z.object({
+  posts: z
+    .array(
+      z.object({
+        authorProfileUrl: z.string().trim().min(1).max(500),
+        excerpt: z.string().trim().min(1).max(1000),
+        url: z.string().trim().max(2000).nullish(),
+      })
+    )
+    .min(1)
+    .max(25),
+});
+
 /* Drift guards. If a schema and its contract type diverge, these stop compiling. */
 const _resolve: Exact<z.infer<typeof resolveRequestSchema>, ResolveRequest> = true;
 const _page: Exact<z.infer<typeof pageContextSchema>, PageContext> = true;
 const _parse: Exact<z.infer<typeof parseRequestSchema>, ParseRequest> = true;
+const _roster: Exact<z.infer<typeof eventRosterRequestSchema>, EventRosterRequest> = true;
+const _connections: Exact<z.infer<typeof logConnectionsRequestSchema>, LogConnectionsRequest> = true;
 const _starters: Exact<z.infer<typeof startersRequestSchema>, StartersRequest> = true;
 const _save: Exact<z.infer<typeof saveContactRequestSchema>, SaveContactRequest> = true;
 const _log: Exact<z.infer<typeof logInteractionRequestSchema>, LogInteractionRequest> = true;
 const _followUp: Exact<z.infer<typeof followUpRequestSchema>, FollowUpRequest> = true;
-void [_resolve, _page, _parse, _starters, _save, _log, _followUp];
+const _activity: Exact<z.infer<typeof saveActivityRequestSchema>, SaveActivityRequest> = true;
+const _scanMatch: Exact<z.infer<typeof scanMatchRequestSchema>, ScanMatchRequest> = true;
+const _scanSave: Exact<z.infer<typeof scanSaveRequestSchema>, ScanSaveRequest> = true;
+void [_resolve, _page, _parse, _roster, _connections, _starters, _save, _log, _followUp, _activity, _scanMatch, _scanSave];
 
 export type { ContactSearchResponse };

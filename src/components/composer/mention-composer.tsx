@@ -29,6 +29,7 @@
  * full width, while a notes box anchors it to the field itself.
  */
 
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useId,
@@ -45,12 +46,23 @@ import {
 } from "react";
 
 import { ComposerHighlights } from "@/components/composer/composer-highlights";
+import { useCoarsePointer } from "@/components/composer/composer-mirror";
+import {
+  continueList,
+  indentList,
+  toggleWrap,
+} from "@/components/composer/markdown-shortcuts";
+import { applyTextEdit } from "@/components/composer/markdown-toolbar";
 import {
   MentionAutocomplete,
+  type CommandOption,
   type MentionMenuPlacement,
+  type MenuOption,
   type MentionOption,
 } from "@/components/composer/mention-autocomplete";
 import { useMentionAutocomplete } from "@/components/composer/use-mention-autocomplete";
+import { useSlashCommands } from "@/components/composer/use-slash-commands";
+import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Textarea } from "@/components/ui/textarea";
 import {
   mentionAfterCaret,
@@ -127,9 +139,11 @@ export function MentionComposer({
   textareaRef,
   handleRef,
   events = false,
+  commands = false,
   menuPlacement = "above",
   menuEnabled = true,
   boxClassName = DEFAULT_FIELD_BOX,
+  markdown = false,
   className,
   textareaClassName,
   onKeyDown,
@@ -149,12 +163,23 @@ export function MentionComposer({
   handleRef?: RefObject<MentionComposerHandle | null>;
   /** Offer past conversations alongside people. Chat only — see `useMentionAutocomplete`. */
   events?: boolean;
+  /**
+   * Open a `/` command menu at the start of a line. Chat only: a command prefills the box or
+   * opens a page, which is not something a notes field should offer.
+   */
+  commands?: boolean;
   /** Which side of the anchor the menu opens on. See `MentionAutocomplete`. */
   menuPlacement?: MentionMenuPlacement;
   /** The caller's own reasons to keep the menu shut (busy, dictating, loading). */
   menuEnabled?: boolean;
   /** Padding and type scale, shared with the highlight layer. */
   boxClassName?: string;
+  /**
+   * Markdown shortcuts (Cmd/Ctrl+B and +I, list continuation on Enter, Tab / Shift+Tab on
+   * list lines) and live styling in the highlight layer. The notes box only: chat's Enter
+   * sends and its Tab is the menu's.
+   */
+  markdown?: boolean;
   /** The field box. Made `relative` regardless — the marks are `absolute inset-0` of it. */
   className?: string;
   textareaClassName?: string;
@@ -173,6 +198,14 @@ export function MentionComposer({
   // know as well (the dictation ghost) get told.
   const [composing, setComposing] = useState(false);
   const mention = useMentionAutocomplete(menuEnabled && !composing, { events });
+  const router = useRouter();
+  const slash = useSlashCommands(commands && menuEnabled && !composing, useHiddenSurfaces());
+  // One menu at a time. A `/` command is only ever at the start of a line and an `@` needs a
+  // token character before its caret, so the two cannot both be live — but if they ever were,
+  // the command wins because it is the one that replaced text the person has not finished.
+  const menuOptions: readonly MenuOption[] = slash.open ? slash.options : mention.options;
+  const menuOpen = slash.open || mention.open;
+  const menuActiveIndex = slash.open ? slash.activeIndex : mention.activeIndex;
   const listboxId = useId();
   const optionId = useCallback(
     (index: number) => `${listboxId}-${index}`,
@@ -204,6 +237,16 @@ export function MentionComposer({
    * "this is a real person", not "@".
    */
   const names = useMemo(() => pickNames(activePicks(value, picks)), [value, picks]);
+
+  /**
+   * Live styling swaps who draws the glyphs: the layer paints them, styled, and the field's
+   * own text goes transparent. That is the dictation mirror's trick, so it carries the
+   * mirror's preconditions (`composer-mirror.tsx`): mid-IME the field shows preedit the
+   * value may not hold yet, and a coarse pointer means predictive text and text-size-adjust.
+   * In either case the field draws its own text again and only the shortcuts stay on.
+   */
+  const coarsePointer = useCoarsePointer();
+  const liveMarkdown = markdown && !composing && !coarsePointer;
 
   const splice = useCallback(
     (from: number, to: number, text: string) => {
@@ -263,6 +306,45 @@ export function MentionComposer({
     [mention, picks, onPicksChange, splice, textareaRef],
   );
 
+  /**
+   * Take a command row. Prefills replace the typed `/word` and leave the caret at the end, so
+   * the person carries on from there; a `mention` prefill ends in `@` and opens the people menu
+   * at once. Navigations drop the token and go — nothing is sent and nothing is written.
+   */
+  const acceptCommand = useCallback(
+    (option: CommandOption) => {
+      const el = textareaRef.current;
+      if (!el || slash.start === null) return;
+      const to = el.selectionStart ?? el.value.length;
+      const current = el.value;
+      const { command } = option;
+      slash.reset();
+      if (command.prefill) {
+        // Not `splice`: it pads a trailing space, which would strand the caret one space past
+        // the `@` and close the very menu this is about to open.
+        const next = current.slice(0, slash.start) + command.prefill.text + current.slice(to);
+        const caret = slash.start + command.prefill.text.length;
+        pendingCaretRef.current = caret;
+        onValueChange(next);
+        requestAnimationFrame(() => textareaRef.current?.focus());
+        if (command.prefill.mention) mention.refresh(next, caret);
+        return;
+      }
+      pendingCaretRef.current = slash.start;
+      onValueChange(current.slice(0, slash.start) + current.slice(to));
+      if (command.href) router.push(command.href);
+    },
+    [slash, mention, onValueChange, router, textareaRef],
+  );
+
+  const acceptOption = useCallback(
+    (option: MenuOption) => {
+      if (option.kind === "command") acceptCommand(option);
+      else acceptMention(option);
+    },
+    [acceptCommand, acceptMention],
+  );
+
   function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const next = e.target.value;
     onValueChange(next);
@@ -272,28 +354,30 @@ export function MentionComposer({
     const caret = e.target.selectionStart ?? next.length;
     lastCaretRef.current = caret;
     mention.refresh(next, caret);
+    slash.refresh(next, caret);
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     // First refusal, before the caller's Enter sends anything: while the type-ahead is up
     // those keys belong to it, and the caret never leaves the textarea to say so.
-    if (mention.open) {
+    const menu = slash.open ? slash : mention.open ? mention : null;
+    if (menu) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        mention.move(e.key === "ArrowDown" ? 1 : -1);
+        menu.move(e.key === "ArrowDown" ? 1 : -1);
         return;
       }
       if (e.key === "Enter" || e.key === "Tab") {
-        const option = mention.active();
+        const option: MenuOption | null = menu.active();
         if (option) {
           e.preventDefault();
-          acceptMention(option);
+          acceptOption(option);
           return;
         }
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        mention.dismiss();
+        menu.dismiss();
         return;
       }
     }
@@ -318,19 +402,44 @@ export function MentionComposer({
       }
     }
 
+    // keyCode 229: Safari fires compositionend BEFORE the Enter that commits an IME
+    // candidate, so neither flag catches that Enter — without this it would add a bullet.
+    if (markdown && !menuOpen && !composing && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+      const el = e.currentTarget;
+      const { selectionStart: start, selectionEnd: end } = el;
+      const mod = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      const key = e.key.toLowerCase();
+      const edit =
+        mod && key === "b"
+          ? toggleWrap(el.value, start, end, "**")
+          : mod && key === "i"
+            ? toggleWrap(el.value, start, end, "_")
+            : e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && start === end
+              ? continueList(el.value, start)
+              : e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey
+                ? indentList(el.value, start, end, e.shiftKey)
+                : null;
+      // `null` means the key is not ours — Tab off a list line still moves focus on.
+      if (edit) {
+        e.preventDefault();
+        applyTextEdit(el, edit);
+        return;
+      }
+    }
+
     onKeyDown?.(e);
   }
 
   return (
     <>
-      {mention.open && (
+      {menuOpen && (
         <MentionAutocomplete
-          options={mention.options}
-          activeIndex={mention.activeIndex}
-          loading={mention.loading}
+          options={menuOptions}
+          activeIndex={menuActiveIndex}
+          loading={slash.open ? false : mention.loading}
           listboxId={listboxId}
           optionId={optionId}
-          onPick={acceptMention}
+          onPick={acceptOption}
           placement={menuPlacement}
         />
       )}
@@ -342,7 +451,10 @@ export function MentionComposer({
           value={value}
           names={names}
           textareaRef={textareaRef}
-          boxClassName={boxClassName}
+          // Dimmed with the field: while live the layer is the visible text, and the field's
+          // own `disabled:opacity-50` has nothing left to fade.
+          boxClassName={cn(boxClassName, liveMarkdown && field.disabled && "opacity-50")}
+          markdown={liveMarkdown}
         />
         <Textarea
           ref={textareaRef}
@@ -356,6 +468,7 @@ export function MentionComposer({
             if (!collapsed) {
               lastCaretRef.current = null;
               mention.reset();
+              slash.reset();
               return;
             }
             // The caret may not come to rest inside a token. Re-setting the range fires
@@ -376,6 +489,7 @@ export function MentionComposer({
             lastCaretRef.current = caret;
             // Arrowing into an existing `@Marcus` should offer it again.
             mention.refresh(el.value, caret);
+            slash.refresh(el.value, caret);
           }}
           onCompositionStart={() => {
             setComposing(true);
@@ -387,13 +501,14 @@ export function MentionComposer({
           }}
           onBlur={(e) => {
             mention.reset();
+            slash.reset();
             onBlur?.(e);
           }}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={mention.open}
-          aria-controls={mention.open ? listboxId : undefined}
-          aria-activedescendant={mention.open ? optionId(mention.activeIndex) : undefined}
+          aria-expanded={menuOpen}
+          aria-controls={menuOpen ? listboxId : undefined}
+          aria-activedescendant={menuOpen ? optionId(menuActiveIndex) : undefined}
           className={cn(
             // `relative z-[1]` is load-bearing: it lifts the field above the marks, which
             // are positioned and would otherwise paint over the glyphs whatever the DOM
@@ -401,8 +516,17 @@ export function MentionComposer({
             "relative z-[1]",
             boxClassName,
             textareaClassName,
+            // The layer paints the glyphs while live; the caret stays the field's. A selection
+            // keeps its text transparent and only tints the background: repainting the glyphs
+            // drew them twice (plain over faux-bold/italic), which smudged selected words. The
+            // tint is translucent, so the layer's styled text shows through it.
+            liveMarkdown && "text-transparent caret-ink selection:bg-primary/20 selection:text-transparent",
           )}
           {...field}
+          // The layer always reserves a scrollbar gutter; the field must too, or a classic
+          // scrollbar narrows one and not the other and the lines wrap apart. Set whenever
+          // markdown is on, not just while live, so an IME composition cannot jog the width.
+          style={markdown ? { scrollbarGutter: "stable", ...field.style } : field.style}
         />
         {children}
       </div>

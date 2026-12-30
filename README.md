@@ -5,126 +5,153 @@
 <h1 align="center">Orbit</h1>
 
 <p align="center">
-  Keep every connection in orbit.<br/>
-  Your people, your last conversation, your next follow-up — all in one place.
+  <strong>Keep every connection in orbit.</strong><br/>
+  Orbit remembers every conversation and tells you who to follow up with,<br/>
+  so a good connection doesn't go cold before it becomes an opportunity.
+</p>
+
+<p align="center">
+  <a href="https://myorbitnetwork.com"><strong>Join the waitlist →</strong></a><br/>
+  <sub>Private beta. Invitations go out in waves.</sub>
 </p>
 
 <p align="center">
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg" />
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-black" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-blue" />
 </p>
 
-Orbit is a personal networking CRM. Paste in messy notes from a coffee chat or conference and it extracts the people, tracks who you should follow up with, and lets you ask your own network questions like *"who do I know at OpenAI?"*
+---
 
-## Screenshots
+## The problem
+
+Your network is probably your most valuable asset, and you have no system for keeping it.
+
+- **Context is scattered.** Who someone is, how you met, and what you promised are spread across notes apps, LinkedIn, your inbox, your calendar, and your memory.
+- **Follow-ups slip.** A warm intro goes cold because nothing reminded you. By the time you remember, the moment has passed.
+- **You don't know who you know.** You probably already know someone at the company you're pitching or applying to, but you can't search your own network to find out.
+- **CRMs are built for sales teams.** They assume pipelines, seats, and hours of data entry. Spreadsheets and notes apps never nudge you.
+
+**Orbit is a CRM for one person.** Adding someone takes seconds, and then Orbit does the work of keeping the relationship warm.
+
+## How it works
 
 | | |
 |---|---|
-| **Landing** | **Dashboard** |
-| ![Landing page](docs/screenshots/landing.png) | ![Dashboard](docs/screenshots/dashboard.png) |
-| **Capture — AI note extraction** | **Constellation — network map** |
-| ![Capture](docs/screenshots/capture.png) | ![Constellation graph](docs/screenshots/graph.png) |
-| **Chat with your network** | |
-| ![Chat](docs/screenshots/chat.png) | |
+| **Capture** | Paste messy notes, record a voice memo, snap a business card, or bring in the contacts you already have. Orbit finds the people and the context. |
+| **Remember** | Every person gets a profile with a timeline of every interaction and a short brief on who they are to you. |
+| **Nudge** | Orbit tracks who's due a follow-up and who's going cold, then puts it on one screen. |
+| **Act** | Ask your network questions, get suggested reminders and drafted messages, and reach out while the moment is still warm. |
 
-## Features
+## A look inside
 
-- **Capture** — paste raw notes (one person or many), let AI pull out contacts, companies, and context, review, then save. Unsaved notes are kept as you type, phones get a "Scan business card" camera button, and recent captures stay listed on the page with the original notes and photos one click away
-- **Command palette** — ⌘K / Ctrl+K from anywhere: jump to a person or page, start a capture, "Capture this" to send what you typed straight to Capture, or hand a question to the ask bar (⌘J)
-- **Contacts** — searchable list + profiles, relationship strength, recruiter tracking
-- **Dashboard** — follow-ups, dormant connections, and suggestions in one view
-- **Chat** — ask natural-language questions about who's in your network and who can help
-- **Constellation** — an interactive star-chart of your network, clustered by company and school
-- **Imports** — LinkedIn CSV/message exports, address-book files (vCard `.vcf` or Google/Outlook contacts CSV — no account connection needed), calendar ICS subscribe/upload, Gmail inbox (recruiter threads)
-- **Outreach** — search prospects (via Apollo) and send tracked email/SMS campaigns
-- **Knowledge base** — everything Orbit has learned about your network from notes, imports, and summaries in one searchable place
-- **Reminders** — timed follow-up nudges so no relationship goes cold
-- **Settings** — bring your own AI key (Gemini/OpenAI/Anthropic), export your data, delete your data
+| | |
+|---|---|
+| **Your relationships at a glance** | **Capture people from messy notes** |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Capture](docs/screenshots/capture.png) |
+| **See your whole network as a constellation** | **Ask your network anything** |
+| ![Constellation](docs/screenshots/graph.png) | ![Chat](docs/screenshots/chat.png) |
 
-## Stack
+## What you can do
 
-- Next.js (App Router) + TypeScript + Tailwind + shadcn/ui
-- Clerk auth (optional — demo mode without keys)
-- Neon Postgres **or** local on-disk PGlite (`.data/pglite` when `DATABASE_URL` is unset)
-- Google Gemini (`@google/genai`), OpenAI, and Anthropic for note parsing, chat, and embeddings (BYOK in Settings, or server-side keys)
-- React Flow for the network graph
+- **Capture from whatever you have.** Notes about one person or a whole conference, voice memos, business card photos, a folder of meeting notes, or a live meeting transcribed into people, decisions, and action items. You review each person in one card before anything is saved.
+- **Know everyone's story.** Searchable profiles with how close you are, every interaction, follow-ups, and a short brief to read before you meet.
+- **Never miss a follow-up.** A home screen that shows who's due, who's going cold, and what to say. Reminders repeat, snooze, and appear in your Google, Apple, or Outlook calendar.
+- **Ask your network.** *"Who do I know at Stripe?"* *"Who should I talk to about raising a seed round?"* Answers come from your own contacts and notes.
+- **See the shape of your network.** An interactive star chart clustered by company and school, with your closest ties shining brightest.
+- **Bring your people with you.** Import LinkedIn connections and messages, address books, Google and Outlook contacts, your calendar, and notes from Google Drive. Every import can be undone.
 
-## Quick start
+### Works where you already are
+
+- **Inside Claude and ChatGPT.** Connect Orbit and ask about your network from the assistant you already use. It's free on every plan.
+
+## Why Orbit
+
+1. **Built for messy input.** Other CRMs need clean data entry. Orbit starts from the notes you actually take.
+2. **It tells you what to do next.** Orbit gives you a daily to-do list for your relationships, not just a database.
+3. **Your AI, your choice.** Every plan includes AI, and you can bring your own Gemini, OpenAI, or Anthropic key on any plan.
+4. **You stay in control.** Orbit never sends anything without your approval, including messages an assistant drafts for you.
+5. **Personal, not corporate.** It's designed to feel like your own sky, not like enterprise software.
+
+## Pricing
+
+| | **Free** | **Orbit Pro** | **Orbit Max** |
+|---|---|---|---|
+| **Price** | $0 forever | $8.99/month or $89.99/year | $19.99/month or $199.99/year |
+| **Contacts** | Up to 500 | Unlimited | Unlimited |
+| **AI** | Included: 50 credits a month, plus 25 to start | Included: 300 credits a month | Included: 650 credits a month |
+| **Capture, Chat, Constellation, Knowledge, reminders, LinkedIn import, export** | ✓ | ✓ | ✓ |
+| **Claude and ChatGPT connector** | ✓ | ✓ | ✓ |
+| **Google and Microsoft accounts** | One of the two | Both | Both |
+| **Recruiter tracking, calendar subscriptions** | | ✓ | ✓ |
+| **Voice notes** | 1 hour a month | 5 hours a month | 10 hours a month |
+| **Meeting transcription** | | 5 hours a month | 10 hours a month |
+| **REST API and webhooks** | | | ✓ |
+
+Every plan includes AI, and your own AI key is optional on any plan. $5 packs of 250 credits are there if you ever need more, and nothing is charged automatically. A year paid up front is two months free. Hitting a limit only stops you adding new contacts. Orbit never hides or deletes your data.
+
+## Trust and privacy
+
+- **Your network is yours.** Orbit never trains on your data and never sells it.
+- **Export any time.** Download everything Orbit knows, whenever you want.
+- **Deletion means deletion.** Delete one category or your whole account, and it's gone.
+- **Secrets stay secret.** Your AI keys and account connections are encrypted at rest.
+- **Nothing goes out without you.** Every message, whether you drafted it, Orbit suggested it, or an assistant wrote it, waits for your approval.
+
+## Coming soon
+
+- **The Chrome extension.** A side panel on LinkedIn, Gmail, and anywhere else a person shows up, telling you whether you already know them, what you know, and what to say.
+- **Events.** Remember the conferences and meetups you went to and the people you met there.
+- **Radar.** Every night, Orbit looks over your network and tells you who is worth a message this week, and why.
+
+## For developers
+
+Orbit is a Next.js 16 (App Router) + TypeScript app on Vercel, with Neon Postgres (or a local
+PGlite database), Clerk auth, Stripe billing and Gemini / OpenAI / Anthropic for AI.
+
+### Run it locally
+
+Requires **Node 24 and npm 11** (`nvm use` reads `.nvmrc`; `engine-strict` makes `npm ci` refuse
+other Node majors).
 
 ```bash
-cp .env.example .env.local
-npm install
-npm run db:setup   # create tables (Neon via DATABASE_URL, or local PGlite)
-npm run dev
+nvm use                 # Node 24 from .nvmrc
+npm ci
+npm run db:setup        # creates the local PGlite database in .data/pglite
+npm run dev             # http://localhost:3000, signed in as demo-user with a seeded workspace
 ```
 
-Open [http://localhost:3000](http://localhost:3000) (or the port Next prints if 3000 is taken).
+No env file is needed for this. Add an AI key in **Settings → Integrations → AI provider**
+(or `GEMINI_API_KEY` in `.env.local`) to use Capture and Chat. See
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the other local modes.
 
-Without Clerk keys, the app runs as `demo-user` in development only. Add a Gemini, OpenAI, or Anthropic API key in **Settings** (or the matching env var) before using Capture / Chat.
-
-Optional demo contact:
+### Check your change
 
 ```bash
-npm run db:seed
+npm run typecheck && npm run lint
+npm test                # smoke suite on a throwaway PGlite (about 10 minutes; CI shards it)
+npm run test:unit       # node:test unit tests: src/**/*.test.ts and scripts/**/*.test.ts
+npm run test:e2e        # Playwright browser flows with a stub AI server
 ```
 
-Restart `npm run dev` afterward if the server was already running, so it reloads the shared PGlite database.
+### Docs
 
-### Database
-
-| Command | Purpose |
+| | |
 |---|---|
-| `npm run db:setup` | Bootstrap schema + verify read/write |
-| `npm run db:push` | Sync Drizzle schema to `DATABASE_URL` (Postgres/Neon) |
-| `npm run db:generate` | Generate SQL migrations under `drizzle/` |
-| `npm run db:seed` | Insert a sample contact for `demo-user` |
+| [Architecture](docs/ARCHITECTURE.md) | layers, request flow, jobs, AI pipeline, data model, diagram |
+| [Development](docs/DEVELOPMENT.md) | local setup, demo modes, database commands |
+| [Environment](docs/ENVIRONMENT.md) | every env var: required?, default, where it's used |
+| [Deployment](docs/DEPLOYMENT.md) | how a merge reaches production, crons, backups, rollback |
+| [Runbook](docs/RUNBOOK.md) | alerts, kill switches, restore, secret rotation |
+| [Decisions](docs/adr/README.md) | why things are the way they are |
+| [Contributing](CONTRIBUTING.md) | where code goes, conventions, the schema-change checklist |
+| [MCP and chat tools](docs/MCP.md) | generated from the tool registry |
+| REST API | `GET /api/v1/openapi.json` on any deployment |
 
-Leave `DATABASE_URL` unset to use on-disk PGlite (`.data/pglite`). Set it to a Neon/Postgres URL for remote data.
+The Chrome extension is a separate project in [`extension/`](extension/README.md).
 
-### Env vars
+---
 
-| Variable | Purpose |
-|---|---|
-| `DATABASE_URL` | Neon/Postgres connection (omit to use local `.data/pglite`) |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` / `CLERK_SECRET_KEY` | Auth |
-| `CLERK_WEBHOOK_SIGNING_SECRET` | Clerk webhooks (`user.created` / `user.deleted`) |
-| `GEMINI_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` | Server-side AI (or add a key in Settings) |
-| `ENCRYPTION_SECRET` | Encrypts user BYOK keys at rest |
-| `MICROLINK_API_KEY` | Optional — higher LinkedIn photo lookup quota |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Optional — Gmail import (recruiter inbox) |
+<p align="center">
+  <a href="https://myorbitnetwork.com"><strong>Join the waitlist →</strong></a>
+</p>
 
-A few features also read credentials that aren't in `.env.example` yet: an **Apollo** API key for live outreach prospect search (falls back to demo results without one), and **Resend**/**Twilio** credentials for sending outreach email/SMS.
-
-## App surfaces
-
-| Route | Purpose |
-|---|---|
-| `/` | Marketing landing |
-| `/dashboard` | Follow-ups, suggestions, recent contacts |
-| `/onboarding` | First-run tutorial — add or import your first people |
-| `/contacts` | Searchable contact list + profiles |
-| `/recruiters` | Recruiter tracking, linked from Contacts |
-| `/capture` | Paste notes → AI extract → review → save; recent captures below |
-| `/capture/[id]` | One capture: the original notes and photos, and what they produced |
-| `/imports` | LinkedIn connections + messages, vCard / contacts CSV, calendar ICS, Gmail |
-| `/chat` | Ask who in your network can help |
-| `/graph` | Constellation — interactive network map |
-| `/knowledge` | Searchable knowledge base built from notes, imports, and summaries |
-| `/outreach` | Prospect search (Apollo) + tracked email/SMS campaigns |
-| `/reminders` | Follow-up reminders |
-| `/settings` | BYOK, export, delete data |
-
-## Demo path
-
-1. Settings → add an AI API key
-2. Capture → paste meeting notes → review AI extraction → save
-3. Dashboard → see follow-up suggestions
-4. Chat → "Who should I talk to about AI-assisted development?"
-5. Constellation → explore your network
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-Product spec: [docs/orbit_networking_tracker_spec.md](docs/orbit_networking_tracker_spec.md)
+<p align="center"><sub>MIT licensed. See <a href="LICENSE">LICENSE</a>.</sub></p>

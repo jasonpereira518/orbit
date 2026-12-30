@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/nextjs";
+import { scrubSentryEvent, scrubTraceName } from "./src/lib/sentry-scrub";
 
 /**
  * Server-side Sentry. Loaded from `src/instrumentation.ts` on the Node runtime.
@@ -16,4 +17,18 @@ Sentry.init({
   // Errors are the point; a light trace sample keeps the free tier's quota for them.
   tracesSampleRate: 0.1,
   sendDefaultPii: false,
+  // Which does not cover request bodies: the SDK copies the first 10 KB of every one onto its
+  // events, and here that is a photo of someone's notes, the notes, or an API key being saved.
+  // Naming the integration replaces the default one, so its other option is repeated.
+  integrations: [
+    Sentry.httpIntegration({ disableIncomingRequestSpans: true, maxIncomingRequestBodySize: "none" }),
+  ],
+  // A request with a malformed `next-router-state-tree` header (a bot, a stale client) — Next
+  // answers it with a 400; nothing of Orbit's to fix (ORBIT-16).
+  ignoreErrors: ["The router state header was sent but could not be parsed"],
+  // `sendDefaultPii` leaves headers, cookies and addresses in; this takes them out.
+  beforeSend: scrubSentryEvent,
+  beforeSendTransaction: scrubSentryEvent,
+  beforeBreadcrumb: (crumb) => scrubSentryEvent({ breadcrumbs: [crumb] }).breadcrumbs![0]!,
 });
+Sentry.getClient()?.on("createDsc", scrubTraceName);

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Eye, KeyRound, RotateCcw } from "lucide-react";
+import { Eye, Sparkles, RotateCcw } from "lucide-react";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { MarketingFooter } from "@/components/marketing/marketing-footer";
 import { Reveal } from "@/components/motion/reveal";
@@ -11,24 +11,36 @@ import { WarpArrivalBeacon } from "@/components/warp/warp-arrival-beacon";
 import { PlanComparison } from "@/components/pricing/plan-comparison";
 import { PricingFaq } from "@/components/pricing/pricing-faq";
 import { PricingTiers } from "@/components/pricing/pricing-tiers";
-import {
-  FREE_CONTACT_LIMIT,
-  LIFETIME_INTRO_PRICE,
-  LIFETIME_INTRO_SEATS,
-  LIFETIME_STANDARD_PRICE,
-} from "@/lib/plan-limits";
-import { MONTHLY_AMOUNT } from "@/lib/plan-copy";
-import { isStripeConfigured } from "@/lib/stripe";
-import { lifetimeOffer } from "@/lib/lifetime-offer";
+import { AI_POSITIONING, publicPlanCopy } from "@/lib/plan-copy";
+import { PLAN_CONFIG, formatPlanPrice } from "@/lib/plans/plan-config";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
+import { getTierRules } from "@/lib/surface-visibility";
+import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
+import { isCheckoutConfigured } from "@/lib/stripe-config";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
 
-export const metadata: Metadata = {
-  title: "Pricing — Orbit",
-  // Static, so it cannot consult the live sale count. It therefore states the introductory
-  // price as introductory rather than as the price — accurate whichever side of the
-  // threshold a crawler reads it on.
-  description: `Orbit is free for your first ${FREE_CONTACT_LIMIT} contacts. $${MONTHLY_AMOUNT} a month for unlimited, or Orbit Lifetime once — $${LIFETIME_INTRO_PRICE} introductory, $${LIFETIME_STANDARD_PRICE} after the first ${LIFETIME_INTRO_SEATS} buyers.`,
-};
+const PRO_PRICE = formatPlanPrice(PLAN_CONFIG.orbit.monthlyPriceCents ?? 0);
+const MAX_PRICE = formatPlanPrice(PLAN_CONFIG.max.monthlyPriceCents ?? 0);
+
+/**
+ * Rendered per request: the cards, comparison and FAQ follow the plan rules an operator sets
+ * from /admin/product/plans (`getEffectivePlanConfig`, memoized per instance for 15s). Static
+ * prerendering would read the database during `next build` (PGlite locally, the schema check
+ * against Neon on Vercel), and `revalidatePath("/pricing")` alone only refreshes it on the
+ * instance that saved.
+ */
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const limit = (await getEffectivePlanConfig()).free.contactLimit;
+  const free = limit === null ? "Orbit is free" : `Orbit is free for your first ${limit} contacts`;
+  return {
+    ...SHARE_CARD,
+    title: "Pricing",
+    description: `${free}. Orbit Pro is ${PRO_PRICE} a month and Orbit Max ${MAX_PRICE} a month, both with AI included. ${AI_POSITIONING}`,
+  };
+}
 
 const HEADING =
   "font-[family-name:var(--font-display)] font-normal leading-[1.12] tracking-[-0.025em] text-[#e8f3f1]";
@@ -37,7 +49,7 @@ const TRUST = [
   {
     icon: RotateCcw,
     title: "Cancel any time",
-    body: "You keep Orbit Pro until the period you paid for ends, then drop back to the Free Plan.",
+    body: "You keep your plan until the period you paid for ends, then drop back to the Free Plan.",
   },
   {
     icon: Eye,
@@ -45,31 +57,24 @@ const TRUST = [
     body: "Reaching a limit only stops new contacts. Everything already in your orbit stays visible and editable.",
   },
   {
-    icon: KeyRound,
-    title: "No markup on AI",
-    body: "Free and Pro run on your own provider key, billed to you at cost. Lifetime includes AI on Orbit's keys. We never resell tokens.",
+    icon: Sparkles,
+    title: "AI included, never auto-charged",
+    body: `Free, Pro and Max include AI credits each month. Run out and AI simply pauses until you choose a ${CREDIT_PACK_PRICE_LABEL} pack or it resets — nothing is ever charged automatically.`,
   },
 ];
 
 /**
- * Revalidated every five minutes rather than rendered per request: the only server read
- * is the Lifetime sale count, and the struck-through price can lag a few minutes without
- * anyone being misled. Who is signed in, and on what plan, resolves in the browser
- * (`LandingAuthControls`, `PricingTiers`) so the page itself is shared by everyone.
+ * Shared by everyone: who is signed in, their plan, and whether a founding price applies to
+ * them resolve in the browser (`LandingAuthControls`, `PricingTiers`). What each plan includes
+ * is the effective plan table and page tier rules, read here on the server.
  */
-export const revalidate = 300;
-
 export default async function PricingPage() {
+  const [config, tierRules] = await Promise.all([getEffectivePlanConfig(), getTierRules()]);
+  const freeLimit = config.free.contactLimit;
   const clerkOn = isClerkConfigured();
   const demoMode = isDemoMode();
-
-  // What Lifetime costs today. Read from the sale count rather than hardcoded, so the
-  // struck-through comparison stops being shown the moment it stops being true — a
-  // permanent "was $75" beside a price that is simply $25 is a fake discount.
-  const offer = await lifetimeOffer();
-
   // Only offer checkout when Stripe can actually take the payment.
-  const lifetimePurchasable = isStripeConfigured();
+  const checkoutOpen = isCheckoutConfigured();
   const authProps = { clerkOn, demoMode };
 
   return (
@@ -83,8 +88,10 @@ export default async function PricingPage() {
           instead of flashing PricingPageSkeleton. No-op on a direct load. */}
       <WarpArrivalBeacon />
 
-      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-6 md:px-10">
-        <div className="flex items-center gap-4">
+      {/* Tighter on phones: at 360px Back, the wordmark and both auth buttons ran 5px past
+          the edge. Same rhythm as marketing-doc's header. */}
+      <header className="relative z-10 mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-6 sm:gap-4 sm:px-6 md:px-10">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <BackControl />
           <Link
             href="/"
@@ -100,34 +107,35 @@ export default async function PricingPage() {
         <LandingAuthControls {...authProps} variant="header" />
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 md:px-10">
+      <main id="main-content" className="relative z-10 mx-auto w-full max-w-6xl px-6 pb-24 md:px-10">
         <section className="pt-10 text-center md:pt-16">
           <Reveal className="reveal-celestial">
             <h1 className={`${HEADING} text-[clamp(32px,5vw,56px)]`}>
               {/* Fraunces' true italic, declared in the root layout — the word that
                   carries the offer is the word that leans. */}
-              <em className="italic">Free</em> for your first {FREE_CONTACT_LIMIT}{" "}
-              contacts.
+              {freeLimit === null ? (
+                <>
+                  <em className="italic">Free</em>, for every contact.
+                </>
+              ) : (
+                <>
+                  <em className="italic">Free</em> for your first {freeLimit}{" "}
+                  contacts.
+                </>
+              )}
             </h1>
           </Reveal>
           <Reveal className="reveal-celestial" delay={90}>
             <p className="mx-auto mt-5 max-w-[46ch] text-base leading-relaxed text-[#9aada8] sm:text-lg">
-              Past that, five dollars a month keeps every contact, follow-up,
-              and warm intro in one place. AI runs on your own key at cost —
-              we never mark it up — or comes included with Lifetime.
+              Free includes a small AI allowance to get you started. Orbit Pro
+              and Orbit Max keep every contact, follow-up and warm intro in one
+              place, with more AI included.
             </p>
           </Reveal>
         </section>
 
         <Reveal className="reveal-celestial mt-14 block md:mt-20" delay={140}>
-          <PricingTiers
-            clerkOn={clerkOn}
-            lifetimePurchasable={lifetimePurchasable}
-            lifetimeOffer={{
-              priceUsd: offer.priceUsd,
-              compareAtUsd: offer.compareAtUsd,
-            }}
-          />
+          <PricingTiers clerkOn={clerkOn} checkoutOpen={checkoutOpen} plans={publicPlanCopy(config)} />
         </Reveal>
 
         <Reveal className="reveal-celestial mt-20 block">
@@ -159,7 +167,7 @@ export default async function PricingPage() {
             </h2>
           </Reveal>
           <Reveal className="reveal-celestial mt-8 block" delay={80}>
-            <PlanComparison />
+            <PlanComparison config={config} tierRules={tierRules} />
           </Reveal>
         </section>
 
@@ -173,7 +181,7 @@ export default async function PricingPage() {
             </h2>
           </Reveal>
           <Reveal className="reveal-celestial mt-10 block" delay={80}>
-            <PricingFaq />
+            <PricingFaq config={config} />
           </Reveal>
         </section>
 

@@ -19,7 +19,7 @@
  * Usage:
  *   CLERK_SECRET_KEY=sk_live_xxx npx tsx scripts/demo-signin-link.ts
  *   CLERK_SECRET_KEY=sk_live_xxx npx tsx scripts/demo-signin-link.ts --email you@x.com
- *   CLERK_SECRET_KEY=sk_live_xxx npx tsx scripts/demo-signin-link.ts --base-url https://orbit.jasonpereira.live
+ *   CLERK_SECRET_KEY=sk_live_xxx npx tsx scripts/demo-signin-link.ts --base-url https://myorbitnetwork.com
  *   CLERK_SECRET_KEY=sk_live_xxx npx tsx scripts/demo-signin-link.ts --expires-seconds 2592000
  */
 import { config } from "dotenv";
@@ -27,6 +27,7 @@ config({ path: ".env.local" });
 config();
 
 import { createClerkClient } from "@clerk/backend";
+import { missingDemoUserMessage } from "./lib/demo-account-messages";
 
 const args = process.argv.slice(2);
 function flagValue(name: string, fallback: string) {
@@ -35,10 +36,10 @@ function flagValue(name: string, fallback: string) {
 }
 
 const EMAIL = flagValue("email", "demo@orbit.com");
-const BASE_URL = flagValue("base-url", "https://orbit.jasonpereira.live").replace(/\/$/, "");
-// 30 days — the longest Clerk documents for this — so the link doesn't go stale before
-// you get to it. Does NOT make it reusable; see the header comment.
-const EXPIRES_IN_SECONDS = Number(flagValue("expires-seconds", String(30 * 24 * 60 * 60)));
+const BASE_URL = flagValue("base-url", "https://myorbitnetwork.com").replace(/\/$/, "");
+// A week, the same as the admin console's links: a leaked link is a sign-in as the demo
+// account, so not a month. Does NOT make it reusable; see the header comment.
+const EXPIRES_IN_SECONDS = Number(flagValue("expires-seconds", String(7 * 24 * 60 * 60)));
 
 const secretKey = process.env.CLERK_SECRET_KEY?.trim();
 if (!secretKey) {
@@ -56,10 +57,7 @@ async function main() {
   const { data } = await clerk.users.getUserList({ emailAddress: [EMAIL] });
   const user = data[0];
   if (!user) {
-    console.error(
-      `No Clerk user found for ${EMAIL}.\n` +
-        "Run scripts/provision-demo-account.ts first."
-    );
+    console.error(missingDemoUserMessage(EMAIL, secretKey!));
     process.exit(1);
   }
 

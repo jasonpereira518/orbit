@@ -8,6 +8,8 @@
  *   - the history pages newest-first with no repeats or gaps, even across rows that share
  *     a millisecond (the reason its cursor is Postgres text, not a JS Date)
  *   - the daily prune removes unsaved captures' photos and nothing else
+ *   - deleting a capture takes its record and photos, undoes what it scheduled, and
+ *     leaves nothing pointing at it
  *
  * Runs with Blob storage forced off, so every photo is stored inline — the configuration
  * Orbit is in without a provisioned store, and the one a smoke run can check byte for byte.
@@ -25,7 +27,7 @@ process.env.CLERK_SECRET_KEY ||= "sk_test_smoke-capture-history";
 import sharp from "sharp";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { capturePhotos, noteBatches, reminders, userSettings } from "../src/db/schema";
+import { captureJobs, capturePhotos, contacts, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
 import {
   CAPTURE_PHOTO_MAX_EDGE,
   attachCapturePhotos,
@@ -36,12 +38,16 @@ import {
   purgeCapturePhotosForUser,
   storeCapturePhotos,
 } from "../src/lib/capture-photos";
-import { listCaptureHistoryFor } from "../src/lib/capture-history";
-import { saveNoteBatch } from "../src/lib/note-batch-save";
+import { captureMethodFor, isCaptureBatchFor, listCaptureHistoryFor } from "../src/lib/capture-history";
+import { deleteNoteBatchForUser, saveNoteBatch } from "../src/lib/note-batch-save";
 import {
+  captureAttendeeNames,
   captureExcerpt,
   captureHistoryTitle,
+  captureMethod,
+  captureNextStep,
   captureSourceKinds,
+  captureSummary,
   emptyNoteBatchResult,
 } from "../src/lib/note-batches";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
@@ -60,6 +66,9 @@ async function reset() {
   for (const user of [USER, OTHER]) {
     await purgeCapturePhotosForUser(user);
     await db.delete(reminders).where(eq(reminders.userId, user));
+    await db.delete(captureJobs).where(eq(captureJobs.userId, user));
+    await db.delete(interactions).where(eq(interactions.userId, user));
+    await db.delete(contacts).where(eq(contacts.userId, user));
     await db.delete(noteBatches).where(eq(noteBatches.userId, user));
     await db.delete(userSettings).where(eq(userSettings.userId, user));
   }
@@ -93,18 +102,81 @@ function pureChecks() {
   );
 
   const result = emptyNoteBatchResult();
-  result.participants = ["Sarah Chen", "Marcus Lee", "Priya Nair", "Sarah Chen"].map((name, i) => ({
+  result.participants = ["Sarah Chen", "Marcus Lee", " Priya Nair ", "Sarah Chen"].map((name, i) => ({
     contactId: `c${i}`,
     interactionId: null,
     name,
     created: true,
     duplicate: false,
   }));
-  check("title names two people and counts the rest", captureHistoryTitle(result) === "Sarah Chen, Marcus Lee +1 more", String(captureHistoryTitle(result)));
-  const datesOnly = emptyNoteBatchResult();
-  datesOnly.reminders = [{ id: "r", contactId: null, title: "Board review", dueIso: "2026-10-15", dateBasis: "absolute", rawDatePhrase: null, sourceExcerpt: null }];
-  check("a dates-only capture is titled by its first reminder", captureHistoryTitle(datesOnly) === "Board review");
-  check("nothing to title → null", captureHistoryTitle(emptyNoteBatchResult()) === null);
+  const names = captureAttendeeNames(result.participants);
+  check("attendees are listed once each, trimmed, in order", names.join() === "Sarah Chen,Marcus Lee,Priya Nair", names.join());
+  const title = (over: Partial<Parameters<typeof captureHistoryTitle>[0]>) =>
+    captureHistoryTitle({ head: "", names: [], reminders: [], ...over });
+  check("a meeting's own title wins", title({ meetingTitle: "Q3 webinar", head: "Notes from “Other”", names }) === "Q3 webinar");
+  check(
+    "then a calendar-seeded first line",
+    title({ head: "Notes from “Design crit” with Sarah Chen, Marcus Lee:\nwent well", names }) === "Design crit"
+  );
+  check("  or a Granola header", title({ head: "Meeting: Investor update\n\nWhen: today", names }) === "Investor update");
+  check("  but not the seed's untitled stand-in", title({ head: "Notes from “the meeting”:\n", names: ["Ana"] }) === "Note · Ana");
+  check("then who it was with, two named and the rest counted", title({ names }) === "Note · Sarah Chen / Marcus Lee +1 more", String(title({ names })));
+  check("  two people, no count", title({ names: ["A", "B"] }) === "Note · A / B");
+  // The 2026-11-27 audit (CAPTURE-10): every capture read "Chat with …", whatever it was.
+  const placed = (head: string, who = "Dana Whitlock") => String(title({ head, names: [who] }));
+  check(
+    "a note that says where you met is titled by the place",
+    placed("Met Dana Whitlock at the UNC career fair today, she's a PM at Stripe. Follow up in two weeks.") === "UNC career fair · Dana Whitlock",
+    placed("Met Dana Whitlock at the UNC career fair today, she's a PM at Stripe. Follow up in two weeks.")
+  );
+  check(
+    "  the place stops where the sentence moves on",
+    placed("Also met Leo Marquez at the Figma booth who wants intros to designers", "Leo Marquez") === "Figma booth · Leo Marquez",
+    placed("Also met Leo Marquez at the Figma booth who wants intros to designers", "Leo Marquez")
+  );
+  check("  and starts with a capital", placed("We met at a coffee shop near campus.") === "Coffee shop near campus · Dana Whitlock", placed("We met at a coffee shop near campus."));
+  check("  a time is not a place", placed("Met Dana at 3pm to talk about the APM program") === "Note · Dana Whitlock", placed("Met Dana at 3pm to talk about the APM program"));
+  check("  'at length' is not a place", placed("Talked with Dana at length about the APM program") === "Note · Dana Whitlock", placed("Talked with Dana at length about the APM program"));
+  check("  a place alone does not title a capture with nobody in it", title({ head: "Met at the UNC career fair.", reminders: [{ title: "Board review" }] }) === "Board review");
+  check("a dates-only capture is titled by its first reminder", title({ reminders: [{ title: " Board review " }] }) === "Board review");
+  check("nothing to title → null", title({}) === null);
+
+  check(
+    "every method resolves in evidence order",
+    [
+      captureMethod({ meeting: true, granola: true, jobSource: "voice", kinds: ["voice"] }),
+      captureMethod({ meeting: false, granola: true, jobSource: "messy", kinds: ["text"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: "phone", kinds: ["text"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: "messy", kinds: ["photo", "text"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: undefined, kinds: ["calendar"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: null, kinds: [] }),
+    ].join() === "meeting,granola,phone,scan,calendar,notes"
+  );
+  check(
+    "a Drive / OneDrive doc is named by its drive, after Granola",
+    [
+      captureMethod({ meeting: false, granola: false, jobSource: "messy", jobTags: ["cloud:google"], kinds: ["text"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: "messy", jobTags: ["cloud:microsoft"], kinds: ["text"] }),
+      captureMethod({ meeting: false, granola: true, jobSource: "messy", jobTags: ["cloud:google"], kinds: ["text"] }),
+      captureMethod({ meeting: false, granola: false, jobSource: "messy", jobTags: ["cloud:notion"], kinds: ["text"] }),
+    ].join() === "drive,onedrive,granola,notion"
+  );
+
+  check("summary prefers the meeting's, as plain text", captureSummary("**Big** call", ["person"]) === "Big call.");
+  check("  else the first person summary that has words", captureSummary(null, [null, "  ", "- Talked _roadmap_"]) === "Talked roadmap.");
+  check("  read like /meetings: headings dropped, lines end as sentences", captureSummary("### Overview\n- Met Ana\n- Next: deck", []) === "Met Ana. Next: deck.");
+  check("  else nothing", captureSummary("", []) === null);
+
+  const steps = emptyNoteBatchResult();
+  steps.reminders = [{ id: "r", contactId: null, title: "Send deck", dueIso: "2026-10-15", dateBasis: "absolute", rawDatePhrase: null, sourceExcerpt: null }];
+  check("next step falls back to the first reminder", captureNextStep(steps) === "Send deck");
+  steps.actionItems = [{ id: "a", contactId: "c", text: "Intro to **Ana**", reminderId: null }];
+  check("  a note's action item beats it", captureNextStep(steps) === "Intro to Ana");
+  check(
+    "  a meeting's action item beats both",
+    captureNextStep({ ...steps, meeting: { actionItems: [{ text: "Ship v2", owner: null }] } as never }) === "Ship v2"
+  );
+  check("  an old snapshot with no keys is fine", captureNextStep({} as never) === null);
 
   check("short notes pass through, whitespace collapsed", captureExcerpt("  Met   Sarah\n\nat AWS  ") === "Met Sarah at AWS");
   const long = captureExcerpt("word ".repeat(100), 40);
@@ -200,6 +272,12 @@ async function main() {
     sql`UPDATE note_batches SET created_at = created_at + interval '456 microseconds' WHERE user_id = ${USER} AND source_hash LIKE 'h-%' AND created_at = ${sameInstant.toISOString()}::timestamptz AND source_hash IN ('h-0','h-1','h-2','h-3','h-4')`
   );
 
+  // A relationship-engine run batch is not a capture: never listed, never opened as one.
+  const [runBatch] = await db
+    .insert(noteBatches)
+    .values({ userId: USER, sourceHash: "relationship:smoke", sourceText: "Relationship analysis", entryPoint: "relationship", anchorDate: sameInstant, result: emptyNoteBatchResult() })
+    .returning();
+
   const seen: string[] = [];
   let cursor: string | null = null;
   let pages = 0;
@@ -223,6 +301,129 @@ async function main() {
   check("a pre-label capture with no photo reads as typed notes", firstPage.items.find((i) => i.id === otherBatch.id)!.kinds.join() === "text");
   check("a junk cursor falls back to the first page", (await listCaptureHistoryFor(USER, { cursor: "'; drop table x;--|nope", limit: 50 })).items.length === total);
   check("another user's history is empty", (await listCaptureHistoryFor(OTHER)).items.length === 0);
+  check("a relationship run batch is not in the history", !firstPage.items.some((i) => i.id === runBatch!.id) && !seen.includes(runBatch!.id));
+  check("  and is not a capture batch", !(await isCaptureBatchFor(USER, runBatch!.id)));
+  check("a real capture is a capture batch", await isCaptureBatchFor(USER, otherBatch.id));
+  check("  but not someone else's", !(await isCaptureBatchFor(OTHER, otherBatch.id)));
+
+  console.log("\nHistory row details");
+  const [ana] = await db.insert(contacts).values({ userId: USER, fullName: "Ana Ruiz" }).returning();
+  const [granolaNote] = await db
+    .insert(interactions)
+    .values({ userId: USER, contactId: ana!.id, source: "granola", aiSummary: "## Recap\n- Talked **pricing**" })
+    .returning();
+  const granolaResult = emptyNoteBatchResult();
+  granolaResult.participants = [{ contactId: ana!.id, interactionId: granolaNote!.id, name: "Ana Ruiz", created: false, duplicate: false }];
+  const phoneResult = emptyNoteBatchResult();
+  // The same person twice: the count must agree with the deduped name line.
+  phoneResult.participants = [1, 2].map(() => ({ contactId: ana!.id, interactionId: null, name: "Ana Ruiz", created: false, duplicate: false }));
+  const later = new Date(Date.now() + 60_000);
+  const [granolaBatch, phoneBatch] = await db
+    .insert(noteBatches)
+    .values([
+      { userId: USER, sourceHash: "h-granola", sourceText: "Meeting: Pricing sync\n\nbody", anchorDate: later, result: granolaResult, createdAt: later },
+      { userId: USER, sourceHash: "h-phone", sourceText: "met ana", anchorDate: later, result: phoneResult, createdAt: later },
+    ])
+    .returning();
+  await db.insert(captureJobs).values({ userId: USER, sourceKind: "phone", noteBatchId: phoneBatch!.id });
+  const details = await listCaptureHistoryFor(USER, { limit: 50 });
+  const g = details.items.find((i) => i.id === granolaBatch!.id)!;
+  check("a batch whose interactions came from Granola reads as Granola", g.method === "granola", g.method);
+  check("  titled by its Granola header", g.title === "Pricing sync", String(g.title));
+  check("  summarised from the person's interaction, markdown stripped", g.summary === "Talked pricing.", String(g.summary));
+  check("  with its attendees", g.names.join() === "Ana Ruiz");
+  const ph = details.items.find((i) => i.id === phoneBatch!.id)!;
+  check("a batch saved by a phone job reads as phone", ph.method === "phone", ph.method);
+  check("  titled by who it was with", ph.title === "Note · Ana Ruiz", String(ph.title));
+  check("a job that saved a batch is not also pending", !details.pending.length, JSON.stringify(details.pending));
+
+  console.log("\nUnsaved extractions");
+  // What a drive-scan pass leaves: its docs in one drop, read and waiting for review — one
+  // of them unreadable. Plus a lone Notion page still being read. None has a note batch yet.
+  const drop = crypto.randomUUID();
+  const dropAt = Date.now();
+  let nth = 0;
+  const driveFile = (label: string, status: "ready" | "failed" | "ingesting", people = 0) => ({
+    userId: USER,
+    // A second apart, in the order they were dropped.
+    createdAt: new Date(dropAt + 1000 * nth++),
+    sourceKind: "messy" as const,
+    status,
+    sources: ["cloud:google"],
+    batchGroupId: drop,
+    sourceLabel: label,
+    error: status === "failed" ? "That file is gone or can’t be opened" : null,
+    // Only `items` is read for the count.
+    result: people ? ({ items: Array.from({ length: people }, () => ({})) } as never) : null,
+  });
+  const [syncFile, standupFile, goneFile, notionJob] = await db
+    .insert(captureJobs)
+    .values([
+      driveFile("Weekly sync notes", "ready", 2),
+      driveFile("Standup", "ready", 1),
+      driveFile("Gone doc", "failed"),
+      { userId: USER, sourceKind: "messy", status: "queued", sources: ["cloud:notion"], sourceLabel: "Coffee chats" },
+      // A lone draft still being typed, and a finished one: neither is waiting on anyone.
+      { userId: USER, sourceKind: "messy", status: "ingesting", inputText: "half a thought" },
+      { userId: USER, sourceKind: "messy", status: "saved", sources: ["cloud:google"], sourceLabel: "Done doc" },
+    ])
+    .returning();
+  const withPending = await listCaptureHistoryFor(USER, { limit: 2 });
+  check("the first page lists the drop and the lone job, nothing else", withPending.pending.length === 2, JSON.stringify(withPending.pending));
+  const dropEntry = withPending.pending.find((p) => p.kind === "drop");
+  check("  the drop is one entry, read as Drive", dropEntry?.kind === "drop" && dropEntry.id === drop && dropEntry.method === "drive", JSON.stringify(dropEntry));
+  if (dropEntry?.kind !== "drop") throw new Error("no drop");
+  check(
+    "  with a row per file, in the order they came, each with its status",
+    dropEntry.files.map((f) => `${f.title}:${f.status}:${f.peopleCount}`).join() === "Weekly sync notes:ready:2,Standup:ready:1,Gone doc:failed:0",
+    dropEntry.files.map((f) => `${f.title}:${f.status}:${f.peopleCount}`).join()
+  );
+  check("  the failed file carries its error and opens itself", dropEntry.files[2]!.error === "That file is gone or can’t be opened" && dropEntry.files[2]!.href === `/capture?job=${goneFile!.id}`);
+  check("  the drop opens on a file that was read", dropEntry.href === `/capture?job=${syncFile!.id}` && standupFile!.id !== syncFile!.id);
+  const lone = withPending.pending.find((p) => p.kind === "job");
+  check("the Notion page reads as Notion, still extracting", lone?.kind === "job" && lone.id === notionJob!.id && lone.method === "notion" && lone.status === "extracting", JSON.stringify(lone));
+  // The same kind of drop once folded into one review: still one card, still file by file.
+  const [folded] = await db
+    .insert(captureJobs)
+    .values({
+      userId: USER,
+      sourceKind: "messy",
+      status: "ready",
+      sources: ["cloud:microsoft"],
+      sourceLabel: "2 notes",
+      result: {
+        items: [{ noteLabel: "Coffee.docx" }, { noteLabel: "Intro.docx" }, { noteLabel: "Intro.docx" }],
+        parts: [crypto.randomUUID(), crypto.randomUUID()],
+      } as never,
+    })
+    .returning();
+  const foldedEntry = (await listCaptureHistoryFor(USER, { limit: 2 })).pending.find((p) => p.id === folded!.id);
+  check(
+    "a folded drop is still one card listing its files",
+    foldedEntry?.kind === "drop" && foldedEntry.jobId === folded!.id && foldedEntry.method === "onedrive" &&
+      foldedEntry.files.map((f) => `${f.title}:${f.peopleCount}`).join() === "Coffee.docx:1,Intro.docx:2" &&
+      foldedEntry.href === `/capture?job=${folded!.id}`,
+    JSON.stringify(foldedEntry)
+  );
+  await db.delete(captureJobs).where(eq(captureJobs.id, folded!.id));
+  check("later pages carry no pending rows", (await listCaptureHistoryFor(USER, { cursor: withPending.nextCursor, limit: 2 })).pending.length === 0);
+  check("another user sees none of them", (await listCaptureHistoryFor(OTHER)).pending.length === 0);
+  check("  no summary to show, so none", ph.summary === null);
+  check("  a person listed twice counts once", ph.peopleCount === 1, String(ph.peopleCount));
+  check(
+    "the results page names a capture the way its row does",
+    [
+      await captureMethodFor(USER, { id: granolaBatch!.id, result: granolaResult, kinds: ["text"] }),
+      await captureMethodFor(USER, { id: phoneBatch!.id, result: phoneResult, kinds: ["text"] }),
+      await captureMethodFor(USER, { id: otherBatch.id, result: emptyNoteBatchResult(), kinds: ["text"] }),
+    ].join() === "granola,phone,notes"
+  );
+  check("a typed capture with no job reads as typed notes", details.items.find((i) => i.id === otherBatch.id)!.method === "notes");
+  check(
+    "a dates-only capture does not repeat its title as the next step",
+    details.items.find((i) => i.id === saved.batchId)!.nextSteps === null
+  );
+  await db.delete(noteBatches).where(inArray(noteBatches.id, [granolaBatch!.id, phoneBatch!.id]));
 
   console.log("\nDiscard and prune");
   const [abandoned, fresh] = await storeCapturePhotos(USER, [
@@ -243,6 +444,25 @@ async function main() {
   check("the prune removed exactly the stale unattached photo", pruned === 1 && !left.has(abandoned!.id), String(pruned));
   check("  an old photo that belongs to a capture stays", left.has(stored[0]!.id));
   check("  a fresh unattached photo stays (its save may still be coming)", left.has(fresh!.id));
+
+  console.log("\nDelete");
+  check("someone else cannot delete a capture", (await deleteNoteBatchForUser(OTHER, saved.batchId)) === false);
+  check("  and it is still there", Boolean(await db.query.noteBatches.findFirst({ where: eq(noteBatches.id, saved.batchId) })));
+  check("the owner can", (await deleteNoteBatchForUser(USER, saved.batchId)) === true);
+  check("  the record is gone", !(await db.query.noteBatches.findFirst({ where: eq(noteBatches.id, saved.batchId) })));
+  check(
+    "  its photos went with it",
+    (await db.select({ id: capturePhotos.id }).from(capturePhotos).where(inArray(capturePhotos.id, stored.map((p) => p.id)))).length === 0
+  );
+  check("  a photo not yet claimed by any capture stays", left.has(fresh!.id) && Boolean(await db.query.capturePhotos.findFirst({ where: eq(capturePhotos.id, fresh!.id) })));
+  const [keptReminder] = await db.select().from(reminders).where(eq(reminders.userId, USER));
+  check(
+    "  its reminder is dismissed and detached, not deleted (the hash keeps blocking)",
+    keptReminder?.status === "dismissed" && keptReminder.noteBatchId === null,
+    JSON.stringify({ status: keptReminder?.status, noteBatchId: keptReminder?.noteBatchId })
+  );
+  check("  the history no longer lists it", !(await listCaptureHistoryFor(USER, { limit: 50 })).items.some((i) => i.id === saved.batchId));
+  check("deleting twice is a no-op", (await deleteNoteBatchForUser(USER, saved.batchId)) === false);
 
   await purgeCapturePhotosForUser(USER);
   check("purge leaves the user no photos", (await db.select({ id: capturePhotos.id }).from(capturePhotos).where(eq(capturePhotos.userId, USER))).length === 0);

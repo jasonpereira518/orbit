@@ -1,4 +1,5 @@
 import { clerkClient } from "@clerk/nextjs/server";
+import { reportError } from "@/lib/report-error";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -15,6 +16,7 @@ import {
   RESUMABLE_IMPORT_TYPES,
   runImportJobById,
 } from "@/lib/import-job-dispatch";
+import { CRON_STALL_THRESHOLD_MS } from "@/lib/import-stall";
 import { purgeUserData } from "@/lib/user-data";
 
 /**
@@ -40,27 +42,9 @@ import { purgeUserData } from "@/lib/user-data";
  * `retryImport` therefore prepares the job and hands the caller back the id to schedule.
  */
 
-/** Every privileged mutation writes one of these, awaited, before or with the mutation. */
-export async function recordAdminAction(input: {
-  adminUserId: string;
-  action: string;
-  targetUserId?: string | null;
-  resourceType?: string | null;
-  resourceId?: string | null;
-  detail?: Record<string, unknown>;
-  reason?: string | null;
-}) {
-  const db = await getDb();
-  await db.insert(adminAuditLog).values({
-    adminUserId: input.adminUserId,
-    action: input.action,
-    targetUserId: input.targetUserId ?? null,
-    resourceType: input.resourceType ?? null,
-    resourceId: input.resourceId ?? null,
-    detail: input.detail ?? {},
-    reason: input.reason?.trim() || null,
-  });
-}
+export { recordAdminAction } from "@/lib/admin-audit";
+import { recordAdminAction } from "@/lib/admin-audit";
+import { dropCloudNoteSource } from "@/lib/cloud-notes/sources";
 
 export function requireReason(reason: string, minimum = 4): string {
   const trimmed = reason.trim();
@@ -150,15 +134,48 @@ export async function recordAccountView(
       action: "account.view",
       targetUserId,
     });
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "admin.operations.audit-account-view" }); // a lost audit row is not best-effort
     // See above: never fail a render over the audit trail.
+  }
+}
+
+/**
+ * Records that the operator opened one contact record, naming it.
+ *
+ * `account.view` says which accounts were looked at; this says which PEOPLE inside them.
+ * The privacy policy promises that every contact record the operator opens is on the
+ * record with its id, so unlike `recordAccountView` this is not throttled. It never throws,
+ * for the same reason: the audit trail is not worth failing a render over.
+ */
+export async function recordContactView(
+  adminUserId: string,
+  targetUserId: string,
+  contactId: string
+): Promise<void> {
+  try {
+    await recordAdminAction({
+      adminUserId,
+      action: "contact.view",
+      targetUserId,
+      resourceType: "contact",
+      resourceId: contactId,
+    });
+  } catch (err) {
+    reportError(err, { where: "admin.operations.audit-contact-view" });
+    // Never fail a render over the audit trail.
   }
 }
 
 /* ---------------------------------------------------------------------- sign-in link */
 
-/** How long a minted link stays valid before its first (only) use. */
-const SIGN_IN_LINK_EXPIRES_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * How long a minted link stays valid before its first (only) use. A leaked link is a sign-in
+ * as that account, admins included, so two hours (audit L-16): long enough to hand over in a
+ * call or a message, short enough that one forwarded or logged is soon worthless. Mint a new
+ * one for anything later.
+ */
+export const SIGN_IN_LINK_EXPIRES_SECONDS = 2 * 60 * 60;
 
 /**
  * Mint a one-click sign-in URL for any account, for the operator to hand to whoever needs
@@ -176,21 +193,26 @@ const SIGN_IN_LINK_EXPIRES_SECONDS = 30 * 24 * 60 * 60;
  */
 export async function mintSignInLink(
   adminUserId: string,
-  input: { targetUserId: string }
+  input: { targetUserId: string; reason: string }
 ): Promise<{ url: string; expiresInSeconds: number }> {
+  // A sign-in link is "act as this user". It needs a reason like every other operator
+  // write, and the row is written BEFORE the token exists: a link with no log line must be
+  // impossible, while a log line for a mint that then errored is merely noisy.
+  const reason = requireReason(input.reason, 8);
   await requireAccount(input.targetUserId);
-
-  const clerk = await clerkClient();
-  const token = await clerk.signInTokens.createSignInToken({
-    userId: input.targetUserId,
-    expiresInSeconds: SIGN_IN_LINK_EXPIRES_SECONDS,
-  });
 
   await recordAdminAction({
     adminUserId,
     action: "auth.sign_in_link",
     targetUserId: input.targetUserId,
     detail: { expiresInSeconds: SIGN_IN_LINK_EXPIRES_SECONDS },
+    reason,
+  });
+
+  const clerk = await clerkClient();
+  const token = await clerk.signInTokens.createSignInToken({
+    userId: input.targetUserId,
+    expiresInSeconds: SIGN_IN_LINK_EXPIRES_SECONDS,
   });
 
   const url = `${getAppBaseUrl()}/sign-in?__clerk_ticket=${encodeURIComponent(token.token)}`;
@@ -239,6 +261,11 @@ export async function retryImport(adminUserId: string, input: {
     );
   }
   if (job.status === "completed") throw new Error("That import already completed.");
+  // A runner lives up to the continue route's maxDuration; starting a second one now would
+  // have both claim the same rows.
+  if (job.status === "processing" && Date.now() - job.updatedAt.getTime() < CRON_STALL_THRESHOLD_MS) {
+    throw new Error("That import is still running — wait a few minutes and retry if it stays stuck.");
+  }
 
   await recordAdminAction({
     adminUserId,
@@ -269,7 +296,7 @@ export async function runImportJob(importId: string): Promise<void> {
   try {
     await runImportJobById(importId);
   } catch {
-    // The processor writes its own error onto the import row; nothing to add here.
+    // best-effort: The processor writes its own error onto the import row; nothing to add here.
   }
 }
 
@@ -330,6 +357,11 @@ export async function resetOnboarding(adminUserId: string, input: {
   if (input.scope === "onboarding" || input.scope === "both") {
     values.onboardingCompletedAt = null;
     values.onboardingStep = null;
+    values.onboardingPath = null;
+    values.tourStartedAt = null;
+    values.tourStop = null;
+    values.tourExitedAt = null;
+    values.tourCompletedAt = null;
   }
   if (input.scope === "wizard" || input.scope === "both") {
     values.wizardCompletedAt = null;
@@ -382,6 +414,7 @@ export async function disconnectIntegration(adminUserId: string, input: {
   const table =
     input.provider === "gmail" ? gmailConnections : outlookConnections;
   await db.delete(table).where(eq(table.userId, input.targetUserId));
+  await dropCloudNoteSource(input.targetUserId, input.provider === "gmail" ? "google" : "microsoft");
 
 }
 
@@ -465,7 +498,8 @@ export async function setAccountSuspended(adminUserId: string, input: {
 /**
  * Delete every trace of an account's Orbit data.
  *
- * `confirmEmail` must match the account's own email verbatim. That is not ceremony: the
+ * `confirmEmail` must match the account's own email — or its user id when it has none
+ * (case-insensitive). That is not ceremony: the
  * roster is a list of near-identical rows, and the failure mode this guards against is
  * deleting the account next to the one you meant.
  *
@@ -483,7 +517,7 @@ export async function deleteAccount(adminUserId: string, input: {
 }): Promise<void> {
   const reason = requireReason(input.reason, 8);
   assertNotOperator(adminUserId, input.targetUserId);
-  const account = await confirmAccountEmail(input.targetUserId, input.confirmEmail);
+  const account = await confirmAccountIdentity(input.targetUserId, input.confirmEmail);
 
   await recordAdminAction({
     adminUserId,
@@ -496,20 +530,26 @@ export async function deleteAccount(adminUserId: string, input: {
   await purgeUserData(input.targetUserId);
 }
 
-/** Shared by `deleteAccount` and `hardDeleteAccount`: resolves the account and checks the
- * typed email against it, so the operator cannot fire either action against the row next to
- * the one they meant. */
-async function confirmAccountEmail(targetUserId: string, confirmEmail: string) {
+/**
+ * Shared by `deleteAccount` and `hardDeleteAccount`: resolves the account and checks the
+ * typed confirmation against it, so the operator cannot fire either action against the row
+ * next to the one they meant.
+ *
+ * The confirmation is the account's email or, for an account with no email on file (its
+ * `user.created` webhook never landed, or it signed up by phone), its user id. Both compare
+ * case-insensitively, exactly like the dialog, so the dialog can never enable a button the
+ * server then refuses.
+ */
+async function confirmAccountIdentity(targetUserId: string, confirmation: string) {
   const account = await requireAccount(targetUserId);
-  const expected = (account.email ?? "").trim().toLowerCase();
-  const provided = confirmEmail.trim().toLowerCase();
-  if (!expected) {
+  const email = (account.email ?? "").trim().toLowerCase();
+  const expected = email || targetUserId.trim().toLowerCase();
+  if (confirmation.trim().toLowerCase() !== expected) {
     throw new Error(
-      "This account has no email on file, so the confirmation cannot be checked. Delete it with scripts/ instead."
+      email
+        ? "That email does not match this account."
+        : "That user id does not match this account."
     );
-  }
-  if (expected !== provided) {
-    throw new Error("That email does not match this account.");
   }
   return account;
 }
@@ -536,7 +576,7 @@ export async function hardDeleteAccount(adminUserId: string, input: {
 }): Promise<void> {
   const reason = requireReason(input.reason, 20);
   assertNotOperator(adminUserId, input.targetUserId);
-  const account = await confirmAccountEmail(input.targetUserId, input.confirmEmail);
+  const account = await confirmAccountIdentity(input.targetUserId, input.confirmEmail);
 
   await recordAdminAction({
     adminUserId,
@@ -655,7 +695,7 @@ export async function loadAuditLog(query: AuditQuery = {}): Promise<AuditPage> {
   return {
     rows: rows.map((r) => ({
       ...r,
-      detail: (r.detail ?? {}) as Record<string, unknown>,
+      detail: (r.detail ?? {}),
     })),
     total,
     page,

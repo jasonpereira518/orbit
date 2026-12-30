@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { contactCountChanged } from "@/lib/contact-count-memo";
+import { sha256Hex } from "@/lib/crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -44,6 +46,18 @@ import {
 } from "@/lib/recruiters";
 import { getInboxListId } from "@/lib/reminder-lists";
 import { DEMO_GOALS, DEMO_PEOPLE, type DemoPerson } from "@/lib/demo-data/network";
+import { buildExtendedCast, seedExtendedSurfaces, type ExtendedCast } from "@/lib/demo-data/seed-extended";
+import { STUDENT_GOALS, STUDENT_LISTS, STUDENT_PEOPLE, studentEvents } from "@/lib/demo-data/student";
+import {
+  GILLINGS_CHAT,
+  GILLINGS_GOALS,
+  GILLINGS_LISTS,
+  GILLINGS_REMINDER_EXTRAS,
+  buildGillingsCast,
+  gillingsCampaigns,
+  gillingsEvents,
+  gillingsRecruiters,
+} from "@/lib/demo-data/gillings";
 
 /** Written to every seeded row that has a `source`, so demo rows can always be told apart. */
 export const DEMO_SOURCE = "demo-seed";
@@ -51,6 +65,24 @@ export const DEMO_SOURCE = "demo-seed";
 const DAY = 86_400_000;
 
 export type DemoSeedSummary = Record<string, number>;
+
+export type DemoPersona = "founder" | "student" | "gillings";
+
+export type DemoSeedOptions = {
+  /**
+   * Which workspace: the founder (default), a student / new grad, or `gillings` — a UNC
+   * public-health undergrad, always seeded with the extended surfaces and photos.
+   */
+  persona?: DemoPersona;
+  /**
+   * The extended workspace: the cast's fuller histories, a long tail of lighter
+   * relationships, portraits, mentions linking people, and the newer surfaces (captures,
+   * a recorded meeting, opportunities, every import type). Off by default because the base
+   * workspace is the fixture `scripts/smoke-behavior-golden.ts` records against, and must
+   * not move under it. On for localhost and the demo workspace.
+   */
+  extended?: boolean;
+};
 
 /**
  * Fill an account with the demo workspace: the network, its timelines and briefs, and a
@@ -61,23 +93,51 @@ export type DemoSeedSummary = Record<string, number>;
  * on neon-http), so each surface after the network is written independently and a failure
  * in one is logged rather than taking the rest down with it.
  */
-export async function seedDemoWorkspace(userId: string): Promise<DemoSeedSummary> {
+export async function seedDemoWorkspace(
+  userId: string,
+  opts: DemoSeedOptions = {}
+): Promise<DemoSeedSummary> {
   const now = Date.now();
   const ago = (days: number) => new Date(now - days * DAY);
   const ahead = (days: number) => new Date(now + days * DAY);
 
   const summary: DemoSeedSummary = {};
-  const contactIdByName = await seedNetwork(userId, ago, ahead, summary);
+  const student = opts.persona === "student";
+  const gillings = opts.persona === "gillings";
+  const extended = gillings ? buildGillingsCast() : !student && opts.extended ? buildExtendedCast() : null;
+  const people = student ? STUDENT_PEOPLE : (extended?.people ?? DEMO_PEOPLE);
+  const contactIdByName = await seedNetwork(userId, ago, ahead, summary, extended, people);
 
-  const surfaces: Array<[string, () => Promise<void>]> = [
-    ["reminders", () => seedReminders(userId, contactIdByName, ahead, summary)],
-    ["outreach", () => seedOutreach(userId, contactIdByName, ago, summary)],
-    ["recruiters", () => seedRecruiters(userId, contactIdByName, ago, summary)],
-    ["events", () => seedEvents(userId, contactIdByName, ago, ahead, summary)],
-    ["chat", () => seedChat(userId, contactIdByName, ago, summary)],
-    ["imports", () => seedImports(userId, ago, summary)],
-    ["goals", () => seedGoals(userId, summary)],
-  ];
+  const surfaces: Array<[string, () => Promise<void>]> = student
+    ? [
+        ["reminders", () => seedReminders(userId, contactIdByName, ahead, summary, people, STUDENT_LISTS, null)],
+        ["events", () => seedEvents(userId, contactIdByName, summary, studentEvents(ago, ahead))],
+        ["goals", () => seedGoals(userId, summary, STUDENT_GOALS)],
+      ]
+    : gillings
+      ? [
+          ["reminders", () => seedReminders(userId, contactIdByName, ahead, summary, people, GILLINGS_LISTS, GILLINGS_REMINDER_EXTRAS)],
+          ["outreach", () => seedOutreach(userId, contactIdByName, ago, summary, gillingsCampaigns(ago))],
+          ["recruiters", () => seedRecruiters(userId, contactIdByName, summary, gillingsRecruiters(ago))],
+          ["events", () => seedEvents(userId, contactIdByName, summary, gillingsEvents(ago, ahead))],
+          ["chat", () => seedChat(userId, contactIdByName, ago, summary, GILLINGS_CHAT)],
+          ["imports", () => seedImports(userId, ago, summary, people.length)],
+          ["goals", () => seedGoals(userId, summary, GILLINGS_GOALS)],
+        ]
+      : [
+          // The base cast, never the extended one: the founder reminders are pinned by
+          // smoke-behavior-golden and smoke-demo-data.
+          ["reminders", () => seedReminders(userId, contactIdByName, ahead, summary, DEMO_PEOPLE, ["Fundraising"], FOUNDER_REMINDER_EXTRAS)],
+          ["outreach", () => seedOutreach(userId, contactIdByName, ago, summary, founderCampaigns(ago))],
+          ["recruiters", () => seedRecruiters(userId, contactIdByName, summary, founderRecruiters(ago))],
+          ["events", () => seedEvents(userId, contactIdByName, summary, founderEvents(ago, ahead))],
+          ["chat", () => seedChat(userId, contactIdByName, ago, summary, FOUNDER_CHAT)],
+          ["imports", () => seedImports(userId, ago, summary, DEMO_PEOPLE.length)],
+          ["goals", () => seedGoals(userId, summary, DEMO_GOALS)],
+        ];
+  if (extended) {
+    surfaces.push(["extended", () => seedExtendedSurfaces(userId, extended, contactIdByName, now, summary)]);
+  }
   for (const [name, run] of surfaces) {
     try {
       await run();
@@ -105,16 +165,22 @@ async function seedNetwork(
   userId: string,
   ago: (d: number) => Date,
   ahead: (d: number) => Date,
-  summary: DemoSeedSummary
+  summary: DemoSeedSummary,
+  extended: ExtendedCast | null,
+  people: DemoPerson[]
 ): Promise<Map<string, string>> {
   const db = await getDb();
+  // Where each row says it came from. The base workspace marks everything `demo-seed`; the
+  // extended one uses the sources a synced account really has, so provenance reads as live.
+  const contactSource = (p: DemoPerson) => extended?.contactSource.get(p.fullName) ?? DEMO_SOURCE;
+  const touchSource = (type: string) => (extended ? extendedTouchSource(type) : DEMO_SOURCE);
 
   const resolver = await createCompanyResolver(userId);
-  await resolver.prime(DEMO_PEOPLE.map((p) => p.company ?? null));
+  await resolver.prime(people.map((p) => p.company ?? null));
 
-  const ids = new Map(DEMO_PEOPLE.map((p) => [p.fullName, randomUUID()]));
+  const ids = new Map(people.map((p) => [p.fullName, randomUUID()]));
   const rows: NewContact[] = [];
-  for (const p of DEMO_PEOPLE) {
+  for (const p of people) {
     const touches = p.touches ?? [];
     // Interaction stamps come only from real touches — the app distinguishes "we spoke"
     // from "you added them", and seeded data must not blur that.
@@ -130,13 +196,15 @@ async function seedNetwork(
       company: p.company ?? null,
       companyId: company?.id ?? null,
       school: p.school ?? null,
+      ...(p.industry ? { industry: p.industry } : {}),
       location: p.location ?? null,
       email: p.email ?? null,
       linkedinUrl: p.linkedinUrl ?? null,
       relationshipScore: p.closeness,
       statedCloseness: p.closeness,
       priorityLevel: p.priority ?? 0,
-      source: DEMO_SOURCE,
+      source: contactSource(p),
+      ...(extended ? extendedPhotoColumns(extended.photos.get(p.fullName) ?? null) : {}),
       howMet: p.howMet,
       metContext: p.metContext ?? null,
       dateMet: ago(p.metDaysAgo),
@@ -148,21 +216,25 @@ async function seedNetwork(
       lastInteractionAt: days.length ? ago(Math.min(...days)) : null,
       nextFollowUpAt: p.followUpInDays == null ? null : ahead(p.followUpInDays),
       followUpStatus: p.followUpInDays == null ? "none" : "pending",
+      // The extended workspace dates each row to its last touch, so "Recently updated"
+      // reads like a lived-in network rather than everyone added a second ago.
+      ...(extended && days.length ? { updatedAt: ago(Math.min(...days)) } : {}),
       // Flags the rows for the embedding backfill, so chat's semantic arm picks them up
       // wherever an embedding provider is configured.
       embeddingStaleAt: new Date(),
     });
   }
   await db.insert(contacts).values(rows);
+  contactCountChanged(userId);
   summary.contacts = rows.length;
 
-  const identityRows = DEMO_PEOPLE.flatMap((p) =>
+  const identityRows = people.flatMap((p) =>
     identityKeysFor({ email: p.email, linkedinUrl: p.linkedinUrl }).map((k) => ({
       userId,
       contactId: ids.get(p.fullName)!,
       kind: k.kind,
       value: k.value,
-      source: DEMO_SOURCE,
+      source: contactSource(p),
     }))
   );
   if (identityRows.length) {
@@ -174,7 +246,7 @@ async function seedNetwork(
   const interactionRows: (typeof interactions.$inferInsert)[] = [];
   const itemRows: (typeof actionItems.$inferInsert)[] = [];
   const briefRows: (typeof contactBriefs.$inferInsert)[] = [];
-  for (const p of DEMO_PEOPLE) {
+  for (const p of people) {
     const contactId = ids.get(p.fullName)!;
     const mine: { id: string; interactionDate: Date; interactionType: string; aiSummary: null; rawNotes: string }[] = [];
     for (const t of p.touches ?? []) {
@@ -186,7 +258,7 @@ async function seedNetwork(
         contactId,
         interactionType: t.type,
         interactionDate,
-        source: DEMO_SOURCE,
+        source: touchSource(t.type),
         rawNotes: t.notes,
         topics: t.topics ?? [],
         actionItems: t.actionItems ?? [],
@@ -223,7 +295,7 @@ async function seedNetwork(
   // Work history and profiles, so the profile timeline has roles and schools.
   const experienceRows: (typeof contactExperiences.$inferInsert)[] = [];
   const profileRows: (typeof contactProfiles.$inferInsert)[] = [];
-  for (const p of DEMO_PEOPLE) {
+  for (const p of people) {
     const contactId = ids.get(p.fullName)!;
     let sortIndex = 0;
     for (const [organization, title, startYear, endYear] of p.history ?? []) {
@@ -238,7 +310,7 @@ async function seedNetwork(
         endYear,
         isCurrent: endYear === null,
         sortIndex: sortIndex++,
-        source: "apollo",
+        source: "web",
       });
     }
     for (const [organization, fieldOfStudy, startYear, endYear] of p.education ?? []) {
@@ -252,7 +324,7 @@ async function seedNetwork(
         startYear,
         endYear,
         sortIndex: sortIndex++,
-        source: "apollo",
+        source: "web",
       });
     }
     profileRows.push({
@@ -261,7 +333,7 @@ async function seedNetwork(
       headline: p.company ? `${p.title} at ${p.company}` : p.title,
       about: p.notes ?? null,
       skills: [...(p.sharedInterests ?? []), ...(p.tags ?? [])].map((name) => ({ name })),
-      source: "apollo",
+      source: "web",
       sourceUrl: p.linkedinUrl ?? null,
     });
   }
@@ -269,14 +341,14 @@ async function seedNetwork(
   if (profileRows.length) await db.insert(contactProfiles).values(profileRows);
   summary.experiences = experienceRows.length;
 
-  const tagNames = [...new Set(DEMO_PEOPLE.flatMap((p) => p.tags ?? []))].sort();
+  const tagNames = [...new Set(people.flatMap((p) => p.tags ?? []))].sort();
   if (tagNames.length) {
     const insertedTags = await db
       .insert(tags)
       .values(tagNames.map((name) => ({ userId, name })))
       .returning();
     const tagIdByName = new Map(insertedTags.map((t) => [t.name, t.id]));
-    const links = DEMO_PEOPLE.flatMap((p) =>
+    const links = people.flatMap((p) =>
       (p.tags ?? []).map((name) => ({
         contactId: ids.get(p.fullName)!,
         tagId: tagIdByName.get(name)!,
@@ -289,6 +361,28 @@ async function seedNetwork(
   return ids;
 }
 
+/**
+ * A portrait, or — for the few left as initials on purpose — a "looked, found nothing" stamp,
+ * so the avatar backfill never spends a lookup on their `example.*` addresses.
+ */
+function extendedPhotoColumns(photo: string | null): Pick<NewContact, "profileImageUrl" | "profileImageCheckedAt"> {
+  return photo ? { profileImageUrl: photo, profileImageCheckedAt: null } : { profileImageUrl: null, profileImageCheckedAt: new Date() };
+}
+
+/** The integration a touch of this type arrives through on a connected account. */
+function extendedTouchSource(type: string): string {
+  switch (type) {
+    case "email":
+      return "gmail";
+    case "meeting":
+      return "google_calendar";
+    case "linkedin_message":
+      return "linkedin_messages";
+    default:
+      return "ai_capture";
+  }
+}
+
 function summaryFor(p: DemoPerson) {
   const role = p.company ? `${p.title} at ${p.company}` : p.title;
   return `${p.fullName} is ${role}. How you met: ${p.howMet}. ${p.notes ?? ""}`.trim();
@@ -296,22 +390,84 @@ function summaryFor(p: DemoPerson) {
 
 /* ---------------------------------------------------------------------------- reminders */
 
+/** Reminders that are not one person's follow-up, plus the capture awaiting review. */
+export type ReminderExtras = {
+  rows: (ctx: {
+    listFor: (name?: string) => string;
+    contactId: (name: string) => string | undefined;
+    ahead: (d: number) => Date;
+  }) => Omit<typeof reminders.$inferInsert, "userId">[];
+  suggested?: {
+    source: string;
+    pending: { contact: string; title: string; inDays: number; excerpt: string }[];
+  };
+};
+
+const FOUNDER_REMINDER_EXTRAS: ReminderExtras = {
+  rows: ({ listFor, contactId, ahead }) => [
+    {
+      listId: listFor("Fundraising"),
+      title: "Draft the October investor update",
+      description: "Traction, the Codex partnership conversation, and the founding-engineer search.",
+      dueDate: ahead(3),
+      actionKind: "task",
+    },
+    {
+      listId: listFor(),
+      title: "Book a venue for the Orbit user dinner",
+      dueDate: ahead(10),
+      actionKind: "task",
+    },
+    {
+      contactId: contactId("Tom Bennett"),
+      listId: listFor(),
+      title: "Call Tom about API versioning",
+      description: "He offered to review the public API design.",
+      dueDate: ahead(6),
+      actionKind: "call",
+    },
+    {
+      contactId: contactId("Nina Petrova"),
+      listId: listFor(),
+      title: "Thank Nina for the positioning feedback",
+      dueDate: ahead(-9),
+      status: "done",
+      actionKind: "email",
+    }
+  ],
+  suggested: {
+    source: "Dinner with Nina and Daniel. Promised Nina the pricing draft, and Daniel wants the hiring scorecard.",
+    pending: [
+      { contact: "Nina Petrova", title: "Send Nina the pricing draft", inDays: 4, excerpt: "Promised Nina the pricing draft" },
+      { contact: "Daniel Osei", title: "Send Daniel the hiring scorecard", inDays: 8, excerpt: "Daniel wants the hiring scorecard" },
+    ],
+  },
+};
+
+
 async function seedReminders(
   userId: string,
   contactIdByName: Map<string, string>,
   ahead: (d: number) => Date,
-  summary: DemoSeedSummary
+  summary: DemoSeedSummary,
+  people: DemoPerson[],
+  lists: readonly string[],
+  extras: ReminderExtras | null
 ) {
   const db = await getDb();
   const inboxId = await getInboxListId(userId);
-  const [fundraising] = await db
-    .insert(reminderLists)
-    .values({ userId, name: "Fundraising", nameNormalized: "fundraising", position: 1 })
-    .onConflictDoNothing()
-    .returning();
-  const listFor = (name?: string) => (name === "Fundraising" && fundraising ? fundraising.id : inboxId);
+  const listIds = new Map<string, string>();
+  for (const [i, name] of lists.entries()) {
+    const [list] = await db
+      .insert(reminderLists)
+      .values({ userId, name, nameNormalized: name.toLowerCase(), position: i + 1 })
+      .onConflictDoNothing()
+      .returning();
+    if (list) listIds.set(name, list.id);
+  }
+  const listFor = (name?: string) => (name && listIds.get(name)) || inboxId;
 
-  const rows: (typeof reminders.$inferInsert)[] = DEMO_PEOPLE.flatMap((p) =>
+  const rows: (typeof reminders.$inferInsert)[] = people.flatMap((p) =>
     p.reminder
       ? [
           {
@@ -326,52 +482,20 @@ async function seedReminders(
         ]
       : []
   );
-  rows.push(
-    {
-      userId,
-      listId: listFor("Fundraising"),
-      title: "Draft the October investor update",
-      description: "Traction, the Codex partnership conversation, and the founding-engineer search.",
-      dueDate: ahead(3),
-      actionKind: "task",
-    },
-    {
-      userId,
-      listId: inboxId,
-      title: "Book a venue for the Orbit user dinner",
-      dueDate: ahead(10),
-      actionKind: "task",
-    },
-    {
-      userId,
-      contactId: contactIdByName.get("Tom Bennett"),
-      listId: inboxId,
-      title: "Call Tom about API versioning",
-      description: "He offered to review the public API design.",
-      dueDate: ahead(6),
-      actionKind: "call",
-    },
-    {
-      userId,
-      contactId: contactIdByName.get("Nina Petrova"),
-      listId: inboxId,
-      title: "Thank Nina for the positioning feedback",
-      dueDate: ahead(-9),
-      status: "done",
-      actionKind: "email",
-    }
-  );
+  if (extras) {
+    rows.push(
+      ...extras.rows({ listFor, contactId: (name) => contactIdByName.get(name), ahead }).map((r) => ({ ...r, userId }))
+    );
+  }
   await db.insert(reminders).values(rows);
   summary.reminders = rows.length;
 
+  if (!extras?.suggested) return;
+
   // One capture awaiting review, so the "from your notes" queue is not empty.
   const captureBatchId = randomUUID();
-  const source = "Dinner with Nina and Daniel. Promised Nina the pricing draft, and Daniel wants the hiring scorecard.";
-  const sourceHash = sha256(source);
-  const pending = [
-    { contact: "Nina Petrova", title: "Send Nina the pricing draft", inDays: 4, excerpt: "Promised Nina the pricing draft" },
-    { contact: "Daniel Osei", title: "Send Daniel the hiring scorecard", inDays: 8, excerpt: "Daniel wants the hiring scorecard" },
-  ];
+  const { source, pending } = extras.suggested;
+  const sourceHash = sha256Hex(source);
   await db.insert(suggestedReminders).values(
     pending.map((s) => {
       const due = ahead(s.inDays);
@@ -384,7 +508,7 @@ async function seedReminders(
         dueDate: due,
         sourceExcerpt: s.excerpt,
         sourceHash,
-        itemHash: sha256(`${sourceHash}|${due.toISOString().slice(0, 10)}|${s.title.toLowerCase()}`),
+        itemHash: sha256Hex(`${sourceHash}|${due.toISOString().slice(0, 10)}|${s.title.toLowerCase()}`),
         actionKind: "email" as const,
         confidenceScore: 88,
       };
@@ -395,7 +519,7 @@ async function seedReminders(
 
 /* ----------------------------------------------------------------------------- outreach */
 
-type DemoProspect = {
+export type DemoProspect = {
   name: string;
   title: string;
   company: string;
@@ -416,17 +540,13 @@ type DemoProspect = {
   }>;
 };
 
-async function seedOutreach(
-  userId: string,
-  contactIdByName: Map<string, string>,
-  ago: (d: number) => Date,
-  summary: DemoSeedSummary
-) {
-  const db = await getDb();
-  const campaigns: Array<{
-    values: Omit<typeof outreachCampaigns.$inferInsert, "userId">;
-    prospects: DemoProspect[];
-  }> = [
+export type DemoCampaign = {
+  values: Omit<typeof outreachCampaigns.$inferInsert, "userId">;
+  prospects: DemoProspect[];
+};
+
+function founderCampaigns(ago: (d: number) => Date): DemoCampaign[] {
+  return [
     {
       values: {
         name: "AI lab partnerships",
@@ -580,7 +700,16 @@ async function seedOutreach(
       ],
     },
   ];
+}
 
+async function seedOutreach(
+  userId: string,
+  contactIdByName: Map<string, string>,
+  ago: (d: number) => Date,
+  summary: DemoSeedSummary,
+  campaigns: DemoCampaign[]
+) {
+  const db = await getDb();
   let prospectCount = 0;
   let messageCount = 0;
   for (const c of campaigns) {
@@ -631,14 +760,23 @@ async function seedOutreach(
 
 /* --------------------------------------------------------------------------- recruiters */
 
-async function seedRecruiters(
-  userId: string,
-  contactIdByName: Map<string, string>,
-  ago: (d: number) => Date,
-  summary: DemoSeedSummary
-) {
-  const db = await getDb();
-  const cast = [
+export type DemoRecruiter = {
+  fullName: string;
+  firm: string;
+  specialty: string[];
+  email: string;
+  linkedinUrl: string | null;
+  /** Link to the seeded contact of this name. */
+  contact?: string;
+  link: Omit<
+    typeof userRecruiterLinks.$inferInsert,
+    "userId" | "recruiterId" | "source" | "contactId" | "email" | "linkedinUrl"
+  >;
+  message: Omit<typeof recruiterMessages.$inferInsert, "userId" | "recruiterId"> | null;
+};
+
+function founderRecruiters(ago: (d: number) => Date): DemoRecruiter[] {
+  return [
     {
       fullName: "Alex Rivera",
       firm: "Rivera Talent",
@@ -711,7 +849,15 @@ async function seedRecruiters(
       message: null,
     },
   ];
+}
 
+async function seedRecruiters(
+  userId: string,
+  contactIdByName: Map<string, string>,
+  summary: DemoSeedSummary,
+  cast: DemoRecruiter[]
+) {
+  const db = await getDb();
   for (const r of cast) {
     // Recruiter profiles are a shared, cross-user pool: reuse an existing row rather than
     // minting a duplicate each time another local account is seeded.
@@ -740,8 +886,13 @@ async function seedRecruiters(
         userId,
         recruiterId: recruiter.id,
         source: "manual",
-        contactId: "contact" in r && r.contact ? contactIdByName.get(r.contact) ?? null : null,
+        contactId: r.contact ? contactIdByName.get(r.contact) ?? null : null,
         ...r.link,
+        // Contact details live per link (`resolveRecruiterPii`), and the seed reuses one
+        // global row across local accounts — so each seeded account gets its own copy of the
+        // `.example` details rather than reading someone else's.
+        email: r.email,
+        linkedinUrl: r.linkedinUrl,
       })
       .onConflictDoNothing();
     if (r.message) {
@@ -754,19 +905,18 @@ async function seedRecruiters(
 
 /* ------------------------------------------------------------------------------- events */
 
-async function seedEvents(
-  userId: string,
-  contactIdByName: Map<string, string>,
-  ago: (d: number) => Date,
-  ahead: (d: number) => Date,
-  summary: DemoSeedSummary
-) {
-  const db = await getDb();
-  type Attendee = { name: string; company?: string; title?: string; role?: "attendee" | "host" | "speaker"; contact?: boolean };
-  const cast: Array<{
-    values: Omit<typeof events.$inferInsert, "userId">;
-    attendees: Attendee[];
-  }> = [
+export type DemoEventAttendee = {
+  name: string;
+  company?: string;
+  title?: string;
+  role?: "attendee" | "host" | "speaker";
+  /** Link to the seeded contact of the same name. */
+  contact?: boolean;
+};
+export type DemoEvent = { values: Omit<typeof events.$inferInsert, "userId">; attendees: DemoEventAttendee[] };
+
+function founderEvents(ago: (d: number) => Date, ahead: (d: number) => Date): DemoEvent[] {
+  return [
     {
       values: {
         title: "Innovate Carolina Fall Showcase",
@@ -832,7 +982,15 @@ async function seedEvents(
       ],
     },
   ];
+}
 
+async function seedEvents(
+  userId: string,
+  contactIdByName: Map<string, string>,
+  summary: DemoSeedSummary,
+  cast: DemoEvent[]
+) {
+  const db = await getDb();
   let attendeeCount = 0;
   for (const e of cast) {
     const [event] = await db
@@ -872,21 +1030,16 @@ async function seedEvents(
 
 /* --------------------------------------------------------------------------------- chat */
 
-async function seedChat(
-  userId: string,
-  contactIdByName: Map<string, string>,
-  ago: (d: number) => Date,
-  summary: DemoSeedSummary
-) {
-  const db = await getDb();
-  const rec = (name: string, reason: string, action: string, draft: string | null): ChatRecommendation => ({
-    contact_id: contactIdByName.get(name) ?? null,
-    name,
-    reason,
-    suggested_action: action,
-    draft_message: draft,
-  });
-  const threads: Array<{ title: string; daysAgo: number; question: string; answer: string; recommendations: ChatRecommendation[] }> = [
+export type DemoChatRec = (name: string, reason: string, action: string, draft: string | null) => ChatRecommendation;
+export type DemoChatThread = {
+  title: string;
+  daysAgo: number;
+  question: string;
+  answer: string;
+  recommendations: ChatRecommendation[];
+};
+
+const FOUNDER_CHAT = (rec: DemoChatRec): DemoChatThread[] => [
     {
       title: "Who can help with the Codex partnership?",
       daysAgo: 3,
@@ -910,8 +1063,24 @@ async function seedChat(
         rec("Grace Whitfield", "Wants a short quarterly update; a week overdue.", "Send the Q3 update", "Hi Grace — quick quarterly update: usage is up 3x since July and we're opening a small pre-seed round."),
       ],
     },
-  ];
+];
 
+async function seedChat(
+  userId: string,
+  contactIdByName: Map<string, string>,
+  ago: (d: number) => Date,
+  summary: DemoSeedSummary,
+  buildThreads: (rec: DemoChatRec) => DemoChatThread[]
+) {
+  const db = await getDb();
+  const rec: DemoChatRec = (name, reason, action, draft) => ({
+    contact_id: contactIdByName.get(name) ?? null,
+    name,
+    reason,
+    suggested_action: action,
+    draft_message: draft,
+  });
+  const threads = buildThreads(rec);
   for (const t of threads) {
     const at = ago(t.daysAgo);
     const [thread] = await db
@@ -935,31 +1104,30 @@ async function seedChat(
 
 /* ---------------------------------------------------------------------- imports + goals */
 
-async function seedImports(userId: string, ago: (d: number) => Date, summary: DemoSeedSummary) {
+async function seedImports(userId: string, ago: (d: number) => Date, summary: DemoSeedSummary, peopleCount: number) {
   const db = await getDb();
   await db.insert(imports).values({
     userId,
     importType: "linkedin_connections",
     fileName: "Connections.csv",
     status: "completed",
-    totalRows: DEMO_PEOPLE.length,
-    rowsProcessed: DEMO_PEOPLE.length,
-    contactsCreated: DEMO_PEOPLE.length - 6,
+    totalRows: peopleCount,
+    rowsProcessed: peopleCount,
+    contactsCreated: peopleCount - 6,
     contactsUpdated: 6,
     duplicatesFound: 2,
     stats: { skipped: 0 },
-    createdAt: ago(120),
-    updatedAt: ago(120),
+    // Inside the LinkedIn refresh window (`linkedInRefreshLevel`: bell at 30 days, dashboard
+    // at 90), so a demo never opens on "your LinkedIn data is 4 months old".
+    createdAt: ago(21),
+    updatedAt: ago(21),
   });
   summary.imports = 1;
 }
 
-async function seedGoals(userId: string, summary: DemoSeedSummary) {
+async function seedGoals(userId: string, summary: DemoSeedSummary, goals: readonly string[]) {
   const db = await getDb();
-  await db.insert(userGoals).values(DEMO_GOALS.map((text) => ({ userId, text })));
-  summary.goals = DEMO_GOALS.length;
+  await db.insert(userGoals).values(goals.map((text) => ({ userId, text })));
+  summary.goals = goals.length;
 }
 
-function sha256(text: string) {
-  return createHash("sha256").update(text).digest("hex");
-}

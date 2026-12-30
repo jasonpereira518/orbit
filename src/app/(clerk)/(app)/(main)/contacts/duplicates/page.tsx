@@ -1,10 +1,16 @@
+import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
+import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { PageHeader } from "@/components/layout/page-header";
 import { listDuplicates, listRecentMerges } from "@/actions/duplicates";
 import { requireUserId } from "@/lib/auth";
 import { mergeConfidentDuplicates } from "@/lib/duplicate-sweep";
+import { openEngines } from "@/lib/decisions/engine";
 import { DuplicateReviewList } from "@/components/contacts/duplicate-review-list";
+import { ContactChangesList } from "@/components/contacts/contact-changes-list";
+import { listContactChangesForUser } from "@/lib/contact-changes";
+import { DuplicatesListSkeleton } from "@/components/loading/page-skeletons";
+import { RenderStamp } from "@/components/layout/render-stamp";
 
 export const metadata: Metadata = {
   title: "Duplicates",
@@ -24,36 +30,53 @@ export const metadata: Metadata = {
  * do, which is the normal case.
  */
 export default async function DuplicatesPage() {
+  const gate = await pageVisibilityGate("page.contacts");
+  if (gate) return gate;
+
   // The library function, NOT the server action that wraps it: the action calls
   // `revalidatePath`, and Next refuses that during a render. Nothing needs revalidating
   // here anyway — every contact surface is dynamic, so the next request re-reads.
-  await mergeConfidentDuplicates(await requireUserId());
+  const userId = await requireUserId();
 
-  const [{ proposed }, recentMerges] = await Promise.all([
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <RenderStamp />
+      <PageHeader
+        back={{ fallbackHref: "/contacts", label: "Contacts" }}
+        title="Duplicates"
+        description="Orbit merges duplicates for you whenever it can tell they are the same person. These are the ones it wasn’t sure about. Merging keeps everything: notes, interactions, reminders and tags all move to the record you keep, and the other one is hidden rather than deleted. Every merge can be undone."
+      />
+
+      {/* The header is static; only the list waits on the sweep and the reads. */}
+      <Suspense fallback={<DuplicatesListSkeleton />}>
+        <DuplicatesList userId={userId} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function DuplicatesList({ userId }: { userId: string }) {
+  // Same order as before: settle whatever can be merged automatically, THEN read what is
+  // left — reading first would list pairs the sweep is about to merge. With a decision
+  // model, a merge that rests only on a name is checked first (Jev only — the sweep never
+  // waits on a chat model; see duplicate-sweep.ts).
+  await mergeConfidentDuplicates(userId, { engines: await openEngines(userId) });
+
+  const [{ proposed }, recentMerges, changes] = await Promise.all([
     listDuplicates(),
     listRecentMerges(),
+    listContactChangesForUser(userId),
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6">
-      <div className="space-y-2">
-        <Link
-          href="/contacts"
-          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground underline-offset-4 hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-          Contacts
-        </Link>
-        <h1 className="font-heading text-2xl">Duplicates</h1>
-        <p className="text-sm text-muted-foreground">
-          Orbit merges duplicates for you whenever it can tell they are the same person.
-          These are the ones it wasn&rsquo;t sure about. Merging keeps everything: notes,
-          interactions, reminders and tags all move to the record you keep, and the other one
-          is hidden rather than deleted. Every merge can be undone.
-        </p>
-      </div>
-
-      <DuplicateReviewList proposed={proposed} recentMerges={recentMerges} />
+    <div className="space-y-8">
+      <ContactChangesList suggestions={changes.suggestions} applied={[]} />
+      <DuplicateReviewList
+        proposed={proposed}
+        recentMerges={recentMerges}
+        hideEmpty={changes.suggestions.length > 0}
+      />
+      <ContactChangesList suggestions={[]} applied={changes.applied} />
     </div>
   );
 }

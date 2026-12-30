@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import { ReminderFormFields } from "@/components/reminders/reminder-form-dialog";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -9,23 +10,52 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { tourAnchor } from "@/lib/tour/tour-anchors";
 
+/**
+ * "New reminder" in a popover. Controlled when `open` is passed, so the reminders queue's
+ * `c` shortcut can open it; uncontrolled otherwise.
+ */
 export function ReminderCreateForm({
   listId,
   lists,
+  open: openProp,
+  onOpenChange,
+  compactTrigger = false,
+  defaultDue,
+  defaultTitle,
 }: {
   listId: string | null;
   lists: Array<{ id: string; name: string }>;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Icon-only below `sm`, where the toolbar has no room for the label. */
+  compactTrigger?: boolean;
+  /** YYYY-MM-DD to prefill — today, when created from the Today view. */
+  defaultDue?: string | null;
+  /** Prefill for the title: a sentence typed into the palette ("remind me to call Sam friday"). */
+  defaultTitle?: string | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openState, setOpenState] = useState(false);
+  const open = openProp ?? openState;
+  const setOpen = onOpenChange ?? setOpenState;
+  // Memoized: the form re-initializes whenever `initial` changes identity.
+  const initial = useMemo(
+    () => (defaultDue || defaultTitle ? { dueDate: defaultDue ?? null, title: defaultTitle ?? "" } : null),
+    [defaultDue, defaultTitle]
+  );
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
+        {...tourAnchor("reminders.new")}
         type="button"
-        className={cn(buttonVariants(), "h-8")}
+        aria-label="New reminder"
+        title="New reminder (c)"
+        className={cn(buttonVariants(), "h-8 shrink-0 gap-1.5", compactTrigger && "max-sm:size-8 max-sm:px-0")}
       >
-        New reminder
+        <Plus className="size-4" />
+        <span className={cn(compactTrigger && "max-sm:sr-only")}>New reminder</span>
       </PopoverTrigger>
       <PopoverContent
         align="end"
@@ -42,6 +72,7 @@ export function ReminderCreateForm({
           mode="create"
           lists={lists}
           defaultListId={listId}
+          initial={initial}
           idPrefix="reminder-create"
         />
       </PopoverContent>

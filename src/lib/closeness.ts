@@ -5,6 +5,7 @@ import {
   EVIDENCE_FLOOR,
   MAX_RING_WITHOUT_EVIDENCE,
 } from "@/lib/closeness-evidence";
+import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
 export type ClosenessContact = {
   relationshipScore?: number | null;
@@ -38,6 +39,13 @@ export type ClosenessContact = {
   keyFacts?: string[] | null;
   sharedInterests?: string[] | null;
   tags?: string[] | null;
+  /**
+   * LinkedIn deep read: how deep the exchange is (`depthComponent`), 0–1. Absent means not
+   * measured. Read only when the contact has logged behaviour, like recency and cadence.
+   */
+  depth?: number | null;
+  /** LinkedIn deep read: real overlap with the user's own history, for the prior (`computePrior`). */
+  historyOverlap?: { work: number; school: number } | null;
 };
 
 /** The absolute, per-contact half of the score. Knows nothing about other contacts. */
@@ -125,6 +133,14 @@ const WEIGHTS = {
   cadence: 0.25,
   goalRelevance: 0.15,
 } as const;
+
+/**
+ * LinkedIn deep read: depth's weight when it is measured. As heavy as a rating, because it is
+ * how an unrated network (most of an imported one) tells a five-year two-way friend from a
+ * stranger who wrote once last month (scripts/smoke-closeness.ts, "deep read"). It never touches
+ * a contact you rated: your word replaces the inference. Starting value.
+ */
+const WEIGHT_DEPTH = 0.3;
 
 /** Rank has no meaning in a tiny orbit, so it fades in with network size. */
 const RELATIVE_MIN_N = 8;
@@ -244,6 +260,19 @@ export function cadenceComponent(touchCount?: number | null) {
   return Math.min(1, Math.log1p(n) / Math.log1p(CADENCE_SATURATION_TOUCHES));
 }
 
+/** Words a goal is phrased with ("Land a role", "Meet founders") that say nothing about whom. */
+const GOAL_FILLER = new Set([
+  "land", "get", "find", "meet", "make", "build", "grow", "start", "want", "need", "help", "learn",
+  "become", "new", "more", "next", "role", "job", "work", "into", "about",
+]);
+
+const goalTerms = (goal: string) =>
+  goal
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}+#.]+/u)
+    .map((t) => t.replace(/^\.+|\.+$/g, ""))
+    .filter((t) => t.length > 2 && !FTS_STOPWORDS.has(t) && !GOAL_FILLER.has(t));
+
 export function goalRelevanceComponent(
   contact: ClosenessContact,
   activeGoals: string[]
@@ -270,15 +299,12 @@ export function goalRelevanceComponent(
 
   let hits = 0;
   for (const goal of goals) {
-    const tokens = goal
-      .toLowerCase()
-      .split(/[^a-z0-9+#.]+/i)
-      .filter((t) => t.length > 2);
+    const tokens = goalTerms(goal);
     if (tokens.length === 0) {
       if (haystack.includes(goal.toLowerCase())) hits++;
       continue;
     }
-    if (tokens.some((t) => haystack.includes(t))) hits++;
+    if (tokens.some((t) => mentionsTerm(haystack, t))) hits++;
   }
 
   return hits / goals.length;
@@ -343,16 +369,23 @@ export function computeRawCloseness(
     : NO_INTERACTION_RECENCY;
   const cadence = knowsBehaviour ? cadenceComponent(touchCount) : 0;
   const goalRelevance = hasGoals ? goalRelevanceComponent(contact, goals) : 0;
+  // Deep read: depth is a measurement only where there is behaviour to measure (a bare
+  // connection keeps exactly today's score), and only for someone you have not rated: a stated
+  // closeness is the user's answer, and the inference must not move it.
+  const hasDepth = knowsBehaviour && !hasStated && contact.depth != null;
+  const depth = hasDepth ? clamp01(contact.depth!) : 0;
 
   const knownWeighted =
     (hasStated ? WEIGHTS.strength * strength : 0) +
     (knowsBehaviour ? WEIGHTS.recency * recency + WEIGHTS.cadence * cadence : 0) +
-    (hasGoals ? WEIGHTS.goalRelevance * goalRelevance : 0);
+    (hasGoals ? WEIGHTS.goalRelevance * goalRelevance : 0) +
+    (hasDepth ? WEIGHT_DEPTH * depth : 0);
 
   const knownWeight =
     (hasStated ? WEIGHTS.strength : 0) +
     (knowsBehaviour ? WEIGHTS.recency + WEIGHTS.cadence : 0) +
-    (hasGoals ? WEIGHTS.goalRelevance : 0);
+    (hasGoals ? WEIGHTS.goalRelevance : 0) +
+    (hasDepth ? WEIGHT_DEPTH : 0);
 
   // Goal relevance drops out of the denominator entirely when no goals are
   // set — it is not unknown, it is not applicable, so the prior must not be
@@ -361,7 +394,8 @@ export function computeRawCloseness(
     WEIGHTS.strength +
     WEIGHTS.recency +
     WEIGHTS.cadence +
-    (hasGoals ? WEIGHTS.goalRelevance : 0);
+    (hasGoals ? WEIGHTS.goalRelevance : 0) +
+    (hasDepth ? WEIGHT_DEPTH : 0);
 
   const evidence = computeEvidence({
     hasStatedCloseness: hasStated,
@@ -378,6 +412,7 @@ export function computeRawCloseness(
     companyConcentration: contact.companyConcentration,
     schoolConcentration: contact.schoolConcentration,
     goalRelevance,
+    historyOverlap: contact.historyOverlap,
   });
 
   // Nothing measured: there is no evidenced score to report, and the prior is
@@ -500,6 +535,30 @@ export function closenessTierChipClass(tier: ClosenessBreakdown["tier"]) {
     return "bg-sky-500/10 text-sky-700 dark:text-sky-300";
   }
   return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
+}
+
+/**
+ * A finer color ramp for a raw closeness *percentage*, as opposed to
+ * `closenessTierChipClass` above which only knows the three coarse tiers
+ * (inner/mid/outer) those percentages get bucketed into for filtering.
+ * Banded on the same cutoffs as `closenessToOrbitScore`'s five constellation
+ * rings, so "5 colors" here lines up with the same distinctions the graph
+ * already draws rather than inventing a new scale.
+ */
+export function closenessPercentChipClass(closeness: number) {
+  if (closeness >= ABSOLUTE_RING_CUTOFFS[0].min) {
+    return "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  }
+  if (closeness >= ABSOLUTE_RING_CUTOFFS[1].min) {
+    return "bg-teal-500/10 text-teal-700 dark:text-teal-300";
+  }
+  if (closeness >= ABSOLUTE_RING_CUTOFFS[2].min) {
+    return "bg-sky-500/10 text-sky-700 dark:text-sky-300";
+  }
+  if (closeness >= ABSOLUTE_RING_CUTOFFS[3].min) {
+    return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
+  }
+  return "bg-slate-500/10 text-slate-700 dark:text-slate-300";
 }
 
 /** Map continuous closeness onto the five constellation rings. Ring 4 ≈ Inner. */

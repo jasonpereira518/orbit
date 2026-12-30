@@ -13,6 +13,8 @@
  * A tooltip keeps the reason and gives the height back.
  */
 
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
   Clock,
@@ -52,7 +54,7 @@ const PILL_BOX = "h-8 shrink-0 rounded-full";
  * running the full width of the composer. Every generic and every ordinary personalised
  * question fits well inside it; the longest generic measures 272px against this 352.
  */
-const PILL_MAX_W = "max-w-[22rem]";
+const PILL_MAX_W = "max-w-full sm:max-w-[22rem]";
 /** globals.css caps the cascade around 240ms; 30ms x 8 is the house step. */
 const STAGGER_STEP_MS = 30;
 const STAGGER_LIMIT = 8;
@@ -87,21 +89,78 @@ function revealDelay(i: number) {
   } as React.CSSProperties;
 }
 
+/** How much of the edge the fade eats into, on the side it's showing on. */
+const FADE_SIZE = "2rem";
+
+/**
+ * A `mask-image`, not an overlay: an overlay would need a colour to fade to, and the
+ * composer sits on `bg-card`, which inverts between themes. Each edge only fades while
+ * there is actually a pill cut off behind it — a fade with nothing to hint at reads as a
+ * smudge, not an affordance.
+ */
+function maskFor(atStart: boolean, atEnd: boolean): string | undefined {
+  if (atStart && atEnd) return undefined;
+  const left = atStart ? "#000 0" : `transparent 0, #000 ${FADE_SIZE}`;
+  const right = atEnd ? "#000 100%" : `#000 calc(100% - ${FADE_SIZE}), transparent 100%`;
+  return `linear-gradient(to right, ${left}, ${right})`;
+}
+
 /**
  * The scroller.
  *
- * The trailing fade is a `mask-image`, not an overlay: an overlay would need a colour to
- * fade to, and the composer sits on `bg-card`, which inverts between themes.
+ * Horizontal only: `overflow-y-hidden` plus `touch-pan-x` means a vertical swipe or wheel
+ * over the row can't move it at all, and falls through to scrolling the page instead — the
+ * row has no vertical content to reveal, so there is nothing for it to do with that
+ * gesture.
  */
 function Scroller({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Both start true so a row that never overflows renders with no mask at all, rather than
+  // flashing a left fade for one frame before the first measurement lands.
+  const [edges, setEdges] = useState({ atStart: true, atEnd: true });
+
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    // A 1px slop: sub-pixel layout can leave `scrollLeft` a fraction short of the true
+    // edge, which would otherwise pin a fade on permanently at rest.
+    const atStart = el.scrollLeft <= 1;
+    const atEnd = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+    setEdges((prev) => (prev.atStart === atStart && prev.atEnd === atEnd ? prev : { atStart, atEnd }));
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const el = ref.current;
+    if (!el) return;
+    // Catches a window resize changing how much of the row fits, not just the scroll
+    // position moving — `ResizeObserver` on the row itself sees the former; `onScroll`
+    // below sees the latter.
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+    // Re-measure whenever the pills themselves change (skeleton -> real cards, or a
+    // different suggestion set) — the row's own size may not change even though its
+    // content, and so its overflow, did.
+  }, [measure, children]);
+
+  const mask = maskFor(edges.atStart, edges.atEnd);
+
   return (
     <div
+      ref={ref}
+      onScroll={measure}
       data-slot="chat-suggestions"
+      {...tourAnchor("chat.suggestions")}
       className={cn(
-        "-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5",
+        "-mx-1 flex items-center gap-2 max-sm:flex-wrap sm:overflow-x-auto sm:overflow-y-hidden sm:touch-pan-x px-1 pb-0.5",
         "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-        "[mask-image:linear-gradient(to_right,#000_0,#000_calc(100%-2rem),transparent_100%)]",
       )}
+      // Both properties: this mask is computed at runtime, so — unlike the rest of the
+      // app's `[mask-image:...]` Tailwind arbitrary values — it never passes through
+      // Lightning CSS's autoprefixing, and Safari before 15.4 only understood the
+      // `-webkit-` form.
+      style={{ maskImage: mask, WebkitMaskImage: mask }}
     >
       {children}
     </div>
@@ -155,7 +214,7 @@ export function SuggestionCards({
                   row is hardest to read. Shown inline only below `sm`, where it costs one
                   extra pill's width rather than the row's height. */}
               {s.basis && (
-                <span className="truncate text-[11px] text-muted-foreground sm:hidden">
+                <span className="truncate text-2xs text-muted-foreground sm:hidden">
                   · {s.basis}
                 </span>
               )}
@@ -198,41 +257,5 @@ export function SuggestionCardsSkeleton() {
         />
       ))}
     </Scroller>
-  );
-}
-
-/**
- * The same suggestions as plain pills, for the floating ask bar.
- *
- * Its popover is `w-80` inside a 48vh cap, so this variant wraps instead of scrolling and
- * the caller caps how many it shows. No tooltip: a tooltip inside a popover has to escape
- * two stacking contexts to be read, and the bar is a transient surface people type in
- * rather than browse. The reason rides on `title` instead, which costs nothing.
- */
-export function SuggestionPills({
-  items,
-  disabled,
-  onPick,
-}: {
-  items: readonly ChatSuggestion[];
-  disabled?: boolean;
-  onPick: (suggestion: ChatSuggestion) => void;
-}) {
-  if (!items.length) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {items.map((s) => (
-        <button
-          key={s.id}
-          type="button"
-          disabled={disabled}
-          title={s.basis || undefined}
-          onClick={() => onPick(s)}
-          className="max-w-full truncate rounded-full border border-border/70 px-2.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-        >
-          {s.question}
-        </button>
-      ))}
-    </div>
   );
 }

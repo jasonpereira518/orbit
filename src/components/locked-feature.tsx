@@ -1,9 +1,18 @@
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { WarpLink } from "@/components/warp/warp-link";
-import { type Plan } from "@/lib/plan-limits";
+import {
+  PURCHASABLE_PLANS,
+  PLAN_RANK,
+  salePlansWith,
+  type FeatureKey,
+  type Plan,
+  type PlanConfig,
+  type PurchasablePlan,
+} from "@/lib/plans/plan-config";
+import { getSurface } from "@/lib/surfaces";
 import { PlanBadge } from "@/components/plan-badge";
 
 /**
@@ -12,27 +21,48 @@ import { PlanBadge } from "@/components/plan-badge";
  * Shows what the feature does rather than hiding it, so the paywall reads as an
  * explanation instead of a dead end. This is presentation only — the real boundary is
  * `requireEntitlement` inside the server actions, which holds even against direct POSTs.
+ *
+ * Wears the color of the plan that unlocks it (Pro blue, Max gold) and lists the plans on
+ * sale that include it. Lifetime is never offered: it is not sold.
+ *
+ * Pass `feature` with the EFFECTIVE plan table (`getEffectivePlanConfig()` on the server,
+ * `useViewerPlan().planConfig` on the client) and the plans follow an admin's plan rules.
  */
 export function LockedFeature({
   title,
   description,
   highlights,
-  plans = ["orbit", "lifetime"],
+  feature,
+  config,
+  unlockPlan: unlockAt,
+  plans: only,
   note,
 }: {
   title: string;
   description: string;
   highlights: string[];
-  /** Tiers that include this feature — renders as the colored badges below. */
-  plans?: Plan[];
+  /** The gate behind this lock: the plans on sale that have it under `config` are offered. */
+  feature?: FeatureKey | "contacts";
+  config?: Record<Plan, PlanConfig>;
+  /** The cheapest plan that includes this feature, when no `feature` is given. Default Pro. */
+  unlockPlan?: PurchasablePlan;
+  /** The exact plans on sale that include it, when they are not simply `unlockPlan` and up. */
+  plans?: readonly PurchasablePlan[];
   note?: string;
 }) {
+  const plans =
+    only ??
+    (feature
+      ? PURCHASABLE_PLANS.filter((p) => salePlansWith(feature, config).includes(p))
+      : PURCHASABLE_PLANS.filter((plan) => PLAN_RANK[plan] >= PLAN_RANK[unlockAt ?? "orbit"]));
+  const unlockPlan = unlockAt ?? plans[0] ?? "max";
   return (
-    <div className="mx-auto max-w-xl space-y-6 rounded-2xl border border-tier-lifetime/25 bg-card p-8 text-center">
+    <div
+      data-plan={unlockPlan}
+      className="mx-auto max-w-xl space-y-6 rounded-2xl border border-tier-border bg-card p-8 text-center"
+    >
       <div className="space-y-3">
-        <span className="mx-auto flex size-11 items-center justify-center rounded-full border border-tier-lifetime/35 bg-tier-lifetime/10">
-          <Lock className="size-5 text-tier-lifetime" />
-        </span>
+        <OrbitArt name="rocket" size={64} className="mx-auto block" />
         <h1 className="font-[family-name:var(--font-display)] text-2xl text-ink">
           {title}
         </h1>
@@ -41,7 +71,7 @@ export function LockedFeature({
         </p>
       </div>
 
-      <ul className="mx-auto grid max-w-sm gap-2 text-left">
+      {highlights.length > 0 && <ul className="mx-auto grid max-w-sm gap-2 text-left">
         {highlights.map((item) => (
           <li
             key={item}
@@ -50,29 +80,22 @@ export function LockedFeature({
             {item}
           </li>
         ))}
-      </ul>
+      </ul>}
 
-      {plans.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-2 text-sm text-muted-foreground">
-          <span>Unlocks with</span>
-          {plans.map((planId) => (
-            <PlanBadge key={planId} plan={planId} />
-          ))}
-        </div>
-      )}
+      <UnlocksWith plans={plans} className="justify-center" />
 
       {note && <p className="text-xs text-muted-foreground">{note}</p>}
 
       <div className="flex flex-wrap items-center justify-center gap-3">
-        <WarpLink
+        {plans.length > 0 && <WarpLink
           href="/pricing"
           className={cn(
             buttonVariants({ size: "sm" }),
-            "border-tier-lifetime/40 bg-tier-lifetime/10 text-tier-lifetime hover:bg-tier-lifetime/15"
+            "border-tier-border bg-tier-surface text-tier-accent hover:bg-tier-accent/15"
           )}
         >
           See plans
-        </WarpLink>
+        </WarpLink>}
         <Link
           href="/settings#settings-plan"
           className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
@@ -84,6 +107,53 @@ export function LockedFeature({
   );
 }
 
+/**
+ * "Unlocks with [Pro] [Max]": the plans on sale that include a feature — `plan` and up, or
+ * exactly `plans` when an operator limited a page to some tiers. Shared by the paywall, the
+ * tier lock and the coming-soon screen so they can't disagree.
+ */
+export function UnlocksWith({
+  plan = "orbit",
+  plans: only,
+  className,
+}: {
+  plan?: PurchasablePlan;
+  plans?: readonly PurchasablePlan[];
+  className?: string;
+}) {
+  const plans = only ?? PURCHASABLE_PLANS.filter((p) => PLAN_RANK[p] >= PLAN_RANK[plan]);
+  if (!plans.length) return null;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-2 text-sm text-muted-foreground", className)}>
+      <span>Unlocks with</span>
+      {plans.map((planId) => (
+        <PlanBadge key={planId} plan={planId} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A page an operator limited to some tiers on /admin/product (`setSurfaceTiers`). `plans`
+ * are the tiers that may open it; only the ones on sale are offered, so a Lifetime-only
+ * page says so in a note instead of pointing at a pricing page that cannot sell it.
+ */
+export function TierLocked({ surfaceKey, plans }: { surfaceKey: string; plans: readonly Plan[] }) {
+  const surface = getSurface(surfaceKey);
+  const onSale = PURCHASABLE_PLANS.filter((p) => plans.includes(p));
+  const cheapest = onSale[0] ?? "max";
+  return (
+    <LockedFeature
+      title={surface?.label ?? "This page"}
+      description={surface?.description ?? "This page isn't included in your plan."}
+      highlights={[]}
+      unlockPlan={cheapest}
+      plans={onSale}
+      note={onSale.length === 0 ? "Available on Orbit Lifetime." : undefined}
+    />
+  );
+}
+
 /*
  * One lock per gated feature, rendered by EVERY page of that feature. Only the list pages
  * used to check, so a free user who followed a link or an old bookmark to a campaign, the
@@ -92,9 +162,12 @@ export function LockedFeature({
  * ungated (they return only the user's own rows); the pages are where the lock belongs.
  */
 
-export function OutreachLocked() {
+/** `config`: the effective plan table, from the page. */
+export function OutreachLocked({ config }: { config?: Record<Plan, PlanConfig> }) {
   return (
     <LockedFeature
+      feature="outreach"
+      config={config}
       title="Outreach"
       description="Find the right people, draft messages that sound like you, and track what actually gets replies — without leaving Orbit."
       highlights={[
@@ -103,14 +176,17 @@ export function OutreachLocked() {
         "Reply tracking and per-campaign quality scores",
         "Sequenced follow-ups that stop when someone replies",
       ]}
-      note="Both send email and SMS on Orbit's credits. On Orbit Lifetime you supply your own Apollo key for prospect search."
+      note="Sending email and SMS runs on Orbit's credits."
     />
   );
 }
 
-export function RecruitersLocked() {
+/** `config`: the effective plan table, from the page. */
+export function RecruitersLocked({ config }: { config?: Record<Plan, PlanConfig> }) {
   return (
     <LockedFeature
+      feature="recruiters"
+      config={config}
       title="Recruiter tracking"
       description="A crowdsourced directory of recruiters, plus a record of every conversation you've had with each of them."
       highlights={[

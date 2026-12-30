@@ -12,15 +12,19 @@
 
 import { z } from "zod";
 import { completeJson } from "@/lib/ai";
-import { MONTHS, atLocalNoon } from "@/lib/interaction-date";
+import { startOfLocalDay } from "@/lib/dates";
+import { MONTHS, WEEKDAYS, atLocalNoon } from "@/lib/interaction-date";
 import { resolveRelativeDate, type DateBasis } from "@/lib/relative-date";
 import { containsVerbatim, normalizeForMatch } from "@/lib/verbatim";
 import { nextCadenceOccurrence, parseCadencePhrase } from "@/lib/cadence-phrase";
+import { gateSkips, gateText } from "@/lib/decisions/gates";
+import type { Engines } from "@/lib/decisions/engine";
 import {
   isReminderActionKind,
   inferReminderActionKind,
 } from "@/lib/reminder-action-kind";
 import type { ReminderActionKind } from "@/db/schema";
+import { fenceUntrusted } from "@/lib/ai-security";
 
 const MAX_COMMITMENTS = 25;
 const MAX_NOTE_CHARS = 60_000;
@@ -45,6 +49,14 @@ export type RejectedCounts = {
   relative: number;
   unverifiable: number;
   past: number;
+  /**
+   * The unrecognized relative phrases themselves, spelled as the note spells them, deduped
+   * case-insensitively, at most `MAX_REPORTED_PHRASES`. Only a phrase that passed the
+   * verbatim-containment check can be counted as `relative`, so the review can quote these
+   * without ever quoting the model. Optional: capture jobs stored before this field existed
+   * carry counts only.
+   */
+  relativePhrases?: string[];
 };
 
 export type DatedCommitmentResult = {
@@ -53,7 +65,7 @@ export type DatedCommitmentResult = {
 };
 
 export function emptyCommitmentResult(): DatedCommitmentResult {
-  return { commitments: [], rejected: { relative: 0, unverifiable: 0, past: 0 } };
+  return { commitments: [], rejected: { relative: 0, unverifiable: 0, past: 0, relativePhrases: [] } };
 }
 
 const nullTrimmed = z
@@ -194,6 +206,25 @@ const NUMERIC_RE = /\b(\d{1,2})\/(\d{1,2})(?:\/(20\d{2}))?\b/;
 const RELATIVE_RE =
   /\b(next|this|last|coming|following|upcoming|tomorrow|yesterday|today|soon|later|sometime|eod|eow|eom|q[1-4]|in\s+\d+\s+(day|week|month|year)s?|end\s+of\s+(the\s+)?(week|month|quarter|year))\b/i;
 
+/** The day in "next Friday, January 9": it only repeats the calendar date beside it. */
+const NAMED_DAY_RE = new RegExp(
+  `\\b(?:(?:(?:next|this|coming|upcoming)\\s+)*(?:${Object.keys(WEEKDAYS).sort((a, b) => b.length - a.length).join("|")})|today|tomorrow)\\b`,
+  "i"
+);
+
+const MAX_REPORTED_PHRASES = 5;
+
+/** The phrase as the note spells it (case and spacing), or null when it is not there. */
+function spellingInNote(notes: string, phrase: string): string | null {
+  const words = phrase
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!words.length) return null;
+  const match = notes.match(new RegExp(words.join("\\s+"), "i"));
+  return match ? match[0] : null;
+}
 
 type MonthDay = { month: number; day: number; statedYear: number | null };
 
@@ -248,19 +279,17 @@ export function deriveMonthDay(phrase: string): MonthDay | null {
   return null;
 }
 
-function startOfDay(d: Date) {
-  const out = new Date(d);
-  out.setHours(0, 0, 0, 0);
-  return out;
-}
-
 /**
- * Resolves to a concrete date. When the note stated no year we take the nearest FUTURE
- * occurrence — the opposite of `parseInteractionDateFromNotes`, which assumes a past
- * interaction and walks the year backwards. Reusing that here would send "kickoff Jan 8"
- * captured in December into the year that just ended.
+ * Resolves to a concrete date. When the note stated no year we take the next occurrence
+ * after the note was WRITTEN — the opposite of `parseInteractionDateFromNotes`, which assumes
+ * a past interaction and walks the year backwards. Reusing that here would send "kickoff
+ * Jan 8" captured in December into the year that just ended.
+ *
+ * From the note's date, not today: "by Dec 1" in a November note read on Dec 22 is a deadline
+ * that has passed, not one eleven months away. Never from later than today, so notes about a
+ * meeting still to come read "Dec 28" as this December. The caller drops what is past.
  */
-function resolveDate(md: MonthDay, today: Date) {
+export function resolveDate(md: MonthDay, opts: { today: Date; anchor: Date }) {
   if (md.month < 0 || md.month > 11 || md.day < 1 || md.day > 31) return null;
 
   if (md.statedYear != null) {
@@ -269,10 +298,11 @@ function resolveDate(md: MonthDay, today: Date) {
     return { date: d, yearInferred: false };
   }
 
-  const d = new Date(today.getFullYear(), md.month, md.day, 12, 0, 0, 0);
+  const from = opts.anchor < opts.today ? opts.anchor : opts.today;
+  const d = new Date(from.getFullYear(), md.month, md.day, 12, 0, 0, 0);
   if (Number.isNaN(d.getTime()) || d.getMonth() !== md.month) return null;
-  if (d < startOfDay(today)) {
-    d.setFullYear(today.getFullYear() + 1);
+  if (d < startOfLocalDay(from)) {
+    d.setFullYear(from.getFullYear() + 1);
   }
   return { date: d, yearInferred: true };
 }
@@ -301,12 +331,13 @@ export function validateCommitments(
   const anchor = atLocalNoon(opts.anchor ?? today);
   const anchorIso = toIsoDay(anchor);
 
-  const rejected: RejectedCounts = { relative: 0, unverifiable: 0, past: 0 };
+  const relativePhrases: string[] = [];
+  const rejected: RejectedCounts = { relative: 0, unverifiable: 0, past: 0, relativePhrases };
   const commitments: DatedCommitment[] = [];
   const seen = new Set<string>();
 
   const haystack = normalizeForMatch(notes);
-  const todayStart = startOfDay(today);
+  const todayStart = startOfLocalDay(today);
 
   for (const item of rawItems) {
     const phrase = item.raw_date_phrase.trim();
@@ -327,10 +358,19 @@ export function validateCommitments(
     let resolvedDate: Date;
     let yearInferred = false;
     let dateBasis: DateBasis;
-    if (RELATIVE_RE.test(phrase) || !deriveMonthDay(phrase)) {
+    if (RELATIVE_RE.test(phrase.replace(NAMED_DAY_RE, "")) || !deriveMonthDay(phrase)) {
       const rel = resolveRelativeDate(phrase, anchor);
       if (!rel) {
         rejected.relative += 1;
+        // Step 1 above already proved the phrase is in the note; quote the note's spelling.
+        const spelled = spellingInNote(notes, phrase);
+        if (
+          spelled &&
+          relativePhrases.length < MAX_REPORTED_PHRASES &&
+          !relativePhrases.some((p) => p.toLowerCase() === spelled.toLowerCase())
+        ) {
+          relativePhrases.push(spelled);
+        }
         continue;
       }
       resolvedDate = rel.date;
@@ -338,7 +378,7 @@ export function validateCommitments(
     } else {
       // 3. Absolute: the phrase names a calendar date; the model's ISO must agree.
       const md = deriveMonthDay(phrase)!;
-      const resolved = resolveDate(md, today);
+      const resolved = resolveDate(md, { today, anchor });
       if (!resolved) {
         rejected.unverifiable += 1;
         continue;
@@ -484,10 +524,16 @@ CADENCES. Separately, extract any RECURRING rhythm the notes state for staying i
 export async function fetchRawCommitments(
   userId: string,
   notes: string,
-  options?: { today?: Date; knownPeople?: string[] }
+  options?: { today?: Date; knownPeople?: string[]; engines?: Engines | Promise<Engines>; background?: boolean }
 ): Promise<{ commitments: RawCommitmentItem[]; cadences: RawCadenceItem[] }> {
   const trimmed = notes.trim();
   if (!trimmed) return { commitments: [], cadences: [] };
+  // Most notes name no date at all. A ~200ms decision-model "no" saves the whole pass;
+  // without a decision model, or on anything short of a confident no, it runs as always.
+  const engines = await options?.engines;
+  if (engines && (await gateSkips(engines, "dates", { notes: gateText(trimmed) }))) {
+    return { commitments: [], cadences: [] };
+  }
   const today = options?.today ?? new Date();
   const todayIso = toIsoDay(today);
   const todayWeekday = WEEKDAY_NAMES[today.getDay()];
@@ -499,11 +545,11 @@ export async function fetchRawCommitments(
   // Today is repeated in the user turn because Gemini takes systemInstruction as a
   // separate config field, where it carries less weight than inline content.
   const content = await completeJson(userId, {
-    operation: "capture.dates",
+    operation: options?.background ? "capture.dates.bg" : "capture.dates",
     temperature: 0.1,
     maxOutputTokens: 2048,
     system: buildSystemPrompt(todayIso, todayWeekday),
-    user: `Today: ${todayIso} (${todayWeekday})\n\n${peopleBlock}Notes:\n${corpus}`,
+    user: `Today: ${todayIso} (${todayWeekday})\n\n${peopleBlock}Notes:\n${fenceUntrusted("NOTES", corpus)}`,
   });
   return datedCommitmentsSchema.parse(JSON.parse(content));
 }

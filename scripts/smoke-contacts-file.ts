@@ -270,6 +270,15 @@ console.log("Within-file dedupe");
   check("the kept row is filled in from the duplicate", ada?.title === "Programmer" && ada?.phone === "+44 20 7946 0000", show(ada));
   const bobs = rows.filter((r) => r.fullName.toLowerCase() === "bob smith");
   check("same name + same phone digits collapses; a different phone does not", bobs.length === 2, show(bobs));
+  const maya = (tel: string) => ["BEGIN:VCARD", "VERSION:3.0", "FN:Maya Chen", `TEL:${tel}`, "END:VCARD"];
+  const written = parseContactsFile([...maya("+1 (415) 555-0132"), ...maya("415-555-0132"), ...maya("+1 212 555 0132")].join("\n")).rows;
+  check("a number with its country code is the same one without", written.length === 2, show(written));
+  const noted = (note: string) => [...maya("415-555-0132").slice(0, -1), `NOTE:${note}`, "END:VCARD"];
+  const both = parseContactsFile([...noted("Met at PyCon."), ...noted("Allergic to nuts.")].join("\n")).rows;
+  check("  and the notes of both are kept", both.length === 1 && both[0].notes === "Met at PyCon.\n\nAllergic to nuts.", show(both));
+  const profile = (slug: string, tel: string) => ["BEGIN:VCARD", "VERSION:3.0", "FN:Maya Chen", `TEL:${tel}`, `URL:https://www.linkedin.com/in/${slug}`, "END:VCARD"];
+  const two = parseContactsFile([...profile("maya-1", "+1 (415) 555-0132"), ...profile("maya-2", "415-555-0132")].join("\n")).rows;
+  check("  but two LinkedIn profiles are two people", two.length === 2 && two.every((r) => r.linkedinUrl), show(two));
   check("…and the collapsed Bob gained the company", bobs.some((b) => b.company === "Acme"), show(bobs));
   check(
     "a shared role address (info@) is not an identity — two people stay two",
@@ -405,6 +414,37 @@ console.log("Plain hand-made CSV");
   check("compaction leaves a CSV untouched", compactContactsFileText("a,b\n1,2") === "a,b\n1,2");
 }
 
+console.log("The same columns, spelled the way databases and CRMs do");
+{
+  const maya = show({
+    fullName: "Maya Chen", firstName: "Maya", lastName: "Chen", company: "Stripe", title: "PM",
+    email: "mchen88@gmail.com", phone: "+14155550100", linkedinUrl: "", notes: "",
+  });
+  const row = "Maya,Chen,mchen88@gmail.com,Stripe,PM,+14155550100\n";
+  for (const [label, header] of [
+    ["first_name", "first_name,last_name,email,company_name,job_title,phone_number"],
+    ["firstName", "firstName,lastName,emailAddress,companyName,jobTitle,phoneNumber"],
+    ["first-name", "first-name,last-name,e-mail,company-name,job-title,phone-number"],
+    ["FIRST_NAME", "FIRST_NAME,LAST_NAME,EMAIL,COMPANY,TITLE,PHONE"],
+    ["a CRM's own names", "First Name,Last Name,Emails,Associated Company,Role,Phone Number"],
+  ]) {
+    const { rows, warnings } = parseContactsFile(`${header}\n${row}`, "people.csv");
+    check(`${label} reads like First Name`, show(rows[0]) === maya && !warnings.length, `${show(rows[0])} ${warnings}`);
+  }
+  const { rows, warnings } = parseContactsFile("first_name,last_name,email,company\nOmar,Haddad,,Figma\n", "people.csv");
+  check("nobody is skipped for having no email", rows[0]?.fullName === "Omar Haddad" && !warnings.length, show(rows));
+  const given = parseContactsFile("given_name,family_name,title\nMaya,Chen,PM\n", "people.csv");
+  check("a plain sheet's title is still the job", given.format === "csv" && given.rows[0]?.title === "PM", show(given));
+  const crm = parseContactsFile("Name,Email,Title,Role\nMaya Chen,maya@example.com,VP Sales,Champion\n", "people.csv");
+  check("a sheet with a title and a role keeps the title", crm.rows[0]?.title === "VP Sales", show(crm.rows[0]));
+  for (const cellText of ["maya@example.com; m@work.example", '"maya@example.com, m@work.example"', "n/a; maya@example.com"]) {
+    const many = parseContactsFile(`Name,Emails\nMaya Chen,${cellText}\n`, "people.csv");
+    check(`several addresses in one cell give the first (${cellText})`, many.rows[0]?.email === "maya@example.com", show(many.rows[0]));
+  }
+  const both = parseContactsFile("first_name,First Name,email\nm,Maya,maya@example.com\n", "people.csv");
+  check("the plain spelling wins when both are there", both.rows[0]?.firstName === "Maya", show(both.rows[0]));
+}
+
 // --- Wrong file, garbage, limits ----------------------------------------------------------
 console.log("Refusals and limits");
 {
@@ -421,12 +461,12 @@ console.log("Refusals and limits");
     /LinkedIn Connections export.*LinkedIn connections card/
   );
   expectError(
-    "a LinkedIn Messages export is sent to the Messages tab",
+    "a LinkedIn Messages export is sent to the LinkedIn messages card",
     () =>
       parseContactsFile(
         "CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,DATE,SUBJECT,CONTENT\nc1,Jane,Jane,,Me,2024-01-01,,hi\n"
       ),
-    /Messages tab/
+    /LinkedIn Messages export.*LinkedIn messages card/
   );
   expectError("an empty file", () => parseContactsFile("  \n\n"), /empty/);
   expectError(

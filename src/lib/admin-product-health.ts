@@ -1,19 +1,15 @@
-import { and, desc, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import {
-  chatThreads,
   contacts,
-  interactions,
-  interestListSignups,
-  outreachCampaigns,
-  recruiters,
   reminders,
-  tags,
+  suggestedReminders,
   usageEvents,
-  userGoals,
   userSettings,
 } from "@/db/schema";
 import { countInt, num } from "@/lib/admin-metrics";
+import { AI_OPERATION_IDS, BACKGROUND_AI_OPERATIONS, type AiOperationId } from "@/lib/ai-operations";
+import { internalAccountSql } from "@/lib/analytics-internal";
 
 /**
  * Product reads that `/admin/growth` cannot answer from `admin-trends.ts`.
@@ -21,7 +17,7 @@ import { countInt, num } from "@/lib/admin-metrics";
  * `admin-trends.ts` already covers adoption, activation cohorts and retention. What it
  * cannot show is what has NEVER been used (absent rows produce no group), what exists
  * outside `usage_events` entirely (reminders and tags leave no AI call), where incomplete
- * accounts are parked, who is on the waitlist, and whether the data itself is sound.
+ * accounts are parked, and whether the data itself is sound.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -29,32 +25,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * Every `operation` a `recordUsage` call site can emit, so the screen can show what has
  * NEVER been used — which is the most decision-useful output on the page and is invisible
- * to a GROUP BY, since absent rows produce no group.
- *
- * Keep in sync with the `operation:` literals in `src/lib/ai.ts` and the `lib/*` callers.
+ * to a GROUP BY, since absent rows produce no group. Derived from the operation registry,
+ * which `tsc` holds every call site to.
  */
-export const KNOWN_OPERATIONS = [
-  "capture.parse",
-  "capture.parse.identify",
-  "capture.parse.details",
-  "capture.parse.excerpt-retry",
-  "capture.dates",
-  "capture.transcribe.audio",
-  // Per page, since scanning fans out one call per photo. The older batched
-  // "capture.transcribe.images" label is kept so history from before that change still
-  // groups instead of falling into "unknown".
-  "capture.transcribe.images",
-  "capture.transcribe.page",
-  "chat.answer",
-  "search.embed",
-  "search.embed.batch",
-  "contact.summary",
-  "followup.draft",
-  "outreach.draft",
-  "outreach.apollo",
-  "import.linkedin.timeline",
-  "import.enrich",
-] as const;
+export const KNOWN_OPERATIONS: readonly AiOperationId[] = AI_OPERATION_IDS;
 
 export type FeatureAdoptionRow = {
   operation: string;
@@ -65,9 +39,12 @@ export type FeatureAdoptionRow = {
 
 export type AiOperationRow = {
   operation: string;
+  /** Distinct accounts. For a background operation these are the accounts a job RAN for. */
   users: number;
   calls: number;
   failures: number;
+  /** A cron or sync ran this for the account; nobody asked. Never read it as adoption. */
+  background: boolean;
 };
 
 /**
@@ -90,7 +67,7 @@ export async function getAiOperationAdoption(days = 30, now = new Date()) {
       failures: sql<string>`count(*) filter (where ${usageEvents.success} = 0)`,
     })
     .from(usageEvents)
-    .where(gt(usageEvents.createdAt, since))
+    .where(and(gt(usageEvents.createdAt, since), sql`NOT ${internalAccountSql(sql`${usageEvents.userId}`)}`))
     .groupBy(usageEvents.operation);
 
   const adoption: AiOperationRow[] = rows
@@ -99,8 +76,10 @@ export async function getAiOperationAdoption(days = 30, now = new Date()) {
       users: num(r.users),
       calls: r.calls,
       failures: num(r.failures),
+      background: BACKGROUND_AI_OPERATIONS.has(r.operation),
     }))
-    .sort((a, b) => b.users - a.users || b.calls - a.calls);
+    // People first: an operation a person invoked outranks one a nightly job ran for them.
+    .sort((a, b) => Number(a.background) - Number(b.background) || b.users - a.users || b.calls - a.calls);
 
   const seen = new Set(adoption.map((a) => a.operation));
   return {
@@ -110,8 +89,6 @@ export async function getAiOperationAdoption(days = 30, now = new Date()) {
     neverUsed: KNOWN_OPERATIONS.filter((op) => !seen.has(op)),
   };
 }
-
-export type ArtifactRow = { label: string; rows: number; users: number };
 
 export type FunnelParking = { step: string; count: number };
 
@@ -132,9 +109,10 @@ export type TrendRow = { period: string; values: number[] };
 export type ProductSnapshot = {
   adoption: FeatureAdoptionRow[];
   neverUsed: string[];
-  artifacts: ArtifactRow[];
   onboardingParking: FunnelParking[];
   wizardParking: FunnelParking[];
+  /** In-app guided tour stops people closed the tab on. */
+  tourParking: FunnelParking[];
   wizardCompleted: number;
   waitlist: WaitlistSummary | null;
   dataQuality: DataQualityRow[];
@@ -143,52 +121,18 @@ export type ProductSnapshot = {
 
 
 /**
- * Durable artifacts, one round trip.
- *
- * Catches what `usage_events` structurally cannot: reminders, tags, goals and the graph
- * leave no AI call behind, so a usage-only view would report them as unused.
- */
-export async function getArtifacts(): Promise<ArtifactRow[]> {
-  const db = await getDb();
-
-  const [contactRows, interactionRows, reminderRows, threadRows, campaignRows, tagRows, goalRows, recruiterRows] =
-    await Promise.all([
-      db.select({ n: countInt, u: sql<string>`count(distinct ${contacts.userId})` }).from(contacts),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${interactions.userId})` }).from(interactions),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${reminders.userId})` }).from(reminders),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${chatThreads.userId})` }).from(chatThreads),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${outreachCampaigns.userId})` }).from(outreachCampaigns),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${tags.userId})` }).from(tags),
-      db.select({ n: countInt, u: sql<string>`count(distinct ${userGoals.userId})` }).from(userGoals),
-      db.select({ n: countInt }).from(recruiters),
-    ]);
-
-  return [
-    { label: "Contacts", rows: contactRows[0]?.n ?? 0, users: num(contactRows[0]?.u) },
-    { label: "Interactions", rows: interactionRows[0]?.n ?? 0, users: num(interactionRows[0]?.u) },
-    { label: "Reminders", rows: reminderRows[0]?.n ?? 0, users: num(reminderRows[0]?.u) },
-    { label: "Chat threads", rows: threadRows[0]?.n ?? 0, users: num(threadRows[0]?.u) },
-    { label: "Campaigns", rows: campaignRows[0]?.n ?? 0, users: num(campaignRows[0]?.u) },
-    { label: "Tags", rows: tagRows[0]?.n ?? 0, users: num(tagRows[0]?.u) },
-    { label: "Goals", rows: goalRows[0]?.n ?? 0, users: num(goalRows[0]?.u) },
-    // Global directory — no per-user count to give.
-    { label: "Recruiters (shared)", rows: recruiterRows[0]?.n ?? 0, users: 0 },
-  ];
-}
-
-/**
  * Where incomplete accounts are parked RIGHT NOW.
  *
  * Deliberately not a second copy of `buildFunnel` — the Overview owns the cumulative
- * funnel. This answers a different question, and comes with a caveat the UI must print:
- * the tour auto-advances on a 7-second timer, so `onboarding_step` records where the tab
- * was closed, not what the person engaged with. `wizard_step` is validated on write and
- * does reflect a real choice.
+ * funnel. This answers a different question: which setup step, or which in-app tour stop,
+ * people closed the tab on. Every step is self-paced and validated on write, so each one
+ * reflects a real choice. `wizard_step` rows are legacy (the old setup wizard); nothing
+ * writes them any more.
  */
 export async function getFunnelParking() {
   const db = await getDb();
 
-  const [onboarding, wizard, completed] = await Promise.all([
+  const [onboarding, wizard, tour, completed] = await Promise.all([
     db
       .select({ step: userSettings.onboardingStep, n: countInt })
       .from(userSettings)
@@ -207,6 +151,17 @@ export async function getFunnelParking() {
       )
       .groupBy(userSettings.wizardStep),
     db
+      .select({ step: userSettings.tourStop, n: countInt })
+      .from(userSettings)
+      .where(
+        and(
+          isNotNull(userSettings.tourStartedAt),
+          isNull(userSettings.tourCompletedAt),
+          isNotNull(userSettings.tourStop)
+        )
+      )
+      .groupBy(userSettings.tourStop),
+    db
       .select({ n: countInt })
       .from(userSettings)
       .where(isNotNull(userSettings.wizardCompletedAt)),
@@ -221,31 +176,8 @@ export async function getFunnelParking() {
   return {
     onboardingParking: clean(onboarding),
     wizardParking: clean(wizard),
+    tourParking: clean(tour),
     wizardCompleted: completed[0]?.n ?? 0,
-  };
-}
-
-/**
- * Interest list ("Waitlist" on this page) signups, read from Orbit's own table.
- *
- * The landing page's form calls `joinInterestList` directly (`src/actions/interest-list.ts`)
- * rather than Clerk's `joinWaitlist()` — that call needs the whole instance's sign-up mode
- * set to "Waitlist", which would block this app's normal, already-live sign-up flow.
- */
-export async function getWaitlist(limit = 10): Promise<WaitlistSummary> {
-  const db = await getDb();
-  const [total, recent] = await Promise.all([
-    db.select({ n: countInt }).from(interestListSignups),
-    db
-      .select({ email: interestListSignups.email, at: interestListSignups.createdAt })
-      .from(interestListSignups)
-      .orderBy(desc(interestListSignups.createdAt))
-      .limit(limit),
-  ]);
-
-  return {
-    total: total[0]?.n ?? 0,
-    recent: recent.map((r) => ({ email: r.email, at: r.at })),
   };
 }
 
@@ -260,26 +192,45 @@ export async function getDataQuality(): Promise<DataQualityRow[]> {
   const db = await getDb();
 
   const [
-    totals,
-    unnormalized,
+    contactPass,
     noEmbedding,
     dupeEmail,
     dupeName,
-    avatars,
     staleReminders,
     orphans,
+    confirmedNoReminder,
   ] = await Promise.all([
-    db.select({ n: countInt }).from(contacts),
+    // Every plain per-row check on `contacts` in ONE pass. The duplicate and embedding
+    // checks below need a GROUP BY or an anti-join, so they stay their own statements.
+    //
+    // The avatar host list mirrors isUnusableAvatarUrl. Pushed into SQL on purpose — the
+    // JS path would require selecting every profile_image_url in the database. Both avatar
+    // tests read a `data:` value through `substr(…, 1, 5)`, which detoasts only the first
+    // chunk, instead of LIKE, which detoasts all of it: those values are the base64 avatars,
+    // up to 120 KB each. `substr(x, 1, 5) = 'data:'` is exactly `x LIKE 'data:%'`, null
+    // included. The CASE (evaluated in order, unlike AND) keeps the host scan off them;
+    // every inline avatar Orbit writes is `data:<type>;base64,…`, and a base64 body has no
+    // `.` in its alphabet, so neither host could ever have matched one.
     db
-      .select({ n: countInt })
-      .from(contacts)
-      .where(
-        and(
-          isNotNull(contacts.company),
-          ne(contacts.company, ""),
-          isNull(contacts.companyId)
-        )
-      ),
+      .select({
+        total: countInt,
+        unnormalized: sql<number>`count(*) filter (
+          where ${contacts.company} is not null
+            and ${contacts.company} <> ''
+            and ${contacts.companyId} is null
+        )::int`,
+        inlined: sql<number>`count(*) filter (
+          where substr(${contacts.profileImageUrl}, 1, 5) = 'data:'
+        )::int`,
+        broken: sql<number>`count(*) filter (
+          where case
+            when substr(${contacts.profileImageUrl}, 1, 5) = 'data:' then false
+            else ${contacts.profileImageUrl} like '%unavatar.io%'
+              or ${contacts.profileImageUrl} like '%static.licdn.com/aero%'
+          end
+        )::int`,
+      })
+      .from(contacts),
     db.execute(sql`
       SELECT count(*)::int AS n FROM contacts c
       WHERE NOT EXISTS (SELECT 1 FROM contact_embeddings e WHERE e.contact_id = c.id)
@@ -296,17 +247,6 @@ export async function getDataQuality(): Promise<DataQualityRow[]> {
         SELECT count(*) - 1 AS extra FROM contacts
         GROUP BY user_id, lower(trim(full_name)) HAVING count(*) > 1
       ) d
-    `),
-    // The host list mirrors isUnusableAvatarUrl. Pushed into SQL on purpose — the JS path
-    // would require selecting every profile_image_url in the database.
-    db.execute(sql`
-      SELECT
-        count(*) filter (where profile_image_url LIKE 'data:%')::int AS inlined,
-        count(*) filter (
-          where profile_image_url LIKE '%unavatar.io%'
-             OR profile_image_url LIKE '%static.licdn.com/aero%'
-        )::int AS broken
-      FROM contacts
     `),
     db
       .select({ n: countInt })
@@ -330,15 +270,23 @@ export async function getDataQuality(): Promise<DataQualityRow[]> {
           WHERE NOT EXISTS (SELECT 1 FROM user_settings u WHERE u.user_id = im.user_id)
       ) o
     `),
+    // A confirm that wrote its status but never landed the reminder row: a half-committed
+    // transaction, so a code bug rather than drift — but it lives with the other row checks.
+    db
+      .select({ n: countInt })
+      .from(suggestedReminders)
+      .where(
+        and(eq(suggestedReminders.status, "confirmed"), isNull(suggestedReminders.reminderId))
+      ),
   ]);
 
-  const total = totals[0]?.n ?? 0;
-  const avatarRow = rowsOf<{ inlined: number; broken: number }>(avatars)[0];
+  const pass = contactPass[0];
+  const total = pass?.total ?? 0;
 
   return [
     {
       label: "Company set but never normalized",
-      count: unnormalized[0]?.n ?? 0,
+      count: num(pass?.unnormalized),
       total,
       hint: "backfillContactCompanies() fixes these",
     },
@@ -352,18 +300,23 @@ export async function getDataQuality(): Promise<DataQualityRow[]> {
     { label: "Duplicate by name", count: rowsOf<{ n: number }>(dupeName)[0]?.n ?? 0 },
     {
       label: "Avatars on known-broken hosts",
-      count: num(avatarRow?.broken),
+      count: num(pass?.broken),
       total,
     },
     {
       label: "Avatars inlined as base64",
-      count: num(avatarRow?.inlined),
+      count: num(pass?.inlined),
       total,
       hint: "Vercel Blob is not configured",
     },
     {
       label: "Reminders pending 90+ days overdue",
       count: staleReminders[0]?.n ?? 0,
+    },
+    {
+      label: "Confirmed suggestion, no reminder",
+      count: confirmedNoReminder[0]?.n ?? 0,
+      hint: "a confirm that half-committed",
     },
     {
       label: "Orphaned rows (no user_settings)",

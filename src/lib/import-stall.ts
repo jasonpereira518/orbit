@@ -1,8 +1,10 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { imports } from "@/db/schema";
 import { failImport } from "@/lib/import-engine";
-import { RESUMABLE_IMPORT_TYPES, runImportJobById } from "@/lib/import-job-dispatch";
+import { RESUMABLE_IMPORT_TYPES } from "@/lib/import-job-dispatch";
+import { internalFetch } from "@/lib/internal-auth";
+import { reportError } from "@/lib/report-error";
 
 /**
  * The stalled-import backstop: resume server-owned jobs that went quiet, a bounded number
@@ -18,11 +20,66 @@ import { RESUMABLE_IMPORT_TYPES, runImportJobById } from "@/lib/import-job-dispa
  * `RESUMABLE_IMPORT_TYPES` stays the single list of what may be resumed at all.
  */
 
-/** How long a server-owned import must be untouched before this backstop resumes it. */
-export const CRON_STALL_THRESHOLD_MS = 3 * 60 * 1000;
+/**
+ * How long a server-owned import must be untouched before this backstop resumes it.
+ *
+ * Longer than the continue route's `maxDuration` (300 s) so the previous runner is
+ * guaranteed dead by then; a shorter wait let a second runner claim rows the first was
+ * still processing.
+ *
+ * ponytail: no row lease. If duplicates still appear, add claim_token / lease_until the way
+ * `src/lib/relationship-engine/runner.ts` does.
+ */
+export const CRON_STALL_THRESHOLD_MS = 6 * 60 * 1000;
 
 /** Resumes allowed before giving up. The fourth stall marks the job failed. */
 export const MAX_STALL_RESUMES = 3;
+
+/**
+ * Stalled jobs picked up per sweep, oldest first. The rest wait for the next sweep. A
+ * kick costs one internal request, so this bounds the sweep's time, not the jobs' work.
+ */
+export const STALL_SWEEP_LIMIT = 50;
+
+/**
+ * Resume a job by handing it to its own continuation route, which has a fresh 300s
+ * invocation to work in.
+ *
+ * The backstop used to await the whole job inline. Each resume can take up to the
+ * engine's 4.5-minute budget, inside a 300s route that also runs every hourly housekeeping
+ * task after it. Two stalled imports in the same hour killed the function: the rest of
+ * the housekeeping never ran and the cron_runs row stayed "running". Throws on a non-2xx,
+ * so a refused kick counts as a failed resume rather than a silent success.
+ */
+export async function kickImportContinuation(importId: string): Promise<void> {
+  const res = await internalFetch(`/api/imports/${importId}/continue`, { method: "POST" });
+  if (!res.ok) throw new Error(`import continuation kick answered ${res.status}`);
+}
+
+/**
+ * Start a job the caller just created in its own 300s invocation.
+ *
+ * A Server Action's `after()` runs inside the invoking page's function, so a job started
+ * from a 60s page (the recruiter scans, which the integrations dialog can start anywhere)
+ * was killed at ~60s against its 4.5-minute budget and sat until the stall sweep. When the
+ * kick is refused (no `CRON_SECRET` in local dev, a network error), run the job here as
+ * before: the jobs are safe to start twice.
+ */
+export async function startJobInOwnInvocation(importId: string, runHere: (importId: string) => Promise<void>): Promise<void> {
+  try {
+    await kickImportContinuation(importId);
+  } catch (kickErr) {
+    reportError(kickErr, { where: "job.import.start-kick", level: "warning", extra: { importId } });
+    try {
+      await runHere(importId);
+    } catch (err) {
+      // The callers used to `.catch(() => {})` this, so a throw before the runner's own
+      // try/catch left the row "processing" with nothing logged. Never rejects now: the
+      // row is failed (message + reference shown in the UI) and the error is reported.
+      await failImport(importId, err).catch(() => {});
+    }
+  }
+}
 
 export type StallSweepResult = {
   found: number;
@@ -31,17 +88,20 @@ export type StallSweepResult = {
   gaveUp: number;
 };
 
-export async function resumeStalledImports(options: {
-  now?: Date;
-  thresholdMs?: number;
-  maxResumes?: number;
-  /** Injectable for the smoke test; the real one dispatches by import type. */
-  runner?: (importId: string) => Promise<unknown>;
-} = {}): Promise<StallSweepResult> {
+export async function resumeStalledImports(
+  options: {
+    now?: Date;
+    thresholdMs?: number;
+    maxResumes?: number;
+    limit?: number;
+    /** Injectable for the smoke test; the real one kicks the job's continuation route. */
+    runner?: (importId: string) => Promise<unknown>;
+  } = {},
+): Promise<StallSweepResult> {
   const now = options.now ?? new Date();
   const threshold = options.thresholdMs ?? CRON_STALL_THRESHOLD_MS;
   const maxResumes = options.maxResumes ?? MAX_STALL_RESUMES;
-  const runner = options.runner ?? runImportJobById;
+  const runner = options.runner ?? kickImportContinuation;
   const db = await getDb();
 
   const stalled = await db.query.imports.findMany({
@@ -50,12 +110,19 @@ export async function resumeStalledImports(options: {
       // needs the same backstop, and it is the longer-running of the two.
       inArray(imports.importType, [...RESUMABLE_IMPORT_TYPES]),
       eq(imports.status, "processing"),
-      lt(imports.updatedAt, new Date(now.getTime() - threshold))
+      lt(imports.updatedAt, new Date(now.getTime() - threshold)),
     ),
     columns: { id: true },
+    orderBy: [asc(imports.updatedAt)],
+    limit: options.limit ?? STALL_SWEEP_LIMIT,
   });
 
-  const result: StallSweepResult = { found: stalled.length, resumed: 0, resumeFailed: 0, gaveUp: 0 };
+  const result: StallSweepResult = {
+    found: stalled.length,
+    resumed: 0,
+    resumeFailed: 0,
+    gaveUp: 0,
+  };
 
   for (const job of stalled) {
     // Bump-and-read in one statement. `updated_at` is deliberately NOT touched here: if
@@ -69,8 +136,8 @@ export async function resumeStalledImports(options: {
       await failImport(
         job.id,
         new Error(
-          `Import stalled ${maxResumes} times and gave up. Please re-upload the file to try again.`
-        )
+          `Import stalled ${maxResumes} times and gave up — upload the file again to import the rest`,
+        ),
       );
       result.gaveUp += 1;
       continue;
@@ -80,8 +147,12 @@ export async function resumeStalledImports(options: {
     try {
       await runner(job.id);
       result.resumed += 1;
-    } catch {
+    } catch (err) {
       result.resumeFailed += 1;
+      reportError(err, {
+        where: "job.import.resume-stalled",
+        extra: { importId: job.id },
+      });
     }
   }
 

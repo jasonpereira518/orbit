@@ -23,6 +23,7 @@
 export const TOAST_COPY = {
   saveFailed: "That didn’t save — try again?",
   sendFailed: "That didn’t send — try again?",
+  mayHaveSent: "May have sent — check your Sent folder",
   deleteFailed: "Couldn’t delete that — try again?",
   undoFailed: "Couldn’t undo that — try again?",
   mergeFailed: "Couldn’t merge those — try again?",
@@ -32,11 +33,15 @@ export const TOAST_COPY = {
   loadContactsFailed: "Couldn’t load your contacts — try again?",
   draftFollowUpFailed: "Couldn’t draft that follow-up — try again?",
   summaryFailed: "Couldn’t write a summary — try again?",
+  relationshipKindRemoved: "Removed — Orbit won’t suggest it again",
+  relationshipKindFailed: "Couldn’t remove that — try again?",
   copyFailed: "Couldn’t copy — select it and copy by hand",
   copied: "Copied",
   chatFailed: "Couldn’t get an answer — try again?",
   chatStartFailed: "Couldn’t start a chat — try again?",
+  draftRefineFailed: "Couldn’t rewrite that — your draft is unchanged",
   notesReadFailed: "Couldn’t read those notes — try again?",
   fileReadFailed: "Couldn’t read that file — try a different one?",
   reminderSet: "Reminder set",
+  contactAdded: "Added to your orbit",
 } as const;

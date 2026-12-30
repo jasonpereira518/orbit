@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type RefObject } from "react";
+import { useEffect, useId, type RefObject } from "react";
 
 /**
  * Raising the shared bottom-right corner.
@@ -16,24 +16,82 @@ import { useEffect, type RefObject } from "react";
  * portalled to `<body>`, so it is not a descendant of anything a page could
  * scope a variable to.
  *
- * Both hooks write the same single `--orbit-corner-lift` slot, so two
- * simultaneous claimants would fight. Today's two — Capture's review step and
- * the constellation's full screen — cannot co-occur. If a third appears, this
- * should become a small ref-counted store taking `Math.max` of live claims.
+ * Claims are ref-counted and the corner takes the MAX of the live ones. Capture's
+ * review step and the constellation's full screen never co-occur, but the guided
+ * tour's coach rail can sit on the same screen as either, which is the third
+ * claimant this store was always going to need.
  */
 
 const LIFT_VAR = "--orbit-corner-lift";
+const SHIFT_VAR = "--orbit-corner-shift";
+const DOCK_VAR = "--orbit-dock-w";
+
+/**
+ * One ref-counted claim store per CSS variable: the variable holds the MAX of the live
+ * claims, and is removed (falling back to theme.css's 0px) when none are left.
+ */
+function claimStore(cssVar: string) {
+  const claims = new Map<string, number>();
+  return (id: string, px: number | null) => {
+    if (px == null || px <= 0) claims.delete(id);
+    else claims.set(id, px);
+    let max = 0;
+    for (const v of claims.values()) if (v > max) max = v;
+    const root = document.documentElement;
+    if (max > 0) root.style.setProperty(cssVar, `${max}px`);
+    else root.style.removeProperty(cssVar);
+  };
+}
+
+/** Set (or clear, with null) one claimant's lift. Safe to call every measurement. */
+export const claimCornerLift = claimStore(LIFT_VAR);
+
+/**
+ * Set (or clear, with null) one claimant's leftward shift of the corner.
+ *
+ * For floating windows anchored to the right edge (notifications, feedback): the toast
+ * column and the job stack slide to the window's left instead of landing on it. Only
+ * honoured at `md`+ in theme.css — below that the window is (nearly) full width and there
+ * is no room beside it, so toasts overlay it there.
+ */
+export const claimCornerShift = claimStore(SHIFT_VAR);
+
+/**
+ * Set (or clear, with null) the width the feedback dock takes from the page. Same store
+ * shape as the shift, but a different variable: the shift also belongs to the notifications
+ * window, which overlays the page and must not narrow it. Read by theme.css (`[data-dock-squeeze]`)
+ * and by the fixed controls that sit on the right edge (bell, feedback button, ask bar, A-Z rail).
+ */
+export const claimDockWidth = claimStore(DOCK_VAR);
+
+/** Narrow the page by `px` for as long as `enabled` holds. */
+export function useDockWidth(px: number, enabled: boolean) {
+  const id = useId();
+  useEffect(() => {
+    if (!enabled) return;
+    claimDockWidth(id, px);
+    return () => claimDockWidth(id, null);
+  }, [id, px, enabled]);
+}
+
+/** Shift the corner left by `px` for as long as `enabled` holds. Release keys off the flag, not unmount. */
+export function useCornerShift(px: number, enabled: boolean) {
+  const id = useId();
+  useEffect(() => {
+    if (!enabled) return;
+    claimCornerShift(id, px);
+    return () => claimCornerShift(id, null);
+  }, [id, px, enabled]);
+}
 
 /** Raise the corner by a fixed amount for as long as `px` is non-null. */
 export function useCornerClearance(px: number | null) {
+  const id = useId();
   useEffect(() => {
     if (px == null) return;
-    const root = document.documentElement;
-    root.style.setProperty(LIFT_VAR, `${px}px`);
-    return () => {
-      root.style.removeProperty(LIFT_VAR);
-    };
-  }, [px]);
+    claimCornerLift(id, px);
+    return () => claimCornerLift(id, null);
+  }, [id, px]);
 }
 
 /**
@@ -50,10 +108,10 @@ export function useCornerClearanceAbove(
   enabled: boolean,
   gap = 8
 ) {
+  const id = useId();
   useEffect(() => {
-    const root = document.documentElement;
     if (!enabled) {
-      root.style.removeProperty(LIFT_VAR);
+      claimCornerLift(id, null);
       return;
     }
 
@@ -67,7 +125,7 @@ export function useCornerClearanceAbove(
         0,
         window.innerHeight - el.getBoundingClientRect().top + gap
       );
-      root.style.setProperty(LIFT_VAR, `${lift}px`);
+      claimCornerLift(id, lift);
     };
 
     measure();
@@ -83,7 +141,7 @@ export function useCornerClearanceAbove(
       observer.disconnect();
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
-      root.style.removeProperty(LIFT_VAR);
+      claimCornerLift(id, null);
     };
-  }, [ref, enabled, gap]);
+  }, [id, ref, enabled, gap]);
 }

@@ -7,19 +7,26 @@ import { calendarSubscriptions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { requireSyncUser } from "@/lib/plan-guards";
 import {
+  maskIcsUrl,
+  sealIcsUrl,
   syncCalendarSubscription,
   syncDueCalendarSubscriptions,
 } from "@/lib/calendar-sync";
-import { asActionResult, friendlyError, UserFacingError } from "@/lib/errors";
+import { asActionResult, UserFacingError } from "@/lib/errors";
+import { actionFailure } from "@/lib/action-failure";
+import { parseInput } from "@/lib/action";
+import {
+  addCalendarSubscriptionInputSchema,
+  updateCalendarSubscriptionInputSchema,
+} from "@/lib/calendar-subscription-input";
 
 function normalizeIcsUrl(raw: string) {
   let url = raw.trim();
   if (!url) throw new UserFacingError("Paste the calendar’s ICS link first");
 
-  // Apple / Outlook often copy webcal:// links
-  if (url.startsWith("webcal://")) {
-    url = `https://${url.slice("webcal://".length)}`;
-  }
+  // Apple / Outlook often copy webcal:// links. Plain http:// is upgraded too: the feed is
+  // fetched through the SSRF guard, which only speaks https.
+  url = url.replace(/^(?:webcal|http):\/\//i, "https://");
 
   let parsed: URL;
   try {
@@ -48,20 +55,29 @@ function normalizeIcsUrl(raw: string) {
   return parsed.toString();
 }
 
+/** A row as the browser gets it: the secret feed URL reduced to its host. */
+function forClient<T extends { icsUrl: string }>(row: T): T {
+  return { ...row, icsUrl: maskIcsUrl(row.icsUrl) };
+}
+
 export async function listCalendarSubscriptions() {
   const userId = await requireUserId();
   const db = await getDb();
-  return db.query.calendarSubscriptions.findMany({
+  const rows = await db.query.calendarSubscriptions.findMany({
     where: eq(calendarSubscriptions.userId, userId),
     orderBy: (s, { desc }) => [desc(s.createdAt)],
   });
+  return rows.map(forClient);
 }
 
-export async function addCalendarSubscription(input: {
+export async function addCalendarSubscription(rawInput: {
   icsUrl: string;
   label?: string;
   selfEmail?: string;
 }) {
+  const parsed = parseInput(addCalendarSubscriptionInputSchema, rawInput, "calendar.addCalendarSubscription");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   return asActionResult(async () => {
     const userId = await requireSyncUser();
     const db = await getDb();
@@ -71,7 +87,7 @@ export async function addCalendarSubscription(input: {
       .insert(calendarSubscriptions)
       .values({
         userId,
-        icsUrl,
+        icsUrl: sealIcsUrl(icsUrl),
         label: input.label?.trim() || "Calendar",
         selfEmail: input.selfEmail?.trim().toLowerCase() || null,
         enabled: 1,
@@ -86,7 +102,9 @@ export async function addCalendarSubscription(input: {
     } catch (err) {
       // Returned as data, so never stripped — and a sync failure can carry a provider's
       // raw response body (`Google Calendar 403: {…}`). Sanitise it here.
-      syncError = friendlyError(err, "the first sync didn’t finish");
+      syncError = await actionFailure(err, "the first sync didn’t finish", "calendar.first-sync", {
+        subscriptionId: row.id,
+      });
     }
 
     const subscription =
@@ -94,23 +112,26 @@ export async function addCalendarSubscription(input: {
         where: eq(calendarSubscriptions.id, row.id),
       })) || row;
 
-    revalidatePath("/imports");
+    revalidatePath("/capture");
     revalidatePath("/");
     revalidatePath("/contacts");
 
-    return { subscription, stats, syncError };
+    return { subscription: forClient(subscription), stats, syncError };
   });
 }
 
 export async function updateCalendarSubscription(
   id: string,
-  input: {
+  rawInput: {
     label?: string;
     icsUrl?: string;
     selfEmail?: string | null;
     enabled?: boolean;
   }
 ) {
+  const parsed = parseInput(updateCalendarSubscriptionInputSchema, rawInput, "calendar.updateCalendarSubscription");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
 
@@ -119,7 +140,7 @@ export async function updateCalendarSubscription(
     .set({
       ...(input.label !== undefined ? { label: input.label.trim() || "Calendar" } : {}),
       ...(input.icsUrl !== undefined
-        ? { icsUrl: normalizeIcsUrl(input.icsUrl) }
+        ? { icsUrl: sealIcsUrl(normalizeIcsUrl(input.icsUrl)) }
         : {}),
       ...(input.selfEmail !== undefined
         ? { selfEmail: input.selfEmail?.trim().toLowerCase() || null }
@@ -135,8 +156,8 @@ export async function updateCalendarSubscription(
     )
     .returning();
 
-  revalidatePath("/imports");
-  return row;
+  revalidatePath("/capture");
+  return row ? forClient(row) : row;
 }
 
 export async function removeCalendarSubscription(id: string) {
@@ -150,13 +171,13 @@ export async function removeCalendarSubscription(id: string) {
         eq(calendarSubscriptions.userId, userId)
       )
     );
-  revalidatePath("/imports");
+  revalidatePath("/capture");
 }
 
 export async function syncCalendarSubscriptionNow(id: string) {
   const userId = await requireSyncUser();
   const stats = await syncCalendarSubscription(userId, id);
-  revalidatePath("/imports");
+  revalidatePath("/capture");
   revalidatePath("/");
   revalidatePath("/contacts");
   return stats;
@@ -166,7 +187,7 @@ export async function syncStaleCalendarSubscriptions() {
   const userId = await requireSyncUser();
   const results = await syncDueCalendarSubscriptions(userId);
   if (results.length) {
-    revalidatePath("/imports");
+    revalidatePath("/capture");
     revalidatePath("/");
     revalidatePath("/contacts");
   }

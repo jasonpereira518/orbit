@@ -28,6 +28,7 @@ import {
   outreachMessages,
   outreachProspects,
   pageViews,
+  reminders,
   userSettings,
 } from "../src/db/schema";
 import {
@@ -35,8 +36,8 @@ import {
   UNKNOWN_ROUTE,
   isTrackedPath,
   normalizeRoute,
-  redactUrlForVendor,
 } from "../src/lib/analytics-routes";
+import { isIdSegment, redactUrlForVendor } from "../src/lib/analytics-redact";
 import { isBotUserAgent } from "../src/lib/analytics-bots";
 import {
   analyticsEnabled,
@@ -61,6 +62,7 @@ import {
   engagementDepth,
 } from "../src/lib/admin-analytics";
 import { startQueryCount, stopQueryCount, capturedQueries } from "../src/lib/query-counter";
+import { isDemoMode } from "../src/lib/auth";
 import type { CaptureJobResult } from "../src/lib/capture/types";
 
 let failures = 0;
@@ -188,7 +190,7 @@ console.log("\nvendor URL redaction");
 const token = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6";
 check(
   "a scan handoff token never reaches Vercel",
-  redactUrlForVendor(`https://orbit.example/scan/${token}`) === "https://orbit.example/scan/[token]",
+  redactUrlForVendor(`https://orbit.example/scan/${token}`) === "https://orbit.example/scan/[id]",
   String(redactUrlForVendor(`https://orbit.example/scan/${token}`))
 );
 check(
@@ -204,7 +206,7 @@ check(
   "query strings lose everything but campaign tags",
   redactUrlForVendor(
     "https://orbit.example/sign-in?redirect_url=%2Fcontacts%2Fabc&__clerk_ticket=secret&utm_campaign=launch"
-  ) === "https://orbit.example/sign-in/[[...sign-in]]?utm_campaign=launch",
+  ) === "https://orbit.example/sign-in?utm_campaign=launch",
   String(
     redactUrlForVendor(
       "https://orbit.example/sign-in?redirect_url=%2Fcontacts%2Fabc&__clerk_ticket=secret&utm_campaign=launch"
@@ -213,6 +215,48 @@ check(
 );
 check("a plain page passes through as itself", redactUrlForVendor("https://orbit.example/pricing") === "https://orbit.example/pricing");
 check("garbage is dropped", redactUrlForVendor("not a url") === null);
+check(
+  "page names are never mistaken for ids",
+  ROUTE_PATTERNS.flatMap((p) => p.split("/")).filter((seg) => seg && !seg.startsWith("[")).every((seg) => !isIdSegment(seg))
+);
+check(
+  "a share token and a Clerk user id are ids",
+  isIdSegment("Zq3kP9xW2mR7vT1yB5nC8dF4gH6jK0lA2sD9fG7hJ3k") && isIdSegment("user_2abcXYZ1234567890")
+);
+// The redaction ships to every page, the waitlist's own domain included. It must not be
+// the route list: that is the one place the app's page names would be in client JS.
+const rootLayoutSrc = readFileSync("src/app/layout.tsx", "utf8");
+const siteLayoutSrc = readFileSync("src/app/(site)/layout.tsx", "utf8");
+const telemetrySrc = readFileSync("src/components/analytics/vercel-telemetry.tsx", "utf8");
+check(
+  "Vercel Analytics is mounted in (site)/layout.tsx only, not the root layout",
+  /<VercelAnalytics\s*\/>/.test(siteLayoutSrc) &&
+    !/<VercelAnalytics\s*\/>/.test(rootLayoutSrc) &&
+    !/<VercelTelemetry\s*\/>/.test(rootLayoutSrc)
+);
+check(
+  "Speed Insights is mounted at the root with a sampling rate ≤ 0.1",
+  /<VercelSpeedInsights\s*\/>/.test(rootLayoutSrc) &&
+    /SPEED_INSIGHTS_SAMPLE_RATE\s*=\s*0\.1\b/.test(telemetrySrc) &&
+    /sampleRate=\{SPEED_INSIGHTS_SAMPLE_RATE\}/.test(telemetrySrc)
+);
+const redactSource = readFileSync("src/lib/analytics-redact.ts", "utf8")
+  .replace(/\/\*[\s\S]*?\*\//g, " ")
+  .replace(/^\s*\/\/.*$/gm, " ");
+check(
+  "the client-side redaction module knows no app routes",
+  !/["'`]\/(contacts|capture|outreach|recruiters|graph|knowledge|reminders|dashboard|chat)\b/.test(redactSource) &&
+    !/from\s+["'][^"']*analytics-routes["']/.test(redactSource)
+);
+for (const file of ["src/components/analytics/pageview-beacon.tsx", "src/components/analytics/vercel-telemetry.tsx"]) {
+  check(`${file} does not import the route list`, !readFileSync(file, "utf8").includes("analytics-routes"));
+}
+{
+  // One request per view: the beacon batches load, vitals and dwell into the view's own payload.
+  const src = readFileSync("src/components/analytics/pageview-beacon.tsx", "utf8");
+  check("the beacon no longer posts load, vitals or dwell as separate kinds", !/kind:\s*"(load|vitals|dwell)"/.test(src));
+  check("the beacon sends over sendBeacon, with the view's start time", src.includes("navigator.sendBeacon") && /\bat:\s*now\b/.test(src));
+}
 
 // --- 3. Visitor hashing --------------------------------------------------------------
 
@@ -250,9 +294,18 @@ for (const ua of [
   "python-requests/2.31.0",
   "curl/8.4.0",
   "Mozilla/5.0 AppleWebKit Chrome-Lighthouse",
+  "Mozilla/5.0 (compatible; Google-InspectionTool/1.0)",
+  "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; ChatGPT-User/1.0; +https://openai.com/bot)",
+  "Mozilla/5.0 (compatible; AhrefsSiteAudit/6.1)",
+  "Mozilla/5.0 DatadogSynthetics",
+  "meta-externalagent/1.1",
 ]) {
   check(`bot: ${ua.slice(0, 32)}`, isBotUserAgent(ua));
 }
+check(
+  "the CUBOT phone brand is not a crawler",
+  !isBotUserAgent("Mozilla/5.0 (Linux; Android 11; CUBOT X30) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36")
+);
 check("empty agent counts as a bot", isBotUserAgent("") && isBotUserAgent(null));
 const realChrome =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -312,9 +365,9 @@ async function main() {
 
   /**
    * Three sessions, hand-built so every derived number has a known answer:
-   *   s1  visitor A, 3 views over 10 minutes, last view dwelt 30s  -> 630s, not a bounce
-   *   s2  visitor B, 1 view, no dwell recorded                     ->   0s, a bounce
-   *   s3  visitor A (same day), 2 views over 4 minutes             -> 240s, not a bounce
+   *   s1  visitor A, anonymous, 3 views over 10 minutes, last dwelt 30s -> 630s, not a bounce
+   *   s2  visitor B, anonymous, 1 view, no dwell recorded                -> unknown, a bounce
+   *   s3  visitor A (same day), SIGNED IN, 2 views over 4 minutes         -> 240s, never a bounce
    * Plus one bot row that must never appear in any total.
    */
   const s1 = randomUUID();
@@ -361,22 +414,82 @@ async function main() {
   );
   check("signed-in views split out", totals.signedInViews === 2, `got ${totals.signedInViews}`);
   check(
-    "one-view session is a bounce",
+    "an anonymous one-view session is a bounce",
     totals.bouncedSessions === 1,
     `got ${totals.bouncedSessions}`
   );
-  // s1 = 600s span + 30s dwell = 630; s2 = 0; s3 = 240. Median of [0, 240, 630] is 240.
   check(
-    "median session duration includes the exit dwell",
-    totals.medianSessionSeconds === 240,
-    `got ${totals.medianSessionSeconds}, expected 240 from [0, 240, 630]`
+    "only anonymous sessions are in the bounce denominator",
+    totals.anonymousSessions === 2,
+    `got ${totals.anonymousSessions}; s3 is signed in`
   );
+  // s1 = 600s span + 30s dwell = 630; s3 = 240; s2 has one view and no dwell, so its length
+  // is UNKNOWN and it is left out rather than counted as zero. Median of [240, 630] is 435.
+  check(
+    "median session leaves out sessions of unknown length",
+    totals.medianSessionSeconds === 435 && totals.measuredSessions === 2,
+    `got ${totals.medianSessionSeconds} over ${totals.measuredSessions}, expected 435 over 2`
+  );
+  check(
+    "the window is clamped to when tracking began",
+    totals.window.clamped && totals.window.days === 1,
+    JSON.stringify(totals.window)
+  );
+  check(
+    "visitor-days per day divide by the measured days, not the range",
+    totals.avgDailyVisitors === 2,
+    `got ${totals.avgDailyVisitors}; 2 visitor-days over 1 measured day, not over 30`
+  );
+
+  // A one-page visit that was READ is not a bounce.
+  const readId = randomUUID();
+  await db.insert(pageViews).values({ ...base, id: readId, visitorHash: visitorB, sessionId: randomUUID(), route: "/pricing", createdAt: ago(25), dwellMs: 45_000 });
+  const withRead = await trafficTotals("30d");
+  check(
+    "one page read for 45s is engaged, not a bounce",
+    withRead.bouncedSessions === 1 && withRead.anonymousSessions === 3,
+    `bounced ${withRead.bouncedSessions} of ${withRead.anonymousSessions}`
+  );
+  await db.delete(pageViews).where(eq(pageViews.id, readId));
+
+  // Orbit's own traffic: flagged at ingest, or from an admin account, whenever it was written.
+  const internalIds = [randomUUID(), randomUUID()];
+  const savedAdmins = process.env.ADMIN_USER_IDS;
+  process.env.ADMIN_USER_IDS = "user_admin_smoke";
+  await db.insert(pageViews).values([
+    { ...base, id: internalIds[0], visitorHash: visitorB, sessionId: randomUUID(), route: "/", createdAt: ago(7), isInternal: true },
+    { ...base, id: internalIds[1], visitorHash: visitorB, sessionId: randomUUID(), route: "/dashboard", createdAt: ago(7), userId: "user_admin_smoke" },
+  ]);
+  const withInternal = await trafficTotals("30d");
+  // Demo mode treats everyone as an admin, so the by-account half is off there by design.
+  const expectInternal = isDemoMode() ? 1 : 2;
+  check(
+    "Orbit's own traffic is excluded from every total",
+    withInternal.views === totals.views,
+    `got ${withInternal.views}, expected ${totals.views}`
+  );
+  check(
+    "and counted beside them, like bots",
+    withInternal.internalViews === expectInternal,
+    `got ${withInternal.internalViews}, expected ${expectInternal}`
+  );
+  check(
+    "the trend excludes it too",
+    (await trafficTrend("30d")).reduce((a, p) => a + p.views, 0) === totals.views
+  );
+  await db.delete(pageViews).where(inArray(pageViews.id, internalIds));
+  if (savedAdmins === undefined) delete process.env.ADMIN_USER_IDS;
+  else process.env.ADMIN_USER_IDS = savedAdmins;
 
   const trend = await trafficTrend("30d");
   check(
-    "trend reaches one bucket past the window so its first bar covers the window start",
-    trend.length === 31,
-    `got ${trend.length}`
+    "the trend starts where tracking began, not thirty empty days earlier",
+    trend.length === 1,
+    `got ${trend.length}; every row was written in the last hour`
+  );
+  check(
+    "the running bucket is marked partial",
+    trend[trend.length - 1]?.partial === true
   );
   check(
     "trend totals agree with the headline",
@@ -397,6 +510,14 @@ async function main() {
     const summed = tr.reduce((a, p) => a + p.views, 0);
     check(`${r} bars sum to the ${r} headline, window edge included`, summed === t.views, `${summed} vs ${t.views}`);
   }
+  // With tracking reaching back past the window, the full spine returns.
+  const fullTrend = await trafficTrend("30d");
+  check(
+    "trend reaches one bucket past the window so its first bar covers the window start",
+    fullTrend.length === 31 && fullTrend[0]?.partial === true,
+    `got ${fullTrend.length}`
+  );
+  check("a window inside tracking is not clamped", !(await trafficTotals("30d")).window.clamped);
   await db.delete(pageViews).where(inArray(pageViews.id, edgeIds));
 
   const routesOut = await topRoutes("30d");
@@ -427,7 +548,16 @@ async function main() {
   );
   check("but it still counts toward its country", geo.countries.some((c) => c.country === "DE"));
   await db.delete(pageViews).where(eq(pageViews.id, noCityId));
-  check("countries rolled up", geo.countries.length === 3, `got ${geo.countries.length}; US, GB and the city-less DE`);
+  check(
+    "countries rolled up",
+    geo.countries.filter((c) => c.country != null).length === 3,
+    `got ${geo.countries.length}; US, GB and the city-less DE`
+  );
+  check(
+    "views with no country are an Unknown bar, so the bars add up",
+    geo.countries.reduce((a, c) => a + c.views, 0) === totals.views + 1,
+    `${geo.countries.reduce((a, c) => a + c.views, 0)} vs ${totals.views} + the DE row`
+  );
   check(
     "US country total sums its cities",
     geo.countries.find((c) => c.country === "US")?.views === 3
@@ -438,6 +568,11 @@ async function main() {
   const sources = await sourceBreakdown("30d");
   check("referrer captured", sources.referrers[0]?.label === "news.ycombinator.com");
   check("campaign captured", sources.campaigns[0]?.label === "launch");
+  check(
+    "a source is its own list, not ranked against campaigns",
+    sources.sources[0]?.label === "twitter" && !sources.campaigns.some((c) => c.label === "twitter"),
+    JSON.stringify(sources)
+  );
 
   const devices = await deviceBreakdown("30d");
   check(
@@ -529,8 +664,13 @@ async function main() {
   // --- 7b. The funnel ------------------------------------------------------------------
 
   console.log("\nacquisition funnel");
+  // Tracking "began" nine days ago, so accounts created eight days ago are both inside the
+  // measured window and old enough (FUNNEL_MATURITY_DAYS) to be scored on activation.
+  await db.insert(pageViews).values({ ...base, id: randomUUID(), visitorHash: hashVisitor("10.7.7.7", "UA-EARLY", now), sessionId: randomUUID(), route: "/terms", createdAt: new Date(now.getTime() - 9 * 86_400_000) });
+  const savedFunnelAdmins = process.env.ADMIN_USER_IDS;
+  process.env.ADMIN_USER_IDS = "fun_admin";
   const before = await acquisitionFunnel("30d");
-  const nowIso = new Date();
+  const nowIso = new Date(now.getTime() - 8 * 86_400_000);
   await db.insert(userSettings).values([
     // Signed up, did nothing.
     { userId: "fun_idle", email: "idle@example.com", createdAt: nowIso },
@@ -547,11 +687,35 @@ async function main() {
     },
     // Ordinary subscriber, visible through the ledger.
     { userId: "fun_sub", email: "sub@example.com", createdAt: nowIso, onboardingCompletedAt: nowIso },
+    // Bought Lifetime and was refunded in full: not paid.
+    { userId: "fun_refunded", email: "refunded@example.com", createdAt: nowIso, onboardingCompletedAt: nowIso },
+    // Signed up an hour ago and already onboarded — too new to be scored either way.
+    { userId: "fun_fresh", email: "fresh@example.com", createdAt: new Date(), onboardingCompletedAt: new Date() },
+    // The operator's own account: in no stage at all.
+    { userId: "fun_admin", email: "admin@example.com", createdAt: nowIso, onboardingCompletedAt: nowIso },
   ]);
-  await db.insert(contacts).values({
-    userId: "fun_active",
-    fullName: "Someone",
-  });
+  // Activated is "captured and acted within 7 days" (src/lib/activity.ts): a contact of the
+  // account's own AND one deliberate act. The four accounts that should count each get both.
+  const early = new Date(nowIso.getTime() + 3_600_000);
+  for (const userId of ["fun_active", "fun_lifetime", "fun_sub", "fun_refunded"]) {
+    await db.insert(contacts).values({ userId, fullName: "Someone", createdAt: early });
+    await db.insert(reminders).values({ userId, title: "Follow up", createdBy: "user", createdAt: early });
+  }
+  // The three near-misses the old definition scored as activated, and this one must not:
+  await db.insert(userSettings).values([
+    // Finished the tour (the timestamp) but never added anyone.
+    { userId: "fun_tour_flag", email: "tourflag@example.com", createdAt: nowIso, onboardingCompletedAt: nowIso },
+    // Added a person, then nothing.
+    { userId: "fun_contact_only", email: "contactonly@example.com", createdAt: nowIso },
+    // Only the guided tour's eight example people, plus a chat question.
+    { userId: "fun_tour_only", email: "touronly@example.com", createdAt: nowIso },
+  ]);
+  await db.insert(contacts).values({ userId: "fun_contact_only", fullName: "One Person", createdAt: early });
+  await db.insert(contacts).values(
+    Array.from({ length: 8 }, (_, i) => ({ userId: "fun_tour_only", fullName: `Example ${i}`, source: "tour-example", createdAt: early }))
+  );
+  const tourThread = await db.insert(chatThreads).values({ userId: "fun_tour_only" }).returning();
+  await db.insert(chatMessages).values({ threadId: tourThread[0]!.id, userId: "fun_tour_only", role: "user", content: "hi", createdAt: early });
   await db.insert(billingEvents).values({
     source: "stripe",
     eventId: `evt_${randomUUID()}`,
@@ -561,6 +725,10 @@ async function main() {
     mrrDeltaCents: 500,
     effectiveAt: nowIso,
   });
+  await db.insert(billingEvents).values([
+    { source: "stripe", eventId: `evt_${randomUUID()}`, kind: "lifetime", userId: "fun_refunded", amountCents: 4900, mrrDeltaCents: 0, effectiveAt: nowIso },
+    { source: "stripe", eventId: `evt_${randomUUID()}`, kind: "refund", userId: "fun_refunded", amountCents: 4900, mrrDeltaCents: 0, effectiveAt: nowIso },
+  ]);
 
   // An existing customer reading /pricing while signed in — not a prospect.
   await db.insert(pageViews).values({ ...base, id: randomUUID(), visitorHash: hashVisitor("10.9.9.9", "UA-CUSTOMER", now), sessionId: randomUUID(), userId: "fun_customer", route: "/pricing", createdAt: ago(4) });
@@ -573,7 +741,7 @@ async function main() {
   const delta = (label: string) =>
     (stage(label)?.count ?? 0) - (before.find((s) => s.label === label)?.count ?? 0);
 
-  check("funnel starts from traffic", (stage("Unique visitors")?.count ?? 0) > 0);
+  check("funnel starts from traffic", (stage("Visitor-days")?.count ?? 0) > 0);
   // Visitor A hit BOTH /pricing and /interest on the same day; visitor B hit neither.
   // One, not two: the stage counts visitor-days with intent, not pages with intent. If
   // this ever reads 2, the funnel has started counting views and every rate below it is
@@ -583,26 +751,36 @@ async function main() {
     stage("Reached pricing or interest")?.count === 1,
     `got ${stage("Reached pricing or interest")?.count}`
   );
-  check("accounts counted", delta("Created an account") === 4, `delta ${delta("Created an account")}`);
+  const adminCounted = isDemoMode() ? 1 : 0;
   check(
-    "activation mirrors isOnboarded, not the bare column",
-    delta("Activated") === 3,
-    `delta ${delta("Activated")}; fun_active has a contact but no timestamp`
+    "accounts counted, Orbit's own left out",
+    delta("Created an account") === 9 + adminCounted,
+    `delta ${delta("Created an account")}; nine fixture accounts plus fun_admin only in demo mode`
   );
   check(
-    "paid counts a Lifetime purchase as well as MRR",
+    "activation is scored on mature accounts only",
+    stage("Activated")?.ofLabel?.includes("7+ days") === true,
+    stage("Activated")?.ofLabel ?? "no label"
+  );
+  check(
+    "activation is captured-and-acted, not the onboarding flag, a lone contact, or tour examples",
+    delta("Activated") === 4 + adminCounted,
+    `delta ${delta("Activated")}; four accounts have a contact and a follow-up; the flag-only, contact-only and tour-only accounts must not count, and fun_fresh is too new`
+  );
+  check(
+    "paid counts a Lifetime purchase as well as MRR, and not a full refund",
     delta("Paid") === 2,
-    `delta ${delta("Paid")}; a mrr_delta_cents-only test would say 1`
+    `delta ${delta("Paid")}; a mrr_delta_cents-only test would say 1, ignoring refunds 3`
   );
   check(
     "an account older than the first recorded view is not counted",
-    delta("Created an account") === 4,
+    delta("Created an account") === 9 + adminCounted,
     `delta ${delta("Created an account")}; fun_old predates tracking and must not be`
   );
   check(
     "the funnel says when its window was shortened",
-    (stage("Unique visitors")?.note ?? "").includes("when tracking began"),
-    stage("Unique visitors")?.note
+    (stage("Visitor-days")?.note ?? "").includes("when tracking began"),
+    stage("Visitor-days")?.note
   );
   check(
     "a signed-in customer is not a visitor in the acquisition funnel",
@@ -610,9 +788,11 @@ async function main() {
     `got ${stage("Reached pricing or interest")?.count}; fun_customer's signed-in /pricing view must not count`
   );
   check(
-    "every stage after the first carries a denominator",
-    funnel.slice(1).every((s) => s.of != null)
+    "every stage after the first carries a named denominator",
+    funnel.slice(1).every((s) => s.of != null && s.ofLabel != null)
   );
+  if (savedFunnelAdmins === undefined) delete process.env.ADMIN_USER_IDS;
+  else process.env.ADMIN_USER_IDS = savedFunnelAdmins;
 
   check("a small denominator withholds the percentage", formatRate(9, 14) === "9 of 14");
   check(
@@ -695,6 +875,13 @@ async function main() {
   // deltas rather than exact counts — the same reason the acquisition funnel above does.
   const depthBefore = await engagementDepth("30d");
 
+  // `imports` is shared too: the demo seed's LinkedIn import (21 days old) sits inside the
+  // 30d window whenever another smoke seeded the demo user first. Deltas, not counts.
+  const importsBefore = await importsByProvider("30d");
+  const prior = (provider: string) => {
+    const row = importsBefore.find((r) => r.provider === provider);
+    return { count: row?.count ?? 0, created: row?.created ?? 0, updated: row?.updated ?? 0 };
+  };
   await db.insert(imports).values([
     { userId: "eng_user", importType: "linkedin_connections", status: "completed", contactsCreated: 3, contactsUpdated: 1 },
     { userId: "eng_user", importType: "google_contacts", status: "completed", contactsCreated: 2, contactsUpdated: 0 },
@@ -704,15 +891,15 @@ async function main() {
   const importsOut = await importsByProvider("30d");
   check(
     "counts only completed imports, by provider",
-    importsOut.find((r) => r.provider === "linkedin_connections")?.count === 1 &&
-      importsOut.find((r) => r.provider === "google_contacts")?.count === 1 &&
-      !importsOut.some((r) => r.provider === "outlook_contacts"),
+    importsOut.find((r) => r.provider === "linkedin_connections")?.count === prior("linkedin_connections").count + 1 &&
+      importsOut.find((r) => r.provider === "google_contacts")?.count === prior("google_contacts").count + 1 &&
+      (importsOut.find((r) => r.provider === "outlook_contacts")?.count ?? 0) === prior("outlook_contacts").count,
     JSON.stringify(importsOut)
   );
   check(
     "sums created/updated per provider",
-    importsOut.find((r) => r.provider === "linkedin_connections")?.created === 3 &&
-      importsOut.find((r) => r.provider === "linkedin_connections")?.updated === 1,
+    importsOut.find((r) => r.provider === "linkedin_connections")?.created === prior("linkedin_connections").created + 3 &&
+      importsOut.find((r) => r.provider === "linkedin_connections")?.updated === prior("linkedin_connections").updated + 1,
     JSON.stringify(importsOut)
   );
 
@@ -743,6 +930,9 @@ async function main() {
     JSON.stringify(capturesOut)
   );
 
+  // outreachByChannel counts every user's messages, and the database is shared with the other
+  // smokes (a seeded demo workspace sends some), so check what these rows add, not the totals.
+  const outreachBefore = await outreachByChannel("30d");
   const [campaign] = await db
     .insert(outreachCampaigns)
     .values({ userId: "eng_user", name: "Smoke campaign" })
@@ -761,12 +951,13 @@ async function main() {
     { prospectId: prospects[0].id, channel: "sms", status: "draft" },
   ]);
   const outreachOut = await outreachByChannel("30d");
+  const added = (channel: string) =>
+    (outreachOut.find((r) => r.channel === channel)?.count ?? 0) -
+    (outreachBefore.find((r) => r.channel === channel)?.count ?? 0);
   check(
     "counts only sent messages, by channel",
-    outreachOut.find((r) => r.channel === "email")?.count === 1 &&
-      outreachOut.find((r) => r.channel === "linkedin")?.count === 1 &&
-      !outreachOut.some((r) => r.channel === "sms"),
-    JSON.stringify(outreachOut)
+    added("email") === 1 && added("linkedin") === 1 && added("sms") === 0,
+    JSON.stringify({ before: outreachBefore, after: outreachOut })
   );
 
   const [thread] = await db
@@ -788,7 +979,8 @@ async function main() {
       status: "done",
       reason: "Merged by hand",
     },
-    // Matcher-generated, not the "Merge into…" button — must not be counted.
+    // Confirmed from the duplicate-review queue: the matcher's reason, but a person's
+    // decision — `mergeDuplicatePair` records no confidence. Counted.
     {
       userId: "eng_user",
       winnerContactId: randomUUID(),
@@ -797,17 +989,39 @@ async function main() {
       status: "done",
       reason: "Same full name",
     },
+    // The automatic sweep, same reason, with the confidence it always records. Not counted.
+    {
+      userId: "eng_user",
+      winnerContactId: randomUUID(),
+      loserContactId: randomUUID(),
+      loserSnapshot: {},
+      status: "done",
+      reason: "Same full name",
+      confidence: 0.6,
+    },
   ]);
   await db.insert(pageViews).values([
     { ...base, id: randomUUID(), visitorHash: hashVisitor("10.0.0.8", "UA-ENG", now), sessionId: randomUUID(), userId: "eng_user", route: "/graph", createdAt: ago(1) },
     { ...base, id: randomUUID(), visitorHash: hashVisitor("10.0.0.8", "UA-ENG", now), sessionId: randomUUID(), userId: "eng_user", route: "/upgrade", createdAt: ago(1) },
+    // A reload of the same page by the same account: intent once, not twice.
+    { ...base, id: randomUUID(), visitorHash: hashVisitor("10.0.0.8", "UA-ENG", now), sessionId: randomUUID(), userId: "eng_user", route: "/upgrade", createdAt: ago(1) },
   ]);
   const depth = await engagementDepth("30d");
-  check("counts only user-asked chat messages", depth.chatQueries === 2, `got ${depth.chatQueries}`);
+  // Deltas against `depthBefore`, not absolute counts: both metrics are genuinely global
+  // (unscoped by user), so an absolute assertion silently assumed this was the only script
+  // in the whole suite ever inserting a matching row — true when this was written, but not
+  // once `smoke-chat-versions` started inserting its own `role: "user"` turns into the same
+  // shared PGlite database (`run-smoke.ts` gives the whole run one directory). The other two
+  // engagementDepth checks below already use this pattern; these two just hadn't caught up.
   check(
-    "counts only the hand-merge reason, not the matcher's",
-    depth.manualMerges === 1,
-    `got ${depth.manualMerges}`
+    "counts only user-asked chat messages",
+    depth.chatQueries - depthBefore.chatQueries === 2,
+    `delta ${depth.chatQueries - depthBefore.chatQueries}`
+  );
+  check(
+    "counts person-confirmed merges from the button and the queue, not the sweep",
+    depth.manualMerges - depthBefore.manualMerges === 2,
+    `delta ${depth.manualMerges - depthBefore.manualMerges}`
   );
   check(
     "counts a signed-in /graph view",
@@ -815,7 +1029,7 @@ async function main() {
     `delta ${depth.graphViews - depthBefore.graphViews}`
   );
   check(
-    "counts a signed-in /upgrade view",
+    "counts an account reaching /upgrade once, however many views",
     depth.upgradePageViews - depthBefore.upgradePageViews === 1,
     `delta ${depth.upgradePageViews - depthBefore.upgradePageViews}`
   );
@@ -862,13 +1076,12 @@ async function main() {
   }
 
   const { default: TrafficPage } = await import(
-    "../src/app/(clerk)/(admin)/admin/analytics/page"
+    "../src/app/(clerk)/(admin)/admin/growth/page"
   );
-  const { default: FunnelPage } = await import(
-    "../src/app/(clerk)/(admin)/admin/analytics/funnel/page"
-  );
+  // The funnel is a panel on the Acquisition tab now, not its own page.
+  const FunnelPage = TrafficPage;
   const { default: EngagementPage } = await import(
-    "../src/app/(clerk)/(admin)/admin/analytics/engagement/page"
+    "../src/app/(clerk)/(admin)/admin/growth/features/page"
   );
 
   // Some traffic to render, since the fixtures above were cleaned up by the funnel block.
@@ -888,15 +1101,11 @@ async function main() {
     trafficText.includes("not a headcount"),
     trafficText.slice(0, 400)
   );
-  check("it names the session measure honestly", trafficText.includes("first pageview to last"));
+  check("it names the session measure honestly", trafficText.includes("first view to last"));
+  check("it says bounces are marketing bounces", trafficText.includes("Marketing bounce"));
   check("it lists a country", trafficText.includes("US"), trafficText.slice(0, 600));
   check("it lists a referrer", trafficText.includes("news.ycombinator.com"));
 
-  check(
-    "it lists the most active accounts by name",
-    trafficText.includes("Most active accounts"),
-    trafficText.slice(-400)
-  );
 
   const ranged = await TrafficPage({ searchParams: Promise.resolve({ range: "7d" }) });
   check("an explicit range renders", ranged != null);
@@ -906,13 +1115,14 @@ async function main() {
   const funnelPage = await FunnelPage({ searchParams: Promise.resolve({}) });
   const funnelText = textOf(funnelPage).join(" | ");
   check("the funnel page renders without throwing", funnelPage != null);
-  check("it names every stage", funnelText.includes("Unique visitors") && funnelText.includes("Paid"));
+  check("it names every stage", funnelText.includes("Visitor-days") && funnelText.includes("Paid"));
+  check("it names what each rate is a fraction of", funnelText.includes("Conversion"));
   check(
     "it warns these are not one group of people",
-    funnelText.includes("These are not one group of people."),
+    funnelText.includes("not one group of people"),
     funnelText.slice(0, 400)
   );
-  check("it explains the Lifetime caveat", funnelText.includes("Paid includes Lifetime."));
+  check("it explains the Lifetime caveat", funnelText.includes("Lifetime included, net of"));
 
   const engagementPage = await EngagementPage({ searchParams: Promise.resolve({}) });
   const engagementText = textOf(engagementPage).join(" | ");
@@ -926,6 +1136,11 @@ async function main() {
     "it labels captures by their friendly source name",
     engagementText.includes("Notes") && engagementText.includes("Voice"),
     engagementText.slice(0, 600)
+  );
+  check(
+    "it lists the most active accounts by name",
+    engagementText.includes("Most active accounts"),
+    engagementText.slice(-400)
   );
   check(
     "it says reaching /upgrade is intent, not revenue",
@@ -949,13 +1164,14 @@ async function main() {
   //
   // `referrerHost()` parses a host and nothing more, and the comments used to claim it
   // dropped same-origin. It never did: a full-page load from one Orbit page to another
-  // recorded Orbit as its own referrer. This drives POST /api/track itself.
+  // recorded Orbit as its own referrer. This drives POST /api/p/v itself (the beacon moved off
+  // /api/track, which ad-blocker lists match; /api/track stays as an alias for one release).
 
   console.log("\ningest route");
-  const { POST: track } = await import("../src/app/api/track/route");
+  const { POST: track } = await import("../src/app/api/p/v/route");
   const beacon = (body: Record<string, unknown>, host = "orbit.example") =>
     track(
-      new Request(`https://${host}/api/track`, {
+      new Request(`https://${host}/api/p/v`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -968,6 +1184,20 @@ async function main() {
     );
   const viewOf = async (id: string) =>
     db.query.pageViews.findFirst({ where: (t, { eq }) => eq(t.id, id) });
+
+  // The old path is the same handler, so a client that loaded the previous bundle keeps reporting.
+  const { POST: legacyTrack } = await import("../src/app/api/track/route");
+  check("/api/track is the same handler as /api/p/v", legacyTrack === track);
+  const legacyId = randomUUID();
+  const legacyRes = await legacyTrack(
+    new Request("https://orbit.example/api/track", {
+      method: "POST",
+      headers: { "content-type": "application/json", host: "orbit.example", "user-agent": realChrome, "x-forwarded-for": "203.0.113.8" },
+      body: JSON.stringify({ kind: "view", id: legacyId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing" }),
+    })
+  );
+  check("a view posted to the old path still lands", legacyRes.status === 204 && (await db.query.pageViews.findFirst({ where: (t, { eq }) => eq(t.id, legacyId) })) != null);
+  await db.delete(pageViews).where(eq(pageViews.id, legacyId));
 
   const selfRef = randomUUID();
   const res = await beacon({ kind: "view", id: selfRef, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", referrer: "https://www.orbit.example/" });
@@ -993,11 +1223,137 @@ async function main() {
   await beacon({ kind: "dwell", id: extRef, dwellMs: 12_000 });
   check("a dwell beacon through the route lands", (await viewOf(extRef))?.dwellMs === 12_000);
 
+  // The batched beacon: ONE request carries the view, its load, vitals and dwell, dated by `at`.
+  const batchId = randomUUID();
+  const began = Date.now() - 20 * 60_000;
+  const batchRes = await beacon({
+    kind: "view", id: batchId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", referrer: null,
+    at: began, loadMs: 840, navType: "hard", lcpMs: 1200, inpMs: 90, clsMilli: 30, dwellMs: 45_000,
+  });
+  const batchRow = await viewOf(batchId);
+  check("a batched view lands with its load, vitals and dwell from one request", batchRes.status === 204 && batchRow?.loadMs === 840 && batchRow?.navType === "hard" && batchRow?.lcpMs === 1200 && batchRow?.inpMs === 90 && batchRow?.clsMilli === 30 && batchRow?.dwellMs === 45_000, JSON.stringify(batchRow));
+  check("…dated by the view's own start, not the send", batchRow != null && Math.abs(batchRow.createdAt.getTime() - began) < 1000, `got ${batchRow?.createdAt?.toISOString()}`);
+  await beacon({ kind: "update", id: batchId, dwellMs: 60_000, inpMs: 70, clsMilli: 50 });
+  const patched = await viewOf(batchId);
+  check("a later `update` keeps the largest of each figure", patched?.dwellMs === 60_000 && patched?.inpMs === 90 && patched?.clsMilli === 50, JSON.stringify(patched));
+  await beacon({ kind: "view", id: batchId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", dwellMs: 1, loadMs: 1, navType: "soft" });
+  check("a retried view neither duplicates nor overwrites its load", (await viewOf(batchId))?.loadMs === 840);
+  const oldId = randomUUID();
+  await beacon({ kind: "view", id: oldId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", at: Date.now() - 3 * 86_400_000 });
+  const oldRow = await viewOf(oldId);
+  check("a view claiming to be days old is dated now", oldRow != null && Date.now() - oldRow.createdAt.getTime() < 60_000, `got ${oldRow?.createdAt?.toISOString()}`);
+  const futureId = randomUUID();
+  await beacon({ kind: "view", id: futureId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", at: Date.now() + 3_600_000 });
+  const futureRow = await viewOf(futureId);
+  check("…and one from the future is never dated ahead", futureRow != null && futureRow.createdAt.getTime() <= Date.now() + 1000, `got ${futureRow?.createdAt?.toISOString()}`);
+  await db.delete(pageViews).where(inArray(pageViews.id, [batchId, oldId, futureId]));
+
+  // The limiter is per IP and runs before every branch: rotating the User-Agent, or sending
+  // only dwell beacons, used to walk straight past it.
+  const from = (ip: string, ua: string, body: Record<string, unknown>) =>
+    track(
+      new Request("https://orbit.example/api/p/v", {
+        method: "POST",
+        headers: { "content-type": "application/json", host: "orbit.example", "user-agent": ua, "x-forwarded-for": ip },
+        body: JSON.stringify(body),
+      })
+    );
+  for (let i = 0; i < 260; i++) {
+    await from("198.51.100.9", `${realChrome} r${i}`, { kind: "dwell", id: extRef, dwellMs: 1 });
+  }
+  const floodView = randomUUID();
+  await from("198.51.100.9", `${realChrome} fresh`, { kind: "view", id: floodView, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing" });
+  check("past the limit an IP records nothing, whatever its User-Agent", (await viewOf(floodView)) == null);
+  const otherView = randomUUID();
+  await from("198.51.100.10", realChrome, { kind: "view", id: otherView, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing" });
+  check("another IP is unaffected", (await viewOf(otherView)) != null);
+  await db.delete(pageViews).where(eq(pageViews.id, otherView));
+
+  for (const roundTrip of ["https://checkout.stripe.com/c/pay/cs_x", "https://accounts.google.com/o/oauth2"]) {
+    const rtId = randomUUID();
+    await beacon({ kind: "view", id: rtId, sessionId: randomUUID(), path: "/pricing", url: "https://orbit.example/pricing", referrer: roundTrip });
+    check(
+      `a round trip through ${new URL(roundTrip).host} is not a referral`,
+      (await viewOf(rtId))?.referrerHost == null,
+      `got ${(await viewOf(rtId))?.referrerHost}`
+    );
+    await db.delete(pageViews).where(eq(pageViews.id, rtId));
+  }
+
+  const optedOut = randomUUID();
+  await beacon({ kind: "view", id: optedOut, sessionId: randomUUID(), path: "/", url: "https://orbit.example/", referrer: null, internal: true });
+  check("an opted-out browser's view is recorded as internal", (await viewOf(optedOut))?.isInternal === true);
+
+  const scripted = randomUUID();
+  await beacon({ kind: "view", id: scripted, sessionId: randomUUID(), path: "/", url: "https://orbit.example/", referrer: null, automated: true });
+  check("a webdriver-driven browser is flagged as a bot", (await viewOf(scripted))?.isBot === true);
+  await db.delete(pageViews).where(inArray(pageViews.id, [optedOut, scripted]));
+
+  const savedVercelEnv = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = "preview";
+  const previewId = randomUUID();
+  await beacon({ kind: "view", id: previewId, sessionId: randomUUID(), path: "/", url: "https://orbit.example/", referrer: null });
+  check("a preview deployment records nothing", (await viewOf(previewId)) == null);
+  if (savedVercelEnv === undefined) delete process.env.VERCEL_ENV;
+  else process.env.VERCEL_ENV = savedVercelEnv;
+
   const adminId = randomUUID();
   await beacon({ kind: "view", id: adminId, sessionId: randomUUID(), path: "/admin/analytics", url: "https://orbit.example/admin/analytics", referrer: null });
   check("the admin console is never recorded", (await viewOf(adminId)) == null);
 
   await db.delete(pageViews).where(inArray(pageViews.id, [selfRef, extRef, portRef]));
+
+  // The waitlist host: its / is recorded as /interest, and the neutral path is served there.
+  {
+    const waitlistHostName = "join.orbit-smoke.example";
+    const savedWaitlist = process.env.WAITLIST_HOST;
+    process.env.WAITLIST_HOST = waitlistHostName;
+    const wlId = randomUUID();
+    const wlRes = await beacon(
+      { kind: "view", id: wlId, sessionId: randomUUID(), path: "/", url: `https://${waitlistHostName}/`, referrer: "https://www.reddit.com/r/x" },
+      waitlistHostName
+    );
+    const wlRow = await viewOf(wlId);
+    check("the waitlist host still records through the neutral path, as /interest", wlRes.status === 204 && wlRow?.route === "/interest", `got ${wlRow?.route}`);
+    check("…with its external referrer", wlRow?.referrerHost === "www.reddit.com" || wlRow?.referrerHost === "reddit.com", `got ${wlRow?.referrerHost}`);
+    await db.delete(pageViews).where(eq(pageViews.id, wlId));
+    if (savedWaitlist === undefined) delete process.env.WAITLIST_HOST;
+    else process.env.WAITLIST_HOST = savedWaitlist;
+  }
+
+  // The signup session link: the first signed-in view of a NEW account writes pv_sid onto the
+  // account once and emits first_app_load once. (The route resolves the user through Clerk,
+  // which a script has no session for, so the linker the route calls is driven directly and the
+  // route's wiring is asserted on its source.)
+  {
+    const { linkSignupSession, resetSignupSessionCache } = await import("../src/lib/signup-session");
+    const { productEvents } = await import("../src/db/schema");
+    const fresh = "link_fresh_user";
+    const old = "link_old_user";
+    await db.delete(userSettings).where(inArray(userSettings.userId, [fresh, old]));
+    await db.insert(userSettings).values({ userId: fresh });
+    await db.insert(userSettings).values({ userId: old, createdAt: new Date(Date.now() - 30 * 86_400_000) });
+    resetSignupSessionCache();
+    const first = randomUUID();
+    const second = randomUUID();
+    check("the first signed-in view links the session", (await linkSignupSession({ userId: fresh, sessionId: first, route: "/onboarding" })) === true);
+    check("a later session never overwrites it", (await linkSignupSession({ userId: fresh, sessionId: second, route: "/dashboard" })) === false);
+    resetSignupSessionCache();
+    check("…even on another instance with a cold cache", (await linkSignupSession({ userId: fresh, sessionId: second, route: "/dashboard" })) === false);
+    check("user_settings.signup_session_id holds the first", (await db.query.userSettings.findFirst({ where: eq(userSettings.userId, fresh) }))?.signupSessionId === first);
+    let loaded: Array<typeof productEvents.$inferSelect> = [];
+    for (let i = 0; i < 60 && loaded.length === 0; i++) {
+      loaded = await db.select().from(productEvents).where(eq(productEvents.userId, fresh));
+      if (loaded.length === 0) await new Promise((r) => setTimeout(r, 25));
+    }
+    check("first_app_load is emitted once, with the session and the route pattern", loaded.length === 1 && loaded[0]?.name === "first_app_load" && loaded[0]?.sessionId === first && loaded[0]?.properties.landing_route === "/onboarding");
+    check("an account from before the link existed is left alone", (await linkSignupSession({ userId: old, sessionId: randomUUID(), route: "/dashboard" })) === false && (await db.query.userSettings.findFirst({ where: eq(userSettings.userId, old) }))?.signupSessionId == null);
+    check("a malformed session id links nothing", (await linkSignupSession({ userId: fresh, sessionId: "not-a-uuid", route: "/" })) === false);
+    const routeSource = (await import("node:fs")).readFileSync("src/app/api/p/v/route.ts", "utf8");
+    check("the beacon route calls the linker for signed-in, non-bot views only", /if \(userId && !isBot\) \{\s*await linkSignupSession\(/.test(routeSource));
+    await db.delete(productEvents).where(eq(productEvents.userId, fresh));
+    await db.delete(userSettings).where(inArray(userSettings.userId, [fresh, old]));
+  }
 
   // --- 8. Query budget -------------------------------------------------------------------
   //
@@ -1024,7 +1380,9 @@ async function main() {
 
   // Leave the shared database as we found it. 111 other scripts run against this same
   // PGlite directory, and several of them count users.
-  const fixtureUsers = ["fun_idle", "fun_active", "fun_lifetime", "fun_sub", "fun_old"];
+  const fixtureUsers = ["fun_idle", "fun_active", "fun_lifetime", "fun_sub", "fun_old", "fun_refunded", "fun_fresh", "fun_admin", "fun_tour_flag", "fun_contact_only", "fun_tour_only"];
+  await db.delete(reminders).where(inArray(reminders.userId, fixtureUsers));
+  await db.delete(chatThreads).where(eq(chatThreads.userId, "fun_tour_only"));
   await db.delete(pageViews);
   await db.delete(contacts).where(inArray(contacts.userId, fixtureUsers));
   await db.delete(billingEvents).where(inArray(billingEvents.userId, fixtureUsers));

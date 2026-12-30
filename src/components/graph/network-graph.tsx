@@ -1,6 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { emitTourEvent } from "@/lib/tour/tour-events";
 import {
   useCallback,
   useEffect,
@@ -11,12 +12,18 @@ import {
 } from "react";
 import {
   getFullGraphData,
-  getGraphData,
+  getGraphContactDetail,
+  refreshGraphData,
   refreshConstellationBatch,
 } from "@/actions/graph";
+import { decodeGraphPayload } from "@/lib/graph-wire";
+import type { GraphPayload } from "@/components/graph/graph-chart-types";
 import { toast } from "sonner";
 import { useCornerClearance } from "@/lib/corner-clearance";
+import Link from "next/link";
 import { searchDashboardContacts } from "@/actions/search";
+import { GRAPH_DRAW_MAX } from "@/lib/graph/draw-cap";
+import type { KeywordSearchHit } from "@/lib/keyword-search";
 import {
   Select,
   SelectContent,
@@ -35,9 +42,13 @@ import {
   ContactInspectPanel,
   type InspectSelection,
 } from "@/components/graph/contact-inspect-panel";
-import type { GraphNodeData } from "@/lib/graph-layout";
+import { contactStarData, type GraphNodeData } from "@/lib/graph-layout";
+import { selectionForContact } from "@/lib/graph/sky-selection";
 import { Starfield } from "@/components/graph/constellation-starfield";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { useSmallSky } from "@/components/graph/use-small-sky";
+import { useSkyRenderer } from "@/components/graph/use-sky-renderer";
+import { prepareSkyLayout } from "@/lib/graph/prepare-sky-layout";
 import {
   buildContactHaystackIndex,
   findClusterMatch,
@@ -58,6 +69,8 @@ import {
 } from "@/lib/graph/scope-signal";
 import { clusterBrandColor } from "@/lib/school-color";
 import { cn } from "@/lib/utils";
+import { refusalWithRefill } from "@/lib/ai-access-copy";
+import { useViewerPlan } from "@/components/viewer-plan";
 import {
   dismissBackgroundJob,
   finishBackgroundJob,
@@ -77,7 +90,6 @@ import {
   Sparkles,
 } from "lucide-react";
 
-type GraphPayload = Awaited<ReturnType<typeof getGraphData>>;
 /**
  * Module scope, deliberately — not an effect.
  *
@@ -86,29 +98,6 @@ type GraphPayload = Awaited<ReturnType<typeof getGraphData>>;
  * the chunk request can even start, to decide whether the coming wait is worth covering.
  */
 markGraphChunkLoaded();
-
-/**
- * The two renderers, each in its own chunk.
- *
- * Only the branch that renders is ever requested, which is the whole point: a phone must
- * not download, parse, or mount `@xyflow/react` and the per-contact DOM nodes that come
- * with it. See `use-small-sky.ts` for which device gets which.
- */
-const GraphCanvasFlow = dynamic(
-  () =>
-    import("@/components/graph/graph-canvas-flow").then((m) => ({
-      default: m.GraphCanvasFlow,
-    })),
-  { ssr: false, loading: () => null }
-);
-
-const GraphCanvasMobile = dynamic(
-  () =>
-    import("@/components/graph/graph-canvas-mobile").then((m) => ({
-      default: m.GraphCanvasMobile,
-    })),
-  { ssr: false, loading: () => null }
-);
 
 function introInFlight() {
   const status = getIntroRun().status;
@@ -119,6 +108,13 @@ const GRAPH_REFETCH_MIN_MS = 60_000;
 
 /** How long typing must pause before the camera flies to what the search matches. */
 const SEARCH_REFRAME_DELAY_MS = 260;
+/** Matches past the draw cap listed under the search box: enough to find someone, not a page. */
+/** The chart's always-dark overlay surfaces: controls float over the night sky in either theme. */
+const CHART_GLASS = "bg-[#080b12]/92";
+const CHART_MENU = "bg-[#0a0e16]/95";
+const OFF_CHART_HITS_MAX = 8;
+/** When scoring was left to the background, look again once after this long. */
+const SCORES_PENDING_REFETCH_MS = 15_000;
 
 /** At most this long between refresh batches, even on a completely idle app. */
 const REFRESH_YIELD_TIMEOUT_MS = 300;
@@ -144,14 +140,21 @@ export function NetworkGraph({
   /**
    * Which renderer draws the sky.
    *
-   * Safe during render because this component is only ever reached through
-   * `next/dynamic({ ssr: false })`, so the first render already happens in the browser
-   * and the answer is right on frame one — no flash, no double mount. The dashboard
+   * Safe during render because this component is only ever rendered once its chunk has
+   * loaded in the browser (`constellation-modules.ts`; never on the server, never in
+   * hydration), so the answer is right on frame one — no flash, no double mount. The dashboard
    * preview takes the same branch: a 300px sky on a phone is where the DOM chart's cost
    * is least justified.
    */
   const smallSky = useSmallSky();
-  const Chart = smallSky ? GraphCanvasMobile : GraphCanvasFlow;
+  /**
+   * The two renderers, each in its own chunk, and only the one this viewport draws with is ever
+   * requested: a phone must not download, parse, or mount `@xyflow/react` and the per-contact
+   * DOM nodes that come with it. See `use-small-sky.ts` for which device gets which, and
+   * `constellation-modules.ts` for why this is not `next/dynamic`. Null until it has loaded,
+   * which after `preloadConstellation()` is usually never.
+   */
+  const renderer = useSkyRenderer(smallSky);
 
   const [data, setData] = useState<GraphPayload | null>(initialData);
   const [company, setCompany] = useState("all");
@@ -187,6 +190,12 @@ export function NetworkGraph({
     all: GraphPayload | null;
   }>({ engaged: initialData, all: null });
   const [searchHitIds, setSearchHitIds] = useState<Set<string>>(new Set());
+  /**
+   * Search matches the chart does not draw — it is capped at `GRAPH_DRAW_MAX` stars, and the
+   * server search reaches everyone. Listed under the search box so a person past the cap is
+   * still one click away instead of silently unfindable from here.
+   */
+  const [offChartHits, setOffChartHits] = useState<KeywordSearchHit[]>([]);
   const [focusCluster, setFocusCluster] = useState<string | null>(null);
   const [zoomToken, setZoomToken] = useState(0);
   // Start at 1 so the map opens on the default full-map view (not RF's zoom-1 origin)
@@ -194,6 +203,39 @@ export function NetworkGraph({
   const [peekPersonId, setPeekPersonId] = useState<string | null>(null);
   const [peekToken, setPeekToken] = useState(0);
   const [selection, setSelection] = useState<InspectSelection>(null);
+  // How you met and contact details are not in the chart payload (see `loadGraphData`): they
+  // are read for the one star the inspect panel opens, and merged in when they arrive.
+  const selectedContactId = selection?.type === "contact" ? selection.id : null;
+  useEffect(() => {
+    if (!selectedContactId) return;
+    let live = true;
+    getGraphContactDetail(selectedContactId)
+      .then((detail) => {
+        if (!live || !detail) return;
+        setSelection((prev) =>
+          prev?.type === "contact" && prev.id === selectedContactId
+            ? {
+                ...prev,
+                data: {
+                  ...prev.data,
+                  howMet: detail.howMet,
+                  metContext: detail.metContext,
+                  dateMet: detail.dateMet ? new Date(detail.dateMet).toISOString() : null,
+                  email: detail.email,
+                  phone: detail.phone,
+                  linkedinUrl: detail.linkedinUrl,
+                  website: detail.website,
+                  lastInteractionAt: detail.lastInteractionAt ? new Date(detail.lastInteractionAt).toISOString() : null,
+                },
+              }
+            : prev
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [selectedContactId]);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [keyOpen, setKeyOpen] = useState(false);
@@ -225,9 +267,52 @@ export function NetworkGraph({
   // impurity the compiler-era lint (rightly) flags, and "when did we last fetch" is a fact
   // about the commit, not the render.
   const lastFetchAt = useRef(0);
+
+  /**
+   * Swap in a payload that arrived while the chart is on screen, laid out first.
+   *
+   * `setData` straight away meant the chart's next render laid the new sky out synchronously
+   * (`useGraphLayout`), one long task that froze a large chart every time the tab regained focus.
+   * The layout is computed in slices first and `apply` runs once it is cached. At most one adoption
+   * is pending: a newer payload, a scope switch or the Refresh loop cancels the older one, so a slow
+   * precompute can never land a payload over a newer view.
+   */
+  const adoptAbort = useRef<AbortController | null>(null);
+  const cancelAdopt = useCallback(() => {
+    adoptAbort.current?.abort();
+    adoptAbort.current = null;
+  }, []);
+  const adopt = useCallback(
+    (payload: GraphPayload, apply: () => void) => {
+      cancelAdopt();
+      const ctrl = new AbortController();
+      adoptAbort.current = ctrl;
+      void prepareSkyLayout(payload, ctrl.signal).then(() => {
+        if (ctrl.signal.aborted) return;
+        adoptAbort.current = null;
+        apply();
+      });
+    },
+    [cancelAdopt]
+  );
+  useEffect(() => cancelAdopt, [cancelAdopt]);
+
+  /**
+   * The server re-rendered /graph (a write elsewhere called `revalidatePath("/graph")`) and handed
+   * this mounted chart a new payload. Adopted in place, so selection, filters and camera survive;
+   * `useState(initialData)` alone ignored it. In the "show all" view only the engaged cache is
+   * refreshed: the view on screen is not swapped out from under the viewer.
+   */
+  const adoptedInitial = useRef(initialData);
   useEffect(() => {
-    if (initialData) lastFetchAt.current = Date.now();
-  }, [initialData]);
+    if (!initialData) return;
+    lastFetchAt.current = Date.now();
+    if (initialData === adoptedInitial.current) return;
+    adoptedInitial.current = initialData;
+    scopeCache.current.engaged = initialData;
+    if (showAllStarsRef.current) return;
+    adopt(initialData, () => setData(initialData));
+  }, [initialData, adopt]);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reframeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
@@ -351,19 +436,25 @@ export function NetworkGraph({
     if (!force && Date.now() - lastFetchAt.current < GRAPH_REFETCH_MIN_MS) {
       return;
     }
-    getGraphData()
-      .then((payload) => {
+    // Sends the version this chart was built from, so an unchanged network comes back as
+    // null for the price of one row instead of the whole drawn network (constellation-
+    // version.ts). A forced fetch (scores still calculating) always takes the payload.
+    const known = force ? null : (scopeCache.current.engaged?.summary.version ?? null);
+    refreshGraphData(known)
+      .then((wire) => {
         lastFetchAt.current = Date.now();
+        if (!wire) return;
+        const payload = decodeGraphPayload(wire);
         scopeCache.current.engaged = payload;
         // The wider set is now stale too, but re-fetching it here would defeat the point of
         // not loading it — drop it and let the next "show all" pay for a fresh one.
         scopeCache.current.all = null;
         if (!showAllStarsRef.current) {
-          setData(payload);
+          adopt(payload, () => setData(payload));
         }
       })
       .catch(console.error);
-  }, []);
+  }, [adopt]);
 
   /**
    * Switch between the people you know and everyone.
@@ -371,8 +462,14 @@ export function NetworkGraph({
    * The wider payload is fetched on demand and cached for the session; going back is free.
    * A failure leaves the toggle where it was rather than showing a half-empty chart.
    */
+  const scopeSeq = useRef(0);
   const setScope = useCallback((wantAll: boolean) => {
+    // Every switch supersedes what came before it: a pending adoption, and a "show all" fetch
+    // still in flight, which used to land and switch the view back after the viewer had left it.
+    const seq = ++scopeSeq.current;
+    cancelAdopt();
     if (!wantAll) {
+      setLoadingAll(false);
       // Drop the full network on the way out, rather than keeping it for a cheap trip back.
       //
       // That trip back was the point of caching it, and it is being given up deliberately: the
@@ -401,18 +498,27 @@ export function NetworkGraph({
     }
     setLoadingAll(true);
     getFullGraphData()
-      .then((payload) => {
-        scopeCache.current.all = payload;
-        showAllStarsRef.current = true;
-        setShowAllStars(true);
-        setData(payload);
+      .then((wire) => {
+        if (seq !== scopeSeq.current) return;
+        const payload = decodeGraphPayload(wire);
+        // The widest payload this chart ever draws, so the one most worth laying out in slices;
+        // the toggle keeps showing its loading state until the sky is ready to swap.
+        adopt(payload, () => {
+          if (seq !== scopeSeq.current) return;
+          scopeCache.current.all = payload;
+          showAllStarsRef.current = true;
+          setShowAllStars(true);
+          setData(payload);
+          setLoadingAll(false);
+        });
       })
       .catch((err) => {
+        if (seq !== scopeSeq.current) return;
         console.error(err);
         toast.error("Couldn’t load the rest of your network — try again?");
-      })
-      .finally(() => setLoadingAll(false));
-  }, []);
+        setLoadingAll(false);
+      });
+  }, [adopt, cancelAdopt]);
 
   /**
    * Hand the scope control to the header toggle, which lives outside this tree.
@@ -439,12 +545,31 @@ export function NetworkGraph({
       // scope is everyone. The toggle needs the count it would go back to.
       shown: filter?.engaged ?? 0,
       total: data?.summary.total ?? 0,
+      limit: filter?.limit ?? GRAPH_DRAW_MAX,
     });
   }, [compact, data, showAllStars, loadingAll]);
 
   useEffect(() => {
     if (!data) loadData(true);
   }, [initialData, data, loadData]);
+
+  /*
+   * The loader left scoring to a background recalibration (a large network with no scores
+   * yet, or a burst of new contacts), so some or all of this sky sits on the outer ring for
+   * now. Fetch once more after a moment rather than leave it that way until the next focus.
+   * Once, not a poll: a recalibration that is still running then will be picked up by the
+   * normal focus refresh.
+   */
+  const scoresPending = Boolean(data?.summary.scoresPending);
+  const pendingRefetched = useRef(false);
+  useEffect(() => {
+    if (compact || !scoresPending || pendingRefetched.current) return;
+    const timer = setTimeout(() => {
+      pendingRefetched.current = true;
+      loadData(true);
+    }, SCORES_PENDING_REFETCH_MS);
+    return () => clearTimeout(timer);
+  }, [compact, scoresPending, loadData]);
 
   useEffect(() => {
     if (compact) return;
@@ -471,11 +596,14 @@ export function NetworkGraph({
   const searchRequestId = useRef(0);
   const suppressSearchHomeRef = useRef(false);
   // Built once per data load instead of re-joined per contact on every
-  // keystroke inside matchGraphContacts.
-  const contactHaystackIndex = useMemo(
-    () => (data ? buildContactHaystackIndex(data.contacts) : new Map<string, string>()),
-    [data]
-  );
+  // keystroke inside matchGraphContacts — and only on the first search, not
+  // at mount: most visits never search, and at 10,000 contacts building it
+  // was ~10ms of the render that opens the chart.
+  const contactHaystackIndex = useMemo(() => {
+    let index: ReturnType<typeof buildContactHaystackIndex> | null = null;
+    return () =>
+      (index ??= data ? buildContactHaystackIndex(data.contacts) : new Map());
+  }, [data]);
 
   const requestDefaultView = useCallback(() => {
     setFocusCluster(null);
@@ -520,6 +648,7 @@ export function NetworkGraph({
       lastSearchQuery.current = "";
       searchRequestId.current += 1;
       setSearchHitIds(new Set());
+      setOffChartHits([]);
       setFocusCluster(null);
       setPeekPersonId(null);
       setHoveredId(null);
@@ -542,7 +671,7 @@ export function NetworkGraph({
     // Instant local match across name, role, school, tags, keywords, etc.
     // `reframe` moves the camera; semantic enrichment only updates highlights
     // so finishing a word doesn't yank the view back out to the full map.
-    const localMatch = matchGraphContacts(data.contacts, q, contactHaystackIndex);
+    const localMatch = matchGraphContacts(data.contacts, q, contactHaystackIndex());
     const applySearchResults = (
       extraIds: string[] = [],
       reframe = true
@@ -588,13 +717,22 @@ export function NetworkGraph({
     // Enrich with semantic hits (debounced) without reframing the camera.
     // A name match is already the answer — enriching it would widen the hit
     // set and kill the solo spotlight mid-hover, so skip it entirely.
-    if (!localMatch.nameTier) {
+    // A capped chart asks the server even when a drawn name matched: the person typed for may
+    // be one of the stars past the cap. Drawn hits only ever widen the highlight as before.
+    const capped = Boolean(data.summary.constellationFilter.capped);
+    setOffChartHits([]);
+    if (!localMatch.nameTier || capped) {
       searchTimer.current = setTimeout(() => {
         const req = ++searchRequestId.current;
         searchDashboardContacts(q, { limit: 40 })
           .then((hits) => {
             if (req !== searchRequestId.current) return;
             if (lastSearchQuery.current !== q) return;
+            if (capped) {
+              const drawn = new Set(data.contacts.map((c) => c.id));
+              setOffChartHits(hits.filter((h) => !drawn.has(h.id)).slice(0, OFF_CHART_HITS_MAX));
+            }
+            if (localMatch.nameTier) return;
             applySearchResults(
               hits.map((h) => h.id),
               false
@@ -627,6 +765,60 @@ export function NetworkGraph({
       setZoomToken((t) => t + 1);
     },
     [search]
+  );
+
+  const handleShowAll = useCallback(() => {
+    setScope(true);
+  }, [setScope]);
+
+  const handleSelect = useCallback(
+    (picked: InspectSelection) => {
+      setSelection(picked);
+      if (picked) emitTourEvent("graph.star-selected");
+    },
+    []
+  );
+
+  // The card's network row: the selected star's cluster, and its closest neighbours in
+  // it. Both read data the sky already has, so opening a star costs no request.
+  const contactById = useMemo(
+    () => new Map((data?.contacts ?? []).map((c) => [c.id, c])),
+    [data]
+  );
+  const selectedContact = selection?.type === "contact" ? selection : null;
+  const inspectCluster = useMemo(() => {
+    const d = selectedContact?.data;
+    if (!d?.clusterId || !d.clusterName) return null;
+    return { id: d.clusterId, name: d.clusterName, color: d.clusterColor };
+  }, [selectedContact]);
+  const inspectNearby = useMemo(() => {
+    if (!selectedContact || !inspectCluster || !data) return [];
+    const members = data.clusters.find((c) => c.id === inspectCluster.id)?.contactIds ?? [];
+    return members
+      .filter((id) => id !== selectedContact.id)
+      .map((id) => contactById.get(id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
+      .sort((a, b) => (b.closeness ?? 0) - (a.closeness ?? 0))
+      .slice(0, 5)
+      .map((c) => ({
+        id: c.id,
+        data: {
+          ...contactStarData(c),
+          clusterId: inspectCluster.id,
+          clusterName: inspectCluster.name,
+          clusterColor: inspectCluster.color,
+        },
+      }));
+  }, [selectedContact, inspectCluster, data, contactById]);
+
+  /** A neighbour picked from the card: open it and swing the camera to its star. */
+  const selectNeighbour = useCallback(
+    (id: string, nodeData: GraphNodeData) => {
+      setSelection(selectionForContact(id, nodeData));
+      setPeekPersonId(id);
+      setPeekToken((t) => t + 1);
+    },
+    []
   );
 
   const toggleFullscreen = useCallback(async () => {
@@ -680,6 +872,7 @@ export function NetworkGraph({
     requestDefaultView();
   }, [search, requestDefaultView]);
 
+  const { plan, creditsResetAt, planConfig } = useViewerPlan();
   const runRefresh = useCallback(async () => {
     if (refreshing) return;
     if (operationsStoppedRef.current) return;
@@ -720,11 +913,21 @@ export function NetworkGraph({
     );
 
     try {
-      let offset = 0;
+      // Keyset paging: each batch hands back the cursor to resume after, and the first
+      // batch's total is carried forward so later ones need not count again.
+      let cursor: string | null = null;
+      let processed = 0;
+      let total: number | undefined;
       let done = false;
+      let anyFailed = false;
       while (!done) {
         if (operationsStoppedRef.current || refreshStoppedRef.current) return;
-        const result = await refreshConstellationBatch({ offset, limit: 8 });
+        const result = await refreshConstellationBatch({
+          after: cursor,
+          processed,
+          total,
+          limit: 8,
+        });
         setRefreshProgress({
           processed: result.processed,
           total: result.total,
@@ -733,8 +936,15 @@ export function NetworkGraph({
           done: result.processed,
           total: result.total,
         });
-        offset = result.processed;
+        cursor = result.cursor;
+        processed = result.processed;
+        total = result.total;
         done = result.done;
+        anyFailed ||= result.failed > 0;
+        if (result.aiError) {
+          finishBackgroundJob(jobId, { status: "failed", error: refusalWithRefill(result.aiError, plan, creditsResetAt, planConfig) });
+          return;
+        }
         // Hand the app back to whatever else it was doing before asking for the next batch.
         // Server actions are issued one at a time, and each batch holds a 20s budget, so a
         // back-to-back loop starves every other request this client makes — including the
@@ -746,14 +956,16 @@ export function NetworkGraph({
           lastFetchAt.current = Date.now();
           // Updated in place: the chart keeps its camera and its mounted stars, and only the
           // people this batch changed re-render. It used to remount the whole sky per batch,
-          // replaying every star's entrance and snapping the view home each time.
+          // replaying every star's entrance and snapping the view home each time. A pending
+          // adoption would otherwise land an older payload over this batch.
+          cancelAdopt();
           setData(result.graph);
         }
         if (result.total === 0) break;
       }
       finishBackgroundJob(jobId, {
         status: "completed",
-        resultMessage: "Constellation refreshed",
+        resultMessage: anyFailed ? "Constellation refreshed, with some people skipped" : "Constellation refreshed",
       });
     } catch (err) {
       console.error(err);
@@ -766,7 +978,7 @@ export function NetworkGraph({
       refreshJobIdRef.current = null;
       setRefreshing(false);
     }
-  }, [refreshing]);
+  }, [refreshing, plan, creditsResetAt, planConfig, cancelAdopt]);
 
   const cometContacts = useMemo(() => {
     if (!data) return [];
@@ -795,7 +1007,7 @@ export function NetworkGraph({
           "flex items-center justify-center rounded-2xl border border-white/10 bg-[#05070c] text-white/50",
           compact
             ? "h-[300px]"
-            : "h-[calc(100dvh-14.75rem)] md:h-[calc(100dvh-10.5rem)]"
+            : "h-[calc(100dvh-15.125rem)] md:h-[calc(100dvh-10.5rem)]"
         )}
       >
         Loading constellation…
@@ -813,7 +1025,10 @@ export function NetworkGraph({
       <div
         ref={stageRef}
         className={cn(
-          "relative overflow-hidden border border-white/10 shadow-[inset_0_0_120px_rgba(0,0,0,0.65)]",
+          // `@container`: the toolbar below keys off the STAGE's width, not the viewport's. The
+          // feedback dock narrows the page without narrowing the screen, and a viewport `lg:` kept
+          // the one-row toolbar on a stage too narrow for it.
+          "@container relative overflow-hidden border border-white/10 shadow-[inset_0_0_120px_rgba(0,0,0,0.65)]",
           // Transparent only while the intro is behind it, and never in the dashboard's
           // preview or in fullscreen — both are cases where there is nothing behind to show
           // and a see-through stage would just be the page bleeding into the sky.
@@ -824,17 +1039,20 @@ export function NetworkGraph({
             ? "h-[300px] rounded-2xl"
             : // Below md the app's floating bottom nav is a fixed pill ~4rem tall; a taller
             // box ran the canvas (and its Key / full-screen / home buttons) underneath it,
-            // where they could not be tapped at all. 14.75rem, down from 18.5rem, because
+            // where they could not be tapped at all. 15.125rem, down from 18.5rem, because
             // the page's description is hidden on phones and the chart takes its height.
             // Keep in step with CONSTELLATION_STAGE_HEIGHT and the nav's height
             // (layout/mobile-nav.tsx).
-            "h-[calc(100dvh-14.75rem)] max-h-[calc(100dvh-14.75rem)] rounded-2xl md:h-[calc(100dvh-10.5rem)] md:max-h-[calc(100dvh-10.5rem)]",
+            "h-[calc(100dvh-15.125rem)] max-h-[calc(100dvh-15.125rem)] rounded-2xl md:h-[calc(100dvh-10.5rem)] md:max-h-[calc(100dvh-10.5rem)]",
+          // Under 500px tall (a landscape phone, 200% zoom) the page scrolls instead of
+          // fitting the viewport (app-shell.tsx), and a viewport-relative stage was a sliver.
+          !compact && "[@media(max-height:500px)]:h-[26rem] [@media(max-height:500px)]:max-h-none",
           fullscreenActive &&
             "rounded-none border-0 !h-dvh !max-h-none",
-          cssFullscreen && "!fixed inset-0 z-[100] w-screen"
+          cssFullscreen && "!fixed inset-0 z-[100] w-screen md:w-auto md:right-(--orbit-dock-w)"
         )}
       >
-        {!smallSky && <Starfield />}
+        <Starfield />
 
         {!compact && (
           <>
@@ -842,15 +1060,16 @@ export function NetworkGraph({
             <div className="absolute left-3 top-3 z-20">
               <Popover open={clustersOpen} onOpenChange={setClustersOpen}>
                 <PopoverTrigger
+                  {...tourAnchor("graph.clusters")}
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`
                   )}
                 >
                   <Sparkles className="mr-1.5 h-3.5 w-3.5" />
                   Clusters
-                  <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-[10px]">
+                  <span className="ml-1.5 rounded-full bg-white/10 px-1.5 text-3xs">
                     {data.clusters.length}
                   </span>
                 </PopoverTrigger>
@@ -885,7 +1104,7 @@ export function NetworkGraph({
                             }}
                           >
                             <span className="min-w-0 truncate">
-                              <span className="mr-1.5 text-[9px] uppercase tracking-wider text-white/35">
+                              <span className="mr-1.5 text-3xs uppercase tracking-wider text-white/35">
                                 {c.kind}
                               </span>
                               <span
@@ -912,10 +1131,11 @@ export function NetworkGraph({
             {/* Second row below md: at 375px the 92vw search box ran straight through the
                 Clusters chip on the left and Re-engage / Refresh on the right, so all
                 three were unreadable and partly untappable. */}
-            <div className="absolute left-1/2 top-14 z-20 flex w-[min(92%,420px)] -translate-x-1/2 items-center gap-2 lg:top-3">
+            <div className="absolute left-1/2 top-14 z-20 flex w-[min(92%,420px)] -translate-x-1/2 items-center gap-2 @3xl:top-3">
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/40" />
                 <Input
+                  {...tourAnchor("graph.search")}
                   ref={searchInputRef}
                   value={search}
                   onChange={(e) => {
@@ -927,15 +1147,40 @@ export function NetworkGraph({
                     setSearch(next);
                   }}
                   placeholder="Search name, role, school, keywords…"
-                  className="h-9 border-white/15 bg-[#080b12]/92 pl-9 text-white placeholder:text-white/35"
+                  aria-label="Search your network"
+                  className={`h-9 border-white/15 ${CHART_GLASS} pl-9 text-white placeholder:text-white/35`}
                 />
+                {offChartHits.length > 0 && (
+                  <div className={`absolute inset-x-0 top-full mt-1.5 rounded-xl border border-white/10 ${CHART_MENU} p-1.5 text-white shadow-lg`}>
+                    <p id="graph-off-chart-label" className="px-2 pb-1 pt-0.5 text-2xs uppercase tracking-wide text-white/45">
+                      Not on the chart
+                    </p>
+                    <ul aria-labelledby="graph-off-chart-label">
+                      {offChartHits.map((hit) => {
+                        const detail = [hit.title, hit.company].filter(Boolean).join(" · ");
+                        return (
+                          <li key={hit.id}>
+                            <Link
+                              href={`/contacts/${hit.id}`}
+                              className="flex items-baseline gap-2 rounded-lg px-2 py-1.5 text-sm outline-none hover:bg-white/5 focus-visible:bg-white/10"
+                            >
+                              <span className="truncate">{hit.preferredName || hit.fullName}</span>
+                              {detail && <span className="truncate text-xs text-white/45">{detail}</span>}
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
               </div>
               <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
                 <PopoverTrigger
                   type="button"
+                  aria-label="Filters"
                   className={cn(
                     buttonVariants({ size: "sm", variant: "outline" }),
-                    "h-9 shrink-0 rounded-full border-white/15 bg-[#080b12]/92 text-white"
+                    `h-9 shrink-0 rounded-full border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <Filter className="h-3.5 w-3.5" />
@@ -945,9 +1190,12 @@ export function NetworkGraph({
                   className="w-72 space-y-3 border-white/10 bg-[#0a0e16] text-white"
                 >
                   <div className="space-y-1.5">
-                    <p className="text-[11px] uppercase tracking-wide text-white/45">
+                    <label
+                      htmlFor="graph-filter-company"
+                      className="block text-2xs uppercase tracking-wide text-white/45"
+                    >
                       Company
-                    </p>
+                    </label>
                     <Select
                       value={company}
                       onValueChange={(v) => {
@@ -955,7 +1203,7 @@ export function NetworkGraph({
                         setFocusCluster(null);
                       }}
                     >
-                      <SelectTrigger className="w-full border-white/15 bg-white/5 text-white">
+                      <SelectTrigger id="graph-filter-company" className="w-full border-white/15 bg-white/5 text-white">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -969,14 +1217,17 @@ export function NetworkGraph({
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <p className="text-[11px] uppercase tracking-wide text-white/45">
+                    <label
+                      htmlFor="graph-filter-school"
+                      className="block text-2xs uppercase tracking-wide text-white/45"
+                    >
                       School
-                    </p>
+                    </label>
                     <Select
                       value={school}
                       onValueChange={(v) => setSchool(v || "all")}
                     >
-                      <SelectTrigger className="w-full border-white/15 bg-white/5 text-white">
+                      <SelectTrigger id="graph-filter-school" className="w-full border-white/15 bg-white/5 text-white">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -990,10 +1241,14 @@ export function NetworkGraph({
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <p className="text-[11px] uppercase tracking-wide text-white/45">
+                    <label
+                      htmlFor="graph-filter-keyword"
+                      className="block text-2xs uppercase tracking-wide text-white/45"
+                    >
                       Keyword
-                    </p>
+                    </label>
                     <Input
+                      id="graph-filter-keyword"
                       value={keyword}
                       onChange={(e) => setKeyword(e.target.value)}
                       placeholder="Tag, note, fact…"
@@ -1001,14 +1256,17 @@ export function NetworkGraph({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <p className="text-[11px] uppercase tracking-wide text-white/45">
+                    <label
+                      htmlFor="graph-filter-strength"
+                      className="block text-2xs uppercase tracking-wide text-white/45"
+                    >
                       Min strength (orbit)
-                    </p>
+                    </label>
                     <Select
                       value={minScore}
                       onValueChange={(v) => setMinScore(v || "1")}
                     >
-                      <SelectTrigger className="w-full border-white/15 bg-white/5 text-white">
+                      <SelectTrigger id="graph-filter-strength" className="w-full border-white/15 bg-white/5 text-white">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1045,7 +1303,7 @@ export function NetworkGraph({
                 >
                   Re-engage
                   {cometContacts.length > 0 && (
-                    <span className="ml-1.5 rounded-full bg-[#c4452d]/40 px-1.5 text-[10px]">
+                    <span className="ml-1.5 rounded-full bg-[#c4452d]/40 px-1.5 text-3xs">
                       {cometContacts.length}
                     </span>
                   )}
@@ -1054,7 +1312,7 @@ export function NetworkGraph({
                   align="end"
                   className="max-h-80 w-72 overflow-y-auto border-white/10 bg-[#0a0e16] p-2 text-white"
                 >
-                  <p className="mb-2 px-2 text-[11px] uppercase tracking-wide text-white/45">
+                  <p className="mb-2 px-2 text-2xs uppercase tracking-wide text-white/45">
                     Drifting away
                   </p>
                   {cometContacts.length === 0 ? (
@@ -1120,11 +1378,6 @@ export function NetworkGraph({
                                   nextFollowUpAt: c.nextFollowUpAt
                                     ? String(c.nextFollowUpAt)
                                     : null,
-                                  email: c.email,
-                                  phone: c.phone,
-                                  linkedinUrl: c.linkedinUrl,
-                                  website: c.website,
-                                  howMet: c.howMet,
                                 };
                                 setSelection({
                                   type: "contact",
@@ -1137,7 +1390,7 @@ export function NetworkGraph({
                               <span className="text-sm text-[#ffb4a0]">
                                 {name}
                               </span>
-                              <span className="text-[11px] text-white/40">
+                              <span className="text-2xs text-white/40">
                                 {[c.company, c.title]
                                   .filter(Boolean)
                                   .join(" · ") || "No company"}
@@ -1156,7 +1409,7 @@ export function NetworkGraph({
                 size="sm"
                 disabled={refreshing}
                 onClick={() => void runRefresh()}
-                className="rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {refreshing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin sm:mr-1.5" />
@@ -1165,24 +1418,27 @@ export function NetworkGraph({
                 )}
                 {/* Icon-only below sm: with the label, this row's three pills were
                     14px wider than a 375px canvas and Re-engage sat on top of Clusters. */}
-                <span className="hidden lg:inline">Refresh</span>
+                <span className="@max-3xl:sr-only">Refresh</span>
               </Button>
             </div>
 
             {/* Refresh progress */}
             {refreshing && (
-              <div className="absolute left-1/2 top-14 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border border-white/10 bg-[#080b12]/95 px-3 py-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-[11px] text-white/60">
-                  <span>Refreshing constellation…</span>
-                  <span>
-                    {refreshProgress.processed}/{refreshProgress.total || "…"}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
-                    style={{ width: `${progressPct}%` }}
-                  />
+              <div className="absolute left-1/2 top-14 z-30 flex w-[min(90vw,320px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#080b12] px-3 py-2">
+                <SolarSystem small />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs text-white/60">
+                    <span>Refreshing constellation…</span>
+                    <span className="tabular-nums">
+                      {refreshProgress.processed}/{refreshProgress.total || "…"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             )}
@@ -1194,7 +1450,7 @@ export function NetworkGraph({
                   type="button"
                   className={cn(
                     buttonVariants({ size: "sm" }),
-                    "rounded-full border border-white/15 bg-[#080b12]/92 text-white"
+                    `rounded-full border border-white/15 ${CHART_GLASS} text-white`
                   )}
                 >
                   <KeyRound className="mr-1.5 h-3.5 w-3.5" />
@@ -1205,7 +1461,7 @@ export function NetworkGraph({
                   side="top"
                   className="w-64 border-white/10 bg-[#0a0e16] text-white"
                 >
-                  <p className="mb-2 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-white/45">
+                  <p className="mb-2 flex items-center gap-1.5 text-2xs uppercase tracking-wide text-white/45">
                     <Info className="h-3 w-3" />
                     Map legend
                   </p>
@@ -1219,10 +1475,10 @@ export function NetworkGraph({
                       Star — a person in your network (bigger = closer tie)
                     </li>
                     <li className="flex items-center gap-2">
-                      <span className="text-[9px] font-semibold uppercase tracking-wider text-[#ff9900]">
+                      <span className="text-3xs font-semibold uppercase tracking-wider text-[#ff9900]">
                         AWS
                       </span>
-                      Cluster label — company or school group
+                      Cluster label — company, school or industry group
                     </li>
                     <li className="flex items-center gap-2">
                       <span className="h-3 w-5 bg-[conic-gradient(from_10deg,transparent_0deg,rgba(255,153,0,0.4)_18deg,transparent_36deg,rgba(255,153,0,0.28)_90deg,transparent_130deg,rgba(255,153,0,0.36)_210deg,transparent_260deg,rgba(255,153,0,0.24)_320deg,transparent_360deg)] blur-[1.5px]" />
@@ -1242,6 +1498,23 @@ export function NetworkGraph({
               </Popover>
             </div>
 
+            {/* Bottom centre — why the sky looks the way it does, when that is not obvious */}
+            {(scoresPending || constellationFilter?.capped) && (
+              <div
+                role="status"
+                className={`pointer-events-none absolute bottom-3 left-1/2 z-20 flex max-w-[calc(100%-14rem)] -translate-x-1/2 flex-col items-center gap-0.5 rounded-2xl border border-white/15 ${CHART_GLASS} px-3 py-1.5 text-center text-xs text-white/70`}
+              >
+                {scoresPending && <span>Closeness scores are still calculating — the chart will update shortly.</span>}
+                {constellationFilter?.capped && (
+                  <span>
+                    Drawing your closest {(constellationFilter.limit ?? GRAPH_DRAW_MAX).toLocaleString()} of{" "}
+                    {(constellationFilter.active ? constellationFilter.engaged : constellationFilter.available).toLocaleString()}
+                    {constellationFilter.active ? " engaged contacts" : " contacts"} · search finds everyone
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* Bottom right — Fullscreen + Home */}
             <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
               <Button
@@ -1252,7 +1525,7 @@ export function NetworkGraph({
                 }
                 title={fullscreenActive ? "Exit full screen" : "Full screen"}
                 onClick={() => void toggleFullscreen()}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 {fullscreenActive ? (
                   <Minimize2 className="h-4 w-4" />
@@ -1266,7 +1539,7 @@ export function NetworkGraph({
                 aria-label="Reset map to home"
                 title="Reset map"
                 onClick={goHome}
-                className="h-9 w-9 rounded-full border border-white/15 bg-[#080b12]/92 text-white hover:bg-[#0c1018]/90"
+                className={`h-9 w-9 rounded-full border border-white/15 ${CHART_GLASS} text-white hover:bg-[#0c1018]/90`}
               >
                 <Home className="h-4 w-4" />
               </Button>
@@ -1274,10 +1547,10 @@ export function NetworkGraph({
           </>
         )}
 
-        <Chart
+        {renderer && <renderer.Chart
           data={data}
           constellationFilterOn={constellationFilterOn}
-          onShowAll={() => setScope(true)}
+          onShowAll={handleShowAll}
           loadingAll={loadingAll}
           company={company}
           school={school}
@@ -1292,41 +1565,45 @@ export function NetworkGraph({
           peekToken={peekToken}
           selection={selection}
           hoveredId={hoveredId}
-          onSelect={setSelection}
+          onSelect={handleSelect}
           onHover={setHoveredId}
           onFocusCluster={focusClusterById}
           compact={compact}
-        />
-      </div>
+        />}
 
-      {!compact && (
-        <ContactInspectPanel
-          selection={selection}
-          onClose={() => setSelection(null)}
-          onContactPatch={(id, patch) => {
-            if (patch.aiSummary !== undefined) {
-              setData((prev) => {
-                if (!prev) return prev;
+        {!compact && (
+          <ContactInspectPanel
+            selection={selection}
+            onClose={() => setSelection(null)}
+            cluster={inspectCluster}
+            nearby={inspectNearby}
+            onFocusCluster={focusClusterById}
+            onSelectContact={selectNeighbour}
+            onContactPatch={(id, patch) => {
+              if (patch.aiSummary !== undefined) {
+                setData((prev) => {
+                  if (!prev) return prev;
+                  return {
+                    ...prev,
+                    contacts: prev.contacts.map((c) =>
+                      c.id === id ? { ...c, aiSummary: patch.aiSummary ?? null } : c
+                    ),
+                  };
+                });
+              }
+              setSelection((prev) => {
+                if (!prev || prev.type !== "contact" || prev.id !== id) {
+                  return prev;
+                }
                 return {
                   ...prev,
-                  contacts: prev.contacts.map((c) =>
-                    c.id === id ? { ...c, aiSummary: patch.aiSummary ?? null } : c
-                  ),
+                  data: { ...prev.data, ...patch },
                 };
               });
-            }
-            setSelection((prev) => {
-              if (!prev || prev.type !== "contact" || prev.id !== id) {
-                return prev;
-              }
-              return {
-                ...prev,
-                data: { ...prev.data, ...patch },
-              };
-            });
-          }}
-        />
-      )}
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

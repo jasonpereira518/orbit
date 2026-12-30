@@ -59,7 +59,7 @@ export function ScanCamera({
     // stream — that is the whole point of depending on `active`.
     if (!active) return;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const stream = await openCameraStream();
         if (cancelled) {
@@ -103,6 +103,23 @@ export function ScanCamera({
       for (const page of prev) releaseScanPage(page);
       return [];
     });
+  }, []);
+
+  /**
+   * Escape and the backdrop close the dialog without going through Cancel, so the pages
+   * still on screen are released on unmount too — except any already handed to `onDone`,
+   * which the caller now owns. The mirror is written in an effect, not during render.
+   */
+  const pagesRef = useRef<ScanPage[]>([]);
+  const handedOffRef = useRef(new Set<ScanPage>());
+  useEffect(() => {
+    pagesRef.current = pages;
+  }, [pages]);
+  useEffect(() => {
+    const handedOff = handedOffRef.current;
+    return () => {
+      for (const page of pagesRef.current) if (!handedOff.has(page)) releaseScanPage(page);
+    };
   }, []);
 
   const shoot = useCallback(async () => {
@@ -235,14 +252,14 @@ export function ScanCamera({
                   className="h-16 rounded-md border border-border/60 object-cover"
                   style={{ aspectRatio: VIEWFINDER_STYLE.aspectRatio }}
                 />
-                <span className="absolute bottom-0 left-0 rounded-br-lg rounded-tl-lg bg-black/60 px-1 text-[10px] text-white">
+                <span className="absolute bottom-0 left-0 rounded-br-lg rounded-tl-lg bg-black/60 px-1 text-3xs text-white">
                   {i + 1}
                 </span>
                 <button
                   type="button"
                   onClick={() => discard(page.id)}
                   aria-label={`Discard page ${i + 1}`}
-                  className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-ink"
+                  className="tap-target absolute -right-2 -top-2 grid size-6 place-items-center rounded-full border border-border bg-card text-muted-foreground hover:text-ink"
                 >
                   <X className="size-3" />
                 </button>
@@ -257,7 +274,10 @@ export function ScanCamera({
           size="sm"
           disabled={!pages.length}
           className="bg-primary text-primary-foreground hover:bg-primary/90"
-          onClick={() => onDone(pages)}
+          onClick={() => {
+            for (const page of pages) handedOffRef.current.add(page);
+            onDone(pages);
+          }}
         >
           {/* The count in the label, so the action is concrete rather than a bare verb. */}
           {pages.length <= 1

@@ -1,9 +1,11 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { X } from "lucide-react";
+import { formatLastTouch } from "@/lib/relative-date";
+import { companyBrandText } from "@/lib/company-brand";
 import { runToastAction, toast } from "@/lib/toast";
 import {
   acceptScoreBump,
@@ -13,17 +15,34 @@ import {
 } from "@/actions/reminders";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
 
 const REASON_LABELS: Record<string, string> = {
+  // `JOB_CHANGE_SUGGESTION_TYPE` in lib/job-changes.ts (not imported: it reaches the db).
+  job_change_congrats: "New role",
+  awaiting_reply: "No reply yet",
+  keep_in_touch: "Keep in touch",
   dormant_high_value: "Dormant",
   linkedin_thread_quiet: "LinkedIn quiet",
   post_event: "Post-event",
   score_bump: "Score bump",
 };
 
+/** One line on what acting on each kind of suggestion does, under the reason pill. */
+const NEXT_STEP: Record<string, string> = {
+  job_change_congrats: "A short congratulations lands best in the first few weeks.",
+  dormant_high_value: "A quick check-in keeps this relationship warm.",
+  linkedin_thread_quiet: "Pick the LinkedIn conversation back up.",
+  post_event: "Follow up while the introduction is still fresh.",
+  score_bump: "Orbit thinks this relationship has grown closer.",
+};
+
 const REASON_STYLES: Record<string, string> = {
+  job_change_congrats: "bg-indigo-500/15 text-indigo-800 dark:text-indigo-200",
+  awaiting_reply: "bg-rose-500/15 text-rose-800 dark:text-rose-200",
+  keep_in_touch: "bg-teal-500/15 text-teal-800 dark:text-teal-200",
   dormant_high_value: "bg-amber-500/15 text-amber-800 dark:text-amber-200",
   linkedin_thread_quiet: "bg-sky-500/15 text-sky-800 dark:text-sky-200",
   post_event: "bg-violet-500/15 text-violet-800 dark:text-violet-200",
@@ -38,6 +57,8 @@ export function SuggestionRow({
   contactName,
   contactTitle,
   contactCompany,
+  contactAvatarUrl,
+  lastInteractionAt,
   tier,
 }: {
   id: string;
@@ -47,6 +68,8 @@ export function SuggestionRow({
   contactName: string;
   contactTitle?: string | null;
   contactCompany?: string | null;
+  contactAvatarUrl?: string | null;
+  lastInteractionAt?: Date | string | null;
   tier?: "inner" | "mid" | "outer";
 }) {
   const router = useRouter();
@@ -54,38 +77,73 @@ export function SuggestionRow({
 
   const reasonLabel = REASON_LABELS[suggestionType] ?? "Suggestion";
   const isScoreBump = suggestionType === "score_bump";
-  const subtitle = [contactTitle, contactCompany].filter(Boolean).join(" · ");
+  // Dormant and quiet-thread descriptions already state how long it has been.
+  const lastTouch =
+    lastInteractionAt && !/last (in touch|touch|activity)/i.test(description ?? "")
+    ? formatLastTouch(new Date(lastInteractionAt))
+    : null;
+  const nextStep = NEXT_STEP[suggestionType];
+  const companyBrand = companyBrandText(contactCompany);
 
   return (
     <div className="rounded-xl border border-border/60 bg-card p-3">
       <div className="flex items-start justify-between gap-3">
+        <ContactAvatar
+          contactId={contactId}
+          fullName={contactName}
+          profileImageUrl={contactAvatarUrl}
+          size="sm"
+          className="mt-0.5"
+        />
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            {tier && <ClosenessTierBadge tier={tier} dotOnly />}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {contactId ? (
-              <Link
+              <IntentLink
                 href={`/contacts/${contactId}`}
                 className="font-medium text-primary hover:underline"
               >
                 {contactName}
-              </Link>
+              </IntentLink>
             ) : (
               <p className="font-medium text-ink">{contactName}</p>
             )}
+            {tier && <ClosenessTierBadge tier={tier} />}
             <span
               className={cn(
-                "rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide",
+                "rounded-full px-2 py-0.5 text-3xs font-medium uppercase tracking-wide",
                 REASON_STYLES[suggestionType] ?? "bg-muted text-muted-foreground"
               )}
             >
               {reasonLabel}
             </span>
           </div>
-          {subtitle && (
-            <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
+          {(contactTitle || contactCompany) && (
+            <p className="mt-0.5 text-sm">
+              {contactCompany && (
+                <span
+                  className={cn("font-semibold", companyBrand?.className)}
+                  style={companyBrand?.style}
+                >
+                  {contactCompany}
+                </span>
+              )}
+              {contactTitle && contactCompany ? (
+                <span className="text-muted-foreground"> · </span>
+              ) : null}
+              {contactTitle && (
+                <span className="text-xs text-muted-foreground">{contactTitle}</span>
+              )}
+            </p>
           )}
           {description && (
-            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+            <p className="mt-1.5 text-sm text-ink/80">{description}</p>
+          )}
+          {(nextStep || lastTouch) && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {nextStep}
+              {nextStep && lastTouch ? " " : ""}
+              {lastTouch ? `Last in touch ${lastTouch}.` : ""}
+            </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {isScoreBump ? (
@@ -136,18 +194,19 @@ export function SuggestionRow({
               </Button>
             )}
             {contactId && (
-              <Link
+              <IntentLink
                 href={`/contacts/${contactId}`}
                 className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-8")}
               >
                 Open contact
-              </Link>
+              </IntentLink>
             )}
           </div>
         </div>
         <Button
           size="icon"
           variant="ghost"
+          aria-label={`Dismiss suggestion for ${contactName}`}
           disabled={pending}
           className="shrink-0"
           onClick={() =>

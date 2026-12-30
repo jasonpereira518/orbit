@@ -15,7 +15,16 @@
 import "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { checkMigrationTarget, databaseHost, validateEnv } from "../src/lib/env";
-import { getDb, reconcileSchema } from "../src/db";
+import { readFileSync } from "node:fs";
+import {
+  BUILD_MIGRATION_LOCK_WAIT_MS,
+  RUNTIME_MIGRATION_LOCK_WAIT_MS,
+  applyScaleSchema,
+  getDb,
+  isSqlError,
+  reconcileSchema,
+  type SchemaFailure,
+} from "../src/db";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -67,17 +76,19 @@ function targetChecks() {
     checkMigrationTarget({ DATABASE_URL: urlFor(PROD), PRODUCTION_DB_HOST: PROD }, { vercelEnv: undefined }).allowed === true
   );
 
-  // The deliberate non-fail-closed case: refusing every preview build until a new variable
-  // exists breaks previews to prevent a hypothetical, and a broken preview pipeline is how
-  // guards get deleted.
+  // Fail-closed: a non-production Vercel build that cannot prove what it points at refuses
+  // to migrate. Guessing here means DDL and backfills against live customer data.
   const unarmed = checkMigrationTarget({ VERCEL: "1", DATABASE_URL: urlFor(PROD) }, { vercelEnv: "preview" });
-  check("without PRODUCTION_DB_HOST it allows but reports itself unarmed",
-    unarmed.allowed === true && unarmed.unarmed === true && unarmed.reason.includes("PRODUCTION_DB_HOST"));
+  check("without PRODUCTION_DB_HOST a preview build is refused",
+    unarmed.allowed === false && unarmed.unarmed === true && unarmed.reason.includes("PRODUCTION_DB_HOST"));
+
+  check("an unparseable DATABASE_URL is refused",
+    checkMigrationTarget({ VERCEL: "1", DATABASE_URL: "not-a-url", PRODUCTION_DB_HOST: PROD }, { vercelEnv: "preview" }).allowed === false);
 
   check(
-    "check-env warns about the unarmed guard in preview",
+    "check-env errors about the unarmed guard in preview",
     validateEnv({ DATABASE_URL: urlFor(BRANCH), NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: "pk_test_x", CLERK_SECRET_KEY: "sk_test_x", ENCRYPTION_SECRET: "x".repeat(40) }, { vercelEnv: "preview" })
-      .warnings.some((w) => w.includes("PRODUCTION_DB_HOST"))
+      .errors.some((e) => e.includes("PRODUCTION_DB_HOST"))
   );
 }
 
@@ -90,22 +101,26 @@ async function leaseChecks() {
     rowsOf(await db.execute(sql`SELECT * FROM schema_migration_lock`)).length === 0);
 
   // Plant a live lease held by someone else and force a version mismatch, so the sweep is
-  // actually attempted rather than short-circuited by schemaIsCurrent.
+  // actually attempted rather than short-circuited by schemaIsCurrent. The lease outlasts the
+  // wait below, so only the release can let the sweep through.
   await db.execute(sql`INSERT INTO schema_migration_lock (id, holder, acquired_at, expires_at)
-    VALUES (1, 'another-builder', now(), now() + interval '30 seconds')
-    ON CONFLICT (id) DO UPDATE SET holder = 'another-builder', expires_at = now() + interval '30 seconds'`);
+    VALUES (1, 'another-builder', now(), now() + interval '5 minutes')
+    ON CONFLICT (id) DO UPDATE SET holder = 'another-builder', expires_at = now() + interval '5 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  const started = Date.now();
-  const release = setTimeout(() => {
-    void db.execute(sql`DELETE FROM schema_migration_lock WHERE holder = 'another-builder'`);
+  // Still theirs when they let go: the second builder has not taken it. How long that took says
+  // nothing, because the sweep alone can outlast the 3 s.
+  let stillTheirs = false;
+  // Awaited, because drizzle sends a query only once something waits for it.
+  const release = setTimeout(async () => {
+    const gone = await db.execute(sql`DELETE FROM schema_migration_lock WHERE holder = 'another-builder' RETURNING holder`);
+    stillTheirs = rowsOf(gone).length === 1;
   }, 3000);
 
-  const result = await reconcileSchema();
+  const result = await reconcileSchema({ lockWaitMs: 60_000, onLockTimeout: "skip" });
   clearTimeout(release);
-  const waited = Date.now() - started;
 
-  check("a live lease makes the second builder wait rather than sweep", waited >= 3000, `waited ${waited}ms`);
+  check("a live lease makes the second builder wait rather than sweep", stillTheirs, JSON.stringify(result));
   check("it sweeps once the lease is released", result.applied === true);
   check("the sweep reports no failures", result.failed.length === 0,
     result.failed.map((f) => f.statement).join("; "));
@@ -118,15 +133,68 @@ async function leaseChecks() {
     ON CONFLICT (id) DO UPDATE SET holder = 'builder-that-died', expires_at = now() - interval '55 minutes'`);
   await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
 
-  const stealStarted = Date.now();
-  const stolen = await reconcileSchema();
+  // The lock tries every two seconds, so within one second it tries once: only a lease taken then
+  // can sweep. Not timed: a sweep takes one to three seconds, by what else the machine is running.
+  const stolen = await reconcileSchema({ lockWaitMs: 1000, onLockTimeout: "skip" });
   check("an expired lease is taken immediately, not waited out",
-    Date.now() - stealStarted < 2000 && stolen.applied === true, `${Date.now() - stealStarted}ms`);
+    stolen.applied === true && !stolen.lockTimedOut, JSON.stringify(stolen));
   check("nothing failed on the stolen sweep", stolen.failed.length === 0);
+
+  // A runtime cold start meeting a builder's live lease must give up fast and not sweep.
+  await db.execute(sql`INSERT INTO schema_migration_lock (id, holder, acquired_at, expires_at)
+    VALUES (1, 'slow-builder', now(), now() + interval '5 minutes')
+    ON CONFLICT (id) DO UPDATE SET holder = 'slow-builder', expires_at = now() + interval '5 minutes'`);
+  await db.execute(sql`UPDATE schema_migrations SET version = 1 WHERE id = 1`);
+  const rtStarted = Date.now();
+  const rt = await reconcileSchema({ lockWaitMs: 1500, onLockTimeout: "skip" });
+  const rtWaited = Date.now() - rtStarted;
+  check("the runtime path gives up after its cap", rtWaited >= 1500 && rtWaited < 6000, `${rtWaited}ms`);
+  check("and serves without sweeping", rt.applied === false && rt.lockTimedOut === true, JSON.stringify(rt));
+  const version = (rowsOf(await db.execute(sql`SELECT version FROM schema_migrations WHERE id = 1`))[0] as { version: number }).version;
+  check("leaving the version for the holder to record", Number(version) === 1, String(version));
+  check("the runtime cap is at most 20 s and below the build wait",
+    RUNTIME_MIGRATION_LOCK_WAIT_MS <= 20_000 && RUNTIME_MIGRATION_LOCK_WAIT_MS < BUILD_MIGRATION_LOCK_WAIT_MS);
+  check("getDb() uses the runtime options",
+    readFileSync("src/db/index.ts", "utf8").includes(
+      'reconcileSchema({ lockWaitMs: RUNTIME_MIGRATION_LOCK_WAIT_MS, onLockTimeout: "skip" })'));
+  await db.execute(sql`DELETE FROM schema_migration_lock WHERE holder = 'slow-builder'`);
+  const restored = await reconcileSchema();
+  check("after the holder is gone the next reconcile sweeps", restored.applied === true && restored.failed.length === 0);
+}
+
+// A refusing database (Neon 402 quota) must stop the sweep at the first statement, not run
+// hundreds of them per cold start. A real SQL error (with a SQLSTATE) still only records and continues.
+async function failFastChecks() {
+  console.log("sweep fails fast on an unreachable database...");
+  const quota = Object.assign(new Error("Server error (HTTP status 402): exceeded the quota"), { code: "" });
+  let calls = 0;
+  let threw = false;
+  try {
+    await applyScaleSchema(async () => {
+      calls++;
+      throw quota;
+    });
+  } catch (err) {
+    threw = err === quota;
+  }
+  // Two expression reads swallow their own errors; the third call is the first DDL statement.
+  check("a 402 aborts the sweep", threw, `threw=${threw}`);
+  check("a 402 stops after the first DDL statement", calls <= 3, `calls=${calls}`);
+
+  const sqlErr = Object.assign(new Error("column does not exist"), { code: "42703" });
+  const failed: SchemaFailure[] = [];
+  let sqlCalls = 0;
+  await applyScaleSchema(async () => {
+    sqlCalls++;
+    throw sqlErr;
+  }, failed).catch(() => undefined);
+  check("a SQL error keeps sweeping and records failures", sqlCalls > 3 && failed.length > 1, `calls=${sqlCalls} failed=${failed.length}`);
+  check("isSqlError tells them apart", isSqlError(sqlErr) && !isSqlError(quota) && !isSqlError(new TypeError("fetch failed")));
 }
 
 async function main() {
   targetChecks();
+  await failFastChecks();
   await leaseChecks();
 
   if (failures > 0) {

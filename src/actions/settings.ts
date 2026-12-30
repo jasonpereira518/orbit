@@ -1,28 +1,52 @@
 "use server";
 
+import { getBrightDataConfig } from "@/lib/brightdata";
+import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
 import { getDb } from "@/db";
+import { clearMemoryChunkVectors } from "@/lib/memory-chunks";
 import {
-  aiSuggestions,
   contactEmbeddings,
-  contacts,
-  imports,
-  interactions,
-  reminders,
-  tags,
   userSettings,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
+import { normalizeSenderBio } from "@/lib/sender-profile";
+import { setCity } from "@/lib/career-profile-server";
+import { ensureUserSettings } from "@/lib/user-settings";
 import { encrypt } from "@/lib/crypto";
+import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/writing-instructions-store";
+import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profile";
+import { recordDraftEdit } from "@/lib/draft-edits";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
+import {
+  aiSettingsInputSchema,
+  outreachSettingsInputSchema,
+  socialLinksInputSchema,
+  themePreferenceSchema,
+} from "@/lib/settings-input";
+import { z } from "zod";
+import { deferEditLearning } from "@/lib/style-profile-defer";
+import { EDIT_LESSONS_MAX } from "@/lib/writing-instructions";
+import { draftEdits } from "@/db/schema";
+import { sanitizeWritingInstructions } from "@/lib/writing-instructions";
+import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
+import { saveChatAutoApplyFor } from "@/lib/chat-auto-apply";
+import { loadEmailSettings, saveDefaultSendProvider, saveEmailSignature } from "@/lib/email/settings";
+import { getSendCapability, type SendCapability } from "@/lib/email/sender";
+import { requireUserForSurface } from "@/lib/plan-guards";
 import {
   DATA_CATEGORY_IDS,
-  expandCategories,
+  deletionOutcome,
   getDataFootprint,
   purgeUserData,
   type DataCategory,
 } from "@/lib/user-data";
 import { getEntitlements } from "@/lib/entitlements";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { userHasApolloKey } from "@/lib/apollo";
 import { contactUsageForUser } from "@/lib/contact-writes";
 import {
@@ -35,28 +59,33 @@ import {
   resolveAiProvider,
   type AiProvider,
 } from "@/lib/ai";
-import { getAiAccessStatus, managedKeysConfigured } from "@/lib/ai-access";
+import { checkAiKey, checkDecisionKey, keyCheckOutcome } from "@/lib/ai-key-check";
+import { getAiAccessStatus, jevSwitchedOff, managedKeysConfigured } from "@/lib/ai-access";
+import { demoAccountReason } from "@/lib/demo-account";
+import { normalizeSocialLinks } from "@/lib/safe-links";
 import {
-  chooseEmbeddingKey,
-  managedEligibility,
-  type ManagedEligibility,
-} from "@/lib/managed-ai-policy";
-import { isDemoAccount } from "@/lib/demo-account";
+  applyAiKeyChange,
+  clearedKeyPatch, clearMovesEmbeddings,
+  managedEligibilityFor,
+  trackAiKeyAdded,
+} from "@/lib/ai-settings-write";
+import { track } from "@/lib/product-events";
 
 export async function getSettings() {
   const userId = await requireUserId();
-  const db = await getDb();
-  const settings = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, userId),
-  });
+  // The row `requireUserId()` just loaded (request-cached), not a second read of it. That
+  // read sat in sequence in front of everything below, so it was a full round trip on
+  // every page that shows a settings-dependent notice (chat, capture, settings, a contact).
+  // Safe because no action writes settings and then calls this in the same request.
+  const settings = await ensureUserSettings(userId);
 
   const provider = resolveAiProvider(settings?.aiProvider);
-  // Run alongside entitlements rather than after: neither depends on the other, and
-  // `userHasApolloKey` already re-derives entitlements internally for its own hosted-key
-  // check, so serializing them would only add latency.
+  // Run alongside entitlements rather than after: neither depends on the other. The Apollo
+  // check is handed the row loaded above, so it neither re-reads user_settings nor
+  // re-derives entitlements from a second copy of it. (The AI half deliberately re-reads.)
   const [entitlements, hasApolloKey, ai] = await Promise.all([
     getEntitlements(userId),
-    userHasApolloKey(userId),
+    userHasApolloKey(userId, settings),
     getAiAccessStatus(userId),
   ]);
   // Mirrors the two runtime resolvers so this card states what would actually be used:
@@ -68,6 +97,11 @@ export async function getSettings() {
   return {
     aiProvider: provider,
     aiModel: resolveAiModel(provider, settings?.aiModel),
+    /**
+     * The model this account was moved off when a default changed under it. Settings says
+     * so once, and offers the old model back; saving anything clears it.
+     */
+    aiModelMigratedFrom: settings?.aiModelMigratedFrom ?? null,
     theme: resolveThemePreference(settings?.theme),
     keys: {
       gemini: Boolean(settings?.geminiApiKeyEncrypted),
@@ -75,21 +109,38 @@ export async function getSettings() {
       anthropic: Boolean(settings?.anthropicApiKeyEncrypted),
     },
     /**
+     * The optional decision model (TypeSafe's Jev) behind the recruiter scan's filters and
+     * the chat rerank. Presence only; `switchedOff` is the `ORBIT_JEV=off` kill switch.
+     */
+    decisionModel: {
+      keySaved: Boolean(settings?.typesafeApiKeyEncrypted),
+      switchedOff: jevSwitchedOff(),
+    },
+    /**
      * The AI gate's view of this account — plan-aware, allowance-aware. Everything that says
      * "add your key" or "Orbit covers AI" renders from this, never from key presence alone.
      */
     ai,
-    // Whether "Fill from Apollo" on the contact page has anything to call — computed via
-    // the same resolver `fillContactProfileFromApollo` itself uses, not re-derived here.
+    // Whether an Apollo key is configured, via the same resolver the Apollo calls use.
     hasApolloKey,
     /**
-     * Whether voice capture will try Wispr first.
-     *
-     * Presence only, like `keys` above — this decides whether the capture panel is
-     * entitled to say "Wispr didn't answer", and a rejected key still counts as
-     * configured, since that is precisely the case worth reporting.
+     * Whether the hourly sweep keeps contacts' work history current with web searches on
+     * this account's AI key. On unless switched off; see the column in schema.ts.
      */
-    hasWisprKey: Boolean(settings?.wisprApiKeyEncrypted),
+    workHistoryAutoEnabled: (settings?.workHistoryAutoEnabled ?? 1) !== 0,
+    /**
+     * Whether Orbit's AI reads the messages a person imports (LinkedIn messages and the
+     * LinkedIn export's notes, WhatsApp and iMessage chats) to keep each contact's summary,
+     * open threads and follow-ups current: the relationship engine. On unless switched off;
+     * `user_settings.relationship_engine_enabled`.
+     */
+    messageReadingEnabled: (settings?.relationshipEngineEnabled ?? 1) !== 0,
+    /** Email insights (opt-in). Off unless switched on; see `user_settings.email_intel_enabled`. */
+    emailIntelEnabled: (settings?.emailIntelEnabled ?? 0) !== 0,
+    /** Whether chat may apply its small, reversible changes itself. Off unless switched on. */
+    chatAutoApply: (settings?.chatAutoApply ?? 0) !== 0,
+    /** Radar's Monday email. On unless switched off (Settings, or its one-click link). */
+    radarDigestEnabled: (settings?.radarDigestEnabled ?? 1) !== 0,
     /**
      * Whether AI features will run — NOT whether a key is saved. A Lifetime account on
      * Orbit's managed key is `true` with no key at all; a Lifetime account that has used its
@@ -106,9 +157,13 @@ export async function getSettings() {
           ? Boolean(settings?.geminiApiKeyEncrypted)
           : p.id === "openai"
             ? Boolean(settings?.openaiApiKeyEncrypted)
-            : Boolean(settings?.anthropicApiKeyEncrypted),
+            : p.id === "anthropic"
+              ? Boolean(settings?.anthropicApiKeyEncrypted)
+              : Boolean(settings?.openrouterApiKeyEncrypted),
       /** Orbit holds a managed key for this provider AND this account may use it. */
       managedAvailable: Boolean(ai.eligibility) && managedKeysConfigured()[p.id],
+      /** Clearing this key moves search to another provider, which drops and rebuilds its index. */
+      clearResetsSearch: clearMovesEmbeddings(p.id, settings, ai.eligibility),
     })),
     // Mirrors the plan gate in `getOutreachSendConfig` / `getApolloApiKey`: Orbit's shared
     // keys only count as configured when the plan actually permits hosted sends, so the
@@ -117,6 +172,9 @@ export async function getSettings() {
       apollo:
         Boolean(settings?.apolloApiKeyEncrypted) ||
         (hostedEnrichment && Boolean(process.env.APOLLO_API_KEY)),
+      brightdata:
+        Boolean(settings?.brightDataApiKeyEncrypted) || getBrightDataConfig().isConfigured,
+      brightDataZone: settings?.brightDataZone || getBrightDataConfig().zone,
       resend:
         Boolean(settings?.resendApiKeyEncrypted) ||
         (hostedSending && Boolean(process.env.RESEND_API_KEY)),
@@ -145,6 +203,9 @@ export async function getSettings() {
       canUseSync: entitlements.canUseSync,
       canUseExtension: entitlements.canUseExtension,
     },
+    senderBio: settings?.senderBio || "",
+    /** What the LinkedIn export imports wrote about the user; null when nothing was imported. */
+    careerProfile: settings?.careerProfile ?? null,
     socialLinks: {
       linkedin: settings?.socialLinks?.linkedin || "",
       twitter: settings?.socialLinks?.twitter || "",
@@ -156,8 +217,46 @@ export async function getSettings() {
   };
 }
 
+/**
+ * Save how the user describes themselves. Fed to every message Orbit drafts for them.
+ *
+ * Normalizing on the way in rather than at each read site: this is pasted straight into
+ * prompts, where an embedded newline ends the block and turns the remainder into what looks
+ * like a fresh instruction.
+ */
+export async function saveSenderBio(bio: string) {
+  const userId = await requireUserId();
+  const db = await getDb();
+  const senderBio = normalizeSenderBio(bio);
+
+  await db
+    .insert(userSettings)
+    .values({ userId, senderBio })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { senderBio, updatedAt: new Date() },
+    });
+
+  revalidatePath("/settings");
+  return { senderBio: senderBio ?? "" };
+}
+
+/**
+ * The city Radar looks for events in. Stored as `career_profile.city`, apart from the
+ * `profile.location` an import writes, so removing imported details never clears it.
+ */
+export async function saveCity(input: string) {
+  const userId = await requireUserId();
+  const city = await setCity(userId, input);
+  revalidatePath("/settings");
+  return { city: city ?? "" };
+}
+
 export async function saveThemePreference(theme: ThemePreference) {
   const userId = await requireUserId();
+  const parsed = parseInput(themePreferenceSchema, theme, "settings.save-theme-preference");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  theme = parsed.value;
   const db = await getDb();
 
   await db
@@ -169,38 +268,52 @@ export async function saveThemePreference(theme: ThemePreference) {
     });
 }
 
-/**
- * Which embedding backend a given key state would land on — the same policy function the
- * gate runs (`chooseEmbeddingKey`), so a provider switch that moves search onto a different
- * embedding space (including onto or off Orbit's managed key) is detected and the stale
- * vectors cleared.
- */
-function embeddingBackendFor(
-  provider: AiProvider,
-  settings: {
-    geminiApiKeyEncrypted: string | null;
-    openaiApiKeyEncrypted: string | null;
-    anthropicApiKeyEncrypted: string | null;
-  } | null,
-  eligibility: ManagedEligibility
-) {
-  const choice = chooseEmbeddingKey({
-    eligibility,
-    selectedProvider: provider,
-    selectedModel: "",
-    personal: {
-      gemini: Boolean(settings?.geminiApiKeyEncrypted),
-      openai: Boolean(settings?.openaiApiKeyEncrypted),
-      anthropic: Boolean(settings?.anthropicApiKeyEncrypted),
-    },
-    managed: managedKeysConfigured(),
-  });
-  return choice.ok ? choice.provider : null;
+/** The "Let chat make small changes for you" switch on the AI settings page. */
+export async function saveChatAutoApply(enabled: boolean) {
+  const userId = await requireUserId();
+  await saveChatAutoApplyFor(userId, enabled);
 }
 
-async function managedEligibilityFor(userId: string): Promise<ManagedEligibility> {
-  const { plan } = await getEntitlements(userId);
-  return managedEligibility(plan, isDemoAccount(userId));
+/**
+ * The "Read imported messages" switch on the AI settings page (the relationship engine, see
+ * `messageReadingEnabled` above). Off stops every new read: the runner, the hourly sweep and the
+ * origin pass all check the column. Messages stay on the timelines and what was already learned
+ * stays. Turned back on, the engine catches up on what arrived meanwhile.
+ */
+export async function saveMessageReadingEnabled(enabled: boolean) {
+  const userId = await requireUserId();
+  const on = enabled === true;
+  const db = await getDb();
+  await db
+    .insert(userSettings)
+    .values({ userId, relationshipEngineEnabled: on ? 1 : 0 })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { relationshipEngineEnabled: on ? 1 : 0, updatedAt: new Date() },
+    });
+  // After the response, so the switch never waits on the run route. Outside a request (a
+  // script) there is nobody waiting, so it runs inline.
+  if (on) {
+    try {
+      after(() => kickRelationshipRun(userId));
+    } catch {
+      await kickRelationshipRun(userId);
+    }
+  }
+}
+
+/** The "Keep work history current" switch on the AI settings page. */
+export async function saveWorkHistoryAutoEnabled(enabled: boolean) {
+  const userId = await requireUserId();
+  const db = await getDb();
+  const value = enabled ? 1 : 0;
+  await db
+    .insert(userSettings)
+    .values({ userId, workHistoryAutoEnabled: value })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { workHistoryAutoEnabled: value, updatedAt: new Date() },
+    });
 }
 
 export async function saveAiSettings(input: {
@@ -209,71 +322,46 @@ export async function saveAiSettings(input: {
   apiKey?: string;
 }) {
   const userId = await requireUserId();
-  const db = await getDb();
-  const existing = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, userId),
-  });
+  const parsed = parseInput(aiSettingsInputSchema, input, "settings.save-ai-settings");
+  if (!parsed.ok) return parsed;
+  input = parsed.value;
 
   const provider = resolveAiProvider(input.provider);
-  const aiModel = resolveAiModel(provider, input.model);
-  const encrypted = input.apiKey?.trim()
-    ? encrypt(input.apiKey.trim())
-    : null;
-
-  const eligibility = await managedEligibilityFor(userId);
-  const previousBackend = existing
-    ? embeddingBackendFor(resolveAiProvider(existing.aiProvider), existing, eligibility)
-    : null;
-
-  const nextKeyState = {
-    geminiApiKeyEncrypted:
-      provider === "gemini" && encrypted
-        ? encrypted
-        : (existing?.geminiApiKeyEncrypted ?? null),
-    openaiApiKeyEncrypted:
-      provider === "openai" && encrypted
-        ? encrypted
-        : (existing?.openaiApiKeyEncrypted ?? null),
-    anthropicApiKeyEncrypted:
-      provider === "anthropic" && encrypted
-        ? encrypted
-        : (existing?.anthropicApiKeyEncrypted ?? null),
-  };
-
-  if (existing) {
-    await db
-      .update(userSettings)
-      .set({
-        aiProvider: provider,
-        aiModel,
-        ...nextKeyState,
-        updatedAt: new Date(),
-      })
-      .where(eq(userSettings.userId, userId));
-  } else {
-    await db.insert(userSettings).values({
-      userId,
-      aiProvider: provider,
-      aiModel,
-      ...nextKeyState,
-    });
+  // Only a NEWLY entered key is checked; saving a model change with the key left blank
+  // costs no provider call.
+  const newKey = input.apiKey?.trim() || null;
+  let keyNote: string | null = null;
+  if (newKey) {
+    const verdict = await checkAiKey(provider, newKey);
+    const outcome = keyCheckOutcome(verdict, provider);
+    // Returned, not thrown: a thrown message is a digest in production.
+    if (!outcome.save) {
+      // The verdict is a closed word ("rejected" | "malformed"), never the key or the provider's text.
+      track("ai_key_check_failed", { provider, error_kind: verdict }, { userId });
+      return { ok: false as const, error: outcome.error };
+    }
+    keyNote = outcome.note;
   }
+  const encrypted = newKey ? encrypt(newKey) : null;
 
-  const nextBackend = embeddingBackendFor(provider, nextKeyState, eligibility);
-  if (
-    previousBackend &&
-    nextBackend &&
-    previousBackend !== nextBackend
-  ) {
-    // Different embedding spaces can't be compared — clear stale vectors.
-    await db
-      .delete(contactEmbeddings)
-      .where(eq(contactEmbeddings.userId, userId));
-  }
+  const { embeddingReset } = await applyAiKeyChange({
+    userId,
+    provider,
+    model: input.model,
+    encryptedKey: encrypted,
+  });
+
+  // A run parked in waiting_key resumes as soon as AI can run again.
+  // Lazy: every page that reads settings imports this file, and the engine is only needed here.
+  if (newKey) after(async () => (await import("@/lib/relationship-engine/runner")).kickRelationshipRun(userId));
 
   revalidatePath("/settings");
   revalidatePath("/chat");
-  return { ok: true, embeddingReset: Boolean(previousBackend && nextBackend && previousBackend !== nextBackend) };
+  return {
+    ok: true as const,
+    embeddingReset,
+    keyNote,
+  };
 }
 
 export async function clearApiKey(provider?: AiProvider) {
@@ -284,67 +372,221 @@ export async function clearApiKey(provider?: AiProvider) {
   });
   const active = resolveAiProvider(provider || existing?.aiProvider);
 
-  const patch =
-    active === "gemini"
-      ? { geminiApiKeyEncrypted: null }
-      : active === "openai"
-        ? { openaiApiKeyEncrypted: null }
-        : { anthropicApiKeyEncrypted: null };
+  const patch = clearedKeyPatch(active);
 
   await db
     .update(userSettings)
     .set({ ...patch, updatedAt: new Date() })
     .where(eq(userSettings.userId, userId));
-  revalidatePath("/settings");
+
+  // Clearing a key can move embeddings to another provider — an Anthropic account falls
+  // back from OpenAI to Gemini. Vectors from two providers cannot be compared, so stale ones
+  // go, by the same rule `saveAiSettings` applies when a save changes the backend.
+  let embeddingReset = false;
+  if (existing) {
+    // Eligibility matters: on Lifetime, clearing a key can move search onto Orbit's managed key.
+    embeddingReset = clearMovesEmbeddings(active, existing, await managedEligibilityFor(userId));
+    if (embeddingReset) {
+      await db.delete(contactEmbeddings).where(eq(contactEmbeddings.userId, userId));
+      await clearMemoryChunkVectors(userId);
+    }
+  }
+
+  revalidatePathIfRequestScoped("/settings");
+  return { ok: true as const, embeddingReset };
 }
 
 /**
- * Store or clear the Wispr transcription key.
- *
- * Its own action rather than a field on `saveAiSettings`, because Wispr is not an
- * `AiProvider`: it transcribes and never completes, so it takes no part in provider or
- * model selection and none of that action's re-indexing logic applies to it.
- *
- * An empty string clears the key; `undefined` leaves it untouched. That asymmetry is what
- * lets the settings form send the field unconditionally without wiping a stored key every
- * time an unrelated control is saved.
+ * The user's standing notes on how answers and drafts should read — the second box in the
+ * chat Context sheet. Applied to chat and to the draft-writing features by the callers that
+ * own those requests; nothing here decides where it applies. See `writing-instructions.ts`.
  */
-export async function saveVoiceSettings(input: { wisprApiKey?: string }) {
+export async function getWritingInstructions() {
   const userId = await requireUserId();
   const db = await getDb();
-  const existing = await db.query.userSettings.findFirst({
+  const [text, row] = await Promise.all([
+    loadOwnWritingInstructions(userId),
+    db.query.userSettings.findFirst({
+      where: eq(userSettings.userId, userId),
+      columns: { writingStyleProfile: true, writingEditLessons: true },
+    }),
+  ]);
+  // null = not learned yet, "" = turned off, text = what drafts are told.
+  return { text, styleProfile: row?.writingStyleProfile ?? null, editLessons: row?.writingEditLessons ?? null };
+}
+
+const draftOutcomeInput = z.object({
+  surface: z.enum(["chat", "compose", "follow_up", "outreach"]),
+  kind: z.enum(["email", "linkedin", "other"]),
+  aiText: z.string().max(20_000),
+  finalText: z.string().max(20_000),
+});
+
+/**
+ * A drafted message was sent or copied: keep Orbit's draft next to what the user used, so the
+ * changes they keep making are learned (`@/lib/draft-edits`). Called from the client at the
+ * moment of use; both texts are the user's own data and capped server-side. Never throws: a
+ * failed record must not get in the way of the send it follows.
+ */
+export async function recordDraftOutcome(input: z.input<typeof draftOutcomeInput>) {
+  try {
+    const userId = await requireUserId();
+    const parsed = parseInput(draftOutcomeInput, input, "settings.recordDraftOutcome");
+    if (!parsed.ok) return parsed;
+    const due = await recordDraftEdit(userId, parsed.value);
+    if (due) deferEditLearning(userId);
+    return { ok: true as const };
+  } catch {
+    return { ok: false as const, error: "Not recorded" };
+  }
+}
+
+/**
+ * The person's edit of the rules learned from their edits. Empty turns learning off: the rules
+ * are cleared, the kept drafts are deleted, and nothing is recorded again until they turn it back
+ * on (`null`, "Turn on").
+ */
+export async function saveEditLessons(text: string | null) {
+  const userId = await requireUserId();
+  if (text !== null && typeof text !== "string") throw new Error("Invalid edit lessons");
+  const cleaned = text === null ? null : (sanitizeWritingInstructions(text) ?? "");
+  const stored = cleaned === null ? null : Array.from(cleaned).slice(0, EDIT_LESSONS_MAX).join("");
+  const db = await getDb();
+  await db
+    .insert(userSettings)
+    .values({ userId, writingEditLessons: stored, writingEditLessonsUpdatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { writingEditLessons: stored, writingEditLessonsUpdatedAt: new Date() },
+    });
+  if (stored === "") await db.delete(draftEdits).where(eq(draftEdits.userId, userId));
+  return { ok: true as const, editLessons: stored };
+}
+
+/**
+ * Re-read the user's sent mail and rewrite the learned style (`@/lib/writing-style-profile`).
+ * Also how a cleared profile is turned back on. One model call, so it spends a `draft` unit.
+ */
+export async function refreshStyleProfile() {
+  const userId = await requireUserId();
+  await consumeBucket("draft", userId, RATE_LIMITS.draft);
+  return buildStyleProfile(userId);
+}
+
+/**
+ * The person's edit of the learned style: from then on it is their text (a refresh replaces
+ * it). Empty clears it, and a cleared profile is never rebuilt on its own.
+ */
+export async function saveStyleProfile(text: string) {
+  const userId = await requireUserId();
+  if (typeof text !== "string") throw new Error("Invalid style profile");
+  const cleaned = sanitizeWritingInstructions(text);
+  const stored = cleaned ? Array.from(cleaned).slice(0, STYLE_PROFILE_MAX).join("") : "";
+  const db = await getDb();
+  await db
+    .insert(userSettings)
+    .values({ userId, writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() },
+    });
+  return { ok: true as const, styleProfile: stored };
+}
+
+/** Saves the notes, or clears them for empty/whitespace-only text. Returns what was stored. */
+export async function saveWritingInstructions(text: string) {
+  const userId = await requireUserId();
+  if (typeof text !== "string") throw new Error("Invalid writing instructions");
+  const stored = await saveWritingInstructionsFor(userId, text);
+  return { ok: true as const, text: stored };
+}
+
+/** The Email settings section: signature, and the mailbox Orbit sends from. */
+export async function getEmailSettings(): Promise<{ signature: string | null; capability: SendCapability }> {
+  const userId = await requireUserForSurface("settings.email");
+  const [{ signature }, capability] = await Promise.all([loadEmailSettings(userId), getSendCapability(userId)]);
+  return { signature, capability };
+}
+
+/** Which connected mailbox sends by default when more than one can. Null = automatic. */
+export async function saveDefaultSendProviderAction(provider: "gmail" | "outlook" | null): Promise<SendCapability> {
+  const userId = await requireUserForSurface("settings.email");
+  await saveDefaultSendProvider(userId, provider === "gmail" || provider === "outlook" ? provider : null);
+  return getSendCapability(userId);
+}
+
+export async function saveEmailSignatureAction(text: string): Promise<{ ok: true; signature: string | null }> {
+  const userId = await requireUserForSurface("settings.email");
+  if (typeof text !== "string") throw new Error("Invalid signature");
+  return { ok: true, signature: await saveEmailSignature(userId, text) };
+}
+
+/**
+ * The decision model's key (TypeSafe's Jev). Its own action, not a branch of
+ * `saveAiSettings`: TypeSafe is not a chat provider, so saving it changes no provider, no
+ * model and no embedding space — it only lets the steps in `src/lib/decisions/` run.
+ */
+export async function saveDecisionKey(apiKey: string) {
+  const userId = await requireUserId();
+  const key = apiKey.trim();
+  if (!key) return { ok: false as const, error: "Paste a TypeSafe key first" };
+
+  const verdict = await checkDecisionKey(key);
+  const outcome = keyCheckOutcome(verdict, "typesafe");
+  // Returned, not thrown: a thrown message is a digest in production.
+  if (!outcome.save) {
+    track("ai_key_check_failed", { provider: "typesafe", error_kind: verdict }, { userId });
+    return { ok: false as const, error: outcome.error };
+  }
+
+  const encrypted = encrypt(key);
+  const db = await getDb();
+  const before = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
+    columns: { typesafeApiKeyEncrypted: true, createdAt: true },
   });
+  await db
+    .insert(userSettings)
+    .values({ userId, typesafeApiKeyEncrypted: encrypted })
+    .onConflictDoUpdate({
+      target: userSettings.userId,
+      set: { typesafeApiKeyEncrypted: encrypted, updatedAt: new Date() },
+    });
 
-  const trimmed = input.wisprApiKey?.trim();
-  const wisprApiKeyEncrypted =
-    input.wisprApiKey === undefined
-      ? (existing?.wisprApiKeyEncrypted ?? null)
-      : trimmed
-        ? encrypt(trimmed)
-        : null;
-
-  if (existing) {
-    await db
-      .update(userSettings)
-      .set({ wisprApiKeyEncrypted, updatedAt: new Date() })
-      .where(eq(userSettings.userId, userId));
-  } else {
-    await db.insert(userSettings).values({ userId, wisprApiKeyEncrypted });
+  // The decision key is a personal key too (`ai_key_added`, provider "typesafe"), but it does not
+  // make chat AI ready, so it does not stamp `user_settings.ai_key_added_at`.
+  if (!before?.typesafeApiKeyEncrypted) {
+    await trackAiKeyAdded(userId, "typesafe", before?.createdAt ?? new Date());
   }
 
   revalidatePath("/settings");
+  return { ok: true as const, keyNote: outcome.note };
+}
+
+export async function clearDecisionKey() {
+  const userId = await requireUserId();
+  const db = await getDb();
+  await db
+    .update(userSettings)
+    .set({ typesafeApiKeyEncrypted: null, updatedAt: new Date() })
+    .where(eq(userSettings.userId, userId));
+  revalidatePathIfRequestScoped("/settings");
   return { ok: true as const };
 }
 
 export async function saveOutreachSettings(input: {
   apolloApiKey?: string;
+  brightDataApiKey?: string;
+  brightDataZone?: string;
   resendApiKey?: string;
   twilioAccountSid?: string;
   twilioAuthToken?: string;
   twilioFromNumber?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(outreachSettingsInputSchema, input, "settings.save-outreach-settings");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
   const db = await getDb();
   const existing = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
@@ -354,6 +596,10 @@ export async function saveOutreachSettings(input: {
     apolloApiKeyEncrypted: input.apolloApiKey?.trim()
       ? encrypt(input.apolloApiKey.trim())
       : (existing?.apolloApiKeyEncrypted ?? null),
+    brightDataApiKeyEncrypted: input.brightDataApiKey?.trim()
+      ? encrypt(input.brightDataApiKey.trim())
+      : (existing?.brightDataApiKeyEncrypted ?? null),
+    brightDataZone: input.brightDataZone?.trim() || (existing?.brightDataZone ?? null),
     resendApiKeyEncrypted: input.resendApiKey?.trim()
       ? encrypt(input.resendApiKey.trim())
       : (existing?.resendApiKeyEncrypted ?? null),
@@ -390,14 +636,14 @@ export async function saveSocialLinks(input: {
   website?: string;
 }) {
   const userId = await requireUserId();
+  const parsed = parseInput(socialLinksInputSchema, input, "settings.save-social-links");
+  if (!parsed.ok) return parsed;
+  // Checked here, not only in the field: the stored value becomes a link on the sun's
+  // inspect panel, and a Server Action is reachable without this form.
+  const normalized = normalizeSocialLinks(parsed.value);
+  if (!normalized.ok) return normalized;
+  const socialLinks = normalized.links;
   const db = await getDb();
-
-  const socialLinks = {
-    linkedin: input.linkedin?.trim() || undefined,
-    twitter: input.twitter?.trim() || undefined,
-    github: input.github?.trim() || undefined,
-    website: input.website?.trim() || undefined,
-  };
 
   await db
     .insert(userSettings)
@@ -409,44 +655,9 @@ export async function saveSocialLinks(input: {
 
   revalidatePath("/settings");
   revalidatePath("/graph");
-  return { ok: true };
+  return { ok: true as const, links: socialLinks };
 }
 
-export async function exportAllData() {
-  const userId = await requireUserId();
-  const db = await getDb();
-
-  const [
-    contactRows,
-    interactionRows,
-    reminderRows,
-    tagRows,
-    importRows,
-    suggestionRows,
-  ] = await Promise.all([
-    db.query.contacts.findMany({
-      where: eq(contacts.userId, userId),
-      with: { contactTags: { with: { tag: true } } },
-    }),
-    db.query.interactions.findMany({ where: eq(interactions.userId, userId) }),
-    db.query.reminders.findMany({ where: eq(reminders.userId, userId) }),
-    db.query.tags.findMany({ where: eq(tags.userId, userId) }),
-    db.query.imports.findMany({ where: eq(imports.userId, userId) }),
-    db.query.aiSuggestions.findMany({
-      where: eq(aiSuggestions.userId, userId),
-    }),
-  ]);
-
-  return {
-    exportedAt: new Date().toISOString(),
-    contacts: contactRows,
-    interactions: interactionRows,
-    reminders: reminderRows,
-    tags: tagRows,
-    imports: importRows,
-    suggestions: suggestionRows,
-  };
-}
 
 /** Row counts per category, for the delete dialog. */
 export async function getDeletableDataFootprint() {
@@ -470,28 +681,30 @@ export async function deleteAllData(categories?: readonly DataCategory[]) {
     only = categories.filter((c): c is DataCategory =>
       (DATA_CATEGORY_IDS as string[]).includes(c)
     );
-    if (only.length === 0) return { deleted: [] as DataCategory[] };
+    if (only.length === 0) return { deleted: [] as DataCategory[], pending: [] as DataCategory[] };
   }
 
-  await purgeUserData(userId, only ? { only } : {});
+  const result = await deletionOutcome(() => purgeUserData(userId, only ? { only } : {}));
 
   revalidatePath("/");
   revalidatePath("/contacts");
   revalidatePath("/settings");
   revalidatePath("/outreach");
 
-  return {
-    deleted: only ? [...expandCategories(only)] : [...DATA_CATEGORY_IDS],
-  };
+  return result;
 }
 
 /** Everything the settings billing card needs, in one round trip. */
 export async function getPlanOverview() {
   const userId = await requireUserId();
-  const [entitlements, usage] = await Promise.all([
+  const [entitlements, usage, planConfig] = await Promise.all([
     getEntitlements(userId),
     contactUsageForUser(userId),
+    getEffectivePlanConfig(),
   ]);
 
-  return { entitlements, usage };
+  // `planConfig`: the effective plan table, so plan copy follows an admin's plan rules.
+  return { entitlements, usage, demoAccount: demoAccountReason(userId), planConfig };
 }
+
+

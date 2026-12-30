@@ -81,6 +81,7 @@ async function seed() {
   await db.insert(schema.contactTags).values({ contactId: contact.id, tagId: tag.id });
 
   await db.insert(schema.userGoals).values({ userId: USER, text: "meet more people" });
+  await db.insert(schema.chatMemories).values({ userId: USER, text: "raising a seed round" });
 
   const [feedbackRow] = await db
     .insert(schema.feedback)
@@ -102,10 +103,40 @@ async function seed() {
     byteSize: 5,
   });
 
+  // The conversation on it — every row carries the reporter's id, operator replies included.
+  await db.insert(schema.feedbackMessages).values({
+    feedbackId: feedbackRow.id,
+    userId: USER,
+    author: "operator",
+    body: "the operator's reply to them",
+  });
+
   await db.insert(schema.gateEvents).values({
     userId: USER,
     feature: "contacts",
     plan: "free",
+  });
+
+  // v181 telemetry and identity links. product_events is deleted with "activity"; the waitlist
+  // row an account came from is deleted on a full purge (the waitlist notice promises that once
+  // someone has been let in), and the invite ledger row is anonymised rather than deleted.
+  await db.insert(schema.productEvents).values({
+    id: randomUUID(),
+    name: "capture_saved",
+    surface: "web",
+    actor: "user",
+    userId: USER,
+    properties: { source_kind: "text" },
+  });
+  await db.insert(schema.interestListSignups).values({
+    email: `${USER}@example.test`,
+    unsubscribeToken: `${USER}-unsub`,
+    userId: USER,
+  });
+  await db.insert(schema.siteInvites).values({
+    email: `${USER}@example.test`,
+    acceptedUserId: USER,
+    source: "waitlist",
   });
 
   // Anonymised rather than deleted on purge — see `purgeUserData`. The count below is
@@ -117,6 +148,31 @@ async function seed() {
     userId: USER,
     mrrDeltaCents: 500,
     effectiveAt: now,
+  });
+
+  // Pricing v2 credit ledger: a pack (money, so anonymised like billing_events), the lock
+  // row, an in-flight hold and a monthly meter (all deleted).
+  await db.insert(schema.creditGrants).values({
+    userId: USER,
+    kind: "pack",
+    grantKey: `${USER}-pack`,
+    microsGranted: 2_500_000,
+    microsRemaining: 1_000_000,
+    amountCents: 500,
+    stripeRef: `cs_${USER}`,
+  });
+  await db.insert(schema.creditAccounts).values({ userId: USER });
+  await db.insert(schema.creditHolds).values({
+    userId: USER,
+    micros: 20_000,
+    operation: "chat.answer",
+    expiresAt: new Date(now.getTime() + 60_000),
+  });
+  await db.insert(schema.planMeterUsage).values({
+    userId: USER,
+    meter: "hosted_enrichment",
+    periodKey: "2026-09",
+    used: 3,
   });
 
   await db.insert(schema.closenessCohorts).values({
@@ -135,6 +191,32 @@ async function seed() {
     },
     contactCount: 1,
   });
+
+  // Email insights: a thread and the event read from it. Derived from the user's mail, so
+  // both must leave with an insights delete.
+  const [emailThread] = await db
+    .insert(schema.emailThreads)
+    .values({
+      userId: USER,
+      threadId: "smoke-purge-thread",
+      lastMessageId: "smoke-purge-message",
+      subject: "Thank you for applying",
+      participants: ["no-reply@example.com"],
+      decision: "ats_rule",
+      status: "done",
+    })
+    .returning();
+  await db.insert(schema.emailEvents).values({
+    userId: USER,
+    threadRowId: emailThread.id,
+    kind: "process_update",
+    stage: "applied",
+    occurredAt: now,
+    summary: "Applied",
+    evidenceQuote: "We have received your application.",
+  });
+  // The person's corrections to the Recruiting board: a company named in that mail.
+  await db.insert(schema.recruitingOverrides).values({ userId: USER, companyKey: "stripe", hiddenAt: now });
 
   const [interaction] = await db
     .insert(schema.interactions)
@@ -197,6 +279,16 @@ async function seed() {
     engine: "whisper",
   });
 
+  // The Deepgram usage meter (v89). Tied to the same session id as the segment above —
+  // the unique index on `session_id` is what makes a meeting's usage one row that grows.
+  await db.insert(schema.speechUsage).values({
+    userId: USER,
+    kind: "meeting",
+    seconds: 60,
+    source: "stream",
+    sessionId: meetingRow.id,
+  });
+
   // Cascade-covered (from `contacts` / `interactions`), seeded anyway: the cascade is the
   // thing under test, and an unseeded table proves nothing about it.
   await db.insert(schema.contactBriefs).values({
@@ -226,6 +318,17 @@ async function seed() {
     source: "extension",
   });
 
+  // Cascade-covered (from `contacts`), seeded anyway: the job-movement log.
+  await db.insert(schema.contactCareerMoves).values({
+    userId: USER,
+    contactId: contact.id,
+    kind: "joined",
+    fromOrg: "Initech",
+    toOrg: "Acme",
+    source: "web",
+    dedupeKey: "purge-smoke-move",
+  });
+
   await db.insert(schema.actionItems).values({
     userId: USER,
     contactId: contact.id,
@@ -233,6 +336,10 @@ async function seed() {
     text: "send them the deck",
     itemHash: "action-item-hash",
   });
+
+  // The relationship engine's per-contact digest and the run that produced it.
+  await db.insert(schema.relationshipDigests).values({ userId: USER, contactId: contact.id, summary: "Talks about the deck." });
+  await db.insert(schema.relationshipRuns).values({ userId: USER, status: "done" });
 
   await db.insert(schema.interactionMentions).values({
     userId: USER,
@@ -335,6 +442,15 @@ async function seed() {
     payload: {} as never,
   });
 
+  await db.insert(schema.importFiles).values({
+    importId: importJob.id,
+    userId: USER,
+    path: "Invitations.csv",
+    byteSize: 1,
+    role: "parsed",
+    gz: "",
+  });
+
   await db.insert(schema.calendarSubscriptions).values({
     userId: USER,
     icsUrl: "https://example.test/feed.ics",
@@ -369,6 +485,57 @@ async function seed() {
     title: "Reach out",
   });
 
+  // Radar: a live recommendation (cascades from contacts), a "not for this person" that
+  // must not outlive the account, and a run ledger row, which has no FK at all.
+  await db.insert(schema.recommendations).values({
+    userId: USER,
+    contactId: contact.id,
+    kind: "reconnect",
+    score: 30,
+    bucket: "later",
+    expiresAt: new Date(Date.now() + 7 * 86_400_000),
+    inputsHash: "h",
+  });
+  await db.insert(schema.recommendationFeedback).values({
+    userId: USER,
+    contactId: contact.id,
+    action: "never",
+  });
+  await db.insert(schema.radarRuns).values({ userId: USER, trigger: "manual" });
+  await db.insert(schema.userProjects).values({ userId: USER, title: "Smoke project", detectedFrom: "manual" });
+  await db.insert(schema.radarOpportunities).values({ userId: USER, kind: "event", title: "Smoke meetup", dedupeKey: "smoke-purge-opportunity" });
+  await db.insert(schema.pushSubscriptions).values({ userId: USER, endpoint: "https://push.example.com/smoke-purge", p256dh: "smoke-key", auth: "smoke-auth" });
+  await db.insert(schema.contactSignals).values({
+    userId: USER,
+    contactId: contact.id,
+    kind: "linkedin_activity",
+    occurredAt: new Date(),
+    source: "linkedin",
+    payload: { excerpt: "Shipped our new API today", network: "linkedin", url: null },
+    dedupeHash: "smoke-purge-signal",
+  });
+
+  // Background AI still in flight at a provider when the account went.
+  await db.insert(schema.aiBatchJobs).values({
+    userId: USER,
+    operation: "relationship.digest",
+    provider: "gemini",
+    model: "gemini-3.5-flash",
+    keyOwner: "user",
+    providerBatchId: "batches/smoke-purge",
+    requestCount: 1,
+    payload: { items: [] },
+  });
+
+  // A remembered AI answer: a recruiter verdict, a profile read or a draft — prose derived
+  // from this person's mail and contacts, so it goes with their data.
+  await db.insert(schema.aiResultCache).values({
+    userId: USER,
+    operation: "followup.draft",
+    inputHash: "smoke-purge-hash",
+    result: { v: "Great catching up last week — here is the deck I promised." },
+  });
+
   await db.insert(schema.outreachCampaigns).values({ userId: USER, name: "Campaign" });
 
   await db.insert(schema.contactEmbeddings).values({
@@ -377,6 +544,27 @@ async function seed() {
     sourceType: "note",
     embedding: [0.1, 0.2],
     content: "embedded note content",
+  });
+
+  // A passage of the user's own note. Derived data, but derived from the most personal text
+  // in the product — a deletion that left these behind would leave the notes behind.
+  await db.insert(schema.memoryChunks).values({
+    userId: USER,
+    sourceKind: "interaction",
+    sourceId: interaction.id,
+    contactId: contact.id,
+    contactIds: [contact.id],
+    occurredAt: new Date(),
+    chunkIndex: 0,
+    content: "2026-03-12 · Note · Ada Lovelace\nShe is raising a Series A.",
+    contentHash: "smoke-purge-memory-chunk-hash",
+  });
+
+  await db.insert(schema.embeddingFailures).values({
+    userId: USER,
+    sourceType: "meeting",
+    sourceId: `cal:evt-unembeddable:${contact.id}`,
+    errorKind: "other",
   });
 
   const [recruiter] = await db
@@ -400,6 +588,13 @@ async function seed() {
   // The recruiter scan's watermark, kept separate from `gmail_connections` on purpose but
   // no less user data than anything else here.
   await db.insert(schema.recruiterScanState).values({ userId: USER });
+  await db.insert(schema.recruiterContactUnlocks).values({
+    userId: USER,
+    recruiterId: recruiter.id,
+    costCredits: 1,
+  });
+  await db.insert(schema.cloudNoteSources).values({ userId: USER, provider: "google", cursor: "c1" });
+  await db.insert(schema.cloudNoteFiles).values({ userId: USER, provider: "google", fileId: "doc-1", name: "1:1 notes" });
 
   // Duplicate-prevention rows. `contact_merges` is the one that matters most here: it has
   // no foreign key to either contact (the losing contact's row is deleted by design), so
@@ -421,6 +616,22 @@ async function seed() {
     contactBId: contact.id < otherContact.id ? otherContact.id : contact.id,
     reason: "Same full name",
     confidence: 0.6,
+  });
+  await db.insert(schema.draftEdits).values({
+    userId: USER,
+    surface: "chat",
+    kind: "email",
+    aiText: "Hi Ada, good to see you.",
+    finalText: "Hey Ada, good to see you.",
+  });
+  await db.insert(schema.contactChanges).values({
+    userId: USER,
+    contactId: contact.id,
+    field: "company",
+    before: "Analytical Engines",
+    after: "Babbage & Co",
+    source: "job_move",
+    status: "suggested",
   });
   await db.insert(schema.contactMerges).values({
     userId: USER,
@@ -483,6 +694,31 @@ async function seed() {
     authKind: "api_key",
     apiKeyEncrypted: "ciphertext-luma-key",
   });
+  // Same class of secret as the rows above, for a connector that is not Gmail or Outlook.
+  await db.insert(schema.connectorConnections).values({
+    userId: USER,
+    connectorId: "hubspot",
+    authKind: "oauth2",
+    accessTokenEncrypted: "ciphertext-hubspot-access",
+    refreshTokenEncrypted: "ciphertext-hubspot-refresh",
+  });
+  // Maps this user's rows into someone else's system; must not outlive the connection.
+  await db.insert(schema.externalLinks).values({
+    userId: USER,
+    connectorId: "apple_reminders",
+    entityType: "reminder",
+    entityId: "rem-1",
+    remoteId: "remote-1",
+  });
+  // A pending write, possibly still carrying an unsent payload.
+  await db.insert(schema.connectorOutbox).values({
+    userId: USER,
+    connectorId: "apple_reminders",
+    action: "writeTask",
+    entityType: "reminder",
+    entityId: "rem-1",
+    payload: { title: "Follow up" },
+  });
 
   for (const table of [schema.gmailConnections, schema.outlookConnections]) {
     await db.insert(table).values({
@@ -493,10 +729,42 @@ async function seed() {
     });
   }
 
+  // An iCloud connection: an app-specific password rather than OAuth tokens.
+  await db.insert(schema.appleConnections).values({
+    userId: USER,
+    emailAddress: `${USER}@icloud.test`,
+    appPasswordEncrypted: "ciphertext-app-password",
+    principalUrl: "https://caldav.icloud.com/1/principal/",
+    calendarHomeUrl: "https://caldav.icloud.com/1/calendars/",
+  });
+
+  // A calendar picked off one of the connections above. No FK to any of the three connection
+  // tables by design (they are separate — see provider-connections.ts), so any uuid does.
+  const [calendarSource] = await db
+    .insert(schema.calendarSources)
+    .values({
+      userId: USER,
+      provider: "google",
+      connectionId: randomUUID(),
+      calendarId: "primary",
+    })
+    .returning();
+  await db.insert(schema.calendarEvents).values({
+    userId: USER,
+    sourceId: calendarSource.id,
+    providerEventId: "evt-1",
+    title: "Coffee",
+    startAt: new Date(),
+  });
+
   const [thread] = await db
     .insert(schema.chatThreads)
     .values({ userId: USER, title: "thread" })
     .returning();
+  await db.insert(schema.orbitVoiceSessions).values({
+    userId: USER, threadId: thread.id, expiresAt: new Date(Date.now() + 600000),
+    scope: { contacts: [[contact.id, "Ada Lovelace"]] },
+  });
   await db.insert(schema.chatMessages).values({
     threadId: thread.id,
     userId: USER,
@@ -543,6 +811,26 @@ async function seed() {
     keyHash: "0".repeat(64),
     scopes: ["read"],
   });
+  // A message an assistant drafted. It holds a body the user never sent, which is exactly
+  // the kind of content a deletion has to take with it.
+  // A queued outbound email, body included.
+  await db.insert(schema.emailSends).values({
+    userId: USER,
+    provider: "gmail",
+    fromEmail: "me@example.org",
+    to: ["friend@example.org"],
+    subject: "Hi",
+    bodyText: "Unsent body",
+    origin: "compose",
+    sendAt: new Date(),
+    rfcMessageId: "<smoke-purge@orbit>",
+  });
+  await db.insert(schema.agentSendRequests).values({
+    userId: USER,
+    toEmail: "someone@example.org",
+    body: "purge fixture",
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
   await db.insert(schema.apiIdempotencyKeys).values({
     userId: USER,
     idempotencyKey: "purge-fixture",
@@ -579,7 +867,15 @@ async function seed() {
     device: "desktop",
   });
 
-  return { recruiterId: recruiter.id };
+  // A second user's link keeps the shared row alive; a row only USER links must go.
+  await db.insert(schema.userRecruiterLinks).values({ userId: "smoke-purge-other-linker", recruiterId: recruiter.id });
+  const [soleRecruiter] = await db
+    .insert(schema.recruiters)
+    .values({ fullName: "Solo Recruiter", nameNormalized: "solo recruiter", email: "solo@example.test" })
+    .returning();
+  await db.insert(schema.userRecruiterLinks).values({ userId: USER, recruiterId: soleRecruiter.id, email: "solo@example.test" });
+
+  return { recruiterId: recruiter.id, soleRecruiterId: soleRecruiter.id };
 }
 
 async function main() {
@@ -594,7 +890,11 @@ async function main() {
     .delete(schema.billingEvents)
     .where(eq(schema.billingEvents.eventId, `${USER}-evt`))
     .catch(() => {});
-  const { recruiterId } = await seed();
+  await (await getDb())
+    .delete(schema.creditGrants)
+    .where(eq(schema.creditGrants.grantKey, `${USER}-pack`))
+    .catch(() => {});
+  const { recruiterId, soleRecruiterId } = await seed();
 
   console.log("\nSeeded");
   const seededCounts = new Map<string, number>();
@@ -642,6 +942,21 @@ async function main() {
   await ledgerDb
     .delete(schema.billingEvents)
     .where(eq(schema.billingEvents.eventId, `${USER}-evt`));
+
+  // Same rule for a credit pack: the grant survives, anonymised, and its unused credits are
+  // closed out so they stop counting as an outstanding liability.
+  const [pack] = await ledgerDb
+    .select()
+    .from(schema.creditGrants)
+    .where(eq(schema.creditGrants.grantKey, `${USER}-pack`));
+  check("credit pack survives the purge", pack !== undefined);
+  check("...with the personal link severed", pack?.userId === null);
+  check("...its paid amount intact", pack?.amountCents === 500);
+  check(
+    "...and its unused credits closed out",
+    pack?.status === "revoked" && pack.microsRemaining === 0 && pack.microsRevoked === 1_000_000
+  );
+  await ledgerDb.delete(schema.creditGrants).where(eq(schema.creditGrants.grantKey, `${USER}-pack`));
 
   // The second deliberate survivor — see `purgeUserData`. Asserting BOTH halves matters:
   // the key surviving alone would miss a purge that forgot to delete-and-recreate the row,
@@ -696,6 +1011,8 @@ async function main() {
     where: eq(schema.recruiters.id, recruiterId),
   });
   check("the shared recruiters directory survives", Boolean(survivor));
+  const sole = await db.query.recruiters.findFirst({ where: eq(schema.recruiters.id, soleRecruiterId) });
+  check("a recruiter only this user linked is deleted with them", !sole);
   await db.delete(schema.recruiters).where(eq(schema.recruiters.id, recruiterId));
 
   console.log("\nAll purge checks passed.");

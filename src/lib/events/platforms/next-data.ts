@@ -19,6 +19,7 @@
  *
  * Pure: no network, no database, no DOM.
  */
+import { canonicalLinkedInProfileUrl } from "@/lib/identity/linkedin";
 
 /** Enough for a large event page; the fetcher's own cap is what actually bounds the input. */
 const MAX_JSON_BYTES = 2_000_000;
@@ -42,21 +43,6 @@ export function readNextData(html: string): unknown | null {
   if (raw.length > MAX_JSON_BYTES) return null;
   try {
     return JSON.parse(raw);
-  } catch {
-    return null;
-  }
-}
-
-/** Any embedded JSON blob a page ships, for platforms that do not use `__NEXT_DATA__`. */
-export function readJsonScript(html: string, id: string): unknown | null {
-  const pattern = new RegExp(`<script[^>]*id=["']${id}["'][^>]*>`, "i");
-  const hit = pattern.exec(html);
-  if (!hit) return null;
-  const open = html.indexOf(">", hit.index);
-  const end = html.indexOf("</script>", open);
-  if (open < 0 || end < 0) return null;
-  try {
-    return JSON.parse(html.slice(open + 1, end));
   } catch {
     return null;
   }
@@ -100,38 +86,6 @@ export function findNode(
   return null;
 }
 
-/** Every node matching `predicate`, up to `limit`. Same bounds and ordering as `findNode`. */
-export function findNodes(
-  root: unknown,
-  predicate: (node: Node) => boolean,
-  options: { limit?: number; maxDepth?: number; maxNodes?: number } = {}
-): Node[] {
-  const limit = options.limit ?? 50;
-  const maxDepth = options.maxDepth ?? 14;
-  const maxNodes = options.maxNodes ?? 20_000;
-  const out: Node[] = [];
-  const queue: Array<{ value: unknown; depth: number }> = [{ value: root, depth: 0 }];
-  let visited = 0;
-
-  while (queue.length > 0 && out.length < limit) {
-    const { value, depth } = queue.shift()!;
-    if (++visited > maxNodes || depth > maxDepth) continue;
-
-    if (Array.isArray(value)) {
-      for (const item of value) queue.push({ value: item, depth: depth + 1 });
-      continue;
-    }
-    if (!isObject(value)) continue;
-    if (predicate(value)) {
-      out.push(value);
-      // Not descending into a match: a person node's own fields are not more people.
-      continue;
-    }
-    for (const item of Object.values(value)) queue.push({ value: item, depth: depth + 1 });
-  }
-  return out;
-}
-
 export function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
@@ -157,7 +111,7 @@ export function linkedinUrlFrom(value: unknown): string | null {
   }
   const handle = raw.replace(/^\/?(?:in\/)?/i, "").replace(/\/+$/, "");
   if (!/^[A-Za-z0-9\-_%À-ÿ.]{3,100}$/.test(handle)) return null;
-  return `https://www.linkedin.com/in/${handle}`;
+  return canonicalLinkedInProfileUrl(handle);
 }
 
 /** An X/Twitter handle, without the `@` and without a URL wrapper. */
@@ -165,6 +119,6 @@ export function xHandleFrom(value: unknown): string | null {
   const raw = str(value);
   if (!raw) return null;
   const fromUrl = /^https?:\/\/(?:www\.)?(?:twitter|x)\.com\/([A-Za-z0-9_]{1,15})/i.exec(raw);
-  const handle = fromUrl ? fromUrl[1]! : raw.replace(/^@/, "");
+  const handle = fromUrl ? fromUrl[1] : raw.replace(/^@/, "");
   return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? handle : null;
 }

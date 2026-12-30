@@ -1,14 +1,21 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
-import { PUBLIC_ROUTES } from "@/lib/public-routes";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { PUBLIC_ROUTES, isAppRoute } from "@/lib/public-routes";
 import { getAppBaseUrl } from "@/lib/app-url";
+import { API_SIGNED_OUT_BODY, API_SIGNED_OUT_STATUS, isApiPath } from "@/lib/api-signed-out";
 import { isLocalhost } from "@/lib/demo-account";
+import { clerkJwtKey } from "@/lib/clerk-jwt-key";
+import { STEALTH_ROBOTS, isWaitlistHostHeader, stealthGate } from "@/lib/waitlist-host";
+import { readStealthForProxy } from "@/lib/site-mode-proxy";
+import { bareHost, isOwnOrRoundTrip } from "@/lib/round-trip-hosts";
 import {
   ATTRIBUTION_COOKIE,
   ATTRIBUTION_MAX_AGE_S,
+  LAST_TOUCH_COOKIE,
   attributionFromUrl,
   hasSignal,
   serializeAttribution,
+  serializeLastTouch,
 } from "@/lib/attribution-parse";
 
 // The list lives in `@/lib/public-routes` so a smoke test can assert it against the
@@ -40,69 +47,152 @@ const extensionOrigins = (process.env.EXTENSION_ORIGIN ?? "")
 const authorizedParties =
   extensionOrigins.length > 0 ? [...extensionOrigins, getAppBaseUrl()] : [];
 
-function withPathname(req: Request) {
+// Networkless session verification when CLERK_JWT_KEY is set — see `@/lib/clerk-jwt-key`.
+const jwtKey = clerkJwtKey();
+
+const clerkOptions = {
+  ...(authorizedParties.length > 0 ? { authorizedParties } : {}),
+  ...(jwtKey ? { jwtKey } : {}),
+};
+
+function withPathname(req: Request, options: { noindex?: boolean } = {}) {
   const requestHeaders = new Headers(req.headers);
   const url = new URL(req.url);
   requestHeaders.set("x-pathname", url.pathname);
   const res = NextResponse.next({
     request: { headers: requestHeaders },
   });
-  return withFirstTouch(req, url, res);
+  if (options.noindex) res.headers.set("X-Robots-Tag", STEALTH_ROBOTS);
+  return withAttribution(req, url, res);
 }
 
 /**
- * Capture where this browser came from, once, on its very first request.
+ * Capture where this browser came from: once, on its very first channel-bearing request (first
+ * touch), and again on every later one (last touch).
  *
  * MIDDLEWARE RATHER THAN A PAGE, for a mundane reason: a server component cannot set a
  * cookie in Next, so the marketing pages physically cannot do this themselves. Middleware
  * runs before all of them and sees the external `referer` header that only exists on the
  * first hop — one request later it has already been replaced by Orbit's own URL.
  *
- * FIRST TOUCH WINS: if the cookie is already set, this does nothing. A visitor who arrives
- * from Reddit, reads for a week and signs up after a direct visit was acquired by Reddit,
- * and overwriting here would credit "direct" and erase the only channel that worked.
+ * FIRST TOUCH WINS: if `orbit_attr` is already set, it is never rewritten. A visitor who
+ * arrives from Reddit, reads for a week and signs up after a direct visit was acquired by
+ * Reddit, and overwriting it would credit "direct" and erase the only channel that worked.
+ * The LAST-touch cookie (`orbit_attr_last`) is the one that moves: rewritten on every landing
+ * that carries a channel, never on one that carries none. Both reach the account together, at
+ * signup (`captureAttribution`).
  *
  * Same-origin referrers are dropped before anything else. Without that, the second page
  * anyone views would attribute them to orbit itself, and every internal navigation would
  * look like a channel.
  */
-function withFirstTouch(req: Request, url: URL, res: NextResponse) {
-  if (req.headers.get("cookie")?.includes(`${ATTRIBUTION_COOKIE}=`)) return res;
-
+function withAttribution(req: Request, url: URL, res: NextResponse) {
   const referer = req.headers.get("referer");
+  // The Host header too, not only the request URL's: behind a proxy or on a second domain
+  // (the waitlist's) the URL can carry the server's own host while the visitor's browser —
+  // and so its referer — used the public one.
+  const ownHosts = new Set([url.host, req.headers.get("host") ?? url.host]);
   let external: string | null = null;
   if (referer) {
     try {
-      if (new URL(referer).host !== url.host) external = referer;
+      if (!ownHosts.has(new URL(referer).host)) external = referer;
     } catch {
       // Unparseable referer — treat as absent rather than guessing.
     }
   }
 
-  const attribution = attributionFromUrl(url.toString(), external);
+  const parsed = attributionFromUrl(url.toString(), external);
+  // The same round-trip filter the page-view beacon applies (`@/lib/round-trip-hosts`): an
+  // OAuth callback from accounts.google.com, a Stripe return or Clerk's own portal is Orbit
+  // talking to itself, and must never become a signup's first-touch referrer. UTMs in the URL
+  // still count — a tagged link that happens to come back through a provider is a campaign.
+  const attribution =
+    parsed.referrer && isOwnOrRoundTrip(parsed.referrer, bareHost(req.headers.get("host") ?? url.host))
+      ? { ...parsed, referrer: null }
+      : parsed;
   if (!hasSignal(attribution)) return res;
 
-  res.cookies.set(ATTRIBUTION_COOKIE, serializeAttribution(attribution), {
+  const flags = {
     maxAge: ATTRIBUTION_MAX_AGE_S,
     sameSite: "lax",
     httpOnly: true,
     path: "/",
     secure: process.env.NODE_ENV === "production",
-  });
+  } as const;
+  // LAST TOUCH overwrites, every time a landing carries a channel. Only such a landing: a
+  // direct visit or an internal hop carries nothing and must not erase the last real one.
+  res.cookies.set(LAST_TOUCH_COOKIE, serializeLastTouch(attribution, Date.now()), flags);
+  // FIRST TOUCH stays write-once. (`orbit_attr_last=` does not contain `orbit_attr=`.)
+  if (!req.headers.get("cookie")?.includes(`${ATTRIBUTION_COOKIE}=`)) {
+    res.cookies.set(ATTRIBUTION_COOKIE, serializeAttribution(attribution), flags);
+  }
   return res;
 }
 
-export default configured
+/**
+ * Stealth on the app host. A runtime switch (the admin console's, else `SITE_STEALTH`), read
+ * per request from a short per-instance cache — see `src/lib/site-mode-proxy.ts`. The rules
+ * themselves are `stealthGate` in `src/lib/waitlist-host.ts`; this only applies its answer.
+ *
+ * `signedIn` is a thunk so the session is read only when the answer depends on it: stealth
+ * off, API calls and the always-open paths never pay for `auth()`.
+ */
+async function applyStealth(
+  req: Request,
+  signedIn: () => Promise<boolean>
+): Promise<{ response: NextResponse | null; stealth: boolean }> {
+  const stealth = await readStealthForProxy();
+  if (!stealth) return { response: null, stealth };
+  const url = new URL(req.url);
+  const isApi = isApiPath(url.pathname);
+  // Signed-out first: every rule that ignores the session answers the same either way, so
+  // only a would-be redirect is worth confirming against the session.
+  let gate = stealthGate({ pathname: url.pathname, search: url.search, signedIn: false, isApi });
+  if (gate.kind === "redirect" && (await signedIn())) {
+    gate = stealthGate({ pathname: url.pathname, search: url.search, signedIn: true, isApi });
+  }
+  if (gate.kind === "not-found") return { response: new NextResponse(null, { status: 404 }), stealth };
+  if (gate.kind === "redirect") {
+    const response = NextResponse.redirect(new URL(gate.to, req.url), 307);
+    response.headers.set("X-Robots-Tag", STEALTH_ROBOTS);
+    return { response, stealth };
+  }
+  return { response: null, stealth };
+}
+
+const appProxy = configured
   ? clerkMiddleware(
       async (auth, req) => {
+        const { pathname } = new URL(req.url);
+        const { response, stealth } = await applyStealth(req, async () => {
+          try {
+            return Boolean((await auth()).userId);
+          } catch {
+            return false;
+          }
+        });
+        if (response) return response;
         if (!isPublicRoute(req)) {
-          await auth.protect();
+          if (isApiPath(pathname)) {
+            // API callers get JSON, never a redirect: a followed 307 hands them the sign-in
+            // page as a 200 they cannot tell from success. `auth.protect()` is skipped here
+            // because it treats every request inside the proxy as a page navigation.
+            // Pending sessions read as signed out, as protect() would treat them.
+            const { userId } = await auth();
+            if (!userId) {
+              return NextResponse.json(API_SIGNED_OUT_BODY, { status: API_SIGNED_OUT_STATUS });
+            }
+          } else if (isAppRoute(pathname)) {
+            // App pages — and the server-action POSTs made to them — keep Clerk's behaviour.
+            // Any other path falls through to Next's 404 rather than a sign-in redirect.
+            await auth.protect();
+          }
         }
-        return withPathname(req);
+        return withPathname(req, { noindex: stealth });
       },
-      authorizedParties.length > 0 ? { authorizedParties } : undefined
+      Object.keys(clerkOptions).length > 0 ? clerkOptions : undefined
     )
-  : function middleware(req: Request) {
+  : async function middleware(req: Request) {
       if (process.env.NODE_ENV === "production") {
         return new NextResponse("Authentication is not configured", {
           status: 503,
@@ -118,14 +208,32 @@ export default configured
       // `/api/admin` is listed separately rather than caught by the same prefix: the export
       // handler lives under /api and would otherwise fall through this branch entirely.
       const { pathname } = new URL(req.url);
+      // Without Clerk every visitor is the demo account, so stealth treats them as signed in.
+      const { response, stealth } = await applyStealth(req, async () => true);
+      if (response) return response;
       if (
         !isLocalhost() &&
         (pathname.startsWith("/admin") || pathname.startsWith("/api/admin"))
       ) {
         return new NextResponse(null, { status: 404 });
       }
-      return withPathname(req);
+      return withPathname(req, { noindex: stealth });
     };
+
+/**
+ * The waitlist host never reaches Clerk. Its every path is already allowlisted by the
+ * config redirects (src/lib/waitlist-host.ts), none of its pages or routes need a session,
+ * and Clerk's handshake would bounce a first visit through the app's own Clerk domain —
+ * naming it in the address bar of someone who must never see it.
+ */
+export default function proxy(req: NextRequest, event: NextFetchEvent) {
+  // The uptime monitor's probe, answered from the CDN (`healthCacheControl`). It must not cost a
+  // Clerk run and the stealth read (a Neon statement) each time: stealth passes every API path,
+  // and the route reads no session.
+  if (req.nextUrl.pathname === "/api/health") return NextResponse.next();
+  if (isWaitlistHostHeader(req.headers.get("host"))) return withPathname(req);
+  return appProxy(req, event);
+}
 
 export const config = {
   matcher: [
@@ -137,7 +245,15 @@ export const config = {
     // by type the browser commits to that URL and never falls back to the <img>. That is
     // exactly how `avif` broke every planet on the marketing hero. Add new static
     // extensions here when you add them to public/.
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    //
+    // The second alternative (`txt|xml|json`, anchored to the END of the path) is here for
+    // the opposite reason: crawlers and bots (`/robots.txt`, `/sitemap.xml`, `/ads.txt`,
+    // `/package.json`, …) are most of the requests that carry
+    // no session, and each used to pay a full Clerk middleware run for a file or a 404 that
+    // needs none. Only `robots.ts` and `sitemap.ts` serve such paths, and neither reads the
+    // session or `x-pathname`. API routes are unaffected: the `/(api|trpc)` entry below
+    // matches them whatever their extension (`/api/v1/openapi.json` still runs the proxy).
+    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|avif|png|gif|svg|mp4|vtt|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)|[^?]*\\.(?:txt|xml|json)$).*)",
     "/(api|trpc)(.*)",
     "/__clerk/:path*",
   ],

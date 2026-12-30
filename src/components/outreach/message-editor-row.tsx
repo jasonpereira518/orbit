@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
@@ -33,7 +34,7 @@ export function MessageEditorRow({
 }) {
   const [localSubject, setLocalSubject] = useState(subject || "");
   const [localBody, setLocalBody] = useState(body);
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedTransition();
 
   function save() {
     start(async () => {
@@ -76,6 +77,7 @@ export function MessageEditorRow({
           value={localSubject}
           onChange={(e) => setLocalSubject(e.target.value)}
           placeholder="Subject"
+          aria-label="Subject"
         />
       )}
       <Textarea
@@ -83,6 +85,7 @@ export function MessageEditorRow({
         onChange={(e) => setLocalBody(e.target.value)}
         rows={channel === "sms" ? 3 : 5}
         placeholder="Message draft"
+        aria-label="Message draft"
       />
       <div className="flex gap-2">
         <Button size="sm" variant="outline" onClick={save} disabled={pending}>

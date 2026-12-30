@@ -1,6 +1,10 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { tourAnchor } from "@/lib/tour/tour-anchors";
+import { DatePickerButton } from "@/components/ui/date-picker";
+import { emitTourEvent } from "@/lib/tour/tour-events";
+import { useRef, useState } from "react";
+import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { Sparkles } from "lucide-react";
@@ -9,7 +13,6 @@ import { confirmBulkCapture, parseBulkCaptureNotes } from "@/actions/capture";
 import { logInteraction } from "@/actions/contacts";
 import { undoNoteBatch } from "@/actions/note-batches";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   FIELD_BARE,
@@ -33,8 +36,9 @@ import { activePicks, type MentionPick } from "@/lib/mentions/mention-picks";
 import { friendlyError, isMissingAiApiKeyError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { AI_HINT_COPY, aiDenialFromMessage } from "@/lib/ai-access-copy";
+import { aiDenialFromMessage, hintCopyFor } from "@/lib/ai-access-copy";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
+import { useViewerPlan } from "@/components/viewer-plan";
 
 function todayYmd() {
   return format(new Date(), "yyyy-MM-dd");
@@ -62,9 +66,8 @@ function yesterdayYmd() {
 /** Why a note was saved without a summary, completing "…, so it was saved as written". */
 const PLAIN_SAVE_REASON: Record<AiAccessDenial, string> = {
   key_required: "no AI key",
-  managed_limit: "this month’s included AI is used",
+  managed_limit: "your AI credits are used",
   managed_unavailable: "Orbit’s AI is unavailable right now",
-  upgrade_pending: "your Lifetime payment is still clearing",
 };
 
 export function LogInteractionSheet({
@@ -84,6 +87,7 @@ export function LogInteractionSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
+  const { plan, planConfig } = useViewerPlan();
   const submitRef = useRef<HTMLButtonElement>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
 
@@ -94,7 +98,7 @@ export function LogInteractionSheet({
       ? { top: r.top, left: r.left, width: r.width, height: r.height }
       : null;
   }
-  const [pending, start] = useTransition();
+  const [pending, start] = useGuardedTransition();
   const [stage, setStage] = useState<"idle" | "reading" | "saving">("idle");
   const [type, setType] = useState<InteractionTypeValue>("meeting");
   const [date, setDate] = useState(todayYmd);
@@ -133,9 +137,11 @@ export function LogInteractionSheet({
       parseDateFromNotes: !date,
     });
     toast.success(reason ? `Logged — ${reason}` : "Logged");
+    emitTourEvent("interaction.logged");
     onOpenChange(false);
     reset();
-    router.refresh();
+    // No `router.refresh()`: `logInteraction` revalidates `/contacts/{id}`, the page this sheet
+    // lives on, so the action's own response already carries the fresh render (SRV-1).
     if (from) {
       requestInteractionFlight({
         from,
@@ -252,7 +258,8 @@ export function LogInteractionSheet({
 
         onOpenChange(false);
         reset();
-        router.refresh();
+        // `confirmBulkCapture` revalidates `/contacts/{id}` for this contact: no second render.
+        emitTourEvent("interaction.logged");
 
         const batchId = out.batchId;
         toast.success(
@@ -300,7 +307,7 @@ export function LogInteractionSheet({
     >
       <SheetContent className="flex flex-col overflow-y-auto sm:max-w-md">
         <SheetHeader>
-          <SheetTitle>Log an interaction</SheetTitle>
+          <SheetTitle>Log interaction</SheetTitle>
         </SheetHeader>
 
         {/* `px-4` matches the header's own inset — without it the fields sat flush against
@@ -309,8 +316,12 @@ export function LogInteractionSheet({
             void under the title. */}
         <div className="space-y-5 px-4 pb-4">
           <div className="space-y-2">
-            <Label>What happened</Label>
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            <Label id="log-interaction-type-label">What happened</Label>
+            <div
+              role="group"
+              aria-labelledby="log-interaction-type-label"
+              className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+            >
               {/* The list is already ordered by family, so tinting each icon gives the
                   options a grouping the eye can use without extra headings in an
                   already tall sheet. */}
@@ -349,12 +360,11 @@ export function LogInteractionSheet({
           <div className="space-y-2">
             <Label htmlFor="log-interaction-date">When</Label>
             <div className="flex items-center gap-2">
-              <Input
+              <DatePickerButton
                 id="log-interaction-date"
-                type="date"
-                className="flex-1"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
+                className="flex-1 justify-start font-normal"
+                value={date || null}
+                onSelect={setDate}
               />
               <Button
                 type="button"
@@ -383,6 +393,7 @@ export function LogInteractionSheet({
                 a menu hanging above a nine-row field is the first thing to go off the top. */}
             <div className="relative">
               <MentionComposer
+                {...tourAnchor("contact.note")}
                 className={FIELD_SHELL}
                 textareaRef={notesRef}
                 value={notes}
@@ -401,15 +412,16 @@ export function LogInteractionSheet({
                 textareaClassName={FIELD_BARE}
               />
             </div>
-            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="flex items-start gap-1.5 text-2xs leading-relaxed text-muted-foreground">
               <Sparkles className="mt-px size-3 shrink-0" />
               {hasApiKey
                 ? "Write it however you like — the summary, action items and any dates get pulled out for you. Type @ to link someone else who came up."
-                : `Saved as written. ${AI_HINT_COPY[aiReason ?? "key_required"]}.`}
+                : `Saved as written. ${hintCopyFor(aiReason, plan, planConfig)}.`}
             </p>
           </div>
 
           <Button
+            {...tourAnchor("contact.log-save")}
             ref={submitRef}
             type="button"
             className="w-full"

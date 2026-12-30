@@ -150,6 +150,9 @@ export const PRIOR_MAX = 0.6;
  * `age` can't silently erode it further. If you raise `age` again, re-check
  * that section, not just the cold-orbit histogram.
  */
+/** Deep read: the weights real overlap takes in place of the two concentration terms. Starting values. */
+const OVERLAP_PRIOR_WEIGHTS = { work: 0.2, school: 0.1 } as const;
+
 const PRIOR_WEIGHTS = {
   age: 0.7,
   emailDomain: 0.15,
@@ -161,27 +164,28 @@ const PRIOR_WEIGHTS = {
 /** Connection age at which the age term is effectively maxed, in days (~5 years). */
 const AGE_SATURATION_DAYS = 1825;
 
+/** Mailbox brands that hand out addresses under a country's ending too: yahoo.fr, live.co.uk, gmx.de. */
+const PUBLIC_EMAIL_BRAND = /^(?:gmail|googlemail|yahoo|ymail|rocketmail|outlook|hotmail|live|msn|aol|gmx|wanadoo|tiscali)\.(?:com|net|(?:com?\.)?(?!io$|ai$|co$)[a-z]{2})$/;
+
 const PUBLIC_EMAIL_DOMAINS = new Set([
-  "gmail.com",
-  "googlemail.com",
-  "outlook.com",
-  "hotmail.com",
-  "live.com",
-  "yahoo.com",
-  "ymail.com",
-  "icloud.com",
-  "me.com",
-  "aol.com",
-  "proton.me",
-  "protonmail.com",
-  "gmx.com",
-  "mail.com",
-  "fastmail.com",
+  "icloud.com", "me.com", "mac.com", "privaterelay.appleid.com", "proton.me", "protonmail.com", "pm.me", "hey.com", "mail.com", "aim.com",
+  "fastmail.com", "fastmail.fm", "tutanota.com", "tuta.com", "zoho.com", "zohomail.com", "hushmail.com", "duck.com", "mozmail.com",
+  // Internet providers. Their own staff write from the company's domain (comcast.com, att.com).
+  "comcast.net", "att.net", "verizon.net", "sbcglobal.net", "bellsouth.net", "cox.net", "charter.net", "earthlink.net", "optonline.net",
+  "frontiernet.net", "windstream.net", "centurylink.net", "juno.com", "netzero.net", "suddenlink.net", "tds.net", "rr.com", "telus.net", "shaw.ca", "sympatico.ca", "btinternet.com",
+  "virginmedia.com", "ntlworld.com", "talktalk.net", "blueyonder.co.uk", "bigpond.com", "bigpond.net.au", "optusnet.com.au", "xtra.co.nz",
+  // Mailboxes of one country.
+  "web.de", "t-online.de", "freenet.de", "arcor.de", "posteo.de", "mailbox.org", "orange.fr", "wanadoo.fr", "free.fr", "laposte.net",
+  "sfr.fr", "neuf.fr", "libero.it", "virgilio.it", "tin.it", "alice.it", "ziggo.nl", "kpnmail.nl", "planet.nl", "telenet.be", "skynet.be",
+  "bluewin.ch", "wp.pl", "o2.pl", "onet.pl", "interia.pl", "seznam.cz", "mail.ru", "list.ru", "bk.ru", "inbox.ru", "yandex.ru", "yandex.com", "uol.com.br", "bol.com.br",
+  "terra.com.br", "qq.com", "foxmail.com", "163.com", "126.com", "yeah.net", "sina.com", "naver.com", "hanmail.net", "daum.net",
+  "docomo.ne.jp", "ezweb.ne.jp", "softbank.ne.jp", "rediffmail.com",
 ]);
 
 /** True for consumer mailbox providers, where a shared domain means nothing. */
 export function publicEmailDomain(domain: string): boolean {
-  return PUBLIC_EMAIL_DOMAINS.has(domain.trim().toLowerCase());
+  const d = domain.trim().toLowerCase();
+  return PUBLIC_EMAIL_DOMAINS.has(d) || PUBLIC_EMAIL_BRAND.test(d);
 }
 
 export type PriorInput = {
@@ -196,6 +200,12 @@ export type PriorInput = {
   schoolConcentration?: number;
   /** Reuse of the existing goal-relevance component, 0–1. */
   goalRelevance?: number;
+  /**
+   * LinkedIn deep read: real overlap with the user's own jobs and schools (`overlapAffinity`),
+   * when the user's history is known. It replaces the two orbit-relative concentration guesses,
+   * with more weight, because it is a fact rather than an inference from the orbit's shape.
+   */
+  historyOverlap?: { work: number; school: number } | null;
 };
 
 /**
@@ -215,18 +225,26 @@ function ageComponent(input: PriorInput): number {
 }
 
 export function computePrior(input: PriorInput): number {
+  const overlap = input.historyOverlap ?? null;
+  // Where you have been together: known history (deep read) or, without it, the orbit's shape.
+  const affinityTerms = overlap
+    ? OVERLAP_PRIOR_WEIGHTS.work * clamp01(overlap.work) + OVERLAP_PRIOR_WEIGHTS.school * clamp01(overlap.school)
+    : PRIOR_WEIGHTS.companyConcentration * clamp01(input.companyConcentration ?? 0) +
+      PRIOR_WEIGHTS.schoolConcentration * clamp01(input.schoolConcentration ?? 0);
+  const affinityWeight = overlap
+    ? OVERLAP_PRIOR_WEIGHTS.work + OVERLAP_PRIOR_WEIGHTS.school
+    : PRIOR_WEIGHTS.companyConcentration + PRIOR_WEIGHTS.schoolConcentration;
+
   const terms =
     PRIOR_WEIGHTS.age * ageComponent(input) +
     PRIOR_WEIGHTS.emailDomain * (input.emailDomainMatchesUser ? 1 : 0) +
-    PRIOR_WEIGHTS.companyConcentration * clamp01(input.companyConcentration ?? 0) +
-    PRIOR_WEIGHTS.schoolConcentration * clamp01(input.schoolConcentration ?? 0) +
+    affinityTerms +
     PRIOR_WEIGHTS.goalRelevance * clamp01(input.goalRelevance ?? 0);
 
   const totalWeight =
     PRIOR_WEIGHTS.age +
     PRIOR_WEIGHTS.emailDomain +
-    PRIOR_WEIGHTS.companyConcentration +
-    PRIOR_WEIGHTS.schoolConcentration +
+    affinityWeight +
     PRIOR_WEIGHTS.goalRelevance;
 
   const normalised = clamp01(terms / totalWeight);

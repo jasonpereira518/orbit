@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import {
   getGmailConnectionStatus,
   getGmailSendIdentity,
@@ -11,14 +11,26 @@ import { RECRUITER_INTENT_OPTIONS } from "@/lib/recruiter-message-types";
 import { listMyRecruiters } from "@/actions/recruiters";
 import { requireUserId } from "@/lib/auth";
 import { getEntitlements } from "@/lib/entitlements";
+import { availableOn } from "@/lib/plans/plan-config";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { LockedFeature } from "@/components/locked-feature";
 import { ComposeWorkspace } from "@/components/recruiters/compose-workspace";
+import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
+
+export const metadata = { title: "Compose · Recruiters" };
 
 export default async function RecruiterComposePage() {
+  const gate = await pageVisibilityGate("page.recruiters");
+  if (gate) return gate;
+
   const { canUseRecruiters } = await getEntitlements(await requireUserId());
   if (!canUseRecruiters) {
+    const config = await getEffectivePlanConfig();
     return (
       <LockedFeature
+        feature="recruiters"
+        config={config}
         title="Recruiter outreach"
         description="Draft and send emails to the recruiters you already know, written from your actual history with them."
         highlights={[
@@ -27,7 +39,7 @@ export default async function RecruiterComposePage() {
           "Review every message before anything sends",
           "Sends from your Gmail, threaded into the original conversation",
         ]}
-        note="Included in Orbit Pro and Orbit Lifetime."
+        note={`Included in ${availableOn("recruiters", config)}.`}
       />
     );
   }
@@ -42,21 +54,12 @@ export default async function RecruiterComposePage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <Link
-          href="/recruiters"
-          className="text-sm text-muted-foreground hover:text-foreground"
-        >
-          ← Recruiters
-        </Link>
-        <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl text-ink">
-          Compose
-        </h1>
-        <p className="mt-1 text-muted-foreground">
-          Draft emails to recruiters you&apos;ve logged, then review and send them from
-          your own Gmail.
-        </p>
-      </div>
+      <RenderStamp />
+      <PageHeader
+        back={{ fallbackHref: "/recruiters", label: "Recruiters" }}
+        title="Compose"
+        description="Draft emails to recruiters you’ve logged, then review and send them from your own Gmail."
+      />
 
       <ComposeWorkspace
         recruiters={mine.map((r) => ({

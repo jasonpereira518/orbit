@@ -3,14 +3,19 @@
 import { useEffect, useState, useTransition } from "react";
 import { BookUser } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { previewContactsFile, type ContactsFilePerson } from "@/actions/imports";
+import {
+  previewContactsFile,
+  type ContactsFilePerson,
+} from "@/actions/imports";
 import { Button } from "@/components/ui/button";
 import { ContactsExportGuide } from "@/components/imports/contacts-export-guide";
 import { ImportPeopleReview } from "@/components/imports/import-people-review";
+import { contactsFileToReviewPerson } from "@/lib/imports/review-people";
 import {
   BusyHint,
   ImportFilePicker,
   ImportWarningBanner,
+  ensureFits,
 } from "@/components/imports/import-utils";
 import { formatUploadSize } from "@/lib/capture-limits";
 import {
@@ -109,7 +114,7 @@ export function ContactsFileImport() {
   return (
     <section
       id="import-contacts-file"
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-6"
+      className="space-y-4 panel p-6"
     >
       <div className="flex items-start gap-3">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-import-connections/10 text-import-connections">
@@ -123,9 +128,9 @@ export function ContactsFileImport() {
             <ContactsExportGuide />
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Upload a vCard (.vcf) or contacts CSV from Google Contacts,
-            iPhone, Android or Outlook — no account to connect. Photos
-            aren&apos;t imported.
+            Upload a vCard (.vcf) or contacts CSV from Google Contacts, iPhone,
+            Android or Outlook — no account to connect. Photos aren&apos;t
+            imported.
           </p>
         </div>
       </div>
@@ -148,6 +153,7 @@ export function ContactsFileImport() {
               if (text.length > MAX_CONTACTS_FILE_CHARS) {
                 throw new UserFacingError(contactsFileTooLargeMessage());
               }
+              ensureFits(text);
               setFileText(text);
               await preview(text, file.name);
             } catch (err) {
@@ -212,18 +218,7 @@ export function ContactsFileImport() {
 
       {people.length > 0 && (
         <ImportPeopleReview
-          people={people.map((p) => ({
-            id: p.id,
-            name: p.fullName,
-            // Most address-book entries have no job at all, so the email (or, failing
-            // that, the number) is what tells two same-named people apart in the list.
-            subtitle:
-              [p.title, p.company].filter(Boolean).join(" · ") ||
-              p.email ||
-              p.phone,
-            isRepeat: p.isRepeat,
-            repeatReason: p.duplicate?.reason,
-          }))}
+          people={people.map(contactsFileToReviewPerson)}
           selectedIds={selected}
           onSelectedIdsChange={setSelected}
           onRemove={(id) => {

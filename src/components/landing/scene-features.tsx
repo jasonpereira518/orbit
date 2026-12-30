@@ -71,9 +71,9 @@ const NARRATIVE: Feature[] = [
  */
 const CODA: Feature[] = [
   {
-    kicker: "Send fewer, better messages",
-    title: "Ask who you know. Send the message. Track the reply.",
-    body: "Ask in plain language — “who do I know at Stripe?” — and Orbit answers from your own network. Draft from there, and it tracks who replied and who still owes you one.",
+    kicker: "Here, or in Claude",
+    title: "Ask who you know — from Orbit, or from your assistant.",
+    body: "Ask in plain language — “who do I know at Stripe?” — and Orbit answers from your own network. Connect it to Claude or ChatGPT and ask there instead: it can log what you discussed and draft the follow-up, which waits on your dashboard until you send it. Free on every plan.",
     visual: <AskVisual />,
   },
   {
@@ -90,8 +90,8 @@ const ALSO_IN_ORBIT = [
 ];
 
 export function SceneFeatures() {
-  // lg:pt-10 — the how-it-works pin hands off with the departing globe still
-  // filling the top of the frame, so a full py-24 here opened a dead gap.
+  // lg:pt-10: "How it works" hands off with its Earth still filling the top of
+  // the frame, so a full py-24 here opened a dead gap.
   return (
     <section
       aria-labelledby="features-heading"
@@ -105,7 +105,7 @@ export function SceneFeatures() {
           <Reveal className="reveal-celestial" delay={80}>
             <h2
               id="features-heading"
-              className="mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-[#e8f3f1]"
+              className="mt-3 font-[family-name:var(--font-display)] text-[clamp(30px,4.4vw,50px)] font-normal leading-[1.15] tracking-[-0.025em] text-balance text-[#e8f3f1]"
             >
               Every person who could help you, remembered.
             </h2>

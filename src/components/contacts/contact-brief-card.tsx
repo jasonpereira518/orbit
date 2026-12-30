@@ -1,14 +1,14 @@
 "use client";
 
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { RefreshCw } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { toast } from "@/lib/toast";
 import { regenerateContactSummary } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ContactNextSteps, type OpenActionItem } from "@/components/contacts/contact-next-steps";
+import { FreshText } from "@/components/motion/fresh-text";
 import { flashSection } from "@/components/layout/section-flash";
 import { requestInteractionReveal } from "@/components/contacts/reveal-interaction";
 import type { RecentDiscussion } from "@/lib/contact-brief";
@@ -35,27 +35,42 @@ function revealInteraction(interactionId: string) {
 export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussions, nextSteps, stale }: {
   contactId: string; standing: string | null; nextStep: string | null; recentDiscussions: RecentDiscussion[]; nextSteps: OpenActionItem[]; stale: boolean;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   return (
-    <Card className="border-border/70 shadow-none">
+    <Card className="fresh-scope border-border/70 shadow-none">
       <CardHeader className="border-b border-border/50">
         <CardTitle as="h2">Where things stand</CardTitle>
         <CardAction>
           <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 text-xs text-muted-foreground" disabled={pending}
+            data-refreshing={pending || undefined}
             onClick={() => start(async () => {
-              try { await regenerateContactSummary(contactId); router.refresh(); }
+              try {
+                const res = await regenerateContactSummary(contactId);
+                if (res.aiError) toast.error(res.aiError);
+                else toast.success("Brief updated");
+              }
               catch (err) { toast.error(friendlyError(err, "Couldn’t refresh that — try again?")); }
             })}>
-            <RefreshCw className="size-3.5" /> {stale ? "Updating…" : "Refresh"}
+            <RefreshCw className={pending ? "size-3.5 motion-safe:animate-spin" : "size-3.5"} /> {pending ? "Updating…" : "Refresh"}
           </Button>
         </CardAction>
       </CardHeader>
-      <CardContent className="grid gap-5 pt-4 lg:grid-cols-[1.2fr_1fr]">
-        <div className="space-y-4">
-          <p className="text-sm leading-relaxed text-ink">
-            {standing ?? "Log an interaction below and the brief will write itself from your notes."}
-          </p>
+      {/* `minmax(0, …)` tracks, `min-w-0` columns and `wrap-anywhere`: the brief quotes names,
+          companies and pasted URLs verbatim, and one long unbroken word otherwise sets the
+          column's minimum width and pushes the card past a phone's edge. */}
+      <CardContent className="grid grid-cols-1 gap-5 pt-4 wrap-anywhere lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-4">
+          <FreshText
+            text={standing ?? "Log an interaction below, then Refresh, and Orbit will write this from your notes."}
+            className="text-sm leading-relaxed text-ink"
+          />
+          {/* Opening the page never rebuilds the brief (AI only on request), so an out-of-date
+              one says so and leaves the rebuild to Refresh. */}
+          {stale && standing ? (
+            <p className="text-xs text-muted-foreground">
+              Written before your latest conversation. Refresh to bring it up to date.
+            </p>
+          ) : null}
           {/* The one thing to do next, written with this contact's open commitments and
               opportunities in front of the model. Null when nothing is open — which is a real
               answer, and better than a generic nudge. */}
@@ -79,16 +94,16 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
                       onClick={() => revealInteraction(d.interactionId)}
                     >
                       {/* local noon: a date-time string without a zone parses as local time */}
-                      {format(new Date(`${d.dateIso}T12:00:00`), "MMM d")}
+                      {formatDay(`${d.dateIso}T12:00:00`)}
                     </button>
-                    <span className="text-ink">{d.line}</span>
+                    <span className="min-w-0 text-ink">{d.line}</span>
                   </li>
                 ))}
               </ul>
             </div>
           )}
         </div>
-        <div>
+        <div className="min-w-0">
           <p className="mb-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">Open next steps</p>
           <ContactNextSteps items={nextSteps} />
         </div>

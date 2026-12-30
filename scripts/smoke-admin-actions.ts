@@ -34,7 +34,8 @@ const PREFIX = "smoke-actions-";
 const ADMIN = `${PREFIX}operator`;
 const TARGET = `${PREFIX}target`;
 const OTHER_OP = `${PREFIX}second-operator`;
-const IDS = [ADMIN, TARGET, OTHER_OP];
+const NO_EMAIL = `${PREFIX}no-email`;
+const IDS = [ADMIN, TARGET, OTHER_OP, NO_EMAIL];
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -215,11 +216,11 @@ async function main() {
 
   // The ICS feed authenticates by token and never calls requireUserId, so it needs its own
   // check — this is the bypass a suspension gate is most likely to miss.
-  const { findUserByFeedToken } = await import("../src/lib/calendar-feed");
+  const { findUserByFeedToken, hashCalendarFeedToken } = await import("../src/lib/calendar-feed");
   const feedToken = "smoke-actions-feed-token-0123456789abcdef";
   await db
     .update(userSettings)
-    .set({ calendarFeedToken: feedToken })
+    .set({ calendarFeedToken: hashCalendarFeedToken(feedToken), calendarFeedTokenCreatedAt: new Date() })
     .where(eq(userSettings.userId, TARGET));
   check(
     "the ICS feed goes quiet for a suspended account",
@@ -308,6 +309,20 @@ async function main() {
   });
   check("retry clears the error message", retried?.errorMessage === null);
   check("retry writes an audit row", (await auditRows("import.retry")).length === 1);
+
+  // A runner still inside its time box owns its rows; a second one would claim the same ones.
+  const [liveJob] = await db
+    .insert(imports)
+    .values({ userId: TARGET, importType: "linkedin_connections", fileName: "live.csv", status: "processing" })
+    .returning();
+  await refuses(
+    "retrying an import a runner touched a moment ago is refused",
+    () => actions.retryImport(ADMIN, { targetUserId: TARGET, importId: liveJob.id, reason: "looks stuck" }),
+    /still running/i
+  );
+  await db.update(imports).set({ updatedAt: new Date(Date.now() - 7 * 60 * 1000) }).where(eq(imports.id, liveJob.id));
+  await actions.retryImport(ADMIN, { targetUserId: TARGET, importId: liveJob.id, reason: "stalled for real" });
+  check("a processing import quiet past the threshold can be retried", true);
 
   // Google and Outlook contacts stage `import_job_rows` through the same engine now, so a
   // retry has to reach them too — the operator's only alternative is waiting on the cron.
@@ -448,6 +463,23 @@ async function main() {
     "a view outside the window writes a fresh row",
     (await auditRows("account.view")).length === 2
   );
+  /* ------------------------------------------------------------------ sign-in link */
+
+  // The reason gate runs before any Clerk call, so this needs no Clerk test user.
+  await refuses(
+    "a sign-in link with no reason is refused",
+    () => actions.mintSignInLink(ADMIN, { targetUserId: TARGET, reason: "" }),
+    /at least 8 characters/
+  );
+  await refuses(
+    "a sign-in link with a token reason is refused",
+    () => actions.mintSignInLink(ADMIN, { targetUserId: TARGET, reason: "demo" }),
+    /at least 8 characters/
+  );
+  check(
+    "a refused sign-in link writes no audit row",
+    (await auditRows("auth.sign_in_link")).length === 0
+  );
 
   /* -------------------------------------------------------------------------- deletion */
 
@@ -518,6 +550,29 @@ async function main() {
     "the whole audit trail survives the deletion",
     trail.length >= 10,
     `${trail.length} rows`
+  );
+
+  /* ------------------------------------------------------- an account with no email */
+
+  await db.insert(contacts).values({ userId: NO_EMAIL, fullName: "Emailless Contact" });
+  await refuses(
+    "an email-less account refuses a confirmation that is not its user id",
+    () =>
+      actions.deleteAccount(ADMIN, {
+        targetUserId: NO_EMAIL,
+        confirmEmail: "someone-else",
+        reason: "testing the email-less confirmation",
+      }),
+    /does not match/i
+  );
+  await actions.deleteAccount(ADMIN, {
+    targetUserId: NO_EMAIL,
+    confirmEmail: NO_EMAIL.toUpperCase(), // case-insensitive, like the dialog
+    reason: "an account with no email on file must still be deletable",
+  });
+  check(
+    "an email-less account is deleted when the user id is typed",
+    (await db.query.contacts.findMany({ where: eq(contacts.userId, NO_EMAIL) })).length === 0
   );
 
   /* --------------------------------------------------------------- the gate itself */

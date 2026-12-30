@@ -1,17 +1,45 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { STAR_GOLD, STAR_WHITE, paintSpace } from "@/lib/sky-palette";
 import {
+  announceStarfieldFigure,
+  STARFIELD_LIGHT_EVENT,
   STARFIELD_PULSE_EVENT,
+  STARFIELD_THREAD_EVENT,
+  type StarfieldLightDetail,
   type StarfieldPulseDetail,
+  type StarfieldThreadDetail,
 } from "@/lib/starfield-events";
 import {
   createConstellationSearch,
   type ConstellationMatch,
   type ConstellationSearch,
 } from "@/lib/constellation-match";
+import {
+  STREAK_LAG_MS,
+  WARP_EXTRA_SPAN,
+  WARP_FIELD_REACH,
+  WARP_LAP,
+  WARP_SHARE,
+  WARP_MS,
+  introOrigin,
+  landingWarpStart,
+  skyAlpha,
+  warpLogK,
+  warpPoint,
+  warpProgress,
+  warpShareAlpha,
+  warpStarAlpha,
+} from "@/lib/landing-intro";
+import { starHandoff } from "@/lib/sky-handoff";
+
+// Opaque fills with the alpha on `globalAlpha`: an `rgba(…, alpha)` string per star per
+// frame was ~1,400 strings a frame for the canvas to allocate and parse, all session long.
+const WHITE_FILL = `rgb(${STAR_WHITE})`;
+const GOLD_FILL = `rgb(${STAR_GOLD})`;
+const BLOOM_SHADOW = `rgba(${STAR_GOLD}, 0.8)`;
 
 type Star = {
   x: number;
@@ -38,6 +66,13 @@ type Star = {
    */
   wx: number;
   wy: number;
+  /**
+   * First-visit landing intro only: the star's lap offset (d0) and extra flight distance (d1),
+   * both random in [0, WARP_LAP) (`lib/landing-intro.ts`). Zero, and never read, on every other
+   * sky.
+   */
+  d0: number;
+  d1: number;
 };
 
 type ShootingStar = {
@@ -69,6 +104,8 @@ const PARALLAX = 0.35;
  * keeps the per-frame arc count bounded on ultrawide displays. */
 const STAR_AREA = 2650;
 const STAR_CAP = 1400;
+/** The flight's temporary edge stars (landing intro only, ~2.4s). */
+const EDGE_STAR_CAP = 1800;
 
 /* ── The gravity well (interactive skies only) ──
  *
@@ -136,6 +173,29 @@ const FIGURE_EDGE_STAGGER_MS = 90;
  */
 const SEARCH_BUDGET_MS = 2;
 
+/**
+ * Interactive skies only: while NOTHING moves — no scroll, no shooting star, no
+ * pulse, no gravity well, no figure — the only change between frames is the
+ * twinkle, a slow alpha drift that nobody can tell from 30fps. So a calm sky
+ * repaints every other frame, halving what the page costs at rest (the canvas
+ * redraw, its commit and raster). Any motion is caught on the very next frame,
+ * so a scroll or a streak always runs at full rate.
+ */
+const CALM_FRAME_MS = 30;
+
+/* ── Share threads (interactive skies only) ──
+ *
+ * A completed share of the waitlist link draws a gold thread from the pass up into the
+ * sky and leaves a hollow star at its end: an invite, waiting. When a friend joins, the
+ * oldest waiting star fills in. The stars live in FIELD coordinates, so they drift with
+ * the parallax like every other star; they last as long as the page. */
+const THREAD_DRAW_MS = 700;
+/** The line itself is gone by this point; only the star remains. */
+const THREAD_LINE_MS = 1500;
+const THREAD_LIGHT_MS = 800;
+const THREAD_CAP = 10;
+const THREAD_RING_R = 3.5;
+
 /* Nebulae, the base gradient and the corner vignette all live in
  * `lib/sky-palette.ts` now: the warp stage cross-fades into this exact
  * image at the end of a lift-off, and a half-shade of drift between the two
@@ -148,12 +208,26 @@ const SEARCH_BUDGET_MS = 2;
  * landing, pricing and docs skies are shared with the warp stages and must not
  * drift. Under reduced motion the prop is ignored entirely: the single static
  * frame stays static.
+ *
+ * `intro` (the landing page only) plays the first-visit warp: for WARP_MS the real stars
+ * streak out of the solar system's centre and land on their rest positions, then the loop is
+ * exactly the plain sky. It only plays when `lib/landing-intro.ts` says this load is a first
+ * visit; it is ignored on interactive skies.
  */
-export function Starfield({ interactive = false }: { interactive?: boolean }) {
+export function Starfield({
+  interactive = false,
+  intro = false,
+}: {
+  interactive?: boolean;
+  intro?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduced = usePrefersReducedMotion();
 
-  useEffect(() => {
+  // Before paint, so a sky carried over from the last page is there in this page's first frame.
+  useLayoutEffect(() => {
+    /** The last page's stars, for the first build only (`lib/sky-handoff.ts`). */
+    let carried = starHandoff.take(performance.now());
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -179,6 +253,56 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
     // fills. Rebuilding those every frame was the most expensive op in the
     // loop, so they are rendered once per resize and blitted thereafter.
     let bg: HTMLCanvasElement | null = null;
+
+    // The first-visit warp. `warpEnd` is -Infinity on every sky that does not play it, so the
+    // per-frame `now < warpEnd` check is the only cost there.
+    const warpFrom =
+      intro && !interactive && !reduced ? landingWarpStart(performance.now()) : null;
+    let warpEnd = warpFrom === null ? -Infinity : warpFrom + WARP_MS;
+    let warpOx = 0;
+    let warpOy = 0;
+    /** Temporary stars resting just off-screen; drawn only during the flight. */
+    let edgeStars: Star[] = [];
+
+    /**
+     * One star of the first-visit flight. The star is drawn on the line from the sun through its
+     * rest position, e^u of the way out, streaming outward and wrapping back to the sun until its
+     * last lap lands it at rest. The streak joins where it was STREAK_LAG_MS ago — skipped across
+     * a wrap, which would otherwise draw a line from the edge back to the sun. Culled on the
+     * drawn position. Returns where to draw a plain dot, or null when it drew a streak or is
+     * off-screen.
+     */
+    function paintFlightStar(
+      s: Star,
+      restX: number,
+      restY: number,
+      alpha: number,
+      r: number,
+      p: number,
+      prevP: number
+    ): { x: number; y: number; alpha: number } | null {
+      const u = warpLogK(s.d0, s.d1, p);
+      const head = warpPoint(restX, restY, warpOx, warpOy, Math.exp(u));
+      if (head.y < -8 || head.y > height + 8 || head.x < -8 || head.x > width + 8) return null;
+      const a = alpha * warpStarAlpha(s.d0, s.d1, p);
+      const uPrev = warpLogK(s.d0, s.d1, prevP);
+      if (uPrev <= u) {
+        const tail = warpPoint(restX, restY, warpOx, warpOy, Math.exp(uPrev));
+        if (Math.abs(head.x - tail.x) + Math.abs(head.y - tail.y) >= 0.5) {
+          ctx!.strokeStyle = s.gold ? GOLD_FILL : WHITE_FILL;
+          ctx!.globalAlpha = a;
+          ctx!.lineWidth = r * 2;
+          ctx!.lineCap = "round";
+          ctx!.beginPath();
+          ctx!.moveTo(tail.x, tail.y);
+          ctx!.lineTo(head.x, head.y);
+          ctx!.stroke();
+          return null;
+        }
+      }
+      return { x: head.x, y: head.y, alpha: a };
+    }
+    let drawnOnce = false;
 
     // Interactive state. `settled` is what keeps the idle cost equal to a plain
     // sky: once the pointer has left and every offset has decayed to nothing, the
@@ -208,9 +332,27 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
     /** The stars `pending` was handed, in the order it knows them by. */
     let pendingStars: Star[] = [];
     let figureScrollY = 0;
+    /** When the sky was last actually drawn, and at what scroll — see CALM_FRAME_MS. */
+    let lastPaint = 0;
+    let lastPaintScrollY = -1;
+
+    /** Shared-link stars: where the thread started (viewport), where the star sits (field). */
+    type Thread = { ox: number; oy: number; fx: number; fy: number; start: number; litAt: number | null };
+    const threads: Thread[] = [];
+
+    /** Whether any thread is mid-draw or mid-light — motion, so the frame is not calm. */
+    function threadsBusy(now: number) {
+      for (const t of threads) {
+        if (now - t.start < THREAD_LINE_MS) return true;
+        if (t.litAt !== null && now - t.litAt < THREAD_LIGHT_MS) return true;
+      }
+      return false;
+    }
 
     function paintBackground() {
-      const off = document.createElement("canvas");
+      // Resized in place: a fresh viewport-sized bitmap per resize event (~20MB at 2x) was
+      // garbage the moment the next event came, and a window drag sends dozens a second.
+      const off = bg ?? document.createElement("canvas");
       off.width = Math.floor(width * dpr);
       off.height = Math.floor(height * dpr);
       const bctx = off.getContext("2d");
@@ -221,6 +363,12 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
     }
 
     function resize() {
+      // Resizing the canvas clears it, so the next frame must draw, calm or not.
+      lastPaint = 0;
+      // A resize or rotation mid-warp ends it: the stars are rebuilt below, and streaks joined
+      // to the old layout would cross the whole screen.
+      if (drawnOnce) warpEnd = -Infinity;
+      const warping = performance.now() < warpEnd;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
       height = window.innerHeight;
@@ -234,11 +382,11 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
       paintBackground();
 
       const count = Math.min(Math.floor((width * fieldH) / STAR_AREA), STAR_CAP);
-      stars = Array.from({ length: count }, () => {
+      const makeStar = (x: number, y: number): Star => {
         const gold = Math.random() < 0.04;
         return {
-          x: Math.random() * width,
-          y: Math.random() * fieldH,
+          x,
+          y,
           r: Math.random() * 1.4 + 0.3,
           a: Math.random() * 0.55 + 0.25,
           twinkle: Math.random() * 0.008 + 0.004,
@@ -250,8 +398,54 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
           glow: 0,
           wx: 0,
           wy: 0,
+          d0: warping ? Math.random() * WARP_LAP : 0,
+          d1: warping ? Math.random() * WARP_EXTRA_SPAN : 0,
         };
-      });
+      };
+      // The same window shows the same sky. The first-visit warp scatters its own.
+      const same = carried && !warping && carried.width === width && carried.height === height;
+      stars = same
+        ? (carried!.stars as Star[])
+        : Array.from({ length: count }, () =>
+            makeStar(Math.random() * width, Math.random() * fieldH)
+          );
+      carried = null;
+      edgeStars = [];
+      if (warping) {
+        // The vanishing point is the solar system's centre, so the sky comes out of the place
+        // the system then grows into. The canvas is fixed at inset 0, so viewport = canvas px.
+        const origin = introOrigin(
+          document.querySelector("[data-sky-warp-origin]")?.getBoundingClientRect(),
+          width,
+          height
+        );
+        if (origin) {
+          warpOx = origin.x;
+          warpOy = origin.y;
+          // The temporary edge stars (WARP_FIELD_REACH): the same density as the sky, resting
+          // in the band between the screen and REACH times its distance from the sun, in
+          // viewport px (no field wrap — they only exist for the flight).
+          const x0 = warpOx - WARP_FIELD_REACH * warpOx;
+          const x1 = warpOx + WARP_FIELD_REACH * (width - warpOx);
+          const y0 = warpOy - WARP_FIELD_REACH * warpOy;
+          const y1 = warpOy + WARP_FIELD_REACH * (height - warpOy);
+          const band = (x1 - x0) * (y1 - y0) - width * height;
+          // Only the flying share: edge stars are all fliers, and land off-screen.
+          const n = Math.min(
+            Math.round((band * count * WARP_SHARE) / (width * fieldH)),
+            EDGE_STAR_CAP
+          );
+          while (edgeStars.length < n) {
+            const ex = x0 + Math.random() * (x1 - x0);
+            const ey = y0 + Math.random() * (y1 - y0);
+            if (ex >= 0 && ex <= width && ey >= 0 && ey <= height) continue;
+            edgeStars.push(makeStar(ex, ey));
+          }
+        } else {
+          // Scrolled past the hero before the sky loaded: plain sky (lib/landing-intro.ts).
+          warpEnd = -Infinity;
+        }
+      }
 
       // `stars` has just been rebuilt, so a figure still holding the old
       // objects would draw lines to stars that are no longer in the sky.
@@ -293,6 +487,79 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
         maxLife: Math.random() * 12 + 22,
         angle,
       });
+    }
+
+    function onThread(e: Event) {
+      const { x, y } = (e as CustomEvent<StarfieldThreadDetail>).detail;
+      // Up, and away from the middle of the page, where the copy runs.
+      const away = x < width / 2 ? -1 : 1;
+      const angle = -Math.PI / 2 + away * (0.35 + Math.random() * 0.7);
+      const dist = 180 + Math.random() * 140;
+      const tx = Math.min(width - 24, Math.max(24, x + Math.cos(angle) * dist));
+      const ty = Math.min(height - 24, Math.max(24, y + Math.sin(angle) * dist));
+      const yOff = (window.scrollY * PARALLAX) % fieldH;
+      if (threads.length >= THREAD_CAP) threads.shift();
+      threads.push({ ox: x, oy: y, fx: tx, fy: (((ty + yOff) % fieldH) + fieldH) % fieldH, start: performance.now(), litAt: null });
+    }
+
+    function onLight(e: Event) {
+      let { count } = (e as CustomEvent<StarfieldLightDetail>).detail;
+      const now = performance.now();
+      for (const t of threads) {
+        if (count <= 0) break;
+        if (t.litAt !== null) continue;
+        t.litAt = now;
+        count--;
+      }
+    }
+
+    /** The threads and their stars, over the field. */
+    function paintThreads(now: number, yOff: number) {
+      for (const t of threads) {
+        const sx = t.fx;
+        const sy = (((t.fy - yOff) % fieldH) + fieldH) % fieldH;
+        const age = now - t.start;
+        const drawn = Math.min(1, age / THREAD_DRAW_MS);
+        const eased = 1 - Math.pow(1 - drawn, 3);
+
+        if (age < THREAD_LINE_MS) {
+          const fade = age < THREAD_DRAW_MS ? 1 : 1 - (age - THREAD_DRAW_MS) / (THREAD_LINE_MS - THREAD_DRAW_MS);
+          ctx!.strokeStyle = `rgba(${STAR_GOLD}, ${0.55 * fade})`;
+          ctx!.lineWidth = 1;
+          ctx!.lineCap = "round";
+          ctx!.beginPath();
+          ctx!.moveTo(t.ox, t.oy);
+          ctx!.lineTo(t.ox + (sx - t.ox) * eased, t.oy + (sy - t.oy) * eased);
+          ctx!.stroke();
+        }
+        if (drawn < 1 || sy < -30 || sy > height + 30) continue;
+
+        if (t.litAt === null) {
+          ctx!.strokeStyle = `rgba(${STAR_GOLD}, 0.6)`;
+          ctx!.lineWidth = 1;
+          ctx!.beginPath();
+          ctx!.arc(sx, sy, THREAD_RING_R, 0, Math.PI * 2);
+          ctx!.stroke();
+          continue;
+        }
+        const lt = Math.min(1, (now - t.litAt) / THREAD_LIGHT_MS);
+        if (lt < 1) {
+          ctx!.strokeStyle = `rgba(${STAR_GOLD}, ${0.6 * (1 - lt)})`;
+          ctx!.lineWidth = 1;
+          ctx!.beginPath();
+          ctx!.arc(sx, sy, THREAD_RING_R + 18 * (1 - Math.pow(1 - lt, 3)), 0, Math.PI * 2);
+          ctx!.stroke();
+        }
+        ctx!.shadowBlur = 8;
+        ctx!.shadowColor = BLOOM_SHADOW;
+        ctx!.fillStyle = GOLD_FILL;
+        ctx!.globalAlpha = 0.5 + 0.45 * lt;
+        ctx!.beginPath();
+        ctx!.arc(sx, sy, 2.6, 0, Math.PI * 2);
+        ctx!.fill();
+        ctx!.shadowBlur = 0;
+        ctx!.globalAlpha = 1;
+      }
     }
 
     function onPulse(e: Event) {
@@ -365,6 +632,8 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
         endedAt: null,
       };
       figureScrollY = window.scrollY;
+      // For the waitlist's one-time hint, which retires itself once a figure is found.
+      announceStarfieldFigure(match.name);
     }
 
     /**
@@ -535,13 +804,43 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
     }
 
     function draw(now: number) {
+      drawnOnce = true;
+      const warping = now < warpEnd;
+      const warpE = warping ? now - (warpEnd - WARP_MS) : 0;
+      if (
+        !warping &&
+        interactive &&
+        !reduced &&
+        now - lastPaint < CALM_FRAME_MS &&
+        window.scrollY === lastPaintScrollY &&
+        shooters.length === 0 &&
+        now < nextShot &&
+        pulses.length === 0 &&
+        !pointerActive &&
+        settled &&
+        !figure &&
+        !pending &&
+        !threadsBusy(now)
+      ) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      lastPaint = now;
+      lastPaintScrollY = window.scrollY;
+
       ctx!.clearRect(0, 0, width, height);
       // A zero-size viewport at mount (hidden tab being restored, prerender) produces a
       // zero-size bg canvas, and drawImage throws InvalidStateError on those — which
       // would take down the whole page tree, not just the backdrop.
+      // During the warp the whole sky fades up rather than popping in.
+      const warpFade = warping ? skyAlpha(warpE) : 1;
       if (bg && bg.width > 0 && bg.height > 0) {
+        if (warping) ctx!.globalAlpha = warpFade;
         ctx!.drawImage(bg, 0, 0, width, height);
+        ctx!.globalAlpha = 1;
       }
+      const warpP = warping ? warpProgress(warpE) : 1;
+      const warpPrevP = warping ? warpProgress(warpE - STREAK_LAG_MS) : 1;
 
       // Read scroll once per frame rather than binding a scroll listener —
       // the value is only ever consumed here.
@@ -575,7 +874,18 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
           ? s.a
           : s.a * (0.65 + 0.35 * Math.sin(now * s.twinkle + s.phase));
 
-        if (!active) {
+        if (warping) {
+          // The first-visit flight (never on an interactive sky, so `active` is false here).
+          // Only WARP_SHARE of the stars fly; the rest fade up as it lands. `phase` is the
+          // star's own uniform random, reused as the pick.
+          const share = warpShareAlpha(s.phase / (Math.PI * 2), warpP);
+          if (share <= 0) continue;
+          const dot = paintFlightStar(s, x, y, alpha * warpFade * share, r, warpP, warpPrevP);
+          if (!dot) continue;
+          x = dot.x;
+          y = dot.y;
+          alpha = dot.alpha;
+        } else if (!active) {
           // The plain sky: exactly the work a non-interactive starfield does.
           if (y < -8 || y > height + 8) continue;
           // A figure fading out after the pointer left still has stars to put
@@ -663,9 +973,8 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
               // One soft arc rather than a shadow: shadowBlur is the expensive
               // call in this loop and is reserved for the few bloom stars.
               ctx!.beginPath();
-              ctx!.fillStyle = s.gold
-                ? `rgba(${STAR_GOLD}, ${0.16 * s.glow})`
-                : `rgba(${STAR_WHITE}, ${0.16 * s.glow})`;
+              ctx!.fillStyle = s.gold ? GOLD_FILL : WHITE_FILL;
+              ctx!.globalAlpha = 0.16 * s.glow;
               ctx!.arc(x, y, r * 2.6 + 1.5, 0, Math.PI * 2);
               ctx!.fill();
             }
@@ -674,16 +983,30 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
 
         if (s.bloom) {
           ctx!.shadowBlur = 6;
-          ctx!.shadowColor = `rgba(${STAR_GOLD}, 0.8)`;
+          ctx!.shadowColor = BLOOM_SHADOW;
         }
         ctx!.beginPath();
-        ctx!.fillStyle = s.gold
-          ? `rgba(${STAR_GOLD}, ${alpha})`
-          : `rgba(${STAR_WHITE}, ${alpha})`;
+        ctx!.fillStyle = s.gold ? GOLD_FILL : WHITE_FILL;
+        ctx!.globalAlpha = alpha;
         ctx!.arc(x, y, r, 0, Math.PI * 2);
         ctx!.fill();
         if (s.bloom) ctx!.shadowBlur = 0;
       }
+      if (warping) {
+        for (const s of edgeStars) {
+          const dot = paintFlightStar(s, s.x, s.y, s.a * warpFade, s.r, warpP, warpPrevP);
+          if (!dot) continue;
+          ctx!.beginPath();
+          ctx!.fillStyle = s.gold ? GOLD_FILL : WHITE_FILL;
+          ctx!.globalAlpha = dot.alpha;
+          ctx!.arc(dot.x, dot.y, s.r, 0, Math.PI * 2);
+          ctx!.fill();
+        }
+      } else if (edgeStars.length > 0) {
+        // Landed: every edge star is off-screen at rest, so they are simply let go.
+        edgeStars = [];
+      }
+      ctx!.globalAlpha = 1;
 
       if (active) settled = !anyMoving;
 
@@ -704,6 +1027,7 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
         }
       }
       if (figure) paintFigure(now, yOff);
+      if (threads.length > 0) paintThreads(now, yOff);
 
       if (!reduced) {
         if (now >= nextShot && shooters.length < 2) {
@@ -814,9 +1138,23 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
 
     // Listeners attach before the first draw so that if the viewport is zero-sized at
     // mount, the resize event that gives it real dimensions can still repair the field.
-    window.addEventListener("resize", resize);
+    // At most one rebuild per frame, however many resize events a drag delivers.
+    let resizeFrame = 0;
+    function onResize() {
+      if (resizeFrame) return;
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = 0;
+        resize();
+      });
+    }
+
+    window.addEventListener("resize", onResize);
     document.addEventListener("visibilitychange", onVisibility);
-    if (well) window.addEventListener(STARFIELD_PULSE_EVENT, onPulse);
+    if (well) {
+      window.addEventListener(STARFIELD_PULSE_EVENT, onPulse);
+      window.addEventListener(STARFIELD_THREAD_EVENT, onThread);
+      window.addEventListener(STARFIELD_LIGHT_EVENT, onLight);
+    }
     if (hoverOk) {
       window.addEventListener("pointermove", onPointerMove, { passive: true });
       document.addEventListener("pointerout", onPointerOut);
@@ -824,20 +1162,31 @@ export function Starfield({ interactive = false }: { interactive?: boolean }) {
     }
 
     resize();
-    nextShot = performance.now() + 800;
+    // No shooting star until the warp has landed (warpEnd is -Infinity on every other sky).
+    nextShot = Math.max(performance.now(), warpEnd) + 800;
     draw(performance.now());
     return () => {
-      window.removeEventListener("resize", resize);
+      starHandoff.leave({ stars, width, height }, performance.now());
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(resizeFrame);
       document.removeEventListener("visibilitychange", onVisibility);
-      if (well) window.removeEventListener(STARFIELD_PULSE_EVENT, onPulse);
+      if (well) {
+        window.removeEventListener(STARFIELD_PULSE_EVENT, onPulse);
+        window.removeEventListener(STARFIELD_THREAD_EVENT, onThread);
+        window.removeEventListener(STARFIELD_LIGHT_EVENT, onLight);
+      }
       if (hoverOk) {
         window.removeEventListener("pointermove", onPointerMove);
         document.removeEventListener("pointerout", onPointerOut);
         window.removeEventListener("blur", onBlur);
       }
       cancelAnimationFrame(raf);
+      if (bg) {
+        bg.width = 0;
+        bg.height = 0;
+      }
     };
-  }, [reduced, interactive]);
+  }, [reduced, interactive, intro]);
 
   return (
     <canvas

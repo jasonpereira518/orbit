@@ -15,11 +15,23 @@ import { extensionUsage } from "@/db/schema";
 import { ContactNotFoundError } from "@/lib/contact-writes";
 import type { ExtensionError, ExtensionErrorCode } from "./contract";
 import { MAX_BODY_BYTES } from "./contract.schema";
+import { readJsonBody as readJsonBodyCore } from "@/lib/route-http";
+import { reportError } from "@/lib/report-error";
 import {
   ExtensionRateLimitError,
   ExtensionUnauthorizedError,
-  requireExtensionUserId,
+  requireExtensionUser,
 } from "./auth";
+import { isPaywallError } from "@/lib/entitlements";
+import { noteMachineSurfaceAccount } from "@/lib/attribution";
+import {
+  EXTENSION_INSTALL_HEADER,
+  extensionVersionFrom,
+  eventSiteFrom,
+  trackExtensionAction,
+  trackExtensionInstalled,
+  type ExtensionAction,
+} from "./telemetry";
 
 /** Rolling one-minute budgets, per user. */
 const REQUEST_LIMIT_PER_MINUTE = 60;
@@ -47,6 +59,7 @@ const STATUS_BY_CODE: Record<ExtensionErrorCode, number> = {
   not_found: 404,
   duplicate: 409,
   limit_exceeded: 402,
+  payment_required: 402,
   payload_too_large: 413,
   server_error: 500,
 };
@@ -104,7 +117,7 @@ export class ExtensionRouteError extends Error {
  * expression in a DO UPDATE sees the pre-update row, so the window check and
  * the counter reset stay consistent with each other.
  */
-async function consumeBudget(userId: string, cost: RouteCost) {
+async function consumeBudget(userId: string, cost: RouteCost, version: string | null = null) {
   const db = await getDb();
   const aiCost = cost === "ai" ? 1 : 0;
   const windowExpired = (column: unknown) =>
@@ -117,6 +130,8 @@ async function consumeBudget(userId: string, cost: RouteCost) {
       requestCount: 1,
       aiCount: aiCost,
       lastSeenAt: new Date(),
+      firstSeenAt: new Date(),
+      version,
     })
     .onConflictDoUpdate({
       target: extensionUsage.userId,
@@ -126,6 +141,11 @@ async function consumeBudget(userId: string, cost: RouteCost) {
         aiWindowStartedAt: sql`CASE WHEN ${windowExpired(extensionUsage.aiWindowStartedAt)} THEN now() ELSE ${extensionUsage.aiWindowStartedAt} END`,
         aiCount: sql`CASE WHEN ${windowExpired(extensionUsage.aiWindowStartedAt)} THEN ${aiCost} ELSE ${extensionUsage.aiCount} + ${aiCost} END`,
         lastSeenAt: sql`now()`,
+        // Written once: the first authenticated request ever. Rows from before the column
+        // existed get the first request after it did, which is the best that can be known.
+        firstSeenAt: sql`coalesce(${extensionUsage.firstSeenAt}, now())`,
+        // The latest build that identified itself; a request without the header keeps the last.
+        version: sql`coalesce(${version}, ${extensionUsage.version})`,
       },
     })
     .returning();
@@ -163,33 +183,18 @@ async function consumeBudget(userId: string, cost: RouteCost) {
  * reject cheaply, then the decoded length is re-checked because the header can
  * be absent under chunked encoding, or simply wrong.
  */
-async function readJsonBody<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
-  const declared = Number(req.headers.get("content-length") || 0);
-  if (declared > MAX_BODY_BYTES) {
-    throw new PayloadTooLargeError("Request body is too large.");
-  }
-
-  const raw = await req.text();
-  if (raw.length > MAX_BODY_BYTES) {
-    throw new PayloadTooLargeError("Request body is too large.");
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new InvalidRequestError("Request body is not valid JSON.");
-  }
-
-  const result = schema.safeParse(parsed);
-  if (!result.success) {
-    const first = result.error.issues[0];
-    const path = first?.path.join(".");
-    throw new InvalidRequestError(
-      path ? `${path}: ${first.message}` : (first?.message ?? "Invalid request.")
-    );
-  }
-  return result.data;
+export async function readJsonBody<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
+  return readJsonBodyCore(req, schema, {
+    maxBytes: MAX_BODY_BYTES,
+    onError: (f) => {
+      if (f.kind === "too_large") return new PayloadTooLargeError("Request body is too large.");
+      if (f.kind === "invalid_json") return new InvalidRequestError("Request body is not valid JSON.");
+      const path = f.issue?.path.join(".");
+      return new InvalidRequestError(
+        path ? `${path}: ${f.issue?.message}` : (f.issue?.message ?? "Invalid request.")
+      );
+    },
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -198,6 +203,12 @@ async function readJsonBody<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
 
 export type RouteContext<TIn> = {
   userId: string;
+  /**
+   * The caller's `user_settings` row, as authentication just read it. A route handler is
+   * where `cache()` does nothing, so pass this on (`entitlementsFromSettings`,
+   * `userHasApolloKey(userId, settings)`) rather than reading the row again.
+   */
+  settings: Awaited<ReturnType<typeof requireExtensionUser>>["settings"];
   input: TIn;
   req: Request;
 };
@@ -212,6 +223,11 @@ function toErrorResponse(error: unknown) {
       message: error.message,
       retryAfterSeconds: error.retryAfterSeconds,
     });
+  }
+  // Re-applied after a main merge dropped it: without this arm a plan refusal left the
+  // extension with a 500 and "Something went wrong" instead of a reason it could act on.
+  if (isPaywallError(error)) {
+    return jsonError({ code: "payment_required", message: error.message });
   }
   if (error instanceof PayloadTooLargeError) {
     return jsonError({ code: "payload_too_large", message: error.message });
@@ -231,7 +247,7 @@ function toErrorResponse(error: unknown) {
   }
 
   // Never leak internals to the extension; the detail goes to the server log.
-  console.error("[extension] unhandled route error", error);
+  reportError(error, { where: "extension.route" });
   return jsonError({
     code: "server_error",
     message: "Orbit is having a moment. Try again.",
@@ -247,18 +263,60 @@ function toErrorResponse(error: unknown) {
 export function extensionRoute<TIn, TOut>(config: {
   schema?: z.ZodType<TIn>;
   cost?: RouteCost;
+  /**
+   * Set ONLY on routes that perform something the person asked for (save, log, schedule,
+   * roster, starters). The session probe `GET /me`, the background `POST /resolve` and
+   * `POST /parse`, and the contact search are not actions and must not set it: that is what
+   * keeps `extension_action` a count of use rather than of background chatter.
+   */
+  action?: ExtensionAction;
+  /** The page adapter's site for `extension_action`, from the validated body. Else `other`. */
+  siteOf?: (input: TIn) => string | null | undefined;
   handler: (ctx: RouteContext<TIn>) => Promise<TOut>;
 }) {
   return async function handle(req: Request) {
     try {
-      const userId = await requireExtensionUserId(req);
-      await consumeBudget(userId, config.cost ?? "request");
+      const { userId, settings } = await requireExtensionUser(req);
+      const version = extensionVersionFrom(req.headers);
+      await consumeBudget(userId, config.cost ?? "request", version);
+
+      // An account that only ever uses the extension never renders a web page, so nothing
+      // else would attribute it. Idempotent; off the request path.
+      noteMachineSurfaceAccount(userId, settings);
+      // The first authenticated request after install announces itself with a header; the
+      // event id is per account, so it can arrive more than once without counting twice.
+      if (req.headers.get(EXTENSION_INSTALL_HEADER)?.trim() === "1") {
+        trackExtensionInstalled({ userId, version, userAgent: req.headers.get("user-agent") });
+      }
 
       const input = config.schema
         ? await readJsonBody(req, config.schema)
         : (undefined as TIn);
 
-      const data = await config.handler({ userId, input, req });
+      let data: TOut;
+      try {
+        data = await config.handler({ userId, settings, input, req });
+      } catch (error) {
+        // An attempted action that failed is still an action: ok=false. Auth, budget and
+        // validation failures above never reach here, so they are not counted.
+        if (config.action) {
+          trackExtensionAction({
+            userId,
+            action: config.action,
+            site: eventSiteFrom(config.siteOf?.(input)),
+            ok: false,
+          });
+        }
+        throw error;
+      }
+      if (config.action) {
+        trackExtensionAction({
+          userId,
+          action: config.action,
+          site: eventSiteFrom(config.siteOf?.(input)),
+          ok: true,
+        });
+      }
       return jsonOk(data);
     } catch (error) {
       return toErrorResponse(error);

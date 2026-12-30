@@ -6,17 +6,22 @@
  * that adds `requireUserId()`.
  */
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "@/lib/crypto";
 import { getDb } from "@/db";
-import { contactOpportunities, contacts, type ContactOpportunity } from "@/db/schema";
+import { contactOpportunities, contacts, interactions, noteBatches, type ContactOpportunity } from "@/db/schema";
+import { UserFacingError } from "@/lib/errors";
+import { isUuid } from "@/lib/input/ids";
 import {
   OPEN_OPPORTUNITY_STATUSES,
   looksLikeReferral,
+  normalizeOpportunityDirection,
   normalizeOpportunityKind,
   normalizeOpportunityLabel,
+  normalizeOpportunityStatus,
   opportunityMirrorLabels,
   type OpportunityKind,
 } from "@/lib/opportunity-kinds";
+import { isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 
 /**
  * Idempotency for opportunities written by a note paste.
@@ -32,15 +37,14 @@ export function buildOpportunityItemHash(
   kind: string,
   label: string
 ): string {
-  return createHash("sha256")
-    .update(`${sourceHash}|${contactId}|${kind}|${label.trim().toLowerCase()}`)
-    .digest("hex");
+  return sha256Hex(`${sourceHash}|${contactId}|${kind}|${label.trim().toLowerCase()}`);
 }
 
 /**
  * Rewrite `contacts.opportunities` from the live rows.
  *
- * **This is the ONLY writer of that column.** Every path that touches an opportunity calls it
+ * **This is the ONLY writer of that column** (with its set-based form,
+ * `syncContactOpportunityMirrors`). Every path that touches an opportunity calls one of them
  * afterwards — the capture save, undo, and each of the CRUD actions.
  *
  * The column is kept because four readers predate this table and none of them should have to
@@ -85,14 +89,56 @@ export async function syncContactOpportunityMirror(
   return labels;
 }
 
-/** Re-derive the mirror for several contacts. Used after a batch save touches many people. */
+/**
+ * Re-derive the mirror for several contacts. Used after a batch save touches many people.
+ *
+ * The set-based form of `syncContactOpportunityMirror` — same rows, same order, same label
+ * function, same stamp — as one read and one write instead of two statements per contact.
+ * Every contact passed in gets a VALUES row, so one whose last open opportunity just closed
+ * is rewritten to `[]` exactly as the single-contact form would.
+ */
 export async function syncContactOpportunityMirrors(
   userId: string,
   contactIds: readonly string[]
 ): Promise<void> {
-  for (const id of new Set(contactIds)) {
-    await syncContactOpportunityMirror(userId, id);
+  const ids = [...new Set(contactIds)];
+  if (!ids.length) return;
+  const db = await getDb();
+  const rows = await db
+    .select({
+      contactId: contactOpportunities.contactId,
+      kind: contactOpportunities.kind,
+      label: contactOpportunities.label,
+      status: contactOpportunities.status,
+    })
+    .from(contactOpportunities)
+    .where(
+      and(
+        eq(contactOpportunities.userId, userId),
+        inArray(contactOpportunities.contactId, ids),
+        inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES])
+      )
+    )
+    .orderBy(asc(contactOpportunities.createdAt));
+
+  const rowsByContact = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = rowsByContact.get(row.contactId) ?? [];
+    list.push(row);
+    rowsByContact.set(row.contactId, list);
   }
+
+  const values = ids.map(
+    (id) =>
+      sql`(${id}::uuid, ${JSON.stringify(opportunityMirrorLabels(rowsByContact.get(id) ?? []))}::jsonb)`
+  );
+  await db.execute(sql`
+    UPDATE contacts AS c
+       SET opportunities = v.opportunities,
+           embedding_stale_at = ${new Date()}
+      FROM (VALUES ${sql.join(values, sql`, `)}) AS v(id, opportunities)
+     WHERE c.id = v.id AND c.user_id = ${userId}
+  `);
 }
 
 export async function listOpportunitiesForContact(
@@ -144,6 +190,14 @@ export async function insertOpportunities(
 ): Promise<ContactOpportunity[]> {
   if (!rows.length) return [];
   const db = await getDb();
+  // Every contactId must be the caller's: they arrive from actions as client input, and a
+  // foreign one would tie this account's opportunity to someone else's contact.
+  const contactIds = [...new Set(rows.map((r) => r.contactId))];
+  const owned = await db
+    .select({ id: contacts.id })
+    .from(contacts)
+    .where(and(eq(contacts.userId, userId), inArray(contacts.id, contactIds)));
+  if (owned.length !== contactIds.length) throw new UserFacingError("Contact not found");
   return db
     .insert(contactOpportunities)
     .values(
@@ -235,8 +289,8 @@ export function legacyOpportunityKind(text: string): OpportunityKind {
  * reminders instead of deleting them — the `item_hash` has to keep blocking, or re-pasting the
  * same note would recreate everything the person just undid.
  *
- * Only rows still open are touched: an opportunity the person has since marked `landed` is a
- * decision they made after the save, and undo does not own it.
+ * Only rows still open, or closed by Orbit itself, are touched: an opportunity the person has
+ * since marked `landed` is a decision they made after the save, and undo does not own it.
  */
 export async function dismissOpportunitiesForBatch(
   userId: string,
@@ -250,8 +304,158 @@ export async function dismissOpportunitiesForBatch(
       and(
         eq(contactOpportunities.userId, userId),
         eq(contactOpportunities.noteBatchId, noteBatchId),
-        inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES])
+        inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES, "withdrawn", "expired"])
       )
     )
     .returning();
+}
+
+/* --------------------------------------------------- hand writes, by the user or chat ----- */
+//
+// The bodies of `createOpportunity` / `updateOpportunity` / `deleteOpportunity` /
+// `restoreOpportunity` (src/actions/opportunities.ts), user-scoped so chat's writes
+// (@/lib/tools/chat-writes-features) can call them. Each keeps the contact's mirror in step;
+// revalidation and the brief refresh stay with the callers that have a request.
+
+const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function parseOpportunityDueDate(iso: string | null | undefined): Date | null {
+  if (!iso || !ISO_DAY_RE.test(iso)) return null;
+  const d = isoDayToLocalNoon(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export type OpportunityPatch = {
+  kind?: string;
+  label?: string;
+  direction?: string | null;
+  dueDateIso?: string | null;
+  status?: string;
+};
+
+export async function createOpportunityForUser(
+  userId: string,
+  input: OpportunityPatch & { contactId: string; kind: string; label: string }
+): Promise<ContactOpportunity> {
+  const contactId = typeof input.contactId === "string" ? input.contactId.trim() : "";
+  if (!contactId) throw new UserFacingError("Pick a contact first");
+  const label = normalizeOpportunityLabel(input.label);
+  if (!label) throw new UserFacingError("Give the opportunity a short label");
+  const [row] = await insertOpportunities(userId, [
+    {
+      contactId,
+      kind: normalizeOpportunityKind(input.kind),
+      label,
+      status: normalizeOpportunityStatus(input.status),
+      direction: normalizeOpportunityDirection(input.direction),
+      dueDate: parseOpportunityDueDate(input.dueDateIso),
+      createdBy: "user",
+      // Hand-added rows carry no hash: there is no source note to dedupe against, and a
+      // null hash can never collide under the partial unique index.
+      itemHash: null,
+    },
+  ]);
+  if (!row) throw new UserFacingError("Couldn’t add that opportunity — try again?");
+  await syncContactOpportunityMirror(userId, contactId);
+  return row;
+}
+
+/** Patch one of the user's opportunities; returns it before and after, or null when it is gone. */
+export async function updateOpportunityForUser(
+  userId: string,
+  id: string,
+  patch: OpportunityPatch
+): Promise<{ before: ContactOpportunity; after: ContactOpportunity } | null> {
+  if (typeof id !== "string" || !id.trim()) return null;
+  const db = await getDb();
+  const where = and(eq(contactOpportunities.id, id.trim()), eq(contactOpportunities.userId, userId));
+  const before = await db.query.contactOpportunities.findFirst({ where });
+  if (!before) return null;
+  const set: Partial<typeof contactOpportunities.$inferInsert> = { updatedAt: new Date() };
+  if (patch.kind !== undefined) set.kind = normalizeOpportunityKind(patch.kind);
+  if (patch.label !== undefined) {
+    const label = normalizeOpportunityLabel(patch.label);
+    if (!label) throw new UserFacingError("Give the opportunity a short label");
+    set.label = label;
+  }
+  if (patch.direction !== undefined) set.direction = normalizeOpportunityDirection(patch.direction);
+  if (patch.dueDateIso !== undefined) set.dueDate = parseOpportunityDueDate(patch.dueDateIso);
+  if (patch.status !== undefined) {
+    const status = normalizeOpportunityStatus(patch.status);
+    set.status = status;
+    // Closing stamps the time; reopening clears it, so "closed on" never outlives the close.
+    set.closedAt = status === "open" || status === "in_progress" ? null : new Date();
+  }
+  const [after] = await db.update(contactOpportunities).set(set).where(where).returning();
+  if (!after) return null;
+  await syncContactOpportunityMirror(userId, after.contactId);
+  return { before, after };
+}
+
+/** Delete one of the user's opportunities, returning the row for Undo, or null when it is gone. */
+export async function deleteOpportunityForUser(userId: string, id: string): Promise<ContactOpportunity | null> {
+  if (typeof id !== "string" || !id.trim()) return null;
+  const db = await getDb();
+  const [row] = await db
+    .delete(contactOpportunities)
+    .where(and(eq(contactOpportunities.id, id.trim()), eq(contactOpportunities.userId, userId)))
+    .returning();
+  if (row) await syncContactOpportunityMirror(userId, row.contactId);
+  return row ?? null;
+}
+
+/**
+ * Undo for the delete: re-inserted under a NEW id, without the original `itemHash` — keeping
+ * it would let a restored row block a legitimate re-paste of the note it came from.
+ */
+export async function restoreOpportunityForUser(
+  userId: string,
+  // The kind, status and direction are normalised below, so any string is accepted here.
+  row: Pick<
+    ContactOpportunity,
+    "contactId" | "label" | "sourceInteractionId" | "noteBatchId" | "sourceExcerpt" | "rawDatePhrase"
+    | "confidenceScore" | "createdBy"
+  > & { kind: string; status: string; direction: string | null; dueDate: Date | string | null }
+): Promise<ContactOpportunity> {
+  if (!row || typeof row.contactId !== "string") throw new UserFacingError("Nothing to restore");
+  // The row comes back from the client (the Undo snapshot, or chat's undo record), so its links
+  // are claims, not facts: keep a source interaction or note batch only when it is this
+  // user's own. Anything else would tie their opportunity to a row in another account.
+  const db = await getDb();
+  const [ownInteraction, ownBatch] = await Promise.all([
+    typeof row.sourceInteractionId === "string" && isUuid(row.sourceInteractionId)
+      ? db
+          .select({ id: interactions.id })
+          .from(interactions)
+          .where(and(eq(interactions.id, row.sourceInteractionId), eq(interactions.userId, userId)))
+          .limit(1)
+      : Promise.resolve([]),
+    typeof row.noteBatchId === "string" && isUuid(row.noteBatchId)
+      ? db
+          .select({ id: noteBatches.id })
+          .from(noteBatches)
+          .where(and(eq(noteBatches.id, row.noteBatchId), eq(noteBatches.userId, userId)))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  const [restored] = await insertOpportunities(userId, [
+    {
+      contactId: row.contactId,
+      kind: normalizeOpportunityKind(row.kind),
+      label: normalizeOpportunityLabel(row.label),
+      status: normalizeOpportunityStatus(row.status),
+      direction: normalizeOpportunityDirection(row.direction),
+      sourceInteractionId: ownInteraction.length ? row.sourceInteractionId : null,
+      noteBatchId: ownBatch.length ? row.noteBatchId : null,
+      sourceExcerpt: row.sourceExcerpt,
+      dueDate: row.dueDate ? new Date(row.dueDate) : null,
+      rawDatePhrase: row.rawDatePhrase,
+      confidenceScore: row.confidenceScore,
+      createdBy: row.createdBy,
+      itemHash: null,
+    },
+  ]);
+  if (!restored) throw new UserFacingError("Couldn’t restore that opportunity");
+  await syncContactOpportunityMirror(userId, row.contactId);
+  return restored;
 }

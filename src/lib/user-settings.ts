@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, count, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { queuePlanUpgradeTransition } from "@/lib/plan-upgrade-events";
 import { userSettings } from "@/db/schema";
@@ -131,6 +131,32 @@ export async function setUserEmail(userId: string, email: string | null) {
 }
 
 /**
+ * Claims a Clerk `user.created` / `user.updated` for this account, by the event's own
+ * `updated_at` (audit L-07). True when the event is at least as new as the last one applied,
+ * and records it; false for an older one, which must not overwrite newer mirrored identity.
+ * Equal is accepted so a redelivery of the same event (Svix retries after a timeout) still
+ * applies — the write is idempotent. An event without `updated_at` is always applied, as
+ * before. Call after `ensureUserSettings`.
+ */
+export async function claimClerkUserEvent(userId: string, updatedAtMs: number | null | undefined): Promise<boolean> {
+  if (typeof updatedAtMs !== "number" || !Number.isFinite(updatedAtMs)) return true;
+  const at = epochToDate(updatedAtMs);
+  if (!at) return true;
+  const db = await getDb();
+  const rows = await db
+    .update(userSettings)
+    .set({ clerkUserUpdatedAt: at })
+    .where(
+      and(
+        eq(userSettings.userId, userId),
+        or(isNull(userSettings.clerkUserUpdatedAt), sql`${userSettings.clerkUserUpdatedAt} <= ${at.toISOString()}::timestamptz`)
+      )
+    )
+    .returning();
+  return rows.length > 0;
+}
+
+/**
  * Mirrors the user's Clerk display name and avatar URL, for the same reason `setUserEmail`
  * mirrors the address: the admin console renders from Postgres alone, and asking Clerk for
  * a display name per row would put a network call on the roster's critical path.
@@ -179,6 +205,33 @@ export async function setUserIdentity(
 }
 
 /**
+ * Stores a Terms acceptance. `onlyIfUnset` is for the Clerk webhook: user.created can be
+ * retried, and a retry must never re-stamp an old acceptance with a newer version. The
+ * guided-setup checkbox writes unconditionally — it IS an acceptance of the current text.
+ * Returns whether a row was written.
+ */
+export async function recordTermsAcceptance(
+  userId: string,
+  acceptance: { acceptedAt: Date; version: string },
+  opts: { onlyIfUnset?: boolean } = {}
+): Promise<boolean> {
+  const db = await getDb();
+  const where = opts.onlyIfUnset
+    ? and(eq(userSettings.userId, userId), isNull(userSettings.termsAcceptedAt))
+    : eq(userSettings.userId, userId);
+  const rows = await db
+    .update(userSettings)
+    .set({
+      termsAcceptedAt: acceptance.acceptedAt,
+      termsVersion: acceptance.version,
+      updatedAt: new Date(),
+    })
+    .where(where)
+    .returning();
+  return rows.length > 0;
+}
+
+/**
  * Clerk timestamps are unix epochs, but the units vary by field across the API surface.
  * Anything below ~2001-09 in milliseconds is far more likely to be seconds.
  */
@@ -188,8 +241,10 @@ function epochToDate(value: number | null | undefined): Date | null {
 }
 
 export type SubscriptionMirror = {
-  plan: "orbit" | null;
+  plan: "orbit" | "max" | null;
   status: "active" | "past_due" | "canceled" | null;
+  /** Epoch seconds. Optional: omitting it leaves the stored period start alone. */
+  periodStart?: number | null;
   periodEnd: number | null;
   /**
    * What the subscription is worth per month, in cents. Optional so existing callers keep
@@ -217,7 +272,7 @@ export type SubscriptionMirror = {
 export async function setSubscriptionState(
   userId: string,
   mirror: SubscriptionMirror,
-  opts: { stripeCustomerId?: string | null; eventKey?: string } = {}
+  opts: { stripeCustomerId?: string | null; eventKey?: string; eventAt?: Date } = {}
 ) {
   const existing = await ensureUserSettings(userId);
   const db = await getDb();
@@ -227,6 +282,9 @@ export async function setSubscriptionState(
       subscriptionPlan: mirror.plan,
       subscriptionStatus: mirror.status,
       subscriptionPeriodEnd: epochToDate(mirror.periodEnd),
+      ...(mirror.periodStart !== undefined
+        ? { subscriptionPeriodStart: epochToDate(mirror.periodStart) }
+        : {}),
       ...(mirror.monthlyCents !== undefined
         ? { subscriptionMonthlyCents: mirror.monthlyCents }
         : {}),
@@ -236,6 +294,12 @@ export async function setSubscriptionState(
       ...(opts.stripeCustomerId !== undefined
         ? { stripeCustomerId: opts.stripeCustomerId }
         : {}),
+      // GREATEST, not assignment: two deliveries racing must never move the clock backwards.
+      ...(opts.eventAt
+        ? {
+            subscriptionEventAt: sql`GREATEST(${userSettings.subscriptionEventAt}, ${opts.eventAt.toISOString()}::timestamptz)`,
+          }
+        : {}),
       updatedAt: new Date(),
     })
     .where(eq(userSettings.userId, userId))
@@ -244,6 +308,28 @@ export async function setSubscriptionState(
   // Queues the one-shot celebration when the RESOLVED plan moves upward. Server-side on
   // purpose: the client watcher's localStorage key is per-device, so upgrading on a phone
   // would celebrate again on a laptop, and clearing site data replays it.
+  //
+  // The account's own audit trail records every plan or status move (audit L-23). Stripe is
+  // the only writer here, so the actor is Stripe even when the person clicked the button.
+  if (
+    updated &&
+    ((existing?.subscriptionPlan ?? null) !== (updated.subscriptionPlan ?? null) ||
+      (existing?.subscriptionStatus ?? null) !== (updated.subscriptionStatus ?? null))
+  ) {
+    const { recordAccountAudit } = await import("@/lib/account-audit");
+    await recordAccountAudit({
+      userId,
+      action: "plan.change",
+      actor: "stripe",
+      detail: {
+        fromPlan: existing?.subscriptionPlan ?? null,
+        toPlan: updated.subscriptionPlan ?? null,
+        fromStatus: existing?.subscriptionStatus ?? null,
+        toStatus: updated.subscriptionStatus ?? null,
+      },
+    });
+  }
+
   if (updated) {
     await queuePlanUpgradeTransition({
       userId,
@@ -251,11 +337,51 @@ export async function setSubscriptionState(
       after: updated,
       eventKey:
         opts.eventKey ??
-        `subscription:${userId}:${mirror.status ?? "none"}:${mirror.periodEnd ?? "none"}`,
+        // The plan is part of the key: a Pro -> Max upgrade keeps the status and the period
+        // end, and must still be able to celebrate.
+        `subscription:${userId}:${mirror.plan ?? "none"}:${mirror.status ?? "none"}:${mirror.periodEnd ?? "none"}`,
     });
   }
 
   return updated;
+}
+
+/**
+ * Link a Stripe customer to the account when none is linked yet (a pack bought before any
+ * subscription). Never replaces an existing link: that customer carries the subscription.
+ */
+export async function setStripeCustomerId(userId: string, customerId: string) {
+  const db = await getDb();
+  await db
+    .update(userSettings)
+    .set({ stripeCustomerId: sql`coalesce(${userSettings.stripeCustomerId}, ${customerId})` })
+    .where(eq(userSettings.userId, userId));
+}
+
+/**
+ * Record that this account has used its founding price. The FIRST redemption wins for the
+ * timestamp and the subscription id — the coupon applies to the account's first paid
+ * subscription only — while the window end may be filled in (or moved by a tier switch)
+ * later, once the subscription's real start date is known.
+ */
+export async function recordFoundingRedemption(
+  userId: string,
+  founding: { subscriptionId: string | null; windowEndsAt: number | null }
+) {
+  const db = await getDb();
+  await db
+    .update(userSettings)
+    .set({
+      foundingRedeemedAt: sql`coalesce(${userSettings.foundingRedeemedAt}, now())`,
+      foundingSubscriptionId: founding.subscriptionId
+        ? sql`coalesce(${userSettings.foundingSubscriptionId}, ${founding.subscriptionId})`
+        : sql`${userSettings.foundingSubscriptionId}`,
+      ...(founding.windowEndsAt !== null
+        ? { foundingWindowEndsAt: epochToDate(founding.windowEndsAt) }
+        : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(userSettings.userId, userId));
 }
 
 /**
@@ -303,6 +429,11 @@ export async function setLifetimePurchase(
     .returning();
 
   if (updated) {
+    const { recordAccountAudit } = await import("@/lib/account-audit");
+    await recordAccountAudit({ userId, action: "plan.change", actor: "stripe", detail: { toPlan: "lifetime" } });
+  }
+
+  if (updated) {
     await queuePlanUpgradeTransition({
       userId,
       before: existing,
@@ -315,43 +446,32 @@ export async function setLifetimePurchase(
 }
 
 /**
- * Remember the Lifetime Checkout Session this account just opened, so the AI gate can ask
- * Stripe about it if the webhook is slow. Overwrites any earlier one — only the latest
- * attempt can still be paid. See `src/lib/lifetime-checkout.ts`.
+ * Withdraws a Lifetime purchase after a full refund or a lost dispute.
+ *
+ * Idempotent: Stripe retries, and a second revocation of an already-withdrawn grant is a
+ * no-op. Comps are untouched — `comped_plan` outranks this column in `resolvePlan`, and an
+ * operator's grant is not something a refund can take back. Queues no plan transition:
+ * the celebration watcher only ever looks upward.
+ *
+ * Returns whether a grant was actually removed.
  */
-export async function setPendingLifetimeCheckout(userId: string, sessionId: string) {
-  await ensureUserSettings(userId);
+export async function revokeLifetimePurchase(userId: string): Promise<boolean> {
   const db = await getDb();
-  await db
+  const rows = await db
     .update(userSettings)
-    .set({
-      lifetimeCheckoutSessionId: sessionId,
-      lifetimeCheckoutStartedAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(userSettings.userId, userId));
+    .set({ lifetimePurchasedAt: null, updatedAt: new Date() })
+    .where(
+      and(eq(userSettings.userId, userId), isNotNull(userSettings.lifetimePurchasedAt))
+    )
+    .returning();
+  return rows.length > 0;
 }
 
 /**
- * Forget a pending Lifetime checkout that Stripe says is over (expired, or not ours).
- *
- * Conditional on the id, so a stale verdict about an OLD session can never erase a newer
- * checkout the user opened in the meantime.
+ * How many accounts HOLD a Lifetime purchase right now ("Lifetime holders" in /admin). Not
+ * "Lifetime sold": a refund or a deleted account lowers this, while a sale stays a sale. The
+ * sales count is the ledger's (`lifetimeSales` in `money-metrics.ts`).
  */
-export async function clearPendingLifetimeCheckout(userId: string, sessionId: string) {
-  const db = await getDb();
-  await db
-    .update(userSettings)
-    .set({ lifetimeCheckoutSessionId: null, lifetimeCheckoutStartedAt: null })
-    .where(
-      and(
-        eq(userSettings.userId, userId),
-        eq(userSettings.lifetimeCheckoutSessionId, sessionId)
-      )
-    );
-}
-
-/** How many one-time Lifetime purchases have been made. Reported in /admin. */
 export async function countLifetimePurchases() {
   const db = await getDb();
   const [row] = await db
@@ -375,7 +495,7 @@ export async function countLifetimePurchases() {
  */
 export async function setCompedPlan(
   userId: string,
-  plan: "orbit" | "lifetime" | null,
+  plan: "orbit" | "max" | "lifetime" | null,
   opts: {
     note?: string | null;
     adminUserId?: string | null;

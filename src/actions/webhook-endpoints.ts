@@ -19,6 +19,9 @@ import { isPaywallError, requireEntitlement } from "@/lib/entitlements";
 import { encrypt } from "@/lib/crypto";
 import { generateWebhookSecret } from "@/lib/webhooks/sign";
 import { assertDeliverable, verifyEndpoint } from "@/lib/webhooks/dispatch";
+import { hasWebhookEndpointCapacity, WEBHOOK_ENDPOINT_LIMIT_MESSAGE } from "@/lib/webhooks/limits";
+import { webhookEndpointBody } from "@/lib/api/schemas";
+import { rotateWebhookEndpointSecret as rotateEndpointSecret, type RotateWebhookSecretResult } from "@/lib/webhooks/rotate";
 
 export type WebhookEndpointSummary = {
   id: string;
@@ -64,7 +67,7 @@ export async function createWebhookEndpoint(
 ): Promise<WebhookCreateResult> {
   const userId = await requireUserId();
   try {
-    await requireEntitlement(userId, "api");
+    await requireEntitlement(userId, "api", { route: "action.webhook-endpoints.create" });
   } catch (err) {
     // Returned rather than thrown — Next redacts a thrown action's message, and "something
     // went wrong" is the least useful thing to say to someone who needs to upgrade.
@@ -72,8 +75,17 @@ export async function createWebhookEndpoint(
     throw err;
   }
 
-  if (eventTypes.length === 0) {
+  if (!Array.isArray(eventTypes) || eventTypes.length === 0) {
     return { ok: false, message: "Choose at least one event to send" };
+  }
+  // The same contract the REST route enforces: an action is a public endpoint too, and the
+  // event list is stored and matched against on every delivery.
+  const parsed = webhookEndpointBody.safeParse({ url, eventTypes });
+  if (!parsed.success) {
+    return { ok: false, message: "Use an https:// URL and choose from the listed events" };
+  }
+  if (!(await hasWebhookEndpointCapacity(userId))) {
+    return { ok: false, message: WEBHOOK_ENDPOINT_LIMIT_MESSAGE };
   }
   try {
     await assertDeliverable(url);
@@ -137,6 +149,13 @@ export async function retryWebhookEndpoint(
   });
   if (!owned) return { ok: false, error: "No such endpoint" };
   const result = await verifyEndpoint(id);
+  revalidatePath("/settings");
+  return result;
+}
+
+/** New signing secret for one of your endpoints, shown once (audit L-19). */
+export async function rotateWebhookEndpointSecret(id: string): Promise<RotateWebhookSecretResult> {
+  const result = await rotateEndpointSecret(await requireUserId(), id);
   revalidatePath("/settings");
   return result;
 }

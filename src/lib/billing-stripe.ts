@@ -4,14 +4,26 @@ import {
   ANNUAL_MONTHLY_EQUIVALENT_CENTS,
   MONTHLY_CENTS,
   classifyMovement,
+  fallbackMonthlyCents,
 } from "@/lib/billing-events";
+import { LIFETIME_INTRO_PRICE, LIFETIME_STANDARD_PRICE } from "@/lib/plan-limits";
 import {
+  CREDIT_PACK_CREDITS,
+  CREDIT_PACK_METADATA_VALUE,
+  FOUNDING_MONTHS,
+  FOUNDING_OFF_METADATA_KEY,
+  FOUNDING_UNTIL_METADATA_KEY,
+  INTERVAL_METADATA_KEY,
   LIFETIME_METADATA_KEY,
   LIFETIME_METADATA_VALUE,
+  MAX_METADATA_VALUE,
   PRO_BILLING_PERIOD_METADATA_KEY,
   PRO_METADATA_VALUE,
   SUBSCRIPTION_USER_METADATA_KEY,
-} from "@/lib/stripe";
+  planForLookupKey,
+} from "@/lib/stripe-config";
+import { annualMonthlyEquivalentCents, PLAN_CONFIG } from "@/lib/plans/plan-config";
+import { reportError } from "@/lib/report-error";
 
 /**
  * What a Stripe event means, decided without touching anything.
@@ -43,6 +55,13 @@ import {
  *
  * Stripe event ids always begin `evt_`, so these namespaces cannot collide with each other
  * or with any row already written.
+ *
+ * ONE EXCEPTION AT THE EVENT LEVEL, NONE AT THE ROW LEVEL. A full refund or a lost dispute
+ * that ends a SUBSCRIPTION books its cash rows (keyed by the refund / dispute object) and
+ * one churn row (keyed by the event). Each row still carries exactly one of the two
+ * columns, which is the property every sum relies on. A later
+ * `customer.subscription.deleted` reads a zero "before" from the already-canceled mirror,
+ * so it books nothing and the churn is never counted twice.
  */
 
 /** How often a subscription bills. Display only; the money is carried by cents. */
@@ -65,18 +84,72 @@ export type Booking = {
   detail: Record<string, unknown>;
 };
 
+/**
+ * What a refunded or disputed charge originally paid for. Resolved by the DRIVER
+ * (`src/lib/stripe-charge-purpose.ts`), because it needs the ledger and the Stripe API and
+ * this module may touch neither. "unknown" revokes nothing.
+ */
+export type ChargePurpose = "lifetime" | "subscription" | "credit_pack" | "unknown";
+
+/** Why access was withdrawn. Carried on the mirror and the churn row. */
+export type RevocationReason = "refund" | "dispute_lost";
+
 export type MirrorInstruction =
   | {
       type: "subscription";
       userId: string;
-      plan: "orbit" | null;
+      plan: "orbit" | "max" | null;
       status: "active" | "past_due" | "canceled" | null;
+      /** Start of the current billing period (epoch seconds) — the allowance resets on it. */
+      periodStart?: number | null;
       periodEnd: number | null;
+      /**
+       * Present when this subscription carries founding pricing: the redemption to record
+       * on the account (idempotent — the first write wins).
+       */
+      founding?: { subscriptionId: string | null; windowEndsAt: number | null };
       monthlyCents: number | null;
       interval: BillingInterval | null;
       stripeCustomerId: string | null;
+      /**
+       * The event's `created`, when this write should advance
+       * `user_settings.subscription_event_at`. Absent for checkout completions (gated by
+       * the clock, never advancing it) and for events that carry no `created`.
+       */
+      eventAt?: Date | null;
     }
   | { type: "lifetime"; userId: string; stripeCustomerId: string | null }
+  /** A paid credit pack: grant its credits once, keyed by the Checkout Session. */
+  | {
+      type: "credit_pack";
+      userId: string;
+      grantKey: string;
+      /** The payment intent when there is one (how a refund finds the pack), else the session. */
+      stripeRef: string;
+      amountCents: number;
+      credits: number;
+      stripeCustomerId: string | null;
+    }
+  /** A full refund or lost dispute of a pack: take back that pack's unused credits. */
+  | { type: "credit_pack_revoked"; userId: string; paymentIntentId: string; reason: RevocationReason }
+  /** A full refund or lost dispute of the Lifetime charge: clear `lifetime_purchased_at`. */
+  | { type: "lifetime_revoked"; userId: string; reason: RevocationReason }
+  /**
+   * A full refund or lost dispute of a subscription charge: status `canceled`, paid through
+   * `periodEnd` (epoch seconds, = now), so `resolvePlan` drops to free immediately.
+   */
+  | {
+      type: "subscription_revoked";
+      userId: string;
+      periodEnd: number;
+      reason: RevocationReason;
+      /**
+       * The refund / dispute event's `created`. Advances `subscription_event_at` like any
+       * other subscription write, so a subscription event created before the revocation but
+       * delivered after it is ignored as stale instead of re-granting the refunded plan.
+       */
+      eventAt?: Date | null;
+    }
   | null;
 
 export type StripeDecision = {
@@ -96,6 +169,21 @@ export type DecideContext = {
   /** Whether this account has ever produced revenue — the reactivation gate. */
   hadPriorRevenue: boolean;
   now: Date;
+  /** `user_settings.subscription_event_at`: the newest subscription event already applied. */
+  lastSubscriptionEventAt?: Date | null;
+  /** The mirror's current status, for the same-second tie-break. */
+  currentSubscriptionStatus?: "active" | "past_due" | "canceled" | null;
+  /**
+   * The mirror's current `subscription_period_end`. Read so a cancellation can never extend
+   * a subscription that has already ended — above all one a full refund revoked.
+   */
+  currentSubscriptionPeriodEnd?: Date | null;
+  /**
+   * What the charge behind a full refund or a lost dispute paid for. Only read for
+   * `charge.refunded` and `charge.dispute.closed`. Absent means "unknown" — which is what
+   * the billing backfill passes, so a replay of history never revokes anything.
+   */
+  chargePurpose?: ChargePurpose;
 };
 
 /** Reasons this module can give for ignoring an event, added to `WEBHOOK_REASONS`. */
@@ -106,6 +194,7 @@ export const STRIPE_IGNORE_REASONS = {
   currencyUnsupported: "currency_unsupported",
   disputeWon: "dispute_won",
   noMovement: "no_movement",
+  staleSubscriptionEvent: "stale_subscription_event",
 } as const;
 
 /* --------------------------------------------------------------- shape readers ------ */
@@ -117,6 +206,49 @@ export function customerIdOf(obj: {
   const customer = obj.customer;
   if (!customer) return null;
   return typeof customer === "string" ? customer : customer.id;
+}
+
+/** `payment_intent` arrives as an id, an expanded object, or null. */
+export function paymentIntentIdOf(obj: {
+  payment_intent?: string | { id: string } | null;
+}): string | null {
+  const intent = obj.payment_intent;
+  if (!intent) return null;
+  return typeof intent === "string" ? intent : intent.id;
+}
+
+/**
+ * Whether a charge has been refunded in full. `refunded` is Stripe's own flag; the amount
+ * comparison covers a payload that omits it. A charge that captured nothing is never
+ * "fully refunded" — there was nothing to give back.
+ */
+export function isFullRefund(charge: {
+  refunded?: boolean | null;
+  amount_refunded?: number | null;
+  amount_captured?: number | null;
+}): boolean {
+  if (charge.refunded === true) return true;
+  const captured = charge.amount_captured ?? 0;
+  return captured > 0 && (charge.amount_refunded ?? 0) >= captured;
+}
+
+/**
+ * The payment intent whose purpose the driver must resolve before deciding this event, or
+ * null when the event cannot revoke anything (a partial refund, a won dispute, any other
+ * type). Lets the driver skip the lookup on every common path.
+ */
+export function revocationPaymentIntent(
+  event: Pick<Stripe.Event, "type" | "data">
+): string | null {
+  if (event.type === "charge.refunded") {
+    const charge = event.data.object as Stripe.Charge;
+    return isFullRefund(charge) ? paymentIntentIdOf(charge) : null;
+  }
+  if (event.type === "charge.dispute.closed") {
+    const dispute = event.data.object as Stripe.Dispute;
+    return dispute.status === "lost" ? paymentIntentIdOf(dispute) : null;
+  }
+  return null;
 }
 
 /**
@@ -179,37 +311,46 @@ export function periodEndOf(subscription: Stripe.Subscription): number | null {
   const root = (subscription as unknown as { current_period_end?: number })
     .current_period_end;
   if (typeof root === "number") return root;
-  console.error(
-    `Stripe subscription ${subscription.id} carries no current_period_end on item or root.`
+  reportError(
+    new Error(`Stripe subscription ${subscription.id} carries no current_period_end on item or root.`),
+    { where: "lib.billing-stripe.period-end", extra: { subscriptionId: subscription.id } }
   );
   return null;
 }
 
 /** Period end, monthly value and interval, read defensively in one pass. */
 export function subscriptionShape(subscription: Stripe.Subscription): {
+  periodStart: number | null;
   periodEnd: number | null;
   monthlyCents: number | null;
   interval: BillingInterval | null;
   priceId: string | null;
+  lookupKey: string | null;
 } {
   const item = subscription.items?.data?.[0];
   const price = item?.price as
     | {
         id?: string;
+        lookup_key?: string | null;
         unit_amount?: number | null;
         recurring?: { interval?: string; interval_count?: number | null } | null;
       }
     | undefined;
+  const periodStart = (item as { current_period_start?: number } | undefined)?.current_period_start
+    ?? (subscription as unknown as { current_period_start?: number }).current_period_start
+    ?? null;
 
   const monthlyCents = monthlyEquivalentCents(price, item?.quantity ?? 1);
   const rawInterval = price?.recurring?.interval;
 
   return {
+    periodStart: typeof periodStart === "number" ? periodStart : null,
     periodEnd: periodEndOf(subscription),
     monthlyCents,
     interval:
       rawInterval === "year" ? "year" : rawInterval === "month" ? "month" : null,
     priceId: price?.id ?? null,
+    lookupKey: price?.lookup_key ?? null,
   };
 }
 
@@ -250,8 +391,125 @@ export function intervalFromAmountTotal(
 
 const ANNUAL_CENTS_TOTAL = 5000;
 
+/** Which Lifetime offer a purchase was: the first 100 buyers paid the intro price. */
+export type LifetimeTier = "intro" | "standard" | "unknown";
+
+/**
+ * Classify a Lifetime Checkout Session by what the buyer paid, tolerant of tax.
+ *
+ * `amount_total` includes sales tax, so a $25 intro purchase can read $27 and a $75 standard
+ * one $81 — comparing it to the list price exactly would call every taxed sale "unknown".
+ * Preference order: `amount_subtotal` (before tax and shipping; exact match), then the total
+ * less `total_details.amount_tax` (exact), then the bare total inside a +25% tolerance band
+ * (tax only ever adds). A discounted or unrecognised amount is "unknown" rather than a guess.
+ *
+ * Read from the session because the price OBJECT is not on the event unless expanded: the
+ * amount is what the buyer actually paid and survives a re-priced Stripe object.
+ */
+export function lifetimeTierFor(session: {
+  amount_total?: number | null;
+  amount_subtotal?: number | null;
+  total_details?: { amount_tax?: number | null } | null;
+}): LifetimeTier {
+  const intro = LIFETIME_INTRO_PRICE * 100;
+  const standard = LIFETIME_STANDARD_PRICE * 100;
+  const exact = (cents: number): LifetimeTier =>
+    cents === intro ? "intro" : cents === standard ? "standard" : "unknown";
+
+  if (typeof session.amount_subtotal === "number" && session.amount_subtotal > 0) {
+    return exact(session.amount_subtotal);
+  }
+  const total = session.amount_total;
+  if (typeof total !== "number" || total <= 0) return "unknown";
+  const tax = session.total_details?.amount_tax;
+  if (typeof tax === "number" && tax >= 0) return exact(total - tax);
+  const within = (list: number) => total >= list && total <= Math.round(list * 1.25);
+  if (within(intro)) return "intro";
+  if (within(standard)) return "standard";
+  return "unknown";
+}
+
+/** The Stripe price id behind a Checkout Session, when the payload (or an expansion) carries it. */
+function checkoutPriceId(session: Stripe.Checkout.Session): string | null {
+  const fromLines = (
+    session as unknown as { line_items?: { data?: Array<{ price?: { id?: string } | null }> } }
+  ).line_items?.data?.[0]?.price?.id;
+  if (typeof fromLines === "string") return fromLines;
+  const meta = session.metadata?.orbit_price_id ?? session.metadata?.price_id;
+  return typeof meta === "string" && meta ? meta : null;
+}
+
 function monthlyCentsForInterval(interval: BillingInterval | null): number {
   return interval === "year" ? ANNUAL_MONTHLY_EQUIVALENT_CENTS : MONTHLY_CENTS;
+}
+
+/* ---------------------------------------------------------------- founding pricing --- */
+
+/** `start` plus `months` calendar months, in epoch seconds (UTC). */
+export function addMonthsSeconds(startSeconds: number, months: number): number {
+  const d = new Date(startSeconds * 1000);
+  const target = new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      d.getUTCMonth() + months,
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+      d.getUTCSeconds()
+    )
+  );
+  return Math.floor(target.getTime() / 1000);
+}
+
+/**
+ * The founding discount on a subscription, read from its own metadata — webhook payloads
+ * never expand `discounts`, so the coupon itself is not visible here. `until` is the window
+ * end: explicit when the app has stamped it, otherwise three calendar months from the
+ * subscription's start. Null when the subscription carries no founding pricing.
+ */
+export function foundingTerms(
+  metadata: Record<string, string> | null | undefined,
+  startSeconds: number | null | undefined
+): { offCents: number; until: number | null } | null {
+  const off = Number(metadata?.[FOUNDING_OFF_METADATA_KEY]);
+  if (!Number.isFinite(off) || off <= 0) return null;
+  const stamped = Number(metadata?.[FOUNDING_UNTIL_METADATA_KEY]);
+  const until = Number.isFinite(stamped) && stamped > 0
+    ? stamped
+    : typeof startSeconds === "number"
+      ? addMonthsSeconds(startSeconds, FOUNDING_MONTHS)
+      : null;
+  return { offCents: Math.round(off), until };
+}
+
+/**
+ * Cents off a subscription's price right now. The subscription's own `discounts` list is the
+ * authority: Stripe empties it when a repeating coupon runs out, and every
+ * `customer.subscription.*` payload carries it (as ids, unexpanded — enough to know one is
+ * there). Only a payload without the field falls back to comparing `atSeconds` with the
+ * window, and that comparison is only as good as the event's clock, which on a Stripe test
+ * clock is wall time, months behind the subscription's.
+ */
+export function foundingOffNow(
+  terms: ReturnType<typeof foundingTerms>,
+  subscription: { discounts?: unknown; discount?: unknown },
+  atSeconds: number
+): number {
+  if (!terms) return 0;
+  if (Array.isArray(subscription.discounts)) {
+    return subscription.discounts.length > 0 || subscription.discount ? terms.offCents : 0;
+  }
+  return foundingOffAt(terms, atSeconds);
+}
+
+/** Cents off at `atSeconds`: the founding discount while its window is open, else 0. */
+export function foundingOffAt(
+  terms: ReturnType<typeof foundingTerms>,
+  atSeconds: number
+): number {
+  if (!terms) return 0;
+  if (terms.until !== null && atSeconds >= terms.until) return 0;
+  return terms.offCents;
 }
 
 /* ------------------------------------------------------------- attribution hint ----- */
@@ -280,7 +538,7 @@ export function stripeEventSubject(event: Stripe.Event): {
 
   return {
     userIdHint,
-    customerId: customerIdOf(object as { customer?: string | null }),
+    customerId: customerIdOf(object),
     resourceId,
   };
 }
@@ -298,6 +556,89 @@ function ignored(
 const secondsToDate = (seconds: number | null | undefined, fallback: Date): Date =>
   typeof seconds === "number" ? new Date(seconds * 1000) : fallback;
 
+type Revocation = { mirror: MirrorInstruction; bookings: Booking[] };
+
+const NO_REVOCATION: Revocation = { mirror: null, bookings: [] };
+
+/**
+ * What withdrawing access means for a charge whose purpose the driver resolved. Books no
+ * cash — the caller already books that on the refund / dispute object.
+ */
+function revocationFor(
+  reason: RevocationReason,
+  event: Pick<Stripe.Event, "id" | "created">,
+  ctx: DecideContext,
+  userId: string,
+  eventAt: Date,
+  detail: Record<string, unknown>
+): Revocation {
+  if (ctx.chargePurpose === "lifetime") {
+    // No MRR row: Lifetime never contributed recurring revenue.
+    return { mirror: { type: "lifetime_revoked", userId, reason }, bookings: [] };
+  }
+  if (ctx.chargePurpose === "credit_pack") {
+    // A pack is one-time revenue: no MRR row. Its unused credits are taken back; credits
+    // already spent stay spent (the refund covers the money, not the model calls made).
+    const paymentIntentId = typeof detail.paymentIntentId === "string" ? detail.paymentIntentId : null;
+    if (!paymentIntentId) return NO_REVOCATION;
+    return {
+      mirror: { type: "credit_pack_revoked", userId, paymentIntentId, reason },
+      bookings: [],
+    };
+  }
+  if (ctx.chargePurpose === "subscription") {
+    const movement = classifyMovement(ctx.beforeCents, 0, {
+      hadPriorRevenue: ctx.hadPriorRevenue,
+    });
+    return {
+      mirror: {
+        type: "subscription_revoked",
+        userId,
+        reason,
+        periodEnd: Math.floor(ctx.now.getTime() / 1000),
+        // Only a real `created` moves the ordering watermark, as for subscription events.
+        eventAt: typeof event.created === "number" ? new Date(event.created * 1000) : null,
+      },
+      // Keyed by the EVENT and carrying only MRR; the cash rows beside it are keyed by
+      // their own objects and carry only cash.
+      bookings: movement
+        ? [
+            {
+              eventId: event.id,
+              kind: "churn",
+              userId,
+              amountCents: 0,
+              mrrDeltaCents: movement.deltaCents,
+              effectiveAt: eventAt,
+              detail: { ...detail, revoked: reason, beforeCents: ctx.beforeCents, afterCents: 0 },
+            },
+          ]
+        : [],
+    };
+  }
+  return NO_REVOCATION;
+}
+
+/**
+ * Whether a subscription-mirror event is older than what the mirror already reflects.
+ *
+ * Stripe does not order deliveries, and retries a failed one for three days, so an
+ * `updated` (active) created before a `deleted` can arrive after it and re-grant Pro.
+ * Comparing `created` against the last applied one closes that. Same second: a terminal
+ * event wins, and a non-terminal one loses to a cancellation already recorded.
+ */
+export function isStaleSubscriptionEvent(
+  ctx: Pick<DecideContext, "lastSubscriptionEventAt" | "currentSubscriptionStatus">,
+  createdAt: Date | null,
+  terminal: boolean
+): boolean {
+  const last = ctx.lastSubscriptionEventAt ?? null;
+  if (!last || !createdAt) return false;
+  if (createdAt.getTime() < last.getTime()) return true;
+  if (createdAt.getTime() > last.getTime()) return false;
+  return !terminal && ctx.currentSubscriptionStatus === "canceled";
+}
+
 export function decideStripeEvent(
   event: Pick<Stripe.Event, "id" | "type" | "created" | "data">,
   ctx: DecideContext
@@ -305,6 +646,8 @@ export function decideStripeEvent(
   const { userId, beforeCents, hadPriorRevenue } = ctx;
   const eventAt = secondsToDate(event.created, ctx.now);
   const { resourceId } = stripeEventSubject(event as Stripe.Event);
+  // Only real Stripe events carry `created`; hand-built fixtures without it are never gated.
+  const createdAt = typeof event.created === "number" ? new Date(event.created * 1000) : null;
 
   switch (event.type) {
     /* ------------------------------------------------------------ checkout ---------- */
@@ -341,6 +684,14 @@ export function decideStripeEvent(
                 checkoutSessionId: session.id,
                 customerId,
                 currency: session.currency ?? null,
+                // How a later refund or dispute is tied back to THIS purchase: charges carry
+                // a payment intent, never a session id. See `src/lib/stripe-charge-purpose.ts`.
+                paymentIntentId: paymentIntentIdOf(session),
+                // Which offer this was (intro $25 vs standard $75), so the price step can be
+                // analysed without inferring it from a tax-inclusive `amount_cents`. `priceId`
+                // is null unless the payload carries or expands the line items.
+                priceId: checkoutPriceId(session),
+                tier: lifetimeTierFor(session),
               },
             },
           ],
@@ -350,38 +701,117 @@ export function decideStripeEvent(
         };
       }
 
-      if (planMeta === PRO_METADATA_VALUE) {
+      if (planMeta === CREDIT_PACK_METADATA_VALUE) {
+        const amountCents = session.amount_total ?? 0;
+        const paymentIntentId = paymentIntentIdOf(session);
+        const credits = Number(session.metadata?.orbit_credits) || CREDIT_PACK_CREDITS;
+        return {
+          mirror: {
+            type: "credit_pack",
+            userId,
+            grantKey: `pack:cs:${session.id}`,
+            stripeRef: paymentIntentId ?? session.id,
+            amountCents,
+            credits,
+            stripeCustomerId: customerId,
+          },
+          // One-time revenue, keyed on the SESSION like Lifetime was: both fulfil events and
+          // the verify-on-return path compute the same key. Never MRR.
+          bookings: [
+            {
+              eventId: `cs:${session.id}`,
+              kind: "credit_pack",
+              userId,
+              amountCents,
+              mrrDeltaCents: 0,
+              effectiveAt: eventAt,
+              detail: {
+                checkoutSessionId: session.id,
+                customerId,
+                currency: session.currency ?? null,
+                credits,
+                paymentIntentId,
+              },
+            },
+          ],
+          outcome: "handled",
+          targetUserId: userId,
+          resourceId,
+        };
+      }
+
+      if (planMeta === PRO_METADATA_VALUE || planMeta === MAX_METADATA_VALUE) {
+        if (isStaleSubscriptionEvent(ctx, createdAt, false)) {
+          return ignored(STRIPE_IGNORE_REASONS.staleSubscriptionEvent, userId, resourceId);
+        }
         // The interval has to be known HERE. The optimistic grant establishes the "after"
         // value, and if it books $5 while the subscription is really annual, the next
         // `customer.subscription.updated` computes 417 against 500 and books a spurious
         // -83 contraction on every single annual signup.
-        const interval =
-          (session.metadata?.[PRO_BILLING_PERIOD_METADATA_KEY] === "annual"
-            ? "year"
-            : session.metadata?.[PRO_BILLING_PERIOD_METADATA_KEY] === "monthly"
-              ? "month"
-              : null) ?? intervalFromAmountTotal(session.amount_total);
-        const monthlyCents = monthlyCentsForInterval(interval);
+        const v2Interval = session.metadata?.[INTERVAL_METADATA_KEY];
+        const interval: BillingInterval | null =
+          v2Interval === "year" || v2Interval === "month"
+            ? v2Interval
+            : ((session.metadata?.[PRO_BILLING_PERIOD_METADATA_KEY] === "annual"
+                ? "year"
+                : session.metadata?.[PRO_BILLING_PERIOD_METADATA_KEY] === "monthly"
+                  ? "month"
+                  : null) ?? intervalFromAmountTotal(session.amount_total));
+        const plan = planMeta === MAX_METADATA_VALUE ? "max" : "orbit";
+        // Valued exactly the way the subscription events will value it — list price less the
+        // founding discount, or a twelfth of the annual price (founding is monthly only) — so
+        // the first `customer.subscription.*` finds no movement.
+        // Never `amount_total`: that carries tax and prorations, which are not MRR.
+        // A LEGACY session (the $5/$50 era, which always carried a billing period, or whose
+        // total gives it away) keeps its legacy value, so a backfill replay stays exact.
+        const legacy =
+          !v2Interval &&
+          (Boolean(session.metadata?.[PRO_BILLING_PERIOD_METADATA_KEY]) ||
+            intervalFromAmountTotal(session.amount_total) !== null);
+        const monthlyCents = legacy
+          ? monthlyCentsForInterval(interval)
+          : interval === "year"
+            ? annualMonthlyEquivalentCents(plan)
+            : Math.max(
+              0,
+              (PLAN_CONFIG[plan].monthlyPriceCents ?? MONTHLY_CENTS) -
+                (Number(session.metadata?.[FOUNDING_OFF_METADATA_KEY]) || 0)
+            );
         const movement = classifyMovement(beforeCents, monthlyCents, {
           hadPriorRevenue,
         });
+        const founding = Number(session.metadata?.[FOUNDING_OFF_METADATA_KEY]) > 0;
+        const subscriptionRef = (session as { subscription?: string | { id: string } | null })
+          .subscription;
 
         return {
           mirror: {
             type: "subscription",
             userId,
-            plan: "orbit",
+            plan,
             status: "active",
             // The first `customer.subscription.updated` fills in the real period end.
             periodEnd: null,
             monthlyCents,
-            interval,
+            interval: interval ?? "month",
             stripeCustomerId: customerId,
+            ...(founding
+              ? {
+                  founding: {
+                    subscriptionId:
+                      typeof subscriptionRef === "string" ? subscriptionRef : (subscriptionRef?.id ?? null),
+                    windowEndsAt: null,
+                  },
+                }
+              : {}),
           },
           bookings: movement
             ? [
                 {
-                  eventId: event.id,
+                  // Keyed on the SESSION: the return path (`confirmCheckoutForUser`) and this
+                  // webhook can both read before = 0 in the same second. A session yields at
+                  // most one checkout movement, so one key per session drops the second.
+                  eventId: `csm:${session.id}`,
                   kind: movement.kind,
                   userId,
                   amountCents: 0,
@@ -389,9 +819,11 @@ export function decideStripeEvent(
                   effectiveAt: eventAt,
                   detail: {
                     checkoutSessionId: session.id,
+                    plan,
                     beforeCents,
                     afterCents: monthlyCents,
                     interval,
+                    ...(founding ? { founding: true } : {}),
                   },
                 },
               ]
@@ -411,29 +843,35 @@ export function decideStripeEvent(
     case "customer.subscription.deleted": {
       const subscription = event.data.object as Stripe.Subscription;
       const planMeta = subscription.metadata?.[LIFETIME_METADATA_KEY];
-      if (planMeta && planMeta !== PRO_METADATA_VALUE) {
+      if (planMeta && planMeta !== PRO_METADATA_VALUE && planMeta !== MAX_METADATA_VALUE) {
         return ignored("other_plan_slug", userId, resourceId);
       }
       if (!userId) return ignored("missing_user_id", null, resourceId);
 
       const shape = subscriptionShape(subscription);
       const terminal = event.type === "customer.subscription.deleted";
+      if (isStaleSubscriptionEvent(ctx, createdAt, terminal)) {
+        return ignored(STRIPE_IGNORE_REASONS.staleSubscriptionEvent, userId, resourceId);
+      }
       const status = terminal ? "canceled" : subscription.status;
 
-      let plan: "orbit" | null;
+      // The tier is read off the PRICE, never the metadata: a switch in the customer portal
+      // changes the price and leaves the checkout-time metadata alone.
+      const tier = planForLookupKey(shape.lookupKey);
+      let plan: "orbit" | "max" | null;
       let mirrorStatus: "active" | "past_due" | "canceled" | null;
       switch (status) {
         case "active":
         case "trialing":
-          plan = "orbit";
+          plan = tier;
           mirrorStatus = "active";
           break;
         case "past_due":
-          plan = "orbit";
+          plan = tier;
           mirrorStatus = "past_due";
           break;
         case "canceled":
-          plan = "orbit";
+          plan = tier;
           mirrorStatus = "canceled";
           break;
         default:
@@ -442,7 +880,33 @@ export function decideStripeEvent(
           mirrorStatus = null;
       }
 
-      const monthlyCents = shape.monthlyCents ?? MONTHLY_CENTS;
+      // List price less the founding discount, while the subscription still carries it.
+      const terms = foundingTerms(
+        subscription.metadata,
+        (subscription as { start_date?: number }).start_date ?? null
+      );
+      // Unknown price: the tier's own fallback (a Max subscription is not worth a legacy $5),
+      // the same one `monthlyValueCents` and `revenueAtRiskCents` use.
+      const listCents = shape.monthlyCents ?? fallbackMonthlyCents(tier);
+      const offCents = foundingOffNow(terms, subscription, Math.floor(eventAt.getTime() / 1000));
+      const monthlyCents = Math.max(0, listCents - offCents);
+
+      /*
+       * A cancellation never extends a mirror that is already canceled. Stripe's
+       * `current_period_end` on a `deleted` (or an `updated` with status canceled) is the
+       * period the subscriber PAID for, and normally equals what the mirror already holds, so
+       * a normal cancel still keeps access to the period end. The case it changes is a full
+       * refund or lost dispute: the revocation ended the period at the refund, and the
+       * operator's "refund, then cancel" must not hand back the refunded period.
+       */
+      const currentEnd = ctx.currentSubscriptionPeriodEnd ?? null;
+      const periodEnd =
+        mirrorStatus === "canceled" &&
+        ctx.currentSubscriptionStatus === "canceled" &&
+        currentEnd &&
+        shape.periodEnd !== null
+          ? Math.min(shape.periodEnd, Math.floor(currentEnd.getTime() / 1000))
+          : shape.periodEnd;
 
       /*
        * A terminal event forces the recurring value to zero rather than re-deriving it.
@@ -458,7 +922,7 @@ export function decideStripeEvent(
         : mirrorStatus === null
           ? 0
           : mirrorStatus === "canceled"
-            ? shape.periodEnd && shape.periodEnd * 1000 > eventAt.getTime()
+            ? periodEnd && periodEnd * 1000 > eventAt.getTime()
               ? monthlyCents
               : 0
             : monthlyCents;
@@ -471,10 +935,13 @@ export function decideStripeEvent(
           userId,
           plan,
           status: mirrorStatus,
-          periodEnd: terminal ? shape.periodEnd : shape.periodEnd,
+          periodStart: shape.periodStart,
+          periodEnd,
           monthlyCents: plan ? monthlyCents : null,
           interval: plan ? shape.interval : null,
           stripeCustomerId: customerIdOf(subscription),
+          eventAt: createdAt,
+          ...(terms ? { founding: { subscriptionId: subscription.id, windowEndsAt: terms.until } } : {}),
         },
         bookings: movement
           ? [
@@ -492,6 +959,8 @@ export function decideStripeEvent(
                   afterCents,
                   interval: shape.interval,
                   priceId: shape.priceId,
+                  plan,
+                  ...(terms ? { foundingOffCents: offCents } : {}),
                   ...(terminal ? { terminal: true } : {}),
                 },
               },
@@ -621,16 +1090,24 @@ export function decideStripeEvent(
           },
         }));
 
-      if (bookings.length === 0) {
+      const revoke = isFullRefund(charge)
+        ? revocationFor("refund", event, ctx, userId, eventAt, {
+            chargeId: charge.id,
+            paymentIntentId: paymentIntentIdOf(charge),
+          })
+        : NO_REVOCATION;
+
+      if (bookings.length === 0 && !revoke.mirror) {
         // A charge whose refunds were not expanded. Falling back to `amount_refunded`
         // keyed on the charge would double-count the moment a second partial arrives, so
-        // record nothing and say why rather than book a number that can grow wrong.
+        // record nothing and say why rather than book a number that can grow wrong. A full
+        // refund still revokes above — that needs no amount.
         return ignored(STRIPE_IGNORE_REASONS.zeroAmount, userId, resourceId);
       }
 
       return {
-        mirror: null,
-        bookings,
+        mirror: revoke.mirror,
+        bookings: [...bookings, ...revoke.bookings],
         outcome: "handled",
         targetUserId: userId,
         resourceId,
@@ -677,8 +1154,12 @@ export function decideStripeEvent(
       if (dispute.status !== "lost") {
         return ignored(STRIPE_IGNORE_REASONS.disputeWon, userId, resourceId);
       }
+      const revoke = revocationFor("dispute_lost", event, ctx, userId, eventAt, {
+        disputeId: dispute.id,
+        paymentIntentId: paymentIntentIdOf(dispute),
+      });
       return {
-        mirror: null,
+        mirror: revoke.mirror,
         bookings: [
           {
             eventId: `dp:${dispute.id}`,
@@ -696,6 +1177,7 @@ export function decideStripeEvent(
               outcome: "lost",
             },
           },
+          ...revoke.bookings,
         ],
         outcome: "handled",
         targetUserId: userId,

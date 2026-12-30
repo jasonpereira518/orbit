@@ -14,6 +14,7 @@
  */
 import {
   INTRO_ARRIVING_MS,
+  INTRO_COLD_GRACE_MS,
   INTRO_CONTACT_FLOOR,
   INTRO_CRUISE_BURSTS,
   INTRO_LATE_MS,
@@ -25,6 +26,7 @@ import {
   INTRO_RESERVE_FRACTION,
   INTRO_SPIN_LEAD_MS,
   introCoverage,
+  introStartDelayMs,
   introFrame,
   introPhase,
   introThrottle,
@@ -33,9 +35,11 @@ import {
 import {
   __resetIntroForTests,
   beginIntro,
+  beginIntroUnlessReady,
   getIntroRun,
   markGraphViewportReady,
   registerIntroHost,
+  subscribe,
   suppressIntro,
 } from "../src/lib/graph/intro-signal";
 import { STAGE_CHART_Z, STAGE_INTRO_Z } from "../src/lib/graph/stage-layers";
@@ -46,6 +50,7 @@ import {
   WARP_STAR_SCALE,
 } from "../src/lib/graph/starfield-scale";
 import { CHRONO_OUT, IGNITION_FRACTIONS } from "../src/lib/warp/chrono";
+import { readFileSync } from "node:fs";
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -428,6 +433,113 @@ async function runChecks() {
     "a near-miss settle must not start a warp and then hold it for the beat"
   );
   release5();
+
+  /**
+   * The warp that never ended.
+   *
+   * The host's effect is torn down and re-run on every dev mount (StrictMode) and on any real
+   * remount. The teardown resets the bus to idle — but the host used to unsubscribe FIRST, so
+   * it never heard the reset: its own copy of the run stayed "running" while the bus was idle,
+   * the chart's ready signal found nothing to end, and the stars flew forever over a finished
+   * chart. Reproduced in the browser every time on a cold /dashboard → /graph click.
+   */
+  console.log("\nA host that remounts mid-run…");
+  __resetIntroForTests();
+  let heard = getIntroRun();
+  const stopListening = subscribe((next) => {
+    heard = next;
+  });
+  const releaseFirst = registerIntroHost();
+  beginIntro("cold-chunk");
+  // The old teardown order: stop listening, then release.
+  stopListening();
+  releaseFirst();
+  check(
+    "a subscriber that left before the release never hears the reset",
+    heard.status === "running" && getIntroRun().status === "idle",
+    "so the host must re-read the bus on resubscribe (useSyncExternalStore), not keep its own copy"
+  );
+  const releaseSecond = registerIntroHost();
+  // The remounted host decides again; a carried-over "already decided" left it with no run.
+  check("the remounted host can start a fresh run", beginIntro("cold-chunk") === true);
+  markGraphViewportReady();
+  await sleep(INTRO_MIN_BEAT_MS + 80);
+  check(
+    "and the chart's ready signal ends it",
+    getIntroRun().status === "arriving" || getIntroRun().status === "done"
+  );
+  await sleep(INTRO_ARRIVING_MS + 80);
+  check("all the way to done", getIntroRun().status === "done");
+  releaseSecond();
+
+  const hostSource = readFileSync(
+    new URL("../src/components/graph/constellation-intro.tsx", import.meta.url),
+    "utf8"
+  );
+  check(
+    "the host reads the bus through useSyncExternalStore",
+    /useSyncExternalStore\(\s*subscribe,\s*getIntroRun/.test(hostSource) &&
+      !/import\s*\{[^}]*\b(useState|useRef)\b[^}]*\}\s*from\s*"react"/.test(hostSource),
+    "a useState copy of the run is what went stale"
+  );
+
+  /**
+   * A cold chunk is true of every first visit, so it only arms the intro: a first visit that is
+   * fast anyway must see no run, pay no beat, and leave no timer behind.
+   */
+  console.log("\nA cold chunk waits out the grace before it warps…");
+  check("only a cold chunk is deferred", introStartDelayMs("cold-chunk") === INTRO_COLD_GRACE_MS);
+  check(
+    "a big network starts at once",
+    introStartDelayMs("layout-cost") === 0 && introStartDelayMs(null) === 0
+  );
+  check(
+    "the grace sits well inside the late fallback",
+    INTRO_COLD_GRACE_MS > 0 && INTRO_COLD_GRACE_MS * 2 <= INTRO_LATE_MS,
+    `${INTRO_COLD_GRACE_MS}ms vs ${INTRO_LATE_MS}ms`
+  );
+
+  __resetIntroForTests();
+  const releaseFast = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  check("arming starts nothing", getIntroRun().status === "idle");
+  markGraphViewportReady(); // a fast first visit: ready inside the grace
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("a chart ready inside the grace never warps", getIntroRun().status === "idle");
+  await sleep(INTRO_LATE_MS - INTRO_COLD_GRACE_MS + 80);
+  check("and nothing fires later either", getIntroRun().status === "idle");
+  releaseFast();
+
+  __resetIntroForTests();
+  const releaseSlow = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check(
+    "a chart still loading after the grace warps",
+    getIntroRun().status === "running" && getIntroRun().reason === "cold-chunk"
+  );
+  markGraphViewportReady();
+  await sleep(INTRO_MIN_BEAT_MS + INTRO_ARRIVING_MS + 120);
+  check("and the ready signal still ends it", getIntroRun().status === "done");
+  releaseSlow();
+
+  __resetIntroForTests();
+  const releaseOff = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  suppressIntro();
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("?warp=off also cancels an armed start", getIntroRun().status === "idle");
+  releaseOff();
+
+  __resetIntroForTests();
+  const releaseGone = registerIntroHost();
+  beginIntroUnlessReady("cold-chunk", INTRO_COLD_GRACE_MS);
+  releaseGone(); // left the page inside the grace
+  const releaseBack = registerIntroHost();
+  await sleep(INTRO_COLD_GRACE_MS + 80);
+  check("leaving the page cancels an armed start", getIntroRun().status === "idle");
+  releaseBack();
+  __resetIntroForTests();
 }
 
 runChecks()

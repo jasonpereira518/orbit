@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
+import { recordAccountAudit } from "@/lib/account-audit";
 import { auth } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { classifyOAuthFailure, NO_ORGANIZATION_RULE } from "@/lib/oauth-failure";
 import { consumeEventbriteOAuthState } from "@/actions/events";
 import {
   exchangeEventbriteCode,
@@ -12,16 +14,6 @@ import { upsertEventConnection } from "@/lib/events/connections";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** Keeps `error_events.kind` low-cardinality so the admin console can group on it. */
-function classifyOAuthFailure(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err);
-  if (/authorization code/i.test(message)) return "missing_code";
-  if (/OAuth state|does not match/i.test(message)) return "state_mismatch";
-  if (/Token exchange/i.test(message)) return "token_exchange_failed";
-  if (/organization/i.test(message)) return "no_organization";
-  return "other";
-}
-
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
@@ -30,6 +22,10 @@ export async function GET(request: Request) {
   const redirect = new URL("/events", url.origin);
 
   if (denied) {
+    // A cancelled consent ends the flow: consume the state cookie as the Gmail callback
+    // does, rather than leaving it replayable until it expires. Throws on a mismatch —
+    // after deleting the cookie, which is all this is for.
+    await consumeEventbriteOAuthState(state).catch(() => null);
     // Otherwise invisible: the reason goes to the browser in a query param and nothing is
     // persisted, so a user repeatedly failing to connect leaves no server-side trace.
     await recordErrorEvent({
@@ -70,13 +66,15 @@ export async function GET(request: Request) {
       label: organization.name,
       accountRef: organization.id,
     });
+    await recordAccountAudit({ userId: sessionUserId, action: "integration.connect", resourceType: "eventbrite" });
 
     redirect.searchParams.set("eventbrite", "connected");
     return NextResponse.redirect(redirect);
   } catch (err) {
+    const kind = classifyOAuthFailure(err, NO_ORGANIZATION_RULE);
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthEventbriteCallback,
-      kind: classifyOAuthFailure(err),
+      kind,
       message: err,
     });
     redirect.searchParams.set("eventbrite", "error");
@@ -84,8 +82,9 @@ export async function GET(request: Request) {
       "reason",
       // A code, not the message. The full error is already in recordErrorEvent above;
       // in the URL it only leaked token-endpoint bodies into a toast, browser history
-      // and access logs.
-      "oauth_failed"
+      // and access logs. The one code worth its own copy is a person's own fixable
+      // mistake: no organization.
+      kind === "no_organization" ? "no_organization" : "oauth_failed"
     );
     return NextResponse.redirect(redirect);
   }

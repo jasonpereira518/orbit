@@ -13,12 +13,14 @@
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { Building2, Loader2, Plus, Star, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
+import { BrandLogo } from "@/components/ui/brand-logo";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import {
   addTargetCompanyFromEvent,
   dismissEventCompanyRow,
@@ -86,7 +88,7 @@ export function EventCompaniesPanel({
   }
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 font-medium text-ink">
@@ -138,15 +140,25 @@ export function EventCompaniesPanel({
             <li key={row.id ?? `roster:${row.name}`} className="py-3">
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <div className="flex min-w-0 items-center gap-2">
+                  {row.domain ? (
+                    <BrandLogo
+                      domain={row.domain}
+                      name={row.name}
+                      className="size-4 shrink-0 rounded-sm"
+                      fallback={<Building2 className="size-4 shrink-0 text-muted-foreground" aria-hidden />}
+                    />
+                  ) : (
+                    <Building2 className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
                   <span className="truncate text-sm font-medium text-ink">{row.name}</span>
                   {row.targetPriority ? (
                     // The reason to look at this row first.
-                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-2xs font-medium text-primary">
                       <Star className="size-3" aria-hidden />
                       Target
                     </span>
                   ) : null}
-                  <span className="rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground">
+                  <span className="rounded-full border border-border/70 px-2 py-0.5 text-2xs text-muted-foreground">
                     {ROLE_LABEL[row.role]}
                   </span>
                 </div>
@@ -184,18 +196,23 @@ export function EventCompaniesPanel({
                   </span>
                 ) : null}
                 {row.contacts.length > 0 ? (
-                  <span className="flex flex-wrap items-center gap-1">
+                  <span className="flex flex-wrap items-center gap-1.5">
                     You know
                     {row.contacts.slice(0, 3).map((person, index) => (
-                      <span key={person.contactId}>
-                        <Link
+                      <span key={person.contactId} className="inline-flex items-center gap-1">
+                        <ContactAvatar
+                          contactId={person.contactId}
+                          fullName={person.name}
+                          profileImageUrl={person.profileImageUrl}
+                          size="sm"
+                          className="size-4 shrink-0"
+                        />
+                        <IntentLink
                           href={`/contacts/${person.contactId}`}
                           className="text-ink hover:underline"
                         >
                           {person.name}
-                        </Link>
-                        {/* "used to be there" is often the better introduction, and it is a
-                            different fact — an alum will take the call. */}
+                        </IntentLink>
                         {person.tenure === "past" ? " (was there)" : ""}
                         {index < Math.min(row.contacts.length, 3) - 1 ? "," : ""}
                       </span>

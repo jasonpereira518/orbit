@@ -11,9 +11,22 @@ import type {
   CaptureJobResult,
   CaptureJobStatus,
   CaptureOpportunityChoices,
+  CapturePendingCard,
   OpportunityReviewItem,
 } from "@/lib/capture/types";
+import { clampCloseness } from "@/lib/capture/closeness";
+import {
+  followUpDaysFor,
+  planNameKey,
+  planReminders,
+  shouldCreateFollowUp,
+  whoIsNamed,
+  type PlannedReminder,
+  type ReminderPlanCommitment,
+  type ReminderPlanParticipant,
+} from "@/lib/note-batches";
 import type { OpportunityKind } from "@/lib/opportunity-kinds";
+import type { ReminderPriority } from "@/db/schema";
 
 export type CapturePhase =
   | "input"
@@ -24,8 +37,100 @@ export type CapturePhase =
   | "saving"
   | "saved";
 
+/**
+ * The cards that have a verdict. A card reopened by Back keeps its entry (`clearVerdict`)
+ * but is pending again, so it is not in here — which is what keeps every "is this card
+ * decided?" check below, and in the runner, honest.
+ */
 export function peopleDecisions(decisions: CaptureDecisions | null | undefined): Record<string, CaptureDecision> {
-  return decisions?.people ?? {};
+  const out: Record<string, CaptureDecision> = {};
+  for (const [key, card] of Object.entries(decisions?.people ?? {})) {
+    if (card.decision) out[key] = card;
+  }
+  return out;
+}
+
+/**
+ * Back on a card. Only the verdict goes: the edits, the save target, the closeness and the
+ * tags stay on the job, so the card reopens exactly as it was left — and a reload finds
+ * the same thing, because this is what gets stored.
+ */
+export function clearVerdict(card: CaptureDecision | CapturePendingCard): CapturePendingCard {
+  return { ...card, decision: null };
+}
+
+/** The contact whose page a note was logged from (`/capture?contactId=`). */
+export type SeedContact = { id: string; fullName: string; company: string | null; title: string | null };
+
+/**
+ * A note logged from a person's page is about that person, whether or not it names them
+ * ("she sent me the link"). So they are always on a card that saves into their contact,
+ * and a reminder with nobody named is theirs.
+ *
+ * A card the parse already tied to them (its target, a listed candidate, or their full
+ * name) is used as it is. Anybody else in the note keeps their own card: a lone "Leo" on
+ * Dana's page is Leo, never Dana.
+ */
+export function withSeedContact<
+  R extends Pick<CaptureJobResult, "items" | "suggestedReminders"> & Partial<Pick<CaptureJobResult, "interactionDate" | "interactionType">>,
+>(result: R, seed: SeedContact | null | undefined, notes: string): R {
+  if (!seed) return result;
+  const seedName = seed.fullName.trim().toLowerCase();
+  const found =
+    result.items.find((i) => i.suggestedMergeId === seed.id) ??
+    result.items.find((i) => i.duplicates.some((d) => d.id === seed.id)) ??
+    result.items.find((i) => (i.parsed.name ?? "").trim().toLowerCase() === seedName);
+  const candidate = { id: seed.id, fullName: seed.fullName, company: seed.company, title: seed.title, reason: "Logged from their page", confidence: 1 };
+  const card: BulkNotePersonPreview = found
+    ? {
+        ...found,
+        suggestedMergeId: seed.id,
+        suggestedNew: undefined,
+        duplicates: found.duplicates.some((d) => d.id === seed.id) ? found.duplicates : [candidate, ...found.duplicates],
+      }
+    : {
+        key: `seed-${seed.id}`,
+        notes,
+        parsed: {
+          name: seed.fullName,
+          company: seed.company,
+          role: seed.title,
+          presence: "participant",
+          location: null,
+          email: null,
+          linkedin_url: null,
+          met_at: null,
+          topics: [],
+          action_items: [],
+          follow_up_recommendation: null,
+          follow_up_days: null,
+          relationship_score_suggestion: null,
+          relevance: null,
+          tags: [],
+          summary: null,
+          key_facts: [],
+          opportunities: [],
+          implied_next_steps: [],
+          shared_interests: [],
+          suggested_next_message: null,
+          confidence: 1,
+          interaction_date: result.interactionDate ?? null,
+          low_confidence_fields: [],
+        },
+        opportunities: [],
+        impliedSteps: [],
+        cadence: null,
+        duplicates: [candidate],
+        suggestedMergeId: seed.id,
+        sharedNoteTexts: [],
+        interactionDate: result.interactionDate ?? null,
+        interactionType: result.interactionType ?? null,
+      };
+  return {
+    ...result,
+    items: found ? result.items.map((i) => (i === found ? card : i)) : [card, ...result.items],
+    suggestedReminders: result.suggestedReminders.map((r) => (r.personName ? r : { ...r, personName: card.parsed.name })),
+  };
 }
 
 /** Index of the first card without a decision, or -1 when every card is decided. */
@@ -35,7 +140,7 @@ export function firstPendingIndex(
 ): number {
   const people = peopleDecisions(decisions);
   for (let i = 0; i < items.length; i++) {
-    if (!people[items[i]!.key]) return i;
+    if (!people[items[i].key]) return i;
   }
   return -1;
 }
@@ -95,13 +200,16 @@ export function setAsidePeople(
  * from) above both.
  */
 export function defaultMergeId(
-  item: Pick<BulkNotePersonPreview, "duplicates" | "suggestedMergeId">,
+  item: Pick<BulkNotePersonPreview, "duplicates" | "suggestedMergeId" | "suggestedNew">,
   preferredContactId?: string | null
 ): string | null {
-  if (preferredContactId && item.duplicates.some((d) => d.id === preferredContactId)) {
+  if (preferredContactId && item.duplicates?.some((d) => d.id === preferredContactId)) {
     return preferredContactId;
   }
-  return item.suggestedMergeId ?? item.duplicates[0]?.id ?? null;
+  // The decision model read the note and says this is someone new: a bare name match must
+  // not default the card into an existing contact (the person can still pick one).
+  if (item.suggestedNew) return null;
+  return item.suggestedMergeId ?? item.duplicates?.[0]?.id ?? null;
 }
 
 /**
@@ -134,6 +242,26 @@ export function initialPhaseFor(
   }
 }
 
+/** The text a job's notes box shows: the typed text, then every transcribed block. */
+export function captureJobText(job: { inputText: string | null; blocks: readonly { text: string }[] }): string {
+  return [job.inputText, ...job.blocks.map((b) => b.text)].filter(Boolean).join("\n\n---\n\n");
+}
+
+/**
+ * The job whose notes go back in the box on load: a transcript waiting for Extract, or an
+ * EXTRACTION that failed (no result) — the draft was cleared when it queued, so the row is
+ * the only copy. A SAVE failure has a result; its notes were read and "Try saving again" is
+ * the way on. A failure with no text is not prefilled: an empty box holding a job id
+ * discards that job (`useCaptureIngest`), which would take the error banner with it.
+ */
+export function prefillJobFor<J extends { status: CaptureJobStatus; result: unknown; inputText: string | null; blocks: readonly { text: string }[] }>(
+  job: J | null
+): J | null {
+  if (!job) return null;
+  if (job.status === "transcribed") return job;
+  return job.status === "failed" && !job.result && captureJobText(job).trim() ? job : null;
+}
+
 /** The bar an EXPLICIT dated commitment clears to arrive pre-ticked, as the old panel did. */
 export const EXPLICIT_AUTO_TICK_CONFIDENCE = 60;
 
@@ -154,17 +282,40 @@ export const IMPLIED_AUTO_TICK_SCORE = 80;
 
 /** Default ticks for the review list. */
 export function defaultReminderKeys(
-  suggestions: readonly { key: string; confidenceScore: number; origin?: "explicit" | "implied" }[]
+  suggestions: readonly {
+    key: string;
+    confidenceScore: number;
+    origin?: "explicit" | "implied";
+    priority?: ReminderPriority;
+  }[]
 ): string[] {
   return suggestions
-    .filter((s) =>
-      // `origin` is optional so a `CaptureReminderChoices` written before implied steps
-      // existed still reads as explicit rather than falling off the list.
-      s.origin === "implied"
+    .filter((s) => {
+      // An implied next step (nobody said a date) is pre-ticked only when it rates critical or
+      // high, which keeps a long note's review list from arriving full of maybes. A commitment
+      // someone actually stated keeps main's rule: a missed promise costs more than a click.
+      if (s.origin === "implied" && s.priority && s.priority !== "critical" && s.priority !== "high") {
+        return false;
+      }
+      return s.origin === "implied"
         ? s.confidenceScore >= IMPLIED_AUTO_TICK_SCORE
-        : s.confidenceScore >= EXPLICIT_AUTO_TICK_CONFIDENCE
-    )
+        : s.confidenceScore >= EXPLICIT_AUTO_TICK_CONFIDENCE;
+    })
     .map((s) => s.key);
+}
+
+/** The same cap as every other reminder-title boundary (`tools/definitions.ts`, `api/schemas.ts`). */
+export const REMINDER_TITLE_MAX = 200;
+
+/**
+ * An edited dated-commitment title, as the summary stores it and the runner saves it:
+ * trimmed and capped. Blank, or unchanged from the parsed title, means "no override".
+ * The runner applies it too, because `decisions` is client-written JSON nothing validates.
+ */
+export function reminderTitleOverride(edited: unknown, parsed: string): string | undefined {
+  if (typeof edited !== "string") return undefined;
+  const t = edited.trim().slice(0, REMINDER_TITLE_MAX);
+  return t && t !== parsed ? t : undefined;
 }
 
 /**
@@ -268,4 +419,103 @@ export function parseTagNames(text: string): string[] {
     out.push(t);
   }
   return out;
+}
+
+/** The reminder-relevant facts of one accepted card, derived exactly as the save derives them. */
+export function reminderFactsFor(
+  item: BulkNotePersonPreview,
+  decision: CaptureDecision
+): ReminderPlanParticipant & { closeness: number } {
+  const closeness = clampCloseness(decision.relationshipScore, clampCloseness(item.parsed.relationship_score_suggestion));
+  return {
+    name: decision.edits?.name?.trim() || item.parsed.name,
+    actionItems: item.parsed.action_items,
+    createReminder: shouldCreateFollowUp(closeness, item.parsed.relevance, Boolean(item.parsed.follow_up_recommendation)),
+    // A stated rhythm ("every two weeks") outranks the model and the closeness table.
+    followUpDays: followUpDaysFor(closeness, item.parsed.follow_up_days, item.cadence?.days),
+    followUpTitle: item.parsed.follow_up_recommendation,
+    closeness,
+  };
+}
+
+/**
+ * A name the notes used → the name that person's card is saved under: "Priya" on a card since
+ * renamed "Priya Raman". The save ties reminders to people by it. Left-out cards count too, so
+ * what was theirs lands on no namesake. `picked` is who the user chose for the reminder instead.
+ */
+export function savedNames(items: readonly BulkNotePersonPreview[], decisions: CaptureDecisions | null | undefined) {
+  const people = peopleDecisions(decisions);
+  const read = items.map((item) => item.parsed.name);
+  const saved = items.map((item) => people[item.key]?.edits?.name?.trim() || item.parsed.name);
+  return (inNotes: string | null, picked?: string | null): string | null => {
+    if (picked && saved.some((name) => planNameKey(name) === planNameKey(picked))) return picked;
+    const name = picked || inNotes;
+    const hits = whoIsNamed(read, name);
+    if (hits.length > 1) return null;
+    return hits.length ? saved[hits[0]] ?? null : name;
+  };
+}
+
+/** Every reminder a save of this job would write, given the dated suggestions still ticked. */
+export function plannedCaptureReminders(
+  result: Pick<CaptureJobResult, "items" | "anchorIso">,
+  decisions: CaptureDecisions | null | undefined,
+  commitments: readonly ReminderPlanCommitment[]
+): PlannedReminder[] {
+  return planReminders({
+    anchorIso: result.anchorIso,
+    participants: acceptedPeople(result.items, decisions).map(({ item, decision }) => reminderFactsFor(item, decision)),
+    commitments,
+  });
+}
+
+/**
+ * Why each automatic follow-up exists, for the summary: the notes asked for one, or the
+ * person is close enough that Orbit keeps in touch. Only people whose planned reminder IS
+ * the follow-up (no action item or dated commitment took its place).
+ */
+export function followUpReasons(
+  result: Pick<CaptureJobResult, "items" | "anchorIso">,
+  decisions: CaptureDecisions | null | undefined,
+  planned: readonly PlannedReminder[]
+): Array<{ name: string; line: string }> {
+  const followUps = new Set(planned.filter((p) => p.kind === "follow_up").map((p) => p.contactKey));
+  return acceptedPeople(result.items, decisions).flatMap(({ item, decision }, i) => {
+    const facts = reminderFactsFor(item, decision);
+    if (!facts.createReminder || !facts.name || !followUps.has(String(i))) return [];
+    const line = item.parsed.follow_up_recommendation
+      ? "Your notes asked for a follow-up"
+      : `You marked this a real conversation, so Orbit set a follow-up in ${facts.followUpDays} days`;
+    return [{ name: facts.name, line }];
+  });
+}
+
+/** The summary's Save button: "Save meeting + 3 contacts + 2 reminders". */
+export function saveButtonLabel(counts: { meeting: boolean; contacts: number; reminders: number; opportunities?: number }): string {
+  const parts: string[] = [];
+  if (counts.meeting) parts.push("meeting");
+  if (counts.contacts) parts.push(`${counts.contacts} ${counts.contacts === 1 ? "contact" : "contacts"}`);
+  if (counts.reminders) parts.push(`${counts.reminders} ${counts.reminders === 1 ? "reminder" : "reminders"}`);
+  const opportunities = counts.opportunities ?? 0;
+  if (opportunities) parts.push(`${opportunities} ${opportunities === 1 ? "opportunity" : "opportunities"}`);
+  return parts.length ? `Save ${parts.join(" + ")}` : "Save";
+}
+
+/**
+ * Where a card saved as "New" goes after the save re-runs duplicate detection. A card
+ * defaults to merging into any duplicate it showed (`defaultMergeId`), so "New" on a card
+ * that showed candidates is a choice, and the save must not reverse it. A confident match
+ * the card never showed — a contact created since the parse, say by a retried save — is
+ * still merged, which is what keeps a retry from creating the person twice.
+ */
+export function saveTimeMergeTarget(
+  item: Pick<BulkNotePersonPreview, "duplicates">,
+  decision: Pick<CaptureDecision, "mergeContactId">,
+  top: { id: string; confidence: number } | null,
+  threshold: number
+): string | null {
+  if (decision.mergeContactId) return decision.mergeContactId;
+  if (!top || top.confidence < threshold) return null;
+  if (item.duplicates.some((d) => d.id === top.id)) return null;
+  return top.id;
 }

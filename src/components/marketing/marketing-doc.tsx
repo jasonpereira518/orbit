@@ -4,6 +4,7 @@ import { LandingAuthControls } from "@/components/landing/landing-auth-controls"
 import { LandingStarfield } from "@/components/landing/landing-visuals";
 import { DocSwitcher } from "@/components/marketing/doc-switcher";
 import { DocToc, type TocItem } from "@/components/marketing/doc-toc";
+import { MarketingFooter } from "@/components/marketing/marketing-footer";
 import { Reveal } from "@/components/motion/reveal";
 import { OrbitLogo } from "@/components/orbit-logo";
 import { BackControl } from "@/components/pricing/back-control";
@@ -21,12 +22,19 @@ export function MarketingDocShell({
   clerkOn,
   demoMode,
   signedIn,
+  switcher = true,
   children,
 }: {
   clerkOn: boolean;
   demoMode: boolean;
   /** Server-known hint only; the header resolves the live state in the browser. */
   signedIn?: boolean;
+  /**
+   * The Privacy / Terms / Contact rail. Off for a page that borrows this chrome without
+   * belonging to that set — /connect is a setup guide, and a switcher with nothing active
+   * reads as a navigation bug rather than a choice.
+   */
+  switcher?: boolean;
   children: ReactNode;
 }): JSX.Element {
   const authProps = { clerkOn, demoMode, signedIn };
@@ -63,46 +71,15 @@ export function MarketingDocShell({
         <LandingAuthControls {...authProps} variant="header" />
       </header>
 
-      <div className="relative z-10 mx-auto w-full max-w-6xl px-6 md:px-10">
-        <DocSwitcher />
-      </div>
-
-      <main className="relative z-10">{children}</main>
-
-      {/* Lighter on the bottom than the top: there is nothing after this row,
-          so symmetric padding just reads as a gap at the end of the page. */}
-      <footer className="relative z-10 mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-4 px-6 pb-7 pt-12 md:px-10">
-        <Link href="/" className="flex items-center gap-2.5" aria-label="Orbit home">
-          <OrbitLogo size="sm" />
-          <span className="font-[family-name:var(--font-display)] text-[17px] tracking-tight text-[#e8f3f1]">
-            Orbit
-          </span>
-        </Link>
-        <div className="flex items-center gap-6">
-          {[
-            { href: "/pricing", label: "Pricing" },
-            { href: "/interest", label: "Interest list" },
-            { href: "/privacy", label: "Privacy" },
-            { href: "/contact", label: "Contact" },
-          ].map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="text-sm text-[#6d807c] transition-colors hover:text-[#e8f3f1]"
-            >
-              {link.label}
-            </Link>
-          ))}
+      {switcher && (
+        <div className="relative z-10 mx-auto w-full max-w-6xl px-6 md:px-10">
+          <DocSwitcher />
         </div>
-        <a
-          href="https://jasonpereira.live/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="landing-credit-shimmer text-sm"
-        >
-          By Jason Pereira
-        </a>
-      </footer>
+      )}
+
+      <main id="main-content" className="relative z-10">{children}</main>
+
+      <MarketingFooter className="max-w-6xl px-6 md:px-10" />
     </div>
   );
 }
@@ -148,7 +125,7 @@ export function DocHero({
           <dl className="mt-8 grid grid-cols-2 gap-x-8 gap-y-5 border-t border-[#e8f3f1]/[0.07] pt-6 sm:flex sm:flex-wrap sm:gap-x-12">
             {meta.map((entry) => (
               <div key={entry.label}>
-                <dt className="text-[11px] uppercase tracking-[0.16em] text-[#6d807c]">
+                <dt className="text-2xs uppercase tracking-[0.16em] text-[#6d807c]">
                   {entry.label}
                 </dt>
                 <dd className="mt-1 text-sm text-[#e8f3f1]">{entry.value}</dd>
@@ -307,7 +284,7 @@ export function DocCard({
       <div className="flex items-center justify-between gap-3">
         <p className="text-[15px] text-[#e8f3f1]">{title}</p>
         {badge && (
-          <span className="shrink-0 rounded-full border border-[#e8f3f1]/[0.14] px-2 py-0.5 text-[10px] uppercase tracking-[0.1em] text-[#6d807c]">
+          <span className="shrink-0 rounded-full border border-[#e8f3f1]/[0.14] px-2 py-0.5 text-3xs uppercase tracking-[0.1em] text-[#6d807c]">
             {badge}
           </span>
         )}

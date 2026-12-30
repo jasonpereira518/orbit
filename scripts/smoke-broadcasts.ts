@@ -20,6 +20,7 @@ import {
 } from "../src/db/schema";
 import { generateUnsubscribeToken } from "../src/lib/interest-list-email";
 import {
+  audienceCount,
   audienceFor,
   buildBroadcastEmail,
   createBroadcast,
@@ -73,6 +74,8 @@ async function main() {
   check("audience excludes the unsubscribed", !audience.includes(`${PREFIX}gone@example.test`));
   check("audience excludes existing accounts", !audience.includes(`${PREFIX}user@example.test`));
   check("audience keeps ordinary subscribers", audience.length === 2, JSON.stringify(audience));
+  const everyone = (await audienceFor()).length;
+  check("audienceCount counts exactly audienceFor's rows", (await audienceCount()) === everyone, String(everyone));
 
   // --- validation
   check("a blank subject is refused", validateBroadcast({ subject: "", body: "x".repeat(40) }) !== null);
@@ -87,7 +90,18 @@ async function main() {
   });
   check("operator prose is escaped, never injected", built.html.includes("&lt;b&gt;") && built.html.includes("&amp;"));
   check("the unsubscribe link reaches the html", built.html.includes("https://u.test/x"));
-  check("the text part carries the footer", built.text.includes("Unsubscribe any time"));
+  check("the text part carries the footer", built.text.includes("Leave the waitlist"));
+  // The shell may name Orbit (footer / chrome / mark); it must not pitch beyond that or ship an app-domain logo.
+  const shellOrbit = (built.html + "\n" + built.text).replace(
+    /\bOrbit\s*·|\bOrbit waitlist\b|\bOrbit pass\b|\bWelcome to Orbit\b|\bthe Orbit waitlist\b|\bOrbit — Personal Networking Intelligence\b/gi,
+    ""
+  );
+  check("the shell names Orbit only via the waitlist footer", /Orbit waitlist/.test(built.text) && /Orbit waitlist/.test(built.html));
+  check(
+    "the shell shows the waitlist Orbit mark, not an app-domain logo",
+    built.html.includes("/waitlist/logo.png") && !/orbit-logo/i.test(built.html)
+  );
+  check("the shell never pitches the product beyond sanctioned Orbit chrome", !/\borbit\b/i.test(shellOrbit));
   check("no undefined interpolation", !built.html.includes("undefined"));
 
   // --- send
@@ -145,7 +159,7 @@ async function main() {
   check("a sent broadcast cannot be deleted as a draft", (await deleteDraftBroadcast(draft.id)) === null);
 
   // --- page renders
-  const { default: Page } = await import("../src/app/(clerk)/(admin)/admin/growth/broadcasts/page");
+  const { default: Page } = await import("../src/app/(clerk)/(admin)/admin/access/broadcasts/page");
   const tree = await Page();
   check("the broadcasts page renders", tree != null);
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Check, Loader2, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { setConstellationPin } from "@/actions/contacts";
@@ -34,7 +33,6 @@ export function ConstellationPinButton({
   /** Whether the automatic rule admits them — what `null` currently resolves to. */
   substantive: boolean;
 }) {
-  const router = useRouter();
   const [current, setCurrent] = useState<Pin>(pin);
   const [pending, start] = useTransition();
 
@@ -46,7 +44,6 @@ export function ConstellationPinButton({
     start(async () => {
       try {
         await setConstellationPin(contactId, next);
-        router.refresh();
       } catch (err) {
         setCurrent(previous);
         toast.error(friendlyError(err, "Couldn’t change that — try again?"));
@@ -62,9 +59,10 @@ export function ConstellationPinButton({
         variant={onChart ? "outline" : "default"}
         disabled={pending}
         // The label says where they ARE; the action is the opposite. Spell the action out
-        // here so it is unambiguous to a screen reader and on hover.
+        // here so it is unambiguous to a screen reader and on hover, starting with the
+        // visible words so voice control ("click On your constellation") still finds it.
         aria-label={
-          onChart ? "Remove from your constellation" : "Add to your constellation"
+          onChart ? "On your constellation — remove from it" : "Add to constellation"
         }
         title={
           onChart

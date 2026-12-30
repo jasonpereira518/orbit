@@ -1,20 +1,19 @@
 import { AdminLoading } from "@/components/admin/loading-shells";
+import { GrowthTabs } from "@/components/admin/admin-tabs";
 
-export default function AdminGrowthLoading() {
+/** Mirrors Acquisition's layout block for block, so the swap does not jump. */
+export default function AdminAcquisitionLoading() {
   return (
     <AdminLoading
       title="Growth"
-      subtitle="Bucketing history…"
+      subtitle="Counting page views…"
+      tabs={<GrowthTabs />}
       blocks={[
         { range: true },
-        {
-          pair: [
-            { title: "Signups by week", height: "h-64" },
-            { title: "Accounts writing, by week", height: "h-64" },
-          ],
-        },
-        { panel: true, title: "Activation by signup cohort", height: "h-96" },
-        { panel: true, title: "Did each month's intake stick?", height: "h-56" },
+        { tiles: 5 },
+        { panel: true, title: "Views per day", height: "h-40" },
+        { panel: true, title: "Conversion funnel", height: "h-64" },
+        { panel: true, title: "Most viewed pages", height: "h-48" },
       ]}
     />
   );

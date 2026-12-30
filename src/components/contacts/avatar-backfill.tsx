@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { backfillContactAvatars } from "@/actions/contacts";
+import type { AvatarBackfillResult } from "@/actions/contacts";
 import {
   dismissBackgroundJob,
   finishBackgroundJob,
@@ -9,6 +9,7 @@ import {
   startBackgroundJob,
   updateBackgroundJob,
 } from "@/lib/background-jobs";
+import { sleep } from "@/lib/async";
 
 const BATCH_PAUSE_MS = 750;
 const MAX_WAIT_MS = 15 * 60_000;
@@ -16,29 +17,33 @@ const MAX_WAIT_MS = 15 * 60_000;
 const MAX_IDLE_PASSES = 3;
 const JOB_ID = "avatar-backfill";
 const LABEL = "Fetching LinkedIn photos";
+/** One probe per tab session — every AppShell mount used to POST the scan (SRV-16). */
+const SESSION_KEY = "orbit:avatar-backfill-ran";
 
 export const AVATARS_UPDATED_EVENT = "orbit:avatars-updated";
+export const CONTACTS_IMPORTED_EVENT = "orbit:contacts-imported";
 
 export type AvatarsUpdatedDetail = {
   contactIds: string[];
 };
 
-function sleep(ms: number, signal: AbortSignal) {
-  return new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const timer = window.setTimeout(() => resolve(), ms);
-    signal.addEventListener(
-      "abort",
-      () => {
-        window.clearTimeout(timer);
-        resolve();
-      },
-      { once: true }
-    );
+/**
+ * One batch, through a route handler rather than the Server Action: actions run one at a time
+ * per tab, and a batch's external lookups used to hold every other action on the page for
+ * about a second. See `src/app/api/contacts/avatar-backfill/route.ts`.
+ */
+async function requestBackfillBatch(
+  skipIds: string[],
+  signal: AbortSignal
+): Promise<AvatarBackfillResult> {
+  const res = await fetch("/api/contacts/avatar-backfill", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ skipIds }),
+    signal,
   });
+  if (!res.ok) throw new Error(`Avatar backfill failed (${res.status})`);
+  return (await res.json()) as AvatarBackfillResult;
 }
 
 function notifyAvatarsUpdated(contactIds: string[]) {
@@ -65,12 +70,27 @@ export function AvatarBackfill() {
   const running = useRef(false);
 
   useEffect(() => {
-    if (running.current) return;
-    running.current = true;
-
     const controller = new AbortController();
+    let idleId: number | undefined;
+    let timeoutId: number | undefined;
+    let inFlight = false;
+
+    let alreadyRan = false;
+    try {
+      alreadyRan = Boolean(sessionStorage.getItem(SESSION_KEY));
+    } catch {
+      // private mode / blocked storage — still run once this mount
+    }
 
     async function run() {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
+      running.current = true;
+      try {
+        sessionStorage.setItem(SESSION_KEY, "1");
+      } catch {
+        /* ignore */
+      }
       let idlePasses = 0;
       let totalSaved = 0;
       let jobStarted = false;
@@ -92,10 +112,12 @@ export function AvatarBackfill() {
 
       while (!controller.signal.aborted) {
         try {
-          const result = await backfillContactAvatars({
-            skipIds: Array.from(unresolved),
-          });
+          const result = await requestBackfillBatch(Array.from(unresolved), controller.signal);
           if (controller.signal.aborted) return;
+
+          // Small photos swapped for bigger ones on an otherwise idle tick: refresh them in
+          // place, but they are not "fetched photos", so no job card and no counters.
+          notifyAvatarsUpdated(result.upgradedIds ?? []);
 
           if (!jobStarted) {
             // saved + failedIds + pending is exactly this pass's backlog, and
@@ -156,6 +178,7 @@ export function AvatarBackfill() {
           }
 
           if (result.rateLimitedUntil && result.rateLimitedUntil > Date.now()) {
+            idlePasses = 0; // A rate limit pause is not an idle failure — keep working through the network
             const wait = Math.min(
               MAX_WAIT_MS,
               Math.max(5_000, result.rateLimitedUntil - Date.now() + 1_000)
@@ -183,6 +206,8 @@ export function AvatarBackfill() {
 
           await sleep(BATCH_PAUSE_MS, controller.signal);
         } catch (err) {
+          // Unmounting aborts the in-flight fetch; that is not a failed batch.
+          if (controller.signal.aborted) return;
           idlePasses += 1;
           if (idlePasses >= MAX_IDLE_PASSES) {
             if (jobStarted) {
@@ -199,11 +224,45 @@ export function AvatarBackfill() {
       }
     }
 
-    void run();
+    const runSafe = () => {
+      void run().finally(() => {
+        inFlight = false;
+        running.current = false;
+      });
+    };
+
+    const onImported = () => {
+      try {
+        sessionStorage.removeItem(SESSION_KEY);
+      } catch {
+        /* ignore */
+      }
+      runSafe();
+    };
+    window.addEventListener(CONTACTS_IMPORTED_EVENT, onImported);
+
+    const start = () => {
+      if (alreadyRan) return;
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(runSafe, { timeout: 5_000 });
+      } else {
+        timeoutId = window.setTimeout(runSafe, 2_000);
+      }
+    };
+    if (!alreadyRan) {
+      if (document.readyState === "complete") start();
+      else window.addEventListener("load", start, { once: true });
+    }
 
     return () => {
       controller.abort();
       running.current = false;
+      if (idleId != null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId != null) window.clearTimeout(timeoutId);
+      window.removeEventListener("load", start);
+      window.removeEventListener(CONTACTS_IMPORTED_EVENT, onImported);
       // Real work stops here — don't leave a "running" card behind.
       if (getBackgroundJob(JOB_ID)?.status === "running") {
         dismissBackgroundJob(JOB_ID);

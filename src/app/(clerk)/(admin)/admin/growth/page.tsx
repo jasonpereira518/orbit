@@ -1,4 +1,3 @@
-import Link from "next/link";
 import {
   AdminPageHeader,
   AdminPanel,
@@ -6,411 +5,439 @@ import {
   EmptyState,
   MetricTile,
   MiniBars,
-  RelativeTime,
   Td,
   Th,
   TrendBars,
 } from "@/components/admin/primitives";
+import { GrowthTabs } from "@/components/admin/admin-tabs";
+import { InternalBrowserToggle } from "@/components/admin/internal-browser-toggle";
 import {
-  activationTrend,
-  activeTrend,
-  aiVolumeTrend,
-  featureAdoption,
-  retentionCohorts,
-  signupTrend,
-  type Grain,
-} from "@/lib/admin-trends";
-import {
-  getAiOperationAdoption,
-  getArtifacts,
-  getDataQuality,
-  getFunnelParking,
-  getWaitlist,
-} from "@/lib/admin-product-health";
+  ENGAGED_SECONDS,
+  MIN_RATE_DENOMINATOR,
+  RANGES,
+  acquisitionFunnel,
+  deviceBreakdown,
+  formatDuration,
+  geoBreakdown,
+  rangeDays,
+  rangeGrain,
+  sourceBreakdown,
+  topRoutes,
+  trafficTotals,
+  trafficTrend,
+  type Range,
+} from "@/lib/admin-analytics";
+import { analyticsDisabledReason } from "@/lib/analytics-visitor";
+import { formatRate } from "@/lib/format-rate";
+import { channelBreakdown, freeToPaid } from "@/lib/product-metrics";
+import { TrafficRangeLinks } from "./range-nav";
 
-export const metadata = { title: "Admin · Growth" };
+export const metadata = { title: "Admin · Growth · Acquisition" };
 
 /**
- * Trends, deliberately not on `/admin`.
+ * Acquisition: what happened before anybody signed up, and what it turned into.
  *
- * The overview's rule — absolute integers, no percentages, no sparklines — stays intact
- * there and, in the parts that matter, here too: every number on this page is a count of
- * accounts, never a rate. Retention reads "14 signed up, 9 came back", not "64%", because
- * at this scale a percentage is two people wearing a confidence interval.
+ * Every other screen in this console starts from an account. This one supplies the
+ * denominator for "of the people who saw Orbit, how many stayed": traffic, the conversion
+ * funnel, and where sign-ups came from.
  *
- * What bends is only the ban on sparklines, and only because `TrendBars` prints the integer
- * for every bucket. The objection was to smoothed shapes with no labels; a labelled column
- * of numbers is the same information the roster would give you, sorted by time.
+ * TWO LABELS ON THIS PAGE ARE LOAD-BEARING, and both exist because the pipeline sets no
+ * cookie:
+ *
+ *   "Visitor-days" is not a headcount. The visitor hash is salted per UTC day, so one
+ *   person across a week is seven of them. The average-per-day hint beside it is the
+ *   closest honest answer to "how many people", and neither number is ever called "users".
+ *
+ *   "Median session" is measured first view to last, plus whatever the exit beacon
+ *   managed to report for the final page. A single-page visit whose beacon never landed has
+ *   no measurable length and is left out, rather than counted as zero seconds and dragging
+ *   the median towards nothing.
+ *
+ * Bounces are MARKETING bounces: anonymous sessions that saw one page and left inside
+ * `ENGAGED_SECONDS`. A signed-in customer opening their dashboard and closing the tab has
+ * not bounced, and one page read for five minutes is not a bounce either.
+ *
+ * THE FUNNEL BREAKS THE HOUSE RULE, ON PURPOSE AND WITH A LIMIT. Conversion rate is a ratio
+ * or it is nothing, so every stage prints its own fraction and the percentage is withheld
+ * until the denominator reaches {@link MIN_RATE_DENOMINATOR}. Its stages are NOT one chain
+ * of people: 1-2 count traffic, 3 the interest list, 4-6 accounts — three populations over
+ * the same days. Nothing connects the visitor who read /pricing on Tuesday to the account
+ * created on Thursday, because the visitor hash dies at midnight.
+ *
+ * Orbit's own traffic — admins, the showcase account, opted-out browsers — is excluded from
+ * everything here and counted beside the page-views tile, the same way bots are.
  */
-export default async function AdminGrowthPage({
+export default async function AdminAcquisitionPage({
   searchParams,
 }: {
-  searchParams: Promise<{ grain?: string }>;
+  searchParams: Promise<{ range?: string }>;
 }) {
   const params = await searchParams;
-  const grain: Grain = params.grain === "month" ? "month" : "week";
-  const buckets = grain === "month" ? 12 : 12;
+  const range: Range = RANGES.includes(params.range as Range)
+    ? (params.range as Range)
+    : "30d";
 
-  const [
-    signups,
-    actives,
-    activation,
-    cohorts,
-    adoption,
-    aiVolume,
-    aiOps,
-    artifacts,
-    parking,
-    waitlist,
-    quality,
-  ] = await Promise.all([
-    signupTrend(grain, buckets),
-    activeTrend(grain, buckets),
-    activationTrend(grain, buckets),
-    retentionCohorts(6),
-    featureAdoption(),
-    aiVolumeTrend(grain, buckets),
-    getAiOperationAdoption(),
-    getArtifacts(),
-    getFunnelParking(),
-    // Degrades on its own if the table is unreachable, rather than failing the whole page.
-    getWaitlist().catch(() => null),
-    getDataQuality(),
-  ]);
+  const disabled = analyticsDisabledReason();
+  const now = new Date();
 
-  const label = (d: Date) =>
-    grain === "month"
-      ? d.toISOString().slice(0, 7)
-      : d.toISOString().slice(5, 10);
+  // Each panel degrades on its own rather than taking the page down.
+  const [totals, trend, routes, geo, sources, devices, stages, channels, paid] =
+    await Promise.all([
+      trafficTotals(range).catch(() => null),
+      trafficTrend(range).catch(() => []),
+      topRoutes(range).catch(() => []),
+      geoBreakdown(range).catch(() => null),
+      sourceBreakdown(range).catch(() => null),
+      deviceBreakdown(range).catch(() => []),
+      acquisitionFunnel(range).catch(() => []),
+      channelBreakdown(now, rangeDays(range)).catch(() => []),
+      freeToPaid(now).catch(() => null),
+    ]);
 
-  const totalSignups = signups.reduce((a, p) => a + p.count, 0);
-  const latestActive = actives.at(-1)?.count ?? 0;
+  const grain = rangeGrain(range);
+  const window = totals?.window;
+  // Over the days that HAVE data: a 90-day range twelve days after tracking began is twelve.
+  const shownDays = window ? Math.max(1, Math.round(window.days)) : rangeDays(range);
+  /** MM-DD. For weekly buckets this is the week's first day, which is what the spine emits. */
+  const label = (d: Date) => d.toISOString().slice(5, 10);
 
-  const grainLink = (value: Grain) => (
-    <a
-      href={`/admin/growth${value === "week" ? "" : "?grain=month"}`}
-      className={
-        grain === value
-          ? "text-primary"
-          : "text-muted-foreground hover:text-foreground"
-      }
-    >
-      {value === "week" ? "Weekly" : "Monthly"}
-    </a>
-  );
+  // A real trickle over 90 days averages below one a day. "~0/day" beside a non-zero
+  // total reads as a bug, so the sub-one case says so instead of rounding it away.
+  const excluded = [
+    totals?.botViews ? `${totals.botViews.toLocaleString()} automated` : null,
+    totals?.internalViews ? `${totals.internalViews.toLocaleString()} of Orbit's own` : null,
+  ].filter(Boolean);
+  const excludedHint = excluded.length ? `${excluded.join(" · ")} not counted` : undefined;
+
+  const perDay = (n: number) => (n === 0 ? "0" : n < 1 ? "<1" : `~${Math.round(n)}`);
+
+  // Each funnel population is scaled against its own largest stage. One scale across all
+  // three drew a few signups as a sliver under thousands of visitor-days.
+  const groupMax = new Map<string, number>();
+  for (const stage of stages) {
+    groupMax.set(stage.group, Math.max(groupMax.get(stage.group) ?? 1, stage.count));
+  }
 
   return (
     <>
       <AdminPageHeader
         title="Growth"
         subtitle={
-          <>
-            <span className="tabular-nums">{totalSignups}</span> signup
-            {totalSignups === 1 ? "" : "s"} in the last {buckets} {grain}s ·{" "}
-            <span className="tabular-nums">{latestActive}</span> account
-            {latestActive === 1 ? "" : "s"} active this {grain}
-          </>
+          disabled ? (
+            "Traffic is not recording."
+          ) : (
+            <>
+              <span className="tabular-nums">
+                {(totals?.views ?? 0).toLocaleString()}
+              </span>{" "}
+              page view{totals?.views === 1 ? "" : "s"} over {shownDays} day
+              {shownDays === 1 ? "" : "s"}
+              {window?.clamped && (
+                <> (tracking began {window.from.toISOString().slice(0, 10)})</>
+              )}{" "}
+              · <span className="tabular-nums">{totals?.sessions ?? 0}</span> session
+              {totals?.sessions === 1 ? "" : "s"}
+            </>
+          )
         }
       />
 
-      <div className="space-y-6">
-        <div className="flex items-center gap-3 text-xs">
-          {grainLink("week")}
-          <span className="text-muted-foreground/40">·</span>
-          {grainLink("month")}
-        </div>
+      <GrowthTabs />
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <AdminPanel title={`Signups by ${grain}`}>
-            <TrendBars
-              rows={signups.map((p) => ({
-                label: label(p.bucketStart),
-                count: p.count,
-              }))}
-              emptyLabel="No signups in this window."
+      {disabled ? (
+        <AdminPanel title="Traffic collection is off">
+          <p className="py-4 text-sm text-muted-foreground">
+            {disabled} Set it to any long random string and redeploy; the value is the
+            secret behind the daily visitor salt, so changing it later resets visitor
+            identity from that day forward.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            It is deliberately optional — <code>check:env</code> gates every production
+            deploy, and a missing analytics secret should never be able to stop one. The
+            cost of that is this screen: an empty table and a disabled pipeline look
+            identical, so this is the page saying which one it is.
+          </p>
+        </AdminPanel>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <TrafficRangeLinks base="/admin/growth" range={range} />
+            <InternalBrowserToggle />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            <MetricTile
+              label="Page views"
+              value={(totals?.views ?? 0).toLocaleString()}
+              hint={excludedHint}
             />
-          </AdminPanel>
-
-          {/* Distinct accounts that WROTE something, not last_active_at: that column is a
-              throttled stamp of the latest session and carries no history. */}
-          <AdminPanel title={`Accounts writing, by ${grain}`}>
-            <TrendBars
-              rows={actives.map((p) => ({
-                label: label(p.bucketStart),
-                count: p.count,
-              }))}
-              emptyLabel="Nobody has written anything in this window."
+            <MetricTile
+              label="Visitor-days"
+              value={(totals?.visitorDays ?? 0).toLocaleString()}
+              hint={`${perDay(totals?.avgDailyVisitors ?? 0)}/day over ${shownDays} measured day${shownDays === 1 ? "" : "s"} · not a headcount`}
+              tone="accent"
             />
-          </AdminPanel>
-        </div>
-
-        <AdminPanel title="Activation by signup cohort">
-          {activation.every((p) => p.signed === 0) ? (
-            <EmptyState>No signups in this window.</EmptyState>
-          ) : (
-            <AdminTable minWidth="sm"
-              head={
-                <>
-                  <Th>Joined</Th>
-                  <Th numeric>Signed up</Th>
-                  <Th numeric>Onboarded</Th>
-                  <Th numeric>Added a contact</Th>
-                </>
+            <MetricTile
+              label="Median session"
+              value={formatDuration(totals?.medianSessionSeconds ?? null)}
+              hint={`first view to last, plus time on the last page · ${(totals?.measuredSessions ?? 0).toLocaleString()} measured`}
+            />
+            <MetricTile
+              label="Marketing bounce"
+              value={`${totals?.bouncedSessions ?? 0} of ${totals?.anonymousSessions ?? 0}`}
+              hint={`signed-out visits that saw one page for under ${ENGAGED_SECONDS}s`}
+              tone="muted"
+            />
+            <MetricTile
+              label="Free to paid"
+              value={paid ? formatRate(paid.paid, paid.eligible) : "—"}
+              hint={
+                paid && paid.paid >= 5 && paid.medianDaysToPay !== null
+                  ? `activated accounts a month old · median ${paid.medianDaysToPay} days to pay`
+                  : "activated accounts a month old · median shown from five payers"
               }
-            >
-              {activation.map((p) => (
-                <tr
-                  key={p.bucketStart.toISOString()}
-                  className="border-b border-border/40 last:border-b-0"
-                >
-                  <Td className="tabular-nums">{label(p.bucketStart)}</Td>
-                  <Td numeric>{p.signed}</Td>
-                  <Td numeric className={p.onboarded === 0 && p.signed > 0 ? "text-destructive" : undefined}>
-                    {p.onboarded}
-                  </Td>
-                  <Td numeric>{p.firstContact}</Td>
-                </tr>
-              ))}
-            </AdminTable>
-          )}
-        </AdminPanel>
-
-        {/* Three integers per cohort, never a percentage grid: at this scale a retention
-            percentage has one or two people behind it. */}
-        <AdminPanel title="Did each month's intake stick?">
-          <AdminTable minWidth="sm"
-            head={
-              <>
-                <Th>Cohort</Th>
-                <Th numeric>Signed up</Th>
-                <Th numeric>Still writing after 30 days</Th>
-                <Th numeric>Active in the last 30 days</Th>
-              </>
-            }
-          >
-            {cohorts.map((c) => (
-              <tr
-                key={c.cohortStart.toISOString()}
-                className="border-b border-border/40 last:border-b-0"
-              >
-                <Td className="tabular-nums">
-                  {c.cohortStart.toISOString().slice(0, 7)}
-                </Td>
-                <Td numeric>{c.size}</Td>
-                <Td numeric>{c.returnedAfter30d}</Td>
-                <Td numeric>{c.activeNow}</Td>
-              </tr>
-            ))}
-          </AdminTable>
-        </AdminPanel>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* The one cross-account total that changes a decision: which parts of Orbit are
-              load-bearing and which are decoration. */}
-          <AdminPanel title="Accounts that have used each feature">
-            <MiniBars
-              rows={[
-                { label: "Imports", count: adoption.imports },
-                { label: "Chat", count: adoption.chat },
-                { label: "Goals", count: adoption.goals },
-                { label: "Calendar", count: adoption.calendar },
-                { label: "Recruiters", count: adoption.recruiters },
-                { label: "Gmail", count: adoption.gmail },
-                { label: "Outreach", count: adoption.outreach },
-                { label: "Outlook", count: adoption.outlook },
-              ].sort((a, b) => b.count - a.count)}
             />
-          </AdminPanel>
+          </div>
 
-          <AdminPanel
-            title={`AI calls by ${grain}`}
-            action={
-              <span className="text-xs text-muted-foreground">
-                failures in red
-              </span>
-            }
-          >
+          <AdminPanel title={grain === "week" ? "Views per week" : "Views per day"}>
             <TrendBars
-              rows={aiVolume.map((p) => ({
+              rows={trend.map((p) => ({
                 label: label(p.bucketStart),
-                count: p.count,
-                secondary: p.failures,
-                secondaryLabel: "failures",
+                count: p.views,
+                secondary: p.visitorDays,
+                secondaryLabel: "visitor-days",
+                partial: p.partial,
               }))}
-              emptyLabel="No AI calls in this window."
+              secondaryTone="neutral"
+              headings={{ count: "Views", secondary: "Visitors" }}
+              emptyLabel="No traffic recorded in this window."
             />
-            <p className="mt-3 border-t border-border/40 pt-2 text-xs text-muted-foreground">
-              usage_events is pruned at 180 days, so this window cannot reach further back.
+            <p className="mt-3 text-xs text-muted-foreground">
+              {grain === "week" ? "Weeks" : "Days"} are cut in UTC, the same boundary the
+              visitor hash rotates on, so they will not line up with a local-time dashboard.
+              Periods before tracking began are not drawn.
             </p>
           </AdminPanel>
-        </div>
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          <AdminPanel title="AI operations used">
-            {/* Complements the table-level adoption above: this is per code path, so it can
-                show that nobody has ever run audio transcription or the Apollo enrichment. */}
-            {aiOps.adoption.length === 0 ? (
-              <EmptyState>No AI operations recorded in the last 30 days.</EmptyState>
+          <AdminPanel title="Conversion funnel">
+            {stages.length === 0 ? (
+              <EmptyState>Nothing recorded in this window yet.</EmptyState>
             ) : (
-              <AdminTable minWidth="sm"
+              <AdminTable label="Conversion funnel" minWidth="none"
                 head={
                   <>
-                    <Th>Operation</Th>
-                    <Th numeric>Accounts</Th>
-                    <Th numeric>Calls</Th>
-                    <Th numeric>Failed</Th>
+                    <Th>Stage</Th>
+                    <Th numeric>Count</Th>
+                    <Th>Conversion</Th>
                   </>
                 }
               >
-                {aiOps.adoption.map((row) => (
-                  <tr key={row.operation} className="border-b border-border/40 last:border-b-0">
-                    <Td className="font-mono text-xs">{row.operation}</Td>
-                    <Td numeric>{row.users}</Td>
-                    <Td numeric className="text-muted-foreground">{row.calls}</Td>
-                    <Td
-                      numeric
-                      className={row.failures > 0 ? "text-destructive" : "text-muted-foreground"}
-                    >
-                      {row.failures}
+                {stages.map((stage) => (
+                  <tr key={stage.label} className="border-b border-border/40">
+                    <Td>
+                      <div>{stage.label}</div>
+                      {stage.note && (
+                        <div className="text-xs text-muted-foreground">{stage.note}</div>
+                      )}
+                    </Td>
+                    <Td numeric>{stage.count.toLocaleString()}</Td>
+                    <Td>
+                      <div className="flex items-center gap-3">
+                        {/* Hand-built, like every other bar in this console. */}
+                        <div
+                          className="h-1.5 shrink-0 rounded-full bg-primary/70"
+                          style={{
+                            width: `${(stage.count / (groupMax.get(stage.group) ?? 1)) * 100}%`,
+                            minWidth: 2,
+                          }}
+                          aria-hidden
+                        />
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                          {stage.of == null
+                            ? "—"
+                            : `${formatRate(stage.count, stage.of)} ${stage.ofLabel ?? ""}`.trim()}
+                        </span>
+                      </div>
                     </Td>
                   </tr>
                 ))}
               </AdminTable>
             )}
-            {aiOps.neverUsed.length > 0 && (
-              <div className="mt-3 border-t border-border/60 pt-3">
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Never used
-                </div>
-                <p className="mt-1 font-mono text-xs text-muted-foreground">
-                  {aiOps.neverUsed.join(", ")}
-                </p>
-              </div>
-            )}
-          </AdminPanel>
-
-          <AdminPanel title="Durable artifacts">
-            {/* What usage_events structurally cannot show: reminders, tags and goals leave
-                no AI call behind, so a usage-only view reports them as unused. */}
-            <AdminTable minWidth="none"
-              head={
-                <>
-                  <Th>Table</Th>
-                  <Th numeric>Rows</Th>
-                  <Th numeric>Accounts</Th>
-                </>
-              }
-            >
-              {artifacts.map((a) => (
-                <tr key={a.label} className="border-b border-border/40 last:border-b-0">
-                  <Td>{a.label}</Td>
-                  <Td numeric className={a.rows === 0 ? "text-muted-foreground" : undefined}>
-                    {a.rows}
-                  </Td>
-                  <Td numeric className="text-muted-foreground">{a.users || "\u2014"}</Td>
-                </tr>
-              ))}
-            </AdminTable>
-          </AdminPanel>
-        </div>
-
-        <div className="grid gap-6 lg:grid-cols-2">
-          <AdminPanel title="Where incomplete accounts are parked">
-            {parking.onboardingParking.length === 0 && parking.wizardParking.length === 0 ? (
-              <EmptyState>Nobody is mid-onboarding.</EmptyState>
-            ) : (
-              <>
-                {parking.onboardingParking.length > 0 && (
-                  <MiniBars
-                    rows={parking.onboardingParking.map((x) => ({
-                      label: `tour \u00b7 ${x.step}`,
-                      count: x.count,
-                    }))}
-                  />
-                )}
-                {parking.wizardParking.length > 0 && (
-                  <div className="mt-3">
-                    <MiniBars
-                      rows={parking.wizardParking.map((x) => ({
-                        label: `wizard \u00b7 ${x.step}`,
-                        count: x.count,
-                      }))}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-            <p className="mt-3 border-t border-border/60 pt-3 text-xs text-muted-foreground">
-              The tour auto-advances every 7 seconds, so its step records where the tab was
-              closed rather than what held attention. Wizard steps are validated on write,
-              so those reflect a real choice — the branch taken is the signal worth acting on.
+            <p className="mt-3 border-t border-border/40 pt-2 text-xs text-muted-foreground">
+              Three populations over the same days — traffic, the interest list, accounts —
+              not one group of people followed through; percentages appear from{" "}
+              {MIN_RATE_DENOMINATOR}, and Activated and Paid (Lifetime included, net of
+              refunds) count only accounts a week old.
             </p>
           </AdminPanel>
 
-          <AdminPanel
-            title="Interest list"
-            action={
-              <Link
-                href="/admin/growth/interest-list"
-                className="text-xs text-muted-foreground underline underline-offset-2 transition-colors duration-fast hover:text-primary"
-              >
-                View all
-              </Link>
-            }
-          >
-            {!waitlist ? (
-              <EmptyState>Not instrumented yet.</EmptyState>
-            ) : waitlist.total === 0 ? (
-              <EmptyState>No signups yet.</EmptyState>
+          <AdminPanel title="Most viewed pages">
+            {routes.length === 0 ? (
+              <EmptyState>Nothing recorded yet.</EmptyState>
             ) : (
-              <>
-                <MetricTile label="Signups" value={waitlist.total} />
-                <ul className="mt-3 space-y-1 border-t border-border/60 pt-3 text-sm">
-                  {waitlist.recent.map((w, i) => (
-                    <li key={i} className="flex justify-between gap-4">
-                      <span className="truncate">{w.email ?? "\u2014"}</span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        <RelativeTime date={w.at} /> ago
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </>
+              <AdminTable label="Most viewed pages" minWidth="sm"
+                head={
+                  <>
+                    <Th>Route</Th>
+                    <Th numeric>Views</Th>
+                    <Th numeric>Visitor-days</Th>
+                    <Th numeric>Median time</Th>
+                  </>
+                }
+              >
+                {routes.map((r) => (
+                  <tr key={r.route} className="border-b border-border/40">
+                    <Td className="font-mono text-xs">{r.route}</Td>
+                    <Td numeric>{r.views.toLocaleString()}</Td>
+                    <Td numeric>{r.visitorDays.toLocaleString()}</Td>
+                    <Td numeric className="text-muted-foreground">
+                      {formatDuration(r.medianDwellSeconds)}
+                      {r.dwellSamples > 0 && (
+                        <span className="ml-1 text-muted-foreground/60">
+                          (n={r.dwellSamples.toLocaleString()})
+                        </span>
+                      )}
+                    </Td>
+                  </tr>
+                ))}
+              </AdminTable>
             )}
           </AdminPanel>
-        </div>
 
-        <AdminPanel title="Data quality">
-          {/* A section rather than a screen: at this scale it is eight integers and most
-              are zero. Split it out when two rows stay non-zero for a week — at that point
-              they have stopped being checks and become work. */}
-          <AdminTable minWidth="none"
-            head={
-              <>
-                <Th>Check</Th>
-                <Th numeric>Affected</Th>
-                <Th>Note</Th>
-              </>
-            }
-          >
-            {quality.map((row) => (
-              <tr key={row.label} className="border-b border-border/40 last:border-b-0">
-                <Td>{row.label}</Td>
-                <Td
-                  numeric
-                  className={row.count > 0 ? "text-destructive" : "text-muted-foreground"}
-                >
-                  {row.count}
-                  {row.total ? (
-                    <span className="text-muted-foreground"> / {row.total}</span>
-                  ) : null}
-                </Td>
-                <Td className="text-xs text-muted-foreground">{row.hint ?? ""}</Td>
-              </tr>
-            ))}
-          </AdminTable>
-        </AdminPanel>
-      </div>
+          {/* Visits and sign-ups side by side: page views say who arrived from where, the
+              sign-up table says which of those first touches became accounts. Two
+              pipelines with no join between them, so two lists, one panel. */}
+          <AdminPanel title="Sources">
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div>
+                <SubHeading>Sign-ups by first touch</SubHeading>
+                {channels.length === 0 ? (
+                  <EmptyState>No sign-ups in this window.</EmptyState>
+                ) : (
+                  <AdminTable
+                    label="Sign-ups by first touch"
+                    minWidth="none"
+                    head={
+                      <>
+                        <Th>First touch</Th>
+                        <Th numeric>Sign-ups</Th>
+                        <Th numeric>Activated</Th>
+                      </>
+                    }
+                  >
+                    {channels.map((c) => (
+                      <tr key={c.channel} className="border-b border-border/40 last:border-b-0">
+                        <Td>{c.channel}</Td>
+                        <Td numeric>{c.signups}</Td>
+                        <Td numeric>{c.matured === 0 ? "—" : formatRate(c.activated, c.matured)}</Td>
+                      </tr>
+                    ))}
+                  </AdminTable>
+                )}
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Invited accounts carry the waitlist row&apos;s first touch.
+                  &ldquo;unattributed&rdquo; never rendered the app (API or connector only);
+                  it is not &ldquo;direct&rdquo;.
+                </p>
+              </div>
+              <div className="space-y-4">
+                <div>
+                  <SubHeading>Referrers · views</SubHeading>
+                  {!sources || sources.referrers.length === 0 ? (
+                    <EmptyState>
+                      No external referrers. Direct visits are not listed — they would be
+                      the tallest bar and say nothing.
+                    </EmptyState>
+                  ) : (
+                    <MiniBars rows={sources.referrers.map((s) => ({ label: s.label, count: s.views }))} />
+                  )}
+                </div>
+                {sources && sources.sources.length > 0 && (
+                  <div>
+                    <SubHeading>utm_source · views</SubHeading>
+                    <MiniBars rows={sources.sources.map((s) => ({ label: s.label, count: s.views }))} />
+                  </div>
+                )}
+                {sources && sources.campaigns.length > 0 && (
+                  <div>
+                    <SubHeading>utm_campaign · views</SubHeading>
+                    <MiniBars rows={sources.campaigns.map((s) => ({ label: s.label, count: s.views }))} />
+                  </div>
+                )}
+              </div>
+            </div>
+          </AdminPanel>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <AdminPanel title="Geography">
+              {!geo || geo.countries.every((c) => c.country == null) ? (
+                <EmptyState>
+                  No geography recorded. Vercel&apos;s IP headers do not exist locally, so
+                  this stays empty outside a deployment.
+                </EmptyState>
+              ) : (
+                <>
+                  <SubHeading>Countries · views</SubHeading>
+                  <MiniBars
+                    rows={geo.countries.map((c) => ({
+                      label: c.country ?? "Unknown",
+                      count: c.views,
+                    }))}
+                  />
+                  <div className="mt-4">
+                    <SubHeading>Cities · views</SubHeading>
+                    {geo.cities.length === 0 ? (
+                      <EmptyState>No city-level data yet.</EmptyState>
+                    ) : (
+                      <MiniBars
+                        rows={geo.cities.map((c) => ({
+                          // Region included: two Springfields in one country were identical rows.
+                          label: [c.city, c.region, c.country].filter(Boolean).join(", ") || "Unknown",
+                          count: c.views,
+                        }))}
+                      />
+                    )}
+                  </div>
+                </>
+              )}
+            </AdminPanel>
+
+            <AdminPanel title="Audience">
+              <SubHeading>Devices</SubHeading>
+              {devices.length === 0 ? (
+                <EmptyState>Nothing recorded yet.</EmptyState>
+              ) : (
+                <MiniBars rows={devices.map((d) => ({ label: d.device, count: d.views }))} />
+              )}
+              <div className="mt-4">
+                <SubHeading>Signed in vs anonymous</SubHeading>
+                <MiniBars
+                  rows={[
+                    { label: "Signed in", count: totals?.signedInViews ?? 0 },
+                    {
+                      label: "Anonymous",
+                      count: (totals?.views ?? 0) - (totals?.signedInViews ?? 0),
+                    },
+                  ]}
+                />
+              </div>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Neither includes Orbit&apos;s own traffic: admin console views are never
+                recorded, and your account, the showcase account and any browser marked
+                &ldquo;don&apos;t count&rdquo; are left out of everything on this page.
+              </p>
+            </AdminPanel>
+          </div>
+        </div>
+      )}
     </>
+  );
+}
+
+function SubHeading({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+      {children}
+    </div>
   );
 }

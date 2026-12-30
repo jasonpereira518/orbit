@@ -1,13 +1,18 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
+import { formatDay } from "@/lib/dates";
+import { useMemo, useState, useTransition } from "react";
+import { CalendarClock, ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
 import { loadMeetingTranscript, type MeetingTranscriptView } from "@/actions/meetings";
+import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
+import { speakerDisplayNames } from "@/lib/speaker-display";
 import type { NoteBatchMeeting } from "@/db/schema";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { formatElapsed } from "@/lib/voice-recording";
 import { cn } from "@/lib/utils";
+import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 
 export type MeetingItemKind = "action" | "blocker" | "question";
 
@@ -30,16 +35,8 @@ type MeetingSummary = Pick<
   actionItems: { text: string; owner: string | null }[];
   blockers: { text: string; owner: string | null }[];
   openQuestions: { text: string; askedBy: string | null }[];
+  agenda?: { item: string; covered: boolean }[];
 };
-
-export function formatMeetingDuration(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return "under a minute";
-  if (minutes < 60) return `${minutes} min`;
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} h ${m} min` : `${h} h`;
-}
 
 /**
  * What a recorded meeting was: summary, decisions, and the three lists no per-person card
@@ -65,7 +62,7 @@ export function MeetingSummaryCard({
   const date = new Date(meeting.startedAtIso);
   const dateLabel = Number.isNaN(date.getTime())
     ? null
-    : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    : formatDay(date);
   const selectable = Boolean(items && onItemsChange);
 
   const list = (kind: MeetingItemKind) =>
@@ -91,14 +88,14 @@ export function MeetingSummaryCard({
 
   return (
     <section
-      className={cn("space-y-4 rounded-2xl border border-border/70 bg-card p-5 sm:p-6", className)}
+      className={cn("space-y-4 panel p-5", className)}
       aria-label="Meeting summary"
     >
       <header className="space-y-1">
         <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
           Meeting{dateLabel ? ` · ${dateLabel}` : ""} · {formatMeetingDuration(meeting.durationMs)}
         </p>
-        <h2 className="text-lg font-medium text-ink">{meeting.title}</h2>
+        <h2 className="text-sm font-medium text-ink">{meeting.title}</h2>
         {meeting.summary && <p className="text-sm leading-relaxed text-foreground/90">{meeting.summary}</p>}
       </header>
 
@@ -133,6 +130,33 @@ export function MeetingSummaryCard({
         selectable={selectable}
         onUpdate={update}
       />
+
+      {meeting.agenda && meeting.agenda.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-border/60 bg-muted/20 p-3">
+          <h3 className="flex items-center gap-1.5 text-sm font-medium text-ink">
+            <CalendarClock className="size-4 text-muted-foreground" />
+            Calendar Agenda Review
+          </h3>
+          <ul className="space-y-1.5 text-xs">
+            {meeting.agenda.map((a, i) => (
+              <li key={i} className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    "size-1.5 rounded-full shrink-0",
+                    a.covered ? "bg-success" : "bg-muted-foreground/40"
+                  )}
+                />
+                <span className={cn(a.covered ? "text-foreground font-medium" : "text-muted-foreground line-through")}>
+                  {a.item}
+                </span>
+                <span className="text-3xs text-muted-foreground">
+                  ({a.covered ? "Discussed" : "Not covered"})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {selectable && (
         <p className="text-xs text-muted-foreground">
@@ -225,6 +249,15 @@ function TranscriptDisclosure({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
+  const names = useMemo(
+    () => (transcript ? speakerDisplayNames(transcript.segments) : new Map<string, string>()),
+    [transcript]
+  );
+  const paragraphs = useMemo(
+    () => (transcript ? groupSegmentsIntoParagraphs(transcript.segments, names) : []),
+    [transcript, names]
+  );
+
   return (
     <div className="border-t border-border/60 pt-3">
       <button
@@ -248,19 +281,20 @@ function TranscriptDisclosure({ sessionId }: { sessionId: string }) {
       </button>
       {open && (
         <div className="mt-3 max-h-96 space-y-3 overflow-y-auto pr-1 text-sm">
-          {pending && <p className="text-muted-foreground">Loading…</p>}
+          {pending && <ListSkeleton rows={4} label="Loading the transcript" />}
           {error && <p className="text-destructive">{error}</p>}
-          {transcript?.segments
-            .filter((s) => s.text.trim())
-            .map((s) => (
-              <p key={s.seq} className="leading-relaxed">
-                <span className="mr-2 font-mono text-xs tabular-nums text-muted-foreground">
-                  {formatElapsed(s.startMs)}
+          {paragraphs.map((p, i) => (
+            <div key={i} className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                  {formatElapsed(p.startMs)}
                 </span>
-                {s.text}
-              </p>
-            ))}
-          {transcript && transcript.segments.every((s) => !s.text.trim()) && (
+                <span className="font-medium text-foreground">{p.speakerName}:</span>
+              </div>
+              <p className="leading-relaxed pl-6 text-foreground/90">{p.text}</p>
+            </div>
+          ))}
+          {transcript && paragraphs.length === 0 && (
             <p className="text-muted-foreground">Nothing was transcribed.</p>
           )}
         </div>

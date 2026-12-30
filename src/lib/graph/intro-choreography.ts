@@ -158,6 +158,24 @@ export const INTRO_LOW_CORE_MULTIPLIER = 2;
  */
 export const INTRO_LATE_MS = 1200;
 
+/**
+ * How long a cold-chunk open may take before the warp starts.
+ *
+ * "The chart's code has never loaded in this tab" is true of EVERY first visit, and on a fast
+ * connection with a warm HTTP cache that visit settles well inside half a second. Starting the warp
+ * at once for all of them spent its chunk download, its canvases and its rAF loop on the same
+ * main thread the chart was trying to mount on, to decorate a wait that was not there. So a cold
+ * chunk alone only arms the intro: it begins if the chart is still not ready after this long.
+ * `layout-cost` (a network big enough that mounting it is slow by construction) still starts at
+ * once, and so does a forced run.
+ */
+export const INTRO_COLD_GRACE_MS = 400;
+
+/** How long after the decision a predicted run should start (0: at once). */
+export function introStartDelayMs(reason: IntroPrediction["reason"]): number {
+  return reason === "cold-chunk" ? INTRO_COLD_GRACE_MS : 0;
+}
+
 export type IntroPrediction = {
   warp: boolean;
   reason: "cold-chunk" | "layout-cost" | null;
@@ -181,9 +199,9 @@ export function predictSlowIntro(input: {
   // what is happening and announces it politely, so declining here removes nothing.
   if (input.reduced) return { warp: false, reason: null };
 
-  // The chunk has never evaluated in this document. Because `next/dynamic` is `ssr: false`
-  // here, its request cannot even start until the payload has streamed and the lazy wrapper
-  // has hydrated — so a cold chunk is reliably a real wait.
+  // The chunk has never evaluated in this document. Its request starts when the page hydrates
+  // (`preloadConstellation`), and it carries `@xyflow/react` — the largest download on the
+  // page — so a cold chunk is reliably a real wait.
   if (!input.chunkLoaded) return { warp: true, reason: "cold-chunk" };
 
   // Warm chunk and no payload yet is the "asked too early" case. Not slow, and emphatically

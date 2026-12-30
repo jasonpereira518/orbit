@@ -33,10 +33,14 @@ const SIZES = {
  * the disc itself (not the canvas) inside the ring, which is what a viewer actually judges
  * "centred" against.
  */
+// Plan colors (pricing v2): the bright metals read on both the light sidebar and the dark
+// one, so Pro and Max use their fixed "night" values; Lifetime's silver is theme-aware,
+// because a pale silver ring would vanish against the light sidebar.
 const PLAN_RING: Record<Plan, string | null> = {
   free: null,
-  orbit: "ring-[2.5px] ring-inset ring-brand-pro",
-  lifetime: "ring-[2.5px] ring-inset ring-[#f2c14e]",
+  orbit: "ring-[2.5px] ring-inset ring-night-pro",
+  max: "ring-[2.5px] ring-inset ring-night-max",
+  lifetime: "ring-[2.5px] ring-inset ring-tier-lifetime",
 };
 
 // Transparent breathing room between the mark's edge and the ring stroke, plus the stroke's
@@ -51,10 +55,17 @@ export function OrbitLogo({
   className,
   priority,
   plan,
+  alt = "",
 }: {
   size?: keyof typeof SIZES;
   className?: string;
   priority?: boolean;
+  /**
+   * Decorative by default: every caller sets the mark beside visible "Orbit" text (or inside a
+   * link that names itself), so a second "Orbit" from the image would be read twice
+   * (axe `image-redundant-alt`). Pass `alt="Orbit"` where the mark stands alone.
+   */
+  alt?: string;
   /** Draws the tier ring. Omit (or pass "free") outside the signed-in app. */
   plan?: Plan | null;
 }) {
@@ -65,7 +76,7 @@ export function OrbitLogo({
     return (
       <Image
         src="/orbit-logo.png"
-        alt="Orbit"
+        alt={alt}
         width={px}
         height={px}
         priority={priority}
@@ -90,7 +101,7 @@ export function OrbitLogo({
     >
       <Image
         src="/orbit-logo.png"
-        alt="Orbit"
+        alt={alt}
         width={markPx}
         height={markPx}
         priority={priority}

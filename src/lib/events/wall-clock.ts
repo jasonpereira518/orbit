@@ -40,6 +40,7 @@
  *
  * Pure: no network, no database, no DOM. `Intl` is ambient in both Node and the browser.
  */
+import { isDateOnlyDue } from "@/lib/reminder-due-bucket";
 
 /**
  * An IANA zone name (`America/New_York`, `UTC`) as minutes east of UTC at `at`.
@@ -92,6 +93,18 @@ export function offsetMinutes(
   return (hit[1] === "-" ? -1 : 1) * minutes;
 }
 
+/**
+ * The day an event is on, YYYY-MM-DD: where it happens when the zone is known. A day typed with no
+ * time is stored at UTC midnight or noon and is that day anywhere. A time with no zone (a calendar
+ * feed's instant) is on whatever day it is for the user, `viewerTz`.
+ */
+export function eventDay(startsAt: Date | string | null | undefined, timezone: string | null | undefined, viewerTz: string): string | null {
+  const at = startsAt ? new Date(startsAt) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  const zone = timezone || (isDateOnlyDue(at) ? null : viewerTz);
+  return new Date(at.getTime() + (offsetMinutes(zone, at) ?? 0) * 60_000).toISOString().slice(0, 10);
+}
+
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
@@ -134,8 +147,8 @@ export function fromWallClockInput(
 ): Date | null {
   const hit = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(value.trim());
   if (!hit) return null;
-  const [, y, mo, d, h, mi] = hit.map(Number) as unknown as number[];
-  const asUtc = Date.UTC(y!, mo! - 1, d!, h!, mi!);
+  const [, y, mo, d, h, mi] = hit.map(Number);
+  const asUtc = Date.UTC(y, mo - 1, d, h, mi);
   if (Number.isNaN(asUtc)) return null;
   const estimate = new Date(asUtc - (offsetMinutes(timezone, new Date(asUtc)) ?? 0) * 60_000);
   const instant = new Date(asUtc - (offsetMinutes(timezone, estimate) ?? 0) * 60_000);

@@ -1,0 +1,202 @@
+/* The space objects (`orbit-art.tsx`). Each element's own style is the still pose; the keyframes
+ * only move away from it, so the global reduced-motion clamp, `.paused` and the reduced-motion
+ * rule below (for marketing pages, which do not load theme.css) all land on the still. Loops are
+ * 6s or longer except the flame, beacon and dish pulse, which read wrong when slow. */
+.art {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+.root,
+.layer,
+.plane,
+.img {
+  position: absolute;
+}
+.root,
+.img {
+  inset: 0;
+}
+.layer,
+.img {
+  background: var(--oa-light) center / 100% 100% no-repeat;
+}
+:global(.dark) .layer,
+:global(.dark) .img {
+  background-image: var(--oa-dark);
+}
+
+/* The black hole's disc: far half behind the body, near half in front. */
+.far {
+  clip-path: inset(-100% -100% calc(50% - 1px) -100%);
+}
+.near {
+  clip-path: inset(50% -100% -100% -100%);
+}
+.disc {
+  animation: disc 24s linear infinite;
+}
+
+.twinkle {
+  animation: twinkle 6s ease-in-out infinite;
+}
+.breathe {
+  animation: breathe 6s ease-in-out infinite;
+}
+.drift {
+  animation: drift 6s linear infinite;
+}
+.pulse {
+  animation: pulse 3s ease-out infinite;
+}
+.flicker {
+  animation: flicker 1.4s ease-in-out infinite;
+}
+.blink {
+  animation: blink 2.4s linear infinite;
+}
+.flare {
+  animation: flare 7s ease-out infinite;
+}
+.bob {
+  animation: bob 6s ease-in-out infinite;
+}
+.glide {
+  animation: glide 6s ease-in-out infinite;
+}
+.rock {
+  animation: rock 8s ease-in-out infinite;
+}
+
+.paused *,
+.paused {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .art * {
+    animation: none;
+  }
+}
+
+@keyframes disc {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.78;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+@keyframes drift {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy));
+  }
+}
+@keyframes pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.15;
+    transform: scale(0.94);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes flicker {
+  0%,
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  20% {
+    transform: scaleY(0.9);
+    opacity: 0.85;
+  }
+  45% {
+    transform: scaleY(1.05);
+  }
+  70% {
+    transform: scaleY(0.94);
+    opacity: 0.92;
+  }
+}
+@keyframes blink {
+  0%,
+  12%,
+  100% {
+    opacity: 0.25;
+  }
+  4% {
+    opacity: 1;
+  }
+}
+@keyframes flare {
+  0%,
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(0);
+  }
+  78% {
+    opacity: 1;
+    transform: scale(1) rotate(20deg);
+  }
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.5%);
+  }
+}
+@keyframes glide {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-2.5%, -1.8%);
+  }
+}
+@keyframes rock {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
