@@ -10,11 +10,13 @@ export default function GroupError({
   unstable_retry: () => void;
 }) {
   return (
-    <ErrorFallback
-      error={error}
-      retry={unstable_retry}
-      where="boundary.auth"
-      home={{ href: "/sign-in", label: "Back to sign in" }}
-    />
+    <div className="w-full max-w-lg rounded-xl border border-border bg-card">
+      <ErrorFallback
+        error={error}
+        retry={unstable_retry}
+        where="boundary.auth"
+        home={{ href: "/sign-in", label: "Back to sign in" }}
+      />
+    </div>
   );
 }

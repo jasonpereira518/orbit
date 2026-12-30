@@ -15,7 +15,7 @@ const MAIN_PIPELINE: StepperStage[] = [
   { id: "all", label: "1. Discovered", shortLabel: "Found", icon: Users },
   { id: "ready", label: "2. Ready", shortLabel: "Drafted", icon: Sparkles },
   { id: "sent", label: "3. Sent", shortLabel: "Outreach", icon: Send },
-  { id: "follow_up_due", label: "4. Follow-up Due", shortLabel: "Follow-up", icon: Clock },
+  { id: "follow_up_due", label: "4. Follow-up due", shortLabel: "Follow-up", icon: Clock },
   { id: "replied", label: "5. Replied", shortLabel: "Converted", icon: MessageSquare },
 ];
 
@@ -125,8 +125,8 @@ export function PipelineFilters({
 
         {responseRate !== null && (
           <div className="flex items-center gap-1 text-2xs text-muted-foreground">
-            <span className="font-medium text-ink">Pipeline Conversion:</span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+            <span className="font-medium text-ink">Pipeline conversion:</span>
+            <span className="font-semibold text-primary">
               {responseRate}% reply rate
             </span>
             <span>({repliedCount}/{sentCount})</span>

@@ -15,14 +15,23 @@ function textToList(value: string) {
     .filter(Boolean);
 }
 
+/** The match-score filter on a campaign's people, in the wizard and on the campaign. */
+export const MATCH_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "strong", label: "Strong (60%+)" },
+  { value: "high", label: "High (80%+)" },
+] as const;
+export type MatchFilter = (typeof MATCH_FILTERS)[number]["value"];
+
 export function AudienceFiltersEditor({
   filters,
   onChange,
-  showDemoWarning,
+  notice,
 }: {
   filters: AudienceFilters;
   onChange: (next: AudienceFilters) => void;
-  showDemoWarning?: boolean;
+  /** A line above the fields about how this search will run, when that needs saying. */
+  notice?: string;
 }) {
   return (
     <div className="space-y-3 rounded-2xl border border-border/60 bg-muted/20 p-4">
@@ -33,9 +42,9 @@ export function AudienceFiltersEditor({
         </p>
       </div>
 
-      {showDemoWarning && (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          BrightData live scraping is in preview mode. High-fidelity candidate profiles are shown.
+      {notice && (
+        <div className="rounded-xl border border-warning-border bg-warning-surface px-3 py-2 text-xs">
+          {notice}
         </div>
       )}
 

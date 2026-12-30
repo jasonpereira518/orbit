@@ -1,6 +1,5 @@
 "use client";
 
-import { formatDayTime } from "@/lib/dates";
 import { useViewerPlan } from "@/components/viewer-plan";
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
@@ -16,16 +15,14 @@ import {
   useTransition,
   type KeyboardEvent,
 } from "react";
-import Link from "next/link";
 import {
   ArrowDown,
-  Check,
   ChevronLeft,
   ChevronRight,
   Download,
   History,
   Loader2,
-  Mail,
+  MessageCircleDashed,
   NotebookPen,
   Paperclip,
   Telescope,
@@ -37,20 +34,19 @@ import {
 import { toast } from "@/lib/toast";
 import { ChatThreadProvider } from "@/components/chat/chat-thread-context";
 import { ComposerTip } from "@/components/chat/composer-tip";
-import { DraftEditor } from "@/components/chat/draft-editor";
-import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
 import { WritingInstructionsField } from "@/components/chat/writing-instructions-field";
 import { ChatMemoriesField } from "@/components/chat/chat-memories-field";
-import { clearSendResume, peekSendResumeFor } from "@/lib/chat-send-resume";
-import { describeOAuthReason, friendlyError } from "@/lib/errors";
+import { friendlyError } from "@/lib/errors";
+import { describeOAuthReason } from "@/lib/oauth-return";
 import {
+  archiveChatThread,
   createChatThread,
   deleteChatThread,
   getChatThread,
+  listArchivedChatThreads,
   listChatThreads,
   pinChatThread,
   renameChatThread,
-  saveChatDraft,
   searchChatThreads,
   steerChatTurn,
   stopChatTurn,
@@ -100,7 +96,6 @@ import { replaceDraftBlock } from "@/lib/chat-draft-block";
 import { ChatActivity } from "@/components/chat/chat-activity";
 import { OrbitMark } from "@/components/chat/orbit-mark";
 import { AnswerActions } from "@/components/chat/answer-actions";
-import { ReminderButton } from "@/components/chat/reminder-button";
 import { ChatHistoryRail, ThreadStatusDot } from "@/components/chat/chat-history-rail";
 import { Skeleton } from "@/components/ui/skeleton";
 import { headerTitleAfterAnswer, threadsAfterAnswer } from "@/lib/chat-answer-landed";
@@ -109,8 +104,10 @@ import type { ChatStep } from "@/lib/chat-stream-protocol";
 import type { EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { ProposedActionsList } from "@/components/chat/proposed-actions";
+import type { AnswerPerson } from "@/components/chat/cards/contact-card";
+import { AnswerToolbar, FollowUps, PeopleFold } from "@/components/chat/cards/answer-body";
+import { photosById, recsForIds, rolesById, type CardPeople } from "@/lib/chat-card-data";
 import type { ChatPerson } from "@/components/chat/chat-markdown";
-import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -142,7 +139,6 @@ import { activeMentions } from "@/lib/chat-mentions";
 import { addMentionPick } from "@/lib/mentions/mention-picks";
 import { ANCHOR_INTERFERENCE, shiftAnchor, spliceSpan } from "@/lib/dictation";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { draftContactFollowUp } from "@/actions/contacts";
 import { useDictation } from "@/lib/use-dictation";
 import {
   clearTurnInFlight,
@@ -238,10 +234,12 @@ type AssistantMessage = {
   followUps?: string[];
   /**
    * The contacts retrieval grounded this answer in. Gives a recommendation card its role and
-   * company, and tells the prose which names are safe to link. Not persisted, so a reloaded
-   * thread falls back to what the recommendation itself carries.
+   * company, and tells the prose which names are safe to link. Not persisted: a reloaded
+   * thread has `cardPeople` instead.
    */
   retrieved?: DoneInfo["retrieved"];
+  /** Everyone this thread's cards name, read with a saved thread and shared by its answers. */
+  cardPeople?: CardPeople;
   /** Every source this answer cited, keyed by its `[eN]` id — see `@/lib/chat-evidence`. */
   evidence?: Record<string, EvidenceSource>;
   /** Actions this answer proposed — see `@/lib/chat-proposed-actions`. */
@@ -280,12 +278,6 @@ const EMPTY_VERSIONS: VersionRow[] = [];
 
 function newId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function formatSentAt(iso: string) {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return formatDayTime(d);
 }
 
 function formatThreadLabel(thread: ThreadSummary) {
@@ -357,6 +349,12 @@ export function ChatPanel({
   );
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [threadId, setThreadId] = useState<string | null>(null);
+  /**
+   * The chat on screen is temporary: kept out of history, search, export and memory, and
+   * deleted when the person leaves it (see `discardTemporary`).
+   */
+  const [temporary, setTemporary] = useState(false);
+  const temporaryRef = useRef(false);
   /**
    * A NEW server list — the page re-rendered (`FreshOnArrival` refreshing a copy that came
    * out of the router cache, or any other `router.refresh()`) — replaces the one on screen.
@@ -752,6 +750,7 @@ export function ChatPanel({
   const threadIdRef = useRef(threadId);
   useLayoutEffect(() => {
     threadIdRef.current = threadId;
+    temporaryRef.current = temporary;
   });
 
   /**
@@ -866,13 +865,16 @@ export function ChatPanel({
   const ensureThread = useCallback(async () => {
     if (threadId) return threadId;
     const seq = loadSeqRef.current;
-    const created = await createChatThread();
+    const asTemporary = temporaryRef.current;
+    const created = await createChatThread(asTemporary);
     // A choice made before the chat had an id belongs to this chat.
     writeChatWebChoice(created.id, modeRef.current.web);
     if (viewIsCurrent(seq)) {
       setThreadId(created.id);
       setThreadTitle(created.title);
     }
+    // A temporary chat is never listed.
+    if (asTemporary) return created.id;
     setThreads((prev) => [
       {
         id: created.id,
@@ -915,6 +917,28 @@ export function ChatPanel({
 
 
   /**
+   * The person is leaving a temporary chat for `nextId` (null: a new chat, or the page): it is
+   * deleted now, messages and all. Reopening the same chat is not leaving it.
+   */
+  const discardTemporary = useCallback(
+    (nextId: string | null) => {
+      const id = threadIdRef.current;
+      if (!temporaryRef.current || !id || id === nextId) return;
+      temporaryRef.current = false;
+      // Off now, not when the next chat loads: a failed load must not leave a gone chat flagged.
+      setTemporary(false);
+      // ponytail: one left mid-answer stays until its 24-hour expiry, so the answer has a
+      // row to land in; deleting it would end the turn the person chose to leave running.
+      if (liveTurn(id)) return;
+      threadPrefetch.forget(id);
+      markThreadSeen(id);
+      void deleteChatThread(id).catch(() => {});
+    },
+    [threadPrefetch]
+  );
+  useEffect(() => () => discardTemporary(null), [discardTemporary]);
+
+  /**
    * The screen is about to show another chat (or reload this one). Bumping the sequence is
    * what detaches a running answer: each send checks it before touching the screen, so the
    * answer keeps going on the server and in the history list's dot, and only the flags that
@@ -941,9 +965,10 @@ export function ChatPanel({
    * swaps the rows in place and leaves all of that as the person has it.
    */
   const applyThread = useCallback((loaded: LoadedThread, { opening }: { opening: boolean }) => {
-    const { thread, messages: rows, sent, versions: loadedVersions, versionSlot: loadedSlot } = loaded;
+    const { thread, messages: rows, sent, people: cardPeople, versions: loadedVersions, versionSlot: loadedSlot } = loaded;
     setThreadId(thread.id);
     setThreadTitle(thread.title);
+    setTemporary(Boolean(thread.temporaryUntil));
     setContextNotes(thread.contextNote ?? "");
     setVersions(loadedVersions);
     setVersionSlot(loadedSlot);
@@ -979,6 +1004,7 @@ export function ChatPanel({
             // It came out of the database, so by definition there is a row to rate.
             persisted: true,
             sentTo: sent[row.id],
+            cardPeople,
           }
     );
     messagesRef.current = next;
@@ -998,6 +1024,7 @@ export function ChatPanel({
    * the `?thread=` return) always reads fresh.
    */
   const loadThread = useCallback(async (id: string, opts?: { prefetched?: boolean }) => {
+    discardTemporary(id);
     const seq = leaveView();
     const taken = opts?.prefetched ? threadPrefetch.take(id) : null;
     const ready = taken && "value" in taken && taken.value?.thread.id === id ? taken.value : null;
@@ -1080,7 +1107,7 @@ export function ChatPanel({
       // An overtaken load leaves the spinner to the one that overtook it.
       if (seq === loadSeqRef.current) setLoadingThread(false);
     }
-  }, [applyThread, leaveView, threadPrefetch]);
+  }, [applyThread, discardTemporary, leaveView, threadPrefetch]);
 
   // Back on Chat mid-call: open the call's thread so the call docks beside its own history.
   useEffect(() => {
@@ -1168,11 +1195,13 @@ export function ChatPanel({
    * (see `leaveView`). The chat gets its row when its first question is sent, so clicking
    * New chat and walking away leaves nothing behind in history.
    */
-  const startNewChat = useCallback(() => {
+  const beginChat = useCallback((asTemporary: boolean) => {
+    discardTemporary(null);
     leaveView();
     setLoadingThread(false);
     setThreadId(null);
     setThreadTitle(null);
+    setTemporary(asTemporary);
     setMessages([]);
     setVersions([]);
     setVersionSlot(null);
@@ -1182,7 +1211,9 @@ export function ChatPanel({
     resetContext();
     stickToBottomRef.current = true;
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [clearComposer, leaveView, resetContext]);
+  }, [clearComposer, discardTemporary, leaveView, resetContext]);
+  const startNewChat = useCallback(() => beginChat(false), [beginChat]);
+  const startTemporaryChat = useCallback(() => beginChat(true), [beginChat]);
 
   const removeThread = useCallback(
     (id: string) => {
@@ -1231,6 +1262,7 @@ export function ChatPanel({
       const seq = loadSeqRef.current;
       const here = () => viewIsCurrent(seq);
       const createdHere = !threadId;
+      const asTemporary = temporaryRef.current;
       // A queued message brings its own files; a typed one takes what is in the composer.
       // Still reading: wait, rather than send the question without the file it is about.
       const fromComposer = !opts?.attachments;
@@ -1418,7 +1450,8 @@ export function ChatPanel({
               const headerTitle = headerTitleAfterAnswer(activeId, threadIdRef.current, info.title);
               if (headerTitle) setThreadTitle(headerTitle);
               const landedAt = new Date();
-              setThreads((prev) => threadsAfterAnswer(prev, activeId, info.title, landedAt));
+              // A temporary chat's answer never puts it in the list.
+              if (!asTemporary) setThreads((prev) => threadsAfterAnswer(prev, activeId, info.title, landedAt));
             },
             onError: (message) => {
               // A stop is the user's own doing, not a failure: keep whatever arrived and
@@ -1619,6 +1652,20 @@ export function ChatPanel({
               smoother.flush();
               ensurePlaceholder();
               patch((m) => ({ ...m, recommendations: items }));
+            },
+            // A regenerated answer draws its cards, citations and confirm cards while it
+            // streams, the same as a first answer, not only once the thread reloads.
+            onEvidence: (items) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, evidence: items }));
+            },
+            onActions: (items) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, proposedActions: items }));
+            },
+            onBlocks: (blocks) => {
+              ensurePlaceholder();
+              patch((m) => ({ ...m, blocks }));
             },
             onStep: (step) => {
               ensurePlaceholder();
@@ -1895,6 +1942,27 @@ export function ChatPanel({
       .catch(() => toast.error("Couldn’t pin that chat — try again?"));
   }, []);
 
+  /**
+   * Archive a chat out of the list (an open one stays open), or bring one back from the
+   * Archived view, which re-reads the list so it lands in its place by date.
+   */
+  const archiveThread = useCallback(
+    (id: string, archived: boolean) => {
+      void archiveChatThread(id, archived)
+        .then((res) => {
+          if (!res.ok) throw new Error("archive refused");
+          if (archived) {
+            setThreads((prev) => prev.filter((t) => t.id !== id));
+            toast.success("Chat archived");
+          } else {
+            void refreshThreads();
+          }
+        })
+        .catch(() => toast.error(archived ? "Couldn’t archive that chat — try again?" : "Couldn’t unarchive that chat — try again?"));
+    },
+    [refreshThreads]
+  );
+
   /** The conversation on screen as Markdown. Built on demand: it is only needed on a click. */
   const exportMarkdown = () =>
     chatAsMarkdown(
@@ -1986,7 +2054,7 @@ export function ChatPanel({
           the suggestion chips. The whole ancestor chain is bounded (app-shell `h-dvh` →
           `min-h-0 flex-1` → page `flex min-h-0 flex-1`), and ChatPanelSkeleton already sized
           itself this way — so this also removes the height jump when the panel swaps in. */}
-      <div className="flex min-h-0 w-full flex-1 flex-row overflow-hidden rounded-2xl border border-border/70 bg-card">
+      <div className="flex min-h-0 w-full flex-1 flex-row overflow-hidden panel">
         {/* From md up the history is a rail beside the conversation. Below that the header
             keeps its dropdown (`md:hidden` on both of its controls), because on a phone the
             conversation should have the full width. */}
@@ -2011,6 +2079,11 @@ export function ChatPanel({
           onRename={renameThread}
           onPin={pinThread}
           onSearch={searchChatThreads}
+          onArchive={archiveThread}
+          onLoadArchived={listArchivedChatThreads}
+          // A toggle, as `aria-pressed` says: pressed again, it is back to an ordinary chat.
+          onNewTemporary={temporary ? startNewChat : startTemporaryChat}
+          temporaryActive={temporary}
         />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2.5 sm:px-4">
@@ -2106,7 +2179,7 @@ export function ChatPanel({
               {headerTitle}
             </p>
             <p className="truncate text-xs text-muted-foreground">
-              Questions about people in your network
+              {temporary ? "Temporary chat — not saved to history or memory" : "Questions about people in your network"}
             </p>
           </div>
 
@@ -2120,8 +2193,19 @@ export function ChatPanel({
             <Plus className="size-4" />
             <span className="max-sm:sr-only">New chat</span>
           </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className={cn("shrink-0 md:hidden", temporary ? "text-primary" : "text-muted-foreground")}
+            aria-label="Temporary chat"
+            aria-pressed={temporary}
+            onClick={temporary ? startNewChat : startTemporaryChat}
+          >
+            <MessageCircleDashed className="size-4" />
+          </Button>
 
-          {messages.length > 0 && (
+          {messages.length > 0 && !temporary && (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -2298,6 +2382,12 @@ export function ChatPanel({
             {/* `relative`: the `@` type-ahead anchors to this box's top edge, which is the
                 top of the composer pill. */}
             <div className="relative mx-auto max-w-3xl space-y-2.5">
+              {temporary && (
+                <p className="flex w-fit items-center gap-1.5 rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
+                  <MessageCircleDashed className="size-3.5" aria-hidden />
+                  Not saved
+                </p>
+              )}
               {queued.length > 0 && (
                 <ul aria-label="Queued messages" aria-live="polite" className="space-y-1">
                   {queued.map((item) => (
@@ -2801,31 +2891,20 @@ const AssistantBubble = memo(function AssistantBubble({
   // of assembled into link text.
   const nameById = useMemo(() => {
     const map = new Map<string, string>();
+    for (const [id, p] of Object.entries(msg.cardPeople ?? {})) map.set(id, p.name);
     for (const c of msg.retrieved ?? []) map.set(c.id, c.fullName);
     for (const r of msg.recommendations) if (r.contact_id) map.set(r.contact_id, r.name);
     return map;
-  }, [msg.retrieved, msg.recommendations]);
+  }, [msg.cardPeople, msg.retrieved, msg.recommendations]);
 
   // Photos learned by the activity steps, so a card shows the same face the orbit did.
-  const photoById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const step of msg.steps ?? []) {
-      for (const ref of step.refs ?? []) {
-        if (ref.kind === "contact" && ref.photoUrl && !map.has(ref.id)) map.set(ref.id, ref.photoUrl);
-      }
-    }
-    return map;
-  }, [msg.steps]);
+  const photoById = useMemo(() => photosById(msg.steps, msg.cardPeople), [msg.steps, msg.cardPeople]);
 
   // Role and company for a card come from retrieval's own rows, not from the model.
-  const subtitleById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of msg.retrieved ?? []) {
-      const line = [c.title, c.company].filter(Boolean).join(" · ");
-      if (line) map.set(c.id, line);
-    }
-    return map;
-  }, [msg.retrieved]);
+  const roles = useMemo(
+    () => rolesById(msg.retrieved, msg.blocks, msg.cardPeople),
+    [msg.retrieved, msg.blocks, msg.cardPeople]
+  );
 
   // People the answer placed inline (`::people`) render there, as cards; the grid below keeps
   // only the rest — recruiters, and every recommendation of an answer written before blocks.
@@ -2834,39 +2913,30 @@ const AssistantBubble = memo(function AssistantBubble({
     () => new Map(msg.recommendations.filter((r) => r.contact_id).map((r) => [r.contact_id!, r])),
     [msg.recommendations]
   );
-  const renderCard = (r: ChatRecommendation) => (
-    <RecommendationCard
-      key={`${msg.id}-${r.recruiter_id || r.contact_id}`}
-      rec={r}
-      question={question}
-      subtitle={r.contact_id ? subtitleById.get(r.contact_id) : undefined}
-      photoUrl={r.contact_id ? photoById.get(r.contact_id) : undefined}
-      // Only a saved answer can send: the server checks the message recommended this
-      // person, and a streamed-but-unsaved one has no row to check against.
-      messageId={msg.persisted ? msg.id : undefined}
-      sentAt={r.contact_id ? msg.sentTo?.[r.contact_id] : undefined}
-    />
+  const personOf = (r: ChatRecommendation): AnswerPerson => ({
+    rec: r,
+    question,
+    role: r.contact_id ? roles.get(r.contact_id)?.role : undefined,
+    company: r.contact_id ? roles.get(r.contact_id)?.company : undefined,
+    photoUrl: r.contact_id ? photoById.get(r.contact_id) : undefined,
+    // Only a saved answer can send: the server checks the message recommended this
+    // person, and a streamed-but-unsaved one has no row to check against.
+    messageId: msg.persisted ? msg.id : undefined,
+    sentAt: r.contact_id ? msg.sentTo?.[r.contact_id] : undefined,
+  });
+  // While streaming the cards come from the blocks the server sent; once saved, from the
+  // stored recommendations — the same people, the latter after the server's checks.
+  const renderPeople = (ids: string[]) => (
+    <PeopleFold people={recsForIds(ids, msg.recommendations, msg.blocks).map(personOf)} />
   );
-  const renderPeople = (ids: string[]) => {
-    // While streaming the cards come from the blocks the server sent; once saved, from the
-    // stored recommendations — the same people, the latter after the server's checks.
-    const recs = ids.flatMap((id): ChatRecommendation[] => {
-      const saved = recById.get(id);
-      const person = msg.blocks?.people[id];
-      // An entry added only to hold a saved draft has no reason of its own: keep the role line.
-      if (saved) return [saved.reason ? saved : { ...saved, reason: person?.subtitle ?? "" }];
-      return person
-        ? [{ contact_id: id, recruiter_id: null, name: person.name, reason: person.subtitle ?? "", suggested_action: "", draft_message: null }]
-        : [];
-    });
-    return recs.length ? <div className="grid gap-2 sm:grid-cols-2">{recs.map(renderCard)}</div> : null;
-  };
   const renderDraft = (draft: DraftSegment) => (
     <DraftBlock
       draft={draft}
       streaming={Boolean(msg.streaming || msg.stopped || msg.failed)}
       messageId={msg.persisted ? msg.id : undefined}
       name={draft.contactId ? nameById.get(draft.contactId) ?? msg.blocks?.people[draft.contactId]?.name ?? null : null}
+      photoUrl={draft.contactId ? photoById.get(draft.contactId) : undefined}
+      company={draft.contactId ? roles.get(draft.contactId)?.company : undefined}
       onSaved={(index, edit) => onDraftSaved?.(msg.id, index, edit)}
     />
   );
@@ -2882,7 +2952,7 @@ const AssistantBubble = memo(function AssistantBubble({
     // from a stranger. The user's own words keep a bubble, so the two are still easy to
     // tell apart while scanning.
     <div className="flex justify-start">
-      <div className="w-full min-w-0 max-w-[92%] space-y-3">
+      <div className="group/answer w-full min-w-0 space-y-3 sm:max-w-[92%]">
         {steps.length > 0 && (
           <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} />
         )}
@@ -2915,7 +2985,9 @@ const AssistantBubble = memo(function AssistantBubble({
             {msg.failed.replace(/[.!?]?$/, ".")} This turn wasn’t saved — your question is back in the box to try again.
           </p>
         )}
-        {gridRecs.length > 0 && <div className="grid gap-2 sm:grid-cols-2">{gridRecs.map(renderCard)}</div>}
+        {/* People the prose didn't place (recruiters, answers from before blocks): the same
+            fold, after the answer rather than ahead of it. */}
+        <PeopleFold people={gridRecs.map(personOf)} />
         {/* As soon as they stream, beside the answer that proposed them; their controls wait
             for the saved row, since committing needs its real id. */}
         {(msg.proposedActions?.length ?? 0) > 0 && (
@@ -2923,26 +2995,15 @@ const AssistantBubble = memo(function AssistantBubble({
             messageId={msg.id}
             actions={msg.proposedActions!}
             nameById={nameById}
+            photoById={photoById}
+            roleById={roles}
             pending={!msg.persisted}
             onSettled={(actionId, next) => onActionSettled?.(msg.id, actionId, next)}
           />
         )}
-        {!msg.streaming && (msg.followUps?.length ?? 0) > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {msg.followUps?.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => onFollowUp?.(q)}
-                className="rounded-full border border-border/70 px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
+        {!msg.streaming && <FollowUps questions={msg.followUps} onPick={onFollowUp} />}
         {!msg.streaming && msg.answer && (
-          <div className="flex flex-wrap items-center gap-2">
+          <AnswerToolbar>
             <AnswerActions
               messageId={msg.id}
               answer={copyText}
@@ -2952,7 +3013,7 @@ const AssistantBubble = memo(function AssistantBubble({
               retryLabel={retryLabel}
             />
             {versions.length > 1 && <VersionSwitcher versions={versions} currentId={msg.id} onSwitch={onSwitchVersion} />}
-          </div>
+          </AnswerToolbar>
         )}
       </div>
     </div>
@@ -2999,188 +3060,3 @@ function VersionSwitcher({
     </div>
   );
 }
-
-const RecommendationCard = memo(function RecommendationCard({
-  rec,
-  question,
-  subtitle,
-  photoUrl,
-  messageId,
-  sentAt,
-}: {
-  rec: ChatRecommendation;
-  /** The question the answer was for — what a draft written on demand is about. */
-  question?: string;
-  /** Role and company from retrieval — absent on a reloaded thread, which is fine. */
-  subtitle?: string | null;
-  /** The contact's stored photo, when the activity steps learned it. */
-  photoUrl?: string | null;
-  /** The saved answer this card belongs to. Absent until it is saved, which hides Send. */
-  messageId?: string;
-  /** When this draft was already emailed to this person, from the timeline. */
-  sentAt?: string;
-}) {
-  // A draft edited before the Gmail connect redirect comes back with the person. Read-only
-  // here and cleared in an effect, so a StrictMode double render cannot lose it.
-  const [resume] = useState(() =>
-    messageId && rec.contact_id ? peekSendResumeFor(messageId, rec.contact_id) : null
-  );
-  useEffect(() => {
-    if (resume) clearSendResume();
-  }, [resume]);
-  const [sendOpen, setSendOpen] = useState(false);
-  const [sendBody, setSendBody] = useState("");
-  const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(
-    sentAt ? { at: sentAt, maybe: false } : null
-  );
-  const href = rec.recruiter_id
-    ? `/recruiters/${rec.recruiter_id}`
-    : rec.contact_id
-      ? `/contacts/${rec.contact_id}`
-      : "#";
-  const canRemind = Boolean(rec.contact_id);
-  // A person the answer placed inline (`::people`) carries the server's role line as its
-  // reason and no next step: the answer's own sentence says why, so the card shows who.
-  const placed = !rec.recruiter_id && !rec.suggested_action;
-  const line = rec.recruiter_id ? "Recruiter" : subtitle || (placed ? rec.reason : undefined);
-  // Drafts are written when asked for, not with every answer — most would never be read.
-  const [draft, setDraft] = useState(rec.edited_draft ?? rec.draft_message);
-  const [drafting, setDrafting] = useState(false);
-  // Kept on the saved answer so a reload brings the draft back. Quiet: the text stays on
-  // screen whatever happens, and an unsaved answer has nowhere to keep it yet.
-  const contactId = rec.contact_id;
-  const saveDraft = useMemo(
-    () =>
-      messageId && contactId
-        ? (text: string) => void saveChatDraft(messageId, contactId, text).catch(() => {})
-        : undefined,
-    [messageId, contactId]
-  );
-  async function writeDraft() {
-    if (!rec.contact_id || drafting) return;
-    setDrafting(true);
-    try {
-      const result = await draftContactFollowUp(rec.contact_id, { channel: "email", intent: question });
-      if (result.ok) {
-        setDraft(result.body);
-        saveDraft?.(result.body);
-      } else toast.error(result.error);
-    } catch (err) {
-      toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
-    } finally {
-      setDrafting(false);
-    }
-  }
-
-  return (
-    <div className="flex h-full flex-col rounded-xl border border-border/70 bg-background p-3">
-      <div className="flex items-center gap-2.5">
-        {/* The picture opens the profile too — it is the obvious thing to click. The name
-            beside it is the same link and stays the keyboard and screen-reader route, so this
-            one is left out of both (`tabIndex`, `aria-hidden`) rather than announced twice. */}
-        {href !== "#" ? (
-          <Link
-            href={href}
-            tabIndex={-1}
-            aria-hidden="true"
-            className="shrink-0 rounded-full ring-2 ring-transparent transition-[transform,box-shadow] hover:scale-105 hover:ring-primary/40"
-          >
-            <ContactAvatar
-              contactId={rec.contact_id ?? null}
-              fullName={rec.name}
-              profileImageUrl={photoUrl}
-              size="sm"
-              className="size-9"
-            />
-          </Link>
-        ) : (
-          <ContactAvatar
-            contactId={rec.contact_id ?? null}
-            fullName={rec.name}
-            profileImageUrl={photoUrl}
-            size="sm"
-            className="size-9 shrink-0"
-          />
-        )}
-        <div className="min-w-0 flex-1">
-          <Link
-            href={href}
-            className="block truncate text-sm font-medium text-foreground hover:text-primary hover:underline"
-          >
-            {rec.name}
-          </Link>
-          {line && <p className="truncate text-xs text-muted-foreground">{line}</p>}
-        </div>
-      </div>
-      {!placed && rec.reason && <p className="mt-2 text-xs leading-snug text-muted-foreground">{rec.reason}</p>}
-      {rec.suggested_action && (
-        <p className="mt-1.5 text-xs leading-snug">
-          <span className="font-medium">Next: </span>
-          {rec.suggested_action}
-        </p>
-      )}
-      {!draft && !resume && rec.contact_id && (
-        <button
-          type="button"
-          onClick={writeDraft}
-          disabled={drafting}
-          className="mt-2.5 inline-flex w-fit items-center gap-1.5 rounded-full border border-border/70 px-2.5 py-1 text-2xs font-medium text-foreground/80 transition-colors hover:bg-muted disabled:opacity-60"
-        >
-          {drafting ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Mail className="size-3.5" aria-hidden />}
-          {drafting ? "Drafting…" : "Draft message"}
-        </button>
-      )}
-      {(draft || resume) && (
-        <DraftEditor
-          initial={resume?.body ?? draft ?? ""}
-          name={rec.name}
-          onSave={saveDraft}
-          actions={
-            messageId && rec.contact_id
-              ? (text) =>
-                  sent ? (
-                    <p className="flex items-center gap-1.5 text-2xs text-muted-foreground">
-                      <Check className="size-3.5" aria-hidden />
-                      {sent.maybe ? "May have been sent — check your Sent folder" : `Sent to ${rec.name}`}
-                      {!sent.maybe && ` · ${formatSentAt(sent.at)}`}
-                    </p>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSendBody(text);
-                        setSendOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-2xs font-medium text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                    >
-                      <Mail className="size-3.5" aria-hidden /> Send email…
-                    </button>
-                  )
-              : undefined
-          }
-        />
-      )}
-      {messageId && rec.contact_id && (
-        <GmailSendDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          messageId={messageId}
-          contactId={rec.contact_id}
-          name={rec.name}
-          body={sendBody}
-          onSent={(at, maybe) => setSent({ at, maybe })}
-          onUndone={() => setSent(null)}
-        />
-      )}
-      {canRemind && (
-        <div className="mt-auto pt-2.5">
-          <ReminderButton
-            contactId={rec.contact_id!}
-            name={rec.name}
-            suggestedAction={rec.suggested_action}
-          />
-        </div>
-      )}
-    </div>
-  );
-});

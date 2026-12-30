@@ -60,9 +60,10 @@ const PROCESSORS = [
   { name: "Sentry", badge: "Required", body: "Error reports: the error, where in the code it happened, the page and browser. Configured not to attach IP addresses or cookies, and with session replay off." },
   { name: "Slack", badge: "Required", body: "Operational alerts to the operator: job status, route names, error messages with email addresses and keys removed, and each piece of feedback you send: its text (up to 1,000 characters), your email address, plan, how long you have had your account, the page you were on, how many screenshots you attached, and the one-line summary described under Feedback below. An error message can occasionally include a value it was processing." },
   { name: "Better Stack", badge: "Required", body: "Uptime heartbeat. Receives a ping, no personal data." },
-  { name: "unavatar.io", badge: "Automatic", body: "Looks up a public profile photo for contacts with a LinkedIn URL. Receives the LinkedIn username only." },
+  { name: "unavatar.io", badge: "Automatic", body: "Looks up a public profile photo for contacts with a LinkedIn URL or X handle. Receives the LinkedIn username or X handle only." },
   { name: "Microlink", badge: "Automatic", body: "When unavatar.io has no photo, fetches the public preview image of the contact's LinkedIn profile URL." },
-  { name: "Gravatar", badge: "Automatic", body: "Checks for a public avatar for a contact's email. Receives a one-way hash of the address, not the address." },
+  { name: "Gravatar and Libravatar", badge: "Automatic", body: "Checks for a public avatar for a contact's email. Receives a one-way SHA-256 hash of the address, not the address." },
+  { name: "Bluesky, Mastodon, GitHub, and personal websites", badge: "Automatic", body: "When a contact has a Bluesky handle, Mastodon account, GitHub profile URL, or personal website with structured Person metadata, Orbit fetches that public profile photo directly. These photos stay on your account and are not shared." },
   { name: "Wikidata and Google's favicon service", badge: "Automatic", body: "Brand colors for the companies and schools in your network, and company logos on your meetings. Receives an organization's name or website domain only. A domain may come from a contact's or meeting guest's work email address; the address itself is never sent." },
   { name: "Deepgram", badge: "Always", body: "Speech-to-text for voice notes, meetings and the chat microphone. Receives your audio and a list of your recent contact names so it spells them correctly. Every request sets Deepgram's zero-retention flag, which Deepgram documents as not storing your audio, text, transcripts or synthesized audio after the response is returned. Each request also carries a label so Orbit can check its own bill: a recording's own id for a meeting, and for everything else a random value Orbit generated for your account — not your name, your email or your account id. Labels sit in Deepgram's usage records, which the zero-retention flag does not cover; deleting your data in Settings replaces yours. Deepgram also runs Cosmo, Orbit's voice assistant: during a call it receives your speech and Cosmo's instructions (your name, role and goals, a short summary of what needs your attention, the recent conversation, and the page you are on described in Orbit's own words) plus the Orbit records Cosmo looks up to answer you, and its voice agent passes the text of the conversation, not the audio, to OpenAI to write each reply. The zero-retention flag above covers transcription requests; how long Deepgram keeps a call is set by its own terms." },
   { name: "ElevenLabs", badge: "Optional", body: "An alternative voice provider for Cosmo, used only if Orbit switches calls to it. During a call it receives what Deepgram would: your speech, Cosmo's instructions and the records Cosmo looks up." },
@@ -135,12 +136,13 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>Contact photos</strong> — shared photos come only from public lookups: public
-              LinkedIn profile photos found on the web, and public Gravatar photos found by a
-              contact&rsquo;s email address. One is added to a shared set once and shown to any Orbit
-              user who has that person. A photo found by email is kept under a one-way hash of the
-              address, never the address itself. Photos from Google or Outlook contacts, photos the
-              Orbit browser extension captures, Apollo photos and photos you upload are never shared:
-              they stay with your account.
+              LinkedIn profile photos found on the web, and public Gravatar or Libravatar photos
+              found by a contact&rsquo;s email address. One is added to a shared set once and shown
+              to any Orbit user who has that person. A photo found by email is kept under a one-way
+              hash of the address, never the address itself. Photos from Google or Outlook contacts,
+              Bluesky, Mastodon, GitHub or personal websites, photos the Orbit browser extension
+              captures, Apollo photos and photos you upload are never shared: they stay with your
+              account.
             </li>
             <li>
               <strong>Contact work history</strong> — when a web search finds a contact&rsquo;s work

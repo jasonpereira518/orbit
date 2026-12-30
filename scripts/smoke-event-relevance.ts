@@ -19,6 +19,7 @@ import {
   seniorityOf,
   type RelevanceInput,
 } from "../src/lib/events/relevance";
+import { sameSchool } from "../src/lib/school-match";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -68,6 +69,13 @@ function main() {
     check("an engineer is an IC", seniorityOf("Senior Software Engineer") === "ic");
     check("no title is unknown", seniorityOf(null) === "unknown");
     check("campus recruiting counts", seniorityOf("University Relations") === "recruiter");
+    for (const title of ["President", "President & COO", "Founding Partner", "Partner at Sequoia", "Owner", "Business Owner"]) {
+      check(`${title} runs something`, seniorityOf(title) === "founder_exec", seniorityOf(title));
+    }
+    // "Runs their company" is a claim about them; these titles do not make it.
+    for (const title of ["Product Owner", "Partner Manager", "Vice President, Sales", "Senior Vice-President", "Chief of Staff", "Executive Assistant to the CEO"]) {
+      check(`${title} does not run their company`, seniorityOf(title) !== "founder_exec", seniorityOf(title));
+    }
   }
 
   console.log("\nevery point comes with a reason");
@@ -194,6 +202,30 @@ function main() {
       })
     );
     check("two different schools do not match", !different.reasons.some((r) => /same school/i.test(r.label)));
+
+    // Shared initials are not a shared school. All of these used to say "You went to the same school".
+    for (const [a, b] of [
+      ["University of Michigan", "University of Miami"],
+      ["University of Miami", "Miami University"],
+      ["Boston College", "Baylor College"],
+      ["Boston College", "Boston University"],
+      ["Duke University", "Drexel University"],
+      ["Stanford University", "Syracuse University"],
+      ["Michigan State University", "University of Michigan"],
+      ["New York Law School", "New York University"],
+    ] as const) {
+      check(`${a} is not ${b}`, !sameSchool(a, b) && !sameSchool(b, a));
+    }
+    for (const [a, b] of [
+      ["Stanford", "Stanford University"],
+      ["The University of Michigan", "University of Michigan"],
+      ["Michigan", "University of Michigan"],
+      ["NYU", "New York University"],
+      ["Stanford University Graduate School of Business", "Stanford University"],
+      ["UCLA", "University of California, Los Angeles"],
+    ] as const) {
+      check(`${a} is ${b}`, sameSchool(a, b) && sameSchool(b, a));
+    }
   }
 
   console.log("\nwarm paths, and who they are for");
