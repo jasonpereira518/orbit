@@ -10,6 +10,7 @@ import {
   cardTouchesMail,
   isMailReminder,
   isPassageSource,
+  mayQuote,
   sharedFields,
   sharedReminder,
   sharedSummary,
@@ -61,6 +62,21 @@ describe("conversation text", () => {
   it("holds li-event text but keeps job moves", () => {
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "reach_out", aiSummary: "SECRET" })), "Message");
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma" })), "Joined Figma");
+  });
+
+  it("quotes only the classes Orbit, the person or a calendar wrote", () => {
+    for (const [want, over, quotable] of [
+      ["note", { source: "capture" }, true],
+      ["orbit", { source: "follow_up" }, true],
+      ["calendar", { source: "google_calendar" }, true],
+      ["own_send", { source: "email_send" }, true],
+      ["mail", { source: "gmail_activity" }, false],
+      ["message", { source: "whatsapp" }, false],
+      ["raw", { source: "made_up_source" }, false],
+    ] as const) {
+      assert.equal(textClassOf(row(over)), want);
+      assert.equal(mayQuote(row(over)), quotable, want);
+    }
   });
 
   it("only class note can become a passage", () => {

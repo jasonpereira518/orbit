@@ -31,7 +31,7 @@ import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
-import { sharedSummary, textClassOf, type TextClass } from "@/lib/assistants/share-rules";
+import { mayQuote, sharedSummary } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -55,10 +55,7 @@ const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
 const few = (max = 4) => z.array(z.string().min(1).max(80)).max(max).optional();
 const day = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : null);
 
-/** Classes of conversation whose words, as a brief quotes them, an assistant may read. */
-const QUOTABLE: ReadonlySet<TextClass> = new Set(["note", "orbit", "calendar", "own_send"]);
-
-/** The discussions that match a conversation of a quotable class. One that matches none is dropped. */
+/** The discussions that match a conversation an assistant may be quoted. One that matches none is dropped. */
 async function sharedDiscussions(userId: string, contactId: string, discussions: RecentDiscussion[]) {
   const db = await getDb();
   const rows = await db.query.interactions.findMany({
@@ -69,7 +66,7 @@ async function sharedDiscussions(userId: string, contactId: string, discussions:
     ),
     columns: { id: true, interactionType: true, source: true, direction: true, externalId: true },
   });
-  const quotable = new Set(rows.filter((r) => QUOTABLE.has(textClassOf(r))).map((r) => r.id));
+  const quotable = new Set(rows.filter(mayQuote).map((r) => r.id));
   return discussions.filter((d) => quotable.has(d.interactionId));
 }
 

@@ -63,17 +63,31 @@ const MESSAGE_KINDS: Record<string, string> = {
 };
 const DIRECTION_WORDS: Record<string, string> = { in: " received", out: " sent" };
 
+/** Whether a class's own words may be shared. Every class is listed so a new one has to be decided. */
+const CLASS_IS_QUOTABLE: Record<TextClass, boolean> = {
+  note: true,
+  orbit: true,
+  calendar: true,
+  own_send: true,
+  mail: false,
+  message: false,
+  raw: false,
+};
+
+export function mayQuote(row: Omit<ConversationRow, "aiSummary">): boolean {
+  return CLASS_IS_QUOTABLE[textClassOf(row)] === true;
+}
+
 export function sharedSummary(row: ConversationRow): string | null {
+  if (mayQuote(row)) return row.aiSummary;
   const direction = DIRECTION_WORDS[row.direction ?? ""] ?? "";
   switch (textClassOf(row)) {
     case "mail":
       return `Email${direction}`;
     case "message":
       return `${MESSAGE_KINDS[row.source ?? ""] ?? "Message"}${direction}`;
-    case "raw":
-      return null;
     default:
-      return row.aiSummary;
+      return null;
   }
 }
 
