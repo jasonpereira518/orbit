@@ -26,6 +26,8 @@ export type PanelPhase =
 
 export type PanelState = {
   phase: PanelPhase;
+  /** Who was signed in when this was read. While something typed holds the screen, they may have gone since. */
+  account: string | null;
   page: PageContext | null;
   pageError: string | null;
   /** Why the read failed, discriminated — so the panel can branch on the
@@ -60,6 +62,7 @@ type Known = { key: string; resolved: Asked<ResolveResponse> };
 
 const INITIAL: PanelState = {
   phase: "loading",
+  account: null,
   page: null,
   pageError: null,
   pageErrorReason: null,
@@ -168,6 +171,8 @@ export function usePanel() {
     const controller = new AbortController();
     abortRef.current = controller;
     shownRef.current = null;
+    // Not `userId`: a save begun under the last account may be what called this.
+    const account = sessionRef.current.userId;
 
     // Reset the data slices but keep the shell — in a persistent panel,
     // blanking to INITIAL on every navigation is a full-panel flash several
@@ -177,6 +182,7 @@ export function usePanel() {
     // whether this run is for the same page as last time.
     setState((s) => ({
       ...s,
+      account,
       pendingUrl: null,
       changedInOrbit: false,
       added: null,

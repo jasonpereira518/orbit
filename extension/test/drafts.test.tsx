@@ -870,6 +870,86 @@ it("but what was typed and is now saved no longer holds their own view up", asyn
   expectNothingOfAmaras(p);
 });
 
+/** "Add as new" over a guess, something typed, and Add pressed. Saved, but the answer waits for `release`. */
+const addingAsNew = async () => {
+  const api = guessing(nameOnly)();
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click(ADD_AS_NEW);
+  await p.type(HOW_MET, "Met at a conference");
+  const release = p.hold("POST /contacts");
+  await p.click("Add Amara to your orbit");
+  return { p, api, release };
+};
+
+it('nor does "add as new" keep the form up over someone the next account already has', async () => {
+  for (const way of WAYS) {
+    const { p, api, release } = await addingAsNew();
+    for (const user of way) await p.signInAs(user);
+    api["POST /resolve"] = SERVER["POST /resolve"];
+    await release();
+    expectAmara(p); // their own record of her
+    expect(sealed()).toBe(false);
+  }
+});
+
+it("or over someone Orbit only guesses at for them", async () => {
+  for (const way of WAYS) {
+    const { p, release } = await addingAsNew();
+    for (const user of way) await p.signInAs(user);
+    expect(p.field(HOW_MET).value).toBe("Met at a conference"); // not saved yet, as far as anyone knows
+    await release();
+    expect(p.button(ADD_AS_NEW).disabled).toBe(false);
+    expect(p.text()).not.toContain("to your orbit");
+    expectNothingOfAmaras(p);
+  }
+});
+
+it("or over the person just added, when the same account signs in again", async () => {
+  const { p, api, release } = await addingAsNew();
+  const back = api["POST /resolve"];
+  api["POST /resolve"] = () => {
+    throw new ApiError(401, "unauthorized", "Sign in to Orbit.");
+  };
+  await p.setSignedIn(false);
+  await release();
+  expect(p.text()).toContain("Orbit isn't signed in");
+  api["POST /resolve"] = back;
+  await p.setSignedIn(true);
+  expect(p.button(ADD_AS_NEW).disabled).toBe(false);
+  expect(p.text()).not.toContain("to your orbit");
+});
+
+it('but "add as new" chosen by the next account stays, with what they typed', async () => {
+  for (const way of WAYS) {
+    const { p, land } = await adding(AMARA, guessing(nameOnly));
+    for (const user of way) await p.signInAs(user);
+    await p.click(ADD_AS_NEW);
+    await p.type(HOW_MET, "Sat next to me");
+    await land();
+    expect(p.field(HOW_MET).value).toBe("Sat next to me");
+    expect(p.button("Add Amara to your orbit").disabled).toBe(false);
+    expect(p.text()).not.toContain("isn't saved yet");
+    expectNothingOfAmaras(p);
+  }
+});
+
+it("a note that outlives an account leaves the seal open for the next one", async () => {
+  for (const way of WAYS) {
+    const { p, api, land } = await adding(AMARA, nameOnly);
+    await land();
+    await p.click("Note");
+    await p.type(NOTE, "Owes me the RFC");
+    for (const user of way) await p.signInAs(user);
+    const fail = failing(api);
+    await p.click("Cancel");
+    expect(p.text()).toContain("Amara Osei"); // the page is read, and the lookup is on its way
+    expect(sealed()).toBe(false);
+    await fail();
+    expect(p.text()).toContain("You're offline.");
+    expect(sealed()).toBe(false);
+  }
+});
+
 it("a seal is open again for the next account, and once the person is no longer in Orbit", async () => {
   for (const way of [...WAYS, []]) {
     const { p, api, land } = await adding(AMARA, nameOnly);

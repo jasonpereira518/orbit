@@ -44,7 +44,8 @@ export function App() {
     setRetrying(true);
     void reload().finally(() => setRetrying(false));
   };
-  const key = state.page && pageKey(state.page);
+  // What one account decided about a page is nothing to the next one.
+  const key = state.page && `${state.account} ${pageKey(state.page)}`;
   const [scope, setScope] = useState(() => emptyScope(key));
   const { forceCreate, sealed } = scopeFor(scope, key);
   /** Decide something about this page. A slow save can finish on the next one, where it has no say. */

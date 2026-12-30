@@ -27,7 +27,7 @@ export function pageKey({ url, identity: { name, handle } }: PageContext): strin
 }
 
 export type PageScope = {
-  /** The page these decisions were taken on (see `pageKey`). */
+  /** The page these decisions were taken on (see `pageKey`), and the account that took them. */
   key: string | null;
   /** The user chose "no — add as new" over a known or ambiguous match. */
   forceCreate: boolean;
