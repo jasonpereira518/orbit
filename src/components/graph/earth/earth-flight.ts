@@ -114,6 +114,8 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
   let waiting = known !== null;
   const knows = () => void (waiting = false);
   known?.then(knows, knows);
+  /** The nearest to the sky and to the Earth it has been. */
+  let [low, high] = [p, p];
   let long = 0;
   let tails = trails ? 1 : 0;
   /** Frames since the sky was hidden, which takes a long one: nobody leaves until it is over. */
@@ -195,7 +197,8 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       if (held && (now - started < STILL_MS || (gap > LONG && now - started < STILL_AT_MOST_MS))) return false;
       if (toward === "sky" && waiting && p === 1) return false;
       const was = p;
-      p = step(p, gap, toward, !flown[toward], ready && !waiting && dark > 1);
+      p = step(p, gap, toward, !flown[toward], ready && !waiting && dark > 1, long > FEW);
+      [low, high] = [Math.min(low, p), Math.max(high, p)];
       // Counted only while they fly: what comes before says nothing about this machine.
       if (!held && was > LET_GO && was < 1 && gap > LONG) long++;
       if (long > FEW) tails = Math.max(0, tails - 0.15);
@@ -204,7 +207,8 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       return p === (toward === "earth" ? 1 : 0);
     },
     draw(e, spotOf) {
-      if (!placed && !waiting && (p > LET_GO || toward === "sky")) {
+      // Not before anyone leaves: turned round while it waits, it doesn't know yet where they live.
+      if (!placed && !waiting && p > LET_GO) {
         placed = true;
         const place = (id: string) => {
           const home = homeOf(id);
@@ -256,7 +260,7 @@ export function takeOff(to: Toward, { stars, stage, homeOf, known }: Crew, layer
       for (const el of styled) el.style.cssText = "";
       // The panel fades away by itself when there is no flight. After one it has already gone.
       if (at === "sky") layers.panel.style.cssText = "transition:none;visibility:hidden";
-      flown[toward] ||= seenIt(p, toward);
+      flown[toward] ||= seenIt(p, toward === "earth" ? low : high);
       if (long > FEW) [trails, part] = [false, trails ? part : Math.max(0.25, part / 2)];
     },
   };

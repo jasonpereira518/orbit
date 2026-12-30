@@ -128,7 +128,7 @@ export function SkyOrEarth({ who, children }: { /** The account signed in, so no
         inert={!earth}
         className={cn("absolute inset-0 z-30 rounded-2xl transition-[opacity,visibility] duration-slow ease-house", !over && "invisible opacity-0")}
       >
-        {mod && <mod.EarthView shown={earth} skyRef={skyRef} panelRef={panelRef} />}
+        {mod && <mod.EarthView key={who} shown={earth} skyRef={skyRef} panelRef={panelRef} />}
       </div>
     </>
   );

@@ -42,6 +42,8 @@ export type SceneEvents = {
   onZoom(ends: ZoomEnds): void;
   /** The map is in and it knows where to look. */
   onReady(): void;
+  /** It can't be drawn here after all, which takes a moment to find out. The list of places stands in. */
+  onBroken(): void;
 };
 
 const GLIDE_MS = 2100;
@@ -232,7 +234,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     const moves = Boolean(flight || turning || room || lighting || coast || wantZoom !== null);
     const moving = moves || hand.size > 0;
     // A machine that can't keep up gets a softer Earth while it turns, and a sharp one at rest.
-    if (moving && last && gap < 250 && !flight?.holding) pace.frame(gap);
+    // One very long frame says nothing (`pacer`), and after a second the page was simply out of sight.
+    if (moving && last && gap < 1000 && !flight?.holding) pace.frame(gap);
     last = moves ? now : 0;
     const more = draw(moving);
     if (there) land();
@@ -306,8 +309,9 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
 
   /** How far a city's light has come on: with its people as they land, or else nearest to you first. */
   function on(order: number, id?: number) {
-    if (flight) return (id === undefined ? undefined : landed.get(id)) ?? comesOn(flight.p, order);
-    return lit === 1 ? 1 : clamp01((lit * 1.5 - order) / 0.5);
+    const own = lit === 1 ? 1 : clamp01((lit * 1.5 - order) / 0.5);
+    if (!flight) return own;
+    return Math.min(own, (id === undefined ? undefined : landed.get(id)) ?? comesOn(flight.p, order));
   }
   /** How far areas have come apart into their towns. */
   const apart = () => easeInOut(clamp01((eye.zoom - APART.from) / (APART.to - APART.from)));
@@ -636,6 +640,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   });
   // The lights and the names still work over a plain sky, so a map that won't load is not an error.
   load.catch(() => {
+    if (gone) return;
+    if (painter.broken) return events.onBroken();
     mapped = true;
     reveal();
   });
@@ -677,7 +683,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
           view = turnTo(from ?? homeView, first, settled());
           return;
         }
-        if (from || glided || flight || still()) {
+        if (from || glided || flight || !showing || still()) {
           glided ||= flight !== null;
           view = from ?? homeView;
           return;
@@ -717,8 +723,12 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     view: () => turning?.to ?? view,
     go(to, crew, layers) {
       land(to);
-      if (crew) {
+      // Leaving, it finishes what it was doing on the way out. Coming back, all of that is done.
+      if (to === "earth") {
+        view = turning?.to ?? (wantZoom === null ? view : closer(wantZoom));
         [turning, coast, wantZoom, lighting, lit] = [null, null, null, null, 1];
+      }
+      if (crew) {
         if (!stage.w) {
           stage = crew.stage;
           drawStars();

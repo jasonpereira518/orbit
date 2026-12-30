@@ -94,6 +94,11 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
       onPick: (id) => setPanel(id === null ? null : { place: id }),
       onZoom: (next) => ends.set(next),
       onReady: () => setReady(true),
+      onBroken: () => {
+        scene.current?.destroy();
+        scene.current = null;
+        setFlat(true);
+      },
     });
     scene.current = made;
     if (!made) setFlat(true);
@@ -101,7 +106,7 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     watch.observe(root);
     return () => {
       watch.disconnect();
-      made?.destroy();
+      scene.current?.destroy();
       scene.current = null;
       went.current = null;
     };
@@ -119,7 +124,8 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     went.current = shown;
     const to = shown ? "earth" : "sky";
     const everyone = muster();
-    if (everyone && flights.turn(to)) return;
+    // Turned round to an Earth that isn't coming, they would wait for ever.
+    if (!failed && everyone && flights.turn(to)) return;
     // Back from someone's profile is straight back to their city.
     const crew = (first && start) || failed || !(data || shown) ? null : everyone;
     let known: Promise<unknown> | null = null;

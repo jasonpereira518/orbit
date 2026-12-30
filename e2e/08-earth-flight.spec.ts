@@ -42,7 +42,15 @@ async function open(page: Page) {
     () => expect(star).toBeVisible({ timeout: 5_000 })
   );
   // The sky opens with an animation of its own, and nobody leaves before it is over.
-  await page.waitForTimeout(3_000);
+  await page.waitForFunction(
+    () => {
+      if (document.querySelector("[data-intro-reason]")) return false;
+      for (let el = document.querySelector(".react-flow"); el; el = el.parentElement) if (getComputedStyle(el).opacity !== "1") return false;
+      return true;
+    },
+    undefined,
+    { timeout: 60_000 }
+  );
 }
 /** The view it ended on is the whole page again, with nothing left over from the way there. */
 async function settledOn(page: Page, view: "Sky" | "Earth") {
@@ -133,6 +141,46 @@ test("turned round halfway, it goes back to the sky", async ({ page }) => {
   await tab(page, "Sky").click();
   await settledOn(page, "Sky");
   expect(await flights(page)).toBe("earth sky");
+});
+
+test("when the cities can't be loaded it says so, and trying again works", async ({ page }) => {
+  await open(page);
+  // "held" keeps the question on its way, so that the bad news can come at the worst moment.
+  await page.evaluate(() => {
+    const real = window.fetch;
+    const line = { state: "held" as "held" | "down" | "up", held: [] as (() => void)[] };
+    Object.assign(window, { line });
+    window.fetch = (input, init) => {
+      const asks = init?.method === "POST" && typeof init.body === "string" && /^\[\[("[0-9a-f-]{36}",?)*\]\]$/.test(init.body);
+      if (!asks || line.state === "up") return real(input, init);
+      return new Promise((_, fail) => {
+        const drop = () => fail(new TypeError("Failed to fetch"));
+        if (line.state === "down") drop();
+        else line.held.push(drop);
+      });
+    };
+  });
+  type Line = { line: { state: string; held: (() => void)[] } };
+  await tab(page, "Earth").click();
+  await page.waitForFunction(() => (window as unknown as Line).line.held.length > 0, undefined, { timeout: 60_000 });
+  await page.waitForTimeout(600);
+  // It fails while everyone is on the way back to their place, and you are off to the Earth again.
+  await page.evaluate(async () => {
+    const { line } = window as unknown as Line;
+    const press = (view: string) => document.getElementById(`constellation-${view}-tab`)!.click();
+    const soon = () => new Promise((r) => setTimeout(r, 30));
+    press("sky");
+    await soon();
+    line.state = "down";
+    line.held.forEach((drop) => drop());
+    await soon();
+    press("earth");
+  });
+  const again = page.getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  await page.evaluate(() => ((window as unknown as Line).line.state = "up"));
+  await again.click();
+  await settledOn(page, "Earth");
 });
 
 test("the keyboard alone goes there and back", async ({ page }) => {

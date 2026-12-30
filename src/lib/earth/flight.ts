@@ -23,6 +23,8 @@ export const FLIGHT_MS: Record<"first" | "again", Record<Toward, number>> = {
 };
 /** The longest frame it counts. A slower one slows the flight, or everyone would skip ahead. */
 const MOST_GAP = 34;
+/** Unless they are all slow, when that would take for ever. */
+const MOST_GAP_SLOW = 250;
 /** How much of the flight one person takes, and how much later the last sets out. */
 const ON_THE_WAY = 0.5;
 const LAST_OUT = 0.2;
@@ -149,12 +151,12 @@ export function arrivals(people: { place: number | null; home: number }[]): Map<
 /** A light nobody flies to comes on by itself; so does a line. `order` is 0 for the nearest to you, 1 the furthest. */
 export const comesOn = (p: number, order: number) => soft(span(p, 0.52 + order * 0.28, 0.72 + order * 0.28));
 
-/** Whether someone who got as far as `p` has now seen everyone fly that way. */
-export const seenIt = (p: number, toward: Toward) => (toward === "earth" ? p : 1 - p) > LET_GO;
+/** Whether someone has seen everyone fly: this far, from the furthest it had been. Turned back before anyone left, it isn't. */
+export const seenIt = (p: number, from: number) => Math.abs(p - from) > LET_GO;
 
 /** The next moment, `gap` ms later. Until the Earth is ready it waits, with the stars in their places. */
-export function step(p: number, gap: number, toward: Toward, first: boolean, ready: boolean): number {
-  const by = Math.min(MOST_GAP, gap) / FLIGHT_MS[first ? "first" : "again"][toward];
+export function step(p: number, gap: number, toward: Toward, first: boolean, ready: boolean, slow = false): number {
+  const by = Math.min(slow ? MOST_GAP_SLOW : MOST_GAP, gap) / FLIGHT_MS[first ? "first" : "again"][toward];
   if (toward === "sky") return Math.max(0, p - by);
   return Math.min(!ready && p <= LET_GO ? LET_GO : 1, p + by);
 }

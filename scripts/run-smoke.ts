@@ -288,6 +288,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-earth-map": "pure",
   "smoke-earth-pace": "pure",
   "smoke-earth-painter": "pure",
+  "smoke-earth-scene": "pure",
   "smoke-earth-sun": "pure",
   "smoke-sound-wave": "pure",
   "smoke-event-url-guard": "pure",

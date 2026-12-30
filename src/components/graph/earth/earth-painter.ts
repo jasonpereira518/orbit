@@ -12,6 +12,8 @@ import { BASE_LEVEL, CLOSEST_AT_ONCE, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, STOR
  * only, and in colors of their own. So NASA's is always there first, and always the sea.
  */
 export type EarthPainter = {
+  /** This browser won't take the drawing program after all. Known once `load` has failed. */
+  readonly broken: boolean;
   /** The whole Earth, by day and by night. */
   load(): Promise<void>;
   /** `true` while squares are still fading in, and another frame is wanted. */
@@ -195,6 +197,7 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   let program: WebGLProgram | null = null;
   /** The program is made, and can be used. */
   let made = false;
+  let broken = false;
   const base: Partial<Record<Layer, ImageBitmap>> = {};
   const baseAt: Partial<Record<Layer, WebGLTexture>> = {};
   let sheets: Sheet[] = [];
@@ -257,7 +260,10 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
       if (gone || program !== ours) return;
     }
     if (gl.isContextLost()) return; // it is made again when the context comes back
-    if (!gl.getProgramParameter(ours!, gl.LINK_STATUS)) throw new Error("The Earth's drawing program didn't link");
+    if (!gl.getProgramParameter(ours!, gl.LINK_STATUS)) {
+      broken = true;
+      throw new Error("The Earth's drawing program didn't link");
+    }
     gl.useProgram(ours);
     ["dayMap", "nightMap", "dayA", "nightA", "dayB", "nightB"].forEach((name, unit) => gl.uniform1i(uniform(name), unit));
     made = true;
@@ -522,6 +528,9 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   }
 
   return {
+    get broken() {
+      return broken;
+    },
     async load() {
       const late = setTimeout(() => giveUp.abort(), MAP_WAIT_MS);
       try {

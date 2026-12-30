@@ -44,7 +44,7 @@ first avoids that, and it covers the wait below.
 | A city has people who aren't in the sky | Its light comes on by itself, nearest first, as now |
 | You had zoomed in on the Earth | People leave from where their cities are on screen, or from the globe's edge. The Earth is where you left it next time |
 | You are zoomed in on the sky, or filtering it | Stars leave from where they are, as bright as they are. Those off screen come in from the edge |
-| More than 400 people | 400 stars fly: those on screen first, then an even share of the rest |
+| More than 400 people | 400 stars fly: those on screen first, then an even share of the rest. 200 on a phone, where more is only a crowd (changed while building) |
 | Reduced motion, no WebGL, or the sky still opening | Today's plain fade |
 | Back from someone's profile | Straight to the Earth, no flight. The guided tour still has only the sky |
 
