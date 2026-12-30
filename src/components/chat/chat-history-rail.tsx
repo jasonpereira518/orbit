@@ -58,6 +58,19 @@ export type RailThread = ThreadLike & { pinnedAt?: Date | string | null };
 /** One result of searching past conversations. `snippet` is the matching message text, if any. */
 export type RailSearchHit = { id: string; title: string | null; snippet: string | null };
 
+/** One row of the list, whatever it is a row of: a chat, a search result, an archived chat. */
+const ROW = "w-full rounded-[10px] px-2.75 py-2.25 text-left text-[0.9375rem] leading-5.25 transition-colors";
+const ROW_ACTIVE = "bg-accent font-medium text-ink";
+const ROW_IDLE = "text-foreground hover:bg-muted dark:hover:bg-foreground/5";
+/** A row's one icon at its far edge: shown on hover or focus, always on touch. */
+const ROW_ICON =
+  "absolute top-1.75 right-1 grid size-6.5 place-items-center rounded-md text-muted-foreground transition-opacity hover:text-foreground focus-visible:opacity-100 pointer-fine:opacity-0 group-hover:opacity-100 data-[popup-open]:opacity-100";
+/** The icon buttons along the top. */
+const TOP_ICON =
+  "size-8.5 shrink-0 rounded-[10px] text-muted-foreground aria-expanded:not-hover:bg-transparent aria-expanded:text-muted-foreground [&_svg]:size-4.5";
+/** What the list says when it has no rows. */
+const NOTE = "px-2.75 py-2 text-sm text-muted-foreground";
+
 /** Titles are capped server-side too (`THREAD_TITLE_MAX`). */
 const TITLE_MAX = 120;
 
@@ -251,7 +264,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 setRenaming(null);
               }
             }}
-            className="w-full rounded-lg border border-ring bg-background px-2 py-1.5 text-sm leading-snug outline-none ring-2 ring-ring/20"
+            className={cn(ROW, "border border-ring bg-background py-2 outline-none ring-2 ring-ring/20")}
           />
         </li>
       );
@@ -266,12 +279,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
           onFocus={onIntentNow ? () => onIntentNow(thread.id) : undefined}
           onTouchStart={onIntentNow ? () => onIntentNow(thread.id) : undefined}
           aria-current={active ? "true" : undefined}
-          className={cn(
-            "w-full rounded-lg px-2 py-1.5 pr-7 text-left text-sm leading-snug transition-colors",
-            active
-              ? "bg-primary/10 font-medium text-primary"
-              : "text-foreground/80 hover:bg-muted disabled:opacity-50"
-          )}
+          className={cn(ROW, "pr-8", active ? ROW_ACTIVE : ROW_IDLE)}
         >
           {/* Keyed on the label so a chat's name fades in when its summary
               arrives, rather than the row's text changing under the eye. */}
@@ -292,13 +300,10 @@ function ChatHistoryRailImpl<T extends RailThread>({
           <DropdownMenuTrigger
             aria-label={`Chat options: ${label}`}
             render={
-              <button
-                type="button"
-                className="absolute right-1 top-1.5 rounded p-1 text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[popup-open]:opacity-100 disabled:invisible"
-              />
+              <button type="button" className={ROW_ICON} />
             }
           >
-            <MoreHorizontal className="size-3.5" />
+            <MoreHorizontal className="size-4" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-40">
             {onRename && (
@@ -339,14 +344,13 @@ function ChatHistoryRailImpl<T extends RailThread>({
           )}
           style={{ width: RAIL_OPEN_WIDTH }}
         >
-          <div className="flex shrink-0 items-center gap-1.5 p-3">
+          <div className="flex shrink-0 items-center gap-0.5 px-3.5 pt-4 pb-3">
             <Button
               // Both panels stay mounted (one faded out), so only the one showing is pointable.
               {...(open ? tourAnchor("chat.new") : {})}
               type="button"
               variant="outline"
-              size="sm"
-              className="min-w-0 flex-1 justify-start gap-2"
+              className="mr-1 h-9.5 min-w-0 flex-1 justify-start gap-2.5 rounded-[10px] px-4 text-[0.9375rem] has-[>svg]:px-4"
               onClick={onNew}
             >
               <Plus className="size-4" />
@@ -357,33 +361,33 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
-                className={cn("shrink-0 text-muted-foreground", temporaryActive && "bg-muted text-foreground")}
+                className={cn(TOP_ICON, temporaryActive && "bg-accent text-ink")}
                 onClick={onNewTemporary}
                 aria-pressed={temporaryActive}
                 aria-label="Temporary chat"
                 title="Temporary chat — not saved to history or memory"
               >
-                <MessageCircleDashed className="size-4" />
+                <MessageCircleDashed />
               </Button>
             )}
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="shrink-0 text-muted-foreground"
+              className={TOP_ICON}
               onClick={onToggle}
               aria-expanded={true}
               aria-controls={id}
               aria-label="Hide chat history"
               title="Hide chat history"
             >
-              <PanelLeftClose className="size-4" />
+              <PanelLeftClose />
             </Button>
           </div>
 
           {onSearch && (
-            <div className="relative shrink-0 px-3 pb-2">
-              <Search className="pointer-events-none absolute left-5 top-2 size-3.5 text-muted-foreground" />
+            <div className="relative shrink-0 px-3.5 pb-2">
+              <Search className="pointer-events-none absolute top-2.75 left-6.5 size-4 text-muted-foreground" />
               <input
                 {...(open ? tourAnchor("chat.search") : {})}
                 type="search"
@@ -393,27 +397,27 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 maxLength={100}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Escape" && setQuery("")}
-                className="h-7.5 w-full rounded-lg border border-input bg-transparent pl-7 pr-7 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 [&::-webkit-search-cancel-button]:hidden"
+                className="h-9.5 w-full rounded-[10px] border border-input bg-transparent pr-8 pl-9.5 text-[0.9375rem] outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 [&::-webkit-search-cancel-button]:hidden"
               />
               {query && (
                 <button
                   type="button"
                   aria-label="Clear search"
                   onClick={() => setQuery("")}
-                  className="absolute right-4 top-1 rounded p-1 text-muted-foreground hover:text-foreground"
+                  className="absolute top-1.5 right-5 rounded p-1 text-muted-foreground hover:text-foreground"
                 >
-                  <X className="size-3.5" />
+                  <X className="size-4" />
                 </button>
               )}
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 pt-2 pb-3">
             {searchingNow ? (
               found?.query !== searchFor ? (
-                <p className="px-2 py-3 text-xs text-muted-foreground">Searching…</p>
+                <p className={NOTE}>Searching…</p>
               ) : found.hits.length === 0 ? (
-                <p className="px-2 py-3 text-xs text-muted-foreground">No chats mention that.</p>
+                <p className={NOTE}>No chats mention that.</p>
               ) : (
                 <ul className="space-y-0.5" aria-label="Search results">
                   {found.hits.map((hit) => (
@@ -421,14 +425,11 @@ function ChatHistoryRailImpl<T extends RailThread>({
                       <button
                         type="button"
                         onClick={() => onSelect(hit.id)}
-                        className={cn(
-                          "w-full rounded-lg px-2 py-1.5 text-left text-sm leading-snug transition-colors hover:bg-muted disabled:opacity-50",
-                          hit.id === activeId ? "bg-primary/10 text-primary" : "text-foreground/80"
-                        )}
+                        className={cn(ROW, hit.id === activeId ? ROW_ACTIVE : ROW_IDLE)}
                       >
                         <span className="line-clamp-1 font-medium">{hit.title?.trim() || "New chat"}</span>
                         {hit.snippet && (
-                          <span className="line-clamp-2 text-xs text-muted-foreground">{hit.snippet}</span>
+                          <span className="line-clamp-2 text-sm font-normal text-muted-foreground">{hit.snippet}</span>
                         )}
                       </button>
                     </li>
@@ -440,15 +441,15 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 <button
                   type="button"
                   onClick={() => setArchived(null)}
-                  className="mb-1 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="mb-1 flex w-full items-center gap-2 rounded-[10px] px-2.75 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
-                  <ArrowLeft className="size-3.5" />
+                  <ArrowLeft className="size-4" />
                   Archived chats
                 </button>
                 {archived === "loading" ? (
                   <ListSkeleton className="px-2 py-3" label="Loading archived chats" />
                 ) : archived.length === 0 ? (
-                  <p className="px-2 py-3 text-xs text-muted-foreground">No archived chats.</p>
+                  <p className={NOTE}>No archived chats.</p>
                 ) : (
                   <ul className="space-y-0.5">
                     {archived.map((thread) => {
@@ -459,10 +460,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
                             type="button"
                             onClick={() => onSelect(thread.id)}
                             aria-current={thread.id === activeId ? "true" : undefined}
-                            className={cn(
-                              "w-full rounded-lg px-2 py-1.5 pr-8 text-left text-sm leading-snug transition-colors",
-                              thread.id === activeId ? "bg-primary/10 font-medium text-primary" : "text-foreground/80 hover:bg-muted"
-                            )}
+                            className={cn(ROW, "pr-8", thread.id === activeId ? ROW_ACTIVE : ROW_IDLE)}
                           >
                             <span className="line-clamp-2">{label}</span>
                           </button>
@@ -474,9 +472,9 @@ function ChatHistoryRailImpl<T extends RailThread>({
                               onArchive?.(thread.id, false);
                               setArchived((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== thread.id) : prev));
                             }}
-                            className="absolute right-1 top-1.5 rounded p-1 text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                            className={ROW_ICON}
                           >
-                            <ArchiveRestore className="size-3.5" />
+                            <ArchiveRestore className="size-4" />
                           </button>
                         </li>
                       );
@@ -487,13 +485,11 @@ function ChatHistoryRailImpl<T extends RailThread>({
             ) : sections.length === 0 && loading ? (
               <ChatHistoryRailSkeleton />
             ) : sections.length === 0 ? (
-              <p className="px-2 py-3 text-xs text-muted-foreground">
-                Your conversations will collect here.
-              </p>
+              <p className={NOTE}>Your conversations will collect here.</p>
             ) : (
               sections.map((group) => (
-                <section key={group.label} className="mb-3 last:mb-0">
-                  <h2 className="flex items-center gap-1 px-2 pb-1 text-2xs font-medium text-muted-foreground">
+                <section key={group.label} className="mb-3.5 last:mb-0">
+                  <h2 className="flex items-center gap-1.5 px-2.75 pb-1.5 text-sm text-muted-foreground">
                     {group.label === "Pinned" && <Pin className="size-3" />}
                     {group.label}
                   </h2>
@@ -506,33 +502,34 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="mt-1 w-full text-xs text-muted-foreground"
+                className="mt-1 w-full text-sm text-muted-foreground"
                 onClick={onLoadMore}
                 disabled={loadingMore}
               >
                 {loadingMore ? "Loading…" : "Show older chats"}
               </Button>
             )}
-            {!searchingNow && archived === null && onLoadArchived && !loading && (
-              <Button
+          </div>
+          {/* At the foot of the panel, not the end of the list: findable without scrolling. */}
+          {!searchingNow && archived === null && onLoadArchived && !loading && (
+            <div className="shrink-0 px-3.5 pt-1 pb-3.5">
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                className="mt-1 w-full justify-start gap-2 text-xs text-muted-foreground"
+                className={cn(ROW, "flex items-center gap-2.5 text-muted-foreground hover:bg-muted hover:text-foreground")}
                 onClick={openArchived}
               >
-                <Archive className="size-3.5" />
+                <Archive className="size-4" />
                 Archived
-              </Button>
-            )}
-          </div>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ── Closed: the strip ────────────────────────────────────────────────── */}
         <div
           inert={open}
           className={cn(
-            "absolute inset-y-0 left-0 flex flex-col items-center gap-1 py-3 transition-opacity duration-150",
+            "absolute inset-y-0 left-0 flex flex-col items-center gap-1 py-4 transition-opacity duration-150",
             open ? "pointer-events-none opacity-0" : "opacity-100"
           )}
           style={{ width: RAIL_CLOSED_WIDTH }}
@@ -541,26 +538,26 @@ function ChatHistoryRailImpl<T extends RailThread>({
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground"
+            className={TOP_ICON}
             onClick={onToggle}
             aria-expanded={false}
             aria-controls={id}
             aria-label="Show chat history"
             title="Show chat history"
           >
-            <PanelLeftOpen className="size-4" />
+            <PanelLeftOpen />
           </Button>
           <Button
             {...(open ? {} : tourAnchor("chat.new"))}
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="text-muted-foreground"
+            className={TOP_ICON}
             onClick={onNew}
             aria-label="New chat"
             title="New chat"
           >
-            <Plus className="size-4" />
+            <Plus />
           </Button>
         </div>
       </nav>
@@ -573,18 +570,17 @@ const SKELETON_ROW_WIDTHS = ["w-4/5", "w-3/5", "w-11/12", "w-2/3", "w-1/2", "w-3
 
 /**
  * The list before it has been read: one day heading and a column of rows, each the height of
- * a one-line thread row (`py-1.5` around a `text-sm leading-snug` line), so the real list
- * lands without shifting what is below the fold.
+ * a one-line thread row (`ROW`), so the real list lands without shifting what is below the fold.
  */
 function ChatHistoryRailSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading chat history">
-      <div className="flex h-[20.5px] items-center px-2 pb-1">
-        <Skeleton className="h-2 w-10 rounded-sm" />
+      <div className="flex h-6.5 items-center px-2.75 pb-1.5">
+        <Skeleton className="h-3 w-12 rounded-sm" />
       </div>
       <ul className="space-y-0.5">
         {SKELETON_ROW_WIDTHS.map((width) => (
-          <li key={width} className="flex h-[31.25px] items-center px-2">
+          <li key={width} className="flex h-9.75 items-center px-2.75">
             <Skeleton className={cn("h-3 rounded-sm", width)} />
           </li>
         ))}

@@ -26,7 +26,7 @@ import { cn } from "@/lib/utils";
  * happened twice, both times because a padding change landed on one layer and not the
  * rest, so the value lives here and every layer spreads it.
  */
-export const COMPOSER_TEXT_BOX = "px-1.5 py-2 text-base md:text-sm";
+export const COMPOSER_TEXT_BOX = "px-1.5 py-2 text-base/6 md:text-base/6";
 
 /** Coarse pointers mean predictive text and `text-size-adjust`: the mirror cannot win. */
 export function useCoarsePointer(): boolean {

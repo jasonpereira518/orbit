@@ -66,7 +66,7 @@ export function WebSearchControl({
                 aria-label={`Web search: ${state}`}
                 disabled={disabled}
                 className={cn(
-                  "relative size-9 shrink-0 rounded-full",
+                  "relative size-10 shrink-0 rounded-full",
                   lit ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/20 hover:text-primary" : "text-muted-foreground"
                 )}
               />
@@ -74,11 +74,11 @@ export function WebSearchControl({
           />
         }
       >
-        <Globe className="size-4" />
+        <Globe className="size-4.5" />
         {choice === "auto" && (
           <span
             aria-hidden
-            className="absolute -bottom-0.5 -right-0.5 rounded-full bg-background px-1 text-3xs font-semibold leading-3.5 text-muted-foreground ring-1 ring-border"
+            className="absolute right-0 bottom-0 grid size-4 place-items-center rounded-full bg-card text-xs/none font-semibold text-muted-foreground ring-1 ring-border"
           >
             A
           </span>

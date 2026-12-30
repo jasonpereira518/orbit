@@ -2,11 +2,11 @@
 
 import { ChevronDown, Loader2, Mail } from "lucide-react";
 import Link from "next/link";
-import { memo, useEffect, useId, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import { draftContactFollowUp } from "@/actions/contacts";
 import { saveChatDraft } from "@/actions/chat";
-import { ChatButton, PersonMark, SendEmailButton, SentLine } from "@/components/chat/cards/chat-card";
+import { ChatButton, PersonMark, SURFACE, SendEmailButton, SentLine } from "@/components/chat/cards/chat-card";
 import { PersonActions, type PersonMode } from "@/components/chat/cards/contact-quick-actions";
 import { DraftEditor } from "@/components/chat/draft-editor";
 import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
@@ -60,59 +60,84 @@ export const personKey = ({ rec }: AnswerPerson) => rec.recruiter_id || rec.cont
 /** Whether there is anything more to show about them than their row. */
 export const opens = ({ rec }: AnswerPerson) => Boolean(rec.contact_id || rec.suggested_action);
 
+/** Their profile, who they are, and why the answer picked them. */
+function describe({ rec, role, company }: AnswerPerson) {
+  // Someone the answer placed inline (`::people`) carries the server's role line as their
+  // reason and no next step: the answer's own sentence says why, so this only says who.
+  const placed = !rec.recruiter_id && !rec.suggested_action;
+  return {
+    href: rec.recruiter_id ? `/recruiters/${rec.recruiter_id}` : rec.contact_id ? `/contacts/${rec.contact_id}` : null,
+    who: rec.recruiter_id ? "Recruiter" : role || company ? <RoleLine role={role} company={company} /> : placed ? rec.reason : null,
+    why: placed ? null : rec.reason,
+  };
+}
+
 /**
- * One person in an answer's list, on `/chat` and in the ask bar alike: who they are and why the
- * answer picked them, and once open, the suggested next step and what you can do about it.
- * `PeopleFold` decides which one is open; `data-busy` tells it not to take this one away.
+ * The picture opens the profile too: it is the obvious thing to click. The name beside it is
+ * the same link and stays the keyboard and screen-reader route, so this one is left out of
+ * both rather than announced twice.
  */
-export const PersonRow = memo(function PersonRow({
-  rec,
-  question,
-  role,
-  company,
-  photoUrl,
-  messageId,
-  sentAt,
-  open,
-  onOpen,
-  onHover,
-  onLeave,
-}: AnswerPerson & {
-  open: boolean;
-  /** Absent when they are the only one: always open, so no arrow. */
-  onOpen?: (key: string) => void;
-  onHover?: (key: string) => void;
-  onLeave?: () => void;
+function PersonPhoto({ href, children }: { href: string | null; children: ReactNode }) {
+  if (!href) return children;
+  return (
+    <Link href={href} tabIndex={-1} aria-hidden="true" className="shrink-0 rounded-full">
+      {children}
+    </Link>
+  );
+}
+
+function PersonName({ href, name, className }: { href: string | null; name: string; className?: string }) {
+  const look = cn("min-w-0 font-medium break-words text-ink", className);
+  if (!href) return <span className={look}>{name}</span>;
+  return (
+    <Link href={href} className={cn(look, "underline-offset-4 hover:underline")}>
+      {name}
+    </Link>
+  );
+}
+
+/**
+ * What you can do about someone: their draft, the buttons, and the send step. `data-busy` marks
+ * it in use, which keeps `PeopleFold` from opening anyone else; `data-draft` that its draft is open.
+ */
+function PersonTools({
+  person: { rec, question, messageId, sentAt },
+  contactId,
+  onResume,
+}: {
+  person: AnswerPerson;
+  contactId: string;
+  /** Told when a draft came back from the Gmail connect redirect, so its row can open. */
+  onResume?: (key: string) => void;
 }) {
-  const id = useId();
   const key = personKey({ rec });
   // A draft edited before the Gmail connect redirect comes back with the person. Read-only
   // here and cleared in an effect, so a StrictMode double render cannot lose it.
-  const [resume] = useState(() => (messageId && rec.contact_id ? peekSendResumeFor(messageId, rec.contact_id) : null));
+  const [resume] = useState(() => (messageId ? peekSendResumeFor(messageId, contactId) : null));
   useEffect(() => {
     if (!resume) return;
     clearSendResume();
-    onOpen?.(key);
-  }, [resume, onOpen, key]);
-  const [mode, setMode] = useState<PersonMode>(resume ? "draft" : "idle");
+    onResume?.(key);
+  }, [resume, onResume, key]);
+  const [mode, setMode] = useState<PersonMode>("idle");
+  const [draftOpen, setDraftOpen] = useState(Boolean(resume));
   const [sendOpen, setSendOpen] = useState(false);
-  const [sendBody, setSendBody] = useState("");
   const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(sentAt ? { at: sentAt, maybe: false } : null);
 
   // Drafts are written when asked for, not with every answer: most would never be read.
-  const [draft, setDraft] = useState(resume?.body ?? rec.edited_draft ?? rec.draft_message);
+  const [draft, setDraft] = useState(resume?.body ?? rec.edited_draft ?? rec.draft_message ?? "");
+  const [written, setWritten] = useState(Boolean(draft));
   const [subject, setSubject] = useState("");
   const [drafting, setDrafting] = useState(false);
   // Kept on the saved answer so a reload brings the draft back. Quiet: the text stays on
   // screen whatever happens, and an unsaved answer has nowhere to keep it yet.
-  const contactId = rec.contact_id;
   const saveDraft = useMemo(
-    () => (messageId && contactId ? (text: string) => void saveChatDraft(messageId, contactId, text).catch(() => {}) : undefined),
+    () => (messageId ? (text: string) => void saveChatDraft(messageId, contactId, text).catch(() => {}) : undefined),
     [messageId, contactId]
   );
   async function openDraft() {
-    if (!contactId || drafting) return;
-    if (draft) return setMode("draft");
+    if (drafting) return;
+    if (written) return setDraftOpen(true);
     setDrafting(true);
     try {
       const result = await draftContactFollowUp(contactId, { channel: "email", intent: question });
@@ -120,7 +145,8 @@ export const PersonRow = memo(function PersonRow({
         setDraft(result.body);
         setSubject(result.subject);
         saveDraft?.(result.body);
-        setMode("draft");
+        setWritten(true);
+        setDraftOpen(true);
       } else toast.error(result.error);
     } catch (err) {
       toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
@@ -129,20 +155,126 @@ export const PersonRow = memo(function PersonRow({
     }
   }
 
-  const href = rec.recruiter_id ? `/recruiters/${rec.recruiter_id}` : contactId ? `/contacts/${contactId}` : null;
-  // Someone the answer placed inline (`::people`) carries the server's role line as their
-  // reason and no next step: the answer's own sentence says why, so the row only says who.
-  const placed = !rec.recruiter_id && !rec.suggested_action;
-  const who = rec.recruiter_id ? "Recruiter" : role || company ? <RoleLine role={role} company={company} /> : placed ? rec.reason : null;
-  const why = placed ? null : rec.reason;
-  const canOpen = opens({ rec });
+  return (
+    <div data-busy={mode !== "idle" || draftOpen || drafting || undefined} data-draft={draftOpen || undefined} className="space-y-3">
+      {sent && <SentLine name={rec.name} maybe={sent.maybe} at={formatSentAt(sent.at)} />}
+      <PersonActions
+        contactId={contactId}
+        name={rec.name}
+        suggestedAction={rec.suggested_action}
+        mode={mode}
+        setMode={setMode}
+        draftOpen={draftOpen}
+        closeDraft={() => setDraftOpen(false)}
+        main={
+          draftOpen ? (
+            messageId && !sent && <SendEmailButton onClick={() => setSendOpen(true)} disabled={!draft.trim()} />
+          ) : (
+            <ChatButton onClick={() => void openDraft()} disabled={drafting}>
+              {drafting ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
+              {/* A small phone is too narrow for the whole label beside the other two buttons. */}
+              {drafting ? (
+                <span>
+                  Draft<span className="hidden @[20rem]:inline">ing…</span>
+                </span>
+              ) : written ? (
+                "See draft"
+              ) : (
+                <span>
+                  Draft<span className="hidden @[20rem]:inline"> message</span>
+                </span>
+              )}
+            </ChatButton>
+          )
+        }
+        draft={
+          written && (
+            <DraftEditor
+              text={draft}
+              onText={setDraft}
+              subject={subject}
+              name={rec.name}
+              onSave={saveDraft}
+              onClose={() => setDraftOpen(false)}
+            />
+          )
+        }
+      />
+      {messageId && (
+        <GmailSendDialog
+          open={sendOpen}
+          onOpenChange={setSendOpen}
+          messageId={messageId}
+          contactId={contactId}
+          name={rec.name}
+          body={draft}
+          subject={subject || undefined}
+          onSent={(at, maybe) => {
+            setSent({ at, maybe });
+            setDraftOpen(false);
+          }}
+          onUndone={() => {
+            setSent(null);
+            setDraftOpen(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
-  const mark = <PersonMark contactId={contactId} name={rec.name} photoUrl={photoUrl} company={company} />;
+/** One person in an answer on `/chat`: a card of their own, buttons at its foot. */
+export const PersonCard = memo(function PersonCard(person: AnswerPerson) {
+  const { rec, photoUrl } = person;
+  const { href, who, why } = describe(person);
+  return (
+    <div className={cn(SURFACE, "flex min-w-0 flex-col gap-3.5 p-4.5")}>
+      <div className="flex min-w-0 items-center gap-3.25">
+        <PersonPhoto href={href}>
+          <PersonMark contactId={rec.contact_id} name={rec.name} photoUrl={photoUrl} />
+        </PersonPhoto>
+        <div className="min-w-0">
+          <PersonName href={href} name={rec.name} className="text-[1.0625rem] leading-5.75" />
+          {who && <p className="text-sm break-words text-muted-foreground">{who}</p>}
+        </div>
+      </div>
+      {(why || rec.suggested_action) && (
+        <div className="flex-1 space-y-1.25 text-[0.9375rem] leading-5.5">
+          {why && <p className="text-muted-foreground">{why}</p>}
+          {rec.suggested_action && <p className="font-medium">Next: {rec.suggested_action}</p>}
+        </div>
+      )}
+      {rec.contact_id && <PersonTools person={person} contactId={rec.contact_id} />}
+    </div>
+  );
+});
+
+/**
+ * One person in the ask bar's list: who they are and why the answer picked them, and once open,
+ * the suggested next step and what you can do about it. `PeopleFold` decides which one is open.
+ */
+export const PersonRow = memo(function PersonRow({
+  open,
+  onOpen,
+  onHover,
+  onLeave,
+  ...person
+}: AnswerPerson & {
+  open: boolean;
+  /** Absent when they are the only one: always open, so no arrow. */
+  onOpen?: (key: string) => void;
+  onHover?: (key: string) => void;
+  onLeave?: () => void;
+}) {
+  const id = useId();
+  const { rec, photoUrl, company } = person;
+  const key = personKey(person);
+  const { href, who, why } = describe(person);
+  const canOpen = opens(person);
 
   return (
     <div
       data-open={open || undefined}
-      data-busy={mode !== "idle" || drafting || undefined}
       className="px-4 py-3.5"
       // Movement, not entry: scrolling the page under a still pointer must open nobody. A
       // held button is a text selection passing through.
@@ -159,25 +291,12 @@ export const PersonRow = memo(function PersonRow({
       }}
     >
       <div className="flex items-start gap-3">
-        {href ? (
-          // The picture opens the profile too: it is the obvious thing to click. The name
-          // beside it is the same link and stays the keyboard and screen-reader route, so this
-          // one is left out of both rather than announced twice.
-          <Link href={href} tabIndex={-1} aria-hidden="true" className="shrink-0 rounded-full">
-            {mark}
-          </Link>
-        ) : (
-          mark
-        )}
+        <PersonPhoto href={href}>
+          <PersonMark contactId={rec.contact_id} name={rec.name} photoUrl={photoUrl} company={company} />
+        </PersonPhoto>
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            {href ? (
-              <Link href={href} className="min-w-0 text-base font-medium break-words text-ink underline-offset-4 hover:underline">
-                {rec.name}
-              </Link>
-            ) : (
-              <span className="min-w-0 text-base font-medium break-words text-ink">{rec.name}</span>
-            )}
+            <PersonName href={href} name={rec.name} className="text-base" />
             {who && <span className="min-w-0 text-sm text-muted-foreground">{who}</span>}
           </div>
           {why && <p className="text-[0.9375rem] leading-snug text-muted-foreground">{why}</p>}
@@ -215,78 +334,10 @@ export const PersonRow = memo(function PersonRow({
           >
             <div className="space-y-3 pt-3 pb-1 @lg:pl-14">
               {rec.suggested_action && <p className="text-[0.9375rem] leading-snug font-medium">Next: {rec.suggested_action}</p>}
-              {sent && <SentLine name={rec.name} maybe={sent.maybe} at={formatSentAt(sent.at)} />}
-              {contactId && (
-                <PersonActions
-                  contactId={contactId}
-                  name={rec.name}
-                  suggestedAction={rec.suggested_action}
-                  mode={mode}
-                  setMode={setMode}
-                  draftButton={
-                    <ChatButton onClick={() => void openDraft()} disabled={drafting}>
-                      {drafting ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
-                      {/* A phone's panel is too narrow for the whole label beside the other two buttons. */}
-                      {drafting ? (
-                        <span>
-                          Draft<span className="hidden @[22rem]:inline">ing…</span>
-                        </span>
-                      ) : draft ? (
-                        "See draft"
-                      ) : (
-                        <span>
-                          Draft<span className="hidden @[22rem]:inline"> message</span>
-                        </span>
-                      )}
-                    </ChatButton>
-                  }
-                  draft={
-                    draft && (
-                      <DraftEditor
-                        initial={draft}
-                        subject={subject}
-                        name={rec.name}
-                        onSave={saveDraft}
-                        onClose={() => setMode("idle")}
-                        actions={
-                          messageId && !sent
-                            ? (text) => (
-                                <SendEmailButton
-                                  onClick={() => {
-                                    setSendBody(text);
-                                    setSendOpen(true);
-                                  }}
-                                />
-                              )
-                            : undefined
-                        }
-                      />
-                    )
-                  }
-                />
-              )}
+              {rec.contact_id && <PersonTools person={person} contactId={rec.contact_id} onResume={onOpen} />}
             </div>
           </div>
         </div>
-      )}
-      {messageId && contactId && (
-        <GmailSendDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          messageId={messageId}
-          contactId={contactId}
-          name={rec.name}
-          body={sendBody}
-          subject={subject || undefined}
-          onSent={(at, maybe) => {
-            setSent({ at, maybe });
-            setMode("idle");
-          }}
-          onUndone={() => {
-            setSent(null);
-            setMode("draft");
-          }}
-        />
       )}
     </div>
   );

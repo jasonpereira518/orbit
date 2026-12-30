@@ -11,8 +11,22 @@
  * component pulled the whole rail into those pages' bundles.
  * Open is wide enough for a title to wrap to two lines; closed is room for one icon button.
  */
-export const RAIL_OPEN_WIDTH = 224;
-export const RAIL_CLOSED_WIDTH = 48;
+export const RAIL_OPEN_WIDTH = 252;
+export const RAIL_CLOSED_WIDTH = 56;
+
+/**
+ * The page's box and the white panel's, shared by the page and its loading placeholder so the
+ * load doesn't jump. On a phone the panel runs edge to edge (`-mx-4` undoes the shell's gutter)
+ * and down behind the floating nav; its bottom padding is what clears the raised Capture button,
+ * safe area included. Measured at 375x812: page top 89px, Capture top 720px.
+ *
+ * Under 500px tall (a landscape phone, 200% zoom) the shell scrolls instead of fitting the
+ * viewport (app-shell.tsx), and a viewport-relative height left the thread 0px tall.
+ */
+export const CHAT_PAGE_FRAME =
+  "flex h-[calc(100dvh-5.5625rem)] min-h-0 flex-col gap-4.5 max-md:-mx-4 md:h-[calc(100dvh-4rem)] [@media(max-height:500px)]:h-[30rem]";
+export const CHAT_PANEL_FRAME =
+  "panel flex min-h-0 w-full flex-1 flex-row overflow-hidden pb-[calc(5.8125rem+env(safe-area-inset-bottom))] shadow-md max-md:rounded-t-3xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 md:pb-0 [@media(max-height:500px)]:pb-0";
 
 export const RAIL_OPEN_KEY = "orbit:chat-rail-open";
 

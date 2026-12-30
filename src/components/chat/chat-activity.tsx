@@ -143,13 +143,13 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
               <div className="flex flex-col items-center gap-2 px-3 pb-3 sm:flex-row sm:items-start sm:gap-4">
                 <ol className="w-full min-w-0 flex-1 space-y-1.5 pl-[1.4rem]">
                   {steps.map((step) => (
-                    <li key={step.id} className="relative text-xs leading-snug text-muted-foreground">
+                    <li key={step.id} className="relative text-sm leading-snug text-muted-foreground">
                       {step.status === "done" ? (
-                        <Check className="absolute -left-[1.15rem] top-px size-3.5 text-primary" aria-hidden="true" />
+                        <Check className="absolute -left-[1.25rem] top-0.5 size-3.5 text-primary" aria-hidden="true" />
                       ) : (
                         <CircleDashed
                           className={cn(
-                            "absolute -left-[1.15rem] top-px size-3.5 text-muted-foreground",
+                            "absolute -left-[1.25rem] top-0.5 size-3.5 text-muted-foreground",
                             !reduceMotion && "animate-spin [animation-duration:2.5s]"
                           )}
                           aria-hidden="true"
@@ -192,9 +192,9 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
         onClick={() => setFinalOpen((v) => !v)}
         aria-expanded={finalOpen}
         // One quiet line once the work is done: the answer comes first, the how is a click away.
-        className="group relative -mx-1 inline-flex max-w-full tap-target items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
+        className="relative -mx-1 -mb-1.5 flex min-h-7 w-fit max-w-full tap-target items-center gap-1.75 rounded-md px-1 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none"
       >
-        <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        <Check className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate">{summary}</span>
         <ChevronDown
           className={cn("size-3.5 shrink-0 transition-transform", finalOpen && "rotate-180")}
@@ -211,9 +211,9 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
             transition={{ duration: DUR.slow, ease: EASE_HOUSE }}
             className="overflow-hidden"
           >
-            <ol className="mt-2 space-y-2 border-l border-border/70 pl-3">
+            <ol className="mt-3 mb-1 space-y-2 border-l border-border/70 pl-3">
               {steps.map((step) => (
-                <li key={step.id} className="text-xs text-muted-foreground">
+                <li key={step.id} className="text-sm text-muted-foreground">
                   <span className="text-foreground/80">{step.label}</span>
                   {typeof step.ms === "number" && (
                     <span className="text-muted-foreground-subtle"> · {formatMs(step.ms)}</span>
@@ -230,14 +230,14 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
                           <IntentLink
                             key={`${step.id}-${ref.id}`}
                             href={`/contacts/${ref.id}`}
-                            className="rounded-full bg-muted/60 px-2 py-0.5 text-2xs text-foreground/80 transition-colors hover:bg-muted hover:text-foreground"
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80 transition-colors hover:text-foreground"
                           >
                             {ref.name}
                           </IntentLink>
                         ) : (
                           <span
                             key={`${step.id}-${ref.id}`}
-                            className="rounded-full bg-muted/60 px-2 py-0.5 text-2xs text-foreground/80"
+                            className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground/80"
                           >
                             {ref.name}
                           </span>
@@ -256,7 +256,7 @@ export function ChatActivity({ steps, state, variant = "full", answerStarted = f
 }
 
 
-/** "Looked at 9 contacts · 4.2s" — built only from steps that reported real numbers. */
+/** "Looked at 9 contacts" — built only from steps that reported real numbers. */
 function summarise(steps: ChatStep[]): string {
   const ranked = steps.some((step) => step.kind === "rank");
   const people = new Set<string>();
@@ -269,22 +269,8 @@ function summarise(steps: ChatStep[]): string {
       if (ref.kind === "contact") people.add(ref.id);
     }
   }
-  // Real elapsed time: the latest finish. Stages overlap, so summing them overstated it.
-  // Rows saved before steps carried `at` show no time rather than that sum.
-  const total = steps.reduce(
-    (latest, step) =>
-      step.at === undefined || step.ms === undefined ? latest : Math.max(latest, step.at + step.ms),
-    0
-  );
-
-  const parts: string[] = [];
-  if (people.size > 0) {
-    parts.push(`Looked at ${people.size} ${people.size === 1 ? "contact" : "contacts"}`);
-  } else {
-    parts.push(`${steps.length} ${steps.length === 1 ? "step" : "steps"}`);
-  }
-  if (total > 0) parts.push(formatMs(total));
-  return parts.join(" · ");
+  if (people.size > 0) return `Looked at ${people.size} ${people.size === 1 ? "contact" : "contacts"}`;
+  return `${steps.length} ${steps.length === 1 ? "step" : "steps"}`;
 }
 
 function formatMs(ms: number): string {

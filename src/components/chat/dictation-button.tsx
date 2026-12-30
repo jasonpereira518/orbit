@@ -114,7 +114,7 @@ export function DictationButton({
       title={listening ? undefined : "Dictate"}
       onClick={(e) => onToggle(e.detail === 0 ? "keyboard" : "pointer")}
       className={cn(
-        "relative size-9 shrink-0 overflow-visible rounded-full text-muted-foreground",
+        "relative size-10 shrink-0 overflow-visible rounded-full text-muted-foreground",
         "transition-colors",
         state === "requesting" && "pointer-events-none",
         // Solid, not a tint: at a glance the only question that matters is "is it on?".
@@ -182,7 +182,7 @@ export function DictationButton({
           initial={false}
           transition={{ duration: reduced ? 0 : DUR.fast, ease: EASE_HOUSE }}
         >
-          <Mic className="size-4" />
+          <Mic className="size-4.5" />
         </motion.span>
       )}
     </Button>

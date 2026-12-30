@@ -3,6 +3,7 @@ import {
   CONSTELLATION_STAGE_HEIGHT,
 } from "@/components/graph/constellation-loading";
 import { ChatRailPlaceholder } from "@/components/chat/chat-rail-placeholder";
+import { CHAT_PAGE_FRAME, CHAT_PANEL_FRAME } from "@/lib/chat-rail-pref";
 import { LoadingRegion } from "@/components/ui/loading-region";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -367,59 +368,32 @@ export function NoteBatchResultSkeleton() {
 }
 
 /**
- * The bordered message panel alone — shared by the route-level `ChatPageSkeleton`
- * (page hasn't rendered yet) and `chat-panel-lazy.tsx`'s dynamic-import fallback
- * (page's own header already rendered; only the client chat bundle is still
- * loading). Takes a `className` so each caller supplies its own sizing instead
- * of duplicating this markup with a different height rule.
+ * The chat panel alone — shared by the route-level `ChatPageSkeleton` (page hasn't rendered
+ * yet) and `chat-panel-lazy.tsx`'s dynamic-import fallback (page's own header already
+ * rendered; only the client chat bundle is still loading). It draws a new chat, which is what
+ * opens: the list, the message box and its three questions, at their real heights.
  */
-export function ChatPanelSkeleton({ className }: { className?: string }) {
+export function ChatPanelSkeleton() {
   return (
-    <div
-      className={cn(
-        "flex min-h-0 flex-row overflow-hidden rounded-2xl border border-border/70",
-        className,
-      )}
-    >
+    <div className={CHAT_PANEL_FRAME}>
       <ChatRailPlaceholder />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-4 py-3">
-        <Skeleton className="h-8 w-20" />
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="h-3 w-56 max-w-full" />
+        <div className="flex min-h-12.5 shrink-0 items-center justify-end px-4 pt-2 md:px-6.5 md:pt-4">
+          <Skeleton className="h-8 w-24 rounded-[10px]" />
         </div>
-        <Skeleton className="h-8 w-24" />
-        <Skeleton className="h-8 w-20" />
-      </div>
-      <div className="min-h-0 flex-1 basis-0 overflow-hidden p-4">
-        <div className="mx-auto w-full max-w-3xl space-y-4">
-          <div className="flex justify-end">
-            <Skeleton className="h-12 w-2/3 rounded-2xl" />
-          </div>
-          <div className="flex justify-start">
-            <Skeleton className="h-24 w-4/5 rounded-2xl" />
-          </div>
-          <div className="flex justify-end">
-            <Skeleton className="h-10 w-1/2 rounded-2xl" />
+        <div className="min-h-0 flex-1" />
+        <div className="shrink-0 px-3 pb-3 md:px-6.5 md:pb-5">
+          <div className="mx-auto max-w-3xl space-y-2.5">
+            <Skeleton className="h-14 w-full rounded-[1.75rem]" />
+            {/* Drawn here, not imported: this file also serves the marketing pages, which must
+                not pick up the chat's code. In step with `suggestion-cards.tsx`. */}
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              <Skeleton className="h-9 w-52 rounded-full" />
+              <Skeleton className="h-9 w-44 rounded-full" />
+              <Skeleton className="h-9 w-48 rounded-full" />
+            </div>
           </div>
         </div>
-      </div>
-      <div className="shrink-0 space-y-2 border-t border-border/60 p-4">
-        <div className="mx-auto max-w-3xl space-y-2.5">
-          <Skeleton className="h-14 w-full rounded-lg" />
-          {/* The suggestion pills, at their real height. Fixed on purpose: the composer
-              footer is `shrink-0` above a message list with no floor, so a placeholder of
-              the wrong height hands the panel a different layout than the one that swaps in
-              — the failure GraphPageSkeleton's comment below records. Kept in step with
-              `PILL_BOX` in components/chat/suggestion-cards.tsx. */}
-          <div className="flex gap-2 overflow-hidden">
-            <Skeleton className="h-8 w-52 shrink-0 rounded-full" />
-            <Skeleton className="h-8 w-44 shrink-0 rounded-full" />
-            <Skeleton className="h-8 w-56 shrink-0 rounded-full" />
-          </div>
-        </div>
-      </div>
       </div>
     </div>
   );
@@ -503,14 +477,13 @@ export function CapturePageSkeleton() {
 
 export function ChatPageSkeleton() {
   return (
-    // Same phone height as the chat page itself, so the load doesn't jump.
-    <LoadingRegion label="Loading chat" className="flex h-[calc(100dvh-11.375rem-env(safe-area-inset-bottom))] min-h-0 flex-col gap-5 md:h-[calc(100dvh-4rem)]">
-      <div className="shrink-0 space-y-2">
-        <Skeleton className="h-9 w-64" />
+    <LoadingRegion label="Loading chat" className={CHAT_PAGE_FRAME}>
+      <div className="shrink-0 space-y-2 max-md:px-4">
+        <Skeleton className="h-9 w-64 sm:h-11 sm:w-96" />
         {/* The page hides its subtitle on phones. */}
         <Skeleton className="hidden h-4 w-80 max-w-full sm:block" />
       </div>
-      <ChatPanelSkeleton className="flex-1" />
+      <ChatPanelSkeleton />
     </LoadingRegion>
   );
 }
