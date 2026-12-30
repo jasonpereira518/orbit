@@ -4,7 +4,9 @@ import { join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import type { ContactJobChangeKind } from "@/db/schema";
 import type { FieldSources } from "@/lib/contact-fields";
+import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { DEMO_SOURCE } from "@/lib/demo-data/seed";
 import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
@@ -14,6 +16,8 @@ import {
   mayQuote,
   SAMPLE_SOURCE,
   sharedFields,
+  sharedJobMove,
+  sharedJobSignal,
   sharedReminder,
   sharedSummary,
   textClassOf,
@@ -66,6 +70,35 @@ describe("conversation text", () => {
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma" })), "Joined Figma");
   });
 
+  it("tells only the new half of a job move", () => {
+    // Every kind, so a new one or a change of wording has to be looked at here.
+    const kinds: Record<ContactJobChangeKind, true> = { joined: true, left: true, title_change: true };
+    const olds = ["Heldco", "Heldco (UK)", "The Held (from Old) Co", "Held (was Older)", "Held: Co", "Joined Held"];
+    const news = ["Newco", "Newco (UK) Ltd", "Newco (EMEA) (Sales)"];
+    for (const kind of Object.keys(kinds) as ContactJobChangeKind[])
+      for (const fromOrg of kind === "left" ? olds : [null, ...olds])
+        for (const fromTitle of [null, "Held Analyst", "Held (Interim)", "Held Lead (was Held Intern)"])
+          for (const toOrg of news)
+            for (const toTitle of kind === "joined" ? [null, "Lead", "Lead (UK)"] : ["Lead", "Lead (UK)"]) {
+              const move = kind === "left" ? { toOrg: null, toTitle: null } : { toOrg, toTitle };
+              const full = jobChangeSentence({ kind, fromOrg, fromTitle, ...move });
+              const want = kind === "left" ? "Left their last job" : jobChangeSentence({ kind, fromOrg: null, fromTitle: null, ...move });
+              assert.equal(sharedJobMove(full), want, full);
+              assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: full })), want);
+            }
+    // A new employer that reads like an old one loses its end, never the other way round.
+    assert.equal(sharedJobMove("Joined Newco (from Labs) (from Heldco)"), "Joined Newco");
+    for (const other of ["Moved from Heldco to Newco", "New role at Heldco", "", null]) assert.equal(sharedJobMove(other), null);
+  });
+
+  it("names a job signal's company only when the person may be shown there", () => {
+    const signal = { title: "2 new roles at Acme, Inc.", body: "Ada works there — Intern, Analyst" };
+    const quiet = { title: "New roles where Ada works", body: null };
+    assert.deepEqual(sharedJobSignal(signal, { name: "Ada", company: "Acme" }), signal);
+    for (const company of [null, "", "Newco"]) assert.deepEqual(sharedJobSignal(signal, { name: "Ada", company }), quiet);
+    assert.deepEqual(sharedJobSignal({ title: "Acme is hiring", body: "x" }, { name: "Ada", company: "Acme" }), quiet);
+  });
+
   it("quotes only the classes Orbit, the person or a calendar wrote", () => {
     for (const [want, over, quotable] of [
       ["note", { source: "capture" }, true],
@@ -97,6 +130,7 @@ describe("conversation text", () => {
     assert.equal(isPassageSource(row({ source: null, interactionType: "email" })), false);
     assert.equal(isPassageSource(row({ source: "mcp", externalId: "email-send:1:2" })), false);
     assert.equal(isPassageSource(row({ source: "google_calendar" })), false);
+    assert.equal(isPassageSource(row({ source: null, interactionType: "job_change" })), false);
   });
 });
 

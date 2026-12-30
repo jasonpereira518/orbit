@@ -261,6 +261,7 @@ export async function loadNotificationPanel(
     urgency: "due" | "upcoming" | "info";
     reminderId?: string;
     suggestionId?: string;
+    suggestionType?: string;
     suggestedReminderId?: string;
     contactId?: string | null;
     /** Feedback replies only: the reply carried a thank-you that's still wrapped. */
@@ -370,6 +371,7 @@ export async function loadNotificationPanel(
       dueAt: null,
       urgency: "info",
       suggestionId: s.id,
+      suggestionType: s.suggestionType,
       contactId: related[0] ?? null,
     });
   }

@@ -8,8 +8,11 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
-import { MAILBOX_CONTACT_SOURCES, sharedFields, SHARED_STAMPS, type PersonRow } from "@/lib/assistants/share-rules";
+import { MAILBOX_CONTACT_SOURCES, sharedFields, sharedJobSignal, SHARED_STAMPS, unstampedIsHeld, type PersonRow } from "@/lib/assistants/share-rules";
 import { asStored, FIELD_KEYS, type FieldColumn } from "@/lib/contact-fields";
+import { JOB_CHANGE_SUGGESTION_TYPE } from "@/lib/job-changes";
+import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
+import { followUpDetail } from "@/lib/notification-panel";
 import type { ToolSurface } from "@/lib/tools/registry";
 
 /* ------------------------------------------------------------------ people ----- */
@@ -55,8 +58,8 @@ const listOf = (values: readonly string[]) => sql.join(values.map((v) => sql`${v
 export const sharedColumn: FieldColumn = (key, value, person = "contacts") => {
   const table = sql.identifier(person);
   const stamp = sql`nullif(${table}.field_sources -> ${key}::text ->> 's', '')`;
-  const unstamped =
-    key === "email" ? value : sql`case when ${table}.source in (${listOf(MAILBOX_CONTACT_SOURCES)}) then null else ${value} end`;
+  const heldFrom = MAILBOX_CONTACT_SOURCES.filter((source) => unstampedIsHeld(source, key));
+  const unstamped = heldFrom.length ? sql`case when ${table}.source in (${listOf(heldFrom)}) then null else ${value} end` : value;
   return sql`(case when ${stamp} is null then ${unstamped} when ${stamp} in (${listOf(SHARED_STAMPS)}) then ${value} end)`;
 };
 
@@ -72,3 +75,36 @@ export async function peopleFor<T extends object>(
 
 /** The same choice for a reader that takes a `FieldColumn`. */
 export const fieldsFor = (surface: ToolSurface): FieldColumn => (surface === "chat" ? asStored : sharedColumn);
+
+/* ---------------------------------------------------------------- the bell ----- */
+
+type BellItem = {
+  kind: string;
+  title: string;
+  body: string | null;
+  contactId?: string | null;
+  suggestionType?: string;
+  contactTitle?: string | null;
+  company?: string | null;
+};
+
+/** Notification rows whose words were written from a person's details, in words that may be shared. */
+export async function sharedBellItems<T extends BellItem>(userId: string, items: readonly T[]): Promise<T[]> {
+  const ids = [...new Set(items.flatMap((item) => item.contactId ?? []))];
+  const db = await getDb();
+  const rows = ids.length
+    ? await db.query.contacts.findMany({
+        where: and(eq(contacts.userId, userId), inArray(contacts.id, ids)),
+        columns: { id: true, fullName: true, preferredName: true, title: true, company: true, source: true, fieldSources: true },
+      })
+    : [];
+  const people = new Map(rows.map((r) => [r.id, sharedFields(r)]));
+  return items.map((item) => {
+    const person = people.get(item.contactId ?? "");
+    const [title, company] = [person?.title ?? null, person?.company ?? null];
+    if (item.kind === "follow_up") return { ...item, contactTitle: title, company, body: followUpDetail(title, company) };
+    if (item.suggestionType === JOB_CHANGE_SUGGESTION_TYPE) return { ...item, body: "A good moment to congratulate them." };
+    if (item.suggestionType !== JOB_SIGNAL_SUGGESTION_TYPE) return item;
+    return { ...item, ...sharedJobSignal(item, { name: person?.preferredName?.trim() || person?.fullName || "someone you know", company }) };
+  });
+}

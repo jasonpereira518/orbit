@@ -117,7 +117,8 @@ export async function whoToTalkTo(
   // in one grouped read rather than one per row.
   const knownAtCompany = await contactsPerCompany(
     userId,
-    roster.flatMap((row) => companyMatchKeys(row.company))
+    roster.flatMap((row) => companyMatchKeys(row.company)),
+    shown
   );
 
   const kind = event.kind ?? eventKindOf(event);
@@ -194,21 +195,24 @@ function eventIsUpcoming(event: EventRecord): boolean {
 
 async function contactsPerCompany(
   userId: string,
-  keys: string[]
+  keys: string[],
+  shown: FieldColumn
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const unique = [...new Set(keys.filter(Boolean))];
   if (unique.length === 0) return out;
   const db = await getDb();
+  const company = shown("company", sql`contacts.company`);
+  const companyKey = sql`trim(regexp_replace(regexp_replace(lower(${company}), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g'))`;
 
   const rows = rowsOf<{ key: string; n: string | number }>(
     await db.execute(sql`
-      SELECT trim(${sql.raw("regexp_replace(regexp_replace(lower(company), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g')")}) AS key,
+      SELECT ${companyKey} AS key,
              COUNT(*) AS n
         FROM contacts
        WHERE user_id = ${userId}
-         AND company IS NOT NULL
-         AND trim(${sql.raw("regexp_replace(regexp_replace(lower(company), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g')")})
+         AND ${company} IS NOT NULL
+         AND ${companyKey}
              IN (${sql.join(
                unique.map((key) => sql`${key}`),
                sql`, `

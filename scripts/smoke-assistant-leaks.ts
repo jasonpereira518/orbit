@@ -18,24 +18,32 @@ import "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
+  aiSuggestions,
   contactBriefs,
+  contactOpportunities,
   contacts,
   emailEvents,
   emailThreads,
   eventAttendees,
   events,
   interactions,
+  jobFeedSources,
+  jobPostings,
   meetingSessions,
   meetingTranscriptSegments,
   noteBatches,
   recommendations,
   userSettings,
 } from "../src/db/schema";
+import { buildRecentDiscussions } from "../src/lib/contact-brief";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
 import { attendeeIdentityKey } from "../src/lib/events/identity";
 import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store";
+import { detectJobChanges, loadJobBaseline, recordJobChanges } from "../src/lib/job-changes";
+import { jobCompanyBucketKey, jobCompanyKeys } from "../src/lib/jobs/company-match";
+import { matchJobPostings } from "../src/lib/jobs/matcher";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from "../src/lib/tools/registry";
@@ -43,6 +51,7 @@ import { ensureUserSettings } from "../src/lib/user-settings";
 
 const USER = "smoke-assistant-leaks-user";
 const HOUR = 3_600_000;
+const FEED = "smoke-assistant-leaks.feed";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -138,6 +147,7 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
   },
   signatureTitle: signature("Grace Hopper", { company: "Acme" }, "title"),
   signatureCompany: signature("Alan Turing", { title: "Analyst" }, "company"),
+  oldEmployer: signature("Katherine Johnson", { title: "Analyst" }, "company"),
   inboxTitle: async (marker, kind) => {
     const db = await getDb();
     const email = "mary@shelley.example";
@@ -179,6 +189,7 @@ const NEVER_SHARED = [
   "captureText",
   "signatureTitle",
   "signatureCompany",
+  "oldEmployer",
   "inboxTitle",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
@@ -204,7 +215,7 @@ function argsFor(name: string): unknown[] {
     search_contacts: [{ query: "Ada" }, ...mailPeople.map((p) => ({ query: p.name }))],
     get_contact: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
     who_do_i_know_at: [{ company: "Acme" }],
-    get_timeline: [{ contactId, limit: 20 }],
+    get_timeline: [{ contactId, limit: 20 }, { contactId: people.oldEmployer.id }],
     find_path_to: [{ target: "Acme" }, ...mailPeople.map((p) => ({ target: p.name }))],
     query_contacts: [{}, { companies: ["Acme"] }, { group_by: "company" }],
     query_interactions: [
@@ -217,6 +228,7 @@ function argsFor(name: string): unknown[] {
     get_event_roster: [{ eventId }],
     who_to_talk_to: [{ eventId }, { eventId: ids.summit }],
     events_with_contact: [{ contactId }],
+    what_needs_attention: [{ limit: 15 }],
     get_dossier: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
   };
   return map[name] ?? [{}];
@@ -262,8 +274,43 @@ const PEOPLE_TOOLS: Array<[tool: string, args: (person: { id: string; name: stri
   ["get_dossier", (p) => ({ contactId: p.id }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
 ];
 
+/** An open role at `company`, and `contactId` watched for one. */
+async function opening(company: string, title: string, contactId: string) {
+  const db = await getDb();
+  const day = new Date(Date.now() - 24 * HOUR);
+  await db.insert(contactOpportunities).values({ userId: USER, contactId, kind: "internship", label: "an internship", status: "open", createdBy: "ai" });
+  await db.insert(jobPostings).values({
+    sourceId: FEED, externalId: title, companyName: company, companyKey: jobCompanyBucketKey(jobCompanyKeys(company)!), title,
+    url: "https://jobs.example", datePosted: day, dateUpdated: day,
+  });
+}
+
+/** Job news about people whose employer came out of mail: openings there, then one of them moves on. */
+async function jobNews() {
+  const db = await getDb();
+  await db.insert(jobFeedSources).values({ id: FEED, label: "Smoke", url: "https://jobs.example", season: "Summer 2027" });
+  await opening("Acme, Inc.", "Openrole Intern", ids.contact);
+  await opening(markers.signatureCompany, "Heldrole Intern", people.signatureCompany.id);
+  await opening(markers.oldEmployer, "Oldrole Intern", people.oldEmployer.id);
+  await matchJobPostings();
+  const mover = people.oldEmployer.id;
+  const now = new Date();
+  await recordJobChanges(
+    USER,
+    mover,
+    detectJobChanges(await loadJobBaseline(USER, mover), [
+      { kind: "role", organization: "Newco", title: "Lead", fieldOfStudy: null, location: null, description: null, startYear: now.getFullYear(), startMonth: now.getMonth() + 1, endYear: null, endMonth: null, isCurrent: true },
+    ]),
+    { source: "web" }
+  );
+  const theirs = await db.query.interactions.findMany({ where: eq(interactions.contactId, mover) });
+  await db.insert(contactBriefs).values({ contactId: mover, userId: USER, standing: "Warm.", recentDiscussions: buildRecentDiscussions(theirs) });
+}
+
 async function clear() {
   const db = await getDb();
+  await db.delete(jobFeedSources).where(eq(jobFeedSources.id, FEED));
+  await db.delete(aiSuggestions).where(eq(aiSuggestions.userId, USER));
   await db.delete(emailThreads).where(eq(emailThreads.userId, USER));
   await db.delete(meetingSessions).where(eq(meetingSessions.userId, USER));
   await db.delete(noteBatches).where(eq(noteBatches.userId, USER));
@@ -319,6 +366,7 @@ async function seed() {
   ids.summit = summit.id;
   const guests = Object.values(people).map((p) => ({ fullName: p.name, email: p.email, company: null, title: null, linkedinUrl: null, xHandle: null }));
   await upsertEventAttendees(USER, summit.id, guests.map((g) => ({ ...g, identityKey: attendeeIdentityKey(g)! })), "csv");
+  await jobNews();
   // A brief that quotes every conversation, and one line about a row that does not exist.
   await db.insert(contactBriefs).values({
     contactId: contact.id,
@@ -367,7 +415,8 @@ async function main() {
   check("get_timeline gives no notes text on mcp", !timeline.includes(" notes"));
 
   const listed = answer("query_interactions") as { total: number; rows: unknown[] };
-  const planted = rows.length + Object.keys(people).length;
+  // Each planted row, a note about each person, and the one job move.
+  const planted = rows.length + Object.keys(people).length + 1;
   check("query_interactions still lists every conversation", listed.total === planted && listed.rows.length === planted, JSON.stringify(listed).slice(0, 300));
   check(
     "query_interactions rows keep their shape",
@@ -428,6 +477,39 @@ async function main() {
       const own = await call(tool, args(person), "chat");
       check(`Orbit's chat still reads ${kind} through ${tool}`, own.includes(person.name) && own.includes(markers[kind]), own.slice(0, 300));
     }
+
+  // --- job news about them -------------------------------------------------------------------
+
+  type Item = { kind: string; title: string; detail: string | null; contactId: string | null };
+  const news = async (contactId: string, surface: ToolSurface) =>
+    (JSON.parse(await call("what_needs_attention", { limit: 15 }, surface)) as { items: Item[] }).items
+      .filter((i) => i.kind === "suggestion" && i.contactId === contactId)
+      .map((i) => `${i.title} | ${i.detail ?? ""}`)
+      .sort();
+  const [alan, katherine] = [people.signatureCompany.id, people.oldEmployer.id];
+  for (const [what, contactId, want] of [
+    ["openings at a held company name neither it nor the roles", alan, ["New roles where Alan Turing works | "]],
+    ["nor once a job move has replaced it, and the move says only where to", katherine, ["Katherine joined Newco | A good moment to congratulate them.", "New roles where Katherine Johnson works | "]],
+    ["openings at a shared company read as they are stored", ids.contact, ["1 new role at Acme, Inc. | Ada Lovelace works there — Openrole Intern"]],
+  ] as const) {
+    const got = await news(contactId, "mcp");
+    check(`what_needs_attention: ${what}`, JSON.stringify(got) === JSON.stringify(want), JSON.stringify(got));
+  }
+  const [alanNews, katherineNews] = [(await news(alan, "chat")).join(), (await news(katherine, "chat")).join()];
+  check("Orbit's chat still reads the openings and the whole move",
+    alanNews.includes(`1 new role at ${markers.signatureCompany} | Alan Turing works there — Heldrole Intern`) && katherineNews.includes(`Joined Newco as Lead (from ${markers.oldEmployer})`),
+    `${alanNews} ${katherineNews}`);
+
+  for (const [tool, args] of [
+    ["get_contact", { contactId: katherine }],
+    ["get_timeline", { contactId: katherine }],
+    ["get_dossier", { contactId: katherine }],
+    ["query_interactions", { contactId: katherine }],
+  ] as const) {
+    const [mcp, chat] = [await call(tool, args, "mcp"), await call(tool, args, "chat")];
+    check(`${tool} says where they went and not where from`, mcp.includes("Joined Newco as Lead") && !mcp.includes("(from"), mcp.slice(0, 500));
+    check(`Orbit's chat still reads the whole move through ${tool}`, chat.includes(`Joined Newco as Lead (from ${markers.oldEmployer})`), chat.slice(0, 500));
+  }
 
   const answered = new Set(answers.filter((a) => !isEmpty(JSON.parse(a.text))).map((a) => a.tool));
   const empty = tools.map((t) => t.name).filter((name) => !answered.has(name));

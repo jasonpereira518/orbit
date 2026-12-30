@@ -31,12 +31,12 @@ import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
-import { fieldsFor, peopleFor } from "@/lib/assistants/share-data";
-import { mayQuote, sharedSummary } from "@/lib/assistants/share-rules";
+import { fieldsFor, peopleFor, sharedBellItems } from "@/lib/assistants/share-data";
+import { DERIVED_ORBIT_TYPE, mayQuote, sharedSummary } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
-import { followUpDetail, loadNotificationPanel } from "@/lib/notification-panel";
+import { loadNotificationPanel } from "@/lib/notification-panel";
 import { listConnectorConnections } from "@/lib/connectors/connections";
 import { listOpenOpportunities } from "@/lib/radar/opportunity-actions";
 import { LANE_OF_KIND, LANE_TITLES, leadReason } from "@/lib/radar/types";
@@ -65,10 +65,15 @@ async function sharedDiscussions(userId: string, contactId: string, discussions:
       eq(interactions.contactId, contactId),
       inArray(interactions.id, discussions.map((d) => d.interactionId))
     ),
-    columns: { id: true, interactionType: true, source: true, direction: true, externalId: true },
+    columns: { id: true, interactionType: true, source: true, direction: true, externalId: true, aiSummary: true },
   });
-  const quotable = new Set(rows.filter(mayQuote).map((r) => r.id));
-  return discussions.filter((d) => quotable.has(d.interactionId));
+  const quotable = new Map(rows.filter(mayQuote).map((r) => [r.id, r]));
+  return discussions.flatMap((d) => {
+    const row = quotable.get(d.interactionId);
+    // A job move is told by its new half alone, so its stored line is not quoted.
+    const line = row?.interactionType === DERIVED_ORBIT_TYPE ? sharedSummary(row) : d.line;
+    return row && line ? [{ ...d, line }] : [];
+  });
 }
 
 export const FEATURE_TOOLS: OrbitTool[] = [
@@ -452,20 +457,13 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     fields: { mcp: ["items", "dueCount", "problems"] },
     async run(userId, args: { limit: number }, ctx) {
       const panel = await loadNotificationPanel(userId, new Date(), { withAlerts: true });
-      const items = panel.items.slice(0, args.limit);
-      // A follow-up's line is the person's title and company, so it is made again from the shown ones.
-      const followUps = await peopleFor(
-        ctx.surface,
-        userId,
-        items.filter((i) => i.kind === "follow_up").map((i) => ({ item: i.id, contactId: i.contactId ?? null, title: i.contactTitle ?? null, company: i.company ?? null })),
-        (p) => p.contactId
-      );
-      const detailOf = new Map(followUps.map((p) => [p.item, followUpDetail(p.title, p.company)]));
+      const listed = panel.items.slice(0, args.limit);
+      const items = ctx.surface === "chat" ? listed : await sharedBellItems(userId, listed);
       return {
         items: items.map((item) => ({
           kind: item.kind,
           title: item.title,
-          detail: item.kind === "follow_up" ? (detailOf.get(item.id) ?? null) : item.body,
+          detail: item.body,
           due: item.dueAt,
           urgency: item.urgency,
           contactId: item.contactId ?? null,

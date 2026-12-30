@@ -5,6 +5,7 @@
  */
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
+import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
 import { isEmailDerived, isEmailReasonCode } from "@/lib/radar/email-text";
 import type { RadarEvidence, RadarProof, RadarProofTable, RadarReason } from "@/lib/radar/types";
 
@@ -80,8 +81,18 @@ export function mayQuote(row: Omit<ConversationRow, "aiSummary">): boolean {
   return CLASS_IS_QUOTABLE[textClassOf(row)] === true;
 }
 
+/**
+ * The new half of a job move, from the sentence `jobChangeSentence` wrote. The old half can be the
+ * contact's own field from before the move, and nothing recorded where that came from. Names may
+ * hold brackets of their own, so it is cut at the first place the old half could begin.
+ */
+export function sharedJobMove(sentence: string | null): string | null {
+  if (sentence?.startsWith("Left ")) return "Left their last job";
+  return /^(?:Joined .+?(?= \(from |$)|New role at .+?: .+?(?= \(was |$))/.exec(sentence ?? "")?.[0] ?? null;
+}
+
 export function sharedSummary(row: ConversationRow): string | null {
-  if (mayQuote(row)) return row.aiSummary;
+  if (mayQuote(row)) return row.interactionType === DERIVED_ORBIT_TYPE ? sharedJobMove(row.aiSummary) : row.aiSummary;
   const direction = DIRECTION_WORDS[row.direction ?? ""] ?? "";
   switch (textClassOf(row)) {
     case "mail":
@@ -94,7 +105,7 @@ export function sharedSummary(row: ConversationRow): string | null {
 }
 
 export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
-  return textClassOf(row) === "note";
+  return textClassOf(row) === "note" && row.interactionType !== DERIVED_ORBIT_TYPE;
 }
 
 /** `contacts.source` of people who came out of a mailbox. */
@@ -139,6 +150,22 @@ export function sharedFields<T extends PersonRow>(person: T): T {
     if (key in out && held) out[key] = null;
   }
   return out as T;
+}
+
+/** The title `matchJobPostings` writes, around the company it names. */
+const JOB_SIGNAL_TITLE = /^\d+ new roles? at (.+)$/;
+
+/**
+ * An opening where someone works, named only if that is where they may be shown to work now. The
+ * stored words follow the contact as it was, so a held company outlives the move that replaced it.
+ */
+export function sharedJobSignal(
+  signal: { title: string; body: string | null },
+  person: { name: string; company: string | null }
+): { title: string; body: string | null } {
+  const [named, shown] = [jobCompanyKeys(JOB_SIGNAL_TITLE.exec(signal.title)?.[1]), jobCompanyKeys(person.company)];
+  if (named && shown && companiesMatch(named, shown)) return { title: signal.title, body: signal.body };
+  return { title: `New roles where ${person.name} works`, body: null };
 }
 
 export type ReminderRow = {

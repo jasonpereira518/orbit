@@ -265,6 +265,7 @@
 @source "../lib/interest-progress-store.ts";
 @source "../lib/internal-auth.ts";
 @source "../lib/job-changes.ts";
+@source "../lib/jobs/company-match.ts";
 @source "../lib/join-notify.ts";
 @source "../lib/landing-intro.ts";
 @source "../lib/legal.ts";

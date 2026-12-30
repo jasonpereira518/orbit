@@ -66,7 +66,8 @@ const names = (rows: Array<{ name: string }>) => rows.map((r) => r.name).sort().
 async function theRule() {
   console.log("\nThe database holds what the rule holds");
   const db = await getDb();
-  const stamps = [...Object.keys(FIELD_SOURCE_TIER), "a_new_source", "", null];
+  // `undefined` is a stamp that names no source.
+  const stamps = [...Object.keys(FIELD_SOURCE_TIER), "a_new_source", "", undefined, null];
   const sources = [null, "linkedin", "email_intel", "inbound_mail"];
   const values = Object.fromEntries(FIELD_KEYS.map((k) => [k, `a ${k}`])) as Record<FieldKey, string>;
   const rows = await db
@@ -78,7 +79,7 @@ async function theRule() {
           userId: USER,
           fullName: `${stamp} on ${source}`,
           source,
-          fieldSources: stamp === null ? null : stamped(stamp, ...FIELD_KEYS),
+          fieldSources: stamp === null ? null : stamped(stamp as string, ...FIELD_KEYS),
         }))
       )
     )
@@ -238,6 +239,11 @@ async function atEvents() {
   const why = async (surface: ToolSurface) => by((await ask<Rows>("who_to_talk_to", { eventId: next.id }, surface)).people, "Mail Mo");
   const [own, theirs] = [await why("chat"), await why("mcp")];
   t.check("Orbit's chat says why, from the title and school", own?.title === "Founder" && Boolean(own.why?.includes("Runs their company")) && Boolean(own.why?.includes("You went to the same school")), JSON.stringify(own));
+  const reasons = async (surface: ToolSurface, name: string) => by((await ask<Rows>("who_to_talk_to", { eventId: next.id }, surface)).people, name)?.why ?? [];
+  await db.insert(eventAttendees).values(["Heldco", "Openco"].map((company) => ({ eventId: next.id, userId: USER, fullName: `Host at ${company}`, company, attendeeRole: "host" as const, identityKey: company })));
+  await db.update(contacts).set({ company: "Heldco", fieldSources: fromMail("company") }).where(eq(contacts.id, sam.id));
+  t.check("a held company is not counted among who they know there", !/You know/.test((await reasons("mcp", "Host at Heldco")).join()), JSON.stringify(await reasons("mcp", "Host at Heldco")));
+  t.check("  a shared one is, and Orbit's chat counts both", /You know 1/.test((await reasons("mcp", "Host at Openco")).join()) && /You know 1/.test((await reasons("chat", "Host at Heldco")).join()));
   t.check("an assistant gets neither the title nor a reason that rests on it", theirs?.title === null && theirs.why?.length === 1 && !JSON.stringify(theirs).includes("school"), JSON.stringify(theirs));
   await clear();
 }
