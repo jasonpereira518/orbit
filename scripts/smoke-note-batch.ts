@@ -15,12 +15,16 @@ process.env.CLERK_SECRET_KEY ||= "sk_test_smoke-note-batch";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { actionItems, contacts, interactionMentions, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
-import { dismissNoteReminderForUser, saveNoteBatch, undoNoteBatchForUser, type SaveNoteBatchInput } from "../src/lib/note-batch-save";
-import { isNearDuplicateReminder } from "../src/lib/note-batches";
+import { dismissNoteReminderForUser, saveNoteBatch as saveOnRealDay, undoNoteBatchForUser, type SaveNoteBatchInput, type SaveNoteBatchOptions } from "../src/lib/note-batch-save";
+import { isNearDuplicateReminder, planReminders } from "../src/lib/note-batches";
 import { hashSourceNote, isoDay } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
 const isoDayOf = (d: Date | string) => isoDay(new Date(d));
+
+/** The notes here are about Sept 1, 2026, and are saved that day unless a check says otherwise. */
+const saveNoteBatch = (userId: string, batch: SaveNoteBatchInput, opts: SaveNoteBatchOptions = {}) =>
+  saveOnRealDay(userId, batch, { today: new Date(2026, 8, 1, 12), ...opts });
 
 const USER = "smoke-note-batch-user";
 /** Somebody else entirely, whose contacts this user must never be able to link a note to. */
@@ -288,6 +292,29 @@ async function main() {
   );
   check("a resume of a batch that is not failed is refused", await saveNoteBatch(USER, fixed, { resumeBatchId: partialBatch!.id }).then(() => false, () => true));
 
+  // 6b. Two people who share a name, in one note.
+  {
+    const card = (company: string, email: string, days: number) => ({ notes: `Met Alex from ${company}`, parsed: { ...parsed("Alex", company, [], days), email }, createReminder: true, relationshipScore: 3, tagNames: [] });
+    const alexes = await saveNoteBatch(USER, {
+      ...input(""),
+      sourceText: "Met two Alexes", sourceHash: hashSourceNote("Met two Alexes"),
+      participants: [card("Stripe", "alex@stripe.com", 14), card("Figma", "alex@figma.com", 14)],
+      commitments: [{ ...input("").commitments[0]!, title: "Send Alex the deck", personName: "Alex" }],
+      mentions: [],
+    });
+    check("two people who share a name are two contacts", alexes.created === 2 && alexes.contactIds[0] !== alexes.contactIds[1]);
+    const due = await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, alexes.batchId)) });
+    const deck = due.find((r) => r.title === "Send Alex the deck");
+    check("  each gets their own follow-up", alexes.contactIds.every((id) => due.filter((r) => r.contactId === id && r !== deck).length === 1), JSON.stringify(due.map((r) => [r.title, r.contactId])));
+    check("  and a promise that could be either's is kept, pinned on neither", deck?.contactId === null, JSON.stringify(deck?.contactId));
+    const planned = planReminders({
+      anchorIso: "2026-09-01",
+      participants: [1, 2].map(() => ({ name: "Alex", actionItems: [], createReminder: true, followUpDays: 14, followUpTitle: null })),
+      commitments: [{ title: "Send Alex the deck", dueDateIso: isoDay(deck!.dueDate!), dateBasis: input("").commitments[0]!.dateBasis, personName: "Alex" }],
+    });
+    check("  and the Save button counts what the save writes", planned.length === due.length, `${planned.length} planned, ${due.length} saved`);
+  }
+
   // 7. Collision: an action item whose title collides with a dated commitment for the same
   //    contact (due dates within the collision window) must not also get its own window
   //    reminder — the item row stays with no reminder link, and since the commitment draft
@@ -436,6 +463,87 @@ async function main() {
     });
     const datedRems = await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, dated.batchId)) });
     check("near-dup: a dated draft is kept even beside an old one", datedRems.some((r) => r.title === "chat"), datedRems.map((r) => r.title).join(" | "));
+  }
+
+  // 10. A note about an older meeting. The follow-ups Orbit dates itself were counted from that
+  //     meeting, so they arrived already overdue, and moved a follow-up set for next month there too.
+  {
+    const oldNote = "August 30: coffee with Ben Ortiz and Lena Voss about the pilot.";
+    const nextMonth = new Date(2026, 9, 20, 12);
+    const [ben] = await db.insert(contacts).values({ userId: USER, fullName: "Ben Ortiz", nextFollowUpAt: nextMonth, followUpStatus: "pending" }).returning();
+    const save = (over: Partial<SaveNoteBatchInput["participants"][number]> = {}, source = oldNote) =>
+      saveNoteBatch(
+        USER,
+        {
+          sourceText: source,
+          sourceHash: hashSourceNote(source),
+          anchorIso: "2026-06-30",
+          anchorBasis: "note",
+          entryPoint: "capture",
+          participants: [
+            { notes: source, parsed: parsed("Ben Ortiz", null, [], 14), mergeContactId: ben.id, createReminder: true, relationshipScore: 3, tagNames: [], ...over },
+            { notes: source, parsed: parsed("Lena Voss", null, ["Send Lena the plan"], 30), createReminder: true, relationshipScore: 3, tagNames: [], ...over, mergeContactId: null },
+          ],
+          commitments: [],
+          skipped: { relative: 0, unverifiable: 0, past: 0 },
+        }
+      );
+    const out = await save();
+    const made = await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, out.batchId)) });
+    const due = (title: string) => { const r = made.find((m) => m.title === title); return r ? isoDayOf(r.dueDate!) : "none"; };
+    check("old note: the generic follow-up counts from today", due("Follow up with Ben Ortiz") === "2026-09-15", due("Follow up with Ben Ortiz"));
+    check("old note: so does an undated action item", due("Send Lena the plan") === "2026-09-15", due("Send Lena the plan"));
+    const review = planReminders({
+      anchorIso: "2026-06-30",
+      today: new Date(2026, 8, 1, 12),
+      participants: [
+        { name: "Ben Ortiz", actionItems: [], createReminder: true, followUpDays: 14, followUpTitle: null },
+        { name: "Lena Voss", actionItems: ["Send Lena the plan"], createReminder: true, followUpDays: 30, followUpTitle: null },
+      ],
+      commitments: [],
+    });
+    const days = (rows: Array<{ title: string; dueDate: Date | string | null }>) => rows.map((r) => `${r.title} ${isoDayOf(r.dueDate!)}`).sort().join(" | ");
+    check("old note: the review shows the dates the save writes", days(review) === days(made), `${days(review)} vs ${days(made)}`);
+    const benAfter = await db.query.contacts.findFirst({ where: eq(contacts.id, ben.id) });
+    check("old note: a follow-up already set for later is kept", isoDayOf(benAfter!.nextFollowUpAt!) === "2026-10-20", isoDayOf(benAfter!.nextFollowUpAt!));
+    const lena = await db.query.contacts.findFirst({ where: and(eq(contacts.userId, USER), eq(contacts.fullName, "Lena Voss")) });
+    check("old note: a new person's follow-up is ahead of today", isoDayOf(lena!.nextFollowUpAt!) === "2026-10-01", isoDayOf(lena!.nextFollowUpAt!));
+    // Saved again on another day, the same note still adds nothing.
+    await db.update(reminders).set({ status: "dismissed" }).where(eq(reminders.noteBatchId, out.batchId));
+    const again = await saveNoteBatch(
+      USER,
+      {
+        sourceText: oldNote, sourceHash: hashSourceNote(oldNote), anchorIso: "2026-06-30", anchorBasis: "note", entryPoint: "capture",
+        participants: [{ notes: oldNote, parsed: parsed("Ben Ortiz", null, [], 14), mergeContactId: ben.id, createReminder: true, relationshipScore: 3, tagNames: [] }],
+        commitments: [], skipped: { relative: 0, unverifiable: 0, past: 0 },
+      },
+      { today: new Date(2026, 8, 5, 12) }
+    );
+    check("old note: a re-paste on a later day creates no second reminder", again.remindersCreated === 0, String(again.remindersCreated));
+    // So does an undated promise, whose day the review counted from the day it was read.
+    const promised = (dueDateIso: string, today: Date) =>
+      saveNoteBatch(
+        USER,
+        {
+          sourceText: oldNote, sourceHash: hashSourceNote(oldNote), anchorIso: "2026-06-30", anchorBasis: "note", entryPoint: "capture", participants: [],
+          commitments: [{ title: "Send Ben the pilot proposal", description: null, rawDatePhrase: null, dueDateIso, yearInferred: false, personName: null, contactId: ben.id, actionKind: "task", confidenceScore: 75, sourceExcerpt: oldNote, dateBasis: "vague", anchorIso: "2026-06-30" }],
+          skipped: { relative: 0, unverifiable: 0, past: 0 },
+        } as SaveNoteBatchInput,
+        { today }
+      );
+    const first = await promised("2026-09-03", new Date(2026, 8, 1, 12));
+    const second = await promised("2026-09-07", new Date(2026, 8, 5, 12));
+    check("old note: nor does an undated promise, saved again", first.remindersCreated === 1 && second.remindersCreated === 0, `${first.remindersCreated}, ${second.remindersCreated}`);
+    // A follow-up due now, or late, is still the thing to do. An old note is no reason to put it off.
+    for (const set of [new Date(2026, 8, 1, 12), new Date(2026, 7, 20, 12)]) {
+      await db.update(contacts).set({ nextFollowUpAt: set }).where(eq(contacts.id, ben.id));
+      await save({}, `August 30: coffee with Ben Ortiz, ${set.getMonth()}.`);
+      const now = await db.query.contacts.findFirst({ where: eq(contacts.id, ben.id) });
+      check(`old note: a follow-up due ${isoDayOf(set)} is not put off`, isoDayOf(now!.nextFollowUpAt!) === isoDayOf(set), isoDayOf(now!.nextFollowUpAt!));
+    }
+    // Unattended (a Drive doc): nobody reviews it, so an old doc's undated tasks make no reminders.
+    const doc = await save({ fillOnly: true, createReminder: false }, "Old doc about the pilot.");
+    check("old note: an unattended import makes no reminder from it", doc.remindersCreated === 0, String(doc.remindersCreated));
   }
 
   await reset();

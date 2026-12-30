@@ -21,36 +21,15 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NotebookPen, X } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { useAppPulse } from "@/lib/app-pulse-store";
 import { createDismissStore } from "@/lib/dismissed-ids";
+import { noteDismissals, type EventNoteOffer, type NoteOffer } from "@/components/jobs/job-stack-hooks";
 import { cn } from "@/lib/utils";
 
-const noteDismissals = createDismissStore("orbit:meeting-note-dismissed:v1");
 /** Cards already shown in full on this device: from then on, the one-line form. */
 const noteSeen = createDismissStore("orbit:meeting-note-seen:v1");
 const FULL_CARD_MS = 10_000;
 /** An error or not-found page is not the moment to ask how a meeting went. */
 const NOT_ON_FAULT_PAGES = "[html:has([data-page-fault])_&]:hidden";
-
-type Pulse = NonNullable<ReturnType<typeof useAppPulse>["pulse"]>;
-export type NoteOffer = NonNullable<Pulse["unloggedMeeting"]>;
-export type EventNoteOffer = NonNullable<Pulse["unloggedEvent"]>;
-
-export function useMeetingNoteCard(): NoteOffer | null {
-  const { pulse } = useAppPulse();
-  noteDismissals.useVersion();
-  const meeting = pulse?.unloggedMeeting ?? null;
-  if (!meeting || noteDismissals.isDismissed(meeting.eventId)) return null;
-  return meeting;
-}
-
-export function useEventNoteCard(): EventNoteOffer | null {
-  const { pulse } = useAppPulse();
-  noteDismissals.useVersion();
-  const event = pulse?.unloggedEvent ?? null;
-  if (!event || noteDismissals.isDismissed(event.eventId)) return null;
-  return event;
-}
 
 /** Ids are uuids from two different tables, so one dismissal store serves both cards. */
 function NoteCardShell({

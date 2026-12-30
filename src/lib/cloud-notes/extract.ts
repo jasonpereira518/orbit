@@ -74,6 +74,8 @@ export type CloudExtractResult = {
   queued: { fileId: string; jobId: string }[];
   duplicates: { fileId: string; jobId: string }[];
   failed: { fileId: string; name: string; message: string }[];
+  /** The drive asked Orbit to slow down, so some of `failed` is worth another try. */
+  rateLimited?: boolean;
 };
 
 export type ExtractFile = Pick<CloudFile, "id" | "name"> & Partial<Pick<CloudFile, "webUrl" | "modifiedTime">>;
@@ -111,6 +113,7 @@ export async function extractCloudFiles(
         text = await readFileText(ctx, provider, file);
       } catch (err) {
         if (err instanceof ReauthRequiredError) throw cloudReadError(err, provider);
+        if (err instanceof DriveRateLimitedError) result.rateLimited = true;
         result.failed.push({ fileId: file.id, name: file.name, message: cloudReadError(err, provider).message });
         continue;
       }

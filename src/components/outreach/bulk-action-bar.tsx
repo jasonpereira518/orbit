@@ -101,7 +101,7 @@ export function BulkActionBar({
         for (const row of activeRows) {
           await markMessageAction({ messageId: row.messageId, status: "copied" });
         }
-        toast.success(`Copied ${activeRows.length} drafts`);
+        toast.success(`Copied ${activeRows.length} ${activeRows.length === 1 ? "draft" : "drafts"}`);
         refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
@@ -130,7 +130,7 @@ export function BulkActionBar({
             await markMessageAction({ messageId: row.messageId, status: "opened" });
           }
         }
-        toast.success(`Opened ${activeRows.length} apps`);
+        toast.success(`Opened ${activeRows.length} ${activeRows.length === 1 ? "app" : "apps"}`);
         refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.saveFailed));
@@ -226,11 +226,11 @@ export function BulkActionBar({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-border/70 bg-card p-2.5 shadow-xs">
+      <div className="flex flex-wrap items-center gap-2 panel p-2.5 shadow-xs">
         <span className="text-xs text-muted-foreground mr-1 font-medium">
           {selectedProspectIds.length} selected
         </span>
-        <Button size="sm" variant="outline" className="h-8 text-xs rounded-full" onClick={handleSelectAll} disabled={pending}>
+        <Button size="sm" variant="outline" onClick={handleSelectAll} disabled={pending}>
           Select all
         </Button>
         <MailMergeDialog
@@ -246,7 +246,6 @@ export function BulkActionBar({
         <Button
           size="sm"
           variant="outline"
-          className="h-8 text-xs rounded-full"
           onClick={handleCopyAll}
           disabled={pending || !activeRows.length}
         >
@@ -256,7 +255,6 @@ export function BulkActionBar({
         <Button
           size="sm"
           variant="outline"
-          className="h-8 text-xs rounded-full"
           onClick={handleOpenAll}
           disabled={pending || !activeRows.length}
         >
@@ -266,7 +264,6 @@ export function BulkActionBar({
         <Button
           size="sm"
           variant="outline"
-          className="h-8 text-xs rounded-full"
           onClick={() => setExportOpen(true)}
           disabled={pending || !activeRows.length}
         >
@@ -277,7 +274,7 @@ export function BulkActionBar({
           <Button
             size="sm"
             variant="outline"
-            className="h-8 text-xs rounded-full border-destructive/40 text-destructive hover:bg-destructive/10"
+            className="border-destructive/40 text-destructive hover:bg-destructive/10"
             onClick={openSendDialog}
             disabled={pending}
           >
@@ -296,13 +293,13 @@ export function BulkActionBar({
         pending={pending}
       />
       {dangerOpen && qualityNote && (
-        <p className="text-xs text-amber-700 dark:text-warning">{qualityNote}</p>
+        <p className="text-xs text-warning">{qualityNote}</p>
       )}
 
       <CampaignExportDialog
         open={exportOpen}
         onOpenChange={setExportOpen}
-        campaignName="Selected Outreach"
+        campaignName="Selected outreach"
         prospects={selectedProspectRows}
       />
     </div>

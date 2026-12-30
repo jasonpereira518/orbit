@@ -270,6 +270,30 @@ run(async () => {
       JSON.stringify(graphSignals.map((s) => `${s.kind}:${s.contactId}`))
     );
 
+    // Any logged move used to read "Recently joined": a new title there, or one found years late.
+    const reasonAfter = async (move: Partial<typeof contactCareerMoves.$inferInsert>) => {
+      await db.update(contactCareerMoves).set(move).where(eq(contactCareerMoves.contactId, maya.id));
+      const signals = await produceGraphOpportunities(USER, NOW, { targetKeys: new Map([["anthropic", 1]]), projects: [], steering, semanticMatches: semantic.byContact });
+      const path = signals.find((s) => s.kind === "warm_path" && s.contactId === maya.id);
+      return path?.kind === "warm_path" ? `${path.reasonText} | ${path.viaMove}` : "none";
+    };
+    const reasons = [
+      await reasonAfter({ kind: "title_change" }),
+      await reasonAfter({ kind: "joined", startedYear: NOW.getUTCFullYear() - 4 }),
+      await reasonAfter({ kind: "joined", startedYear: null }),
+    ];
+    // They have left since: the move is history, and the role that ended says so.
+    await db.update(contactExperiences).set({ isCurrent: false, endYear: NOW.getUTCFullYear() }).where(eq(contactExperiences.contactId, maya.id));
+    reasons.push(await reasonAfter({ kind: "title_change" }));
+    await db.update(contactExperiences).set({ isCurrent: true, endYear: null }).where(eq(contactExperiences.contactId, maya.id));
+    await reasonAfter({ kind: "joined" });
+    t.check("nobody is currently at a place they have left", reasons[3]!.startsWith("Previously at Anthropic"), reasons[3]);
+    t.check(
+      "only a job somebody has just started is one they recently joined",
+      reasons[0]!.startsWith("Currently at Anthropic") && reasons[1]!.startsWith("Currently at Anthropic") && reasons[2]!.startsWith("Recently joined Anthropic"),
+      JSON.stringify(reasons)
+    );
+
     console.log("\nend-to-end Radar v2 run, plays & page-data");
     await db.update(userSettings).set({ radarEnabledAt: ago(5) }).where(eq(userSettings.userId, USER));
     await claimRadarLease(USER, NOW);

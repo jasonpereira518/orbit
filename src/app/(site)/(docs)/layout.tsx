@@ -1,5 +1,13 @@
+import type { Metadata } from "next";
 import { MarketingDocShell } from "@/components/marketing/marketing-doc";
 import { isClerkConfigured, isDemoMode } from "@/lib/auth";
+import { SHARE_CARD } from "@/lib/share-card";
+
+/**
+ * Here rather than on the pages: any edit to the privacy or terms file counts as a change to the
+ * published text (`scripts/smoke-legal-pages.ts`), and this is not one.
+ */
+export const metadata: Metadata = { ...SHARE_CARD };
 
 /**
  * Shared chrome for the three marketing documents.

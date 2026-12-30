@@ -3,10 +3,11 @@
 import dynamic from "next/dynamic";
 import { useEffect, useSyncExternalStore } from "react";
 import { CONSTELLATION_STAGE_HEIGHT } from "@/components/graph/constellation-loading";
-import { predictSlowIntro } from "@/lib/graph/intro-choreography";
+import { introStartDelayMs, predictSlowIntro } from "@/lib/graph/intro-choreography";
 import { STAGE_INTRO_LAYER } from "@/lib/graph/stage-layers";
 import {
   beginIntro,
+  beginIntroUnlessReady,
   getIdleIntroRun,
   getIntroRun,
   isGraphChunkLoaded,
@@ -103,7 +104,9 @@ export function ConstellationIntro() {
             ? (navigator.hardwareConcurrency ?? null)
             : null,
       });
-      if (warp && reason) beginIntro(reason);
+      // A cold chunk alone only arms the intro: it starts if the chart is still not ready a
+      // moment later (`INTRO_COLD_GRACE_MS`), so a fast first visit never sees it.
+      if (warp && reason) beginIntroUnlessReady(reason, introStartDelayMs(reason));
     }
 
     // After decision one has read whether the chunk is cold. This host hydrates with the page
