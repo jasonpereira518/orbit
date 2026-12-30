@@ -302,9 +302,11 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
   if (id !== undefined) {
     const before = liveCards.get(id);
     if (before?.up && sameWords(before.card.problem, card.problem)) {
-      // Its answer is on the way, and a fresh card would lose it. A repeat with a button of its
-      // own is a newer failure.
-      if (isBusy(before.card.view().phase) && !problem.retry && !problem.fix) return id;
+      // Its answer is on the way, or is what the card says now, and a fresh card would lose it.
+      // Once that has gone the next one is a new card. A repeat with a button of its own is a
+      // newer failure.
+      const { phase } = before.card.view();
+      if ((isBusy(phase) || phase === "sent") && !problem.retry && !problem.fix) return id;
       // A parent may show the words its child already showed, without the code.
       if (problem.ref === undefined && !card.problem.ref) {
         card = createErrorCard({ ...problem, ref: before.card.problem.ref });

@@ -12,7 +12,7 @@
  *
  * Run: npx tsx scripts/smoke-error-toast.ts
  */
-import { registerHooks } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import { mock } from "node:test";
 import { parseHTML } from "linkedom";
 
@@ -27,6 +27,8 @@ g.localStorage = {
 g.window = page.window;
 g.self = page.window; // next/link looks for `requestIdleCallback` there
 g.document = page.document;
+// Orbit's own Button looks for these.
+for (const key of ["HTMLElement", "Element", "Node"]) g[key] = (page.window as unknown as Record<string, unknown>)[key];
 g.ResizeObserver = class {
   observe() {}
   disconnect() {}
@@ -217,6 +219,21 @@ async function sameWords() {
   answer(200);
   await wait();
   check("…so they see its answer", last().id === busy && phase() === "sent", phase());
+  before = calls.length;
+  check("a repeat doesn’t turn “Jason knows” back into the error", toast.error("Couldn’t save that") === busy && calls.length === before && phase() === "sent", phase());
+  toast.error("Couldn’t save that", { id: busy, retry });
+  check("…unless it has a Try again of its own", calls.length === before + 1 && phase() === "shown", phase());
+
+  reset();
+  answer = holdReport();
+  toast.error("Couldn’t save that");
+  void card().press();
+  answer(200);
+  await wait();
+  timeOut();
+  before = calls.length;
+  toast.error("Couldn’t save that");
+  check("once “Jason knows” has gone, the next one is a new card", calls.length === before + 1 && phase() === "shown", phase());
 
   reset();
   answer = holdReport();
@@ -654,6 +671,53 @@ async function drawing() {
   for (const root of mounted) root.unmount();
 }
 
+/** The pop-up asks every second and a half how the phone is doing, and hears of a failure each time. */
+async function scanningFromThePhone() {
+  console.log("pages the phone couldn’t send");
+  reset();
+  let poll: () => Promise<void> = async () => {};
+  Object.assign(page.window, {
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    setInterval: (fn: () => Promise<void>, ms: number) => { if (ms === 1500) poll = fn; return 1; },
+    clearInterval() {},
+  });
+  let phone: { error: string; ref: string } | null = null;
+  const nodeRequire = createRequire(__filename);
+  const actions = nodeRequire.resolve("../src/actions/scan.ts");
+  nodeRequire.cache[actions] = {
+    id: actions,
+    loaded: true,
+    exports: {
+      mintScanHandoffAction: async () => ({ ok: true, handoff: { token: "t", url: "/m/scan/t", svg: "<svg></svg>", expiresAtIso: new Date(Date.now() + 600_000).toISOString(), captureJobId: "job" } }),
+      watchScanHandoffAction: async () => ({ ok: true, watch: { state: "waiting", pages: 0, job: null, error: phone?.error ?? null, ref: phone?.ref ?? null } }),
+      cancelScanHandoffAction: async () => {},
+    },
+  } as unknown as NodeJS.Module;
+  const { ScanQrHandoff } = await import("../src/components/scan/scan-qr-handoff");
+  const host = page.document.createElement("div");
+  const root = createRoot(host as unknown as Element);
+  root.render(createElement(ScanQrHandoff, { onTranscript() {}, onCancel() {} }));
+  await wait(50);
+  const polls = async (n: number) => { for (let i = 0; i < n; i++) await poll(); };
+
+  phone = { error: "Couldn’t read those pages", ref: "a1b2c3d4" };
+  await polls(3);
+  check("are shown once", calls.length === 1 && card().problem.ref === "a1b2c3d4", calls.length);
+  timeOut();
+  await polls(3);
+  check("…and stay gone once they have been", calls.length === 1, calls.length);
+  phone = { error: "Couldn’t read those pages", ref: "b2c3d4e5" };
+  await polls(3);
+  check("the next pages failing the same way are news", calls.length === 2 && card().problem.ref === "b2c3d4e5", calls.length);
+  timeOut();
+  phone = null;
+  await polls(1);
+  phone = { error: "Couldn’t read those pages", ref: "b2c3d4e5" };
+  await polls(3);
+  check("…and so is any after pages that went through", calls.length === 3, calls.length);
+  root.unmount();
+}
+
 async function pressingFromTheToast() {
   console.log("a caller’s action");
   reset();
@@ -676,6 +740,7 @@ async function main() {
   await theBell();
   await tellingFromTheBell();
   await pressingFromTheToast();
+  await scanningFromThePhone();
   await drawing();
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
   process.exit(failures === 0 ? 0 : 1);
