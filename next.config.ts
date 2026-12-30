@@ -165,12 +165,12 @@ const nextConfig: NextConfig = {
     serverFunctions: false,
   },
   experimental: {
-    // Off on Vercel. Changing compile-wide config (`optimizePackageImports`, for one) makes a
-    // build on the restored cache peak far higher than one with no cache: 7.2 GB against
-    // 4.3 GB, which killed the 8 GB production build on Dec 29 2026. A failed build saves no
-    // cache, so a plain retry restores the same one.
-    // Turn it back on once https://github.com/vercel/next.js/issues/99579 is fixed.
-    turbopackFileSystemCacheForBuild: !process.env.VERCEL,
+    // On Vercel, production only. Changing compile-wide config (`optimizePackageImports`, for one)
+    // makes a build on the restored cache peak far higher than one with no cache: 7.2 GB against
+    // 4.3 GB, which killed the 8 GB production build on Dec 29 2026. scripts/vercel-build.sh clears
+    // production's cache when that config changes; previews, which restore other branches' caches,
+    // go without. Simplify both once https://github.com/vercel/next.js/issues/99579 is fixed.
+    turbopackFileSystemCacheForBuild: !process.env.VERCEL || process.env.VERCEL_ENV === "production",
     // Route navigations animate via React's <ViewTransition> (route-transition.tsx). Since
     // Next 16.3 the App Router enables it with no flag, and `viewTransition` is no longer a
     // valid experimental key (it fails the build's type check).
