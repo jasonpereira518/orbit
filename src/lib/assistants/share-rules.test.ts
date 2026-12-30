@@ -67,7 +67,22 @@ describe("conversation text", () => {
 
   it("holds li-event text but keeps job moves", () => {
     assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "reach_out", aiSummary: "SECRET" })), "Message");
-    assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma" })), "Joined Figma");
+    assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma", rawNotes: "Joined Figma" })), "Joined Figma");
+  });
+
+  it("says nothing of a job move whose line is no longer the one Orbit wrote", () => {
+    const move = { source: "ai_derived", interactionType: "job_change" };
+    for (const [written, reworded] of [
+      ["Joined Newco as Lead (from Heldco)", "Joined Newco as Lead from Heldco"],
+      ["New role at Newco: Lead (was Analyst)", "New role at Newco: Lead, previously Analyst"],
+      ["Left Heldco (Analyst)", "Left Heldco, where they were an Analyst"],
+    ]) {
+      assert.notEqual(sharedSummary(row({ ...move, aiSummary: written, rawNotes: written })), null, written);
+      assert.equal(sharedSummary(row({ ...move, aiSummary: reworded, rawNotes: written })), null, reworded);
+      // A reader that forgot to select the notes can't tell, so it says nothing either.
+      assert.equal(sharedSummary(row({ ...move, aiSummary: written })), null, `${written}, notes not read`);
+      assert.equal(sharedSummary(row({ ...move, aiSummary: written, rawNotes: null })), null, `${written}, no notes`);
+    }
   });
 
   it("tells only the new half of a job move", () => {
@@ -84,7 +99,7 @@ describe("conversation text", () => {
               const full = jobChangeSentence({ kind, fromOrg, fromTitle, ...move });
               const want = kind === "left" ? "Left their last job" : jobChangeSentence({ kind, fromOrg: null, fromTitle: null, ...move });
               assert.equal(sharedJobMove(full), want, full);
-              assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: full })), want);
+              assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: full, rawNotes: full })), want);
             }
     // A new employer that reads like an old one loses its end, never the other way round.
     assert.equal(sharedJobMove("Joined Newco (from Labs) (from Heldco)"), "Joined Newco");

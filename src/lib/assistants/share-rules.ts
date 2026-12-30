@@ -16,6 +16,8 @@ export type ConversationRow = {
   direction: string | null;
   externalId: string | null;
   aiSummary: string | null;
+  /** Read for a job move only, to tell whether its line is still Orbit's. Never part of an answer. */
+  rawNotes?: string | null;
 };
 
 /** `interactions.source` by class. A database filter is built from these too: keep one copy. */
@@ -92,7 +94,12 @@ export function sharedJobMove(sentence: string | null): string | null {
 }
 
 export function sharedSummary(row: ConversationRow): string | null {
-  if (mayQuote(row)) return row.interactionType === DERIVED_ORBIT_TYPE ? sharedJobMove(row.aiSummary) : row.aiSummary;
+  if (mayQuote(row)) {
+    if (row.interactionType !== DERIVED_ORBIT_TYPE) return row.aiSummary;
+    // Orbit writes a move's line in both places. "Summarize" rewords this one, and the old half can
+    // then be anywhere in it. A row read without its notes counts as reworded.
+    return row.aiSummary === row.rawNotes ? sharedJobMove(row.aiSummary) : null;
+  }
   const direction = DIRECTION_WORDS[row.direction ?? ""] ?? "";
   switch (textClassOf(row)) {
     case "mail":

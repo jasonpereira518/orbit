@@ -15,7 +15,7 @@
  */
 import "./smoke/_env";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   aiSuggestions,
@@ -303,8 +303,15 @@ async function jobNews() {
     ]),
     { source: "web" }
   );
-  const theirs = await db.query.interactions.findMany({ where: eq(interactions.contactId, mover) });
-  await db.insert(contactBriefs).values({ contactId: mover, userId: USER, standing: "Warm.", recentDiscussions: buildRecentDiscussions(theirs) });
+  await briefOn(mover);
+}
+
+/** The brief's quoted lines, written from the conversations as they read now. */
+async function briefOn(contactId: string) {
+  const db = await getDb();
+  const theirs = await db.query.interactions.findMany({ where: eq(interactions.contactId, contactId) });
+  const brief = { standing: "Warm.", recentDiscussions: buildRecentDiscussions(theirs) };
+  await db.insert(contactBriefs).values({ contactId, userId: USER, ...brief }).onConflictDoUpdate({ target: contactBriefs.contactId, set: brief });
 }
 
 async function clear() {
@@ -500,15 +507,30 @@ async function main() {
     alanNews.includes(`1 new role at ${markers.signatureCompany} | Alan Turing works there — Heldrole Intern`) && katherineNews.includes(`Joined Newco as Lead (from ${markers.oldEmployer})`),
     `${alanNews} ${katherineNews}`);
 
-  for (const [tool, args] of [
-    ["get_contact", { contactId: katherine }],
-    ["get_timeline", { contactId: katherine }],
-    ["get_dossier", { contactId: katherine }],
-    ["query_interactions", { contactId: katherine }],
-  ] as const) {
+  const historyTools = ["get_contact", "get_timeline", "get_dossier", "query_interactions"];
+  for (const tool of historyTools) {
+    const args = { contactId: katherine };
     const [mcp, chat] = [await call(tool, args, "mcp"), await call(tool, args, "chat")];
     check(`${tool} says where they went and not where from`, mcp.includes("Joined Newco as Lead") && !mcp.includes("(from"), mcp.slice(0, 500));
     check(`Orbit's chat still reads the whole move through ${tool}`, chat.includes(`Joined Newco as Lead (from ${markers.oldEmployer})`), chat.slice(0, 500));
+  }
+
+  // "Summarize" writes the move again in its own words and leaves the notes alone. The second
+  // differs from the notes only past where a listing cuts a summary.
+  const db = await getDb();
+  const theMove = and(eq(interactions.contactId, katherine), eq(interactions.interactionType, "job_change"));
+  const long = `Joined Newco as ${"Senior ".repeat(40)}Lead`;
+  for (const [what, aiSummary, rawNotes] of [
+    ["reworded", `Joined Newco as Lead from ${markers.oldEmployer}`, `Joined Newco as Lead (from ${markers.oldEmployer})`],
+    ["reworded late", `${long} from ${markers.oldEmployer}`, `${long} (from ${markers.oldEmployer})`],
+  ]) {
+    await db.update(interactions).set({ aiSummary, rawNotes }).where(theMove);
+    await briefOn(katherine);
+    for (const tool of historyTools) {
+      const [mcp, chat] = [await call(tool, { contactId: katherine }, "mcp"), await call(tool, { contactId: katherine }, "chat")];
+      check(`${tool} says nothing of a move ${what}`, !mcp.includes("Joined Newco") && !mcp.includes(markers.oldEmployer), mcp.slice(0, 600));
+      check(`  Orbit's chat still does`, chat.includes("Joined Newco"), chat.slice(0, 500));
+    }
   }
 
   const answered = new Set(answers.filter((a) => !isEmpty(JSON.parse(a.text))).map((a) => a.tool));

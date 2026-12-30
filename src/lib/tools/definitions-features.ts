@@ -65,7 +65,7 @@ async function sharedDiscussions(userId: string, contactId: string, discussions:
       eq(interactions.contactId, contactId),
       inArray(interactions.id, discussions.map((d) => d.interactionId))
     ),
-    columns: { id: true, interactionType: true, source: true, direction: true, externalId: true, aiSummary: true },
+    columns: { id: true, interactionType: true, source: true, direction: true, externalId: true, aiSummary: true, rawNotes: true },
   });
   const quotable = new Map(rows.filter(mayQuote).map((r) => [r.id, r]));
   return discussions.flatMap((d) => {
