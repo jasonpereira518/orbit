@@ -161,6 +161,8 @@ export type ChatStepKind =
   | "answer"
   /** Web search turned itself on, or could not be (`@/lib/chat-web-decision`). */
   | "web"
+  /** Deep research turned itself on (`@/lib/chat-deep-decision`). */
+  | "deep"
   | "verify"
   /** A message the person sent mid-answer that the turn took in (`steerChatTurn`). */
   | "steer";

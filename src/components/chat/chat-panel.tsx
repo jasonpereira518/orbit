@@ -26,7 +26,6 @@ import {
   MessageCircleDashed,
   NotebookPen,
   Paperclip,
-  Telescope,
   Pencil,
   Plus,
   Trash2,
@@ -34,7 +33,6 @@ import {
 } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ChatThreadProvider } from "@/components/chat/chat-thread-context";
-import { ComposerTip } from "@/components/chat/composer-tip";
 import { WritingInstructionsField } from "@/components/chat/writing-instructions-field";
 import { ChatMemoriesField } from "@/components/chat/chat-memories-field";
 import { friendlyError } from "@/lib/errors";
@@ -59,7 +57,8 @@ import { CAPTURE_FILE_ACCEPT } from "@/lib/capture/ingest-client";
 import { useCaptureIngest } from "@/lib/capture/use-capture-ingest";
 import { CHAT_PANEL_FRAME, readRailOpen, writeRailOpen } from "@/lib/chat-rail-pref";
 import { readChatDeep, readChatWebChoice, writeChatDeep, writeChatWebChoice } from "@/lib/chat-mode-pref";
-import { WebSearchControl } from "@/components/chat/web-search-control";
+import { DeepResearchControl, WebSearchControl } from "@/components/chat/composer-switches";
+import { ANSWER_NOW, DEEP_AUTO_STEP, deepMode, type DeepChoice } from "@/lib/chat-deep-decision";
 import type { WebChoice } from "@/lib/chat-web-decision";
 import { ScanControls } from "@/components/scan/scan-controls";
 import {
@@ -254,6 +253,8 @@ type AssistantMessage = {
    * nothing to rate — and saying so is better than offering a button that would fail.
    */
   persisted?: boolean;
+  /** The running turn's id, when it can be steered: a regenerate has none. */
+  turnId?: string;
   /** The user cut this answer short. */
   stopped?: boolean;
   /** The stream failed partway, with this message; what arrived before it stays on screen. */
@@ -468,7 +469,11 @@ export function ChatPanel({
   const landedRef = useRef(false);
   // The composer's two switches, remembered per browser. Refs mirror them so the send
   // callbacks read the current value without being rebuilt on every toggle.
-  const [deep, setDeep] = useState(readChatDeep);
+  const [deep, setDeep] = useState<DeepChoice>(readChatDeep);
+  const chooseDeep = useCallback((next: DeepChoice) => {
+    setDeep(next);
+    writeChatDeep(next);
+  }, []);
   // Web search is a choice per chat: auto (the default — the question decides, server-side),
   // on, or off. The chat's stored choice is read whenever the open chat changes.
   const [web, setWeb] = useState<WebChoice>("auto");
@@ -1348,7 +1353,7 @@ export function ChatPanel({
           placed = true;
           setMessages((prev) => [
             ...prev,
-            { id: assistantId, role: "assistant", answer: "", recommendations: [], streaming: true },
+            { id: assistantId, role: "assistant", answer: "", recommendations: [], streaming: true, turnId },
           ]);
         };
 
@@ -1371,11 +1376,10 @@ export function ChatPanel({
           abortRef.current = controller;
         }
         const { deep: asDeep, web: withWeb } = modeRef.current;
+        const live = { startedAt: Date.now(), turnId, controller };
         markTurnInFlight(activeId, {
-          startedAt: Date.now(),
-          turnId,
-          controller,
-          windowMs: asDeep ? DEEP_RESUME_WINDOW_MS : undefined,
+          ...live,
+          windowMs: asDeep === "on" ? DEEP_RESUME_WINDOW_MS : undefined,
         });
         if (here()) turnRef.current = { threadId: activeId, turnId };
         await streamChat(
@@ -1385,7 +1389,7 @@ export function ChatPanel({
             contextContactIds,
             turnId,
             attachments: attachments.length ? attachments : undefined,
-            mode: asDeep ? "deep" : undefined,
+            mode: deepMode(asDeep),
             web: withWeb === "auto" ? undefined : withWeb,
           },
           {
@@ -1413,6 +1417,8 @@ export function ChatPanel({
               // old blank wait. Steps are keyed by id, so a stage finishing updates its own
               // line in place instead of appending a second copy of itself.
               ensurePlaceholder();
+              // It went deep by itself, so it may be running for minutes, not one.
+              if (step.id === DEEP_AUTO_STEP) markTurnInFlight(activeId, { ...live, windowMs: DEEP_RESUME_WINDOW_MS });
               // The turn took a steer: it is in the trail now, so it leaves the queue.
               const steered = steeredId(step.id);
               if (steered && here()) setQueued((prev) => prev.filter((item) => item.id !== steered));
@@ -1545,6 +1551,15 @@ export function ChatPanel({
     [streaming]
   );
 
+  /** "Answer quickly instead": the running turn stops looking and writes what it has. */
+  const answerNow = useCallback(async () => {
+    const turn = turnRef.current;
+    if (!turn) return false;
+    const res = await steerChatTurn(turn.threadId, turn.turnId, crypto.randomUUID(), ANSWER_NOW).catch(() => null);
+    if (!res?.ok) toast.error(TOAST_COPY.answerNowFailed);
+    return Boolean(res?.ok);
+  }, []);
+
   /** Enter while an answer is being written: queue it, and with `steer`, send it in now. */
   const queueQuestion = useCallback(
     (raw: string, steer: boolean) => {
@@ -1645,7 +1660,7 @@ export function ChatPanel({
             question: displayQuestion,
             threadId,
             versionOf: { assistantMessageId, question: newQuestion },
-            mode: modeRef.current.deep ? "deep" : undefined,
+            mode: deepMode(modeRef.current.deep),
             web: modeRef.current.web === "auto" ? undefined : modeRef.current.web,
           },
           {
@@ -1855,40 +1870,21 @@ export function ChatPanel({
    * field about eighty pixels wide. Tailwind picks which is shown, so it is right on the first
    * paint; the hidden copy is `display: none` and out of the accessibility tree.
    */
-  // What auto did on the latest answer (the step trail's own line), so the web button can show it.
-  const lastWebStep = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      if (m.role === "assistant") return m.steps?.find((step) => step.kind === "web") ?? null;
-    }
-    return null;
+  // What auto did on the latest answer (the step trail's own lines), so the switches can show it.
+  const { web: lastWebStep, deep: lastDeepStep } = useMemo(() => {
+    const steps = messages.findLast((m): m is AssistantMessage => m.role === "assistant")?.steps;
+    const last = (kind: ChatStep["kind"]) => steps?.find((step) => step.kind === kind) ?? null;
+    return { web: last("web"), deep: last("deep") };
   }, [messages]);
   const composerExtras = {
     deep: (
-      <ComposerTip
-        label={deep ? "Deep research: on" : "Deep research"}
-        hint="A thorough answer that can take a few minutes and uses more AI credits."
-        trigger={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-pressed={deep}
-            aria-label="Deep research"
-            disabled={loadingThread}
-            onClick={() => {
-              setDeep(!deep);
-              writeChatDeep(!deep);
-            }}
-            className={cn(
-              "size-10 shrink-0 rounded-full",
-              deep ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/30 hover:bg-primary/20 hover:text-primary" : "text-muted-foreground"
-            )}
-          />
-        }
-      >
-        <Telescope className="size-4.5" />
-      </ComposerTip>
+      <DeepResearchControl
+        choice={deep}
+        onChange={chooseDeep}
+        autoOn={Boolean(lastDeepStep)}
+        note={lastDeepStep?.detail ?? null}
+        disabled={loadingThread}
+      />
     ),
     web: (
       <WebSearchControl
@@ -2291,6 +2287,7 @@ export function ChatPanel({
                         onRetry={isLastAssistant ? bubbleHandlers.regenerate : bubbleHandlers.askAgain}
                         retryLabel={isLastAssistant ? "Regenerate" : "Ask again"}
                         onFollowUp={bubbleHandlers.followUp}
+                        onAnswerNow={msg.turnId ? answerNow : undefined}
                         onActionSettled={bubbleHandlers.actionSettled}
                         onDraftSaved={bubbleHandlers.draftSaved}
                         versions={isLastAssistant ? versions : EMPTY_VERSIONS}
@@ -2309,7 +2306,7 @@ export function ChatPanel({
                     <div className="flex justify-start">
                       <div className="flex items-center gap-2 px-1 py-2 text-sm text-muted-foreground">
                         <OrbitMark reduceMotion={reduceMotion} />
-                        {resuming ? "Still writing the answer…" : deep ? "Researching in depth…" : "Starting…"}
+                        {resuming ? "Still writing the answer…" : deep === "on" ? "Researching in depth…" : "Starting…"}
                       </div>
                     </div>
                   )}
@@ -2839,6 +2836,7 @@ const AssistantBubble = memo(function AssistantBubble({
   onRetry,
   retryLabel,
   onFollowUp,
+  onAnswerNow,
   onActionSettled,
   onDraftSaved,
   versions = [],
@@ -2851,6 +2849,8 @@ const AssistantBubble = memo(function AssistantBubble({
   onRetry?: (id: string) => void;
   retryLabel?: string;
   onFollowUp?: (question: string) => void;
+  /** Stop looking and write the answer now. Absent when this turn cannot be told. */
+  onAnswerNow?: () => Promise<boolean>;
   onActionSettled?: (messageId: string, actionId: string, next: StoredProposedAction) => void;
   /** A draft block's edit was saved (the message id is this bubble's). */
   onDraftSaved?: (messageId: string, index: number, edit: { subject: string; body: string }) => void;
@@ -2941,7 +2941,7 @@ const AssistantBubble = memo(function AssistantBubble({
     <div className="flex justify-start">
       <div className="w-full min-w-0 space-y-3">
         {steps.length > 0 && (
-          <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} />
+          <ChatActivity steps={steps} state={msg.streaming ? "live" : "final"} answerStarted={Boolean(msg.answer)} onAnswerNow={onAnswerNow} />
         )}
         {msg.answer && (
           <div className="text-[1.0625rem]/6.5 text-foreground md:leading-6.75">

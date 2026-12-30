@@ -98,6 +98,10 @@
   "smoke-chat-change-copy.ts": [
     "src/components/chat/proposed-actions.tsx"
   ],
+  "smoke-chat-deep-decision.ts": [
+    "src/app/api/chat/route.ts",
+    "src/lib/chat-deep-decision.ts"
+  ],
   "smoke-chat-draft-block.ts": [
     "src/actions/chat-send.ts",
     "src/app/api/chat/route.ts",

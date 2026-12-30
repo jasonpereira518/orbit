@@ -259,6 +259,26 @@ async function main() {
       `${out.stoppedBy} after ${out.rounds}`,
     );
   }
+  {
+    // Asked for the answer now, midway: the round under way keeps its results, and no other starts.
+    const again = { calls: [call("search_notes", { query: "c" })], text: "" };
+    const s = scripted([again, { ...again, calls: [call("search_notes", { query: "d" })] }]);
+    let now = false;
+    const out = await runToolLoop(s.driver, okExec, {
+      ...base,
+      deadline: far(),
+      steer: async () => {
+        now = true;
+        return ["answer now"];
+      },
+      finishNow: () => now,
+    });
+    check(
+      "answer now: what was found is kept, the words reach the model, and no lookup round follows",
+      out.rounds === 1 && out.calls.length === 1 && out.stoppedBy === "deadline" && s.said.length === 1,
+      `${out.stoppedBy} after ${out.rounds}`,
+    );
+  }
 
   console.log(failures === 0 ? "\nsmoke-tool-loop: all checks passed" : `\nsmoke-tool-loop: ${failures} FAILED`);
   process.exit(failures === 0 ? 0 : 1);
