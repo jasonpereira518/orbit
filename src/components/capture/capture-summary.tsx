@@ -5,9 +5,9 @@
  * the notes carried, and one Save. Skipped and set-aside people are counted, not listed —
  * they are in Ignored people at the bottom of the page.
  */
+import { formatDay } from "@/lib/dates";
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { addDays, format } from "date-fns";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import type { PersonDraft } from "@/components/capture/review/person-card";
 import { SuggestedRemindersReview } from "@/components/capture/suggested-reminders-review";
 import { SuggestedOpportunitiesReview } from "@/components/capture/suggested-opportunities-review";
 import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
-import { acceptedPeople, countDecisions, defaultReminderKeys, opportunityRows, peopleDecisions, followUpReasons, plannedCaptureReminders, reminderTitleOverride, saveButtonLabel } from "@/lib/capture/review-reducer";
+import { acceptedPeople, countDecisions, defaultReminderKeys, opportunityRows, peopleDecisions, followUpReasons, plannedCaptureReminders, reminderTitleOverride, savedNames, saveButtonLabel } from "@/lib/capture/review-reducer";
 import type { CaptureDecision, CaptureDecisions, CaptureJobResult, CaptureOpportunityChoices, CaptureReminderChoices, OpportunityReviewItem } from "@/lib/capture/types";
 import { DUR, EASE_HOUSE, SPRING_PILL } from "@/lib/motion";
 
@@ -93,17 +93,16 @@ export function CaptureSummary({
   // Everything the save will write, not just the ticked dates: each accepted person's action
   // items and fallback follow-up count too, after the save's own de-duplication. Meeting
   // digest items are counted by their ticks.
-  const planned = useMemo(
-    () =>
-      plannedCaptureReminders(
-        result,
-        decisions,
-        suggestions
-          .filter((s) => s.checked)
-          .map((s) => ({ title: s.title, dueDateIso: s.dueDateIso, dateBasis: s.dateBasis, personName: s.personNameOverride ?? s.personName }))
-      ),
-    [result, decisions, suggestions]
-  );
+  const planned = useMemo(() => {
+    const nameOf = savedNames(result.items, decisions);
+    return plannedCaptureReminders(
+      result,
+      decisions,
+      suggestions
+        .filter((s) => s.checked)
+        .map((s) => ({ title: s.title, dueDateIso: s.dueDateIso, dateBasis: s.dateBasis, personName: nameOf(s.personName, s.personNameOverride) }))
+    );
+  }, [result, decisions, suggestions]);
   const reminderCount = planned.length + meetingExtraCount;
   const opportunities = opportunityRows(accepted, opportunityChoices);
   const checkedOpportunities = opportunities.filter((o) => o.checked).length;
@@ -115,7 +114,8 @@ export function CaptureSummary({
   });
   const actionItemCount = planned.filter((p) => p.kind === "action_item").length;
   const followUpWhy = useMemo(() => followUpReasons(result, decisions, planned), [result, decisions, planned]);
-  const dueLabel = result.anchorIso ? format(addDays(new Date(`${result.anchorIso}T12:00:00`), 14), "MMM d") : "in 2 weeks";
+  const firstActionItem = planned.find((p) => p.kind === "action_item");
+  const dueLabel = firstActionItem ? formatDay(firstActionItem.dueDate) : "in 2 weeks";
   const editingEntry = editing ? accepted.find((a) => a.item.key === editing) ?? null : null;
   const canSave = hasMeeting || accepted.length > 0 || checkedDates > 0;
 
@@ -247,7 +247,7 @@ export function CaptureSummary({
           </div>
         )}
 
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div data-cosmo-avoid className="flex flex-col gap-2 sm:flex-row">
           <Button type="button" variant="outline" onClick={onStartOver} disabled={saving}>
             Start over
           </Button>

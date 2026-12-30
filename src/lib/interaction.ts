@@ -53,6 +53,14 @@ export const CARD_HOVER =
   "hover:border-primary/30 hover:shadow-md";
 
 /**
+ * `CARD_HOVER` for a card whose link sits inside it beside another control (a delete
+ * button): it lights when the link is hovered.
+ */
+export const CARD_HOVER_WITHIN =
+  "transition-[border-color,box-shadow,background-color,translate] duration-fast ease-house " +
+  "has-[a:hover]:border-primary/30 has-[a:hover]:shadow-md";
+
+/**
  * Press feedback for pressables that are not `<Button>` — Links, and rows with
  * `role="link"`.
  *

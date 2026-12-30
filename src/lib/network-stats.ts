@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { count, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { companies, interactions } from "@/db/schema";
@@ -197,7 +198,7 @@ export async function getNetworkStats(
         suffix: networkAgeDays > 0 ? " days" : undefined,
         empty: networkAgeDays === 0,
         detail: oldestContactAt
-          ? `Since ${oldestContactAt.toLocaleDateString()}`
+          ? `Since ${formatDay(oldestContactAt)}`
           : undefined,
       },
     ],

@@ -55,11 +55,3 @@ export function operatorTestJoinSql(): SQL {
     )
   )`;
 }
-
-/**
- * Still waiting for early access: on the list, not already an account. The audience the
- * console calls "waiting" and the one a broadcast goes to.
- */
-export const waitingSql = sql<boolean>`(
-  ${interestListSignups}.unsubscribed_at is null and not ${convertedSql}
-)`;

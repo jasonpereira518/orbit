@@ -283,10 +283,3 @@ export function bakeBackground(
 
   return canvas;
 }
-
-/** Drop every cached bitmap. Called when the document's fonts or theme change. */
-export function clearSpriteCaches() {
-  starCache.clear();
-  nebulaCache.clear();
-  sunCache = null;
-}

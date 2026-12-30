@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 /**
  * Deliberately generic. This renders both for a genuinely missing account and for a
@@ -8,6 +9,7 @@ import Link from "next/link";
 export default function AdminNotFound() {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-3 px-6 text-center">
+      <OrbitArt name="black_hole" size={96} />
       <h1 className="font-[family-name:var(--font-display)] text-2xl text-ink">
         Page not found
       </h1>

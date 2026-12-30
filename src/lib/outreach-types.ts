@@ -2,7 +2,9 @@ import { type Plan } from "@/lib/plans/plan-config";
 
 export type OutreachChannel = "email" | "linkedin" | "sms";
 
-export type OutreachSendProvider = "gmail" | "outlook" | "resend";
+/** The send paths a person can pick for an outreach email (the mail-merge provider switch). */
+export const OUTREACH_SEND_PROVIDERS = ["gmail", "outlook", "resend"] as const;
+export type OutreachSendProvider = (typeof OUTREACH_SEND_PROVIDERS)[number];
 
 export type FiveHourQuota = {
   plan: Plan;

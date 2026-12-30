@@ -30,6 +30,7 @@ import { managedKeysConfigured } from "@/lib/ai-access";
 import type { Entitlements, Plan, PlanSource } from "@/lib/entitlements";
 import { assertRevealable } from "@/lib/admin-redaction";
 import { maxDate, num, toDate } from "@/lib/admin-metrics";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * Read-only inspection of one account, for operator support.
@@ -857,6 +858,15 @@ const INTERACTION_SENSITIVE_COLUMNS = {
   sentiment: true,
 } as const;
 
+/**
+ * Conversations imported from WhatsApp or iMessage are other people's messages, verbatim (the
+ * chat adapter, `src/lib/import-adapters/chat.ts`, stores each session's transcript in
+ * `raw_notes` and its first lines in `ai_summary`). The console shows that one was logged,
+ * never what it said: the privacy policy's operator section lists them under "Never".
+ * By `source`, because the columns themselves are revealable for every other interaction.
+ */
+const IMPORTED_CHAT_SOURCES = new Set(["whatsapp", "imessage"]);
+
 const INTERACTION_SENSITIVE_QUALIFIED = [
   "interactions.raw_notes",
   "interactions.ai_summary",
@@ -887,7 +897,7 @@ export async function getAdminContactDetail(
     ...INTERACTION_SENSITIVE_QUALIFIED,
   ]);
 
-  const record = await db.query.contacts.findFirst({
+  const found = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: {
       ...CONTACT_BASE_COLUMNS,
@@ -904,6 +914,7 @@ export async function getAdminContactDetail(
       updatedAt: true,
     },
   });
+  const [record] = await withShownLastTouch(userId, found ? [found] : []);
   if (!record) return null;
 
   const [interactionRows, presence, reminderAgg, tagAgg, embeddingAgg] =
@@ -984,13 +995,15 @@ export async function getAdminContactDetail(
         hasRawNotes: Boolean(p?.hasRawNotes),
         hasAiSummary: Boolean(p?.hasAiSummary),
         topicCount: p?.topicCount ?? 0,
-        detail: {
-          rawNotes: r.rawNotes ?? null,
-          aiSummary: r.aiSummary ?? null,
-          topics: r.topics ?? [],
-          actionItems: r.actionItems ?? [],
-          sentiment: r.sentiment ?? null,
-        },
+        detail: IMPORTED_CHAT_SOURCES.has(row.source ?? "")
+          ? { rawNotes: null, aiSummary: null, topics: [], actionItems: [], sentiment: null }
+          : {
+              rawNotes: r.rawNotes ?? null,
+              aiSummary: r.aiSummary ?? null,
+              topics: r.topics ?? [],
+              actionItems: r.actionItems ?? [],
+              sentiment: r.sentiment ?? null,
+            },
       };
     }),
     reminderCount: reminderAgg[0]?.n ?? 0,

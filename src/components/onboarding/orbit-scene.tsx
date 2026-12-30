@@ -76,6 +76,10 @@ export function useEnterOrbit(planet: WelcomePlanet) {
     setOn(true);
   };
   const land = async (to: string) => {
+    // The scene is the wait, so the destination starts loading under it: one request now,
+    // its response unused, so the server (a cold function, or a route `next dev` has yet to
+    // compile) is warm when the scene ends. Otherwise that load only began after the scene.
+    void fetch(to).catch(() => {});
     const length = prefersReducedMotion() ? ENTER_STILL_MS : ENTER_MS;
     const left = length - (performance.now() - startedAt.current);
     if (left > 0) await sleep(left);

@@ -55,8 +55,8 @@ test("stale draft can be discarded from the notice", async ({ page }) => {
   await seedMeetingDraft(page, 4 * DAY);
   await page.goto("/capture");
   await expect(page.getByText(/Unsaved meeting from/)).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Yes, discard" }).click();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.getByText(/Unsaved meeting from/)).toHaveCount(0);
 });
 
@@ -73,10 +73,10 @@ test("discarding a stale draft asks first", async ({ page }) => {
   await seedMeetingDraft(page, 4 * DAY, 2);
   await page.goto("/capture");
   await expect(page.getByText(/Unsaved meeting from .* · 2 people/)).toBeVisible({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Keep it" }).click();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(/Unsaved meeting from/)).toBeVisible();
-  await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Yes, discard" }).click();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await page.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.getByText(/Unsaved meeting from/)).toHaveCount(0);
 });

@@ -424,7 +424,7 @@ function Answer({ turn, last }: { turn: AssistantTurn; last: boolean }) {
                     <div className="mt-2.5 flex gap-2">
                       <button type="button" data-demo-target={last ? "chat-send-btn" : undefined} className={cn(BTN_PRIMARY, "rounded-full")} onClick={() => dispatch({ type: "sendDraft", turnId: turn.id })}>
                         <Mail className="size-3.5" aria-hidden="true" />
-                        Send email…
+                        Send email
                       </button>
                       <button type="button" className={cn(BTN, "rounded-full")} onClick={() => dispatch({ type: "discardDraft", turnId: turn.id })}>
                         Discard
@@ -559,13 +559,13 @@ export function ChatScreen() {
             >
               <Plus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <label className="sr-only" htmlFor="demo-chat-input">
-                Ask about your network
+                Ask your network
               </label>
               <input
                 id="demo-chat-input"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Ask about your network…"
+                placeholder="Ask your network…"
                 className="min-w-0 flex-1 bg-transparent px-1 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                 autoComplete="off"
               />

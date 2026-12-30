@@ -72,11 +72,24 @@ run(async () => {
   const distant = await addContact("Old Contact", "Globex");
   await log(distant, "email", 300);
   await addContact("Never Touched", null);
+  // Someone met once, long ago, with a call booked next month. The booking is not a touch yet.
+  const booked = await addContact("Booked Ahead", null);
+  await log(booked, "meeting", 200);
+  const bookedTwin = await addContact("Not Booked", null);
+  await log(bookedTwin, "meeting", 200);
+  await log(booked, "meeting", -30);
+  await (await getDb()).execute(sql`
+    UPDATE contacts c SET last_interaction_at = (SELECT max(interaction_date) FROM interactions i WHERE i.contact_id = c.id)
+    WHERE c.id IN (${booked}::uuid, ${bookedTwin}::uuid)`);
 
   await recalibrateCloseness(USER);
 
   // Outside a request `cache()` is a pass-through, so each call below is a fresh read.
   const whole = await getClosenessCohort(USER);
+  check("a call booked for next month scores the same as none booked", whole.byId.get(booked)!.raw === whole.byId.get(bookedTwin)!.raw,
+    `${whole.byId.get(booked)!.raw} vs ${whole.byId.get(bookedTwin)!.raw}`);
+  await rescoreContact(USER, booked);
+  check("and a single rescore agrees", Math.abs((await getContactCloseness(USER, booked)).byId.get(booked)!.raw - whole.byId.get(bookedTwin)!.raw) < 1e-9);
   for (const [label, id] of [
     ["close", close],
     ["colleague", colleague],
@@ -136,6 +149,42 @@ run(async () => {
     fallback.byId.size > 1 && fallback.byId.has(late),
     `byId size ${fallback.byId.size}`
   );
+
+  console.log("\nrecalibration skips rows whose scores did not change");
+  await recalibrateCloseness(USER);
+  const stamps = async () =>
+    new Map(
+      (
+        await db.query.contacts.findMany({
+          where: eq(contacts.userId, USER),
+          columns: { id: true, closenessComputedAt: true, closeness: true },
+        })
+      ).map((r) => [r.id, r])
+    );
+  const settled = await stamps();
+  // Let the clock move, so a rewritten row would carry a visibly different stamp.
+  await new Promise((r) => setTimeout(r, 20));
+  await recalibrateCloseness(USER);
+  const again = await stamps();
+  const rewritten = [...again].filter(
+    ([id, r]) => r.closenessComputedAt?.getTime() !== settled.get(id)?.closenessComputedAt?.getTime()
+  );
+  check(
+    "a no-change recalibration writes no rows",
+    rewritten.length === 0,
+    `${rewritten.length} of ${again.size} rewritten`
+  );
+  // A drifted scalar column is repaired even though its breakdown is unchanged, and a
+  // never-scored row is always written.
+  const [drifted, unscored] = [...again.keys()];
+  const truth = again.get(drifted)!.closeness;
+  await db.execute(sql`update contacts set closeness = ${(truth ?? 0) + 7} where id = ${drifted}`);
+  await db.execute(sql`update contacts set closeness_computed_at = null where id = ${unscored}`);
+  await recalibrateCloseness(USER);
+  const repaired = await stamps();
+  check("a drifted closeness column is repaired", repaired.get(drifted)!.closeness === truth,
+    `${repaired.get(drifted)!.closeness} vs ${truth}`);
+  check("a never-scored row is written", repaired.get(unscored)!.closenessComputedAt != null);
 
   console.log("\ndeep read: closeness from LinkedIn evidence");
   await reset();

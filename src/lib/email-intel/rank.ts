@@ -138,7 +138,8 @@ export async function rankEventContacts(
     resolveEmails(userId, [...event.people.map((p) => p.email ?? ""), ...headerEmails]),
     contactsAtCompany(userId, companyKeys, COMPANY_CANDIDATES),
     roleWords.length > 0
-      ? hybridSearchContacts(userId, { query: roleWords.join(" "), embedding: null, limit: SEARCH_CANDIDATES, withProse: false })
+      ? // `scoreEmailContact` weighs goals and closeness itself, so counting them here would be twice.
+        hybridSearchContacts(userId, { query: roleWords.join(" "), embedding: null, limit: SEARCH_CANDIDATES, withProse: false, context: false })
       : Promise.resolve([]),
   ]);
 

@@ -66,6 +66,8 @@ export type WarmPathCandidate = {
   endYear?: number | null;
   closeness?: number | null;
   relationshipScore?: number | null;
+  lastInteractionAt?: Date | string | null;
+  hasEvidence?: boolean;
   profileImageUrl?: string | null;
   linkedinUrl?: string | null;
   email?: string | null;
@@ -81,6 +83,7 @@ export type WarmPath = {
   reasonLabel: string;
   title: string | null;
   closeness: number | null;
+  strengthScore: number;
   profileImageUrl: string | null;
   linkedinUrl: string | null;
   email: string | null;
@@ -109,9 +112,22 @@ function reasonLabel(c: WarmPathCandidate): string {
  * 1-5 that an import defaults to 2 for everyone — ranking a whole LinkedIn import by it
  * would be ranking by nothing. `relationshipScore` breaks remaining ties.
  */
+const WARM_DAY_MS = 86_400_000;
+
+export function warmPathStrengthScore(c: WarmPathCandidate, now: Date = new Date()): number {
+  const base = REASON_WEIGHT[c.reason];
+  const closeBoost = Math.min(20, Math.max(0, Math.round((c.closeness ?? 0) * 0.2)));
+  const lastAt = c.lastInteractionAt ? new Date(c.lastInteractionAt) : null;
+  const ageDays = lastAt && !Number.isNaN(lastAt.getTime()) ? Math.max(0, (now.getTime() - lastAt.getTime()) / WARM_DAY_MS) : null;
+  const recencyBoost = ageDays === null ? 0 : ageDays <= 90 ? 12 : ageDays <= 365 ? 6 : 0;
+  const evidenceBoost = c.hasEvidence ? 8 : 0;
+  return base + closeBoost + recencyBoost + evidenceBoost;
+}
+
 export function rankWarmPaths(
   candidates: WarmPathCandidate[],
-  perOrg: number = WARM_PATHS_PER_ORG
+  perOrg: number = WARM_PATHS_PER_ORG,
+  now: Date = new Date()
 ): Map<string, WarmPath[]> {
   // One contact can reach the same org through several rows — a current role and a past one,
   // or an experience row plus their `contacts.company`. Keep the strongest claim only, so a
@@ -134,16 +150,18 @@ export function rankWarmPaths(
 
   const out = new Map<string, WarmPath[]>();
   for (const [orgKey, list] of byOrg) {
-    list.sort(
+    const scored = list.map((c) => ({ c, strength: warmPathStrengthScore(c, now) }));
+    scored.sort(
       (a, b) =>
-        REASON_WEIGHT[b.reason] - REASON_WEIGHT[a.reason] ||
-        (b.closeness ?? 0) - (a.closeness ?? 0) ||
-        (b.relationshipScore ?? 0) - (a.relationshipScore ?? 0) ||
-        a.fullName.localeCompare(b.fullName)
+        REASON_WEIGHT[b.c.reason] - REASON_WEIGHT[a.c.reason] ||
+        b.strength - a.strength ||
+        (b.c.closeness ?? 0) - (a.c.closeness ?? 0) ||
+        (b.c.relationshipScore ?? 0) - (a.c.relationshipScore ?? 0) ||
+        a.c.fullName.localeCompare(b.c.fullName)
     );
     out.set(
       orgKey,
-      list.slice(0, perOrg).map((c) => ({
+      scored.slice(0, perOrg).map(({ c, strength }) => ({
         contactId: c.contactId,
         fullName: c.fullName,
         orgKey: c.orgKey,
@@ -152,6 +170,7 @@ export function rankWarmPaths(
         reasonLabel: reasonLabel(c),
         title: c.title ?? null,
         closeness: c.closeness ?? null,
+        strengthScore: strength,
         profileImageUrl: c.profileImageUrl ?? null,
         linkedinUrl: c.linkedinUrl ?? null,
         email: c.email ?? null,

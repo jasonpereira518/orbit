@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { ContactInput } from "@/lib/contact-writes";
 import { MAX_LIST_ITEMS, MAX_TAGS, TEXT_LIMITS, cleanText, cleanTextList } from "@/lib/input/text";
 import { safeHttpUrl } from "@/lib/safe-links";
+import { isUuid } from "@/lib/input/ids";
 
 /**
  * The server-side input contract for contacts.
@@ -252,3 +253,81 @@ export function parseContactPatch(
   }
   return out;
 }
+
+/**
+ * The action boundary (`parseInput` in `@/lib/action`): what a browser may post to the contact
+ * Server Actions, checked before any of them runs.
+ *
+ * A shape and type gate, deliberately loose on values. The writers above stay the value
+ * check: they trim, truncate free text to its column cap and give the person a message that
+ * names the field ("Name is required", "That email address doesn't look right"), and a gate
+ * that refused those first would replace that message with a generic one. What the gate adds
+ * is what nothing else checks:
+ *   - unknown keys are refused, so a server-only field (`nameGuess`, `profileImageSource`,
+ *     `firstInteractionAt`, `aiSummary`, the legacy `opportunities` mirror…) or an `options`
+ *     bag cannot ride in on a public POST (the audit H-01 lesson);
+ *   - every value has the type its writer expects, so a wrong type is refused here rather
+ *     than failing three calls down as a 500;
+ *   - every string and list has a ceiling, far above any column cap (the writers still
+ *     truncate to those), so a 32 MB action body is turned away before any work is done.
+ */
+export const BOUNDARY_TEXT_MAX = TEXT_LIMITS.rawNotes;
+export const BOUNDARY_LIST_MAX = 1_000;
+export const boundaryText = z.string().max(BOUNDARY_TEXT_MAX);
+export const boundaryTextList = z.array(boundaryText).max(BOUNDARY_LIST_MAX);
+/** A Postgres `integer`: anything else fails the write as a driver error. */
+export const boundaryInt = z.number().int().min(-2_147_483_648).max(2_147_483_647);
+/** A uuid primary key: anything else makes Postgres throw instead of finding no row. */
+export const boundaryId = z.string().refine(isUuid, { message: "Not an id" });
+/** An id the caller tolerates being missing (reported per item rather than refused). */
+export const boundaryLooseId = z.string().min(1).max(100);
+
+/** Every field a person can set from the contact form, the profile lists or a prospect save. */
+const clientContactShape = {
+  fullName: boundaryText,
+  firstName: boundaryText.optional(),
+  lastName: boundaryText.optional(),
+  preferredName: boundaryText.optional(),
+  company: boundaryText.optional(),
+  title: boundaryText.optional(),
+  location: boundaryText.optional(),
+  school: boundaryText.optional(),
+  email: boundaryText.optional(),
+  phone: boundaryText.optional(),
+  linkedinUrl: boundaryText.optional(),
+  xHandle: boundaryText.optional(),
+  website: boundaryText.optional(),
+  blueskyHandle: boundaryText.nullable().optional(),
+  mastodonAcct: boundaryText.nullable().optional(),
+  relationshipScore: boundaryInt.optional(),
+  statedCloseness: boundaryInt.nullable().optional(),
+  priorityLevel: boundaryInt.optional(),
+  industry: boundaryText.optional(),
+  metContext: boundaryText.optional(),
+  dateMet: z.string().max(64).nullable().optional(),
+  howMet: boundaryText.optional(),
+  notes: boundaryText.optional(),
+  keyFacts: boundaryTextList.optional(),
+  sharedInterests: boundaryTextList.optional(),
+  tagNames: boundaryTextList.optional(),
+};
+
+/** `createContact` / `createContactDetailed`. */
+export const clientContactInputSchema = z.object(clientContactShape).strict();
+/** `updateContact`: any subset, the same keys. */
+export const clientContactPatchSchema = z.object(clientContactShape).partial().strict();
+/** `createContact`'s second argument. */
+export const createContactOptsSchema = z.object({ typedName: z.boolean().optional() }).strict().optional();
+/** `reviewContactName`: the name typed over a "?" guess, or nothing to confirm the guess. */
+export const contactNameReviewSchema = z
+  .object({ firstName: boundaryText, lastName: boundaryText })
+  .strict()
+  .optional();
+/** `rateContacts`: one screen of onboarding triage. Ratings are clamped by the action. */
+export const contactRatingsSchema = z
+  .array(z.object({ contactId: boundaryLooseId, closeness: z.number() }).strict())
+  .max(BOUNDARY_LIST_MAX);
+/** `lookupLinkedInProfile`. */
+export const linkedInLookupSchema = z
+  .object({ linkedinUrl: boundaryText, fullName: boundaryText.optional(), email: boundaryText.optional() })
+  .strict();

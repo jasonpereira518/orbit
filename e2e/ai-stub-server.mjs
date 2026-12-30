@@ -26,7 +26,22 @@ const userTextOf = (body) => {
   return [...gemini, ...anthropic].filter(Boolean).join("\n");
 };
 
+/** Follow-up drafts written so far (GET /calls): how a spec proves a press bought just one. */
+let drafts = 0;
+/** Set by POST /next, spent on the next draft: `{ "fail": true }` refuses it, `{ "delay": ms }` holds it. */
+let next = {};
+const isDraft = (body) => JSON.stringify(body?.system ?? "").includes("You draft warm, specific follow-up messages");
+
 function answerFor(body) {
+  if (isDraft(body)) {
+    const asked = userTextOf(body);
+    const text = asked.includes("noticeably shorter")
+      ? "Hi, short one."
+      : asked.includes("warmer")
+        ? "Hi, so good to hear from you."
+        : `Hi, stub draft ${drafts}. How is the new role going so far?`;
+    return { purpose: "Ask how the new role is going", subject: "Your new role", body: text };
+  }
   // Everything but the conversation text, wherever the SDK put the system instruction.
   const rest = JSON.stringify({ ...body, contents: undefined, messages: undefined });
   const user = userTextOf(body);
@@ -60,8 +75,13 @@ function chatAnswerFor(body) {
   return ["Stub answer: your network ", `has people worth a note. (re: ${asked})`];
 }
 
-/** An Anthropic Messages stream (server-sent events) carrying `chunks` as one text block. */
-function streamAnthropic(res, body, chunks) {
+/**
+ * An Anthropic Messages stream (server-sent events) carrying `chunks` as one text block. A
+ * question with the word "slowly" in it pauses between chunks, long enough for a test to leave
+ * the chat while its answer is still being written.
+ */
+async function streamAnthropic(res, body, chunks) {
+  const slow = /\bslowly\b/i.test(JSON.stringify(body?.messages ?? []));
   const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   res.writeHead(200, { "content-type": "text/event-stream" });
   send("message_start", {
@@ -72,7 +92,10 @@ function streamAnthropic(res, body, chunks) {
     },
   });
   send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-  for (const text of chunks) send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  for (const [i, text] of chunks.entries()) {
+    if (slow && i > 0) await new Promise((resolve) => setTimeout(resolve, 8_000));
+    send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  }
   send("content_block_stop", { index: 0 });
   send("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } });
   send("message_stop", {});
@@ -86,12 +109,25 @@ function reply(res, status, payload) {
 
 createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") return reply(res, 200, { ok: true });
+  if (req.method === "GET" && req.url === "/calls") return reply(res, 200, { drafts });
   let raw = "";
   req.setEncoding("utf8");
   req.on("data", (chunk) => { raw += chunk; });
-  req.on("end", () => {
+  req.on("end", async () => {
     let body = {};
     try { body = JSON.parse(raw); } catch { /* an unreadable body gets the empty answer */ }
+    if (req.method === "POST" && req.url === "/next") {
+      next = body;
+      return reply(res, 200, next);
+    }
+    if (isDraft(body)) {
+      const { fail, delay } = next;
+      next = {};
+      drafts += 1;
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      // A 400, because the SDK would quietly try a 5xx again.
+      if (fail) return reply(res, 400, { type: "error", error: { type: "invalid_request_error", message: "Stubbed refusal" } });
+    }
     if (req.method === "POST" && /\/v1\/messages(?:\?|$)/.test(req.url ?? "")) {
       if (body?.stream === true) return streamAnthropic(res, body, chatAnswerFor(body));
       return reply(res, 200, {

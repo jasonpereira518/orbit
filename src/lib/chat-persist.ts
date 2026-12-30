@@ -239,6 +239,18 @@ export async function supersedeDanglingQuestion(userId: string, threadId: string
   await db.delete(chatMessages).where(and(eq(chatMessages.id, last.id), eq(chatMessages.userId, userId)));
 }
 
+/**
+ * A question was just asked on this thread: move it to the top of the history now, not when
+ * the answer lands, so a chat left answering in the background sorts as the latest.
+ */
+export async function touchThread(userId: string, threadId: string) {
+  const db = await getDb();
+  await db
+    .update(chatThreads)
+    .set({ updatedAt: new Date() })
+    .where(and(eq(chatThreads.id, threadId), eq(chatThreads.userId, userId)));
+}
+
 /** How many steers one turn takes. Past it, the client's queue sends the rest as new turns. */
 export const MAX_TURN_STEERS = 3;
 

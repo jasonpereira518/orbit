@@ -1,11 +1,12 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { IntentLink } from "@/components/ui/intent-link";
-import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SuccessCheck } from "@/components/motion/success-check";
@@ -106,7 +107,6 @@ function PairCard({
   onHold: (pair: DuplicatePair) => void;
   onRelease: (pair: DuplicatePair) => void;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
   // Which side survives. Defaults to the older contact, matching how every automatic merge
   // picks a winner, but the user can flip it — the fuller record is often the newer one.
@@ -120,8 +120,7 @@ function PairCard({
     if (finished.current) return;
     finished.current = true;
     onRelease(pair);
-    router.refresh();
-  }, [onRelease, pair, router]);
+  }, [onRelease, pair]);
   // Backstop for an animationend that never comes (a tab hidden mid-exit, say).
   useEffect(() => {
     if (!leaving) return;
@@ -287,7 +286,6 @@ export function DuplicateReviewList({
   /** Another section on the page has something to review, so "Nothing to review" would be false. */
   hideEmpty?: boolean;
 }) {
-  const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   const onUndo = (mergeId: string) =>
@@ -295,7 +293,6 @@ export function DuplicateReviewList({
       try {
         await undoMerge(mergeId);
         toast.success("Merge undone", { description: "The contact and its history are back" });
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.undoFailed));
       }
@@ -308,12 +305,11 @@ export function DuplicateReviewList({
     <div className="space-y-8">
       {nothingToDo ? (
         <Card>
-          <CardContent className="py-10 text-center">
-            <p className="font-heading text-base">Nothing to review</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Duplicates are merged automatically whenever Orbit can tell two records are the
-              same person. Only genuinely ambiguous pairs land here.
-            </p>
+          <CardContent>
+            <EmptyState
+              title="Nothing to review"
+              description="Duplicates are merged automatically whenever Orbit can tell two records are the same person. Only genuinely ambiguous pairs land here."
+            />
           </CardContent>
         </Card>
       ) : null}
@@ -365,10 +361,7 @@ export function DuplicateReviewList({
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {merge.reason ? `${merge.reason} · ` : ""}
-                    {new Date(merge.mergedAt).toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                    })}
+                    {formatDay(merge.mergedAt)}
                   </p>
                 </div>
                 <Button

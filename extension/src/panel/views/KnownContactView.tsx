@@ -45,12 +45,15 @@ export function KnownContactView({
   state,
   api,
   onChanged,
+  arrived = false,
 }: {
   contact: ContactSnapshot;
   page: PageContext;
   state: PanelState;
   api: OrbitApi;
   onChanged: () => void;
+  /** Just saved from this panel: the first blocks rise in under the closed seal. */
+  arrived?: boolean;
 }) {
   const [panel, setPanel] = useState<"none" | "note" | "followup">("none");
   const [note, setNote] = useState("");
@@ -196,7 +199,7 @@ export function KnownContactView({
 
   return (
     <>
-      <div className="scroll-area flex-1">
+      <div className={arrived ? "scroll-area reveal-stagger flex-1" : "scroll-area flex-1"}>
         {contact.isFollowUpOverdue ? (
           <div className="flex items-center gap-2 border-l-2 border-[var(--destructive)] bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] px-3 py-2">
             <CalendarClock size={12} className="shrink-0 text-[var(--destructive)]" />

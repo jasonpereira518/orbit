@@ -3,6 +3,12 @@
  *
  *   ::people[<contact id>,<contact id>]   — people worth acting on, rendered as cards
  *   ::list[r1]                             — a complete roster, rendered as a table
+ *   ::meeting[<event id>]                  — a calendar meeting, as a card (join, who's coming)
+ *   ::reminder[<reminder id>,…]            — open reminders, as cards (done, snooze)
+ *   ::company[r1]                          — a company roster, as a card; stored by its name
+ *
+ * Meeting, reminder and company cards carry no block data: the stored directive names a real
+ * id (or the company's name) and the card reads its current state, owner-scoped, when shown.
  *
  * The model only chooses WHERE a block goes and WHICH ids it holds; everything the block
  * shows comes from data the server retrieved (`ChatBlocks`, sent before the answer), so a
@@ -14,10 +20,17 @@
 
 import { readDraftFence, type DraftParts } from "@/lib/chat-draft-block";
 
-export type ChatBlockPerson = { name: string; subtitle: string | null };
+export type ChatBlockPerson = {
+  name: string;
+  subtitle: string | null;
+  /** Their company, for the card's logo badge and brand colour. Absent from older streams. */
+  company?: string | null;
+};
 
 export type ChatBlockList = {
   label: string;
+  /** Which kind of roster: only a company one may become a `::company` card. */
+  kind?: "company" | "school" | "filter";
   total: number;
   truncated: boolean;
   people: Array<{ id: string; name: string; title: string | null }>;
@@ -33,6 +46,10 @@ export type AnswerSegment =
   | { kind: "text"; text: string }
   | { kind: "people"; ids: string[] }
   | { kind: "list"; key: string }
+  | { kind: "meeting"; ids: string[] }
+  | { kind: "reminder"; ids: string[] }
+  /** A roster key (`r1`) while streaming; the company's own name once stored. */
+  | { kind: "company"; key: string }
   /**
    * A drafted email or LinkedIn note, written by the model as a ```draft block
    * (`@/lib/chat-draft-block`). `index` is its place among the answer's drafts — what an
@@ -43,7 +60,10 @@ export type AnswerSegment =
 /** At most this many cards in one people block; more is a list, not a shortlist. */
 export const MAX_PEOPLE_PER_BLOCK = 6;
 
-const DIRECTIVE = /^[ \t]*::(people|list)\[([^\]\n]*)\][ \t]*$/;
+const DIRECTIVE = /^[ \t]*::(people|list|meeting|reminder|company)\[([^\]\n]*)\][ \t]*$/;
+
+/** At most this many meeting or reminder cards in one block. */
+export const MAX_THINGS_PER_BLOCK = 3;
 
 function idsOf(raw: string): string[] {
   return [...new Set(raw.split(",").map((id) => id.trim()).filter(Boolean))];
@@ -104,12 +124,13 @@ export function splitDirectives(text: string, options: { streaming?: boolean } =
       continue;
     }
     flush();
-    if (m[1] === "people") {
+    const kind = m[1] as "people" | "list" | "meeting" | "reminder" | "company";
+    if (kind === "people" || kind === "meeting" || kind === "reminder") {
       const ids = idsOf(m[2]);
-      if (ids.length) segments.push({ kind: "people", ids });
+      if (ids.length) segments.push({ kind, ids });
     } else {
       const key = m[2].trim();
-      if (key) segments.push({ kind: "list", key });
+      if (key) segments.push({ kind, key });
     }
   }
   flush();
@@ -123,7 +144,14 @@ export function splitDirectives(text: string, options: { streaming?: boolean } =
  */
 export function stripInvalidDirectives(
   text: string,
-  known: { people: ReadonlySet<string>; lists: ReadonlySet<string> }
+  known: {
+    people: ReadonlySet<string>;
+    lists: ReadonlySet<string>;
+    meetings?: ReadonlySet<string>;
+    reminders?: ReadonlySet<string>;
+    /** Company roster keys (`r1`) → the company's name, which is what gets stored. */
+    companies?: ReadonlyMap<string, string>;
+  }
 ): { text: string; removed: number } {
   let removed = 0;
   let fenced = false;
@@ -135,11 +163,19 @@ export function stripInvalidDirectives(
       lines.push(line);
       continue;
     }
-    if (m[1] === "people") {
+    if (m[1] === "people" || m[1] === "meeting" || m[1] === "reminder") {
+      const allowed = m[1] === "people" ? known.people : m[1] === "meeting" ? known.meetings : known.reminders;
+      const cap = m[1] === "people" ? MAX_PEOPLE_PER_BLOCK : MAX_THINGS_PER_BLOCK;
       const all = idsOf(m[2]);
-      const kept = all.filter((id) => known.people.has(id)).slice(0, MAX_PEOPLE_PER_BLOCK);
+      const kept = all.filter((id) => allowed?.has(id)).slice(0, cap);
       removed += all.length - kept.length;
-      if (kept.length) lines.push(`::people[${kept.join(",")}]`);
+      if (kept.length) lines.push(`::${m[1]}[${kept.join(",")}]`);
+    } else if (m[1] === "company") {
+      const key = m[2].trim();
+      // A key becomes the name; a name already stored (a regenerated answer) stays itself.
+      const name = known.companies?.get(key) ?? ([...(known.companies?.values() ?? [])].includes(key) ? key : null);
+      if (name && !/[\]\n]/.test(name)) lines.push(`::company[${name}]`);
+      else removed += 1;
     } else {
       const key = m[2].trim();
       if (known.lists.has(key)) lines.push(`::list[${key}]`);
@@ -184,19 +220,24 @@ export function expandLists(text: string, lists: Readonly<Record<string, ChatBlo
     .map((segment) =>
       segment.kind === "text"
         ? segment.text.replace(/^\n+|\n+$/g, "")
-        : segment.kind === "people"
-          ? `::people[${segment.ids.join(",")}]`
-          : segment.kind === "draft"
-            ? segment.raw
-            : lists[segment.key]
-              ? listToMarkdown(lists[segment.key])
-              : ""
+        : segment.kind === "people" || segment.kind === "meeting" || segment.kind === "reminder"
+          ? `::${segment.kind}[${segment.ids.join(",")}]`
+          : segment.kind === "company"
+            ? `::company[${segment.key}]`
+            : segment.kind === "draft"
+              ? segment.raw
+              : lists[segment.key]
+                ? listToMarkdown(lists[segment.key])
+                : ""
     )
     .filter(Boolean)
     .join("\n\n");
 }
 
-/** The answer as plain markdown, for copying: people blocks become a list of names. */
+/**
+ * The answer as plain markdown, for copying: people blocks become a list of names, a company
+ * block its name. Meeting and reminder cards have nothing to copy and are left out.
+ */
 export function directivesAsText(
   text: string,
   names: (id: string) => string | undefined,
@@ -212,11 +253,15 @@ export function directivesAsText(
               .filter((n): n is string => Boolean(n))
               .map((n) => `- ${n}`)
               .join("\n")
-          : segment.kind === "draft"
-            ? segment.raw
-            : lists[segment.key]
-              ? listToMarkdown(lists[segment.key])
-              : ""
+          : segment.kind === "meeting" || segment.kind === "reminder"
+            ? ""
+            : segment.kind === "company"
+              ? (lists[segment.key]?.label ?? segment.key)
+              : segment.kind === "draft"
+                ? segment.raw
+                : lists[segment.key]
+                  ? listToMarkdown(lists[segment.key])
+                  : ""
     )
     .filter(Boolean)
     .join("\n\n");

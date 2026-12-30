@@ -1,3 +1,4 @@
+import { formatDay } from "@/lib/dates";
 import { FEEDBACK_RECIPIENT } from "@/lib/feedback-report";
 import { captureBellTitle } from "@/lib/capture/job-staleness";
 import { unreadRepliesFor } from "@/lib/feedback-thread";
@@ -378,11 +379,7 @@ export async function loadNotificationPanel(
       id: `suggested_reminder:${s.id}`,
       kind: "suggested_reminder",
       title: s.title,
-      body: `${due.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })} · from your notes`,
+      body: `${formatDay(due)} · from your notes`,
       url: "/reminders",
       dueAt: due.toISOString(),
       urgency: "info",

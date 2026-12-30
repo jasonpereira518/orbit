@@ -18,7 +18,6 @@ import { recordAdminAction } from "@/lib/admin-audit";
 import { requireReason } from "@/lib/admin-operations";
 
 export type AccountKind = "internal" | "tester";
-export const ACCOUNT_KINDS: readonly AccountKind[] = ["internal", "tester"];
 
 export function isAccountKind(value: unknown): value is AccountKind {
   return value === "internal" || value === "tester";

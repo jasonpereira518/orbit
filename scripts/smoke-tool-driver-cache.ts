@@ -31,6 +31,7 @@ const usages = [
   { input_tokens: 40, output_tokens: 20, cache_creation_input_tokens: 4000, cache_read_input_tokens: 0 },
   { input_tokens: 300, output_tokens: 20, cache_creation_input_tokens: 0, cache_read_input_tokens: 4000 },
 ];
+let content: object[] = [{ type: "text", text: "done" }];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -39,7 +40,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   bodies.push(typeof raw === "string" ? JSON.parse(raw) : {});
   return Response.json({
     id: "m", type: "message", role: "assistant", model: "claude-haiku-5-5", stop_reason: "end_turn",
-    content: [{ type: "text", text: "done" }], usage: usages[bodies.length - 1] ?? usages[1],
+    content, usage: usages[bodies.length - 1] ?? usages[1],
   });
 }) as typeof fetch;
 
@@ -68,6 +69,21 @@ async function main() {
   check("the ledger records the second round's cache read", (second?.cachedInputTokens ?? 0) === 4000, JSON.stringify(rows.map((r) => r.cachedInputTokens)));
   check("and the read round costs far less than the write round", (second?.estimatedCostMicros ?? Infinity) < (first?.estimatedCostMicros ?? 0) , JSON.stringify(rows.map((r) => r.estimatedCostMicros)));
 
+  // A turn with no words and no calls: Anthropic refuses a request with an empty message in it.
+  content = [];
+  await driver.step(new AbortController().signal);
+  content = [{ type: "thinking", thinking: "", signature: "sig" }];
+  await driver.step(new AbortController().signal);
+  driver.addUserText("Write the answer now.");
+  await driver.step(new AbortController().signal);
+  const sent = bodies.at(-1)!.messages as Array<{ role: string; content: string | Array<{ type: string }> }>;
+  check(
+    "a round that wrote and called nothing is left out of the conversation",
+    sent.every((m) => typeof m.content === "string" || m.content.some((b) => b.type !== "thinking")),
+    JSON.stringify(sent)
+  );
+
+  await new Promise((r) => setTimeout(r, 400));
   await db.delete(usageEvents).where(eq(usageEvents.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   if (failures) {

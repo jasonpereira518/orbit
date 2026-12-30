@@ -1,3 +1,5 @@
+import { formatDay } from "@/lib/dates";
+
 export const MET_CONTEXTS = [
   "event",
   "introduction",
@@ -41,11 +43,7 @@ export function formatHowMetSummary(input: {
       typeof input.dateMet === "string" ? new Date(input.dateMet) : input.dateMet;
     if (!Number.isNaN(d.getTime())) {
       parts.push(
-        d.toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })
+        formatDay(d)
       );
     }
   }

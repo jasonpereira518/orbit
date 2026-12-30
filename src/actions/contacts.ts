@@ -3,7 +3,19 @@
 import { after } from "next/server";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { requirePageUser } from "@/lib/plan-guards";
-import { asActionResult, type ActionResult } from "@/lib/errors";
+import { UserFacingError, asActionResult, type ActionResult } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import {
+  clientContactInputSchema,
+  clientContactPatchSchema,
+  contactNameReviewSchema,
+  contactRatingsSchema,
+  createContactOptsSchema,
+  linkedInLookupSchema,
+} from "@/lib/contact-input";
+import { interactionEditSchema, logInteractionInputSchema } from "@/lib/interaction-input";
+import { contactsPageFiltersSchema } from "@/lib/contacts-page-query";
+import { followUpDraftOptionsSchema } from "@/lib/follow-up-drafts";
 import { relatedSqlLower } from "@/lib/related-contacts-sql";
 import { and, asc, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { listSchools } from "@/lib/events/target-companies";
@@ -23,7 +35,7 @@ import {
   reminders,
 } from "@/db/schema";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened, isLoggedTouch } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -37,6 +49,7 @@ import { settle, unwrap } from "@/lib/settled";
 import {
   deleteInteractionForUser,
   logInteractionForUser,
+  moveLastTouch,
   updateContactForUser,
   type ContactInput,
   type LogInteractionInput,
@@ -60,10 +73,15 @@ import {
   AVATAR_BACKFILL_BATCH_SIZE,
   AVATAR_BACKFILL_BUDGET_MS,
   downloadAndPersistAvatar,
+  fetchUnavatarXPhoto,
+  hasBlobStorage,
   isLinkedInProfilePhoto,
   isUnusableAvatarUrl,
   AvatarSourceRateLimitError,
+  avatarBackfillOptionsSchema,
 } from "@/lib/contact-avatar";
+import { resolveFreeSocialAvatarCandidateUrl } from "@/lib/avatar-sources";
+import { nextAvatarMissDue, nextAvatarRefreshDue } from "@/lib/avatar-schedule";
 import {
   adoptPhotoIntoSharedPool,
   resolveGravatarCached,
@@ -97,9 +115,10 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
+import { nameAliases } from "@/lib/name-mentions";
 import {
   findRelatedContacts,
   interestTextPattern,
@@ -107,7 +126,6 @@ import {
   JS_WHITESPACE_AS_SPACES,
   likeBody,
   mentionLikePatterns,
-  nameAliases,
   relatedCandidateFilter,
   type RelatedContact,
   type RelatedContactCandidate,
@@ -118,6 +136,7 @@ import { enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { getSendCapability, type MailboxId, type SendBlockReason } from "@/lib/email/sender";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { takeBackOffers } from "@/lib/stale-offers";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { removeRelationshipKind } from "@/lib/relationship-engine/apply";
@@ -144,8 +163,10 @@ export type {
 export async function listContactsPage(
   filters?: ContactsPageFilters
 ): Promise<ContactsPage> {
+  const parsed = parseInput(contactsPageFiltersSchema, filters, "contacts.listContactsPage");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireUserId();
-  return listContactsPageForUser(userId, filters);
+  return listContactsPageForUser(userId, parsed.value);
 }
 
 /**
@@ -491,7 +512,8 @@ const timelineInteractionColumns = () => ({
     // from a meeting capture rather than a hand-typed note.
     noteBatchId: true,
     aiSummary: true,
-    // Provenance: the profile's "last touch" skips AI-derived timeline events.
+    // Provenance: the profile's "last touch" skips AI-derived timeline events, and calendar
+    // meetings still to come.
     source: true,
   } as const,
   extras: {
@@ -601,7 +623,7 @@ async function loadInteractionHistorySummary(
       interactionType: interactions.interactionType,
       total: sql<number>`count(*)::int`,
       logged: sql<number>`(count(*) filter (where ${touch}))::int`,
-      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${touch})`.mapWith(
+      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${and(touch, hasHappened())})`.mapWith(
         interactions.interactionDate
       ),
       // Text, not an array or numbers: the same on every driver. floor() matches the ms
@@ -659,6 +681,9 @@ async function loadInteractionHistorySummary(
  */
 export async function getContactForProfile(id: string) {
   const userId = await requireUserId();
+  // Postgres throws on a non-uuid (22P02) rather than finding nothing; to a caller, a
+  // malformed id and an unknown one are the same "no such person".
+  if (!isUuid(id)) return null;
   // One extra row says whether there is more without counting anything.
   const contact = await loadContactWithHistory(userId, id, PROFILE_INTERACTION_PAGE + 1);
   if (!contact) return null;
@@ -728,7 +753,11 @@ function clientContactInput<T extends Partial<ContactInput>>(input: T): T {
  */
 /** `typedName`: the contact form, where the person typed the name; automation never renames it. */
 export async function createContact(input: ContactInput, opts?: { typedName?: boolean }) {
-  const { contact } = await createContactDetailed(input, opts);
+  const parsed = parseInput(clientContactInputSchema, input, "contacts.createContact");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const parsedOpts = parseInput(createContactOptsSchema, opts, "contacts.createContact.opts");
+  if (!parsedOpts.ok) throw new UserFacingError(parsedOpts.error);
+  const { contact } = await createContactDetailed(parsed.value, parsedOpts.value);
   return contact;
 }
 
@@ -744,7 +773,13 @@ export async function createContact(input: ContactInput, opts?: { typedName?: bo
  * Separate from `createContact` rather than a changed return type, so the outreach path
  * that only wants the row keeps working unchanged.
  */
-export async function createContactDetailed(input: ContactInput, opts?: { typedName?: boolean }) {
+export async function createContactDetailed(rawInput: ContactInput, rawOpts?: { typedName?: boolean }) {
+  const parsed = parseInput(clientContactInputSchema, rawInput, "contacts.createContactDetailed");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const parsedOpts = parseInput(createContactOptsSchema, rawOpts, "contacts.createContactDetailed.opts");
+  if (!parsedOpts.ok) throw new UserFacingError(parsedOpts.error);
+  const input = parsed.value as ContactInput;
+  const opts = parsedOpts.value;
   const userId = await requirePageUser("page.contacts");
   const { contactId, outcome, reason } = await resolveOrCreateContact(
     userId,
@@ -784,14 +819,24 @@ export async function createContactDetailed(input: ContactInput, opts?: { typedN
 
 /** A name in the patch is one the person typed (only the contact form sends one): final. */
 export async function updateContact(id: string, input: Partial<ContactInput>) {
-  return updateContactForUser(await requirePageUser("page.contacts"), id, clientContactInput(input), { nameBy: "user", by: "user" });
+  const parsed = parseInput(clientContactPatchSchema, input, "contacts.updateContact");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  return updateContactForUser(
+    await requirePageUser("page.contacts"),
+    id,
+    clientContactInput(parsed.value as Partial<ContactInput>),
+    { nameBy: "user", by: "user" }
+  );
 }
 
 /**
  * The "?" by a name Orbit read from a handle (`ContactName`): Confirm keeps the name, Change
  * saves the one the person typed. Either way the guess is settled and the "?" goes.
  */
-export async function reviewContactName(id: string, name?: { firstName: string; lastName: string }) {
+export async function reviewContactName(id: string, rawName?: { firstName: string; lastName: string }) {
+  const parsed = parseInput(contactNameReviewSchema, rawName, "contacts.reviewContactName");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const name = parsed.value;
   const userId = await requirePageUser("page.contacts");
   if (name) {
     const firstName = name.firstName.trim();
@@ -841,8 +886,11 @@ const MAX_STATED_CLOSENESS = 5;
  * means one broken id can't abort the rest of the screen's ratings either.
  */
 export async function rateContacts(
-  ratings: Array<{ contactId: string; closeness: number }>
+  rawRatings: Array<{ contactId: string; closeness: number }>
 ): Promise<{ updated: number; failedContactIds: string[] }> {
+  const parsed = parseInput(contactRatingsSchema, rawRatings, "contacts.rateContacts");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const ratings = parsed.value;
   const userId = await requirePageUser("page.contacts");
   let updated = 0;
   const failedContactIds: string[] = [];
@@ -923,12 +971,14 @@ export async function setConstellationPin(
 }
 
 export async function logInteraction(input: LogInteractionInput) {
-  return logInteractionForUser(await requirePageUser("page.contacts"), input);
+  const parsed = parseInput(logInteractionInputSchema, input, "contacts.logInteraction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  return logInteractionForUser(await requirePageUser("page.contacts"), parsed.value);
 }
 
 export async function updateInteraction(
   interactionId: string,
-  input: {
+  rawInput: {
     rawNotes?: string;
     aiSummary?: string;
     actionItems?: string[];
@@ -937,9 +987,12 @@ export async function updateInteraction(
     parseDateFromNotes?: boolean;
   }
 ) {
+  const parsed = parseInput(interactionEditSchema, rawInput, "contacts.updateInteraction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requirePageUser("page.contacts");
   const db = await getDb();
-  const { parseInteractionDateFromNotes } = await import(
+  const { clampSameDayToNow, parseInteractionDateFromNotes } = await import(
     "@/lib/interaction-date"
   );
 
@@ -951,15 +1004,14 @@ export async function updateInteraction(
   });
   if (!existing) throw new Error("Interaction not found");
 
+  // A day alone is noon, and today never later than now: the same rule as `logInteractionForUser`.
   const parsedDate =
     input.interactionDate instanceof Date
       ? input.interactionDate
       : input.interactionDate
-        ? new Date(
-            input.interactionDate.length <= 10
-              ? `${input.interactionDate}T12:00:00`
-              : input.interactionDate
-          )
+        ? input.interactionDate.length <= 10
+          ? clampSameDayToNow(input.interactionDate, new Date(`${input.interactionDate}T12:00:00`))
+          : new Date(input.interactionDate)
         : null;
 
   let when =
@@ -986,9 +1038,21 @@ export async function updateInteraction(
     .where(eq(interactions.id, interactionId))
     .returning();
 
+  if (when && when.getTime() !== existing.interactionDate.getTime() && isLoggedTouch(existing)) {
+    await moveLastTouch(userId, existing.contactId, existing.interactionDate);
+  }
+
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, interactionId, existing.contactId, input.actionItems);
+  }
+  if (input.rawNotes !== undefined) {
+    await takeBackOffers(userId, {
+      contactId: existing.contactId,
+      note: row.rawNotes,
+      edited: { from: existing.rawNotes, savedAt: existing.createdAt },
+      noteDate: row.interactionDate,
+    }).catch(reportAndContinue({ where: "job.stale-offers.edit", userId }, []));
   }
 
   await scheduleEmbeddingRebuild(userId, existing.contactId);
@@ -1149,8 +1213,11 @@ export type AvatarBackfillOptions = {
  * when the client should retry after the rate-limit reset.
  */
 export async function backfillContactAvatars(
-  options: AvatarBackfillOptions = {}
+  rawOptions: AvatarBackfillOptions = {}
 ): Promise<AvatarBackfillResult> {
+  const parsed = parseInput(avatarBackfillOptionsSchema, rawOptions, "contacts.backfillContactAvatars");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const options = parsed.value;
   const userId = await requireUserId();
   const limit = options.limit ?? AVATAR_BACKFILL_BATCH_SIZE;
   const batchSize = Math.min(
@@ -1274,34 +1341,44 @@ export async function backfillContactAvatars(
         deadline: Date.now() + AVATAR_BACKFILL_BUDGET_MS,
         persistRemote: downloadAndPersistAvatar,
         resolveConnectedAccount,
+        resolveFreeSocial: async (c) => {
+          const url = await resolveFreeSocialAvatarCandidateUrl(c);
+          return url ? downloadAndPersistAvatar(c.id, url) : null;
+        },
+        resolveXAvatar: (contactId, xHandle) => fetchUnavatarXPhoto(contactId, xHandle, userId),
         resolveLinkedIn: (contactId, url) => resolveLinkedInPhotoCached(contactId, url, userId),
         resolveGravatar: resolveGravatarCached,
         resolveApollo,
         sourcesUnavailable,
         save: async (contactId, photoUrl, source) => {
-          // `updatedAt` deliberately left alone, for the reason spelled out on
-          // `setConstellationPin` below: the dashboard and /knowledge both order by
-          // `desc(updated_at)`, and a background photo fetch is an invisible operation. A
-          // fresh LinkedIn import would otherwise shove every contact it created to the top
-          // of "recently updated" purely because their avatars downloaded.
-          //
-          // It is also load-bearing for revertible imports. `revertImport` asks "has the
-          // user edited this contact since the import" by comparing `created_at` against
-          // `updated_at`, and this ran on every page load against exactly the contacts an
-          // import had just created — so an undo found them all "edited", deleted nothing,
-          // and said so. The revert commit claimed this had been verified; the embedding
-          // backfill had been, this had not.
+          // `updatedAt` deliberately left alone (preserves Recent sort & import Undo).
+          // Reset miss streak; only schedule periodic refresh for free `public` sources.
           await db
             .update(contacts)
-            .set({ profileImageUrl: photoUrl, ...(source ? { profileImageSource: source } : {}) })
+            .set({
+              profileImageUrl: photoUrl,
+              profileImageMisses: 0,
+              profileImageDueAt:
+                source === "public" ? nextAvatarRefreshDue("warm") : null,
+              ...(source ? { profileImageSource: source } : {}),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
         markChecked: async (contactId) => {
-          // Deliberately does NOT touch updatedAt: a failed photo lookup is not a
-          // change to the contact, and bumping it would reorder the "recent" sort.
+          // Deliberately does NOT touch updatedAt. Exponential backoff: 14d -> 60d -> 180d.
+          const [cur] = await db
+            .select({ misses: contacts.profileImageMisses })
+            .from(contacts)
+            .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
+            .limit(1);
+          const nextMisses = (cur?.misses ?? 0) + 1;
           await db
             .update(contacts)
-            .set({ profileImageCheckedAt: new Date() })
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: nextMisses,
+              profileImageDueAt: nextAvatarMissDue(nextMisses),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
       }),
@@ -1324,7 +1401,7 @@ export async function backfillContactAvatars(
  * Look up a LinkedIn profile (via Apollo) to autofill role and related fields
  * on the contact form. Does not write to the database.
  */
-export async function lookupLinkedInProfile(input: {
+export async function lookupLinkedInProfile(rawInput: {
   linkedinUrl: string;
   fullName?: string;
   email?: string;
@@ -1332,6 +1409,9 @@ export async function lookupLinkedInProfile(input: {
   // asActionResult: Apollo's plan refusal is a UserFacingError, and a thrown one would
   // reach the form as a digest (and Sentry as a 500) instead of its own words.
   return asActionResult(async () => {
+    const parsed = parseInput(linkedInLookupSchema, rawInput, "contacts.lookupLinkedInProfile");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    const input = parsed.value;
     const userId = await requirePageUser("page.contacts");
     const raw = input.linkedinUrl.trim();
     if (!isLinkedInProfileUrl(raw)) {
@@ -1552,11 +1632,14 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             if (adopted?.sharedUrl) {
               sharedPhoto = true;
             }
-            // If no blob store, persist locally as data URL
-            const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
-            if (persisted) {
-              profileImageUrl = persisted;
-              profileImageSource = "public";
+            // Only persist a per-contact copy when Blob storage isn't configured (inline mode)
+            // or when pooling didn't land a shared photo.
+            if (!sharedPhoto || !hasBlobStorage()) {
+              const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
+              if (persisted) {
+                profileImageUrl = persisted;
+                profileImageSource = "public";
+              }
             }
           } catch {
             // Fall through to resolveLinkedInPhotoCached
@@ -1749,12 +1832,14 @@ export async function draftContactFollowUp(
     reuse?: boolean;
   }
 ) {
+  const parsed = parseInput(followUpDraftOptionsSchema, options, "contacts.draftContactFollowUp");
+  if (!parsed.ok) return parsed;
   const userId = await requirePageUser("page.contacts");
   const goals = await listActiveGoalTexts();
   const writingInstructions = await loadWritingInstructions(userId);
   // Learn how they write from their sent mail, once, after the draft is on its way.
   deferStyleProfileBuild(userId);
-  return draftFollowUpResult(userId, contactId, goals, { ...options, writingInstructions });
+  return draftFollowUpResult(userId, contactId, goals, { ...parsed.value, writingInstructions });
 }
 
 export type ContactFollowUpSendOptions = {

@@ -60,6 +60,8 @@ function messageDateRange(payload: LinkedInMessageThreadRowPayload): {
  * so the repeat is a genuine no-op either way.
  */
 export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayload> = {
+  // LinkedIn starts another conversation for every InMail and group, so one person has several.
+  samePersonPaths: [["linkedinUrl"]],
   identity(payload) {
     // Today's importer skips a conversation with no resolvable LinkedIn profile URL —
     // `startLinkedInMessagesImport` only ever produces rows like that when called directly

@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
 import { isAdminUser } from "@/lib/admin";
@@ -28,6 +29,13 @@ import { recordAccountAudit } from "@/lib/account-audit";
  * The external calls are injected so `scripts/smoke-delete-my-account.ts` can exercise every
  * ordering without Stripe or Clerk.
  */
+/**
+ * The SHAPE gate `deleteMyAccount` runs with `parseInput` before anything else: the typed
+ * confirmation and nothing more. Whether it says the right words is still the action's check,
+ * with its own message; this only refuses what the dialog never sends (no options, no user id).
+ */
+export const deleteAccountInputSchema = z.object({ confirmation: z.string().max(200) }).strict();
+
 export type AccountDeletionDeps = {
   cancelSubscriptions: (stripeCustomerId: string) => Promise<void>;
   deleteLogin: (userId: string) => Promise<void>;

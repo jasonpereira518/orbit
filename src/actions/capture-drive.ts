@@ -28,6 +28,8 @@ import {
 import { asActionResult, ReauthRequiredError, UserFacingError, type ActionResult } from "@/lib/errors";
 import { getValidAccessToken } from "@/lib/gmail";
 import { DRIVE_MIME, type PickedDriveFile } from "@/lib/imports/drive-triage";
+import { driveCaptureInputSchema } from "@/lib/imports/drive-input";
+import { parseInput } from "@/lib/action";
 import { requireSyncUser } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 
@@ -36,12 +38,16 @@ export type DriveCaptureOutcome = CaptureFromTextOutcome;
 const DRIVE_ID = /^[A-Za-z0-9_-]{10,200}$/;
 const ALLOWED_MIME = new Set<string>(Object.values(DRIVE_MIME));
 
-export async function queueDriveCapture(input: {
+export async function queueDriveCapture(rawInput: {
   file: PickedDriveFile;
   batchGroupId: string;
   /** Capture it again even though the same text was captured before. */
   force?: boolean;
 }): Promise<ActionResult<DriveCaptureOutcome>> {
+  // The shape first, before the plan check or any read: a malformed request is refused as data.
+  const parsed = parseInput(driveCaptureInputSchema, rawInput, "capture-drive.queueDriveCapture");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   // Outside the wrap for the reason `startDriveImport` gives: a plan denial is a
   // `PaywallError`, which `asActionResult` returns as data anyway.
   const userId = await requireSyncUser();

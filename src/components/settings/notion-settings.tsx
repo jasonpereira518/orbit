@@ -107,6 +107,7 @@ export function NotionSettings() {
       onConnect={connect}
       connectCopy={NOTION_CONNECT}
       connectError={result === "error" ? "That didn’t connect. Try again." : null}
+      justConnected={result === "connected"}
       connectBusy={pending}
       signedOutText="Notion signed Orbit out. Reconnect to keep reading your pages."
       status={database ? syncStatusLine({ signedOut, syncing, lastSyncedAt: conn?.lastSyncedAt, error: conn?.syncError }) : undefined}

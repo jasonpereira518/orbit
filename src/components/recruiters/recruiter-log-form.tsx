@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { logRecruiter } from "@/actions/recruiters";
@@ -186,20 +187,12 @@ export function RecruiterLogForm({
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="status">Status</Label>
-          <select
+          <SimpleSelect
             id="status"
-            className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 text-sm"
             value={form.status}
-            onChange={(e) =>
-              set("status", e.target.value as RecruiterLinkStatus)
-            }
-          >
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
+            onValueChange={(v) => set("status", v as RecruiterLinkStatus)}
+            options={STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="rating">Your rating (1–5)</Label>
@@ -225,7 +218,7 @@ export function RecruiterLogForm({
       </div>
       <FormError>{formError}</FormError>
       <Button type="submit" disabled={pending}>
-        {pending ? "Saving…" : recruiterId ? "Log interaction" : "Add recruiter"}
+        {pending ? "Saving…" : recruiterId ? "Log interaction" : "Log recruiter"}
       </Button>
     </form>
   );

@@ -10,10 +10,19 @@
  * is what keeps the symbols out of the speech itself.
  */
 export function plainSpeech(text: string) {
-  return text
+  return stripSayAs(text)
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/gm, "")
     .replace(/(\*\*|__|\*|`)/g, "");
+}
+
+/**
+ * Deepgram's pronunciation markup (`\{"word": "Nguyen", "pronounce": "ˈwɪn"\}`, escaped or not;
+ * built by say-as.ts) back to the word, so captions, the transcript and saved turns show only
+ * the name. Called on every line the agent says, whether or not the provider echoes the markup.
+ */
+export function stripSayAs(text: string) {
+  return text.replace(/\\*\{\s*"word"\s*:\s*"([^"\\{}]*)"\s*,\s*"pronounce"\s*:\s*"[^"]*"\s*\\*\}/g, "$1");
 }
 
 /** Seconds of the line's audio played so far and queued so far; `complete` once all of it has arrived. */

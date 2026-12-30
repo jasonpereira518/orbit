@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Lock } from "lucide-react";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { WarpLink } from "@/components/warp/warp-link";
@@ -62,9 +62,7 @@ export function LockedFeature({
       className="mx-auto max-w-xl space-y-6 rounded-2xl border border-tier-border bg-card p-8 text-center"
     >
       <div className="space-y-3">
-        <span className="mx-auto flex size-11 items-center justify-center rounded-full border border-tier-border bg-tier-surface">
-          <Lock className="size-5 text-tier-accent" />
-        </span>
+        <OrbitArt name="rocket" size={64} className="mx-auto block" />
         <h1 className="font-[family-name:var(--font-display)] text-2xl text-ink">
           {title}
         </h1>

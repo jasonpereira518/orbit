@@ -45,6 +45,7 @@ import {
   clearContactFollowUpForUser,
   trackFollowUpSet,
   undoClearContactFollowUpForUser,
+  reminderToReschedule,
   requireReminderTitle,
   type ClearFollowUpSnapshot,
 } from "@/lib/reminder-writes";
@@ -80,17 +81,40 @@ import {
   snoozeReminderTo,
   unsnoozeReminder,
   type CompletionSnapshot,
+  type ClearedFollowUp,
   type DismissSnapshot,
   type SnoozeSnapshot,
 } from "@/lib/reminders";
 import { optionalClientDate } from "@/lib/input/dates";
 import { TEXT_LIMITS, cleanOptionalText } from "@/lib/input/text";
+import { parseInput } from "@/lib/action";
+import {
+  BULK_REMINDER_LIMIT,
+  bulkReminderIdsSchema,
+  bulkReminderOpSchema,
+  bulkReminderSnapshotSchema,
+  clearFollowUpSnapshotSchema,
+  completionSnapshotSchema,
+  createReminderInputSchema,
+  dismissSnapshotSchema,
+  followUpTouchOptionsSchema,
+  reminderListPatchSchema,
+  remindersPageFiltersSchema,
+  snoozeSnapshotSchema,
+  touchSnapshotSchema,
+  updateReminderInputSchema,
+  type FollowUpTouchChannel,
+} from "@/lib/reminder-input";
+import { boundaryId } from "@/lib/contact-input";
+import type { TouchSnapshot } from "@/lib/follow-up-touch";
 
 /*
- * Undo snapshots come back from the client, so they are input like any other. Every
- * inverse is already scoped to the signed-in user and guarded on the row's current
- * state; these checks additionally stop a hand-edited snapshot from writing a status
- * the app never produces.
+ * Undo snapshots come back from the client, so they are input like any other. Each Undo
+ * action first checks the snapshot's shape (`parseInput` with the schemas in
+ * `@/lib/reminder-input`); every inverse is then scoped to the signed-in user and guarded on
+ * the row's current state, and these checks additionally stop a hand-edited snapshot from
+ * writing a status the app never produces. A refused snapshot answers `{ restored: false }`,
+ * as it always has, so the toast's Undo says nothing was restored rather than erroring.
  */
 const REMINDER_STATUSES = new Set(["pending", "done"]);
 const FOLLOW_UP_STATUSES = new Set(["none", "pending"]);
@@ -113,8 +137,18 @@ function validSnoozeSnapshot(snap: SnoozeSnapshot): boolean {
   );
 }
 
+function validClearedFollowUp(cleared: ClearedFollowUp | undefined): boolean {
+  return (
+    cleared === undefined ||
+    (typeof cleared?.contactId === "string" &&
+      typeof cleared.previousNextFollowUpAt === "string" &&
+      !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
+      (cleared.previousFollowUpStatus === null ||
+        FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus)))
+  );
+}
+
 function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
-  const cleared = snap?.clearedFollowUp;
   return (
     typeof snap?.reminderId === "string" &&
     REMINDER_STATUSES.has(snap.previousStatus) &&
@@ -122,12 +156,18 @@ function validCompletionSnapshot(snap: CompletionSnapshot): boolean {
     Array.isArray(snap.closedActionItemIds) &&
     snap.closedActionItemIds.length <= 500 &&
     snap.closedActionItemIds.every((id) => typeof id === "string") &&
-    (cleared === undefined ||
-      (typeof cleared?.contactId === "string" &&
-        typeof cleared.previousNextFollowUpAt === "string" &&
-        !Number.isNaN(Date.parse(cleared.previousNextFollowUpAt)) &&
-        (cleared.previousFollowUpStatus === null ||
-          FOLLOW_UP_STATUSES.has(cleared.previousFollowUpStatus))))
+    validClearedFollowUp(snap.clearedFollowUp)
+  );
+}
+
+function validClearFollowUpSnapshot(snap: ClearFollowUpSnapshot): boolean {
+  return (
+    typeof snap?.contactId === "string" &&
+    isIsoOrNull(snap.previousNextFollowUpAt) &&
+    (snap.previousFollowUpStatus === null || FOLLOW_UP_STATUSES.has(snap.previousFollowUpStatus)) &&
+    Array.isArray(snap.completions) &&
+    snap.completions.length <= BULK_REMINDER_LIMIT &&
+    snap.completions.every(validCompletionSnapshot)
   );
 }
 
@@ -243,8 +283,11 @@ export async function loadReminderRail(): Promise<{
  * what "today" is.
  */
 export async function loadRemindersPage(
-  filters: Omit<RemindersPageFilters, "tz">
+  rawFilters: Omit<RemindersPageFilters, "tz">
 ): Promise<RemindersPage> {
+  const parsed = parseInput(remindersPageFiltersSchema, rawFilters, "reminders.loadRemindersPage");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const filters = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
   const [inboxId, tz] = await Promise.all([
@@ -310,15 +353,24 @@ export async function createReminder(input: {
   listId?: string;
   actionKind?: ReminderActionKind;
 }) {
+  const parsed = parseInput(createReminderInputSchema, input, "reminders.createReminder");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const { contactId, description, dueDate, listId, ...rest } = parsed.value;
   const userId = await requirePageUser("page.reminders");
-  const row = await createReminderForUser(userId, input);
-  revalidateReminderPaths(input.contactId);
+  const row = await createReminderForUser(userId, {
+    ...rest,
+    contactId: contactId ?? undefined,
+    description: description ?? undefined,
+    dueDate: dueDate ?? undefined,
+    listId: listId ?? undefined,
+  });
+  revalidateReminderPaths(contactId ?? undefined);
   return row;
 }
 
 export async function updateReminder(
   id: string,
-  input: {
+  rawInput: {
     title?: string;
     description?: string | null;
     dueDate?: string | null;
@@ -327,6 +379,9 @@ export async function updateReminder(
     contactId?: string | null;
   }
 ) {
+  const parsed = parseInput(updateReminderInputSchema, rawInput, "reminders.updateReminder");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requirePageUser("page.reminders");
   const db = await getDb();
 
@@ -477,9 +532,12 @@ export async function renameReminderList(id: string, name: string) {
  */
 export async function updateReminderList(
   id: string,
-  patch: { name?: string; icon?: string | null; color?: string | null }
+  rawPatch: { name?: string; icon?: string | null; color?: string | null }
 ) {
   return asActionResult(async () => {
+    const parsed = parseInput(reminderListPatchSchema, rawPatch, "reminders.updateReminderList");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    const patch = parsed.value;
     const userId = await requirePageUser("page.reminders");
     const db = await getDb();
 
@@ -584,13 +642,7 @@ export async function scheduleContactFollowUpAt(
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true, fullName: true, preferredName: true },
   }));
-  const existingRead = settle(db.query.reminders.findFirst({
-    where: and(
-      eq(reminders.userId, userId),
-      eq(reminders.contactId, contactId),
-      eq(reminders.status, "pending")
-    ),
-  }));
+  const existingRead = settle(reminderToReschedule(userId, contactId));
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);
@@ -702,12 +754,7 @@ export async function setKeepInTouchCadence(
 
 export async function clearContactFollowUp(contactId: string) {
   const userId = await requireUserId();
-  return clearFollowUpAs(userId, contactId, "list");
-}
-
-/** The body of `clearContactFollowUp`, with the control that closed the reminders named. */
-async function clearFollowUpAs(userId: string, contactId: string, via: "list" | "touch") {
-  const { remindersClosed, snapshot } = await clearContactFollowUpForUser(userId, contactId, via);
+  const { remindersClosed, snapshot } = await clearContactFollowUpForUser(userId, contactId, "list");
   // The count is load-bearing, not telemetry: clearing a follow-up also marks every
   // pending reminder for the contact done (and completes their linked action items),
   // which the caller has to be able to say out loud. The snapshot is what lets it offer Undo.
@@ -715,74 +762,55 @@ async function clearFollowUpAs(userId: string, contactId: string, via: "list" | 
 }
 
 /** Undo for `clearContactFollowUp`. The snapshot comes back from the client: validated. */
-export async function undoClearContactFollowUpAction(snapshot: ClearFollowUpSnapshot) {
+export async function undoClearContactFollowUpAction(rawSnapshot: ClearFollowUpSnapshot) {
+  const parsed = parseInput(clearFollowUpSnapshotSchema, rawSnapshot, "reminders.undoClearContactFollowUpAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: ClearFollowUpSnapshot = parsed.value;
   const userId = await requireUserId();
-  if (
-    typeof snapshot?.contactId !== "string" ||
-    !isIsoOrNull(snapshot.previousNextFollowUpAt) ||
-    !(snapshot.previousFollowUpStatus === null || FOLLOW_UP_STATUSES.has(snapshot.previousFollowUpStatus)) ||
-    !Array.isArray(snapshot.completions) ||
-    snapshot.completions.length > BULK_LIMIT ||
-    !snapshot.completions.every(validCompletionSnapshot)
-  ) {
-    return { restored: false };
-  }
+  if (!validClearFollowUpSnapshot(snapshot)) return { restored: false };
   const result = await undoClearContactFollowUpForUser(userId, snapshot);
   revalidateReminderPaths(snapshot.contactId);
   revalidatePathIfRequestScoped("/contacts");
   return result;
 }
 
-export type FollowUpTouchChannel = "email" | "linkedin_message" | "note";
-
-/** Log a touch and clear the due follow-up (used after send / mark sent). */
+/** "I sent it": log the message and close what a send closes (`completeTouchForUser`). */
 export async function completeFollowUpWithTouch(
   contactId: string,
-  options?: {
+  rawOptions?: {
     channel?: FollowUpTouchChannel;
     notes?: string;
   }
-) {
+): Promise<{ ok: true; remindersClosed: number; snapshot: TouchSnapshot }> {
+  const parsedId = parseInput(boundaryId, contactId, "reminders.completeFollowUpWithTouch");
+  if (!parsedId.ok) throw new UserFacingError(parsedId.error);
+  const parsed = parseInput(followUpTouchOptionsSchema, rawOptions, "reminders.completeFollowUpWithTouch");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requirePageUser("page.reminders");
-  const channel = options?.channel ?? "note";
-  // Stamped before the touch is logged, so the card's acted_at never postdates it.
-  const at = new Date();
-  const { logInteraction } = await import("@/actions/contacts");
-  await logInteraction({
-    contactId,
-    interactionType: channel,
-    source: "follow_up",
-    // Orbit only ever logs a follow-up the user sent, so this is always outbound. Set
-    // explicitly rather than left NULL: NULL means "sender unknown" and would push the
-    // contact onto the legacy volume fallback in constellation eligibility.
-    // Orbit only ever logs a follow-up the user sent, so this is always outbound — on every
-    // channel, not just LinkedIn.
-    //
-    // This used to set it for `linkedin_message` alone, for a reason that turns out to apply
-    // only there: NULL means "sender unknown", which pushes a contact onto the legacy volume
-    // fallback in constellation eligibility. Since Oct 2026 those counts cover email and chat
-    // messages too (`constellationSignalAggregates` in `closeness-cohort.ts`), so recording
-    // `out` here is what makes a sent follow-up count as the outbound half of an exchange —
-    // correctly. A call row is a meeting there; its direction is still invisible.
-    //
-    // Recording it for every channel is what makes "waiting on a reply" possible at all: the
-    // job seeker's follow-ups are emails, and an email touch that recorded no direction was
-    // indistinguishable from a note someone typed about a conversation they had. See
-    // `@/lib/awaiting-reply`.
-    direction: "out",
-    rawNotes: options?.notes,
-    aiSummary:
-      channel === "email"
-        ? "Sent follow-up email"
-        : channel === "linkedin_message"
-          ? "Sent LinkedIn follow-up"
-          : "Completed follow-up",
+  // It writes to the contact's timeline too, so it needs what `logInteraction` needs.
+  await requirePageUser("page.contacts");
+  const { completeTouchForUser } = await import("@/lib/follow-up-touch");
+  const { remindersClosed, snapshot } = await completeTouchForUser(userId, parsedId.value, {
+    channel: parsed.value?.channel ?? "note",
+    notes: parsed.value?.notes,
   });
-  // A message sent outside Orbit (LinkedIn has no send API) answers Radar like an email
-  // sent from it: the card closes and a congratulations nudge retires.
-  const { markContactReachedOutForUser } = await import("@/lib/radar/actions-core");
-  await markContactReachedOutForUser(userId, contactId, at);
-  return clearFollowUpAs(userId, contactId, "touch");
+  revalidateReminderPaths(parsedId.value);
+  revalidatePathIfRequestScoped("/contacts");
+  return { ok: true, remindersClosed, snapshot };
+}
+
+/** Undo for `completeFollowUpWithTouch`. The snapshot comes back from the client: validated. */
+export async function undoFollowUpTouchAction(raw: TouchSnapshot): Promise<{ restored: boolean }> {
+  const parsed = parseInput(touchSnapshotSchema, raw, "reminders.undoFollowUpTouchAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: TouchSnapshot = parsed.value;
+  const userId = await requireUserId();
+  if (!validClearFollowUpSnapshot(snapshot.cleared)) return { restored: false };
+  const { undoTouchForUser } = await import("@/lib/follow-up-touch");
+  const result = await undoTouchForUser(userId, snapshot);
+  revalidateReminderPaths(snapshot.cleared.contactId);
+  revalidatePathIfRequestScoped("/contacts");
+  return result;
 }
 
 export async function markReminderDone(id: string) {
@@ -795,7 +823,10 @@ export async function markReminderDone(id: string) {
 }
 
 /** Undo for `markReminderDone`. */
-export async function reopenReminderAction(snapshot: CompletionSnapshot) {
+export async function reopenReminderAction(rawSnapshot: CompletionSnapshot) {
+  const parsed = parseInput(completionSnapshotSchema, rawSnapshot, "reminders.reopenReminderAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: CompletionSnapshot = parsed.value;
   const userId = await requireUserId();
   if (!validCompletionSnapshot(snapshot)) return { restored: false };
   const result = await reopenReminder(userId, snapshot);
@@ -841,7 +872,10 @@ export async function snoozeReminderAction(id: string, days = 7) {
 }
 
 /** Undo for `snoozeReminderAction`. */
-export async function unsnoozeReminderAction(snapshot: SnoozeSnapshot) {
+export async function unsnoozeReminderAction(rawSnapshot: SnoozeSnapshot) {
+  const parsed = parseInput(snoozeSnapshotSchema, rawSnapshot, "reminders.unsnoozeReminderAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: SnoozeSnapshot = parsed.value;
   const userId = await requireUserId();
   if (!validSnoozeSnapshot(snapshot)) return { restored: false };
   const result = await unsnoozeReminder(userId, snapshot);
@@ -888,27 +922,33 @@ export async function deleteReminderAction(id: string) {
   const userId = await requireUserId();
   const snapshot = await dismissReminder(userId, id);
   revalidateReminderPaths();
+  if (snapshot?.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return snapshot;
 }
 
 function validDismissSnapshot(snap: DismissSnapshot): boolean {
   return (
     typeof snap?.reminderId === "string" &&
-    REMINDER_STATUSES.has(snap.previousStatus)
+    REMINDER_STATUSES.has(snap.previousStatus) &&
+    validClearedFollowUp(snap.clearedFollowUp)
   );
 }
 
 /** Undo for `deleteReminderAction`. */
-export async function restoreReminderAction(snapshot: DismissSnapshot) {
+export async function restoreReminderAction(rawSnapshot: DismissSnapshot) {
+  const parsed = parseInput(dismissSnapshotSchema, rawSnapshot, "reminders.restoreReminderAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: DismissSnapshot = parsed.value;
   const userId = await requireUserId();
   if (!validDismissSnapshot(snapshot)) return { restored: false };
   const result = await restoreDismissedReminder(userId, snapshot);
   revalidateReminderPaths();
+  if (snapshot.clearedFollowUp) revalidatePathIfRequestScoped("/contacts");
   return result;
 }
 
 /** Most reminders one bulk action may touch. The page's selection can't exceed a few pages. */
-const BULK_LIMIT = 200;
+const BULK_LIMIT = BULK_REMINDER_LIMIT;
 /** Per-row helpers run this many at a time: fast on neon-http, gentle on PGlite. */
 const BULK_CONCURRENCY = 6;
 
@@ -953,10 +993,16 @@ export type BulkReminderSnapshot =
  * one statement.
  */
 export async function bulkReminderAction(
-  ids: string[],
-  action: BulkReminderOp
+  rawIds: string[],
+  rawAction: BulkReminderOp
 ) {
   return asActionResult(async () => {
+    const parsedIds = parseInput(bulkReminderIdsSchema, rawIds, "reminders.bulkReminderAction");
+    if (!parsedIds.ok) throw new UserFacingError(parsedIds.error);
+    const parsedAction = parseInput(bulkReminderOpSchema, rawAction, "reminders.bulkReminderAction");
+    if (!parsedAction.ok) throw new UserFacingError(parsedAction.error);
+    const ids = parsedIds.value;
+    const action: BulkReminderOp = parsedAction.value;
     const userId = await requireUserId();
     const unique = [...new Set(ids.filter((id) => typeof id === "string"))];
     if (unique.length === 0)
@@ -1037,7 +1083,10 @@ export async function bulkReminderAction(
 }
 
 /** Undo for `bulkReminderAction`: each row's own inverse, with its own staleness guard. */
-export async function undoBulkReminderAction(snapshot: BulkReminderSnapshot) {
+export async function undoBulkReminderAction(rawSnapshot: BulkReminderSnapshot) {
+  const parsed = parseInput(bulkReminderSnapshotSchema, rawSnapshot, "reminders.undoBulkReminderAction");
+  if (!parsed.ok) return { restored: false };
+  const snapshot: BulkReminderSnapshot = parsed.value;
   const userId = await requireUserId();
   if (
     !snapshot ||

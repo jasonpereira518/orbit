@@ -15,6 +15,7 @@ import { actionItems, captureJobs, contactOpportunities, contacts, ignoredPeople
 import type { ParsedNote } from "@/lib/ai";
 import type { DatedCommitment } from "@/lib/date-commitment-extract";
 import type { MentionMatchedBy } from "@/lib/mention-resolution";
+import { markRadarDirty } from "@/lib/radar/triggers";
 import {
   createContactForUser,
   logNoteInteractionForUser,
@@ -23,12 +24,15 @@ import {
 } from "@/lib/contact-writes";
 import {
   DEFAULT_FOLLOW_UP_WINDOW_DAYS,
+  draftDay,
   dropSupersededWindowDrafts,
   emptyNoteBatchResult,
   isNearDuplicateReminder,
   noteInteractionExternalId,
+  ownedTitles,
   titlesCollide,
   windowDueDate,
+  windowFromToday,
 } from "@/lib/note-batches";
 import {
   buildOpportunityItemHash,
@@ -40,7 +44,7 @@ import type { ExtractedOpportunity } from "@/lib/opportunity-extract";
 import { syncMemoryChunkMentions } from "@/lib/memory-chunks";
 import { enrichmentKeyFacts, takeawaysToSummary } from "@/lib/capture/person-enrichment";
 import { identityKeysFor } from "@/lib/duplicates";
-import { findIdentityOwners } from "@/lib/contact-identity";
+import { findIdentityOwners, withoutOthersPhone } from "@/lib/contact-identity";
 import { isHandle } from "@/lib/contact-name-guess";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { splitName } from "@/lib/names/parse";
@@ -49,9 +53,12 @@ import { getInboxListId } from "@/lib/reminder-lists";
 import { inferReminderActionKind } from "@/lib/reminder-action-kind";
 import { buildSuggestionItemHash, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import { owedByFromDigest } from "@/lib/meeting-extras";
 import { deleteCapturePhotosForBatch } from "@/lib/capture-photos";
 import { trackFollowUpSet } from "@/lib/reminder-writes";
+import { userDayAnchor } from "@/lib/user-clock";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 export type NoteBatchParticipantInput = {
   notes: string;
@@ -233,6 +240,8 @@ export type SaveNoteBatchOptions = {
    * `capture-job-runner.ts`.
    */
   resumeBatchId?: string;
+  /** The user's day, as local noon. Read from their zone when left out; a check passes a fixed one. */
+  today?: Date;
 };
 
 export async function saveNoteBatch(
@@ -261,6 +270,7 @@ export async function saveNoteBatch(
   };
   if (input.meeting) result.meeting = input.meeting.summary;
   const anchor = isoDayToLocalNoon(input.anchorIso);
+  const today = opts.today ?? userDayAnchor(await viewerTimeZone(userId));
 
   // The row is born `saving` and becomes `saved` only after the last step below. A reader
   // that finds `saving` is looking at a runner mid-write; `failed` is an attempt that threw,
@@ -306,9 +316,14 @@ export async function saveNoteBatch(
   const interactionIdByContact = new Map<string, string>(
     result.participants.flatMap((p) => (p.interactionId ? [[p.contactId, p.interactionId] as const] : []))
   );
-  const contactIdByName = new Map<string, string>(
-    result.participants.filter((p) => p.name && p.name !== "Unnamed").map((p) => [p.name.trim().toLowerCase(), p.contactId])
-  );
+  // Who a name in the notes means: null once two people in this batch share it, so nothing that
+  // only names "Alex" is pinned on whichever Alex came last.
+  const contactIdByName = new Map<string, string | null>();
+  const nameContact = (name: string, id: string) => {
+    const key = name.trim().toLowerCase();
+    contactIdByName.set(key, contactIdByName.has(key) && contactIdByName.get(key) !== id ? null : id);
+  };
+  for (const p of result.participants) if (p.name && p.name !== "Unnamed") nameContact(p.name, p.contactId);
 
   const drafts: ReminderDraft[] = [];
 
@@ -326,9 +341,10 @@ export async function saveNoteBatch(
       // Spec §3: a capture that asks for a reminder also moves the contact's own
       // follow-up stamp, on create AND on merge — the profile's "next follow-up" and
       // the follow-up queue read this column, not the reminder rows.
-      const followUpDate = p.createReminder
+      const windowDate = p.createReminder
         ? windowDueDate(anchor, p.followUpDays || p.parsed.follow_up_days || DEFAULT_FOLLOW_UP_WINDOW_DAYS)
         : null;
+      const followUpDate = windowDate && windowFromToday(windowDate, anchor, today);
       // Takeaways are what the card shows and edits; `summary` is the fallback for a job
       // parsed before they existed.
       const aiSummary = takeawaysToSummary(parsed.takeaways ?? []) || parsed.summary || undefined;
@@ -376,7 +392,7 @@ export async function saveNoteBatch(
       // one contact is that contact: update them rather than minting a duplicate that the
       // identity claim would then leave orphaned.
       if (!contactId) {
-        const keys = identityKeysFor(fields);
+        const keys = await withoutOthersPhone(userId, parsed.name, identityKeysFor(fields));
         if (keys.length) {
           const owners = new Set((await findIdentityOwners(userId, keys)).map((o) => o.contactId));
           if (owners.size === 1) contactId = [...owners][0];
@@ -408,6 +424,7 @@ export async function saveNoteBatch(
             linkedinUrl: contacts.linkedinUrl,
             howMet: contacts.howMet,
             aiSummary: contacts.aiSummary,
+            nextFollowUpAt: contacts.nextFollowUpAt,
           })
           .from(contacts)
           .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
@@ -419,6 +436,11 @@ export async function saveNoteBatch(
             if (typeof current[key] === "string" && current[key].trim()) delete kept[key];
           }
           rest = kept as typeof restAll;
+        }
+        // A note about a meeting so old that its own follow-up has passed says nothing about when
+        // to reach out next: a follow-up already set stays, and one that is due stays due.
+        if (followUpDate !== windowDate && current?.nextFollowUpAt) {
+          rest = { ...rest, nextFollowUpAt: undefined };
         }
         const gaps = {
           ...(phone && !current?.phone ? { phone } : {}),
@@ -472,7 +494,7 @@ export async function saveNoteBatch(
         wasCreated = true;
       }
       contactIds.push(contactId);
-      if (parsed.name) contactIdByName.set(parsed.name.trim().toLowerCase(), contactId);
+      if (parsed.name) nameContact(parsed.name, contactId);
 
       const interactionDate = p.interactionDate?.trim() || parsed.interaction_date?.trim() || input.anchorIso;
       const { row, created: interactionCreated } = await logNoteInteractionForUser(
@@ -497,7 +519,17 @@ export async function saveNoteBatch(
       if (!interactionCreated) result.skipped.duplicate += 1;
       result.participants.push({ contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !interactionCreated });
 
-      // 1c. Typed opportunities. After the interaction, so `source_interaction_id` can point
+      // 1c. What this note takes back, before it opens any offers of its own. Read from the whole
+      //     note, because the excerpt kept for a person can leave out the "scratch that" after it.
+      //     One about several people does not say whose offer it means.
+      if (interactionCreated && input.participants.length === 1) {
+        const takenBack = await takeBackOffers(userId, { contactId, note: input.sourceText, noteDate: row.interactionDate }).catch(
+          reportAndContinue({ where: "job.stale-offers.capture", userId, extra: { batchId } }, [])
+        );
+        if (takenBack.length) result.takenBack = [...(result.takenBack ?? []), ...takenBack];
+      }
+
+      // 1d. Typed opportunities. After the interaction, so `source_interaction_id` can point
       //     at it. Hashed on (sourceHash, contactId, kind, label) so a re-paste creates
       //     nothing — the same idempotency contract as the reminders below, and for the same
       //     reason: people re-paste a note to fix a typo, not to duplicate their pipeline.
@@ -683,9 +715,10 @@ export async function saveNoteBatch(
     }
 
     // 3. Fallback follow-up per participant — only when the note gave them nothing else.
-    for (const p of input.participants) {
+    for (const [i, p] of input.participants.entries()) {
       if (!p.createReminder || !p.parsed.name) continue;
-      const contactId = contactIdByName.get(p.parsed.name.trim().toLowerCase());
+      // By card, not by name: two people here can share one.
+      const contactId = contactIds[i];
       if (!contactId) continue;
       if (drafts.some((d) => d.contactId === contactId)) continue;
       const days = p.followUpDays || p.parsed.follow_up_days || DEFAULT_FOLLOW_UP_WINDOW_DAYS;
@@ -750,7 +783,8 @@ export async function saveNoteBatch(
     //    one yields to a dated commitment for the same contact that says the same thing
     //    (see `dropSupersededWindowDrafts`), so one follow-up never becomes two reminders.
     //    The review's Save button counts with the same function (`planReminders`).
-    const windowKept = dropSupersededWindowDrafts(drafts, (d) => d.contactId);
+    const dueOf = (d: ReminderDraft) => (d.dateBasis === "window" ? windowFromToday(d.dueDate, anchor, today) : d.dueDate);
+    const windowKept = dropSupersededWindowDrafts(drafts, (d) => d.contactId, dueOf);
 
     //    Across batches: a person's pending reminder from an earlier note already says it.
     //    Only window-dated drafts (a date Orbit chose) yield; a draft with a date the note
@@ -774,8 +808,15 @@ export async function saveNoteBatch(
         if (r.contactId) pendingTitles.set(r.contactId, [...(pendingTitles.get(r.contactId) ?? []), r.title]);
       }
     }
+    //    Nor does an import nobody reviews (Drive, Granola) turn an old note's undated tasks into
+    //    reminders: their window closed long ago, and nobody ticked them.
+    const unattended = new Set(contactIds.filter((_, i) => input.participants[i]?.fillOnly));
     const kept = windowKept.filter(
-      (d) => d.dateBasis !== "window" || !d.contactId || !(pendingTitles.get(d.contactId) ?? []).some((t) => isNearDuplicateReminder(t, d.title))
+      (d) =>
+        d.dateBasis !== "window" ||
+        !d.contactId ||
+        (!(unattended.has(d.contactId) && dueOf(d) !== d.dueDate) &&
+          !(pendingTitles.get(d.contactId) ?? []).some((t) => isNearDuplicateReminder(t, d.title)))
     );
 
     // 5. Insert reminders, idempotent through itemHash. An action-item draft hashes its
@@ -785,8 +826,10 @@ export async function saveNoteBatch(
     //    second reminder. The item id is unique per row, so this stays collision-free while
     //    remaining idempotent across re-pastes — `action_items` rows are keyed by
     //    (interactionId, text) and the interaction by externalId, so a re-paste resolves to
-    //    the same item id and therefore the same hash.
+    //    the same item id and therefore the same hash. The hash keeps the day counted from the
+    //    note even when the reminder is due later (`dueOf`, `draftDay`), or a re-paste tomorrow would differ.
     if (kept.length) {
+      const ownedTitle = ownedTitles(kept.filter((d) => !d.actionItemId), (d) => isoDay(draftDay(d, anchor)), (d) => d.contactId);
       const listId = await getInboxListId(userId);
       const inserted = await db
         .insert(reminders)
@@ -797,7 +840,7 @@ export async function saveNoteBatch(
             listId,
             title: d.title,
             description: d.description,
-            dueDate: d.dueDate,
+            dueDate: dueOf(d),
             status: "pending",
             reminderType: d.reminderType,
             actionKind: d.actionKind,
@@ -816,7 +859,7 @@ export async function saveNoteBatch(
             importanceReason: d.importanceReason,
             itemHash: d.actionItemId
               ? buildSuggestionItemHash(input.sourceHash, isoDay(d.dueDate), `action-item:${d.actionItemId}`)
-              : buildSuggestionItemHash(input.sourceHash, isoDay(d.dueDate), d.title),
+              : buildSuggestionItemHash(input.sourceHash, isoDay(draftDay(d, anchor)), ownedTitle(d)),
           }))
         )
         .onConflictDoNothing({ target: [reminders.userId, reminders.itemHash] })
@@ -889,6 +932,7 @@ export async function saveNoteBatch(
     await db.update(contacts).set({ embeddingStaleAt: new Date() }).where(and(eq(contacts.userId, userId), inArray(contacts.id, needStamp)));
   }
   await db.update(noteBatches).set({ result, status: "saved" }).where(eq(noteBatches.id, batchId));
+  await markRadarDirty(userId, { contactIds });
   return { batchId, created, updated, contactIds, remindersCreated, result };
 }
 
@@ -932,6 +976,12 @@ export async function undoNoteBatchForUser(userId: string, batchId: string) {
       dismissedOpportunities.map((o) => o.contactId)
     );
   }
+
+  const saved = await db
+    .select({ contactId: interactions.contactId, note: interactions.rawNotes, noteDate: interactions.interactionDate, savedAt: interactions.createdAt })
+    .from(interactions)
+    .where(and(eq(interactions.userId, userId), eq(interactions.noteBatchId, batchId)));
+  for (const row of saved) await giveBackOffers(userId, { ...row, batchId, taken: batch.result.takenBack });
 
   await db.update(noteBatches).set({ status: "undone", undoneAt: new Date() }).where(eq(noteBatches.id, batchId));
   return {

@@ -1,5 +1,5 @@
 import { IntentLink } from "@/components/ui/intent-link";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import {
   Card,
   CardContent,
@@ -9,7 +9,7 @@ import {
 import type { ContactMentionRow } from "@/lib/contact-mentions";
 
 function formatDate(d: Date | string) {
-  return format(new Date(d), "MMM d, yyyy");
+  return formatDay(d);
 }
 
 export function ContactMentionsSection({

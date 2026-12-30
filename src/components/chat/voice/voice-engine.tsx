@@ -629,7 +629,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
           if (subject && "error" in subject) return JSON.stringify({ error: subject.error });
           actionsUsed.current.type += subject ? 2 : 1;
           const done = await write("email composer", async (begun) => {
-            openCompose({ contactId, fresh: true });
+            openCompose({ contactId, channel: "email", fresh: true });
             if (!(await waitForVisible(bodyPlan.steps[0].selector, 8000)))
               return { error: "The email composer didn't open, so nothing was written. Use draft_email instead." };
             if (subject) {
@@ -637,12 +637,12 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
               if ("error" in titled) return titled;
             }
             const written = await performSteps(bodyPlan.steps, body.text, begun);
-            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses Send." };
+            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses the send button." };
           });
           if ("error" in done) return JSON.stringify({ error: done.error });
           return JSON.stringify({
             ...("writing" in done ? { writing: done.writing } : { done: done.note }),
-            next: "Tell the user to read it and press Send when it looks right. You never send; point_at compose.send if they ask where.",
+            next: "Tell the user to read it and press the send button when it looks right. You never send; point_at compose.send if they ask where.",
           });
         }
         if (tool === CLICK_TOOL || tool === TYPE_INTO_TOOL) {

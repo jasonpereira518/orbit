@@ -20,6 +20,7 @@ import {
   findActiveCaptureJob,
   recordCaptureChoicesRow,
   recordCaptureDecisionRow,
+  restoreCaptureJobRow,
   queueCaptureJobRow,
   appendIngestedBlocks,
   appendSourceFileHashes,
@@ -39,6 +40,7 @@ import { assembleCaptureCorpus, runCaptureJobById, type CaptureRunnerDeps } from
 import type { CaptureParseResult } from "../src/lib/capture/types";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { splitDecisions } from "../src/lib/capture/combine-results";
+import { clearVerdict, firstPendingIndex } from "../src/lib/capture/review-reducer";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -148,6 +150,15 @@ async function main() {
   check("decisions merge, they do not replace", Object.keys(d2?.decisions.people ?? {}).length === 2, JSON.stringify(d2?.decisions));
   const back = await recordCaptureDecisionRow(USER, job.id, "1-Grace Hopper", null);
   check("Back removes one key and keeps the rest", Object.keys(back?.decisions.people ?? {}).join() === "0-Ada Lovelace");
+  // Back as the page does it now: the card stays on the job with no verdict, edits intact.
+  const adaKept = back!.decisions.people!["0-Ada Lovelace"];
+  const reopened = await recordCaptureDecisionRow(USER, job.id, "0-Ada Lovelace", clearVerdict(adaKept));
+  check(
+    "a reopened card keeps its edits and is pending again",
+    reopened?.decisions.people?.["0-Ada Lovelace"]?.edits?.company === "Analytical Engines" && firstPendingIndex(reopened!.result!.items, reopened!.decisions) === 0,
+    JSON.stringify(reopened?.decisions)
+  );
+  await recordCaptureDecisionRow(USER, job.id, "0-Ada Lovelace", adaKept);
   await recordCaptureDecisionRow(USER, job.id, "1-Grace Hopper", { decision: "reject", index: 1, mergeContactId: null, relationshipScore: 5, tagNames: [], decidedAt: new Date().toISOString() });
   await recordCaptureDecisionRow(USER, job.id, "2-Alan Turing", { decision: "accept", index: 2, mergeContactId: null, relationshipScore: 2, tagNames: [], decidedAt: new Date().toISOString() });
 
@@ -174,8 +185,9 @@ async function main() {
   const alan = people.find((p) => p.fullName === "Alan Turing")!;
   check("a 'met once' person with no goals gets no automatic follow-up", alan.nextFollowUpAt == null);
   check("a 'strong' person does", ada.nextFollowUpAt != null);
-  const adaDays = Math.round((new Date(ada.nextFollowUpAt!).getTime() - new Date("2026-09-01T12:00:00").getTime()) / 86_400_000);
-  check("…on the closeness cadence (4 → 30 days)", adaDays === 30, `${adaDays}`);
+  // The note is from 2026-09-01, so its own 30 days are long gone: they are counted from today.
+  const adaDays = Math.round((new Date(ada.nextFollowUpAt!).getTime() - new Date().setUTCHours(12, 0, 0, 0)) / 86_400_000);
+  check("…on the closeness cadence (4 → 30 days), from today for an old note", adaDays === 30, `${adaDays}`);
   check("the saved summary maps cards to contacts", savedRow?.result?.saved?.contactIdByKey["0-Ada Lovelace"] === ada.id, JSON.stringify(savedRow?.result?.saved));
 
   const opps = await db.query.contactOpportunities.findMany({ where: eq(contactOpportunities.userId, USER) });
@@ -211,6 +223,9 @@ async function main() {
     for (const [key, index, decision] of [["0-Ada Lovelace", 0, "accept"], ["1-Grace Hopper", 1, "reject"], ["2-Alan Turing", 2, "accept"]] as const) {
       await recordCaptureDecisionRow(USER, broken.id, key, { decision, index, mergeContactId: null, relationshipScore: 3, tagNames: [], decidedAt: new Date().toISOString() });
     }
+    // Her card moved to "Analytical Engines" above. This case is about the retry, so put her back
+    // where the note finds her: at another company she would rightly be a new contact to review.
+    await db.update(contacts).set({ company: "Acme" }).where(and(eq(contacts.userId, USER), eq(contacts.fullName, "Ada Lovelace")));
     const batchesBeforeBroken = (await db.query.noteBatches.findMany({ where: eq(noteBatches.userId, USER) })).length;
     let sabotaged = false;
     const sabotage: CaptureRunnerDeps = {
@@ -299,6 +314,25 @@ async function main() {
   check("a discarded job cannot be discarded twice", !(await discardCaptureJobRow(USER, broken.id)));
   await discardCaptureJobRow(USER, media.id);
   check("nothing active remains", (await findActiveCaptureJob(USER)) === null);
+
+  console.log("\nUndo on Start over…");
+  {
+    check("a discarded job that was never read stays discarded", (await restoreCaptureJobRow(USER, broken.id)) === null);
+    const read = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Met Ada, Grace and Alan at the fair." });
+    await runCaptureJobById(read.id, deps);
+    await recordCaptureDecisionRow(USER, read.id, "0-Ada Lovelace", { decision: "accept", index: 0, mergeContactId: null, relationshipScore: 4, tagNames: [], edits: { role: "Senior engineer" }, decidedAt: new Date().toISOString() });
+    await discardCaptureJobRow(USER, read.id);
+    check("another user cannot restore it", (await restoreCaptureJobRow("someone-else", read.id)) === null);
+    const restored = await restoreCaptureJobRow(USER, read.id);
+    check(
+      "Undo brings a read capture back for review, decisions and edits as they were",
+      restored?.status === "reviewing" && restored.decisions.people?.["0-Ada Lovelace"]?.edits?.role === "Senior engineer",
+      `${restored?.status} ${JSON.stringify(restored?.decisions)}`
+    );
+    check("and it is the page's job again", (await findActiveCaptureJob(USER))?.id === read.id);
+    check("a job that is not discarded is left alone", (await restoreCaptureJobRow(USER, read.id)) === null);
+    await discardCaptureJobRow(USER, read.id);
+  }
 
   console.log("\nStop: a discarded job stays discarded…");
   {
@@ -460,6 +494,15 @@ async function main() {
     check("the files are kept as merged, not discarded", sources.every((r) => r.status === "merged"));
     check("a second fold finds nothing left to claim", (await mergeCaptureBatchRows(USER, batch)) === null);
     check("the combined job is the one the page resumes", (await findActiveCaptureJob(USER))?.id === combined!.id);
+    await discardCaptureJobRow(USER, combined!.id);
+    check("Start over frees every file of the upload", (await findCapturedFileRows(USER, [summitHash])).length === 0, JSON.stringify(await findCapturedFileRows(USER, [summitHash])));
+    check("  and its text can be pasted again", !(await findJobBySourceHash(USER, hashSourceNote("Met Maya at the summit."))));
+    check("Undo brings the upload back", (await restoreCaptureJobRow(USER, combined!.id))?.status === "reviewing");
+    check(
+      "  with its files, ready to save",
+      (await findCapturedFileRows(USER, [summitHash])).length === 1 &&
+        (await db.query.captureJobs.findMany({ where: inArray(captureJobs.id, [one.id, two.id]) })).every((r) => r.status === "merged")
+    );
 
     for (const [index, item] of combined!.result!.items.entries()) {
       await recordCaptureDecisionRow(USER, combined!.id, item.key, {

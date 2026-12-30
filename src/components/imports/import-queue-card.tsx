@@ -232,7 +232,7 @@ export function ImportQueueCard({
   return (
     <div className="space-y-3">
       {announcer}
-      <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+      <section className="space-y-4 panel p-6">
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-sm font-medium">

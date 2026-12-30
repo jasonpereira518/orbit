@@ -14,7 +14,10 @@ How code reaches production, what runs on a schedule, and how to back out. Incid
 2. **Ignored Build Step** (`scripts/vercel-ignore-build.sh`). Production always builds. Other
    branches build previews, except `claude/*` branches without a PR (push again after opening the
    PR, or put `[deploy]` in the commit message).
-3. **Build command** (`vercel.json`): `npm run check:env && npm run db:migrate && next build`.
+3. **Install** (`vercel.json` → `scripts/vercel-install.sh`): reuses the cached `node_modules` when the
+   lockfile, `.npmrc`, Node and npm are unchanged; otherwise `npm ci`.
+4. **Build command** (`vercel.json` → `scripts/vercel-build.sh`): `check:env`, `typecheck:fast` (not on
+   previews, where CI covers it), `db:migrate`, `next build`.
    - `check:env` refuses a production build that is missing a required variable or has a malformed
      one.
    - `db:migrate` (`scripts/migrate.ts`):
@@ -29,10 +32,10 @@ How code reaches production, what runs on a schedule, and how to back out. Incid
         duplicate merges (100 per account). Both are non-fatal.
    - `next build`: Sentry uploads source maps when `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and
      `SENTRY_PROJECT` are set.
-4. **Alias.** Only a green build is promoted. A failed build leaves the previous deployment live,
+5. **Alias.** Only a green build is promoted. A failed build leaves the previous deployment live,
    and the ops sweep raises `deploy.drift` once `main` has been ahead for a while (the `ops` workflow
    tells the sweep where `main` is).
-5. **Verify.** `GET /api/health` should show `sha` equal to main's head, `status: "ok"`, and
+6. **Verify.** `GET /api/health` should show `sha` equal to main's head, `status: "ok"`, and
    `schema.recorded == schema.expected` (`src/lib/health.ts`).
 
 > **The migration runs before `next build`.** If the build fails, the database is already on the

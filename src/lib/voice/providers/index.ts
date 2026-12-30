@@ -3,6 +3,7 @@ import { reportError } from "@/lib/report-error";
 import { voiceConfigured, recordVoiceHealth } from "../settings";
 import { deepgramCredentials } from "./deepgram";
 import { elevenCredentials } from "./elevenlabs";
+import type { VoiceSpeech } from "../pronunciation";
 export class VoiceProviderError extends Error {
   constructor(public provider: VoiceProvider) {
     super(
@@ -17,6 +18,7 @@ export async function voiceCredentials(
   config: VoiceConfig,
   guard: () => Promise<unknown> = async () => {},
   greeting?: string,
+  speech?: VoiceSpeech,
 ) {
   try {
     // Session setup can outlive an admin change; check again before the first vendor request.
@@ -25,8 +27,8 @@ export async function voiceCredentials(
       throw new Error("Provider is not configured");
     const credentials =
       provider === "deepgram"
-        ? await deepgramCredentials(instructions, config, greeting)
-        : await elevenCredentials(instructions, config, guard);
+        ? await deepgramCredentials(instructions, config, greeting, speech)
+        : await elevenCredentials(instructions, config, guard, speech);
     await recordVoiceHealth(provider, true, "credentials-verified");
     return credentials;
   } catch (err) {

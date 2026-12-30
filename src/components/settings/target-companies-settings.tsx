@@ -23,7 +23,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { toast } from "@/lib/toast";
+import { runToastAction, toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
 import {
   deleteTargetCompany,
@@ -81,16 +81,19 @@ export function TargetCompaniesSettings({
     });
   }
 
-  function remove(id: string, label: string) {
-    start(async () => {
-      try {
-        await deleteTargetCompany(id);
-        toast.success(`${label} removed`);
-        router.refresh();
-      } catch (error) {
-        toast.error(friendlyError(error, "Couldn’t remove that — try again?"));
-      }
-    });
+  function remove(company: TargetCompanyRow) {
+    start(() =>
+      runToastAction({
+        run: () => deleteTargetCompany(company.id),
+        success: `${company.name} removed`,
+        failure: "Couldn’t remove that — try again?",
+        refresh: () => router.refresh(),
+        undo: () => async () => {
+          const result = await saveTargetCompany(company.name, company.priority, company.note);
+          if (!result.ok) throw new Error(result.error);
+        },
+      })
+    );
   }
 
   function addSchool() {
@@ -189,7 +192,7 @@ export function TargetCompaniesSettings({
                   size="icon"
                   variant="ghost"
                   disabled={pending}
-                  onClick={() => remove(company.id, company.name)}
+                  onClick={() => remove(company)}
                   aria-label={`Remove ${company.name}`}
                 >
                   <Trash2 className="size-4" aria-hidden />

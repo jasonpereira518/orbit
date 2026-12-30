@@ -60,18 +60,34 @@
     0 0 0 4px rgb(251 191 36 / 0.28),
     0 10px 28px -8px rgb(76 29 149 / 0.6);
 }
+/* The chip waits out of sight until Cosmo (or the chip itself) is hovered or reached by keyboard.
+   Unseen it takes no clicks but keeps its place in the tab order, so tabbing to it brings it out. */
 .cosmo-chip {
-  animation: cosmo-chip-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.96);
+  transition:
+    opacity 0.2s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes cosmo-chip-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.96);
-  }
+/* Fills the gap beside the orb, so crossing it doesn't count as leaving. */
+.cosmo-chip::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.5rem;
+  z-index: -1;
+}
+.cosmo-tray:hover .cosmo-chip,
+.cosmo-tray:has(:focus-visible) .cosmo-chip {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .cosmo-chip {
-    animation: none;
+    transition: none;
+    transform: none;
   }
 }
 /* On a phone the shared corner band ends a few pixels into the bottom nav's lifted pill: Cosmo
@@ -191,6 +207,39 @@
     to {
       opacity: 0;
     }
+  }
+}
+
+/* The call over (moment 17): the bar folds into the corner the orb lives in, faster than it
+   arrived and easing in, then the orb springs back there. Under reduced motion the global clamp
+   makes both instant; the fold must still run (not `none`) so its animationend brings the orb. */
+.cosmo-live[data-ending] {
+  transform-origin: 100% 100%;
+  animation: cosmo-bar-fold 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.cosmo-root[data-side="left"] .cosmo-live[data-ending] {
+  transform-origin: 0 100%;
+}
+@keyframes cosmo-bar-fold {
+  60% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(0.12);
+    opacity: 0;
+  }
+}
+.cosmo-orb-back {
+  transform-origin: 100% 100%;
+  animation: cosmo-orb-back 320ms cubic-bezier(0.34, 1.35, 0.64, 1) both;
+}
+.cosmo-root[data-side="left"] .cosmo-orb-back {
+  transform-origin: 0 100%;
+}
+@keyframes cosmo-orb-back {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
   }
 }
 

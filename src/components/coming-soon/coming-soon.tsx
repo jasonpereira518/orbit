@@ -1,14 +1,6 @@
 import Link from "next/link";
-import {
-  PartyPopper,
-  Pause,
-  Play,
-  Radar,
-  Send,
-  Sparkles,
-  UserSearch,
-  type LucideIcon,
-} from "lucide-react";
+import { Pause, Play } from "lucide-react";
+import { OrbitArt, type OrbitArtName } from "@/components/brand/orbit-art";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { UnlocksWith } from "@/components/locked-feature";
@@ -23,102 +15,43 @@ import type { Plan, PlanConfig } from "@/lib/plans/plan-config";
  * `SurfaceUnavailable` gives: `LockedFeature` sells, `SurfaceUnavailable` apologises, and
  * this one promises. It has no action to offer either, so it is allowed to be a picture.
  *
- * The picture is a dry dock: the feature is a planet still inside its scaffolding, with the
- * page's own nav icon hanging from the crane, and hazard tape strung across the front.
- * Server-rendered SVG + CSS loops (see "Coming soon" in globals.css), no client JS — so it
- * paints with the document and keeps moving in a tab that is starved of animation frames.
+ * The picture is the feature's space object (`OrbitArt`), with hazard tape strung across the
+ * front. Server-rendered with CSS loops, no client JS — so it paints with the document and
+ * keeps moving in a tab that is starved of animation frames.
  */
 
-type Feature = { icon: LucideIcon; teaser: string };
+type Feature = { art: OrbitArtName; teaser: string };
 
 /** Keyed by surface key. A page marked coming-soon without an entry gets the fallback. */
 const FEATURES: Record<string, Feature> = {
   "page.find": {
-    icon: UserSearch,
+    art: "telescope",
     teaser:
       "Brief anyone outside your network from the public web — who they are, where they've worked, what to bring up — and save them straight into Orbit.",
   },
   "page.radar": {
-    icon: Radar,
+    art: "dish",
     teaser:
       "A short list, every morning, of who to reach out to and why, so the people who matter never go quiet. We're still tuning the instruments.",
   },
   "page.events": {
-    icon: PartyPopper,
+    art: "cluster",
     teaser:
       "One place for the conferences, meetups and dinners where you meet people, and who you spoke to at each. We're still bolting it together.",
   },
   "page.outreach": {
-    icon: Send,
+    art: "comet",
     teaser:
       "Campaigns that help you reach the right people at the right moment, in your own voice. It's still in the dry dock.",
   },
 };
 
 const FALLBACK: Feature = {
-  icon: Sparkles,
+  art: "rocket",
   teaser: "We're still building this part of Orbit. It will open here when it's ready.",
 };
 
 const TAPE_PHRASES = ["Under construction", "Coming soon", "Under construction", "Coming soon"];
-
-const STARS: Array<[cx: number, cy: number, r: number]> = [
-  [22, 40, 1.2],
-  [300, 22, 1],
-  [52, 286, 1.1],
-  [292, 250, 1.3],
-  [20, 176, 0.9],
-  [186, 12, 1],
-];
-
-function DryDock({ icon: Icon }: { icon: LucideIcon }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 320 320"
-      className="size-64 shrink-0 sm:size-72 md:size-80"
-      fill="none"
-    >
-      <g className="hidden fill-foreground/70 dark:block">
-        {STARS.map(([cx, cy, r]) => (
-          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} />
-        ))}
-      </g>
-
-      <g className="coming-soon-ring">
-        <circle cx={160} cy={160} r={128} className="stroke-primary/35" strokeDasharray="2 9" />
-        <circle cx={288} cy={160} r={4.5} className="fill-warning" />
-      </g>
-      <g className="coming-soon-ring-reverse">
-        <circle cx={160} cy={160} r={96} className="stroke-warning/50" strokeDasharray="14 8" />
-        <circle cx={64} cy={160} r={2.5} className="fill-primary/70" />
-      </g>
-
-      <circle cx={160} cy={160} r={48} className="fill-card stroke-primary/80" />
-      <g className="stroke-primary/40">
-        <ellipse cx={160} cy={160} rx={48} ry={17} />
-        <ellipse cx={160} cy={160} rx={20} ry={48} />
-      </g>
-
-      <path
-        className="stroke-warning/80"
-        d="M96 96H224V224H96ZM139 96V224M181 96V224M96 139H224M96 181H224M96 96L139 139M181 181L224 224M224 96L181 139"
-      />
-
-      <g className="stroke-muted-foreground" strokeWidth={2} strokeLinecap="round">
-        <path d="M250 262V34M100 34H278M250 66L214 34M250 66L272 34" />
-        <path d="M234 264H266" strokeWidth={5} />
-      </g>
-      <rect x={266} y={34} width={14} height={12} rx={2} className="fill-muted-foreground" />
-      <circle cx={250} cy={27} r={3} className="coming-soon-blink fill-warning" />
-
-      <g className="coming-soon-sway">
-        <line x1={118} y1={34} x2={118} y2={60} className="stroke-muted-foreground" />
-        <Icon x={105} y={60} width={26} height={26} className="text-warning" strokeWidth={1.75} />
-      </g>
-    </svg>
-  );
-}
 
 function HazardTape() {
   // Two identical halves: the track slides left by exactly one of them and loops unseen.
@@ -147,7 +80,7 @@ function HazardTape() {
 }
 
 /**
- * SC 2.2.2: the tape, rings and crane loop for as long as the page is open, so anyone can
+ * SC 2.2.2: the tape and the space object loop for as long as the page is open, so anyone can
  * stop them, reduced-motion setting or not. A native checkbox and `:has()` rather than
  * state, so the scene stays server-rendered with no client JS; checking it pauses every
  * animation in the card where it stands.
@@ -182,7 +115,7 @@ export function ComingSoon({
         <MotionPauseToggle />
         <div className="flex min-w-0 flex-col items-center gap-2 px-6 pt-6 md:flex-row md:justify-center md:gap-10 md:px-10 md:pt-8">
           <div className="reveal-mount">
-            <DryDock icon={feature.icon} />
+            <OrbitArt name={feature.art} size={160} className="my-8 md:my-12" />
           </div>
           <div
             className="reveal-mount min-w-0 max-w-sm space-y-3 text-center md:pb-16 md:text-left"

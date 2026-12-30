@@ -22,7 +22,7 @@ export function RemindersShortcutsHelp({
       >
         <Keyboard className="size-4" />
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 rounded-2xl border border-border/70 bg-card p-3 shadow-lg ring-0">
+      <PopoverContent align="end" className="w-72 panel p-3 shadow-lg ring-0">
         <p className="mb-2 text-sm font-medium">Keyboard shortcuts</p>
         <dl className="space-y-1.5">
           {TRIAGE_SHORTCUTS.map((s) => (

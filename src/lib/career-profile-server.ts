@@ -101,7 +101,8 @@ export async function setPostTopics(userId: string, topics: readonly string[]): 
 /**
  * Forget what was imported. Leaves `sender_bio` and everything else the person typed alone,
  * including `aim`: that came from the onboarding About you step, not from an export. The deep
- * read's `historyCheckedAt` stamp stays too, or its catch-up would write the history back.
+ * read's `historyCheckedAt` stamp stays too, or its catch-up would write the history back. So do
+ * Cosmo's name guess and its ElevenLabs dictionary handle: Orbit's own, not imported.
  */
 export async function clearCareerProfile(userId: string): Promise<void> {
   const db = await getDb();
@@ -109,7 +110,8 @@ export async function clearCareerProfile(userId: string): Promise<void> {
     UPDATE user_settings SET
       career_profile = NULLIF(jsonb_strip_nulls(jsonb_build_object(
         'aim', career_profile->'aim', 'majors', career_profile->'majors', 'city', career_profile->'city',
-        'historyCheckedAt', career_profile->'historyCheckedAt')), '{}'::jsonb),
+        'historyCheckedAt', career_profile->'historyCheckedAt',
+        'namePronunciation', career_profile->'namePronunciation', 'voiceDictionary', career_profile->'voiceDictionary')), '{}'::jsonb),
       updated_at = now()
     WHERE user_id = ${userId}
   `);

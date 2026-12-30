@@ -111,12 +111,14 @@ export const relationshipDigestSchema = z.object({
   origin: oneOrNull(origin),
   relationship: oneOrNull(relationship),
   events: eachValid(event).transform((v) => v.slice(0, 10)),
+  needs: eachValid(requiredLine(80)).transform((v) => v.slice(0, 6)),
+  offers: eachValid(requiredLine(80)).transform((v) => v.slice(0, 6)),
 });
 
 export type ParsedDigestAnswer = z.infer<typeof relationshipDigestSchema>;
-/** The deep-read keys are optional: a parsed answer always has them, a hand-built one may not. */
-export type RelationshipDigestAnswer = Omit<ParsedDigestAnswer, "origin" | "relationship" | "events"> &
-  Partial<Pick<ParsedDigestAnswer, "origin" | "relationship" | "events">>;
+/** The deep-read and Radar v3 keys are optional: a parsed answer always has them, a hand-built one may not. */
+export type RelationshipDigestAnswer = Omit<ParsedDigestAnswer, "origin" | "relationship" | "events" | "needs" | "offers"> &
+  Partial<Pick<ParsedDigestAnswer, "origin" | "relationship" | "events" | "needs" | "offers">>;
 
 export function parseDigestAnswer(raw: string): ParsedDigestAnswer {
   return relationshipDigestSchema.parse(parseAiJson(raw));

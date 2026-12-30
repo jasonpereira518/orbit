@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { getDb, rowsOf } from "@/db";
 import type { FieldSource, FieldSources } from "@/lib/contact-fields";
 import { indexStoredIdentities } from "@/lib/contact-identity";
@@ -24,11 +24,12 @@ import {
 } from "@/lib/contact-writes";
 import { internalFetch } from "@/lib/internal-auth";
 import { createCompanyResolver } from "@/lib/companies";
-import { recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
+import { HELD_FOR_REVIEW, recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { NO_ENGINES, openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
+import { kickFreeAvatarSweep } from "@/lib/avatar-free-sweep";
 import { refreshOutreachSuggestions } from "@/lib/reminders";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
@@ -171,7 +172,7 @@ export type ImportAdapter<P> = {
    * Optional once-per-job finalization step, called after the chunk loop completes with
    * every contact id this job touched (created or merged) across every chunk. Non-fatal —
    * the engine wraps the call in `.catch(() => null)`, the same ignorable-failure treatment
-   * `refreshOutreachSuggestions` and `recalibrateCloseness` already get, so a bug here can
+   * `refreshOutreachSuggestions` and `runLeasedRecalibration` already get, so a bug here can
    * never fail an otherwise-successful import.
    *
    * This is the seam for work that has to run once over the whole touched set rather than
@@ -181,7 +182,7 @@ export type ImportAdapter<P> = {
    * chunk-sized would reintroduce the per-chunk provider-call cost Phase 2 removed from the
    * embedding path.
    */
-  finalize?(userId: string, contactIds: string[]): Promise<void>;
+  finalize?(userId: string, contactIds: string[], job: { importId: string }): Promise<void>;
   /**
    * JSON paths into the payload whose values together name ONE person across this job's rows
    * (chat: `conversationKey` + `participant.key` — a long chat is split into several rows).
@@ -927,7 +928,7 @@ export async function runImportJob(importId: string): Promise<void> {
               lookalike: best && !best.strong && !canFold
                 ? {
                     contactId: best.contact.id,
-                    reason: heldForReview ? `${best.reason} — held for review` : best.reason,
+                    reason: heldForReview ? `${best.reason}${HELD_FOR_REVIEW}` : best.reason,
                     // A vetoed fold scored at or above the line; the review queue lists only
                     // pairs below it, so it is recorded just under.
                     confidence: heldForReview
@@ -1476,7 +1477,7 @@ export async function runImportJob(importId: string): Promise<void> {
     // LinkedIn messages adapter's AI enrichment pass. Runs over every contact this job
     // touched across every chunk, once, not per chunk; non-fatal like the two calls above.
     if (adapter.finalize) {
-      await adapter.finalize(importRow.userId, [...allTouchedContactIds]).catch(
+      await adapter.finalize(importRow.userId, [...allTouchedContactIds], { importId: importRow.id }).catch(
         reportAndContinue({ where: "job.import.finalize.adapter", userId: importRow.userId, extra: { importId: importRow.id } }, null)
       );
     }
@@ -1487,10 +1488,11 @@ export async function runImportJob(importId: string): Promise<void> {
     // is also why neither the create nor the merge path scores rows as they land: scoring a
     // duplicate as it is merged would issue extra queries per row to reach a number that is
     // immediately superseded by this recalibration.
-    await recalibrateCloseness(importRow.userId).catch(
+    await runLeasedRecalibration(importRow.userId).catch(
       reportAndContinue({ where: "job.import.finalize.recalibrate", userId: importRow.userId }, null)
     );
     await kickEmbeddingBackfill(importRow.userId);
+    await kickFreeAvatarSweep(importRow.userId);
     // Contacts this file saved under a handle ("jsmith42") get a real name, or a "?", now
     // rather than at the next hourly pass. Same step `finalizeIngest` runs for connectors.
     const { kickNameSweep } = await import("@/lib/contact-name-sweep");

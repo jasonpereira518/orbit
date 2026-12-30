@@ -32,9 +32,9 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
   "src/lib/dashboard-network.ts :: `${opts.byOrbitScore ? \"sort_key desc, \" : \"\"}updated_at desc, id desc`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
-  "src/lib/dashboard-network.ts :: `(case when jsonb_typeof(contacts.closeness_breakdown->'${key}') = 'number' then (contacts.closeness_breakdown->>'${key}')::float8 end)`":
+  "src/lib/constellation-sql.ts :: `(case when jsonb_typeof(contacts.closeness_breakdown->'${key}') = 'number' then (contacts.closeness_breakdown->>'${key}')::float8 end)`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
-  "src/lib/dashboard-network.ts :: `coalesce(touch.${column}, 0)`":
+  "src/lib/constellation-sql.ts :: `coalesce(touch.${column}, 0)`":
     "`key` is the closed \"raw\" | \"closeness\" | \"orbitScore\" union, `column` names come from code (touch-count columns), and the order fragments switch on a boolean.",
   "src/lib/admin-interest-list.ts :: unit":
     "`unit` is one of two literals picked from the closed `grain` union.",
@@ -80,8 +80,6 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "every `nonInternal(...)` call passes a literal column name.",
   "src/lib/signup-session.ts :: SIGNUP_SESSION_WINDOW":
     "a string module constant (\"2 days\").",
-  "src/lib/work-history-sweep.ts :: `(work_history_misses < ${WORK_HISTORY_MAX_MISSES} OR work_history_miss_slug IS DISTINCT FROM linkedin_slug)`":
-    "a literal predicate; `WORK_HISTORY_MAX_MISSES` is a numeric module constant.",
   "src/lib/avatar-upgrade.ts :: `interval '${AVATAR_UPGRADE_COOLDOWN_DAYS} days'`":
     "`AVATAR_UPGRADE_COOLDOWN_DAYS` is a numeric module constant.",
   "src/lib/closeness-deep-inputs.ts :: sqlList(EXCHANGE_TOUCH_TYPES)":
@@ -126,6 +124,14 @@ const SQL_RAW_ALLOWLIST: Record<string, string> = {
     "`policy.windowSec` is a number from the RATE_LIMITS constants.",
   "src/lib/retention.ts :: timeExpr":
     "`timeExpr` is a literal column expression passed by the sweep's own call sites.",
+  "src/lib/search-words-arm.ts :: String(value)":
+    "a number: a constant from this file (places, weights, limits) or a bit mask made by shifting 1 by a word's index.",
+  "src/lib/search-words-arm.ts :: `${name}${i}`":
+    "`name` is a literal in this file (\"w\", \"n\", \"p\", \"roughly.p\", \"placed.p\") and `i` is a word's array index.",
+  "src/lib/search-words-arm.ts :: `(${mask} & ${bits}) > 0`":
+    "`mask` is a column name written as a literal at every call and `bits` is a mask made from word indexes.",
+  "src/lib/search-words-arm.ts :: row":
+    "one of two literals, \"roughly\" or \"placed\", the aliases inside this statement.",
   "src/lib/search.ts :: table === \"memory_chunks\" ? \"memory_chunks\" : \"contact_embeddings\"":
     "a ternary between two table-name literals.",
   "src/lib/user-data.ts :: BILLING_DETAIL_PERSONAL_KEYS.map((k) => `'${k}'`).join(\" - \")":
