@@ -3,7 +3,7 @@
  * reaches them, and anything this module does not recognise is held back. Pure: no database,
  * no Next.
  */
-import { FIELD_KEYS, type FieldKey, type FieldSources } from "@/lib/contact-fields";
+import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
 import { isEmailDerived, isEmailReasonCode } from "@/lib/radar/email-text";
 import type { RadarEvidence, RadarProof, RadarProofTable, RadarReason } from "@/lib/radar/types";
@@ -86,16 +86,34 @@ export const MAILBOX_CONTACT_SOURCES = [EMAIL_INTEL_CONTACT_SOURCE, "inbound_mai
 
 export type PersonRow = { source: string | null; fieldSources: FieldSources | null } & Partial<Record<FieldKey, string | null>>;
 
+/** Whether a value so stamped may be shared. Every source is listed so a new one has to be decided. */
+const STAMP_IS_SHARED: Record<FieldSource, boolean> = {
+  user: true,
+  extension: true,
+  linkedin_export: true,
+  linkedin_refresh: true,
+  capture: true,
+  job_move: true,
+  address_book: true,
+  import: true,
+  calendar: true,
+  unattended_capture: true,
+  web: true,
+  signature: false,
+  email_domain: true,
+};
+
 /**
- * Held fields become null: anything read from a signature, and for someone who came out of the
- * mailbox, everything but the address that no better source has stamped.
+ * Held fields become null: anything stamped by a source not marked shared, and for someone who
+ * came out of the mailbox, everything but the address that carries no stamp.
  */
 export function sharedFields<T extends PersonRow>(person: T): T {
   const fromMail = has(MAILBOX_CONTACT_SOURCES, person.source ?? "");
   const out: PersonRow = { ...person };
   for (const key of FIELD_KEYS) {
     const stamp = person.fieldSources?.[key]?.s;
-    if (key in out && (stamp === "signature" || (fromMail && key !== "email" && !stamp))) out[key] = null;
+    const held = stamp ? STAMP_IS_SHARED[stamp] !== true : fromMail && key !== "email";
+    if (key in out && held) out[key] = null;
   }
   return out as T;
 }
@@ -174,6 +192,11 @@ function proofIsMail(proof: RadarProof): boolean {
 export function cardTouchesMail(card: { reasons: readonly RadarReason[]; evidence: readonly RadarEvidence[] }): boolean {
   return (
     isEmailDerived(card.reasons) ||
-    card.evidence.some((e) => (e.code !== undefined && isEmailReasonCode(e.code)) || (e.proof !== undefined && proofIsMail(e.proof)))
+    card.evidence.some(
+      (e) =>
+        Boolean(e.ref) || // set only on evidence from the user's mail
+        (e.code !== undefined && isEmailReasonCode(e.code)) ||
+        (e.proof !== undefined && proofIsMail(e.proof)),
+    )
   );
 }

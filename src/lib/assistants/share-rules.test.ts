@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import type { FieldSources } from "@/lib/contact-fields";
 import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
   cardTouchesMail,
@@ -79,6 +80,11 @@ describe("contact fields", () => {
     assert.equal(sharedFields({ source: "inbound_mail", fieldSources: null, company: "Acme" }).company, null);
   });
 
+  it("holds a stamp it does not know", () => {
+    const fieldSources = { title: { s: "mail_scan", at: "" } } as unknown as FieldSources;
+    assert.equal(sharedFields({ source: "manual", fieldSources, title: "VP" }).title, null);
+  });
+
   it("holds only signature fields for everyone else, and leaves the input alone", () => {
     const person = { source: "manual", fieldSources: { phone: { s: "signature" as const, at: "" } }, title: "VP", phone: "1", name: "A" };
     assert.deepEqual(sharedFields(person), { ...person, phone: null });
@@ -113,6 +119,11 @@ describe("Radar cards", () => {
     assert.equal(card({ type: "record", table: "email_events", id: "x" }), true);
     assert.equal(card({ type: "quote", table: "email_events", id: "x", quote: "q" }), true);
     assert.equal(card(undefined, "email_followup"), true);
+  });
+
+  it("counts evidence that points at an email as mail", () => {
+    const evidence = [{ label: "", at: null, ref: { emailEventId: "x", onThread: true } }];
+    assert.equal(cardTouchesMail({ reasons: [], evidence }), true);
   });
 
   it("counts a proof it does not know as mail", () => {
@@ -161,6 +172,16 @@ const COMPUTED: Record<string, string[]> = {
 /** Address books and people databases: they add people and never write a conversation row. */
 const PEOPLE_ONLY = new Set(["google_contacts", "microsoft_contacts", "notion"]);
 
+/**
+ * Callers that give no source, which shares their text as stored. Only for words the person
+ * typed themselves.
+ */
+const UNSOURCED: Record<string, string> = {
+  "actions/chat-cards.ts": "the person's notes on a meeting, typed into a chat card",
+  "components/chat/cards/contact-quick-actions.tsx": "a note typed on a contact card",
+  "components/contacts/log-interaction-sheet.tsx": "a note typed in the log sheet, saved as written",
+};
+
 function collectSources() {
   const files = (readdirSync(SRC, { recursive: true }) as string[])
     .filter((f) => /\.tsx?$/.test(f) && !/\.(test|d)\.tsx?$/.test(f) && !f.startsWith("test-support"))
@@ -188,6 +209,7 @@ function collectSources() {
   const found = new Map<string, string>(); // source → a file that passes it
   const unresolved: string[] = [];
   const used = new Set<string>();
+  const unsourced = new Set<string>();
 
   const take = (file: string, expr: ts.Expression) => {
     if (ts.isStringLiteralLike(expr)) found.set(expr.text, file);
@@ -217,20 +239,26 @@ function collectSources() {
     }
     if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && Object.hasOwn(WRITERS, node.expression.text)) {
       const arg = node.arguments[WRITERS[node.expression.text]];
-      if (!arg) continue;
-      if (!ts.isObjectLiteralExpression(arg)) {
+      if (arg && !ts.isObjectLiteralExpression(arg)) {
         computed(file, arg);
         continue;
       }
+      const props = arg && ts.isObjectLiteralExpression(arg) ? [...arg.properties] : [];
       let named = false;
-      for (const prop of arg.properties) {
+      for (const prop of props) {
         if (prop.name?.getText() !== "source") continue;
         named = true;
         if (ts.isPropertyAssignment(prop)) take(file, prop.initializer);
         else if (ts.isShorthandPropertyAssignment(prop)) take(file, prop.name);
         else computed(file, prop);
       }
-      if (!named) for (const prop of arg.properties) if (ts.isSpreadAssignment(prop)) computed(file, prop);
+      if (named) continue;
+      const spreads = props.filter(ts.isSpreadAssignment);
+      for (const prop of spreads) computed(file, prop);
+      if (spreads.length === 0) {
+        if (Object.hasOwn(UNSOURCED, file)) unsourced.add(file);
+        else unresolved.push(`${file} | ${node.expression.text} with no source`);
+      }
     }
     // A capture's or an email hook's own source, which reaches the writer through a variable.
     if (ts.isPropertyAssignment(node) && node.name.getText() === "interactionSource") take(file, node.initializer);
@@ -246,15 +274,19 @@ function collectSources() {
     }
   }
 
-  return { found, unresolved, stale: Object.keys(COMPUTED).filter((key) => !used.has(key)) };
+  const stale = [
+    ...Object.keys(COMPUTED).filter((key) => !used.has(key)),
+    ...Object.keys(UNSOURCED).filter((file) => !unsourced.has(file)),
+  ];
+  return { found, unresolved, stale };
 }
 
 describe("every source Orbit writes has a class", () => {
   const { found, unresolved, stale } = collectSources();
 
   it("works out every caller's source", () => {
-    assert.deepEqual(unresolved, [], "say what these can pass in COMPUTED");
-    assert.deepEqual(stale, [], "these COMPUTED entries match no caller");
+    assert.deepEqual(unresolved, [], "give these a source, or list them in COMPUTED or UNSOURCED");
+    assert.deepEqual(stale, [], "these COMPUTED or UNSOURCED entries match no caller");
   });
 
   it("lists each one in a class", () => {
