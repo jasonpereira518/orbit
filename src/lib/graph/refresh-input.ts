@@ -20,3 +20,14 @@ export const constellationRefreshInputSchema = z
     limit: z.number().optional(),
   })
   .optional();
+
+/**
+ * The input boundary of `refreshGraphData`: the version token the chart's payload carries
+ * (`constellation-version.ts`), or null for a payload that has none. Short and of a fixed
+ * alphabet, since it is only ever compared.
+ */
+export const graphVersionInputSchema = z
+  .string()
+  .max(80)
+  .regex(/^[0-9.]+$/)
+  .nullable();

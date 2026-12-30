@@ -13,7 +13,7 @@ import {
 import {
   getFullGraphData,
   getGraphContactDetail,
-  getGraphData,
+  refreshGraphData,
   refreshConstellationBatch,
 } from "@/actions/graph";
 import { decodeGraphPayload } from "@/lib/graph-wire";
@@ -45,6 +45,7 @@ import {
 import { contactStarData, type GraphNodeData } from "@/lib/graph-layout";
 import { selectionForContact } from "@/lib/graph/sky-selection";
 import { Starfield } from "@/components/graph/constellation-starfield";
+import { SolarSystem } from "@/components/brand/solar-system";
 import { useSmallSky } from "@/components/graph/use-small-sky";
 import { useSkyRenderer } from "@/components/graph/use-sky-renderer";
 import { prepareSkyLayout } from "@/lib/graph/prepare-sky-layout";
@@ -224,6 +225,7 @@ export function NetworkGraph({
                   phone: detail.phone,
                   linkedinUrl: detail.linkedinUrl,
                   website: detail.website,
+                  lastInteractionAt: detail.lastInteractionAt ? new Date(detail.lastInteractionAt).toISOString() : null,
                 },
               }
             : prev
@@ -434,10 +436,15 @@ export function NetworkGraph({
     if (!force && Date.now() - lastFetchAt.current < GRAPH_REFETCH_MIN_MS) {
       return;
     }
-    getGraphData()
+    // Sends the version this chart was built from, so an unchanged network comes back as
+    // null for the price of one row instead of the whole drawn network (constellation-
+    // version.ts). A forced fetch (scores still calculating) always takes the payload.
+    const known = force ? null : (scopeCache.current.engaged?.summary.version ?? null);
+    refreshGraphData(known)
       .then((wire) => {
-        const payload = decodeGraphPayload(wire);
         lastFetchAt.current = Date.now();
+        if (!wire) return;
+        const payload = decodeGraphPayload(wire);
         scopeCache.current.engaged = payload;
         // The wider set is now stale too, but re-fetching it here would defeat the point of
         // not loading it — drop it and let the next "show all" pay for a fresh one.
@@ -1417,18 +1424,21 @@ export function NetworkGraph({
 
             {/* Refresh progress */}
             {refreshing && (
-              <div className="absolute left-1/2 top-14 z-30 w-[min(90vw,320px)] -translate-x-1/2 rounded-xl border border-white/10 bg-[#080b12]/95 px-3 py-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-2xs text-white/60">
-                  <span>Refreshing constellation…</span>
-                  <span>
-                    {refreshProgress.processed}/{refreshProgress.total || "…"}
-                  </span>
-                </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
-                    style={{ width: `${progressPct}%` }}
-                  />
+              <div className="absolute left-1/2 top-14 z-30 flex w-[min(90vw,320px)] -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#080b12] px-3 py-2">
+                <SolarSystem small />
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-2xs text-white/60">
+                    <span>Refreshing constellation…</span>
+                    <span className="tabular-nums">
+                      {refreshProgress.processed}/{refreshProgress.total || "…"}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className="h-full rounded-full bg-[#f0d48a] transition-[width] duration-slow ease-house"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
                 </div>
               </div>
             )}

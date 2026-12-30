@@ -3,6 +3,7 @@ import type { ContactInput } from "@/lib/contact-writes";
 import { daysAgo } from "@/lib/duplicates";
 import type { ImportAdapter, InteractionInsert, ReminderInsert } from "@/lib/import-engine";
 import { calendarExternalIdBase, interactionExternalId } from "@/lib/ingest/external-id";
+import { seriesUidOf } from "@/lib/recurrence";
 
 /**
  * The two `imports.import_type` values a calendar upload can carry, depending on the file
@@ -123,12 +124,12 @@ export const calendarAdapter: ImportAdapter<CalendarEventRowPayload> = {
 
   /**
    * Post-meeting follow-up reminders, preserved from the old per-row importer. Gated on
-   * `payload.createFollowUps` (snapshotted once at ingest — see the payload's own doc
-   * comment) and on the event being both in the past and recent (within 21 days), same as
-   * before. `description` embeds `eventUid`, which is what makes this row's engine-side
-   * dedupe (exact `(contactId, description)` match — see `ImportAdapter.reminders`'s doc
-   * comment) actually distinguish "the same meeting, re-uploaded" from "a different meeting
-   * with the same contact."
+   * `payload.createFollowUps` (snapshotted once at ingest, and true only on a series' latest
+   * past meeting — see `calendarUploadRows`) and on the event being both in the past and
+   * recent (within 21 days). `description` embeds the SERIES uid, which is what makes this
+   * row's engine-side dedupe (exact `(contactId, description)` match — see
+   * `ImportAdapter.reminders`'s doc comment) tell "the same meeting, or the same weekly
+   * meeting a month later" from "a different meeting with the same contact."
    */
   reminders(payload, contactId, userId): ReminderInsert[] {
     if (!payload.createFollowUps) return [];
@@ -147,7 +148,7 @@ export const calendarAdapter: ImportAdapter<CalendarEventRowPayload> = {
         userId,
         contactId,
         title: `Follow up after ${payload.summary || "meeting"}`,
-        description: `You met with ${payload.attendeeName || "them"}. Event ${payload.eventUid}`,
+        description: `You met with ${payload.attendeeName || "them"}. Event ${seriesUidOf(payload.eventUid)}`,
         dueDate: due,
         status: "pending",
         reminderType: "post_meeting",

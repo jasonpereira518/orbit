@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { cache } from "react";
 import { notFound } from "next/navigation";
+import { Plus } from "lucide-react";
 import { getCampaign } from "@/actions/outreach";
 import { requireUserId } from "@/lib/auth";
 import { getEntitlements } from "@/lib/entitlements";
@@ -13,7 +14,11 @@ import { CampaignWorkspace } from "@/components/outreach/campaign-workspace";
 import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatReplyRate } from "@/lib/outreach-metrics";
+import { REPLY_CTA_LABELS } from "@/lib/outreach-types";
+import { PageHeader } from "@/components/layout/page-header";
 import { RenderStamp } from "@/components/layout/render-stamp";
+
+const CHANNEL_LABEL: Record<string, string> = { email: "Email", linkedin: "LinkedIn", sms: "SMS" };
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
 const loadCampaign = cache((id: string) => getCampaign(id));
@@ -62,42 +67,31 @@ export default async function OutreachCampaignPage({
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <RenderStamp />
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <Link
-            href="/outreach"
-            className="text-sm text-muted-foreground hover:text-foreground"
-          >
-            ← All campaigns
-          </Link>
-          <h1 className="mt-2 font-[family-name:var(--font-display)] text-3xl text-ink">
-            {campaign.name}
-          </h1>
-          <p className="mt-1 max-w-2xl text-muted-foreground">
-            {campaign.audienceQuery}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Badge variant="outline" className="rounded-full">{campaign.status}</Badge>
-            <Badge variant="outline" className="rounded-full">{campaign.defaultChannel || "email"}</Badge>
-            <Badge variant="outline" className="rounded-full">{campaign.tone || "professional"}</Badge>
-            {campaign.replyCta && (
-              <Badge variant="outline" className="rounded-full">{campaign.replyCta.replaceAll("_", " ")}</Badge>
-            )}
-            {campaign.lastSearchSource === "demo" && (
-              <Badge variant="outline" className="rounded-full">Demo search</Badge>
-            )}
-            <Badge variant="outline" className="rounded-full">
-              Reply rate {formatReplyRate(campaign.metrics.successfulReplyRate)}
-            </Badge>
-          </div>
+      <PageHeader
+        back={{ fallbackHref: "/outreach", label: "Outreach" }}
+        title={campaign.name}
+        description={campaign.audienceQuery}
+        actions={
+          <>
+            <CampaignEditor campaign={editorCampaign} />
+            <Link href="/outreach/new" className={buttonVariants()}>
+              <Plus aria-hidden />
+              New campaign
+            </Link>
+          </>
+        }
+      >
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Badge variant="outline" className="capitalize">{campaign.status}</Badge>
+          <Badge variant="outline">{CHANNEL_LABEL[campaign.defaultChannel || "email"] ?? campaign.defaultChannel}</Badge>
+          <Badge variant="outline" className="capitalize">{campaign.tone || "professional"}</Badge>
+          {campaign.replyCta && (
+            <Badge variant="outline">{REPLY_CTA_LABELS[campaign.replyCta as keyof typeof REPLY_CTA_LABELS] ?? campaign.replyCta}</Badge>
+          )}
+          {campaign.lastSearchSource === "demo" && <Badge variant="outline">Demo search</Badge>}
+          <Badge variant="outline">Reply rate {formatReplyRate(campaign.metrics.successfulReplyRate)}</Badge>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <CampaignEditor campaign={editorCampaign} />
-          <Link href="/outreach/new" className={buttonVariants({ variant: "outline", className: "rounded-full" })}>
-            New campaign
-          </Link>
-        </div>
-      </div>
+      </PageHeader>
 
       <CampaignWorkspace
         campaign={{

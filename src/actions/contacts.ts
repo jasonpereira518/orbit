@@ -35,7 +35,7 @@ import {
   reminders,
 } from "@/db/schema";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { countsAsTouch, hasHappened, isLoggedTouch } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -49,6 +49,7 @@ import { settle, unwrap } from "@/lib/settled";
 import {
   deleteInteractionForUser,
   logInteractionForUser,
+  moveLastTouch,
   updateContactForUser,
   type ContactInput,
   type LogInteractionInput,
@@ -72,11 +73,15 @@ import {
   AVATAR_BACKFILL_BATCH_SIZE,
   AVATAR_BACKFILL_BUDGET_MS,
   downloadAndPersistAvatar,
+  fetchUnavatarXPhoto,
+  hasBlobStorage,
   isLinkedInProfilePhoto,
   isUnusableAvatarUrl,
   AvatarSourceRateLimitError,
   avatarBackfillOptionsSchema,
 } from "@/lib/contact-avatar";
+import { resolveFreeSocialAvatarCandidateUrl } from "@/lib/avatar-sources";
+import { nextAvatarMissDue, nextAvatarRefreshDue } from "@/lib/avatar-schedule";
 import {
   adoptPhotoIntoSharedPool,
   resolveGravatarCached,
@@ -110,9 +115,10 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
+import { nameAliases } from "@/lib/name-mentions";
 import {
   findRelatedContacts,
   interestTextPattern,
@@ -120,7 +126,6 @@ import {
   JS_WHITESPACE_AS_SPACES,
   likeBody,
   mentionLikePatterns,
-  nameAliases,
   relatedCandidateFilter,
   type RelatedContact,
   type RelatedContactCandidate,
@@ -131,6 +136,7 @@ import { enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { getSendCapability, type MailboxId, type SendBlockReason } from "@/lib/email/sender";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { takeBackOffers } from "@/lib/stale-offers";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { removeRelationshipKind } from "@/lib/relationship-engine/apply";
@@ -506,7 +512,8 @@ const timelineInteractionColumns = () => ({
     // from a meeting capture rather than a hand-typed note.
     noteBatchId: true,
     aiSummary: true,
-    // Provenance: the profile's "last touch" skips AI-derived timeline events.
+    // Provenance: the profile's "last touch" skips AI-derived timeline events, and calendar
+    // meetings still to come.
     source: true,
   } as const,
   extras: {
@@ -616,7 +623,7 @@ async function loadInteractionHistorySummary(
       interactionType: interactions.interactionType,
       total: sql<number>`count(*)::int`,
       logged: sql<number>`(count(*) filter (where ${touch}))::int`,
-      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${touch})`.mapWith(
+      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${and(touch, hasHappened())})`.mapWith(
         interactions.interactionDate
       ),
       // Text, not an array or numbers: the same on every driver. floor() matches the ms
@@ -985,7 +992,7 @@ export async function updateInteraction(
   const input = parsed.value;
   const userId = await requirePageUser("page.contacts");
   const db = await getDb();
-  const { parseInteractionDateFromNotes } = await import(
+  const { clampSameDayToNow, parseInteractionDateFromNotes } = await import(
     "@/lib/interaction-date"
   );
 
@@ -997,15 +1004,14 @@ export async function updateInteraction(
   });
   if (!existing) throw new Error("Interaction not found");
 
+  // A day alone is noon, and today never later than now: the same rule as `logInteractionForUser`.
   const parsedDate =
     input.interactionDate instanceof Date
       ? input.interactionDate
       : input.interactionDate
-        ? new Date(
-            input.interactionDate.length <= 10
-              ? `${input.interactionDate}T12:00:00`
-              : input.interactionDate
-          )
+        ? input.interactionDate.length <= 10
+          ? clampSameDayToNow(input.interactionDate, new Date(`${input.interactionDate}T12:00:00`))
+          : new Date(input.interactionDate)
         : null;
 
   let when =
@@ -1032,9 +1038,21 @@ export async function updateInteraction(
     .where(eq(interactions.id, interactionId))
     .returning();
 
+  if (when && when.getTime() !== existing.interactionDate.getTime() && isLoggedTouch(existing)) {
+    await moveLastTouch(userId, existing.contactId, existing.interactionDate);
+  }
+
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, interactionId, existing.contactId, input.actionItems);
+  }
+  if (input.rawNotes !== undefined) {
+    await takeBackOffers(userId, {
+      contactId: existing.contactId,
+      note: row.rawNotes,
+      edited: { from: existing.rawNotes, savedAt: existing.createdAt },
+      noteDate: row.interactionDate,
+    }).catch(reportAndContinue({ where: "job.stale-offers.edit", userId }, []));
   }
 
   await scheduleEmbeddingRebuild(userId, existing.contactId);
@@ -1323,34 +1341,44 @@ export async function backfillContactAvatars(
         deadline: Date.now() + AVATAR_BACKFILL_BUDGET_MS,
         persistRemote: downloadAndPersistAvatar,
         resolveConnectedAccount,
+        resolveFreeSocial: async (c) => {
+          const url = await resolveFreeSocialAvatarCandidateUrl(c);
+          return url ? downloadAndPersistAvatar(c.id, url) : null;
+        },
+        resolveXAvatar: (contactId, xHandle) => fetchUnavatarXPhoto(contactId, xHandle, userId),
         resolveLinkedIn: (contactId, url) => resolveLinkedInPhotoCached(contactId, url, userId),
         resolveGravatar: resolveGravatarCached,
         resolveApollo,
         sourcesUnavailable,
         save: async (contactId, photoUrl, source) => {
-          // `updatedAt` deliberately left alone, for the reason spelled out on
-          // `setConstellationPin` below: the dashboard and /knowledge both order by
-          // `desc(updated_at)`, and a background photo fetch is an invisible operation. A
-          // fresh LinkedIn import would otherwise shove every contact it created to the top
-          // of "recently updated" purely because their avatars downloaded.
-          //
-          // It is also load-bearing for revertible imports. `revertImport` asks "has the
-          // user edited this contact since the import" by comparing `created_at` against
-          // `updated_at`, and this ran on every page load against exactly the contacts an
-          // import had just created — so an undo found them all "edited", deleted nothing,
-          // and said so. The revert commit claimed this had been verified; the embedding
-          // backfill had been, this had not.
+          // `updatedAt` deliberately left alone (preserves Recent sort & import Undo).
+          // Reset miss streak; only schedule periodic refresh for free `public` sources.
           await db
             .update(contacts)
-            .set({ profileImageUrl: photoUrl, ...(source ? { profileImageSource: source } : {}) })
+            .set({
+              profileImageUrl: photoUrl,
+              profileImageMisses: 0,
+              profileImageDueAt:
+                source === "public" ? nextAvatarRefreshDue("warm") : null,
+              ...(source ? { profileImageSource: source } : {}),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
         markChecked: async (contactId) => {
-          // Deliberately does NOT touch updatedAt: a failed photo lookup is not a
-          // change to the contact, and bumping it would reorder the "recent" sort.
+          // Deliberately does NOT touch updatedAt. Exponential backoff: 14d -> 60d -> 180d.
+          const [cur] = await db
+            .select({ misses: contacts.profileImageMisses })
+            .from(contacts)
+            .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
+            .limit(1);
+          const nextMisses = (cur?.misses ?? 0) + 1;
           await db
             .update(contacts)
-            .set({ profileImageCheckedAt: new Date() })
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: nextMisses,
+              profileImageDueAt: nextAvatarMissDue(nextMisses),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
       }),
@@ -1604,11 +1632,14 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             if (adopted?.sharedUrl) {
               sharedPhoto = true;
             }
-            // If no blob store, persist locally as data URL
-            const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
-            if (persisted) {
-              profileImageUrl = persisted;
-              profileImageSource = "public";
+            // Only persist a per-contact copy when Blob storage isn't configured (inline mode)
+            // or when pooling didn't land a shared photo.
+            if (!sharedPhoto || !hasBlobStorage()) {
+              const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
+              if (persisted) {
+                profileImageUrl = persisted;
+                profileImageSource = "public";
+              }
             }
           } catch {
             // Fall through to resolveLinkedInPhotoCached
