@@ -344,9 +344,67 @@ it("and offers another go when Orbit is still out of reach", async () => {
   expect(p.button("Try again").disabled).toBe(false);
 });
 
+it("nor does it go on saying offline once Orbit has answered that they were removed", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  api["POST /resolve"] = beforeAdding()["POST /resolve"];
+  await p.click("Try again");
+  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+});
+
+it("someone who turns out to be a possible match never replaces what is typed about them", async () => {
+  const api = beforeAdding();
+  const resolve = api["POST /resolve"];
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await p.type(HOW_MET, "Met at a conference");
+  const match = { id: "c1", fullName: "Amara O.", company: null, title: null, reason: "Same name", confidence: 0.6 };
+  api["POST /resolve"] = (body) => {
+    const answer = resolve(body) as ResolveResponse;
+    return answer.contact ? answer : { ...answer, status: "ambiguous", candidates: [match] };
+  };
+  await p.click("Try again");
+  expect(p.field(HOW_MET).value).toBe("Met at a conference");
+  expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
+  await p.click("Add Amara to your orbit");
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("isn't saved yet");
+});
+
 it("a session that ends mid-note keeps the note", async () => {
   const p = await typing();
   await p.setSignedIn(false);
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+});
+
+it("and signing in again never says the person changed", async () => {
+  const p = await typing();
+  await p.setSignedIn(false);
+  await p.setSignedIn(true);
+  await p.click("Refresh");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  expect(p.text()).not.toContain("Changed in Orbit");
+});
+
+it("nor that it is offline, when it was before", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  await p.setSignedIn(false);
+  await p.setSignedIn(true);
+  api["POST /resolve"] = SERVER["POST /resolve"];
+  await p.click("Try again");
+  expect(p.text()).not.toContain("Offline");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
 });
 

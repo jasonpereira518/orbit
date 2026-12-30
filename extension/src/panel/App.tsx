@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CircleAlert, WifiOff } from "lucide-react";
-import type { MatchCandidate, ReminderCompletion } from "@contract";
-import { ApiError, type OrbitApi } from "@/lib/api";
+import type { MatchCandidate } from "@contract";
 import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { relativeTime } from "@/lib/format";
@@ -18,12 +17,13 @@ import { Button, Meta, Skeleton } from "./components/ui";
 import { AmbiguousView } from "./views/AmbiguousView";
 import { CaptureView } from "./views/CaptureView";
 import { EventRosterView } from "./views/EventRosterView";
-import { HomeView, type Done } from "./views/HomeView";
+import { HomeView } from "./views/HomeView";
 import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
 import { emptyScope, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind } from "./state/route";
+import { useDone } from "./state/useDone";
 import { usePanel } from "./state/usePanel";
 
 const TIER_WORD = {
@@ -32,82 +32,8 @@ const TIER_WORD = {
   outer: "Outer orbit",
 } as const;
 
-/** How long "Marked done" and its Undo stay up. */
-const UNDO_MS = 5000;
-
-/**
- * Marking a reminder done, on Home or beside the person, and taking that back.
- *
- * It lives above both views because reading the page again takes them off the
- * screen for a moment. The Undo must not go with them, nor must the block on a
- * second press: that one's answer can lack what the first one's Undo needs.
- */
-function useDone(api: OrbitApi, onChanged: () => void): Done {
-  const [busy, setBusy] = useState(false);
-  const [changes, setChanges] = useState(0);
-  const [last, setLast] = useState<{
-    message: string;
-    id?: string;
-    completion?: ReminderCompletion | null;
-  } | null>(null);
-
-  useEffect(() => {
-    if (!last) return;
-    const timer = window.setTimeout(() => setLast(null), UNDO_MS);
-    return () => window.clearTimeout(timer);
-  }, [last]);
-
-  const changed = () => {
-    setChanges((n) => n + 1);
-    onChanged();
-  };
-  /** The server explains a plan without Reminders better than we can. */
-  const why = (error: unknown, otherwise: string) =>
-    error instanceof ApiError && error.code === "payment_required" ? error.message : otherwise;
-
-  const complete = async (id: string) => {
-    setBusy(true);
-    try {
-      const { completion } = await api.reminder({ action: "complete", reminderId: id });
-      setLast({ message: "Marked done", id, completion });
-      changed();
-    } catch (error) {
-      setLast({ message: why(error, "Couldn't mark that done") });
-      // It was removed in Orbit since, so what is on screen is out of date.
-      if (error instanceof ApiError && error.code === "not_found") changed();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const undo = async (completion: ReminderCompletion) => {
-    setBusy(true);
-    setLast(null);
-    try {
-      const { restored } = await api.reminder({ action: "reopen", completion });
-      if (!restored) setLast({ message: "That reminder has changed since, so it stays done" });
-      changed();
-    } catch (error) {
-      // Still done, so the Undo is offered again.
-      setLast({ message: why(error, "Couldn't undo that"), id: completion.reminderId, completion });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const completion = last?.completion;
-  return {
-    complete,
-    busy,
-    id: last?.id ?? null,
-    message: last?.message ?? null,
-    undo: completion ? () => void undo(completion) : null,
-    changes,
-  };
-}
-
 export function App() {
-  const { state, api, signedIn, reload, refresh, setDirty, followPending } = usePanel();
+  const { state, api, signedIn, unreachable, reload, refresh, setDirty, followPending } = usePanel();
   const [signInClicked, setSignInClicked] = useState(false);
   const signIn = () => {
     browser().openTab(`${APP_URL}/sign-in`);
@@ -147,7 +73,7 @@ export function App() {
   const offlineError = state.phase === "error" && state.errorCode === "offline";
   const staleOffline = offlineError && Boolean(state.resolved);
 
-  const done = useDone(api, () => {
+  const done = useDone(api, contact?.id ?? null, () => {
     if (contact) void refresh({ inPlace: true });
   });
 
@@ -174,11 +100,11 @@ export function App() {
   const verdict = () => {
     // Once a draft exists the panel is bound to the draft, not to the tab —
     // so navigating away asks rather than discarding what was typed.
-    if (state.pendingUrl) {
+    if (state.pendingUrl || state.changedInOrbit) {
       return (
         <VerdictZone tone="accent">
           <span className="flex-1 truncate">
-            You&apos;ve moved on — this isn&apos;t saved yet
+            {state.pendingUrl ? "You've moved on" : "Changed in Orbit"} — this isn&apos;t saved yet
           </span>
           <button
             onClick={followPending}
@@ -287,6 +213,7 @@ export function App() {
           api={api}
           done={done}
           onSignIn={signIn}
+          onReconnect={unreachable ? retry : undefined}
           onDirtyChange={setDirty}
         />
       );
@@ -336,7 +263,7 @@ export function App() {
           done={done}
           onChanged={(options) => void refresh(options)}
           onDirtyChange={setDirty}
-          held={Boolean(state.pendingUrl) || signedIn === false}
+          held={Boolean(state.pendingUrl) || state.changedInOrbit || signedIn === false}
           arrived={arrived}
         />
       );

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { MeResponse, PageContext, ResolveResponse } from "@contract";
 import type { ExtractorBundle } from "@/lib/browser";
 import { AMARA, BEN, mountPanel, SERVER, type TestPanel, type TestTab } from "./helpers/panel";
@@ -204,4 +204,43 @@ it('"add as new" on one page never carries to the next', async () => {
   expect(p.text()).toContain("Add Amara to your orbit");
   await p.moveTo(BEN);
   expect(p.text()).toContain("Ben runs a data team.");
+});
+
+/* -------------------------------------------------------------------------- */
+/* No connection when the panel opens                                         */
+/* -------------------------------------------------------------------------- */
+
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+const UNREACHABLE = "Orbit can't be reached.";
+
+it("beside someone, opened with no connection, it says so and offers a fresh start", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false });
+  expect(p.text()).not.toContain(UNREACHABLE);
+  await pass(6000);
+  expect(p.text()).toContain(UNREACHABLE);
+  for (const wrong of ["signed in", "Sign in", "showing what Orbit had"]) expect(p.text()).not.toContain(wrong);
+
+  // Clerk doesn't try again by itself, so the panel has to start over.
+  const startOver = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  await p.click("Try again");
+  expect(startOver).toHaveBeenCalledOnce();
+  startOver.mockRestore();
+});
+
+it("and shows them by itself if the connection was only slow", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false });
+  await pass(6000);
+  await p.loadSession();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain(UNREACHABLE);
+});
+
+it("a connection that is only a little slow is never called unreachable", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false });
+  await pass(3000);
+  expect(p.text()).not.toContain(UNREACHABLE);
+  await p.loadSession();
+  await pass(10_000);
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain(UNREACHABLE);
 });

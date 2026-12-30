@@ -22,7 +22,7 @@ import type {
   PageContext,
 } from "@contract";
 import { installBrowser } from "@/lib/browser";
-import type { Done } from "@/panel/views/HomeView";
+import type { Done } from "@/panel/state/useDone";
 import { createFakeBrowser } from "./fake-browser";
 
 // A plain page has no chrome.*, so the panel talks to the fake instead.
@@ -195,7 +195,7 @@ const api: any = new Proxy(
 );
 
 /** Nothing has been marked done. */
-const done: Done = { complete: async () => {}, busy: false, id: null, message: null, undo: null, changes: 0 };
+const done: Done = { complete: async () => {}, busy: false, finished: new Set(), message: null, undo: null, changes: 0 };
 
 function panelState(over: Record<string, unknown> = {}) {
   return {

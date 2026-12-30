@@ -59,6 +59,8 @@ export type TestPanel = {
   moveTo(tab: TestTab): Promise<void>;
   clickIcon(): Promise<void>;
   setSignedIn(value: boolean): Promise<void>;
+  /** The session a panel opened with `sessionLoaded: false` was waiting for. */
+  loadSession(): Promise<void>;
   /** The next answer on this route waits until the returned function runs. */
   hold(route: string): () => Promise<void>;
   /** `query` is what followed the "?", as it was sent. */
@@ -86,19 +88,32 @@ export async function mountPanel({
   tab: opened,
   api,
   granted,
+  sessionLoaded = true,
 }: {
   tab: TestTab;
   api: TestApi;
   granted?: string[];
+  /** False is Clerk with no network: it never says who is signed in. */
+  sessionLoaded?: boolean;
 }): Promise<TestPanel> {
   await unmount();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   session.isSignedIn = true;
+  session.isLoaded = sessionLoaded;
 
   let tab = opened;
-  let tabUpdated: Parameters<typeof chrome.tabs.onUpdated.addListener>[0] = () => {};
-  let tabActivated = () => {};
+  // More than one part of the panel listens to the tabs.
+  const event = <T extends (...args: never[]) => void>() => {
+    const heard = new Set<T>();
+    return {
+      addListener: (listener: T) => void heard.add(listener),
+      removeListener: (listener: T) => void heard.delete(listener),
+      fire: (...args: Parameters<T>) => heard.forEach((listener) => listener(...args)),
+    };
+  };
+  const onUpdated = event<Parameters<typeof chrome.tabs.onUpdated.addListener>[0]>();
+  const onActivated = event<() => void>();
   let iconClicked: (intent: Intent) => void = () => {};
   const requests: TestPanel["requests"] = [];
   const unanswered: string[] = [];
@@ -125,12 +140,7 @@ export async function mountPanel({
   });
 
   // The real tab listener, so a test hears only what Chrome's own events let through.
-  vi.stubGlobal("chrome", {
-    tabs: {
-      onUpdated: { addListener: (heard: typeof tabUpdated) => void (tabUpdated = heard), removeListener() {} },
-      onActivated: { addListener: (heard: typeof tabActivated) => void (tabActivated = heard), removeListener() {} },
-    },
-  });
+  vi.stubGlobal("chrome", { tabs: { onUpdated, onActivated } });
   const browser = createFakeBrowser({
     granted,
     activeTab: async () => ({ id: tab.id, url: tab.url, status: tab.status ?? "complete" }),
@@ -189,9 +199,9 @@ export async function mountPanel({
       after(() => {
         const last = tab;
         tab = next;
-        if (next.id !== last.id) return tabActivated();
+        if (next.id !== last.id) return onActivated.fire();
         const url = next.url && next.url !== last.url ? { url: next.url } : {};
-        tabUpdated(next.id, { status: next.status ?? "complete", ...url }, { active: true } as chrome.tabs.Tab);
+        onUpdated.fire(next.id, { status: next.status ?? "complete", ...url }, { active: true } as chrome.tabs.Tab);
       }),
     clickIcon: () =>
       after(() => {
@@ -202,6 +212,11 @@ export async function mountPanel({
     setSignedIn: (value) =>
       after(() => {
         session.isSignedIn = value;
+        root.render(<App />);
+      }),
+    loadSession: () =>
+      after(() => {
+        session.isLoaded = true;
         root.render(<App />);
       }),
     hold: (route) => {

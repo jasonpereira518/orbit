@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from "react";
+import type { ReminderCompletion } from "@contract";
+import { ApiError, type OrbitApi } from "@/lib/api";
+
+/** Marking reminders done. App holds it, for Home and the known-contact view alike. */
+export type Done = {
+  complete: (reminderId: string) => Promise<void>;
+  /** One is being marked done, or taken back. */
+  busy: boolean;
+  /** Marked done from this panel. An answer from before that may still list them. */
+  finished: ReadonlySet<string>;
+  message: string | null;
+  undo: (() => void) | null;
+  /** Goes up whenever a reminder changed, so a list on screen knows to load again. */
+  changes: number;
+};
+
+/** How long "Marked done" and its Undo stay up. */
+const UNDO_MS = 5000;
+
+/**
+ * Marking a reminder done, on Home or beside the person, and taking that back.
+ *
+ * It lives above both views because reading the page again takes them off the
+ * screen for a moment. The Undo must not go with them, nor must the block on a
+ * second press: that one's answer can lack what the first one's Undo needs.
+ *
+ * `where` is the contact on screen, or null on Home. What is said about a Done
+ * is said only where it was pressed: beside anyone else it would read as theirs.
+ */
+export function useDone(api: OrbitApi, where: string | null, onChanged: () => void): Done {
+  const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState(0);
+  // Kept for as long as the panel is open, since reading back can be slow, or fail.
+  // So one reopened in the app meanwhile stays hidden here until the panel is opened again.
+  const [finished, setFinished] = useState<ReadonlySet<string>>(new Set());
+  const [last, setLast] = useState<{
+    message: string;
+    where: string | null;
+    completion?: ReminderCompletion | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!last) return;
+    const timer = window.setTimeout(() => setLast(null), UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [last]);
+
+  // The panel can move on before an answer comes, and what needs reading again is what it shows then.
+  const onChangedRef = useRef(onChanged);
+  onChangedRef.current = onChanged;
+  const changed = () => {
+    setChanges((n) => n + 1);
+    onChangedRef.current();
+  };
+  /** The server explains a plan without Reminders better than we can. */
+  const why = (error: unknown, otherwise: string) =>
+    error instanceof ApiError && error.code === "payment_required" ? error.message : otherwise;
+
+  const complete = async (id: string) => {
+    setBusy(true);
+    try {
+      const { completion } = await api.reminder({ action: "complete", reminderId: id });
+      setFinished((ids) => new Set(ids).add(id));
+      setLast({ message: "Marked done", where, completion });
+      changed();
+    } catch (error) {
+      setLast({ message: why(error, "Couldn't mark that done"), where });
+      // It was removed in Orbit since, so what is on screen is out of date.
+      if (error instanceof ApiError && error.code === "not_found") changed();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undo = async (completion: ReminderCompletion) => {
+    setBusy(true);
+    setLast(null);
+    try {
+      const { restored } = await api.reminder({ action: "reopen", completion });
+      if (restored) setFinished((ids) => new Set([...ids].filter((id) => id !== completion.reminderId)));
+      else setLast({ message: "That reminder has changed since, so it stays done", where });
+      changed();
+    } catch (error) {
+      // Still done, so the Undo is offered again.
+      setLast({ message: why(error, "Couldn't undo that"), where, completion });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const here = last?.where === where ? last : null;
+  const completion = here?.completion;
+  return {
+    complete,
+    busy,
+    finished,
+    message: here?.message ?? null,
+    undo: completion ? () => void undo(completion) : null,
+    changes,
+  };
+}

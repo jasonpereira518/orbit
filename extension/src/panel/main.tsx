@@ -17,10 +17,13 @@ createRoot(root).render(
         // __experimental_syncHostListener wires up the cookie-change listener
         // that actually notices a sign-in completed in that tab — without it
         // the panel (which stays mounted across navigation) never re-checks.
+        // rethrowOfflineNetworkErrors: without it, a panel opened offline is told
+        // that nobody is signed in, when Clerk simply couldn't ask.
         <ClerkProvider
           publishableKey={CLERK_PUBLISHABLE_KEY}
           syncHost={APP_URL}
           __experimental_syncHostListener
+          experimental={{ rethrowOfflineNetworkErrors: true }}
         >
           <App />
         </ClerkProvider>

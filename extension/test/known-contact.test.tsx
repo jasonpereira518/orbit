@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { expect, it, vi } from "vitest";
-import type { ReminderActionRequest, ResolveResponse } from "@contract";
+import type { HomeResponse, ReminderActionRequest, ResolveResponse } from "@contract";
 import { ApiError } from "@/lib/api";
-import { AMARA, BEN, COMPLETION, mountPanel, SERVER, typing, type TestApi, type TestPanel } from "./helpers/panel";
+import { AMARA, BEN, COMPLETION, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel } from "./helpers/panel";
 
 const NOTE = "What happened?";
 const DUE = "2026-12-20T09:00:00.000Z";
@@ -90,6 +90,9 @@ const remembering = (): TestApi => {
     },
   };
 };
+const gone = () => {
+  throw new ApiError(404, "not_found", "Reminder not found.");
+};
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 it("Done finishes the reminder that is due", async () => {
@@ -172,6 +175,73 @@ it("the page finishing while it is marked done loses neither", async () => {
   expect(p.text()).toContain("Follow-up was due");
 });
 
+it("what was marked done stays gone when they can't be read again", async () => {
+  const api = remembering();
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await p.click("Done");
+  await pass(10_000);
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("Follow-up was due");
+});
+
+it.each([
+  ["Marked done", remembering],
+  ["Couldn't mark that done", () => ({ ...overdue([DUE]), "POST /reminders": gone })],
+])('"%s" is only ever said beside the person it is about', async (message, server) => {
+  const p = await mountPanel({ tab: AMARA, api: server() });
+  const answer = p.hold("POST /reminders");
+  await p.click("Done");
+  await p.moveTo({ ...BEN, url: "", page: BEN.page });
+  await p.clickIcon();
+  expect(p.text()).toContain("Ben runs a data team.");
+  await answer();
+  expect(p.text()).not.toContain(message);
+  expect(() => p.button("Undo")).toThrow();
+  for (const label of ["Note", "Follow up", "Open", "Refresh"]) expect(p.button(label).disabled).toBe(false);
+});
+
+/** Home lists Amara's reminder, on a server that commits a Done or an Undo only as it answers. */
+const fromHome = async () => {
+  const api = remembering();
+  const list = SERVER["GET /home"](undefined) as HomeResponse;
+  const reminder = { ...list.dueReminders![0], id: "reminder-0", title: "Follow up with Amara" };
+  api["GET /home"] = () => ({ ...list, dueReminders: [reminder] });
+  const commit = api["POST /reminders"];
+  let answer = () => {};
+  api["POST /reminders"] = async (body) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    return commit(body);
+  };
+  const p = await mountPanel({ tab: NEWS, api });
+  await p.click('Mark "Follow up with Amara" done');
+  return { p, answer: () => act(async () => answer()) };
+};
+
+it("Done on Home that lands beside that person reads them again", async () => {
+  const { p, answer } = await fromHome();
+  await p.moveTo(AMARA);
+  expect(p.text()).toContain("Follow-up was due");
+  const before = sent(p, "POST /resolve").length;
+  await answer();
+  expect(sent(p, "POST /resolve")).toHaveLength(before + 1);
+  expect(p.text()).not.toContain("Marked done"); // that was said about a row on Home
+  await pass(10_000);
+  expect(p.text()).not.toContain("Follow-up was due");
+});
+
+it("and so does an Undo", async () => {
+  const { p, answer } = await fromHome();
+  await answer();
+  await p.click("Undo");
+  await p.moveTo(AMARA);
+  expect(p.text()).not.toContain("Follow-up was due");
+  await answer();
+  expect(p.text()).toContain("Follow-up was due");
+});
+
 it("a plan that changed meanwhile is told so in the server's words", async () => {
   const refuses = () => {
     throw new ApiError(402, "payment_required", "Reminders need a paid plan.");
@@ -181,10 +251,6 @@ it("a plan that changed meanwhile is told so in the server's words", async () =>
   expect(p.text()).toContain("Reminders need a paid plan.");
   expect(p.button("Done").disabled).toBe(false);
 });
-
-const gone = () => {
-  throw new ApiError(404, "not_found", "Reminder not found.");
-};
 
 it.each([
   ["Snooze", "Couldn't schedule that"],
@@ -227,5 +293,32 @@ it("and while it holds up a sign-out", async () => {
   const p = await typing();
   await p.click("Note");
   await p.setSignedIn(false);
+  expect(noteBox(p).value).toBe("Owes me the RFC");
+});
+
+it("and while it keeps them up after they were removed in Orbit, saying so", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  await p.click("Note"); // put away
+  api["POST /resolve"] = (body) => ({ ...(SERVER["POST /resolve"](body) as ResolveResponse), status: "none", contact: null });
+  await p.click("Refresh");
+  expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
+  expect(noteBox(p).value).toBe("Owes me the RFC");
+  await p.click("Discard");
+  expect(p.text()).toContain("New to your orbit");
+  expect(p.text()).not.toContain("Changed in Orbit");
+});
+
+it("or merged into someone else, whose note this isn't", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  api["POST /resolve"] = () => SERVER["POST /resolve"]({ page: BEN.page });
+  await p.click("Refresh");
+  expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
+  expect(p.text()).not.toContain("Ben runs a data team.");
   expect(noteBox(p).value).toBe("Owes me the RFC");
 });

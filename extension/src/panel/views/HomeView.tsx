@@ -24,19 +24,10 @@ import { APP_URL } from "@/lib/env";
 import { shortAgo } from "@/lib/format";
 import { Avatar, Button, Meta, MicroLabel, Section } from "../components/ui";
 import type { HomeReason } from "../state/route";
+import type { Done } from "../state/useDone";
 
-/** Marking reminders done. App holds it, for Home and the known-contact view alike. */
-export type Done = {
-  complete: (reminderId: string) => Promise<void>;
-  /** One is being marked done, or taken back. */
-  busy: boolean;
-  /** The one just marked done, while its Undo is up. An older answer may still list it. */
-  id: string | null;
-  message: string | null;
-  undo: (() => void) | null;
-  /** Goes up whenever a reminder changed, so a list on screen knows to load again. */
-  changes: number;
-};
+/** How old Home's list may be before coming back to it loads it again. */
+const STALE_MS = 5 * 60_000;
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
@@ -141,6 +132,7 @@ export function HomeView({
   api,
   done,
   onSignIn,
+  onReconnect,
   onOpenSettings,
   onDirtyChange,
 }: {
@@ -152,6 +144,8 @@ export function HomeView({
   api: OrbitApi;
   done: Done;
   onSignIn: () => void;
+  /** Given when Orbit can't be reached even to sign in. Tries that again. */
+  onReconnect?: () => void;
   /** Without it, the link to the site switches is left out. */
   onOpenSettings?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
@@ -179,8 +173,10 @@ export function HomeView({
   // Loads overlap: a note is saved, then a reminder is marked done. Only the
   // latest one asked for counts, since an older answer still lists that reminder.
   const askedRef = useRef(0);
+  const askedAtRef = useRef(0);
   const loadHome = useCallback(async () => {
     const asked = ++askedRef.current;
+    askedAtRef.current = Date.now();
     const answer = await api
       .home(Intl.DateTimeFormat().resolvedOptions().timeZone)
       .catch(() => "failed" as const);
@@ -201,11 +197,33 @@ export function HomeView({
     if (signedIn) void loadHome();
   }, [signedIn, loadHome, done.changes]);
 
+  // The panel can stay open for days, and between tabs Orbit can't read this view stays up.
+  // So coming back to it, or moving tab, loads a list that is old or from another day again.
+  // The one on screen, and any note being typed, stay as they are meanwhile.
+  useEffect(() => {
+    if (!signedIn) return;
+    const freshen = () => {
+      const asked = new Date(askedAtRef.current);
+      const now = new Date();
+      const old = +now - +asked > STALE_MS || now.toDateString() !== asked.toDateString();
+      if (old && !document.hidden) void loadHome();
+    };
+    const unsubscribe = browser().onTabChange(freshen);
+    document.addEventListener("visibilitychange", freshen);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", freshen);
+    };
+  }, [signedIn, loadHome]);
+
   // Debounced, and each new search cancels the last, so answers can't cross.
   const q = query.trim();
   const isSearch = q.length >= 2;
+  const unreachable = Boolean(onReconnect);
   useEffect(() => {
     if (!isSearch) return setSearch(null);
+    // It would wait for a sign-in that isn't coming.
+    if (unreachable) return setSearch({ q, results: null });
     const controller = new AbortController();
     const answered = (results: ContactSearchResult[] | null) => {
       if (!controller.signal.aborted) setSearch({ q, results });
@@ -220,7 +238,7 @@ export function HomeView({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [q, isSearch, api]);
+  }, [q, isSearch, unreachable, api]);
 
   const closeNote = () => {
     setSelected(null);
@@ -268,7 +286,7 @@ export function HomeView({
   const loaded = typeof home === "string" ? null : home;
   // Null once loaded: the plan has no Reminders, so there is nothing to say about them.
   const showDue = signedIn !== false && loaded?.dueReminders !== null;
-  const due = loaded?.dueReminders?.filter((reminder) => reminder.id !== done.id) ?? [];
+  const due = loaded?.dueReminders?.filter((reminder) => !done.finished.has(reminder.id)) ?? [];
   const people = isSearch ? (search?.results ?? []) : (loaded?.recentContacts ?? []);
   const message = flash ?? done.message;
 
@@ -279,11 +297,12 @@ export function HomeView({
 
         {showDue ? (
           <Section title="Due" hairline={underHint}>
-            {home === "failed" ? (
+            {home === "failed" || unreachable ? (
               <Meta>
-                Couldn&apos;t load your reminders.{" "}
+                Couldn&apos;t load your reminders. {unreachable ? "Orbit can't be reached. " : null}
                 <button
                   onClick={() => {
+                    if (onReconnect) return onReconnect();
                     setHome("loading");
                     void loadHome();
                   }}

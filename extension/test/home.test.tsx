@@ -235,6 +235,53 @@ it("an older list that arrives late never brings a done reminder back, nor takes
   expect(p.text()).toContain("Nothing due today");
 });
 
+/** Two reminders due, on a server that remembers which are done. */
+const two = (): TestApi => {
+  const deck = home.dueReminders![0];
+  const all = [deck, { ...deck, id: "reminder-call", title: "Call Ben" }];
+  const finished = new Set<string>();
+  return {
+    ...SERVER,
+    "GET /home": () => {
+      const dueReminders = all.filter((reminder) => !finished.has(reminder.id));
+      return { ...home, dueReminders, dueReminderTotal: dueReminders.length };
+    },
+    "POST /reminders": (body) => {
+      const asked = body as ReminderActionRequest;
+      if (asked.action === "complete") finished.add(asked.reminderId);
+      else finished.delete(asked.completion.reminderId);
+      return SERVER["POST /reminders"](body);
+    },
+  };
+};
+
+it("two marked done in a row both stay gone, and Undo brings back only the last", async () => {
+  const p = await mountPanel({ tab: NEWS, api: two() });
+  const first = p.hold("GET /home");
+  await p.click(DONE);
+  const second = p.hold("GET /home");
+  await p.click('Mark "Call Ben" done');
+  expect(p.text()).not.toContain("Send the deck");
+  expect(p.text()).not.toContain("Call Ben");
+  await first();
+  expect(p.text()).not.toContain("Send the deck");
+  await second();
+  expect(p.text()).toContain("Nothing due today");
+  await p.click("Undo");
+  expect(p.text()).toContain("Call Ben");
+  expect(p.text()).not.toContain("Send the deck");
+});
+
+it("one marked done stays gone however long the list takes to be read back", async () => {
+  const p = await mountPanel({ tab: NEWS, api: two() });
+  p.hold("GET /home");
+  await p.click(DONE);
+  await pass(60_000);
+  expect(p.text()).not.toContain("Marked done");
+  expect(p.text()).not.toContain("Send the deck");
+  expect(p.text()).toContain("Call Ben");
+});
+
 it("the page being read again meanwhile loses neither", async () => {
   const p = await mountPanel({ tab: { ...NEWS, status: "loading" }, api: remembering() });
   const answer = p.hold("POST /reminders");
@@ -275,6 +322,103 @@ it("a reminder removed in Orbit since leaves the list", async () => {
   await p.click(DONE);
   expect(p.text()).toContain("Couldn't mark that done");
   expect(p.text()).toContain("Nothing due today");
+});
+
+/* -------------------------------------------------------------------------- */
+/* A panel left open                                                          */
+/* -------------------------------------------------------------------------- */
+
+const nothingDue = () => ({ ...home, dueReminders: [], dueReminderTotal: 0 });
+
+it("a panel left open overnight never says yesterday's nothing is due", async () => {
+  const api: TestApi = { ...SERVER, "GET /home": nothingDue };
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  expect(p.text()).toContain("Nothing due today");
+  api["GET /home"] = SERVER["GET /home"];
+  await pass(20 * 3_600_000);
+  await p.moveTo(ALSO_UNCLICKED);
+  expect(p.text()).toContain("Send the deck");
+  expect(p.text()).not.toContain("Nothing due today");
+});
+
+it("moving between tabs asks again only after a few minutes, or on another day", async () => {
+  const p = await mountPanel({ tab: UNCLICKED, api: SERVER });
+  await p.moveTo(ALSO_UNCLICKED);
+  await p.moveTo(UNCLICKED);
+  expect(sent(p, "GET /home")).toHaveLength(1);
+
+  vi.setSystemTime(new Date(2027, 0, 4, 23, 58));
+  await p.moveTo(ALSO_UNCLICKED);
+  expect(sent(p, "GET /home")).toHaveLength(2);
+  await p.moveTo(UNCLICKED);
+  expect(sent(p, "GET /home")).toHaveLength(2);
+  await pass(3 * 60_000); // past midnight
+  await p.moveTo(ALSO_UNCLICKED);
+  expect(sent(p, "GET /home")).toHaveLength(3);
+});
+
+it("so does coming back to the panel, with the old list up until the new one is in", async () => {
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  const comeBack = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  await comeBack();
+  expect(sent(p, "GET /home")).toHaveLength(1);
+
+  await pass(10 * 60_000);
+  api["GET /home"] = nothingDue;
+  const answer = p.hold("GET /home");
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  await comeBack(); // the same event says it has gone
+  expect(sent(p, "GET /home")).toHaveLength(1);
+  hidden.mockRestore();
+  await comeBack();
+  expect(sent(p, "GET /home")).toHaveLength(2);
+  expect(p.text()).toContain("Send the deck");
+  expect(p.text()).not.toContain("Loading");
+  await answer();
+  expect(p.text()).toContain("Nothing due today");
+});
+
+it("and none of it touches a note being typed", async () => {
+  const p = await noting(UNCLICKED);
+  const box = p.field(NOTE);
+  await pass(20 * 3_600_000);
+  await p.moveTo(ALSO_UNCLICKED);
+  expect(sent(p, "GET /home")).toHaveLength(2);
+  expect(p.field(NOTE)).toBe(box);
+  expect(box.value).toBe("Wants an intro");
+  expect(document.activeElement).toBe(box);
+  expect(p.text()).toContain("Note about Chloe");
+});
+
+/* -------------------------------------------------------------------------- */
+/* No connection when the panel opens                                         */
+/* -------------------------------------------------------------------------- */
+
+it("opened with no connection, it says it couldn't load, never that you're signed out", async () => {
+  const p = await mountPanel({ tab: UNCLICKED, api: SERVER, sessionLoaded: false });
+  expect(p.text()).toContain("Loading");
+  await pass(6000);
+  expect(p.text()).toContain("Couldn't load your reminders. Orbit can't be reached.");
+  for (const wrong of ["Loading", "Nothing due", "Sign in"]) expect(p.text()).not.toContain(wrong);
+  await p.type(SEARCH, "ama");
+  expect(p.text()).toContain("Couldn't search");
+  expect(p.text()).not.toContain("Searching");
+
+  // Clerk doesn't try again by itself, so the panel has to start over.
+  const startOver = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  await p.click("Try again");
+  expect(startOver).toHaveBeenCalledOnce();
+  startOver.mockRestore();
+});
+
+it("and fills in by itself if the connection was only slow", async () => {
+  const p = await mountPanel({ tab: UNCLICKED, api: SERVER, sessionLoaded: false });
+  await pass(6000);
+  await p.type(SEARCH, "ama");
+  await p.loadSession();
+  expect(p.text()).toContain("Send the deck");
+  expect(p.text()).not.toContain("can't be reached");
 });
 
 /* -------------------------------------------------------------------------- */

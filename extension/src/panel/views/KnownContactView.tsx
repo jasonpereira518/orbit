@@ -31,8 +31,8 @@ import { cn } from "@/lib/cn";
 import { relativeTime } from "@/lib/format";
 import { StarterList } from "../components/StarterList";
 import { Button, Chip, Meta, MicroLabel, Section } from "../components/ui";
+import type { Done } from "../state/useDone";
 import type { PanelState } from "../state/usePanel";
-import type { Done } from "./HomeView";
 
 const FOLLOW_UP_PRESETS = [
   { label: "3 days", days: 3 },
@@ -92,7 +92,7 @@ export function KnownContactView({
   const onDueDate = contact.openReminders.filter((r) => r.dueDate === contact.nextFollowUpAt);
   const dueReminderId = onDueDate.length === 1 ? onDueDate[0].id : undefined;
   // Just marked done, while an answer from before that is still on screen.
-  const justDone = done.id !== null && done.id === dueReminderId;
+  const justDone = dueReminderId !== undefined && done.finished.has(dueReminderId);
   const message = flash ?? done.message;
 
   const toast = (message: string) => {

@@ -47,6 +47,8 @@ export type PanelState = {
   errorCode: string | null;
   /** Set when the user navigated away while holding unsaved work. */
   pendingUrl: string | null;
+  /** Who this page is about changed in Orbit while something typed here isn't saved. */
+  changedInOrbit: boolean;
 };
 
 const INITIAL: PanelState = {
@@ -67,6 +69,7 @@ const INITIAL: PanelState = {
   error: null,
   errorCode: null,
   pendingUrl: null,
+  changedInOrbit: false,
 };
 
 /**
@@ -78,6 +81,9 @@ const INITIAL: PanelState = {
  * the people who use the extension most.
  */
 const ME_TTL_MS = 5 * 60_000;
+
+/** How long the session may take to load before the panel says Orbit can't be reached. */
+const SESSION_WAIT_MS = 5000;
 
 export function usePanel() {
   const session = useSession();
@@ -165,6 +171,7 @@ export function usePanel() {
     setState((s) => ({
       ...s,
       pendingUrl: null,
+      changedInOrbit: false,
       resolving: true,
       settling: false,
       starters: [],
@@ -455,23 +462,29 @@ export function usePanel() {
       if (page !== shownRef.current) return;
       // Asked again since, after another write: this answer may not know about it.
       if (asked !== askedRef.current) return setState((s) => ({ ...s, ...done }));
-      // The person a note is about was removed or merged in Orbit. They stay until it is dealt with.
-      if (dirtyRef.current && resolved.contact?.id !== lastResolvedRef.current?.resolved.contact?.id) {
+      const answered = { ...done, phase: "ready" as const, error: null, errorCode: null };
+      // Who the typed text is about was removed, merged or matched in Orbit, which is another
+      // screen. This one stays until the text is dealt with.
+      const last = lastResolvedRef.current?.resolved;
+      if (dirtyRef.current && (resolved.contact?.id !== last?.contact?.id || resolved.status !== last?.status)) {
         readOwedRef.current = true;
-        return setState((s) => ({ ...s, ...done }));
+        // After a sign-out there is nothing left to compare with, so nothing to say.
+        return setState((s) => ({ ...s, ...answered, changedInOrbit: Boolean(last) }));
       }
       lastResolvedRef.current = { url: page.url, resolved };
-      setState((s) => ({ ...s, ...done, resolved, phase: "ready", error: null, errorCode: null }));
+      setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false }));
     } catch {
       if (page === shownRef.current) setState((s) => ({ ...s, ...done }));
     }
   }, [api, state.page]);
 
   /** Read the page again: "Try again", or "I've signed in". */
-  const reload = useCallback(
-    () => (dirtyRef.current ? refresh() : run()),
-    [refresh, run]
-  );
+  const reload = useCallback(async () => {
+    if (dirtyRef.current) return refresh();
+    // Clerk gives up for good when it can't load, so only opening the panel afresh asks again.
+    if (!session.isLoaded) return window.location.reload();
+    return run();
+  }, [refresh, run, session.isLoaded]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it
@@ -503,5 +516,28 @@ export function usePanel() {
   /** null while the session is still loading. */
   const signedIn = session.isLoaded ? session.isSignedIn : null;
 
-  return { state, setState, api, signedIn, reload, refresh, setDirty, followPending };
+  // With no connection the session never loads, and everything that waits for it would wait
+  // for good. It is only said over `state`, which is ready to go on if the session does load.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (session.isLoaded) return;
+    const timer = window.setTimeout(() => setWaited(true), SESSION_WAIT_MS);
+    return () => {
+      window.clearTimeout(timer);
+      setWaited(false);
+    };
+  }, [session.isLoaded]);
+  const unreachable = waited && !session.isLoaded;
+  const shown: PanelState =
+    unreachable && state.resolving
+      ? {
+          ...state,
+          phase: "error",
+          error: "Orbit can't be reached. Check your connection, then try again.",
+          errorCode: "unreachable",
+          resolving: false,
+        }
+      : state;
+
+  return { state: shown, setState, api, signedIn, unreachable, reload, refresh, setDirty, followPending };
 }
