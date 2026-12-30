@@ -721,6 +721,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-meeting-calendar-context": "pglite",
   "smoke-meeting-prep": "pglite",
   "smoke-extension-event-roster": "pglite",
+  "smoke-extension-follow-ups": "pglite",
   "smoke-extension-log-connections": "pglite",
   "smoke-extension-telemetry": "pglite",
   "smoke-tool-registry": "pglite",

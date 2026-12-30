@@ -61,6 +61,7 @@ export function KnownContactView({
   const [panel, setPanel] = useState<"none" | "note" | "followup">("none");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savingNote, setSavingNote] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [editingSummary, setEditingSummary] = useState(false);
@@ -76,6 +77,9 @@ export function KnownContactView({
     (change) => !dismissed.includes(change.field)
   );
   const firstName = contact.preferredName ?? contact.fullName.split(/\s+/)[0];
+  const noteBlocked = busy || savingNote || !note.trim();
+  // What Snooze moves: the reminder behind the overdue date, if one is exactly on it.
+  const dueReminderId = contact.openReminders.find((r) => r.dueDate === contact.nextFollowUpAt)?.id;
 
   const toast = (message: string) => {
     setFlash(message);
@@ -85,6 +89,7 @@ export function KnownContactView({
   const logNote = async (text: string, type = "note") => {
     if (!text.trim()) return;
     setBusy(true);
+    if (type === "note") setSavingNote(true);
     try {
       await api.logInteraction({
         contactId: contact.id,
@@ -102,6 +107,7 @@ export function KnownContactView({
       toast("Couldn't save that");
     } finally {
       setBusy(false);
+      if (type === "note") setSavingNote(false);
     }
   };
 
@@ -142,10 +148,10 @@ export function KnownContactView({
     }
   };
 
-  const scheduleFollowUp = async (days: number) => {
+  const scheduleFollowUp = async (days: number, reminderId?: string) => {
     setBusy(true);
     try {
-      await api.followUp({ contactId: contact.id, inDays: days });
+      await api.followUp({ contactId: contact.id, inDays: days, reminderId });
       setPanel("none");
       toast(`Follow-up in ${days} days`);
       onChanged();
@@ -217,8 +223,9 @@ export function KnownContactView({
               Follow-up was due {relativeTime(contact.nextFollowUpAt)}
             </span>
             <button
-              onClick={() => void scheduleFollowUp(7)}
-              className="shrink-0 text-[11px] text-[var(--primary)] hover:underline"
+              onClick={() => void scheduleFollowUp(7, dueReminderId)}
+              disabled={busy}
+              className="shrink-0 text-[11px] text-[var(--primary)] hover:underline disabled:opacity-50"
             >
               Snooze
             </button>
@@ -421,13 +428,13 @@ export function KnownContactView({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !noteBlocked) {
                 void logNote(note);
               }
               if (e.key === "Escape" && !note.trim()) setPanel("none");
             }}
             // Words added while it saves would be cleared along with the saved ones.
-            readOnly={busy}
+            readOnly={savingNote}
             placeholder="What happened?"
             rows={3}
             className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
@@ -446,7 +453,7 @@ export function KnownContactView({
             <Button
               size="sm"
               onClick={() => void logNote(note)}
-              disabled={busy || !note.trim()}
+              disabled={noteBlocked}
             >
               Save note
             </Button>

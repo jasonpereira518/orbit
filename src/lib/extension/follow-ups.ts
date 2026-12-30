@@ -5,16 +5,20 @@
  * drives the dashboard's "due follow-ups" list, while a `reminders` row is what
  * shows up on /reminders and in the notification panel. Writing only the
  * contact column produces a follow-up that is invisible in half the app, so
- * this mirrors what `snoozeReminder` already does and keeps both in step.
+ * both are kept in step here.
+ *
+ * A follow-up that already has a reminder is moved, not doubled: the one named,
+ * else the one the app itself would reschedule.
  */
 
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders } from "@/db/schema";
-import { snoozeReminder } from "@/lib/reminders";
+import { snoozeReminderTo } from "@/lib/reminders";
 import { ContactNotFoundError } from "@/lib/contact-writes";
-import { trackFollowUpSet } from "@/lib/reminder-writes";
+import { reminderToReschedule, trackFollowUpSet } from "@/lib/reminder-writes";
 import type { FollowUpInput } from "./contract";
+import { ExtensionRouteError } from "./http";
 
 export type ScheduleResult = {
   contactId: string;
@@ -41,7 +45,7 @@ export async function scheduleContactFollowUp(
   params: {
     contactId: string;
     followUp: FollowUpInput;
-    /** Snooze this existing reminder rather than creating another one. */
+    /** Move this reminder. Must be this user's, for this contact. */
     reminderId?: string;
     title?: string;
   }
@@ -58,19 +62,26 @@ export async function scheduleContactFollowUp(
   });
   if (!contact) throw new ContactNotFoundError();
 
-  // Snoozing an existing reminder is already handled, including the contact
-  // column — don't reimplement it.
-  if (params.reminderId && due) {
-    const days = Math.max(
-      0,
-      Math.round((due.getTime() - Date.now()) / 86_400_000)
-    );
-    await snoozeReminder(userId, params.reminderId, days);
-    return {
-      contactId: contact.id,
-      nextFollowUpAt: due,
-      reminderId: params.reminderId,
-    };
+  if (params.reminderId) {
+    const named = await db.query.reminders.findFirst({
+      where: and(
+        eq(reminders.id, params.reminderId),
+        eq(reminders.userId, userId),
+        eq(reminders.contactId, contact.id)
+      ),
+      columns: { id: true },
+    });
+    // The same words for someone else's and for another contact's, so neither is confirmed.
+    if (!named) throw new ExtensionRouteError("not_found", "Reminder not found.");
+  }
+
+  // Moving keeps the title and sets the contact's date too.
+  if (due) {
+    const moving = params.reminderId ?? (await reminderToReschedule(userId, contact.id))?.id;
+    if (moving) {
+      await snoozeReminderTo(userId, moving, due);
+      return { contactId: contact.id, nextFollowUpAt: due, reminderId: moving };
+    }
   }
 
   await db
