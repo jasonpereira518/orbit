@@ -246,6 +246,10 @@ async function main() {
   });
   const note = await db.query.interactions.findFirst({ where: eq(interactions.id, interactionId) });
   check("updateInteraction: the detail sheet's edit lands", note?.interactionType === "meeting" && note?.rawNotes === "Coffee on Tuesday, edited.", note?.interactionType);
+  // `smoke-assistant-leaks` plants a sent email whose summary was emptied this way.
+  await updateInteraction(interactionId, { aiSummary: "" });
+  const emptied = await db.query.interactions.findFirst({ where: eq(interactions.id, interactionId) });
+  check("updateInteraction: a summary the owner empties is stored empty", note?.aiSummary === "Coffee" && emptied?.aiSummary === "", emptied?.aiSummary);
   await refused("updateInteraction(interactionType: number)", "throws", () =>
     updateInteraction(interactionId, { interactionType: 5 } as never));
   await refused("updateInteraction(contactId: move it)", "throws", () =>

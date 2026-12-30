@@ -17,11 +17,7 @@
  */
 import "./smoke/_env";
 
-process.env.ORBIT_DEMO_DATA = "off";
-
-import { createRequire } from "node:module";
 import { and, eq, sql } from "drizzle-orm";
-import { updateInteraction } from "../src/actions/contacts";
 import { getDb } from "../src/db";
 import {
   agentSendRequests,
@@ -87,8 +83,7 @@ import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
-/** Who a server action runs for on a local server without Clerk. */
-const USER = "demo-user";
+const USER = "smoke-assistant-leaks-user";
 const HOUR = 3_600_000;
 const FEED = "smoke-assistant-leaks.feed";
 /** What reading a note gives for a person, with nothing in it but who and what `saveNoteBatch` is told. */
@@ -197,7 +192,8 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft" | "cleared dra
         const draft = await createAgentSendRequest(USER, { contactId: person.id, toEmail: email, subject: `Re: ${marker}`, body: `${marker} quoted` });
         const { status } = await approveAgentSend(USER, draft.id);
         if (status !== "sent") throw new Error(`the draft ended as ${status}`);
-        if (way === "cleared draft") await clearSummary(person.id);
+        // What `updateInteraction` stores when the owner empties the summary in the edit sheet: `smoke-action-input-contacts` holds it to that.
+        if (way === "cleared draft") await db.update(interactions).set({ aiSummary: "" }).where(and(eq(interactions.contactId, person.id), eq(interactions.source, "mcp")));
         continue;
       }
       if (way === "recruiter") {
@@ -228,26 +224,6 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft" | "cleared dra
     repliedTo[kind] = { id: person.id, talks: talks.length, subject, said, inOutbox: ways[0] !== "old draft" };
     await generateAndStoreContactBrief(USER, person.id, { meter: false });
   };
-}
-
-/** The owner empties the summary of the draft just sent, in the edit sheet. */
-async function clearSummary(contactId: string) {
-  const [sent] = await (await getDb()).select().from(interactions).where(and(eq(interactions.contactId, contactId), eq(interactions.source, "mcp")));
-  // What an action has around it: a request, and on a local server the account it runs for.
-  const load = createRequire(__filename);
-  const [server, cache] = [load("next/server") as Record<string, unknown>, load("next/cache") as Record<string, unknown>];
-  const env = process.env as Record<string, string | undefined>;
-  const was = { after: server.after, revalidatePath: cache.revalidatePath, mode: env.NODE_ENV };
-  const later: unknown[] = [];
-  server.after = (work: () => unknown) => void later.push(work());
-  cache.revalidatePath = () => {};
-  env.NODE_ENV = "development";
-  await updateInteraction(sent.id, { interactionType: "email", aiSummary: "", rawNotes: sent.rawNotes ?? "" });
-  await Promise.allSettled(later);
-  server.after = was.after;
-  cache.revalidatePath = was.revalidatePath;
-  if (was.mode === undefined) delete env.NODE_ENV;
-  else env.NODE_ENV = was.mode;
 }
 
 /** Someone whose `field` was read out of an email signature, through the writer that does it. */
