@@ -838,6 +838,8 @@ async function sentLines() {
   const sends = rows.filter((row) => row.source === "email_send");
   t.check("  and both classes are among them", sends.filter((row) => textClassOf(row) === "own_send").length === 15 && sends.filter((row) => textClassOf(row) === "mail").length === lines.length - 15, JSON.stringify(sends.map((row) => [row.aiSummary, textClassOf(row)])));
   t.check("  every one to a recruiter is mail", read.filter((row) => row.source === "recruiter_send" && textClassOf(row) === "mail").length === lines.length);
+  const bare = rows.filter((row) => row.source === "mcp" && !row.aiSummary);
+  t.check("  and so is an assistant's draft without a line", bare.length === 2 && bare.every((row) => classes.get(row.id) === "mail" && mail.isMail(row)), JSON.stringify(bare.map((row) => classes.get(row.id))));
   const left = await db.select({ id: interactions.id }).from(interactions).where(and(theirs, mail.notMail));
   t.check("the rest without mail is the rest", left.map((row) => row.id).sort().join() === rows.filter((row) => !mail.isMail(row)).map((row) => row.id).sort().join(), `${left.length} of ${rows.length}`);
   await db.delete(contacts).where(eq(contacts.id, person.id));
@@ -949,6 +951,7 @@ async function accountMail() {
     ["a reply sent from Orbit", () => talk({ ...SENT, aiSummary: "Emailed: Re: Heldword" }), true],
     ["an email to a recruiter", () => talk({ ...SENT, source: "recruiter_send", aiSummary: "Emailed: Heldword" }), true],
     ["a send whose line was written again", () => talk({ ...SENT, aiSummary: "Told them Heldword is fine" }), true],
+    ["an assistant's draft the owner approved, without a line", () => talk({ ...SENT, source: "mcp", externalId: "mcp:send:1", aiSummary: null }), true],
     ["an email with no source", () => talk({ interactionType: "email", source: null }), true],
     ["a conversation at an event found by email", async () => talk({ interactionType: "meeting", source: "event", externalId: `evt:${await event({ discoveredVia: "gmail" })}:x` }), true],
     ["a reminder from an email", () => reminder({ createdBy: "ai", reminderType: "ai_suggested", origin: "implied", itemHash: "h" }), true],

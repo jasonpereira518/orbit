@@ -98,9 +98,11 @@ describe("conversation text", () => {
       }
     }
     for (const none of [null, ""]) {
-      assert.equal(sharedSummary(row({ source: "email_send", interactionType: "email", aiSummary: none })), "Email sent");
-      // An assistant's draft approved before the outbox was logged with its body alone.
-      assert.equal(textClassOf(row({ source: "mcp", externalId: "mcp:send:1", interactionType: "email", aiSummary: none })), "note");
+      // An assistant's draft approved before the outbox was logged without a line, and the owner can clear one.
+      for (const send of sends) {
+        const sent = row({ ...send, interactionType: "email", aiSummary: none, rawNotes: "Re: SECRET" });
+        assert.deepEqual([textClassOf(sent), sharedSummary(sent), mayQuote(sent), isMailConversation(sent, new Set()), isPassageSource(sent)], ["mail", "Email sent", false, true, false], `${send.source} ${none}`);
+      }
     }
     assert.equal(isPassageSource(row({ source: "mcp", externalId: "mcp:send:1", aiSummary: "Emailed: Lunch" })), false);
   });

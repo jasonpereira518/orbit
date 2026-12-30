@@ -17,7 +17,11 @@
  */
 import "./smoke/_env";
 
+process.env.ORBIT_DEMO_DATA = "off";
+
+import { createRequire } from "node:module";
 import { and, eq, sql } from "drizzle-orm";
+import { updateInteraction } from "../src/actions/contacts";
 import { getDb } from "../src/db";
 import {
   agentSendRequests,
@@ -52,7 +56,7 @@ import { approveAgentSend } from "../src/lib/agent-send-approve";
 import { createAgentSendRequest } from "../src/lib/agent-sends";
 import { awaitingReplyDescription } from "../src/lib/awaiting-reply";
 import { buildRecentDiscussions, generateAndStoreContactBrief } from "../src/lib/contact-brief";
-import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
+import { createContactForUser, logInteractionForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { encrypt } from "../src/lib/crypto";
 import { retryFailedSend, sendComposed } from "../src/lib/email/compose";
 import "../src/lib/email/origin-registrations";
@@ -83,7 +87,8 @@ import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
-const USER = "smoke-assistant-leaks-user";
+/** Who a server action runs for on a local server without Clerk. */
+const USER = "demo-user";
 const HOUR = 3_600_000;
 const FEED = "smoke-assistant-leaks.feed";
 /** What reading a note gives for a person, with nothing in it but who and what `saveNoteBatch` is told. */
@@ -108,8 +113,8 @@ const markers: Record<string, string> = {};
 const people: Record<string, { id: string; name: string; email: string }> = {};
 /** People with a description Orbit wrote, by whether an assistant may read it. */
 const described = { mailed: "", marked: "", clean: "" };
-/** The people whose email the owner answered from Orbit, by the kind planted on them, and how many conversations each has. */
-const repliedTo: Record<string, { id: string; talks: number; subject: string }> = {};
+/** The people whose email the owner answered from Orbit, by the kind planted on them, how many conversations each has, and what Orbit's chat reads of it. */
+const repliedTo: Record<string, { id: string; talks: number; subject: string; said: string; inOutbox: boolean }> = {};
 /** What a project says, and what Radar's AI wrote on a card, on a find, and on finds saved since. */
 const PROJECT = { title: "CANARY-PROJECT-TITLE-7Q", topic: "CANARY-PROJECT-TOPIC-7Q", summary: "CANARY-PROJECT-SUMMARY-7Q", ref: "CANARY-PROJECT-REF-7Q" };
 const RADAR_AI = { why: "CANARY-RADARAI-WHY-7Q", step: "CANARY-RADARAI-STEP-7Q", angle: "CANARY-RADARAI-ANGLE-7Q", find: "CANARY-RADARAI-FIND-7Q", link: "CANARY-RADARAI-LINK-7Q", person: "CANARY-RADARAI-PERSON-7Q", program: "CANARY-RADARAI-PROGRAM-7Q" };
@@ -157,10 +162,11 @@ let inMailbox = "";
 
 /**
  * Someone whose email, with the marker as its subject, the owner answered from Orbit: by one of the
- * composer's ways, by one that failed and was sent again, by approving an assistant's draft, or with
- * a message to a recruiter, which can repeat it without "Re:". Then Orbit describes them.
+ * composer's ways, by one that failed and was sent again, by approving an assistant's draft (now, now
+ * with its summary cleared since, or before the outbox), or with a message to a recruiter, which can
+ * repeat it without "Re:". Then Orbit describes them.
  */
-function replySend(...ways: Array<ReplySource | "retry" | "draft" | "recruiter">) {
+function replySend(...ways: Array<ReplySource | "retry" | "draft" | "cleared draft" | "old draft" | "recruiter">) {
   return async (marker: string, kind: string) => {
     const db = await getDb();
     const email = `${kind.toLowerCase()}@work.io`;
@@ -175,10 +181,23 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft" | "recruiter">
         aiSummary: marker, rawNotes: `${marker} body`, interactionDate: new Date(Date.now() - 24 * HOUR),
       });
     for (const way of ways) {
-      if (way === "draft") {
+      if (way === "old draft") {
+        // As approving one logged it then.
+        await logInteractionForUser(
+          USER,
+          {
+            contactId: person.id, interactionType: "email", interactionDate: new Date(), rawNotes: `Re: ${marker}\n\n${marker} quoted`,
+            source: "mcp", direction: "out", externalId: `mcp:send:${crypto.randomUUID()}`,
+          },
+          { skipRevalidate: true }
+        );
+        continue;
+      }
+      if (way === "draft" || way === "cleared draft") {
         const draft = await createAgentSendRequest(USER, { contactId: person.id, toEmail: email, subject: `Re: ${marker}`, body: `${marker} quoted` });
         const { status } = await approveAgentSend(USER, draft.id);
         if (status !== "sent") throw new Error(`the draft ended as ${status}`);
+        if (way === "cleared draft") await clearSummary(person.id);
         continue;
       }
       if (way === "recruiter") {
@@ -201,12 +220,34 @@ function replySend(...ways: Array<ReplySource | "retry" | "draft" | "recruiter">
     }
     const talks = await db.select().from(interactions).where(eq(interactions.contactId, person.id));
     const subject = ways[0] === "recruiter" ? marker : `Re: ${marker}`;
-    const source = ways[0] === "draft" ? "mcp" : ways[0] === "recruiter" ? "recruiter_send" : "email_send";
-    const replies = talks.filter((t) => t.source === source && t.aiSummary === `Emailed: ${subject}`);
-    if (replies.length !== ways.length) throw new Error(`the ${ways.join()} reply isn't logged with the subject of theirs: ${JSON.stringify(talks.map((t) => t.aiSummary))}`);
-    repliedTo[kind] = { id: person.id, talks: talks.length, subject };
+    const source = ways[0].endsWith("draft") ? "mcp" : ways[0] === "recruiter" ? "recruiter_send" : "email_send";
+    const bare = ways[0] === "cleared draft" || ways[0] === "old draft";
+    const said = bare ? `${marker} quoted` : `Emailed: ${subject}`;
+    const replies = talks.filter((t) => t.source === source && (bare ? !t.aiSummary && t.rawNotes?.includes(said) : t.aiSummary === said));
+    if (replies.length !== ways.length) throw new Error(`the ${ways.join()} reply isn't logged with the words of theirs: ${JSON.stringify(talks.map((t) => [t.aiSummary, t.rawNotes]))}`);
+    repliedTo[kind] = { id: person.id, talks: talks.length, subject, said, inOutbox: ways[0] !== "old draft" };
     await generateAndStoreContactBrief(USER, person.id, { meter: false });
   };
+}
+
+/** The owner empties the summary of the draft just sent, in the edit sheet. */
+async function clearSummary(contactId: string) {
+  const [sent] = await (await getDb()).select().from(interactions).where(and(eq(interactions.contactId, contactId), eq(interactions.source, "mcp")));
+  // What an action has around it: a request, and on a local server the account it runs for.
+  const load = createRequire(__filename);
+  const [server, cache] = [load("next/server") as Record<string, unknown>, load("next/cache") as Record<string, unknown>];
+  const env = process.env as Record<string, string | undefined>;
+  const was = { after: server.after, revalidatePath: cache.revalidatePath, mode: env.NODE_ENV };
+  const later: unknown[] = [];
+  server.after = (work: () => unknown) => void later.push(work());
+  cache.revalidatePath = () => {};
+  env.NODE_ENV = "development";
+  await updateInteraction(sent.id, { interactionType: "email", aiSummary: "", rawNotes: sent.rawNotes ?? "" });
+  await Promise.allSettled(later);
+  server.after = was.after;
+  cache.revalidatePath = was.revalidatePath;
+  if (was.mode === undefined) delete env.NODE_ENV;
+  else env.NODE_ENV = was.mode;
 }
 
 /** Someone whose `field` was read out of an email signature, through the writer that does it. */
@@ -291,6 +332,8 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
   replySendInbox: replySend("inbox"),
   replySendRetry: replySend("retry"),
   replySendDraft: replySend("draft"),
+  replySendCleared: replySend("cleared draft"),
+  replySendOldDraft: replySend("old draft"),
   recruiterSend: replySend("recruiter"),
   transcript: async (marker) => {
     const db = await getDb();
@@ -418,6 +461,8 @@ const NEVER_SHARED = [
   "replySendInbox",
   "replySendRetry",
   "replySendDraft",
+  "replySendCleared",
+  "replySendOldDraft",
   "recruiterSend",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
@@ -815,14 +860,16 @@ async function main() {
   // --- a reply, whose subject is the other person's -----------------------------------------
 
   type Sent = Array<{ to: string[]; subject: string | null; status: string; date: string; from: string; why?: string }>;
-  for (const [kind, { id, talks, subject }] of Object.entries(repliedTo)) {
+  for (const [kind, { id, talks, subject, said, inOutbox }] of Object.entries(repliedTo)) {
     const [mcp, chat] = [await call("get_timeline", { contactId: id }, "mcp"), await call("get_timeline", { contactId: id }, "chat")];
     const lines = (JSON.parse(mcp) as { entries: Said }).entries.map((e) => e.summary);
     check(`${kind}: a reply reads like any other email sent`, lines.length === talks && lines.includes("Email sent") && lines.every((line) => ["Email sent", "Email received", "Talked about kilns"].includes(line ?? "")), JSON.stringify(lines));
-    check("  Orbit's chat still reads its subject", chat.includes(`Emailed: ${subject}`), chat.slice(0, 500));
+    check("  Orbit's chat still reads its words", chat.includes(said), chat.slice(0, 500));
+    const known = await call("get_contact", { contactId: id }, "mcp");
+    check("  get_contact has no notes for it", (JSON.parse(known) as { interactions: Array<{ notes: string | null }> }).interactions.every((i) => i.notes === null) && !known.includes(markers[kind]), known.slice(0, 600));
     const [held, own] = [JSON.parse(await call("list_sent_emails", { contactId: id }, "mcp")) as Sent, JSON.parse(await call("list_sent_emails", { contactId: id }, "chat")) as Sent];
     check("  list_sent_emails has it without a subject, and says why", held.length === own.length && held.every((e) => e.subject === null && e.why === "from your email" && e.to.length && e.status && e.date && e.from), JSON.stringify(held));
-    check("  Orbit's chat still reads the subject there, and nothing more", own.length > 0 && own.every((e) => e.subject === subject && !("why" in e)), JSON.stringify(own));
+    check("  Orbit's chat still reads the subject there, and nothing more", own.length > 0 === inOutbox && own.every((e) => e.subject === subject && !("why" in e)), JSON.stringify(own));
     const brief = (await (await getDb()).query.contactBriefs.findFirst({ where: eq(contactBriefs.contactId, id) }))!;
     const person = (await (await getDb()).query.contacts.findFirst({ where: eq(contacts.id, id) }))!;
     check("  a description written since doesn't have it, and is marked so", brief.mailFree === 1 && Boolean(person.aiSummary?.includes("kilns")) && ![person.aiSummary, brief.standing, brief.nextStep].join().includes(markers[kind]), JSON.stringify([person.aiSummary, brief.standing, brief.mailFree]));

@@ -28,7 +28,7 @@ const RECRUITER_SEND_SOURCE = "recruiter_send";
 /** `interactions.source` by class. A database filter is built from these too: keep one copy. */
 export const OWN_SEND_SOURCES = ["email_send", "chat_send", RECRUITER_SEND_SOURCE] as const;
 export const OWN_SEND_ID_PREFIX = "email-send:";
-/** An assistant's draft the owner approved. One from before the outbox has no line, and stays the assistant's note. */
+/** An assistant's draft the owner approved. One from before the outbox has no line, and its notes are the email. */
 export const APPROVED_SEND_ID_PREFIX = "mcp:send:";
 /** What the outbox writes before the subject of an email it sent. */
 export const SENT_LINE = "Emailed: ";
@@ -70,9 +70,8 @@ export const UNSOURCED_RAW_TYPES = ["email", "message", "linkedin_message"] as c
 const has = (list: readonly string[], value: string) => list.includes(value);
 const startsWithAny = (prefixes: readonly string[], value: string) => prefixes.some((p) => value.startsWith(p));
 
-function isOwnSend({ source, externalId, aiSummary }: ConversationRow): boolean {
-  if (has(OWN_SEND_SOURCES, source ?? "") || externalId?.startsWith(OWN_SEND_ID_PREFIX)) return true;
-  return Boolean(aiSummary && externalId?.startsWith(APPROVED_SEND_ID_PREFIX));
+function isOwnSend({ source, externalId }: ConversationRow): boolean {
+  return has(OWN_SEND_SOURCES, source ?? "") || startsWithAny([OWN_SEND_ID_PREFIX, APPROVED_SEND_ID_PREFIX], externalId ?? "");
 }
 
 /**

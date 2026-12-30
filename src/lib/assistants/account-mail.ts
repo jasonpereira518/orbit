@@ -23,7 +23,7 @@ export const mailReminderSql: SQL<boolean> = sql<boolean>`coalesce(
 export type Origin = Omit<ConversationRow, "rawNotes">;
 
 /** All the rules read of `external_id`: that Orbit sent it, or the event it was logged from. */
-export const originId = sql<string | null>`case when starts_with(${interactions.externalId}, ${OWN_SEND_ID_PREFIX}) or (starts_with(${interactions.externalId}, ${APPROVED_SEND_ID_PREFIX}) and ${interactions.aiSummary} <> '') then ${OWN_SEND_ID_PREFIX}::text else substring(${interactions.externalId} from '^evt:[^:]+') end`;
+export const originId = sql<string | null>`case when starts_with(${interactions.externalId}, ${OWN_SEND_ID_PREFIX}) or starts_with(${interactions.externalId}, ${APPROVED_SEND_ID_PREFIX}) then ${OWN_SEND_ID_PREFIX}::text else substring(${interactions.externalId} from '^evt:[^:]+') end`;
 /** All they read of `ai_summary`: that it is Orbit's line about a new message. `smoke-assistant-cards` holds this and `textClassOf` equal. */
 export const sentLine = sql<string | null>`case when starts_with(${interactions.aiSummary}, ${SENT_LINE}) and substr(${interactions.aiSummary}, ${SENT_LINE.length + 1}::int) !~* ${TAKEN_SUBJECT} then ${SENT_LINE}::text end`;
 /** Where a conversation came from. The rules answer alike for every row that has these the same. */
