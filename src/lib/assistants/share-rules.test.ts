@@ -5,12 +5,14 @@ import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import type { FieldSources } from "@/lib/contact-fields";
+import { DEMO_SOURCE } from "@/lib/demo-data/seed";
 import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
   cardTouchesMail,
   isMailReminder,
   isPassageSource,
   mayQuote,
+  SAMPLE_SOURCE,
   sharedFields,
   sharedReminder,
   sharedSummary,
@@ -76,6 +78,16 @@ describe("conversation text", () => {
     ] as const) {
       assert.equal(textClassOf(row(over)), want);
       assert.equal(mayQuote(row(over)), quotable, want);
+    }
+  });
+
+  it("reads Orbit's sample conversations as ones with no source", () => {
+    assert.equal(SAMPLE_SOURCE, DEMO_SOURCE);
+    for (const interactionType of ["note", "call", "intro", "event"]) {
+      assert.equal(textClassOf(row({ source: SAMPLE_SOURCE, interactionType })), "note", interactionType);
+    }
+    for (const interactionType of ["email", "message", "linkedin_message"]) {
+      assert.equal(textClassOf(row({ source: SAMPLE_SOURCE, interactionType })), "raw", interactionType);
     }
   });
 

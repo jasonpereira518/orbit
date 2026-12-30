@@ -139,12 +139,14 @@ async function countsAndLists() {
     const chat = await ask<People>("query_contacts", filter, "chat");
     const mcp = await ask<People>("query_contacts", filter);
     t.check(`${what}: nobody is listed for a held value`, names(mcp.rows) === listed, names(mcp.rows));
-    t.check(`  the total is still exact`, mcp.total === chat.total && chat.total === chat.rows.length, `${mcp.total} ${chat.total}`);
-    t.check(`  Orbit's chat still lists them`, chat.rows.some((r) => r.name === "Secret Sam"), names(chat.rows));
+    t.check(`  nor counted, which would confirm a guess`, mcp.total === mcp.rows.length, `${mcp.total}`);
+    t.check(`  Orbit's chat still lists and counts them`, chat.rows.some((r) => r.name === "Secret Sam") && chat.total === chat.rows.length, `${chat.total} ${names(chat.rows)}`);
     const [split, first] = [await ask<People>("query_contacts", { ...filter, group_by: "tier" }), await ask<People>("query_contacts", { ...filter, limit: 1 })];
     t.check(`  a breakdown says nothing more about them`, !JSON.stringify(split.groups).includes("inner"), JSON.stringify(split.groups));
-    t.check(`  and a list of one still has one`, first.rows.length === 1 && first.total === chat.total, JSON.stringify(first));
+    t.check(`  and a list of one has one, and the whole count`, first.rows.length === 1 && first.total === mcp.total, JSON.stringify(first));
   }
+  const only = await ask<People>("query_contacts", { companies: ["Heldco"], tiers: ["inner"] });
+  t.check("a filter only a held value fits finds and counts nobody", only.total === 0 && only.rows.length === 0, JSON.stringify(only));
   const pat = (await ask<People>("query_contacts", { companies: ["Heldco"] })).rows.find((r) => r.name === "Past Pat");
   t.check("someone listed for their work history has the held fields blank", pat?.company === null && pat.title === null, JSON.stringify(pat));
 
@@ -173,7 +175,8 @@ async function rosters() {
   await add({ fullName: "Open Olga", company: "Heldco", title: "Heldtitle", fieldSources: fromMail("title") });
   const [mixed] = await ask<Roster[]>("who_do_i_know_at", { company: "Heldco" });
   t.check("a company one person shares lists that person", names(mixed.people) === "Open Olga" && mixed.people[0].title === null, JSON.stringify(mixed));
-  t.check("  and still counts both", mixed.total === 2);
+  t.check("  and counts that person alone", mixed.total === 1, String(mixed.total));
+  t.check("  where Orbit's chat counts both", (await ask<Roster[]>("who_do_i_know_at", { company: "Heldco" }, "chat"))[0]?.total === 2);
   const path = await ask<Path>("find_path_to", { target: "Heldco" });
   t.check("find_path_to goes through them alone, their title blank", names(path.introducers) === "Open Olga" && path.introducers[0].company === "Heldco" && path.introducers[0].title === null, JSON.stringify(path));
   const known = await ask<Path>("find_path_to", { target: "Secret Sam" });
@@ -183,19 +186,20 @@ async function rosters() {
   await add({ fullName: "Mia", school: "MIT" });
   await add({ fullName: "Max", school: "Massachusetts Institute of Technology", fieldSources: fromMail("school") });
   const [mit] = await ask<Roster[]>("who_do_i_know_at", { company: "MIT" });
-  t.check("a school goes by a name that may be shared, and counts both", mit.name === "MIT" && mit.total === 2 && names(mit.people) === "Mia", JSON.stringify(mit));
+  t.check("a school goes by a name that may be shared, and counts those who share it", mit.name === "MIT" && mit.total === 1 && names(mit.people) === "Mia", JSON.stringify(mit));
   t.check("  the held spelling finds nothing", (await ask<Roster[]>("who_do_i_know_at", { company: "Massachusetts Institute of Technology" })).length === 0);
   const [own] = await ask<Roster[]>("who_do_i_know_at", { company: "MIT" }, "chat");
-  t.check("  Orbit's chat keeps the full name and both people", own.name === "Massachusetts Institute of Technology" && names(own.people) === "Max,Mia", JSON.stringify(own));
+  t.check("  Orbit's chat keeps the full name and both people", own.name === "Massachusetts Institute of Technology" && own.total === 2 && names(own.people) === "Max,Mia", JSON.stringify(own));
 
   // The listing stops at 50 people, closest first: 50 held ones must not use the places up.
   const db = await getDb();
   await db.insert(contacts).values([
     ...Array.from({ length: 50 }, (_, i) => ({ userId: USER, fullName: `Held ${i}`, company: "Bigco", closeness: 90, fieldSources: fromMail("company") })),
-    ...Array.from({ length: 12 }, (_, i) => ({ userId: USER, fullName: `Open ${i}`, company: "Bigco", closeness: 10 })),
+    ...Array.from({ length: 55 }, (_, i) => ({ userId: USER, fullName: `Open ${i}`, company: "Bigco", closeness: 10 })),
   ]);
   const [big] = await ask<Roster[]>("who_do_i_know_at", { company: "Bigco", limit: 10 });
-  t.check("a list of ten has ten, however many are held", big.people.length === 10 && big.people.every((p) => p.name.startsWith("Open")) && big.total === 62, JSON.stringify(big).slice(0, 300));
+  t.check("a list of ten has ten, however many are held", big.people.length === 10 && big.people.every((p) => p.name.startsWith("Open")), JSON.stringify(big).slice(0, 300));
+  t.check("  and the count goes past the 50 that are read", big.total === 55, String(big.total));
   t.check("  and so does a list of paths", (await ask<Path>("find_path_to", { target: "Bigco", limit: 10 })).introducers.length === 10);
   await clear();
 }

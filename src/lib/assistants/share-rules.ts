@@ -37,6 +37,8 @@ export const CALENDAR_SOURCES = [
 ] as const;
 export const CALENDAR_SOURCE_PREFIXES = ["event:"] as const;
 export const NOTE_SOURCES = ["capture", "ai_capture", "chat_proposed", "chrome_extension", "granola", "mcp"] as const;
+/** Orbit's own sample conversations (`DEMO_SOURCE`), read like a row with no source. */
+export const SAMPLE_SOURCE = "demo-seed";
 /** A row with no source was typed by the person, unless its type says it is someone's message. */
 export const UNSOURCED_RAW_TYPES = ["email", "message", "linkedin_message"] as const;
 
@@ -46,7 +48,7 @@ const startsWithAny = (prefixes: readonly string[], value: string) => prefixes.s
 export function textClassOf(row: Omit<ConversationRow, "aiSummary">): TextClass {
   const source = row.source ?? "";
   if (row.externalId?.startsWith(OWN_SEND_ID_PREFIX) || has(OWN_SEND_SOURCES, source)) return "own_send";
-  if (!source) return has(UNSOURCED_RAW_TYPES, row.interactionType) ? "raw" : "note";
+  if (!source || source === SAMPLE_SOURCE) return has(UNSOURCED_RAW_TYPES, row.interactionType) ? "raw" : "note";
   if (has(MAIL_SOURCES, source)) return "mail";
   if (source === DERIVED_SOURCE) return row.interactionType === DERIVED_ORBIT_TYPE ? "orbit" : "message";
   if (has(MESSAGE_SOURCES, source)) return "message";

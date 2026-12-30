@@ -43,8 +43,7 @@ const MAX_ROSTERS = 2;
 // suggestion cards have to ask the same question before offering "Who else do I know at
 // {company}?", and a second copy of the list would drift.
 
-/** `shown`: how many of `total` this reader may be told are there. */
-type OrgRow = { name: string; kind: "company" | "school"; total: number; shown: number };
+type OrgRow = { name: string; kind: "company" | "school"; total: number };
 
 export async function findOrgRosters(
   userId: string,
@@ -56,8 +55,8 @@ export async function findOrgRosters(
     /** Who is listed first, and so who a big company's listing cap keeps. */
     recentFirst?: boolean;
     /**
-     * The fields as this reader may see them. Nobody is listed for a held value, and an
-     * organisation known only from held values is not found. `total` still counts everyone.
+     * The fields as this reader may see them. Nobody is listed or counted for a held value,
+     * and an organisation known only from held values is not found.
      */
     shown?: FieldColumn;
   } = {}
@@ -75,25 +74,21 @@ export async function findOrgRosters(
   // every employed alum while the roster fetch below, keyed on `school` alone, listed them.
   // The block still printed "(complete)", over a number the system prompt calls
   // "authoritative and exhaustive". Two scans is the price of the count being true.
-  const groupedBy = (
-    column: typeof contacts.company | typeof contacts.school,
-    kind: "company" | "school",
-    asShown: SQL
-  ) =>
+  const groupedBy = (column: SQL, kind: "company" | "school") =>
     db
       .select({
         name: sql<string>`${column}`,
         kind: sql<"company" | "school">`${kind}`,
         total: sql<number>`count(*)::int`,
-        shown: sql<number>`count(${asShown})::int`,
       })
       .from(contacts)
       .where(and(eq(contacts.userId, userId), isNotNull(column)))
-      .groupBy(column);
+      // By position: a column with parameters in it is not the same expression twice.
+      .groupBy(sql`1`);
 
   const [companyRows, schoolRows] = await Promise.all([
-    groupedBy(contacts.company, "company", employer),
-    groupedBy(contacts.school, "school", school),
+    groupedBy(employer, "company"),
+    groupedBy(school, "school"),
   ]);
   const orgRows = [...companyRows, ...schoolRows];
 
@@ -101,17 +96,13 @@ export async function findOrgRosters(
   // "Massachusetts Institute of Technology" were two organisations with two counts, so a
   // question naming either saw half the alumni. Built before the loop because folding a
   // name needs to know every other name.
-  const schoolNames = (rows: OrgRow[]) => rows.map((r) => (r.name || "").trim());
-  const schoolFold = foldSchoolNames(schoolNames(schoolRows));
-  // A fold may stand on a spelling this reader may not see, so what a school is called comes
-  // from one over the rest.
-  const nameable = schoolRows.filter((r) => r.shown > 0);
-  const schoolDisplay =
-    nameable.length === schoolRows.length ? schoolFold : foldSchoolNames(schoolNames(nameable));
+  const schoolFold = foldSchoolNames(
+    orgRows.filter((r) => r.kind === "school").map((r) => (r.name || "").trim())
+  );
 
   // Fold aliases together the same way the constellation does, so "AWS" and "Amazon Web
   // Services" are one organisation here too and the count matches what the map shows.
-  const byCanonical = new Map<string, { kind: "company" | "school"; display: string | null; variants: Set<string>; total: number }>();
+  const byCanonical = new Map<string, { kind: "company" | "school"; display: string; variants: Set<string>; total: number }>();
   for (const row of orgRows as OrgRow[]) {
     const raw = (row.name || "").trim();
     if (!raw) continue;
@@ -122,20 +113,16 @@ export async function findOrgRosters(
     const key = `${row.kind}:${normalizeCompanyName(canonical)}`;
     const entry = byCanonical.get(key) ?? {
       kind: row.kind,
-      display: null,
+      display: canonical,
       variants: new Set<string>(),
       total: 0,
     };
+    entry.variants.add(raw);
     entry.total += Number(row.total) || 0;
-    if (Number(row.shown) > 0) {
-      entry.variants.add(raw);
-      entry.display ??= row.kind === "company" ? canonical : schoolDisplay.get(raw) || raw;
-    }
     byCanonical.set(key, entry);
   }
 
   const matched = [...byCanonical.values()]
-    .flatMap(({ display, ...entry }) => (display === null ? [] : [{ ...entry, display }]))
     .filter(
       (entry) =>
         questionMentionsOrg(haystack, entry.display) ||

@@ -1062,13 +1062,13 @@ export type ContactQuery = {
   limit?: number;
   /**
    * The fields as this reader may see them. Filters, groups and rows read them that way, so a
-   * held value lists nobody and names no group. Only `total` still counts everyone.
+   * held value lists nobody, counts nobody and names no group.
    */
   shown?: FieldColumn;
 };
 
 export type ContactQueryResult = {
-  /** Everyone matching. Exact, whatever the row limit and whatever is held from this reader. */
+  /** Everyone matching. Exact, whatever the row limit. */
   total: number;
   /** Counts per group, largest first (at most 25), when `groupBy` was asked for. */
   groups?: Array<{ key: string; count: number }>;
@@ -1105,6 +1105,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   const shown = q.shown ?? asStored;
   const conditions = [
     sql`contacts.user_id = ${userId}`,
+    filterCondition(userId, q.filters, shown),
     q.window ? await windowCondition(userId, q.window) : null,
     q.addedAfter ? sql`contacts.created_at >= ${dayStart(q.addedAfter)}::timestamptz` : null,
     q.addedBefore ? sql`contacts.created_at < ${dayAfter(q.addedBefore)}::timestamptz` : null,
@@ -1113,11 +1114,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
       : null,
     ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${MISSING_COLUMN[field]}, '')), '') is null`),
   ].filter((c): c is SQL => c !== null);
-  const whereAs = (fields: FieldColumn) => {
-    const filters = filterCondition(userId, q.filters, fields);
-    return sql.join(filters ? [...conditions, filters] : conditions, sql` and `);
-  };
-  const where = whereAs(shown);
+  const where = sql.join(conditions, sql` and `);
   const limit = Math.min(Math.max(q.limit ?? 25, 0), 50);
   const order =
     q.sort === "name"
@@ -1128,7 +1125,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
           ? sql`last_at desc nulls last, contacts.full_name`
           : sql`case contacts.closeness_tier when 'inner' then 0 when 'mid' then 1 when 'outer' then 2 else 3 end, last_at desc nulls last, contacts.full_name`;
   const db = await getDb();
-  const [rowsResult, groupsResult, everyone] = await Promise.all([
+  const [rowsResult, groupsResult] = await Promise.all([
     db.execute(sql`
       select contacts.id, contacts.full_name, ${shown("title", sql`contacts.title`)} as title,
              ${shown("company", sql`contacts.company`)} as company, contacts.closeness_tier,
@@ -1139,7 +1136,6 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
        limit ${Math.max(limit, 1)}
     `),
     q.groupBy ? db.execute(groupQuery(q.groupBy, where, shown)) : Promise.resolve(null),
-    shown === asStored ? null : db.execute(sql`select count(*) as total from contacts where ${whereAs(asStored)}`),
   ]);
   const rows = rowsOf<{
     id: string;
@@ -1153,9 +1149,9 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   }>(rowsResult);
   const day = (v: Date | string | null) => (v ? new Date(v).toISOString().slice(0, 10) : null);
   // A row limit of 0 is a count: one row still runs, for the exact total, and is not returned.
-  const [counted] = everyone ? rowsOf<{ total: number | string }>(everyone) : rows;
+  const total = rows.length ? Number(rows[0].total) : 0;
   return {
-    total: Number(counted?.total ?? 0),
+    total,
     ...(groupsResult
       ? {
           groups: rowsOf<{ key: string | null; count: number | string }>(groupsResult).map((g) => ({
