@@ -523,6 +523,38 @@ async function main() {
     now = await read(cleared);
     check("  and with both out the blank is the person's again", now.title === null && from(now.field_sources) === JSON.stringify({ title: "user" }), JSON.stringify([now.title, now.field_sources]));
 
+    // A stamp that names no source says as little as none.
+    const bare = await newContact({ full_name: "Kit Lee" });
+    const unnamed = await newContact({ full_name: "Kit Lee", source: "email_intel", title: "Recruiter", field_sources: JSON.stringify({ title: { at: "2026-01-01T00:00:00.000Z" } }) });
+    await mergeContacts(USER, bare, unnamed);
+    now = await read(bare);
+    check("a title whose mark names no source is marked as read from mail", from(now.field_sources) === JSON.stringify({ title: "signature" }), JSON.stringify(now.field_sources));
+
+    // Merges made before stamps were carried left no record of them, and left the kept contact's alone.
+    const older = async (mergeId: string, keptId: string, sources: Stamps) => {
+      await db.execute(sql`UPDATE contact_merges SET repointed = repointed - 'contacts.filled_stamps' WHERE id = ${mergeId}::uuid`);
+      await db.execute(sql`UPDATE contacts SET field_sources = ${sources ? JSON.stringify(sources) : null}::jsonb WHERE id = ${keptId}::uuid`);
+    };
+    for (const [first, second] of [["new", "new"], ["old", "new"], ["new", "old"], ["old", "old"]])
+      for (const mark of [null, "user"]) {
+        const what = `${first} then ${second}, the blank ${mark ? "cleared by the person" : "never filled"}`;
+        const keep = await newContact({ full_name: "Max Lee", field_sources: mark && stamps({ title: mark }) });
+        const a = await newContact({ full_name: "Max Lee", title: "Analyst", field_sources: stamps({ title: "import" }) });
+        const b = await newContact({ full_name: "Max Lee", title: "Recruiter", source: "email_intel" });
+        const start = (await read(keep)).field_sources;
+        const one = await mergeContacts(USER, keep, a);
+        if (first === "old") await older(one.mergeId, keep, start);
+        const held = (await read(keep)).field_sources;
+        const two = await mergeContacts(USER, keep, b);
+        if (second === "old") await older(two.mergeId, keep, held);
+        await unmergeContacts(USER, one.mergeId);
+        now = await read(keep);
+        check(`${what}: with the first undone, the second's title is marked as read from mail`, now.title === "Recruiter" && from(now.field_sources) === JSON.stringify({ title: "signature" }), JSON.stringify([now.title, now.field_sources]));
+        await unmergeContacts(USER, two.mergeId);
+        now = await read(keep);
+        check("  with both undone, the blank is as it was", now.title === null && JSON.stringify(now.field_sources) === JSON.stringify(start), JSON.stringify([now.title, now.field_sources]));
+      }
+
     // Written since the merge, so it is nobody's to take back.
     const edited = await newContact({ full_name: "Uma Lee" });
     const other = await newContact({ full_name: "Uma Lee", title: "Analyst", field_sources: stamps({ title: "signature" }) });

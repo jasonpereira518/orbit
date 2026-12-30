@@ -99,7 +99,12 @@ export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolea
 
 /** `contacts.source` of people who came out of a mailbox. */
 export const MAILBOX_CONTACT_SOURCES = [EMAIL_INTEL_CONTACT_SOURCE, "inbound_mail"] as const;
-export const isFromMailbox = (source: string | null | undefined) => has(MAILBOX_CONTACT_SOURCES, source ?? "");
+/**
+ * Whether a field that doesn't say where it came from is held: what is known about someone out of
+ * the mailbox was read there, all but the address, which is their own.
+ */
+export const unstampedIsHeld = (source: string | null | undefined, key: FieldKey) =>
+  key !== "email" && has(MAILBOX_CONTACT_SOURCES, source ?? "");
 
 export type PersonRow = { source: string | null; fieldSources: FieldSources | null } & Partial<Record<FieldKey, string | null>>;
 
@@ -127,11 +132,10 @@ export const SHARED_STAMPS = (Object.keys(STAMP_IS_SHARED) as FieldSource[]).fil
  * came out of the mailbox, everything but the address that carries no stamp.
  */
 export function sharedFields<T extends PersonRow>(person: T): T {
-  const fromMail = isFromMailbox(person.source);
   const out: PersonRow = { ...person };
   for (const key of FIELD_KEYS) {
     const stamp = person.fieldSources?.[key]?.s;
-    const held = stamp ? STAMP_IS_SHARED[stamp] !== true : fromMail && key !== "email";
+    const held = stamp ? STAMP_IS_SHARED[stamp] !== true : unstampedIsHeld(person.source, key);
     if (key in out && held) out[key] = null;
   }
   return out as T;

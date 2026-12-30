@@ -38,7 +38,7 @@ import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "@/db";
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
-import { isFromMailbox } from "@/lib/assistants/share-rules";
+import { unstampedIsHeld } from "@/lib/assistants/share-rules";
 import type { FieldKey, FieldSources, FieldStamp } from "@/lib/contact-fields";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { shouldReplaceName } from "@/lib/names/compare";
@@ -164,8 +164,14 @@ const WINNER_NAME_KEY = "contacts.winner_name";
 const FILLED_KEY = "contacts.filled";
 /** `repointed` key holding whom those were filled on, and that contact's first and last touch before. */
 const FILLED_ON_KEY = "contacts.filled_on";
-/** `repointed` key holding the winner's `field_sources` before the merge, as JSON text in a list of one. */
+/**
+ * `repointed` key holding the winner's stamps before anyone filled its blanks, as JSON text in a
+ * list of one. A null says there was none. A field that is missing was not recorded: merges made
+ * before stamps were carried have no key, and gain one for what an undo hands on to them.
+ */
 const FILLED_STAMPS_KEY = "contacts.filled_stamps";
+type StampRecord = Partial<Record<FieldKey, FieldStamp | null>>;
+const recordedStamps = (repointed: Record<string, string[]>) => JSON.parse(repointed[FILLED_STAMPS_KEY]?.[0] ?? "{}") as StampRecord;
 
 /** The filled columns that say in `field_sources` where they came from, by their key there. */
 const STAMPED_COLUMNS: Record<string, FieldKey> = {
@@ -183,12 +189,10 @@ const STAMPED_COLUMNS: Record<string, FieldKey> = {
 /**
  * What stands in for a missing stamp when a value moves to another contact. Unstamped details
  * of someone from the mailbox are known to be from mail only by that contact's `source`, which
- * the value leaves behind. Their address is theirs, not something read out of a message.
+ * the value leaves behind.
  */
-function stampInTransit(source: unknown, key: FieldKey): FieldStamp | null {
-  const fromMail = typeof source === "string" && isFromMailbox(source);
-  return fromMail && key !== "email" ? { s: "signature", at: new Date().toISOString() } : null;
-}
+const stampInTransit = (source: string | null, key: FieldKey): FieldStamp | null =>
+  unstampedIsHeld(source, key) ? { s: "signature", at: new Date().toISOString() } : null;
 
 /** `w.field_sources` with these fields' stamps swapped, each where `when` holds; a null stamp leaves none. */
 function restamped(swaps: { key: FieldKey; when: SQL; stamp: SQL }[]): SQL {
@@ -287,7 +291,7 @@ export async function mergeContacts(
                     WHERE to_jsonb(w) ->> col IS NULL AND to_jsonb(c) ->> col IS NOT NULL
                  ),
                  ${FILLED_ON_KEY}::text, jsonb_build_array(w.id, w.first_interaction_at, w.last_interaction_at),
-                 ${FILLED_STAMPS_KEY}::text, jsonb_build_array(COALESCE(w.field_sources, '{}'::jsonb)::text)
+                 ${FILLED_STAMPS_KEY}::text, jsonb_build_array(jsonb_build_object(${sql.join(Object.values(STAMPED_COLUMNS).map((key) => sql`${key}::text, w.field_sources -> ${key}::text`), sql`, `)})::text)
                ),
                '{}'::jsonb, 'in_progress', ${reason}::text, ${confidence}::real
           FROM contacts c JOIN contacts w ON w.id = ${winnerId}::uuid AND w.user_id = c.user_id
@@ -316,7 +320,8 @@ export async function mergeContacts(
                  Object.entries(STAMPED_COLUMNS).map(([name, key]) => ({
                    key,
                    when: sql`w.${sql.identifier(name)} IS NULL AND l.${sql.identifier(name)} IS NOT NULL`,
-                   stamp: sql`COALESCE(l.field_sources -> ${key}::text, ${JSON.stringify(stampInTransit(loserRow.source, key))}::jsonb)`,
+                   // One that names no source says no more than none.
+                   stamp: sql`CASE WHEN l.field_sources -> ${key}::text ->> 's' <> '' THEN l.field_sources -> ${key}::text ELSE ${JSON.stringify(stampInTransit(loserRow.source, key))}::jsonb END`,
                  }))
                )},
                ${takeLoserName
@@ -928,7 +933,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
   if (!merge) throw new Error(`unmergeContacts: merge ${mergeId} not found`);
 
   const [winner] = await db
-    .select({ id: contacts.id })
+    .select({ id: contacts.id, fieldSources: contacts.fieldSources })
     .from(contacts)
     .where(and(eq(contacts.userId, userId), eq(contacts.id, merge.winnerContactId)))
     .limit(1);
@@ -973,11 +978,11 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       .orderBy(contactMerges.mergedAt)
   ).filter((other) => other.repointed[FILLED_ON_KEY]?.[0] === winnerId);
   const rest: Record<string, unknown> = {};
-  // The stamp each blank goes back to: the winner's own from before, or that of whoever's value
-  // takes its place. A merge made before stamps were carried recorded none, and changes none.
-  const stampsBefore = repointed[FILLED_STAMPS_KEY]?.[0];
-  const ownStamps = JSON.parse(stampsBefore ?? "{}") as FieldSources;
-  const restStamps: FieldSources = {};
+  // The stamp each blank goes back to: that of whoever's value takes its place, or else the
+  // winner's own from before. A merge that didn't record that one didn't change it either.
+  const recorded = recordedStamps(repointed);
+  const ownStamps: StampRecord = {};
+  const nextStamps: StampRecord = {};
   for (const name of filled) {
     // The employer's id goes with its name. A photo may have been deleted with the contact.
     if (name === "company_id" || name === "profile_image_url") continue;
@@ -985,8 +990,9 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
     if (from) Object.assign(rest, { [name]: from[name], ...(name === "company" ? { company_id: from.company_id } : {}) });
     const key = STAMPED_COLUMNS[name];
     if (!key) continue;
-    const stamp = from ? ((from.field_sources as FieldSources | null)?.[key] ?? stampInTransit(from.source, key)) : ownStamps[key];
-    if (stamp) restStamps[key] = stamp;
+    ownStamps[key] = key in recorded ? recorded[key] : (winner.fieldSources?.[key] ?? null);
+    const theirs = (from?.field_sources as FieldSources | null | undefined)?.[key];
+    nextStamps[key] = from ? (theirs?.s ? theirs : stampInTransit(from.source as string | null, key)) : ownStamps[key];
   }
   const touches = (name: string) => others.flatMap((other) => (other.loserSnapshot[name] ? [new Date(other.loserSnapshot[name] as string).toISOString()] : [])).sort();
   rest.first_interaction_at = touches("first_interaction_at")[0] ?? null;
@@ -1103,11 +1109,11 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       const emptied = filled.filter((name) => restoreColumns.includes(name)).map((name) =>
         sql`${column(name)} = CASE WHEN w.${column(name)} = l.${column(name)} THEN r.${column(name)} ELSE w.${column(name)} END,`);
       const sourced = filled.filter((name) => STAMPED_COLUMNS[name]);
-      if (stampsBefore !== undefined && sourced.length) {
+      if (sourced.length) {
         const swaps = sourced.map((name) => ({
           key: STAMPED_COLUMNS[name],
           when: sql`w.${column(name)} = l.${column(name)}`,
-          stamp: sql`${JSON.stringify(restStamps[STAMPED_COLUMNS[name]] ?? null)}::jsonb`,
+          stamp: sql`${JSON.stringify(nextStamps[STAMPED_COLUMNS[name]] ?? null)}::jsonb`,
         }));
         emptied.push(sql`field_sources = ${restamped(swaps)},`);
       }
@@ -1141,16 +1147,13 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       for (const other of others) {
         const theirFilled = [...new Set([...(other.repointed[FILLED_KEY] ?? []), ...filled])];
         const since = other.mergedAt < merge.mergedAt ? other.repointed[FILLED_ON_KEY] : repointed[FILLED_ON_KEY];
-        // Their record was taken with this merge's stamps on the blanks it now takes over.
-        const theirStamps = JSON.parse(other.repointed[FILLED_STAMPS_KEY]?.[0] ?? "{}") as FieldSources;
-        for (const key of filled.flatMap((name) => STAMPED_COLUMNS[name] ?? [])) {
-          delete theirStamps[key];
-          if (ownStamps[key]) theirStamps[key] = ownStamps[key];
-        }
-        const stamps = stampsBefore !== undefined && other.repointed[FILLED_STAMPS_KEY] ? { [FILLED_STAMPS_KEY]: [JSON.stringify(theirStamps)] } : {};
+        // Their record was taken with this merge's stamps on the blanks it now takes over, so it
+        // gives way to this one's. Where this one has none, theirs is the winner's own.
+        const known = Object.fromEntries(Object.entries(ownStamps).filter(([key]) => key in recorded));
+        const stamps = [JSON.stringify({ ...ownStamps, ...recordedStamps(other.repointed), ...known })];
         statements.push(
           tx.execute(sql`
-            UPDATE contact_merges SET repointed = repointed || ${JSON.stringify({ [FILLED_KEY]: theirFilled, [FILLED_ON_KEY]: since, ...stamps })}::jsonb
+            UPDATE contact_merges SET repointed = repointed || ${JSON.stringify({ [FILLED_KEY]: theirFilled, [FILLED_ON_KEY]: since, [FILLED_STAMPS_KEY]: stamps })}::jsonb
              WHERE id = ${other.id}::uuid AND user_id = ${userId}
           `)
         );
