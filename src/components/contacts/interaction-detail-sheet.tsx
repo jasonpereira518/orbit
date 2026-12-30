@@ -19,7 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { unchanged } from "@/lib/edit-draft";
-import { runEdit, toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import {
   deleteInteraction,
   getInteractionDetail,
@@ -234,6 +234,8 @@ export function InteractionDetailSheet({
       failure: "Couldn’t update that action item — try again?",
       save: async () => {
         setChecked((prev) => new Set(prev).add(id));
+        // The reminder that came with it, if any, is done too.
+        endReminderSaves("any");
         await setActionItemStatus(id, "done");
       },
       onFailure: () =>

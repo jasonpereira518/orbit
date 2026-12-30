@@ -32,7 +32,7 @@ import { formatDay, formatMonth, formatTime } from "@/lib/dates";
 import { friendlyError } from "@/lib/errors";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { daysBetweenYmd, dueDayOf, dueLabelFor } from "@/lib/reminder-due-bucket";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 /**
@@ -367,6 +367,7 @@ function ReminderRow({
 
   async function run(kind: "done" | "snooze", act: () => Promise<ReminderResult | null>) {
     setBusy(kind);
+    endReminderSaves([r.id]);
     try {
       const next = await act();
       if (next) setResult(next);
@@ -396,6 +397,7 @@ function ReminderRow({
   async function undo() {
     if (!result) return;
     setBusy("undo");
+    endReminderSaves([r.id]);
     try {
       await result.undo();
       onChange(result.before);

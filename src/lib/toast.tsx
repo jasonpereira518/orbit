@@ -467,8 +467,45 @@ type Save = {
   onFailure?: () => void;
 };
 
-/** The newest save under each key, and the card it put up if it failed. */
-const saves = new Map<string, { card?: string | number }>();
+type Running = {
+  /** The card it put up, if it failed. */
+  card?: string | number;
+  /** Something newer may have changed the same thing, so Try again could write over it. */
+  overtaken?: boolean;
+};
+
+/** The newest save under each key. */
+const saves = new Map<string, Running>();
+
+/** Take down the card of the save under this key, whose Try again must no longer write. */
+function endSave(key: string) {
+  const card = saves.get(key)?.card;
+  // Not the offline card. It is every failure's, and sent again this soon it would be lost.
+  if (card !== undefined && card !== OFFLINE_ID) dismiss(card);
+  saves.delete(key);
+}
+
+/** The reminders a change covers, or "any" when only the server knows which. */
+type Reminders = readonly string[] | "any";
+
+const reminderKey = (id: string) => `reminder:${id}`;
+
+/**
+ * Something is about to change these reminders, so a Try again left from before must not write
+ * over it. `runToastAction` calls this for its own; call it before any other change to when a
+ * reminder is due, or whether it is done. A change to a person's follow-up is one: it moves or
+ * closes the reminders about them.
+ */
+export function endReminderSaves(ids: Reminders) {
+  if (ids !== "any") return ids.forEach((id) => endSave(reminderKey(id)));
+  for (const [key, save] of saves) {
+    // A reminder's note has a key of its own, one part longer.
+    if (!/^reminder:[^:]+$/.test(key)) continue;
+    // One still running may be another reminder's, so it is still heard from if it fails.
+    if (save.card === undefined) save.overtaken = true;
+    else endSave(key);
+  }
+}
 
 /**
  * Do `attempt`, and put up a card if it fails, which gives null.
@@ -482,11 +519,9 @@ async function trySave<T>(
   /** Given what Try again came back with. */
   afterRetry?: (value: T) => void
 ): Promise<{ value: T } | null> {
-  const save: { card?: string | number } = {};
+  const save: Running = {};
   if (key !== undefined) {
-    const card = saves.get(key)?.card;
-    // Not the offline card. It is every failure's, and sent again this soon it would be lost.
-    if (card !== undefined && card !== OFFLINE_ID) dismiss(card);
+    endSave(key);
     saves.set(key, save);
   }
   const isNewest = () => key === undefined || saves.get(key) === save;
@@ -504,7 +539,7 @@ async function trySave<T>(
   } catch (err) {
     if (isNewest()) {
       // Words written for the person would only come back the same.
-      const again = key !== undefined && !isUserFacingError(err);
+      const again = key !== undefined && !save.overtaken && !isUserFacingError(err);
       const retry = async () => {
         // A card can still be pressed for the moment it takes to leave.
         if (!isNewest()) return;
@@ -588,6 +623,11 @@ export async function runToastAction<T>(opts: {
    * failure offers Try again.
    */
   offline?: OfflineIntent;
+  /**
+   * The reminders this changes, when `offline` doesn't name the one: a Try again left on any of
+   * them goes as this starts, and as its Undo does.
+   */
+  replaces?: Reminders;
   /** Called when Try again works. By then the caller has long been told that it failed. */
   afterRetry?: (result: T) => void;
 }): Promise<T | undefined> {
@@ -616,9 +656,10 @@ export async function runToastAction<T>(opts: {
     }
   };
 
+  if (opts.replaces) endReminderSaves(opts.replaces);
   // Only reminders can be queued, hence the bell.
   const save = offline
-    ? { key: `reminder:${offline.subject}`, icon: <Bell className="size-4" />, failure }
+    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure }
     : { failure };
   const done = await trySave(save, attempt, (again) => {
     if (!again) return;
@@ -634,7 +675,7 @@ export async function runToastAction<T>(opts: {
 /** Say that it worked, offer Undo, and refresh. */
 async function announce<T>(
   result: T,
-  opts: Pick<Parameters<typeof runToastAction<T>>[0], "success" | "refresh" | "undo" | "undone">
+  opts: Pick<Parameters<typeof runToastAction<T>>[0], "success" | "refresh" | "undo" | "undone" | "offline" | "replaces">
 ): Promise<void> {
   const message =
     typeof opts.success === "function" ? opts.success(result) : opts.success;
@@ -646,6 +687,7 @@ async function announce<T>(
       action: {
         label: "Undo",
         onClick: () => {
+          endReminderSaves(opts.replaces ?? (opts.offline ? [opts.offline.subject] : []));
           void (async () => {
             try {
               const undone = await inverse();

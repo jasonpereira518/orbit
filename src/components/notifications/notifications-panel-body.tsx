@@ -239,6 +239,8 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
           bringBack(itemId);
           return undoClearContactFollowUpAction(res.snapshot);
         },
+        // It closes every reminder about them, which only the server can list.
+        replaces: "any",
       }).then((res) => (res === undefined ? bringBack(itemId) : undefined))
     );
   }

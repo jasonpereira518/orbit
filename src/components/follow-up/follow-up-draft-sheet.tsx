@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { copyText } from "@/lib/clipboard";
 import {
   draftContactFollowUp,
@@ -189,6 +189,7 @@ export function FollowUpDraftSheet({
   function markSent(channel: "email" | "linkedin_message" | "note") {
     recordUse();
     startMark(async () => {
+      endReminderSaves("any");
       try {
         await completeFollowUpWithTouch(contactId, {
           channel,

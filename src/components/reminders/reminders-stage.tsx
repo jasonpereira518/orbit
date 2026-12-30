@@ -447,6 +447,7 @@ export function RemindersStage({
         failure: "Couldn’t reopen that — try again?",
         refresh,
         undo: (snap) => (snap ? () => markReminderDone(id) : null),
+        replaces: [id],
       });
       refresh();
       return res !== undefined;
@@ -480,6 +481,7 @@ export function RemindersStage({
           refresh,
           undo: (snap) => (snap ? () => restoreReminderAction(snap) : null),
           undone: "Reminder restored",
+          replaces: [id],
         });
         refresh();
         return res !== undefined;
@@ -500,6 +502,7 @@ export function RemindersStage({
         failure: "Couldn’t update those — try again?",
         refresh,
         undo: (v) => (v.count > 0 ? () => undoBulkReminderAction(v.snapshot) : null),
+        replaces: ids,
       });
       setBusy(false);
       refresh();
@@ -529,6 +532,8 @@ export function RemindersStage({
       failure: "Couldn’t snooze those — try again?",
       refresh,
       undo: (v) => (v.count > 0 ? () => undoSnoozeOverdueFromNotes(v.undoToken) : null),
+      // The server picks them, and not all of them are loaded here.
+      replaces: "any",
     }).finally(() => {
       setBusy(false);
       refresh();

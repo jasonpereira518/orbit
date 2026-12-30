@@ -35,6 +35,7 @@ import { Bell, PenLine } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import type { ErrorCard } from "../src/lib/error-card";
 import { OFFLINE_MESSAGE, UserFacingError } from "../src/lib/errors";
+import type { runToastAction as RunToastAction } from "../src/lib/toast";
 
 let failures = 0;
 function check(name: string, cond: boolean, extra?: unknown) {
@@ -286,6 +287,76 @@ async function tryingAgain() {
   check("…with no pencil, being about the connection", "icon" in calls[1].data && calls[1].data.icon === undefined);
 }
 
+/** A reminder's Try again must never write over a change made since, whoever made it. */
+async function newerReminderWrites() {
+  const { endReminderSaves, runEdit, runToastAction } = await import("../src/lib/toast");
+  const R2 = "0b7f6a52-1111-4e2a-9d51-6f0c2b1a0002";
+  type Opts = Parameters<typeof RunToastAction<unknown>>[0];
+
+  /** A snooze that failed, and what its Try again would do. */
+  let due = "";
+  const failedSnooze = async (subject = R1) => {
+    due = "before";
+    const snooze = scripted<unknown>(no, () => { due = "snoozed"; });
+    await runToastAction({ run: snooze.run, success: "Snoozed", failure: "Couldn’t snooze that — try again?", offline: { kind: "reminder.snooze", args: [subject, 7], subject } });
+    dismissed.length = 0;
+    return { card: cardOf()!, id: `id-${nextId}` };
+  };
+  const write = (opts: Partial<Opts>) =>
+    runToastAction({ run: async () => { due = "newer"; return { count: 1 }; }, success: "Done", failure: "Couldn’t update those — try again?", ...opts });
+
+  console.log("a newer change to the same reminder, from somewhere else");
+  for (const [who, replaces] of [["one that names it", [R2, R1]], ["one that can’t say which it covers", "any"]] as const) {
+    reset();
+    const old = await failedSnooze();
+    let goneBefore = false;
+    await write({ replaces, run: async () => { goneBefore = dismissed.includes(old.id); due = "newer"; } });
+    check(`${who}: the older card goes before it starts`, goneBefore, dismissed);
+    await old.card.press();
+    await ticks();
+    check(`${who}: and a press as it leaves writes nothing`, due === "newer", due);
+  }
+
+  reset();
+  let old = await failedSnooze();
+  await write({ replaces: [R2] });
+  check("a change to another reminder leaves it up", !dismissed.includes(old.id), dismissed);
+  await old.card.press();
+  check("…and working", due === "snoozed", due);
+
+  reset();
+  old = await failedSnooze();
+  await write({ replaces: [R1], run: async () => { throw refused(); } });
+  check("a newer change that fails has its own message, and the older one stays gone", dismissed.includes(old.id) && text(calls.at(-1)?.message) === "Couldn’t update those — try again?" && view()?.button?.kind === "tell", said());
+
+  console.log("Undo is a newer change too");
+  for (const [who, opts] of [["on a bulk change", { replaces: [R1] }], ["on one reminder", { offline: done() }]] as const) {
+    reset();
+    await write({ ...opts, undo: () => async () => { due = "undone"; return { restored: true }; } });
+    const marked = calls.at(-1);
+    old = await failedSnooze();
+    await pressUndo(marked);
+    check(`${who}: it takes the older card down`, dismissed.includes(old.id), dismissed);
+    await old.card.press();
+    await ticks();
+    check(`${who}: and what it undid stays undone`, due === "undone", due);
+  }
+
+  console.log("one still running when a change that can’t say what it covers starts");
+  reset();
+  const slow = pending();
+  const running = runToastAction({ run: slow.run, success: "Snoozed", failure: "Couldn’t snooze that — try again?", offline: { kind: "reminder.snooze", args: [R2, 7], subject: R2 } });
+  endReminderSaves("any");
+  slow.fails(refused());
+  await running;
+  check("still says it didn’t work, but offers no Try again", view()?.title === "Couldn’t snooze that" && view()?.button?.kind === "tell", view());
+
+  reset();
+  await runEdit({ key: `reminder:${R1}:note`, save: async () => { throw refused(); }, failure: "That note didn’t save — try again?" });
+  endReminderSaves("any");
+  check("a note that didn’t save is not about when it is due, and keeps its Try again", !dismissed.includes(`id-${nextId}`) && view()?.button?.kind === "retry", dismissed);
+}
+
 async function main() {
   const { runToastAction } = await import("../src/lib/toast");
 
@@ -391,6 +462,7 @@ async function main() {
   check("a short toast has nothing to re-measure — sent once, as plain text", calls.length === 1 && typeof calls[0]?.message === "string");
 
   await tryingAgain();
+  await newerReminderWrites();
 
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
   process.exit(failures === 0 ? 0 : 1);

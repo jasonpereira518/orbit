@@ -19,7 +19,7 @@ function LinkedInGlyph({ className }: { className?: string }) {
     </svg>
   );
 }
-import { runEdit, toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
   scheduleContactFollowUp,
@@ -107,6 +107,7 @@ export function ContactFollowUpSection({
 
   function scheduleDays(days: number) {
     startSchedule(async () => {
+      endReminderSaves("any");
       try {
         await scheduleContactFollowUp(contactId, days);
         const permission = await promptNotificationsAfterFollowUpAction();
@@ -127,6 +128,7 @@ export function ContactFollowUpSection({
   function scheduleDate(value: string) {
     if (!value) return;
     startSchedule(async () => {
+      endReminderSaves("any");
       try {
         await scheduleContactFollowUpAt(contactId, value);
         await promptNotificationsAfterFollowUpAction();
@@ -237,6 +239,7 @@ export function ContactFollowUpSection({
                 nextFollowUpAt
                   ? () =>
                       startSchedule(async () => {
+                        endReminderSaves("any");
                         await clearContactFollowUp(contactId);
                         toast.success("Reminder cleared");
                         router.refresh();
@@ -253,6 +256,7 @@ export function ContactFollowUpSection({
                 className="h-8 px-2.5 text-muted-foreground"
                 onClick={() =>
                   startSchedule(async () => {
+                    endReminderSaves("any");
                     await clearContactFollowUp(contactId);
                     toast.success("Reminder cleared");
                     router.refresh();

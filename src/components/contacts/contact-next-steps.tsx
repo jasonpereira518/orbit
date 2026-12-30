@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { formatDay } from "@/lib/dates";
-import { runEdit } from "@/lib/toast";
+import { endReminderSaves, runEdit } from "@/lib/toast";
 import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -45,6 +45,8 @@ export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
       save: async () => {
         setDoneIds((prev) => new Set(prev).add(id));
         setEmptiedHere(true);
+        // The reminder that came with it, if any, is done too.
+        endReminderSaves("any");
         await setActionItemStatus(id, "done");
       },
       onFailure: () => {

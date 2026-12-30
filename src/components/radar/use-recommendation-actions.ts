@@ -12,7 +12,7 @@ import {
   snoozeRecommendation,
 } from "@/actions/radar";
 import { friendlyError } from "@/lib/errors";
-import { runToastAction, toast } from "@/lib/toast";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import { sleep } from "@/lib/async";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
@@ -78,6 +78,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const schedule = (days: 3 | 7 | 14) =>
     start(async () => {
       setExiting(true);
+      endReminderSaves("any");
       try {
         const [result] = await Promise.all([scheduleFromRecommendation(rec.id, days), settle()]);
         if (!result.ok) {
