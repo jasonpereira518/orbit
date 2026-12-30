@@ -333,7 +333,7 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
       }
       setFocusToken((n) => n + 1);
       changeTargetRef.current(next);
-      // "Tell Jason" from an error: start the message with what went wrong — but only into
+      // "Write to Jason" from an error: start the message with what went wrong — but only into
       // an empty draft, never over words someone already wrote.
       if (next.view === "compose" && next.prefill && !draftHasWords.current) {
         if (next.prefill.subject) setSubject(next.prefill.subject);
@@ -408,7 +408,8 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
     }
   }, [holding, target]);
 
-  // Tell "Tell Jason" buttons elsewhere on the page that there is a widget to open.
+  // Tell errors elsewhere on the page that there is a widget: "Tell Jason" can send, and "Write
+  // to Jason" has something to open.
   useEffect(() => {
     setFeedbackWidgetMounted(true);
     return () => setFeedbackWidgetMounted(false);

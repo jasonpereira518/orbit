@@ -20,6 +20,10 @@ const BUSY_LABELS: Partial<Record<ReturnType<ErrorCard["view"]>["phase"], string
  * and what a press does.
  *
  * It ships with every page through the pop-up, so nothing heavy is imported here.
+ *
+ * Tell Jason has one other home, `TellJason` in `components/error-fallback.tsx`: on a whole page
+ * it is one of three buttons in a row, and what came of it outlasts the screen being swapped.
+ * What a press does and says is shared, but the button's own behavior has to change in both.
  */
 export function ErrorCardBody({
   card,

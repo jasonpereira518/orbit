@@ -42,7 +42,7 @@ export type FeedbackPanelTarget =
   | {
       view: "compose";
       /**
-       * Words to start the new message with — "Tell Jason" on an error fills in what went
+       * Words to start the new message with — "Write to Jason" on an error fills in what went
        * wrong. Only applied to an empty draft: it never overwrites what someone has typed.
        */
       prefill?: { subject?: string; text?: string; category?: FeedbackCategory };
@@ -121,8 +121,8 @@ export function subscribeFeedbackOpen(callback: () => void) {
 
 /**
  * Whether a feedback widget is on the page to answer an open request. Only the app's layout
- * mounts one — the admin console, the marketing site and the sign-in pages don't — and a
- * "Tell Jason" button that opens nothing is worse than none.
+ * mounts one — the admin console, the marketing site and the sign-in pages don't — so it also
+ * says that someone is signed in, which is what "Tell Jason" needs to send.
  */
 let widgetMounted = false;
 
@@ -148,8 +148,8 @@ export function useFeedbackAvailable(): boolean {
 }
 
 /**
- * Open a new message about something that just went wrong — the "Tell Jason" on error
- * toasts and error screens. The page is captured with every report anyway; this fills in the
+ * Open a new message about something that just went wrong — the "Write to Jason" on error
+ * toasts and error screens, there once Tell Jason didn't send. The page is captured with every report anyway; this fills in the
  * subject and marks it broken so all that's left is a sentence of what they were doing.
  */
 export function reportProblem(what: string) {

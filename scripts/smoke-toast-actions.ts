@@ -285,6 +285,12 @@ async function tryingAgain() {
   await edit(async () => dropped());
   check("the offline card, which only has the one, is left up", text(calls[1].message) === OFFLINE_MESSAGE && calls[1].data.id === "orbit-offline" && dismissed.length === 0, dismissed);
   check("…with no pencil, being about the connection", "icon" in calls[1].data && calls[1].data.icon === undefined);
+  await edit(async () => {});
+  check("…until a save gets through", dismissed.join() === "orbit-offline", dismissed);
+  await edit(async () => dropped());
+  dismissed.length = 0;
+  await runToastAction({ run: async () => ({}), success: "Done", failure: "Couldn’t do that — try again?" });
+  check("…or an action does", dismissed.length === 1 && /^orbit-offline/.test(String(dismissed[0])), dismissed);
 }
 
 /** A reminder's Try again must never write over a change made since, whoever made it. */

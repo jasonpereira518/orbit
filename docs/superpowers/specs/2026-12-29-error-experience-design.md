@@ -97,8 +97,8 @@ Missed errors show the same two lines, without codes. They keep a fix button and
 
 ## Tell Jason
 
-- One press sends it. The card then says "Jason knows" and "He’ll see what went wrong, so there’s nothing to explain". There is no way to add words to it afterwards, because a person can only write in a feedback conversation once Jason has replied, and that rule stays.
-- It goes in as ordinary feedback, category bug, so the inbox, Slack message, replies and limits all work as they do. With it go the words the person read, the page, and the hidden code, which links it to the entry on the Errors page.
+- One press sends it. The card then says "Jason knows" and "He’ll see what went wrong, so there’s nothing to explain", which is only true when a hidden code went with it. Without one it says "He’ll see this message and the page you were on". There is no way to add words to it afterwards, because a person can only write in a feedback conversation once Jason has replied, and that rule stays.
+- It goes in as ordinary feedback, category bug, so the inbox, Slack message and replies all work as they do. Its limit is its own, so pressing it never uses up the messages someone can write. With it go the words the person read, the page, and the hidden code, which links it to the entry on the Errors page.
 - If it can't be sent, the card says so and, inside the app, offers the feedback panel with the words filled in.
 - **It works for anyone signed in, on any page.** Sending no longer goes through the feedback panel, which only exists inside the app. Checkout starts on `/pricing` and `/upgrade`, which are outside it, and checkout is exactly where this is needed. Those pages know little about the account, so the failed checkout's own answer says whether the person is signed in and whether they are an admin.
 - Someone who isn't signed in gets Try again or a way back.

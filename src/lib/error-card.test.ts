@@ -376,10 +376,33 @@ describe("Tell Jason", () => {
     assert.deepEqual(card.view(), {
       phase: "sent",
       title: "Jason knows",
-      detail: "He’ll see what went wrong, so there’s nothing to explain",
+      detail: "He’ll see this message and the page you were on",
       button: null,
     });
     assert.equal(sent.length, 1);
+  });
+
+  it("says there is nothing to explain only when a code went with it", async () => {
+    const { send } = recorder();
+    const card = createErrorCard({ words: "Couldn’t open that", ref: "a1b2c3d4" }, send);
+    await card.press();
+    assert.equal(card.view().detail, "He’ll see what went wrong, so there’s nothing to explain");
+  });
+
+  it("isn’t offered while offline, whatever the words", async () => {
+    const up = createErrorCard({ words: "Couldn’t open that" }, recorder({ sent: false, message: null }).send);
+    env.restore();
+    env = installBrowser({ online: false });
+    assert.equal(button({ words: "Couldn’t open that" }), null);
+    const retried = createErrorCard({ words: "Couldn’t save that", retry: failing(new UserFacingError("Couldn’t save that")).run });
+    assert.deepEqual(retried.view().button, { kind: "retry", label: "Try again" });
+    await retried.press();
+    assert.equal(retried.view().button, null);
+    assert.equal(retried.view().detail, null);
+    // One that was up already keeps its button, and says it didn't send.
+    await up.press();
+    assert.equal(up.view().title, "That didn’t send");
+    assert.deepEqual(up.view().button, { kind: "tell", label: "Tell Jason" });
   });
 
   it("keeps the button when it didn’t send", async () => {

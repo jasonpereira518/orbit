@@ -13,7 +13,7 @@ import { keepNotification } from "@/lib/kept-notifications";
 import { createErrorCard, ownLines, type CardView, type ErrorCard, type Problem } from "@/lib/error-card";
 import { takeRef } from "@/lib/error-ref";
 import { OFFLINE_MESSAGE, friendlyError, isUserFacingError } from "@/lib/errors";
-import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
+import { isOffline, onReconnect, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
 import { canQueueOffline, queueOfflineAction } from "@/lib/offline-queue-store";
 import type { OfflineIntent } from "@/lib/offline-queue";
 
@@ -21,6 +21,13 @@ import type { OfflineIntent } from "@/lib/offline-queue";
 export const QUEUED_OFFLINE_COPY = "You’re offline — this will sync when you reconnect";
 
 type Send = (title: ReactNode, data?: ExternalToast) => string | number;
+
+/**
+ * The shortest a toast with a button stays up. Sonner's 4s default is enough to read a
+ * confirmation, not to reach its Undo by keyboard (Alt+T, then Tab) or screen reader, and
+ * hover-to-pause helps neither (WCAG 2.2.1). A caller's own `duration` still wins.
+ */
+const ACTION_TOAST_MS = 10_000;
 
 /**
  * Show a toast whose expanders can grow it, and keep sonner's measurement honest.
@@ -38,13 +45,6 @@ type Send = (title: ReactNode, data?: ExternalToast) => string | number;
  * update in a `setTimeout`, after the expansion has already rendered, so the height it
  * measures is the expanded one, and the stack offsets update with it.
  */
-/**
- * The shortest a toast with a button stays up. Sonner's 4s default is enough to read a
- * confirmation, not to reach its Undo by keyboard (Alt+T, then Tab) or screen reader, and
- * hover-to-pause helps neither (WCAG 2.2.1). A caller's own `duration` still wins.
- */
-const ACTION_TOAST_MS = 10_000;
-
 function send(
   sendFn: Send,
   message: string | ReactNode,
@@ -240,8 +240,26 @@ const SENT_MS = 4_000;
  * with it.
  */
 const AFTER_EXIT_MS = 300;
-/** Only one card about the connection is ever up, so it has an id of its own. */
-const OFFLINE_ID = "orbit-offline";
+/**
+ * Only one card about the connection is ever up, so it has an id of its own. A new one each time
+ * the last is taken down, or a card sent again too soon would go with it (`AFTER_EXIT_MS`).
+ */
+let offlineId = "orbit-offline";
+let timesBack = 0;
+
+/** The card that says Orbit can't be reached is no longer true. */
+function backOnline() {
+  if (!liveCards.has(offlineId)) return;
+  dismiss(offlineId);
+  offlineId = `orbit-offline-${++timesBack}`;
+}
+
+/** Something was just saved, so Orbit can be reached. */
+function gotThrough() {
+  reportRequestOk();
+  // One that was already on its way says nothing about a connection that has gone since.
+  if (!isOffline()) backOnline();
+}
 
 const isBusy = (phase: CardView["phase"]) => phase === "trying" || phase === "sending";
 /** There is something here the person has not dealt with. */
@@ -290,11 +308,12 @@ const sameWords = (a: Problem, b: Problem) => a.words === b.words && a.detail ==
  * only when the duration changes, and it measures again only when it is sent the card again.
  */
 function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: ErrorCard): string | number {
-  if (problem.words === OFFLINE_MESSAGE && data.id !== OFFLINE_ID) {
+  if (problem.words === OFFLINE_MESSAGE && data.id !== offlineId) {
+    onReconnect(backOnline); // Asking again changes nothing: it is the same listener.
     // It can't have the id it was given, so whatever that id was showing is cleared.
     if (data.id !== undefined) dismiss(data.id);
     // Nor the icon: this card is about the connection, and sonner would keep it for the next failure.
-    return showCard(problem, { ...data, keep, id: OFFLINE_ID, icon: undefined });
+    return showCard(problem, { ...data, keep, id: offlineId, icon: undefined });
   }
 
   let card = made ?? createErrorCard(problem);
@@ -387,7 +406,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     const { phase } = card.view();
     if (phase === "done") close();
     // Trying again found the connection gone, and that has one card for everything.
-    else if (card.problem.words === OFFLINE_MESSAGE && id !== OFFLINE_ID) showCard(card.problem, { ...data, keep, id });
+    else if (card.problem.words === OFFLINE_MESSAGE && id !== offlineId) showCard(card.problem, { ...data, keep, id });
     else if (live.up) draw();
     // They closed it while this ran. Bad news still has to reach them; good news can go unsaid.
     else if (isOpen(phase)) {
@@ -483,7 +502,7 @@ const saves = new Map<string, Running>();
 function endSave(key: string) {
   const card = saves.get(key)?.card;
   // Not the offline card. It is every failure's, and sent again this soon it would be lost.
-  if (card !== undefined && card !== OFFLINE_ID) dismiss(card);
+  if (card !== undefined && card !== offlineId) dismiss(card);
   saves.delete(key);
 }
 
@@ -571,7 +590,11 @@ export async function runEdit(opts: {
   /** Put back what `save` showed before it was saved. */
   onFailure?: () => void;
 }): Promise<boolean> {
-  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, opts.save)) !== null;
+  const save = async () => {
+    await opts.save();
+    gotThrough();
+  };
+  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, save)) !== null;
 }
 
 /**
@@ -649,7 +672,7 @@ export async function runToastAction<T>(opts: {
     }
     try {
       const result = await opts.run();
-      reportRequestOk();
+      gotThrough();
       return { result };
     } catch (err) {
       // The queue keeps the last change it is given, which must not be one already replaced.

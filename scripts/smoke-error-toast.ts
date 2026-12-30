@@ -200,6 +200,25 @@ async function sameWords() {
   toast.error(OFFLINE_MESSAGE, { id: "import-link" });
   check("…which clears the pop-up it was meant to replace", last().id === "orbit-offline" && dismissed.includes("import-link"));
 
+  console.log("back online");
+  reset();
+  toast.error(OFFLINE_MESSAGE);
+  const offlineId = last().id;
+  const missed = bell().length;
+  g.fetch = async () => new Response(null);
+  page.window.dispatchEvent(new page.window.Event("offline"));
+  await wait();
+  check("the offline card stays while the connection is gone", dismissed.length === 0, dismissed);
+  page.window.dispatchEvent(new page.window.Event("online"));
+  await wait();
+  check("…and goes when it is back", dismissed.join() === String(offlineId), dismissed);
+  await wait();
+  check("…without being filed as missed", bell().length === missed, bell());
+  toast.error(OFFLINE_MESSAGE);
+  check("the next one has an id of its own, or sonner would drop it with the last", last().id !== offlineId && onScreen.length === 1, last().id);
+  toast.error(OFFLINE_MESSAGE);
+  check("…and is still the only one", onScreen.length === 1, onScreen);
+
   reset();
   const job = pending();
   toast.error("Couldn’t save that", { retry: job.retry });
@@ -207,7 +226,7 @@ async function sameWords() {
   void card().press();
   job.fails(new TypeError("Failed to fetch"));
   await wait();
-  check("a Try again that loses the connection becomes that one card", last().id === "orbit-offline" && dismissed.includes(savedId), calls.map((c) => c.id));
+  check("a Try again that loses the connection becomes that one card", /^orbit-offline/.test(String(last().id)) && dismissed.includes(savedId), calls.map((c) => c.id));
 
   console.log("a repeat while the first is being reported");
   reset();

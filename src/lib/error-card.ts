@@ -8,6 +8,7 @@
  * again; otherwise Tell Jason.
  */
 import { downloaded } from "@/lib/async";
+import { isOffline } from "@/lib/connectivity-store";
 import { takeRef } from "@/lib/error-ref";
 import {
   DATABASE_OUTAGE_MESSAGE,
@@ -80,14 +81,18 @@ function withoutCode(problem: Problem): Problem {
   };
 }
 
-function firstButton({ words, fix, retry, report }: Problem): CardButton | null {
+/** Decided as the button would come up. One that is up already stays, and says it didn't send. */
+const tellButton = ({ report }: Problem) => (report === false || isOffline() ? null : TELL_JASON);
+
+function firstButton(problem: Problem): CardButton | null {
+  const { words, fix, retry } = problem;
   if (fix) return { kind: "fix", label: fix.label };
   // Nothing could be sent or saved, so there is nothing to press.
   if (words === OFFLINE_MESSAGE || words === DATABASE_OUTAGE_MESSAGE) return null;
   const aiFix = aiFixFor(words);
   if (aiFix) return AI_FIXES[aiFix];
   if (retry) return TRY_AGAIN;
-  return report === false ? null : TELL_JASON;
+  return tellButton(problem);
 }
 
 /** The two lines as the caller wrote them. */
@@ -176,7 +181,7 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
 
     // With no new code the first one stays: it still points at the same action.
     if (ref) subject = { ...subject, ref };
-    const button = subject.report === false ? null : TELL_JASON;
+    const button = tellButton(subject);
     show({
       phase: "still",
       title: stillTitle(view.title),
@@ -195,7 +200,10 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
         ? {
             phase: "sent",
             title: "Jason knows",
-            detail: "He’ll see what went wrong, so there’s nothing to explain",
+            // Without a code all he gets is what the person saw.
+            detail: ref
+              ? "He’ll see what went wrong, so there’s nothing to explain"
+              : "He’ll see this message and the page you were on",
             button: null,
           }
         : {

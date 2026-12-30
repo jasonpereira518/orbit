@@ -208,8 +208,8 @@ async function sendToJason(words: string, digest?: string): Promise<Report["outc
     const [{ createErrorCard }, { tellJason }] = await downloaded(
       Promise.all([import("@/lib/error-card"), import("@/lib/tell-jason")])
     );
-    // The route's own reason ("You’ve told Jason a few times just now"). When it gives none, the card says
-    // to try again in a moment, but here the button that is left writes to Jason.
+    // The route's own reason ("You’ve told Jason a few times just now"). When it gives none, the
+    // card says to try again in a moment, but here the button that is left writes to Jason.
     let reason: string | null = null;
     const card = createErrorCard({ words, ref: digest }, async (problem) => {
       const result = await tellJason(problem);
@@ -224,7 +224,14 @@ async function sendToJason(words: string, digest?: string): Promise<Report["outc
   }
 }
 
-/** One press sends it. The digest goes beside the words, for Jason alone. */
+/**
+ * One press sends it. The digest goes beside the words, for Jason alone.
+ *
+ * Its other home is `ErrorCardBody` in `components/ui/error-card.tsx`, for pop-ups and errors
+ * beside a form. That one is two lines over a button, forgets what came of it with its card, and
+ * is more than the error boundary of every page should carry. How the button behaves has to
+ * change in both.
+ */
 function TellJason({ showing, digest }: { showing: object; digest?: string }) {
   const report = reportOn(showing);
   const { sending, outcome } = useSyncExternalStore(report.subscribe, report.getSnapshot, report.getServerSnapshot);
