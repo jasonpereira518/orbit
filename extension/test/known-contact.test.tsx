@@ -65,5 +65,13 @@ it("the note box stays writable while something else is saving", async () => {
   const answer = p.hold("POST /follow-ups");
   await p.click("Snooze");
   expect(noteBox(p).readOnly).toBe(false);
+  await p.type(NOTE, "Owes me the RFC");
   await answer();
+  expect(noteBox(p).value).toBe("Owes me the RFC");
+});
+
+it("with two reminders due at the same instant, Snooze names neither", async () => {
+  const p = await mountPanel({ tab: AMARA, api: overdue([DUE, DUE]) });
+  await p.click("Snooze");
+  expect(sent(p, "POST /follow-ups").map((r) => r.body)).toStrictEqual([{ contactId: "contact-amara", inDays: 7 }]);
 });

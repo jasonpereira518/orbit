@@ -78,8 +78,10 @@ export function KnownContactView({
   );
   const firstName = contact.preferredName ?? contact.fullName.split(/\s+/)[0];
   const noteBlocked = busy || savingNote || !note.trim();
-  // What Snooze moves: the reminder behind the overdue date, if one is exactly on it.
-  const dueReminderId = contact.openReminders.find((r) => r.dueDate === contact.nextFollowUpAt)?.id;
+  // What Snooze moves: the one reminder exactly on the overdue date. With none, or a tie, the
+  // server picks by the same rule as the app.
+  const onDueDate = contact.openReminders.filter((r) => r.dueDate === contact.nextFollowUpAt);
+  const dueReminderId = onDueDate.length === 1 ? onDueDate[0].id : undefined;
 
   const toast = (message: string) => {
     setFlash(message);
@@ -152,7 +154,8 @@ export function KnownContactView({
     setBusy(true);
     try {
       await api.followUp({ contactId: contact.id, inDays: days, reminderId });
-      setPanel("none");
+      // A Snooze can finish while a note is being typed; that box stays.
+      setPanel((open) => (open === "followup" ? "none" : open));
       toast(`Follow-up in ${days} days`);
       onChanged();
     } catch {
