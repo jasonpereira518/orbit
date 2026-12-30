@@ -53,6 +53,7 @@ import { getInboxListId } from "@/lib/reminder-lists";
 import { inferReminderActionKind } from "@/lib/reminder-action-kind";
 import { buildSuggestionItemHash, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
 import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import { owedByFromDigest } from "@/lib/meeting-extras";
 import { deleteCapturePhotosForBatch } from "@/lib/capture-photos";
 import { trackFollowUpSet } from "@/lib/reminder-writes";
@@ -518,7 +519,17 @@ export async function saveNoteBatch(
       if (!interactionCreated) result.skipped.duplicate += 1;
       result.participants.push({ contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !interactionCreated });
 
-      // 1c. Typed opportunities. After the interaction, so `source_interaction_id` can point
+      // 1c. What this note takes back, before it opens any offers of its own. Read from the whole
+      //     note, because the excerpt kept for a person can leave out the "scratch that" after it.
+      //     One about several people does not say whose offer it means.
+      if (interactionCreated && input.participants.length === 1) {
+        const takenBack = await takeBackOffers(userId, { contactId, note: input.sourceText, noteDate: row.interactionDate }).catch(
+          reportAndContinue({ where: "job.stale-offers.capture", userId, extra: { batchId } }, [])
+        );
+        if (takenBack.length) result.takenBack = [...(result.takenBack ?? []), ...takenBack];
+      }
+
+      // 1d. Typed opportunities. After the interaction, so `source_interaction_id` can point
       //     at it. Hashed on (sourceHash, contactId, kind, label) so a re-paste creates
       //     nothing — the same idempotency contract as the reminders below, and for the same
       //     reason: people re-paste a note to fix a typo, not to duplicate their pipeline.
@@ -965,6 +976,12 @@ export async function undoNoteBatchForUser(userId: string, batchId: string) {
       dismissedOpportunities.map((o) => o.contactId)
     );
   }
+
+  const saved = await db
+    .select({ contactId: interactions.contactId, note: interactions.rawNotes, noteDate: interactions.interactionDate, savedAt: interactions.createdAt })
+    .from(interactions)
+    .where(and(eq(interactions.userId, userId), eq(interactions.noteBatchId, batchId)));
+  for (const row of saved) await giveBackOffers(userId, { ...row, batchId, taken: batch.result.takenBack });
 
   await db.update(noteBatches).set({ status: "undone", undoneAt: new Date() }).where(eq(noteBatches.id, batchId));
   return {

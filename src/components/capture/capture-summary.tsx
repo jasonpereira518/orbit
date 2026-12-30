@@ -19,7 +19,7 @@ import type { PersonDraft } from "@/components/capture/review/person-card";
 import { SuggestedRemindersReview } from "@/components/capture/suggested-reminders-review";
 import { SuggestedOpportunitiesReview } from "@/components/capture/suggested-opportunities-review";
 import type { SuggestionReviewItem } from "@/components/chat/bulk-notes-panel";
-import { acceptedPeople, countDecisions, defaultReminderKeys, opportunityRows, peopleDecisions, followUpReasons, plannedCaptureReminders, reminderTitleOverride, saveButtonLabel } from "@/lib/capture/review-reducer";
+import { acceptedPeople, countDecisions, defaultReminderKeys, opportunityRows, peopleDecisions, followUpReasons, plannedCaptureReminders, reminderTitleOverride, savedNames, saveButtonLabel } from "@/lib/capture/review-reducer";
 import type { CaptureDecision, CaptureDecisions, CaptureJobResult, CaptureOpportunityChoices, CaptureReminderChoices, OpportunityReviewItem } from "@/lib/capture/types";
 import { DUR, EASE_HOUSE, SPRING_PILL } from "@/lib/motion";
 
@@ -94,17 +94,16 @@ export function CaptureSummary({
   // Everything the save will write, not just the ticked dates: each accepted person's action
   // items and fallback follow-up count too, after the save's own de-duplication. Meeting
   // digest items are counted by their ticks.
-  const planned = useMemo(
-    () =>
-      plannedCaptureReminders(
-        result,
-        decisions,
-        suggestions
-          .filter((s) => s.checked)
-          .map((s) => ({ title: s.title, dueDateIso: s.dueDateIso, dateBasis: s.dateBasis, personName: s.personNameOverride ?? s.personName }))
-      ),
-    [result, decisions, suggestions]
-  );
+  const planned = useMemo(() => {
+    const nameOf = savedNames(result.items, decisions);
+    return plannedCaptureReminders(
+      result,
+      decisions,
+      suggestions
+        .filter((s) => s.checked)
+        .map((s) => ({ title: s.title, dueDateIso: s.dueDateIso, dateBasis: s.dateBasis, personName: nameOf(s.personName, s.personNameOverride) }))
+    );
+  }, [result, decisions, suggestions]);
   const reminderCount = planned.length + meetingExtraCount;
   const opportunities = opportunityRows(accepted, opportunityChoices);
   const checkedOpportunities = opportunities.filter((o) => o.checked).length;

@@ -53,6 +53,10 @@ function comparable(text: string): string {
  *   prev: "I think we should"
  *   next: "we should definitely start"
  *   returns: "definitely start"
+ *
+ * A new sentence may well open on the word the last one ended on ("I talked to Dana." "Dana said
+ * yes."), so there one or two words are speech, not overlap: a word said twice costs less than a
+ * lost one.
  */
 export function trimBoundaryOverlap(prevText: string, nextText: string): string {
   const prevClean = cleanText(prevText);
@@ -64,7 +68,8 @@ export function trimBoundaryOverlap(prevText: string, nextText: string): string 
 
   // Check overlap of 1 to 6 words
   const maxOverlap = Math.min(6, prevWords.length, nextWords.length);
-  for (let len = maxOverlap; len >= 1; len--) {
+  const newSentence = /[.!?…]["'”’)]*$/u.test(prevClean) && /^["'“‘(]*[\p{Lu}\p{N}]/u.test(nextClean);
+  for (let len = maxOverlap; len >= (newSentence ? 3 : 1); len--) {
     const prevTail = comparable(prevWords.slice(-len).join(" "));
     const nextHead = comparable(nextWords.slice(0, len).join(" "));
 

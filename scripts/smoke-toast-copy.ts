@@ -26,6 +26,8 @@
  *     name first: `toast.failure({ error: reworded(res.error), ref: res.ref })`.
  *   - `toast` comes from `@/lib/toast`, never straight from sonner, which would show an error
  *     with no button and nothing in the bell.
+ *   - An action's own refusal is thrown as a `UserFacingError`. As a plain `Error` the toast
+ *     shows the generic line instead, and "Connect Google or Outlook in Settings" is lost.
  *
  * And nothing technical in the words. A code, "server" or a setting's name means nothing to
  * the person reading it, so these three also cover the `error:` and `message:` strings the
@@ -407,6 +409,12 @@ for (const file of walk(ROOT)) {
       problems.add(
         `${where}  [raw error text in a toast — use friendlyError]`,
       );
+    }
+  }
+
+  if (file.startsWith("src/components/")) {
+    for (const m of src.matchAll(/throw new Error\(\w+\.message\b/g)) {
+      problems.add(`${file}:${line(m.index!)}  [a refusal the toast will hide — throw a UserFacingError]`);
     }
   }
 

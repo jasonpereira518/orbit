@@ -18,9 +18,8 @@ const PRESS_SCALE = 0.99;
 
 /**
  * Elements that own their own click. A press starting on one of these is someone using
- * the control, not pressing the card — most visibly on the interest-list card in the
- * finale, where the whole panel wrapping the email field would otherwise squish every
- * time someone clicked into it.
+ * the control, not pressing the card: a panel around an email field would otherwise
+ * squish every time someone clicked into it.
  */
 const INTERACTIVE = "a, button, input, textarea, select, label";
 

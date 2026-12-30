@@ -178,7 +178,10 @@ export function InteractionDetailSheet({
   }
 
   function saveEdit() {
-    if (!form) return;
+    if (!form || !detail) return;
+    // Only a day that was changed: sent back as it stood, it would move the note to noon.
+    // Decided now, not in `save`: Try again can run after the note was loaded anew.
+    const moved = form.date !== format(new Date(detail.interactionDate), "yyyy-MM-dd");
     start(async () => {
       await runEdit({
         key: `interaction:${form.id}`,
@@ -186,7 +189,7 @@ export function InteractionDetailSheet({
         save: async () => {
           await updateInteraction(form.id, {
             interactionType: form.type,
-            interactionDate: form.date,
+            ...(moved ? { interactionDate: form.date } : {}),
             aiSummary: form.summary.trim(),
             rawNotes: form.notes.trim(),
           });
