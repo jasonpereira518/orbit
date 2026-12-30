@@ -1,7 +1,7 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
-import { accountHasMail, anyHoldsMail, askMail } from "@/lib/assistants/mail-about";
+import { accountHasMail, anyHoldsMail, askMail } from "@/lib/assistants/account-mail";
 import { markRadarDirty } from "@/lib/radar/triggers";
 import { reportError } from "@/lib/report-error";
 import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";

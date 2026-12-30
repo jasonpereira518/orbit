@@ -47,7 +47,8 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { askMail, heldOpportunityIds, mailAbout, mailReminderSql } from "../src/lib/assistants/mail-about";
+import { askMail, mailReminderSql } from "../src/lib/assistants/account-mail";
+import { heldOpportunityIds, mailAbout } from "../src/lib/assistants/mail-about";
 import { placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
 import { isMailReminder } from "../src/lib/assistants/share-rules";

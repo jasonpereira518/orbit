@@ -50,7 +50,7 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
-import { mailReminderSql } from "@/lib/assistants/mail-about";
+import { mailReminderSql } from "@/lib/assistants/account-mail";
 import { askMail, descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor, withoutFindReasons } from "@/lib/assistants/share-data";
 import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";

@@ -148,6 +148,8 @@
 @source "../lib/analytics-redact.ts";
 @source "../lib/api/keys.ts";
 @source "../lib/app-url.ts";
+@source "../lib/assistants/account-mail.ts";
+@source "../lib/assistants/find-reasons.ts";
 @source "../lib/assistants/mail-about.ts";
 @source "../lib/assistants/share-cards.ts";
 @source "../lib/assistants/share-rules.ts";

@@ -10,7 +10,7 @@ import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
-import { anyHoldsMail, anyMail, askMail, type AskMail } from "@/lib/assistants/mail-about";
+import { anyHoldsMail, anyMail, askMail, type AskMail } from "@/lib/assistants/account-mail";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
