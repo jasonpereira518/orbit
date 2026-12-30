@@ -3,6 +3,8 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { after } from "next/server";
+import { parseInput } from "@/lib/action";
+import { messageRefusal } from "@/lib/message-refusal";
 import { requireUserId } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -17,6 +19,8 @@ import {
   attachMessageScreenshots,
   createFeedbackSubmission,
   decodeScreenshot,
+  feedbackMessageInputSchema,
+  feedbackSubmissionInputSchema,
   feedbackSubmissionSchema,
   sanitizePath,
   screenshotSchema,
@@ -55,6 +59,10 @@ export type FeedbackSubmitResult =
 export async function submitFeedback(
   input: FeedbackSubmissionInput
 ): Promise<FeedbackSubmitResult> {
+  // The shape first: a malformed post must not spend one of the person's rate tokens. The
+  // field rules below (`feedbackSubmissionSchema`) still answer with their own words.
+  const shape = parseInput(feedbackSubmissionInputSchema, input, "feedback.submitFeedback");
+  if (!shape.ok) return messageRefusal(shape.error);
   const userId = await requireUserId();
 
   try {
@@ -66,7 +74,7 @@ export async function submitFeedback(
     throw err;
   }
 
-  const parsed = feedbackSubmissionSchema.safeParse(input);
+  const parsed = feedbackSubmissionSchema.safeParse(shape.value);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
     return {
@@ -201,9 +209,11 @@ export async function sendFeedbackMessage(
   /** Screenshots sent with this message — the same shape and limits as the opening report's. */
   screenshots: unknown[] = []
 ): Promise<{ ok: true; thread: FeedbackThread } | { ok: false; message: string }> {
+  const shape = parseInput(feedbackMessageInputSchema, [feedbackId, body, screenshots], "feedback.sendFeedbackMessage");
+  if (!shape.ok) return messageRefusal(shape.error);
   const userId = await requireUserId();
-  const text = body.trim();
-  const shotsParsed = z.array(screenshotSchema).max(MAX_SCREENSHOTS).safeParse(screenshots);
+  const text = shape.value[1].trim();
+  const shotsParsed = z.array(screenshotSchema).max(MAX_SCREENSHOTS).safeParse(shape.value[2]);
   if (!shotsParsed.success) return { ok: false, message: `Up to ${MAX_SCREENSHOTS} screenshots per message` };
   if (!text && shotsParsed.data.length === 0) return { ok: false, message: "Write something before sending." };
   if (text.length > MAX_THREAD_MESSAGE) {

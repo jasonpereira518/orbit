@@ -3,12 +3,25 @@
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { memo, useEffect, useMemo, useState, useRef } from "react";
 import { motion } from "motion/react";
-import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pin, Plus, Search, X } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  MessageCircleDashed,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { groupThreadsByDay, type ThreadLike } from "@/lib/chat-history-groups";
 import { RAIL_CLOSED_WIDTH, RAIL_OPEN_WIDTH } from "@/lib/chat-rail-pref";
 import { EASE_HOUSE } from "@/lib/motion";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
@@ -48,6 +61,29 @@ export type RailSearchHit = { id: string; title: string | null; snippet: string 
 /** Titles are capped server-side too (`THREAD_TITLE_MAX`). */
 const TITLE_MAX = 120;
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * After a chat's name: a pulsing dot while its answer is still being written, a gold one when
+ * it landed unseen. After the name, not before it, so the row's accessible name still starts
+ * with the chat's title.
+ */
+export function ThreadStatusDot({ live, unread }: { live: boolean; unread: boolean }) {
+  if (!live && !unread) return null;
+  return (
+    <span className="inline-flex shrink-0 items-center">
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 rounded-full",
+          live ? "bg-primary motion-safe:animate-pulse" : "bg-gold"
+        )}
+      />
+      <span className="sr-only">{live ? ", answering" : ", new answer"}</span>
+    </span>
+  );
+}
+
 export type ChatHistoryRailProps<T extends RailThread> = {
   threads: readonly T[];
   /**
@@ -65,8 +101,13 @@ export type ChatHistoryRailProps<T extends RailThread> = {
   /** Read the next (older) page and append it. */
   onLoadMore?: () => void;
   activeId: string | null;
-  /** Locked while an answer is streaming — switching threads mid-answer would orphan it. */
-  busy: boolean;
+  /**
+   * Chats with an answer still being written. Nothing is locked while one runs: the person can
+   * open another chat or start a new one, and the answer carries on in the background.
+   */
+  liveIds?: ReadonlySet<string>;
+  /** Chats whose answer landed while the person was elsewhere. */
+  unreadIds?: ReadonlySet<string>;
   /** Whether the full panel is showing; false is the slim strip. */
   open: boolean;
   onToggle: () => void;
@@ -77,6 +118,14 @@ export type ChatHistoryRailProps<T extends RailThread> = {
   onRename?: (id: string, title: string) => void;
   /** Pin a conversation to the top, or unpin it. */
   onPin?: (id: string, pinned: boolean) => void;
+  /** Archive a conversation out of the list, or bring it back from the Archived view. */
+  onArchive?: (id: string, archived: boolean) => void;
+  /** Read the archived chats, for the Archived view at the foot of the list. Absent hides it. */
+  onLoadArchived?: () => Promise<readonly RailThread[]>;
+  /** Start a temporary chat: never listed, and gone once left. Absent hides the button. */
+  onNewTemporary?: () => void;
+  /** The chat on screen is temporary. */
+  temporaryActive?: boolean;
   /** Find conversations by their title or what was said in them. Absent hides the search box. */
   onSearch?: (query: string) => Promise<RailSearchHit[]>;
   /** The pointer came to rest on a row — a hint to start loading that thread. */
@@ -97,7 +146,8 @@ function ChatHistoryRailImpl<T extends RailThread>({
   loadingMore = false,
   onLoadMore,
   activeId,
-  busy,
+  liveIds = NO_IDS,
+  unreadIds = NO_IDS,
   open,
   onToggle,
   onSelect,
@@ -105,6 +155,10 @@ function ChatHistoryRailImpl<T extends RailThread>({
   onDelete,
   onRename,
   onPin,
+  onArchive,
+  onLoadArchived,
+  onNewTemporary,
+  temporaryActive = false,
   onSearch,
   onIntent,
   onIntentEnd,
@@ -116,6 +170,13 @@ function ChatHistoryRailImpl<T extends RailThread>({
   // Results carry the query they answer, so a slower earlier search cannot show under a newer one.
   const [found, setFound] = useState<{ query: string; hits: RailSearchHit[] } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
+  /** The Archived view in place of the list: null when closed, "loading" while it is read. */
+  const [archived, setArchived] = useState<readonly RailThread[] | "loading" | null>(null);
+  const openArchived = () => {
+    if (!onLoadArchived) return;
+    setArchived("loading");
+    onLoadArchived().then(setArchived, () => setArchived([]));
+  };
   const searchFor = query.trim();
   const searchingNow = searchFor.length >= 2;
 
@@ -154,18 +215,19 @@ function ChatHistoryRailImpl<T extends RailThread>({
   // answer lands. So an untitled row is a chat that never produced anything — a failed send,
   // a stop during retrieval, an abandoned "New chat" — and listing each one buried the real
   // conversations under a column of identical "New chat" entries. The one you are in stays
-  // visible however empty it is, since it is where you are.
+  // visible however empty it is, since it is where you are, and so does one still being
+  // answered in the background.
   //
   // `listChatThreads` already leaves untitled threads out in SQL, so what this still catches
   // is the panel's own additions (a chat just started) and a title JavaScript's `trim()`
   // empties but Postgres's `btrim()` does not (tabs, no-break spaces).
   const { pinned, groups } = useMemo(() => {
-    const shown = threads.filter((t) => t.title?.trim() || t.id === activeId);
+    const shown = threads.filter((t) => t.title?.trim() || t.id === activeId || liveIds.has(t.id));
     const pinned = shown
       .filter((t) => t.pinnedAt)
       .sort((a, b) => new Date(b.pinnedAt!).getTime() - new Date(a.pinnedAt!).getTime());
     return { pinned, groups: groupThreadsByDay(shown.filter((t) => !t.pinnedAt)) };
-  }, [threads, activeId]);
+  }, [threads, activeId, liveIds]);
   const sections = [...(pinned.length ? [{ label: "Pinned", threads: pinned }] : []), ...groups];
 
   const renderRow = (thread: T) => {
@@ -203,7 +265,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
           onPointerLeave={onIntentEnd}
           onFocus={onIntentNow ? () => onIntentNow(thread.id) : undefined}
           onTouchStart={onIntentNow ? () => onIntentNow(thread.id) : undefined}
-          disabled={busy}
           aria-current={active ? "true" : undefined}
           className={cn(
             "w-full rounded-lg px-2 py-1.5 pr-7 text-left text-sm leading-snug transition-colors",
@@ -214,20 +275,22 @@ function ChatHistoryRailImpl<T extends RailThread>({
         >
           {/* Keyed on the label so a chat's name fades in when its summary
               arrives, rather than the row's text changing under the eye. */}
-          <motion.span
-            key={label}
-            className="line-clamp-2"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.25 }}
-          >
-            {label}
-          </motion.span>
+          <span className="flex items-center gap-1.5">
+            <motion.span
+              key={label}
+              className="line-clamp-2 min-w-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.25 }}
+            >
+              {label}
+            </motion.span>
+            <ThreadStatusDot live={liveIds.has(thread.id)} unread={!active && unreadIds.has(thread.id)} />
+          </span>
         </button>
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Chat options: ${label}`}
-            disabled={busy}
             render={
               <button
                 type="button"
@@ -246,7 +309,10 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 {thread.pinnedAt ? "Unpin" : "Pin"}
               </DropdownMenuItem>
             )}
-            {(onRename || onPin) && <DropdownMenuSeparator />}
+            {onArchive && (
+              <DropdownMenuItem onClick={() => onArchive(thread.id, true)}>Archive</DropdownMenuItem>
+            )}
+            {(onRename || onPin || onArchive) && <DropdownMenuSeparator />}
             <DropdownMenuItem variant="destructive" onClick={() => onDelete(thread.id)}>
               Delete
             </DropdownMenuItem>
@@ -282,11 +348,24 @@ function ChatHistoryRailImpl<T extends RailThread>({
               size="sm"
               className="min-w-0 flex-1 justify-start gap-2"
               onClick={onNew}
-              disabled={busy}
             >
               <Plus className="size-4" />
               New chat
             </Button>
+            {onNewTemporary && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={cn("shrink-0 text-muted-foreground", temporaryActive && "bg-muted text-foreground")}
+                onClick={onNewTemporary}
+                aria-pressed={temporaryActive}
+                aria-label="Temporary chat"
+                title="Temporary chat — not saved to history or memory"
+              >
+                <MessageCircleDashed className="size-4" />
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -342,7 +421,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
                       <button
                         type="button"
                         onClick={() => onSelect(hit.id)}
-                        disabled={busy}
                         className={cn(
                           "w-full rounded-lg px-2 py-1.5 text-left text-sm leading-snug transition-colors hover:bg-muted disabled:opacity-50",
                           hit.id === activeId ? "bg-primary/10 text-primary" : "text-foreground/80"
@@ -357,6 +435,55 @@ function ChatHistoryRailImpl<T extends RailThread>({
                   ))}
                 </ul>
               )
+            ) : archived !== null ? (
+              <section aria-label="Archived chats">
+                <button
+                  type="button"
+                  onClick={() => setArchived(null)}
+                  className="mb-1 flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <ArrowLeft className="size-3.5" />
+                  Archived chats
+                </button>
+                {archived === "loading" ? (
+                  <ListSkeleton className="px-2 py-3" label="Loading archived chats" />
+                ) : archived.length === 0 ? (
+                  <p className="px-2 py-3 text-xs text-muted-foreground">No archived chats.</p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {archived.map((thread) => {
+                      const label = thread.title?.trim() || "New chat";
+                      return (
+                        <li key={thread.id} className="group relative">
+                          <button
+                            type="button"
+                            onClick={() => onSelect(thread.id)}
+                            aria-current={thread.id === activeId ? "true" : undefined}
+                            className={cn(
+                              "w-full rounded-lg px-2 py-1.5 pr-8 text-left text-sm leading-snug transition-colors",
+                              thread.id === activeId ? "bg-primary/10 font-medium text-primary" : "text-foreground/80 hover:bg-muted"
+                            )}
+                          >
+                            <span className="line-clamp-2">{label}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Unarchive: ${label}`}
+                            title="Unarchive"
+                            onClick={() => {
+                              onArchive?.(thread.id, false);
+                              setArchived((prev) => (Array.isArray(prev) ? prev.filter((t) => t.id !== thread.id) : prev));
+                            }}
+                            className="absolute right-1 top-1.5 rounded p-1 text-muted-foreground pointer-fine:opacity-0 transition-opacity hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                          >
+                            <ArchiveRestore className="size-3.5" />
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
             ) : sections.length === 0 && loading ? (
               <ChatHistoryRailSkeleton />
             ) : sections.length === 0 ? (
@@ -374,7 +501,7 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 </section>
               ))
             )}
-            {!searchingNow && hasMore && onLoadMore && groups.length > 0 && (
+            {!searchingNow && archived === null && hasMore && onLoadMore && groups.length > 0 && (
               <Button
                 type="button"
                 variant="ghost"
@@ -384,6 +511,18 @@ function ChatHistoryRailImpl<T extends RailThread>({
                 disabled={loadingMore}
               >
                 {loadingMore ? "Loading…" : "Show older chats"}
+              </Button>
+            )}
+            {!searchingNow && archived === null && onLoadArchived && !loading && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-1 w-full justify-start gap-2 text-xs text-muted-foreground"
+                onClick={openArchived}
+              >
+                <Archive className="size-3.5" />
+                Archived
               </Button>
             )}
           </div>
@@ -418,7 +557,6 @@ function ChatHistoryRailImpl<T extends RailThread>({
             size="icon-sm"
             className="text-muted-foreground"
             onClick={onNew}
-            disabled={busy}
             aria-label="New chat"
             title="New chat"
           >

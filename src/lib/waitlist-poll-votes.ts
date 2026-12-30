@@ -22,6 +22,7 @@
  * and returns a fresh read, so the voter always sees their own stars; another instance lags by
  * up to 30 s, which no visitor can act on. The live-results poll reads the same memo.
  */
+import { z } from "zod";
 import { reportError } from "@/lib/report-error";
 import { shareTokenMatches } from "@/lib/interest-list-tokens";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -46,6 +47,22 @@ import {
 const RESULTS_TTL_MS = 60_000;
 
 let resultsMemo: { at: number; value: PollResults } | null = null;
+
+/**
+ * The SHAPE gate `setPollStars` runs with `parseInput` before the limiter or the database: an
+ * allocation (option id → whole stars) and the pass token, nothing else. Option ids are not
+ * pinned to today's `POLL_OPTIONS` here: a tab opened before an option was retired still sends
+ * it, and `normalizeAllocation` already drops it quietly. The budget is still re-checked by
+ * `setStarsCore` from the voter's real referrals; these ceilings only refuse what no tab sends.
+ */
+export const setPollStarsInputSchema = z
+  .object({
+    allocation: z
+      .record(z.string().max(64), z.number().int().min(0).max(1_000))
+      .refine((a) => Object.keys(a).length <= 50, "Too many options"),
+    me: z.string().max(1_000).nullish(),
+  })
+  .strict();
 
 export type StarsInput = { allocation: unknown; me?: string | null; voterId?: string | null };
 /**

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
-import { format } from "date-fns";
+import { formatDay } from "@/lib/dates";
 import { Pencil } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { updateReminder } from "@/actions/reminders";
@@ -92,7 +92,7 @@ export function ContactRemindersSection({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {r.status}
                     {r.dueDate
-                      ? ` · due ${format(new Date(r.dueDate), "MMM d")}`
+                      ? ` · due ${formatDay(r.dueDate)}`
                       : ""}
                   </p>
                 </div>

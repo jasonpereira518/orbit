@@ -46,9 +46,12 @@ const APP = [
   "/settings",
 ];
 const ADMIN = ["/admin", "/admin/users", "/admin/billing/costs", "/admin/growth", "/admin/health"];
+// The landscape tablet runs the marketing pages only: it is where the landing page switches
+// to its side-by-side hero (theme.css hero-split).
 const WIDTHS = [
-  { name: "phone", width: 360, height: 780, touch: true },
-  { name: "laptop", width: 1280, height: 900, touch: false },
+  { name: "phone", width: 360, height: 780, touch: true, marketingOnly: false },
+  { name: "laptop", width: 1280, height: 900, touch: false, marketingOnly: false },
+  { name: "landscape tablet", width: 900, height: 700, touch: false, marketingOnly: true },
 ] as const;
 const WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 const BLOCKING = new Set(["serious", "critical"]);
@@ -130,7 +133,10 @@ for (const size of WIDTHS) {
 
     // `/capture?mode=imports` is the old /imports page, now a tab: audited here (not in APP, whose
     // routes must each have their own title, and this one shares Capture's).
-    for (const route of [...MARKETING, ...APP, "/capture?mode=imports", "contact profile", ...ADMIN]) {
+    const routes = size.marketingOnly
+      ? MARKETING
+      : [...MARKETING, ...APP, "/capture?mode=imports", "contact profile", ...ADMIN];
+    for (const route of routes) {
       test(`axe + overflow: ${route}`, async ({ page }) => {
         const path = route === "contact profile" ? contactPath : route;
         await page.goto(path);
@@ -149,7 +155,7 @@ test("every app page has its own title", async ({ page }) => {
     await expect.poll(() => page.title()).not.toBe("");
     titles.set(route, await page.title());
   }
-  const generic = [...titles].filter(([, t]) => t === "Orbit — Personal Networking Tracker");
+  const generic = [...titles].filter(([, t]) => t === "Orbit — Personal Networking Intelligence");
   expect(generic, "pages still on the default title").toEqual([]);
   const seen = new Map<string, string>();
   for (const [route, title] of titles) {

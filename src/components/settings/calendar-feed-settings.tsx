@@ -14,7 +14,7 @@ import {
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FeatureRow, LoadError, whenLine } from "@/components/settings/account-page";
 import { SettingsRow } from "@/components/settings/settings-section";
-import { useConfirmFocus } from "@/components/settings/use-confirm-focus";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { friendlyError, TIMEOUT_MESSAGE } from "@/lib/errors";
 import { withTimeout } from "@/lib/async";
@@ -46,7 +46,6 @@ export function CalendarFeedSettings() {
   const [reloadKey, setReloadKey] = useState(0);
   const [confirmingRegen, setConfirmingRegen] = useState(false);
   const [pending, start] = useGuardedTransition();
-  const regenFocus = useConfirmFocus(confirmingRegen ? "regen" : null);
 
   // A failed load must be visible and recoverable. Without this the section sits on
   // "Loading…" forever — a dead panel with no way to retry. The two failure modes are
@@ -126,19 +125,16 @@ export function CalendarFeedSettings() {
             ) : null}
             {status?.enabled ? (
               <>
-                {confirmingRegen ? null : (
-                  <Button
-                    ref={regenFocus.triggerRef("regen")}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => setConfirmingRegen(true)}
-                  >
-                    <RefreshCw aria-hidden />
-                    Replace link
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => setConfirmingRegen(true)}
+                >
+                  <RefreshCw aria-hidden />
+                  Replace link
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -159,22 +155,14 @@ export function CalendarFeedSettings() {
       ) : null}
       {status?.enabled ? (
         <>
-          {confirmingRegen ? (
-            <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-warning-border bg-warning-surface p-3 text-sm">
-              <p className="min-w-0 flex-1">The old link stops working · re-subscribe on every device</p>
-              <Button
-                ref={regenFocus.confirmRef("regen")}
-                size="sm"
-                disabled={pending}
-                onClick={() => run("New link created", regenerateCalendarFeedToken)}
-              >
-                Replace link
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setConfirmingRegen(false)}>
-                Cancel
-              </Button>
-            </div>
-          ) : null}
+          <ConfirmDialog
+            open={confirmingRegen}
+            onOpenChange={setConfirmingRegen}
+            title="Replace the calendar link?"
+            description="The old link stops working. Calendars using it stop updating until you add the new one to them."
+            confirmLabel="Replace link"
+            onConfirm={() => run("New link created", regenerateCalendarFeedToken)}
+          />
 
           {status.url ? (
             <ul className="-my-1">

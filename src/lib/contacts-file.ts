@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import { isRoleEmail } from "@/lib/duplicates";
+import { bothNotes, isRoleEmail, linkedinSlug, phoneTail } from "@/lib/duplicates";
 import { headerFields } from "@/lib/imports/csv-header";
 import {
   looksLikeConnectionsExport,
@@ -599,6 +599,8 @@ const CSV_FIELDS = {
     "company name",
     "organization",
     "employer",
+    "associated company",
+    "account name",
   ],
   title: ["organization title", "organization 1 - title", "job title", "position"],
   email: [
@@ -609,6 +611,7 @@ const CSV_FIELDS = {
     "e-mail 2 address",
     "e-mail 3 address",
     "email 2",
+    "emails",
   ],
   phone: [
     "primary phone",
@@ -633,11 +636,15 @@ const CSV_FIELDS = {
 
 type HeaderIndex = Map<string, string>;
 
+/** Header name to column. `first_name`, `first-name` and `firstName` are found as "first name" too. */
 function headerIndex(fields: string[]): HeaderIndex {
   const index: HeaderIndex = new Map();
-  for (const field of fields) {
-    const key = field.trim().toLowerCase();
+  const add = (key: string, field: string) => {
     if (key && !index.has(key)) index.set(key, field);
+  };
+  for (const field of fields) add(field.trim().toLowerCase(), field);
+  for (const field of fields) {
+    add(field.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-\s]+/g, " ").trim().toLowerCase(), field);
   }
   return index;
 }
@@ -697,8 +704,10 @@ function numberedValues(
   return out;
 }
 
-function csvFormat(index: HeaderIndex): ContactsFileFormat {
-  const has = (key: string) => index.has(key);
+function csvFormat(fields: string[]): ContactsFileFormat {
+  // As the two exports write them: a hand-made `given_name` sheet is neither.
+  const names = new Set(fields.map((field) => field.trim().toLowerCase()));
+  const has = (key: string) => names.has(key);
   if (
     has("e-mail 1 - value") ||
     has("phone 1 - value") ||
@@ -761,7 +770,7 @@ function parseContactsCsv(text: string): {
   });
   const fields = (parsed.meta.fields ?? []).filter((f) => f.trim());
   const index = headerIndex(fields);
-  const format = csvFormat(index);
+  const format = csvFormat(fields);
 
   const emailColumns = numberedColumns(fields, "e-mail");
   const phoneColumns = numberedColumns(fields, "phone");
@@ -775,7 +784,7 @@ function parseContactsCsv(text: string): {
   }
 
   const titleKeys: readonly string[] =
-    format === "csv" ? [...CSV_FIELDS.title, "title"] : CSV_FIELDS.title;
+    format === "csv" ? [...CSV_FIELDS.title, "title", "role"] : CSV_FIELDS.title;
   const urlHeaders = fields.filter((f) => /web ?site|web page|url|linkedin|profile/i.test(f));
 
   const rows: ContactsFileRow[] = [];
@@ -784,7 +793,8 @@ function parseContactsCsv(text: string): {
     // Numbered (Google) columns first, then the named ones (Outlook, a hand-made sheet). A
     // file only ever has one kind, so the order only matters for how ties are broken.
     const emails = numberedValues(record, emailColumns, cleanEmail);
-    const plainEmail = cleanEmail(firstMultiValue(cell(record, index, CSV_FIELDS.email)));
+    // One cell may list several ("a@x.com; b@y.com"): the first that is an address.
+    const plainEmail = cell(record, index, CSV_FIELDS.email).split(/:::|[;,]/).map(cleanEmail).find(Boolean);
     if (plainEmail) emails.push({ value: plainEmail, rank: Infinity });
     const phones = numberedValues(record, phoneColumns, (v) => v.trim());
     const plainPhone = firstMultiValue(cell(record, index, CSV_FIELDS.phone));
@@ -838,7 +848,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   const keysOf = (row: ContactsFileRow) => {
     const email = row.email.toLowerCase();
-    const digits = row.phone.replace(/\D/g, "");
+    const digits = phoneTail(row.phone);
     return {
       email: email && !isRoleEmail(email) ? email : "",
       namePhone: digits.length >= 5 ? `${nameKey(row.fullName)}|${digits}` : "",
@@ -847,9 +857,10 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
   for (const row of rows) {
     const keys = keysOf(row);
-    const existing =
-      (keys.email ? byEmail.get(keys.email) : undefined) ??
-      (keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined);
+    // Two profiles are two people, whatever else they share.
+    const existing = [keys.email ? byEmail.get(keys.email) : undefined, keys.namePhone ? byNamePhone.get(keys.namePhone) : undefined].find(
+      (at) => at !== undefined && !(kept[at].linkedinUrl && row.linkedinUrl && linkedinSlug(kept[at].linkedinUrl) !== linkedinSlug(row.linkedinUrl))
+    );
 
     if (existing === undefined) {
       const at = kept.push({ ...row }) - 1;
@@ -860,6 +871,7 @@ function dedupeRows(rows: ContactsFileRow[]): { rows: ContactsFileRow[]; merged:
 
     merged++;
     const target = kept[existing];
+    target.notes = bothNotes(target.notes, row.notes);
     for (const field of Object.keys(target) as (keyof ContactsFileRow)[]) {
       if (!target[field] && row[field]) target[field] = row[field];
     }

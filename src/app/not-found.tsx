@@ -4,14 +4,16 @@
 // fallback). This module keeps the 404 self-contained without painting any other page.
 import styles from "./not-found.module.css";
 import Link from "next/link";
+import { OrbitArt } from "@/components/brand/orbit-art";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Page not found" };
 
 export default function NotFound() {
   return (
-    <main id="main-content" className={styles.page}>
+    <main id="main-content" data-page-fault className={styles.page}>
       <div className={styles.content}>
+        <OrbitArt name="black_hole" size={96} />
         <p className={styles.eyebrow}>404</p>
         <h1 className={styles.title}>Page not found</h1>
         <p className={styles.body}>

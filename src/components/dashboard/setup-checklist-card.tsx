@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useSyncExternalStore, useTransition } from "react";
+import { useCallback, useEffect, useSyncExternalStore, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ListChecks, X } from "lucide-react";
 import { removeOnboardingExamples } from "@/actions/onboarding-examples";
 import { restartTour, resumeTour } from "@/actions/tour";
 import { ProTag } from "@/components/onboarding/onboarding-ui";
+import { SuccessCheck } from "@/components/motion/success-check";
+import { progressWhenShown, type SetupProgress } from "@/components/dashboard/setup-progress";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -23,6 +25,8 @@ export type SetupChecklistItem = {
 };
 
 const DISMISS_KEY = "orbit-setup-checklist-dismissed-v1";
+/** "open" once this device has shown items; "done" once it has played the finish. */
+const PROGRESS_KEY = "orbit-setup-checklist-progress-v1";
 const listeners = new Set<() => void>();
 
 function readDismissed() {
@@ -30,6 +34,22 @@ function readDismissed() {
     return localStorage.getItem(DISMISS_KEY) === "1";
   } catch {
     return false;
+  }
+}
+
+function readProgress() {
+  try {
+    return localStorage.getItem(PROGRESS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeProgress(value: SetupProgress) {
+  try {
+    localStorage.setItem(PROGRESS_KEY, value);
+  } catch {
+    // Private mode or a full quota: the finish just doesn't play.
   }
 }
 
@@ -45,11 +65,17 @@ function subscribe(listener: () => void) {
  *
  * The server snapshot is "dismissed", so nothing renders into the HTML and a dismissed card
  * never flashes before hydration reads localStorage.
+ *
+ * Finishing: the server sends no items once everything is done, usually on a later visit
+ * (most items are done on other pages). A device that has shown the card ("open") plays
+ * "You're set up" once, folds it away, and records "done", so it never plays again.
  */
 export function SetupChecklistCard({ items }: { items: SetupChecklistItem[] }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const dismissed = useSyncExternalStore(subscribe, readDismissed, () => true);
+  const progress = useSyncExternalStore(subscribe, readProgress, () => null);
+  const open = items.length > 0;
   const dismiss = useCallback(() => {
     try {
       localStorage.setItem(DISMISS_KEY, "1");
@@ -58,8 +84,44 @@ export function SetupChecklistCard({ items }: { items: SetupChecklistItem[] }) {
     }
     listeners.forEach((l) => l());
   }, []);
+  const finished = useCallback(() => {
+    writeProgress("done");
+    listeners.forEach((l) => l());
+  }, []);
 
-  if (dismissed || items.length === 0) return null;
+  useEffect(() => {
+    if (open) writeProgress(progressWhenShown(readProgress()));
+  }, [open]);
+
+  if (dismissed) return null;
+  if (!open) {
+    if (progress !== "open") return null;
+    return (
+      // Holds for a beat, then folds (`.setup-done`); the fold's end records "done".
+      <div
+        className="setup-done"
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget) finished();
+        }}
+      >
+        <div>
+          <section
+            role="status"
+            aria-label="Setup finished"
+            className="reveal-mount flex items-center gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3"
+          >
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent">
+              <SuccessCheck className="size-4" delayMs={120} />
+            </span>
+            <p className="text-sm">
+              <span className="font-medium text-ink">You’re set up</span>{" "}
+              <span className="text-muted-foreground">Everything from onboarding is done.</span>
+            </p>
+          </section>
+        </div>
+      </div>
+    );
+  }
 
   const run = (action: NonNullable<SetupChecklistItem["action"]>) =>
     start(async () => {

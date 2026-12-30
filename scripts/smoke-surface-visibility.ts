@@ -39,6 +39,7 @@ import {
   CHAT_IMPORTS_SURFACE_KEY,
   LINKEDIN_DEEP_READ_SURFACE_KEY,
   COMPOSE_SURFACE_KEY,
+  NOTION_SURFACE_KEY,
   OUTLOOK_SEND_SURFACE_KEY,
   REPLY_INBOX_SURFACE_KEY,
   DEFAULT_COMING_SOON_KEYS,
@@ -89,6 +90,24 @@ function pageGateChecks() {
       `${route} calls pageVisibilityGate("${surface.key}")`,
       readFileSync(file, "utf8").includes(`pageVisibilityGate("${surface.key}")`)
     );
+  }
+}
+
+/**
+ * The composer renders nothing while Compose is hidden or unreleased, so a button that opens it
+ * must be hidden too: every file that calls `openCompose` has to ask.
+ */
+function composeGateChecks() {
+  console.log("\nevery way into the composer asks if Compose is on");
+  const callers = readdirSync("src", { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f) && f !== "lib/compose-events.ts")
+    .map((f) => ({ file: f, source: readFileSync(path.join("src", f), "utf8") }))
+    .filter((f) => f.source.includes("openCompose("));
+  check("the callers are found at all", callers.length >= 5, String(callers.length));
+  for (const { file, source } of callers) {
+    // Cosmo asks for the window and tells the caller when it didn't open.
+    if (file === "components/chat/voice/voice-engine.tsx") continue;
+    check(`${file} hides with Compose`, /useComposeLive|COMPOSE_SURFACE_KEY|composeLive/.test(source));
   }
 }
 
@@ -229,9 +248,10 @@ function registryChecks() {
   check("compose is registered as a feature surface", features.some((s) => s.key === COMPOSE_SURFACE_KEY));
   check("a feature surface declares no href", features.every((s) => s.href === undefined));
   check("compose is released (not coming-soon by default)", !DEFAULT_COMING_SOON_KEYS.has(COMPOSE_SURFACE_KEY));
+  // Released once /privacy disclosed Mail.Send (direct-email P3, Task 8).
   check(
-    "outlook send ships coming-soon",
-    DEFAULT_COMING_SOON_KEYS.has(OUTLOOK_SEND_SURFACE_KEY) && getSurface(OUTLOOK_SEND_SURFACE_KEY)?.kind === "feature"
+    "outlook send is released (not coming-soon by default)",
+    !DEFAULT_COMING_SOON_KEYS.has(OUTLOOK_SEND_SURFACE_KEY) && getSurface(OUTLOOK_SEND_SURFACE_KEY)?.kind === "feature"
   );
   // Reply-to-inbox is released: /privacy discloses it and Google's reviewers have to be able to test it.
   check(
@@ -333,6 +353,7 @@ function registryChecks() {
 async function main() {
   registryChecks();
   pageGateChecks();
+  composeGateChecks();
 
   console.log("\nwrite path");
   const db = await getDb();
@@ -403,12 +424,13 @@ async function main() {
       check("requireOutreachUser requires a released surface",
         callsIn("src/lib/plan-guards.ts", "requireOutreachUser").has("requireReleasedSurface"));
       // A coming-soon FEATURE goes in `hidden`, so even the visibility-only guard refuses it; the
-      // AI-spending draft action states the intent with the released-surface guard. Compose itself
-      // is released, so Outlook send (still dark) is the exemplar here.
-      check("feature.outlook-send is coming soon by default", DEFAULT_COMING_SOON_KEYS.has(OUTLOOK_SEND_SURFACE_KEY));
+      // AI-spending draft action states the intent with the released-surface guard. Compose and
+      // Outlook send are released, so Notion (dark until Notion approves the integration) is the
+      // exemplar here.
+      check("feature.notion is coming soon by default", DEFAULT_COMING_SOON_KEYS.has(NOTION_SURFACE_KEY));
       for (const [guard, label] of [[requireVisibleSurface, "requireVisibleSurface"], [requireReleasedSurface, "requireReleasedSurface"]] as const) {
         let refusedFeature: unknown = null;
-        try { await guard(USER, OUTLOOK_SEND_SURFACE_KEY); } catch (err) { refusedFeature = err; }
+        try { await guard(USER, NOTION_SURFACE_KEY); } catch (err) { refusedFeature = err; }
         check(`${label} refuses a feature while it is coming soon`, isSurfaceHiddenError(refusedFeature));
       }
       const draftCalls = callsIn("src/actions/email-compose.ts", "draftComposeWithAi");
@@ -459,7 +481,7 @@ async function main() {
       );
       check(
         "a coming-soon feature is hidden outright for an ordinary user and a default admin",
-        forUser.hidden.has(OUTLOOK_SEND_SURFACE_KEY) && forAdmin.hidden.has(OUTLOOK_SEND_SURFACE_KEY)
+        forUser.hidden.has(NOTION_SURFACE_KEY) && forAdmin.hidden.has(NOTION_SURFACE_KEY)
       );
       check(
         "a released compose and its settings section are not hidden by default",
@@ -508,7 +530,7 @@ async function main() {
         );
         check(
           "the demo workspace still has unreleased features hidden",
-          forDemo.hidden.has(OUTLOOK_SEND_SURFACE_KEY) && forDemo.hidden.has(CHAT_IMPORTS_SURFACE_KEY)
+          forDemo.hidden.has(NOTION_SURFACE_KEY) && forDemo.hidden.has(CHAT_IMPORTS_SURFACE_KEY)
         );
         check(
           "the demo workspace sees companions of unreleased pages",

@@ -57,9 +57,12 @@ export function DashboardGraphPreview({
             ) : (
               <Link
                 href="/graph"
-                className="flex h-full items-center justify-center text-sm text-white/50"
+                className="relative flex h-full items-center justify-center text-sm text-white/50"
               >
-                Your sky is empty
+                {/* Moment 15: one slow ring and one twinkling star, the set's only loop. */}
+                <span aria-hidden className="sky-ring" />
+                <span aria-hidden className="sky-twinkle" style={{ left: "68%", top: "30%" }} />
+                <span className="relative">Your sky is empty</span>
               </Link>
             )}
           </div>

@@ -28,6 +28,7 @@ import { isSurfaceLive } from "@/lib/surface-visibility";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { RememberBackHref } from "@/components/layout/back-link";
 
 export const metadata = { title: "Recruiters" };
 
@@ -123,6 +124,8 @@ export default async function RecruitersPage({
       }
     >
       <RenderStamp />
+      {/* So a recruiter's back link can return to this list as it was left. */}
+      <RememberBackHref />
       <div className="space-y-6">
         {tab !== "companies" ? (
           <>
@@ -177,7 +180,7 @@ export default async function RecruitersPage({
               Discover
             </Link>
           </div>
-          {tab !== "companies" ? <RecruiterSearch initialQ={q} className="min-w-[16rem] flex-1" /> : null}
+          {tab !== "companies" ? <RecruiterSearch key={q} initialQ={q} className="min-w-[16rem] flex-1" /> : null}
         </div>
 
         {tab === "companies" && board && insights ? (
@@ -206,16 +209,15 @@ export default async function RecruitersPage({
             </p>
           </div>
         ) : (
-          <div className="rounded-2xl border border-border/70 bg-card">
+          <div className="panel">
             <RecruiterList
               recruiters={tab === "mine" ? filteredMine : discover}
               emptyMessage={
                 tab === "mine"
-                  ? q
-                    ? "No recruiters match that search."
-                    : "You haven’t logged any recruiters yet."
+                  ? "You haven’t logged any recruiters yet."
                   : "No recruiters in the pool match yet."
               }
+              clearHref={q ? `/recruiters?tab=${tab}` : undefined}
             />
           </div>
         )}

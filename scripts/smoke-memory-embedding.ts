@@ -22,7 +22,7 @@
 import "./smoke/_env";
 
 import { and, eq, sql } from "drizzle-orm";
-import { getDb, rowsOf } from "../src/db";
+import { backfillEmbeddingVectors, getDb, rowsOf } from "../src/db";
 import { contacts, embeddingFailures, interactions, memoryChunks } from "../src/db/schema";
 import type { createEmbeddingsBatch } from "../src/lib/ai";
 import {
@@ -30,7 +30,7 @@ import {
   pendingMemoryChunkCount,
   runEmbeddingBackfill,
 } from "../src/lib/embedding-backfill";
-import { buildMemoryChunks, syncMemoryChunks } from "../src/lib/memory-chunks";
+import { buildMemoryChunks, syncMemoryChunks, syncMemoryChunksMany } from "../src/lib/memory-chunks";
 import { usersWithPendingMemoryWork } from "../src/lib/memory-backfill";
 import { searchMemories } from "../src/lib/memory-search";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -282,6 +282,56 @@ async function main() {
   );
   const capped = await usersWithPendingMemoryWork(1, canEmbedStub);
   check("the list honours its limit", capped.length <= 1, JSON.stringify(capped));
+
+  // --- a re-chunk keeps the pgvector column ------------------------------------------------
+  // PGlite has no pgvector, so a text domain stands in for the type: the writes are the same
+  // statements production runs, and what is under test is which rows get one.
+  const VECTOR_USER = "smoke-memory-embedding-vectors";
+  await db.execute(sql`CREATE DOMAIN vector AS text`);
+  await db.execute(sql`ALTER TABLE memory_chunks ADD COLUMN embedding_vector vector`);
+  const orbitGlobal = globalThis as unknown as { orbitPgvector?: boolean };
+  orbitGlobal.orbitPgvector = true;
+  try {
+    const draft = (chunkIndex: number, content: string) => ({
+      contactId: null, contactIds: [], occurredAt: null, chunkIndex, content, contentHash: `hash:${content}`,
+    });
+    const source = { sourceKind: "interaction" as const, sourceId: crypto.randomUUID() };
+    await syncMemoryChunks(VECTOR_USER, { ...source, drafts: [draft(0, "kept"), draft(1, "old ending")] });
+    await db.execute(sql`
+      UPDATE memory_chunks SET embedded_hash = content_hash, embedding = '[0.5,0.25]'::jsonb,
+             embedding_model = 'model-a', embedding_vector = '[stored]'
+       WHERE user_id = ${VECTOR_USER}
+    `);
+    const stored = async () =>
+      rowsOf<{ content: string; vec: string | null; model: string | null }>(
+        await db.execute(sql`
+          SELECT content, embedding_vector::text AS vec, embedding_model AS model
+            FROM memory_chunks WHERE user_id = ${VECTOR_USER} ORDER BY chunk_index
+        `)
+      );
+    const edited = [draft(0, "kept"), draft(1, "new ending")];
+    await syncMemoryChunks(VECTOR_USER, { ...source, drafts: edited });
+    let rows = await stored();
+    check("an edited note's untouched passage keeps its search vector", rows[0]?.vec?.startsWith("[0.5,0.25,0") ?? false, JSON.stringify(rows).slice(0, 200));
+    check("and the changed passage waits for the drain", rows[1]?.vec === null, JSON.stringify(rows[1]));
+
+    await syncMemoryChunksMany(VECTOR_USER, source.sourceKind, [{ sourceId: source.sourceId, drafts: edited }]);
+    rows = await stored();
+    check("the batched re-chunk keeps it too", rows[0]?.vec?.startsWith("[0.5,0.25,0") ?? false, JSON.stringify(rows).slice(0, 200));
+    check("along with the model that made it", rows[0]?.model === "model-a", String(rows[0]?.model));
+
+    // Rows that lost the column before this was fixed are refilled by the hourly pass.
+    await db.execute(sql`UPDATE memory_chunks SET embedding_vector = NULL WHERE user_id = ${VECTOR_USER}`);
+    const client = (db as unknown as { $client: { query: (q: string, p?: unknown[]) => Promise<{ rows: unknown[] }> } }).$client;
+    const query = async (q: string, p?: unknown[]) => (await client.query(q, p)).rows;
+    const copied = await backfillEmbeddingVectors({ query } as never, 200, "memory_chunks");
+    check("the hourly pass refills a passage that lost its vector", copied >= 1 && (await stored())[0]?.vec !== null, String(copied));
+  } finally {
+    orbitGlobal.orbitPgvector = false;
+    await db.delete(memoryChunks).where(eq(memoryChunks.userId, VECTOR_USER));
+    await db.execute(sql`ALTER TABLE memory_chunks DROP COLUMN embedding_vector`);
+    await db.execute(sql`DROP DOMAIN vector`);
+  }
 
   for (const u of [USER, POISON_USER, KEYLESS_USER, SWEEP_USER, HISTORY_USER]) {
     await db.delete(embeddingFailures).where(eq(embeddingFailures.userId, u));

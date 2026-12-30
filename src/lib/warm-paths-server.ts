@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { sharedAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { companies, contactExperiences, contacts } from "@/db/schema";
+import { EVIDENCE_FLOOR } from "@/lib/closeness-evidence";
 import {
   WARM_PATHS_PER_ORG,
   rankWarmPaths,
@@ -46,6 +47,8 @@ export async function findWarmPaths(
         endYear: contactExperiences.endYear,
         fullName: contacts.fullName,
         closeness: contacts.closeness,
+        closenessEvidence: contacts.closenessEvidence,
+        lastInteractionAt: contacts.lastInteractionAt,
         relationshipScore: contacts.relationshipScore,
         profileImageUrl: sql<string | null>`coalesce(${sharedAvatarUrlSql}, ${contacts.profileImageUrl})`,
         linkedinUrl: contacts.linkedinUrl,
@@ -68,6 +71,8 @@ export async function findWarmPaths(
         roleTitle: contacts.title,
         fullName: contacts.fullName,
         closeness: contacts.closeness,
+        closenessEvidence: contacts.closenessEvidence,
+        lastInteractionAt: contacts.lastInteractionAt,
         relationshipScore: contacts.relationshipScore,
         profileImageUrl: sql<string | null>`coalesce(${sharedAvatarUrlSql}, ${contacts.profileImageUrl})`,
         linkedinUrl: contacts.linkedinUrl,
@@ -93,6 +98,8 @@ export async function findWarmPaths(
       endYear: r.endYear,
       closeness: r.closeness,
       relationshipScore: r.relationshipScore,
+      lastInteractionAt: r.lastInteractionAt,
+      hasEvidence: (r.closenessEvidence ?? 0) >= EVIDENCE_FLOOR,
       profileImageUrl: r.profileImageUrl,
       linkedinUrl: r.linkedinUrl,
       email: r.email,
@@ -106,6 +113,8 @@ export async function findWarmPaths(
       title: r.roleTitle,
       closeness: r.closeness,
       relationshipScore: r.relationshipScore,
+      lastInteractionAt: r.lastInteractionAt,
+      hasEvidence: (r.closenessEvidence ?? 0) >= EVIDENCE_FLOOR,
       profileImageUrl: r.profileImageUrl,
       linkedinUrl: r.linkedinUrl,
       email: r.email,

@@ -563,6 +563,30 @@ async function chatThreadListSection() {
     (err: unknown) => (err instanceof Error ? err.message : String(err))
   );
   check("a malformed cursor is refused before it reaches SQL", bad === "Invalid history cursor", bad);
+
+  // A chat still being answered has a question but no title yet: listed, under its question,
+  // so one left running in the background survives a reload.
+  const [running] = await db
+    .insert(chatThreads)
+    .values({ userId: USER, title: null, updatedAt: new Date("2026-05-01T00:00:00Z") })
+    .returning();
+  await db.insert(chatMessages).values([
+    { threadId: running.id, userId: USER, role: "user", content: "Who do I know at Stripe?", createdAt: new Date("2026-05-01T00:00:00Z") },
+    { threadId: running.id, userId: USER, role: "user", content: "a later question", createdAt: new Date("2026-05-01T00:01:00Z") },
+  ]);
+  const withRunning = await listChatThreads();
+  const row = withRunning.threads.find((t) => t.id === running.id);
+  check("an untitled chat with a question is listed", Boolean(row));
+  check("under its first question", row?.title === "Who do I know at Stripe?", String(row?.title));
+  check("and newest first", withRunning.threads[0]?.id === running.id);
+  check(
+    "empty untitled chats still never are",
+    untitled.every((t) => !withRunning.threads.some((r) => r.id === t.id))
+  );
+  check(
+    "the rows still carry exactly what the rail reads",
+    json(Object.keys(row ?? {}).sort()) === json(["createdAt", "id", "pinnedAt", "title", "updatedAt"])
+  );
 }
 
 async function chatClaimsSection() {

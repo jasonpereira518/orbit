@@ -94,13 +94,16 @@ import type {
   EventConnectionProvider,
   RosterRow,
 } from "@/lib/events/types";
-import { filterProfessionalEvents } from "@/lib/events/professional-filter";
 import {
+  dismissRecommendedEventForUser,
+  getRecommendedEventsStatus,
   getRecommendedUpcomingEvents,
+  restoreRecommendedEventForUser,
   type RecommendedEvent,
+  type RecommendedEventsStatus,
 } from "@/lib/events/recommendations";
+import { eventStart } from "@/lib/radar/find-day";
 import { markOpportunitySaved } from "@/lib/radar/opportunities";
-import { saveAndSyncEventNotes } from "@/lib/events/notes-sync";
 import {
   findAttendeeLinkedIn,
   batchFindRosterLinkedIns,
@@ -114,6 +117,18 @@ import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors
 import { GOOGLE_SCOPES, hasScope } from "@/lib/google-scopes";
 import { actionFailure } from "@/lib/action-failure";
 import { optionalClientDate } from "@/lib/input/dates";
+import { parseInput } from "@/lib/action";
+import {
+  EVENT_ATTENDANCE_MODES,
+  EVENT_ROLES,
+  EVENT_TEXT_MAX,
+  createEventInputSchema,
+  recommendedEventSchema,
+  repeatCoAttendeesOptionsSchema,
+  updateAttendeePatchSchema,
+  updateEventPatchSchema,
+} from "@/lib/events/action-input";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 const OAUTH_STATE_COOKIE = "orbit_eventbrite_oauth_state";
 const SURFACE = "page.events";
@@ -123,32 +138,23 @@ function revalidateEvents(eventId?: string) {
   if (eventId) revalidatePath(`/events/${eventId}`);
 }
 
-/** The events page's two tabs, read together: one auth check, two queries in parallel. */
+/**
+ * The events page's two tabs, read together: one auth check, two queries in parallel.
+ *
+ * A read, and only a read. Casual parties are hidden once, when discovery creates them
+ * (`recordCandidates`); hiding them again here undid "Add back" on the next page load.
+ */
 export async function listEventsByTab(): Promise<{
   upcoming: EventListRow[];
   past: EventListRow[];
 }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
-  const [upcomingRaw, pastRaw] = await Promise.all([
-    listEventsForUser(userId, 100, { when: "upcoming", now }),
-    listEventsForUser(userId, 100, { when: "past", now }),
+  const tz = await viewerTimeZone(userId);
+  const [upcoming, past] = await Promise.all([
+    listEventsForUser(userId, 100, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, 100, { when: "past", now, tz }),
   ]);
-
-  const { professional: upcoming, unprofessional: upcomingParties } =
-    filterProfessionalEvents(upcomingRaw);
-  const { professional: past, unprofessional: pastParties } =
-    filterProfessionalEvents(pastRaw);
-
-  const partiesToDismiss = [...upcomingParties, ...pastParties];
-  if (partiesToDismiss.length > 0) {
-    // Automatically move casual parties to the hidden pool so active tabs stay strictly professional.
-    // They are available at the bottom of the page to add back if desired.
-    for (const ev of partiesToDismiss) {
-      await dismissEventForUser(userId, ev.id).catch(() => {});
-    }
-  }
-
   return { upcoming, past };
 }
 
@@ -169,10 +175,12 @@ export async function getRepeatCoAttendees(options?: {
   includeWeak?: boolean;
 }): Promise<RepeatPerson[]> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(repeatCoAttendeesOptionsSchema, options, "events.get-repeat-co-attendees");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   const self = await loadSelfIdentity(userId);
   return listRepeatCoAttendees(userId, {
-    limit: options?.limit ?? 8,
-    includeWeak: options?.includeWeak ?? false,
+    limit: parsed.value?.limit ?? 8,
+    includeWeak: parsed.value?.includeWeak ?? false,
     // The user is on every one of their own rosters; without this they are the top result.
     selfKeys: self.keyStrings,
   });
@@ -221,6 +229,9 @@ export async function createEvent(input: {
 }): Promise<ActionResult<{ id: string; existing?: boolean }>> {
   return asActionResult(async () => {
     const userId = await requireUserForReleasedSurface(SURFACE);
+    const parsed = parseInput(createEventInputSchema, input, "events.create-event");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    input = parsed.value;
     const title = input.title.trim();
     if (!title) throw new UserFacingError("Give the event a name first");
 
@@ -282,10 +293,6 @@ export async function enrichEventFromUrl(
   revalidateEvents(eventId);
   return result;
 }
-
-const EVENT_TEXT_MAX = 10_000;
-const EVENT_ATTENDANCE_MODES = ["offline", "online", "mixed"] as const;
-const EVENT_ROLES = ["attended", "hosted"] as const;
 
 /**
  * The fields an edit may change, copied one by one and type-checked.
@@ -351,6 +358,9 @@ export async function updateEvent(
   }
 ): Promise<void> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(updateEventPatchSchema, patch, "events.update-event");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  patch = parsed.value;
   // Read before and after so the interactions already written from this event can be brought
   // back in step — the note and date they carry are derived from exactly these fields.
   const before = await getEventForUser(userId, eventId);
@@ -569,6 +579,9 @@ export async function updateAttendee(
   }
 ): Promise<UpdateAttendeeResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
+  const parsed = parseInput(updateAttendeePatchSchema, patch, "events.update-attendee");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  patch = parsed.value;
   const blank = (value: string | null) => {
     const text = value?.trim();
     return text ? text : null;
@@ -977,11 +990,14 @@ export async function addRecommendedEvent(
 ): Promise<ActionResult<{ id: string; existing?: boolean }>> {
   return asActionResult(async () => {
     const userId = await requireUserForReleasedSurface(SURFACE);
+    const parsed = parseInput(recommendedEventSchema, rec, "events.add-recommended-event");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
+    rec = parsed.value;
     const found = await findOrCreateEventByLink(
       userId,
       {
         title: rec.title,
-        startsAt: rec.startsAt ? new Date(rec.startsAt) : null,
+        startsAt: eventStart(rec.startsAt ? new Date(rec.startsAt) : null),
         endsAt: rec.endsAt ? new Date(rec.endsAt) : null,
         venue: rec.venue,
         city: rec.city,
@@ -1004,8 +1020,39 @@ export async function addRecommendedEvent(
   });
 }
 
+/** Whether Radar is on and which city it searches: what the Recommended tab's empty state says. */
+export async function getRecommendedEventsState(): Promise<RecommendedEventsStatus> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  return getRecommendedEventsStatus(userId);
+}
+
+/** Hide a suggestion for good. It is a Radar find, so it leaves Radar's list as well. */
+export async function dismissRecommendedEvent(id: string): Promise<ActionResult<{ dismissed: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await dismissRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("That suggestion has already changed — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { dismissed: true as const };
+  });
+}
+
+/** Undo for `dismissRecommendedEvent`. */
+export async function restoreRecommendedEvent(id: string): Promise<ActionResult<{ restored: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await restoreRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("Couldn’t bring that suggestion back — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { restored: true as const };
+  });
+}
+
 /**
- * Save notes for an event and sync them to Orbit's knowledge base and chat context.
+ * Save the user's notes on an event. They live on `events.notes` only: chat reads them through
+ * `get_event_roster`. (They are not mirrored to `interactions`, whose rows belong to a contact.)
  */
 export async function saveEventNotes(
   eventId: string,
@@ -1013,10 +1060,9 @@ export async function saveEventNotes(
 ): Promise<ActionResult<{ success: boolean; savedAt: string }>> {
   return asActionResult(async () => {
     const userId = await requireUserForReleasedSurface(SURFACE);
-    const result = await saveAndSyncEventNotes(userId, eventId, notes);
+    await updateEventForUser(userId, eventId, { notes: notes.trim() || null });
     revalidateEvents(eventId);
-    revalidatePath("/knowledge");
-    return { success: result.ok, savedAt: result.savedAt.toISOString() };
+    return { success: true, savedAt: new Date().toISOString() };
   });
 }
 

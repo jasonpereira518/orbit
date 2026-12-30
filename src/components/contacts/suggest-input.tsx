@@ -20,6 +20,8 @@ export function SuggestInput({
   id,
   type = "text",
   autoComplete = "off",
+  className,
+  "data-fill": dataFill,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -30,6 +32,8 @@ export function SuggestInput({
   id?: string;
   type?: string;
   autoComplete?: string;
+  className?: string;
+  "data-fill"?: string;
 }) {
   const listId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,6 +102,8 @@ export function SuggestInput({
         id={id}
         type={type}
         autoComplete={autoComplete}
+        className={className}
+        data-fill={dataFill}
         role="combobox"
         aria-expanded={showList}
         aria-controls={listId}

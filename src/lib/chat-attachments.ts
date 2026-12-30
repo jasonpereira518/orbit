@@ -19,6 +19,8 @@ export type ChatAttachment = {
 };
 
 export const CHAT_ATTACHMENTS_MAX = 3;
+/** What a composer's file picker offers. Audio is left to dictation and Capture. */
+export const CHAT_ATTACH_ACCEPT = "image/*,application/pdf,text/plain,text/markdown,.txt,.md,.pdf";
 /** Per file. About three dense pages; a longer file is cut and says so. */
 export const CHAT_ATTACHMENT_CHARS = 12_000;
 /** Across every file one question's prompt carries, this question's and earlier ones'. */

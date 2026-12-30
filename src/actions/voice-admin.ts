@@ -7,7 +7,14 @@ import {
   getVoiceSettings,
 } from "@/lib/voice/settings";
 import { voiceCredentials } from "@/lib/voice/providers";
-import { DEEPGRAM_VOICES, VOICE_PROVIDERS } from "@/lib/voice/config";
+import {
+  deepgramVoicePreviewSchema,
+  elevenVoicePreviewSchema,
+  voiceConfigSchema,
+  voiceProviderSchema,
+} from "@/lib/voice/config";
+import { parseInput } from "@/lib/action";
+import { UserFacingError } from "@/lib/errors";
 import { deepgramConfigured, speakSample } from "@/lib/deepgram";
 import { elevenVoicePreview, listElevenVoices, type ElevenVoice } from "@/lib/voice/providers/elevenlabs";
 import { voiceConfigured } from "@/lib/voice/settings";
@@ -25,7 +32,11 @@ export async function setOrbitVoiceEnabled(enabled: boolean) {
 }
 export async function saveOrbitVoiceConfig(input: unknown) {
   const adminUserId = await requireAdminUserId();
-  await setVoiceConfig(adminUserId, input);
+  // Strict and closed-set already; checked here so a malformed POST gets the generic refusal
+  // instead of a raw ZodError from inside `setVoiceConfig`, before any read or audit write.
+  const parsed = parseInput(voiceConfigSchema, input, "voice-admin.saveOrbitVoiceConfig");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  await setVoiceConfig(adminUserId, parsed.value);
   refresh();
 }
 /**
@@ -36,11 +47,11 @@ const PREVIEW_LINE = "Hi, I’m Cosmo. What can I help with?";
 /** An Aura voice saying the greeting, as a data URL the admin panel can play. Admins only. */
 export async function previewOrbitVoice(voice: unknown): Promise<string> {
   const adminUserId = await requireAdminUserId();
-  if (!DEEPGRAM_VOICES.includes(voice as (typeof DEEPGRAM_VOICES)[number]))
-    throw new Error("Choose a Deepgram voice");
+  const parsed = parseInput(deepgramVoicePreviewSchema, voice, "voice-admin.previewOrbitVoice");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   if (!deepgramConfigured()) throw new Error("Deepgram isn’t configured on this deployment");
   await consumeBucket("voice-preview", adminUserId, { limit: 20, windowSec: 60 });
-  const audio = await speakSample(voice as string, PREVIEW_LINE);
+  const audio = await speakSample(parsed.value, PREVIEW_LINE);
   return `data:audio/mpeg;base64,${Buffer.from(audio).toString("base64")}`;
 }
 /** The ElevenLabs workspace's voices for the admin picker. Admins only. */
@@ -52,17 +63,19 @@ export async function listOrbitElevenVoices(): Promise<ElevenVoice[]> {
 /** An ElevenLabs voice's own sample clip, as a data URL the admin panel can play. Admins only. */
 export async function previewOrbitElevenVoice(voiceId: unknown): Promise<string> {
   const adminUserId = await requireAdminUserId();
-  if (typeof voiceId !== "string") throw new Error("Choose an ElevenLabs voice");
+  // Refused before the rate token, so a malformed id no longer spends one of the 20 a minute.
+  const parsed = parseInput(elevenVoicePreviewSchema, voiceId, "voice-admin.previewOrbitElevenVoice");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
   if (!voiceConfigured("elevenlabs")) throw new Error("ElevenLabs isn’t configured on this deployment");
   await consumeBucket("voice-preview", adminUserId, { limit: 20, windowSec: 60 });
-  const clip = await elevenVoicePreview(voiceId);
+  const clip = await elevenVoicePreview(parsed.value);
   return `data:${clip.type};base64,${Buffer.from(clip.bytes).toString("base64")}`;
 }
 export async function checkOrbitVoiceProvider(input: unknown) {
   const adminUserId = await requireAdminUserId();
-  if (!VOICE_PROVIDERS.includes(input as (typeof VOICE_PROVIDERS)[number]))
-    throw new Error("Choose a voice provider");
-  const provider = input as (typeof VOICE_PROVIDERS)[number];
+  const parsed = parseInput(voiceProviderSchema, input, "voice-admin.checkOrbitVoiceProvider");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const provider = parsed.value;
   await consumeBucket("voice-health", adminUserId, { limit: 3, windowSec: 60 });
   const state = await getVoiceSettings();
   let ok = false;

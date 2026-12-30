@@ -28,9 +28,12 @@ import type {
   RadarModel,
   RadarOpportunityKind,
   RadarOpportunityStatus,
+  RadarPlayState,
+  RadarPlayType,
   RadarReason,
   RadarRunStatus,
   RadarRunTrigger,
+  RadarSteering,
   RecommendationBucket,
   RecommendationKind,
   RecommendationStatus,
@@ -132,6 +135,7 @@ import type {
 import type { CaptureParseHints } from "@/lib/ai";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
 import type { NameGuess } from "@/lib/contact-name-guess";
+import type { NamePronunciation } from "@/lib/voice/say-as";
 import type { FieldSources } from "@/lib/contact-fields";
 
 export const userSettings = pgTable("user_settings", {
@@ -730,6 +734,11 @@ export const userSettings = pgTable("user_settings", {
    * nav's Radar icon pulses green while there are any (`countNewRadarSuggestions`).
    */
   radarOpenedAt: timestamp("radar_opened_at", { withTimezone: true }),
+  /** Continuous event-driven Radar refresh triggers (`src/lib/radar/triggers.ts`). */
+  radarDirtyAt: timestamp("radar_dirty_at", { withTimezone: true }),
+  radarDirtyContactIds: jsonb("radar_dirty_contact_ids").$type<string[]>().default([]).notNull(),
+  /** User-configured Radar v2 steering: focus topics, target roles/orgs, cadence mode. */
+  radarSteering: jsonb("radar_steering").$type<RadarSteering>().default({}).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [
@@ -787,6 +796,12 @@ export const contacts = pgTable(
      */
     nameGuess: jsonb("name_guess").$type<NameGuess>(),
     /**
+     * How Cosmo says `fullName` (schema 258): Orbit's guess, broad American IPA, or `ipa: null`
+     * for "said fine as is". A guess whose `name` is not the current `fullName` is stale and
+     * ignored. Null = not guessed yet. Filled by the name sweep; see `@/lib/voice/say-as`.
+     */
+    namePronunciation: jsonb("name_pronunciation").$type<NamePronunciation>(),
+    /**
      * Where each sourced field's value came from and when that fact was true (schema 240).
      * Null or a missing key = written before sources existed. See `@/lib/contact-fields`.
      */
@@ -828,6 +843,16 @@ export const contacts = pgTable(
      * shared LinkedIn photo exists: upload > shared > this contact's own photo.
      */
     profileImageSource: text("profile_image_source"),
+    /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
     /**
      * When this contact's work history is next due a web-search re-check. NULL = never
      * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
@@ -1221,6 +1246,11 @@ export const closenessCohorts = pgTable("closeness_cohorts", {
   contactCount: integer("contact_count").default(0).notNull(),
   computedAt: timestamp("computed_at", { withTimezone: true }).defaultNow().notNull(),
   dirtyAt: timestamp("dirty_at", { withTimezone: true }),
+  /** Bumped by every dirty mark; a recalibration clears `dirtyAt` only if it has not moved. */
+  dirtySeq: bigint("dirty_seq", { mode: "number" }).default(0).notNull(),
+  /** The background recalibration currently holding this user, and until when. */
+  recalcClaim: text("recalc_claim"),
+  recalcLeaseUntil: timestamp("recalc_lease_until", { withTimezone: true }),
 });
 
 /**
@@ -1239,6 +1269,17 @@ export const contactTouchCounts = pgTable("contact_touch_counts", {
   messageOutbound: integer("message_outbound").default(0).notNull(),
   messageUndirected: integer("message_undirected").default(0).notNull(),
   total: integer("total").default(0).notNull(),
+});
+
+/**
+ * A per-user counter that moves whenever anything the constellation draws changes, kept by
+ * row triggers (`CONSTELLATION_VERSION_DDL` in `src/db/index.ts`). Never written by the app:
+ * read by `readConstellationVersion` so a refetch can skip an unchanged network.
+ */
+export const constellationVersions = pgTable("constellation_versions", {
+  userId: text("user_id").primaryKey(),
+  seq: bigint("seq", { mode: "number" }).default(0).notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const userGoals = pgTable(
@@ -1299,6 +1340,18 @@ export const radarOpportunities = pgTable(
     evidence: jsonb("evidence").$type<RadarEvidence[]>().default([]).notNull(),
     relatedContactIds: uuid("related_contact_ids").array().notNull().default(sql`'{}'`),
     score: integer("score").default(0).notNull(),
+    baseScore: integer("base_score"),
+    aiDelta: integer("ai_delta"),
+    bucket: text("bucket").$type<RecommendationBucket>(),
+    playType: text("play_type").$type<RadarPlayType>(),
+    aiNote: jsonb("ai_note").$type<RadarAiNote>(),
+    draft: jsonb("draft").$type<RadarDraft>(),
+    inputsHash: text("inputs_hash"),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    seenCount: integer("seen_count").default(0).notNull(),
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
     status: text("status").$type<RadarOpportunityStatus>().default("found").notNull(),
     dismissReason: text("dismiss_reason"),
     dedupeKey: text("dedupe_key").notNull(),
@@ -1691,6 +1744,8 @@ export type NoteBatchResult = {
    * snapshot. A required field would make those pages throw on `undefined.map`.
    */
   opportunities?: { id: string; contactId: string; kind: string; label: string; dueIso: string | null }[];
+  /** Offers the note took back, with the status Undo returns each to. Absent when there were none. */
+  takenBack?: { id: string; contactId: string; was: "open" | "in_progress" }[];
   skipped: { relative: number; unverifiable: number; past: number; duplicate: number };
   /** Present only when the batch came from a recorded meeting (`/meetings`). */
   meeting?: NoteBatchMeeting;
@@ -1862,7 +1917,8 @@ export type OpportunityKind =
   | "advice"
   | "other";
 
-export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed";
+/** `withdrawn` and `expired` are Orbit's own, set by `@/lib/stale-offers`; the rest a person picks. */
+export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed" | "withdrawn" | "expired";
 
 /** Which side is offering. Null is common and correct — most notes do not say. */
 export type OpportunityDirection = "they_offer" | "you_ask";
@@ -2168,6 +2224,9 @@ export const relationshipDigests = pgTable(
     origin: jsonb("origin").$type<RelationshipOrigin>(),
     /** Deep read: the kind of relationship, quoted. `removed` sticks. */
     relationship: jsonb("relationship").$type<RelationshipKindRecord>(),
+    /** Short phrases capturing what they need or can offer (`src/lib/relationship-engine/`). */
+    needs: jsonb("needs").$type<string[]>().default([]).notNull(),
+    offers: jsonb("offers").$type<string[]>().default([]).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index("relationship_digests_user_idx").on(t.userId)]
@@ -2252,6 +2311,10 @@ export type CareerProfile = {
   /** Every school in Education.csv with degree and years. Deep read only. */
   education?: CareerEducation[];
   importedAt?: string;
+  /** How Cosmo says the user's own name (the name sweep's guess); not imported, so kept by "Remove imported details". */
+  namePronunciation?: NamePronunciation;
+  /** This user's ElevenLabs pronunciation dictionary and the hash of the rules it holds (Cosmo). */
+  voiceDictionary?: { id: string; versionId: string; hash: string };
   /** The deep read's launch catch-up looked at this person's kept export for their history (deep-read-catch-up.ts). Kept by "Remove imported details", so the catch-up never writes it back. */
   historyCheckedAt?: string;
 };
@@ -3057,6 +3120,8 @@ export const recommendations = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     runId: uuid("run_id"),
     inputsHash: text("inputs_hash").notNull(),
+    /** Hash of the fenced dossier + goals sent to `radar.analyst`, preventing stale async batch writes. */
+    dossierHash: text("dossier_hash"),
     aiNote: jsonb("ai_note").$type<RadarAiNote>(),
     /** The scorer's own number, before learning and the rerank moved it to `score`. */
     baseScore: integer("base_score"),
@@ -3069,6 +3134,13 @@ export const recommendations = pgTable(
     autopilot: jsonb("autopilot").$type<RadarAutopilotAction>(),
     /** A suggested calendar invite, prepared ahead of time so the user can send/confirm in 1 click. */
     suggestedCalendarInvite: jsonb("suggested_calendar_invite").$type<RadarCalendarInvite>(),
+    /** Second contact for Connect / double-opt-in intro plays. */
+    secondaryContactId: uuid("secondary_contact_id").references(() => contacts.id, { onDelete: "set null" }),
+    /** Play execution pattern & multi-step state (e.g. double-opt-in intro progress). */
+    playType: text("play_type").$type<RadarPlayType>(),
+    playState: jsonb("play_state").$type<RadarPlayState>(),
+    /** Reactive pinning deadline once the user has seen or started acting on a card. */
+    pinnedUntil: timestamp("pinned_until", { withTimezone: true }),
     /** Impressions: stamped when the card is rendered on /radar or in the briefing. */
     firstSeenAt: timestamp("first_seen_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -3679,6 +3751,8 @@ export type ConnectorSyncCursor = {
   clientId?: string | null;
   /** Granola: sync only notes in these folders. Absent or empty means every note. */
   folderIds?: string[] | null;
+  /** Granola: notes still being written when last seen (no summary yet), re-fetched each pass until they close. */
+  deferredIds?: string[] | null;
   /** Notion: the workspace this grant belongs to, and the people database being synced. */
   notion?: NotionCursor | null;
 };
@@ -3735,6 +3809,11 @@ export type ProviderSyncCursor = {
    * reading it there made every pass search for mail newer than "right now" and find none.
    */
   mailboxSyncedAt?: string | null;
+  /**
+   * Google: an Email activity pass that ran out of pages part-way. `mailboxSyncedAt` waits until
+   * the last page is read, or the mail on the unread ones would never be looked at.
+   */
+  mailboxPage?: { since: string; startedAt: string; pageToken: string } | null;
   /** Same nullability rule as `calendar` above — a cleared cursor is a real state. */
   luma?: EventProviderSyncCursor | null;
   eventbrite?: EventProviderSyncCursor | null;
@@ -4106,6 +4185,13 @@ export const chatThreads = pgTable(
     pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
     /** When the person pinned this conversation to the top of their history; null when not pinned. */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -4174,9 +4260,9 @@ export const chatMessages = pgTable(
     activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
     /**
      * Every source this answer actually cited, keyed by its `[eN]` id — see
-     * `@/lib/chat-evidence`. Ids only, never a copy of the note or interaction text: the
-     * popover that shows a citation re-reads the live record, user-scoped, so nothing here
-     * duplicates the most private table in the schema.
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
      */
     evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
     /**
@@ -5838,24 +5924,31 @@ export const linkedinAvatars = pgTable(
     imageUrl: text("image_url"),
     source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedBy: text("blocked_by"),
   },
-  (t) => [index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt)]
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
 );
 
 /**
  * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
  * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
- * address itself. Public lookups (Gravatar) only; never a Google/Outlook mailbox photo, an
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
  * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
  * contact in any account has the address; `blockedAt` rows stay (admin takedown).
  */
 export const emailAvatars = pgTable("email_avatars", {
   emailHash: text("email_hash").primaryKey(),
   imageUrl: text("image_url"),
-  source: text("source").$type<"gravatar">().notNull(),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
   blockedBy: text("blocked_by"),
 });

@@ -4,7 +4,7 @@ import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { X } from "lucide-react";
-import { longRelativeLabel } from "@/lib/relative-date";
+import { formatLastTouch } from "@/lib/relative-date";
 import { companyBrandText } from "@/lib/company-brand";
 import { runToastAction, toast } from "@/lib/toast";
 import {
@@ -79,8 +79,8 @@ export function SuggestionRow({
   const isScoreBump = suggestionType === "score_bump";
   // Dormant and quiet-thread descriptions already state how long it has been.
   const lastTouch =
-    lastInteractionAt && !/last (touch|activity)/i.test(description ?? "")
-    ? longRelativeLabel(new Date(lastInteractionAt))
+    lastInteractionAt && !/last (in touch|touch|activity)/i.test(description ?? "")
+    ? formatLastTouch(new Date(lastInteractionAt))
     : null;
   const nextStep = NEXT_STEP[suggestionType];
   const companyBrand = companyBrandText(contactCompany);
@@ -142,7 +142,7 @@ export function SuggestionRow({
             <p className="mt-1 text-xs text-muted-foreground">
               {nextStep}
               {nextStep && lastTouch ? " " : ""}
-              {lastTouch ? `Last touch ${lastTouch}.` : ""}
+              {lastTouch ? `Last in touch ${lastTouch}.` : ""}
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">

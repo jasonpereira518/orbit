@@ -40,9 +40,9 @@ export function HealthSparkline({ health }: { health: RelationshipHealth }) {
   const reply =
     c.medianReplyHours != null ? replyPhrase(c.medianReplyHours) : null;
   const balance = balancePhrase(c.inbound, c.outbound, c.reciprocity);
-  const touch = days === 0 ? "touched today" : `last touch ${days}d ago`;
   const touchLong =
     days === 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
+  const touch = `last in touch ${touchLong.toLowerCase()}`;
   const detail = [reply, balance, touch].filter(Boolean).join(" · ");
   // Scored points floor at 1, so a leading 0 means no touch yet.
   const change =
@@ -80,7 +80,7 @@ export function HealthSparkline({ health }: { health: RelationshipHealth }) {
                 ? balance[0].toUpperCase() + balance.slice(1)
                 : "Not enough messages yet"}
             </dd>
-            <dt className="text-muted-foreground">Last touch</dt>
+            <dt className="text-muted-foreground">Last in touch</dt>
             <dd>{touchLong}</dd>
           </dl>
           <p className="text-muted-foreground">

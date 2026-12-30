@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { Loader2, Search } from "lucide-react";
+import { FileText, Loader2, Search } from "lucide-react";
 import {
   getNotionPickable,
   getNotionPickerState,
@@ -213,7 +213,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
                     }
                     aria-label={`Extract ${p.title}`}
                   />
-                  <span aria-hidden className="w-5 shrink-0 text-center">{p.icon ?? "📄"}</span>
+                  <span aria-hidden className="w-5 shrink-0 text-center">{p.icon ?? <FileText className="mx-auto size-4 text-muted-foreground" />}</span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-ink">{p.title}</span>
                     <span className="block truncate text-xs text-muted-foreground">

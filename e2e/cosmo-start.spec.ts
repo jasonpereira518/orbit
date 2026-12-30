@@ -62,14 +62,25 @@ test("the chip and the keyboard start it too", async ({ page }) => {
   await page.getByRole("button", { name: "Add reminder" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
+  const orb = orbOf(page);
   const chip = page.locator(".cosmo-chip").getByRole("button", { name: /ask Cosmo$/ });
-  await expect(chip).toBeVisible({ timeout: 30_000 });
-  await chip.focus();
+  // Out of sight until Cosmo is hovered, and gone again after.
+  const chipBox = page.locator(".cosmo-chip");
+  await expect(chipBox).toHaveCSS("opacity", "0", { timeout: 30_000 });
+  await orb.hover();
+  await expect(chipBox).toHaveCSS("opacity", "1");
+  await page.mouse.move(5, 5);
+  await expect(chipBox).toHaveCSS("opacity", "0");
+  // The keyboard brings it out too: back from the orb, past Dismiss, to the chip.
+  await orb.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(chip).toBeFocused();
+  await expect(chipBox).toHaveCSS("opacity", "1");
   await page.keyboard.press("Enter");
   await expect.poll(() => starts.length).toBe(1);
 
   await putAway(page);
-  const orb = orbOf(page);
   await orb.focus();
   await page.keyboard.press("Enter");
   await expect.poll(() => starts.length).toBe(2);

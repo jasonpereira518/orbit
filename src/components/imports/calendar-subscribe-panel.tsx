@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayTime } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { friendlyError } from "@/lib/errors";
+import { OrbitArt } from "@/components/brand/orbit-art";
 
 type Sub = {
   id: string;
@@ -137,10 +139,13 @@ export function CalendarSubscribePanel({
       </div>
 
       {subs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No calendar feeds yet. Paste a private ICS URL above to keep meetings
-          in sync.
-        </p>
+        <div className="flex items-center gap-3">
+          <OrbitArt name="satellite" size={48} />
+          <p className="text-sm text-muted-foreground">
+            No calendar feeds yet. Paste a private ICS URL above to keep meetings
+            in sync.
+          </p>
+        </div>
       ) : (
         <ul className="space-y-3 border-t border-border/50 pt-4">
           {subs.map((s) => (
@@ -170,7 +175,7 @@ export function CalendarSubscribePanel({
                   </div>
                   <p className="mt-2 text-xs text-muted-foreground">
                     {s.lastSyncedAt
-                      ? `Last sync ${new Date(s.lastSyncedAt).toLocaleString()}`
+                      ? `Last sync ${formatDayTime(s.lastSyncedAt)}`
                       : "Not synced yet"}
                     {s.lastSyncStats
                       ? ` · ${s.lastSyncStats.scanned ?? 0} scanned · ${s.lastSyncStats.matched ?? 0} networking · ${s.lastSyncStats.contactsCreated ?? 0} contacts · ${s.lastSyncStats.created ?? 0} new meetings`

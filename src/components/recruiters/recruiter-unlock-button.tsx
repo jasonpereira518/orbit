@@ -32,7 +32,7 @@ export function RecruiterUnlockButton({
           toast.error(res.error);
           return;
         }
-        toast.success("Contact details unlocked!");
+        toast.success("Contact details unlocked");
         router.refresh();
       } catch (err) {
         const msg = friendlyError(err, "Couldn't unlock contact details — try again?");

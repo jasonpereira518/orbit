@@ -1,24 +1,5 @@
-import {
-  CalendarDays,
-  Camera,
-  FileText,
-  Mail,
-  Mic,
-  NotebookPen,
-  type LucideIcon,
-} from "lucide-react";
 import type { NoteSource } from "@/components/capture/note-source-mark";
-import type { CaptureMethod, CaptureSourceKind } from "@/lib/note-batches";
-
-/** How each way into Capture is labelled wherever a capture is listed or shown. */
-export const CAPTURE_SOURCE_META: Record<CaptureSourceKind, { icon: LucideIcon; label: string }> = {
-  voice: { icon: Mic, label: "Voice note" },
-  photo: { icon: Camera, label: "Photo" },
-  calendar: { icon: CalendarDays, label: "Calendar invite" },
-  email: { icon: Mail, label: "Email" },
-  file: { icon: FileText, label: "File" },
-  text: { icon: NotebookPen, label: "Typed notes" },
-};
+import type { CaptureMethod } from "@/lib/note-batches";
 
 /**
  * The history row's footer label for how a capture arrived, and the notes source its left

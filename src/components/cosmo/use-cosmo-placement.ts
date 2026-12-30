@@ -114,6 +114,12 @@ export function useCosmoPlacement(
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onFocus);
     document.addEventListener("click", schedule, true);
+    // The sidebar eases between its wide form and its icon rail for longer than the click's
+    // settle time, so its edge is measured again once the width has landed.
+    const onWidthLanded = (e: TransitionEvent) => {
+      if (e.propertyName === "width" && (e.target as Element).parentElement?.matches("[data-app-sidebar]")) schedule();
+    };
+    document.addEventListener("transitionend", onWidthLanded);
     frame(); // measure the left/top insets now, not 250ms from now
     schedule();
     return () => {
@@ -123,6 +129,7 @@ export function useCosmoPlacement(
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onFocus);
       document.removeEventListener("click", schedule, true);
+      document.removeEventListener("transitionend", onWidthLanded);
     };
   }, [enabled, solve, rootRef, frame]);
 

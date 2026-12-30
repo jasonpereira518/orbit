@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import dynamic from "next/dynamic";
 import { refreshPulse, useAppPulse } from "@/lib/app-pulse-store";
 import { useEffect, useMemo, useState } from "react";
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { useActiveBackgroundJobCount } from "@/lib/background-jobs";
+import { bellSummary } from "@/lib/bell-summary";
 import {
   markKeptNotificationsRead,
   useKeptNotifications,
@@ -37,7 +39,7 @@ const NotificationsPanelBody = dynamic(() => loadBody().then((m) => m.Notificati
   ssr: false,
   loading: () => (
     <div className="min-h-[7rem] flex-1 px-3 py-3">
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <ListSkeleton rows={4} label="Loading notifications" />
     </div>
   ),
 });
@@ -111,7 +113,20 @@ export function NotificationsPanelButton({
   // They stop counting once the panel has been opened, but stay in the list.
   // Radar's Today moments (things that won't keep) count until the row is cleared from the panel.
   const radarToday = data?.radar && !panelDismissals.isDismissed(radarKey(data.radar)) ? (data.radar.today ?? 0) : 0;
-  const badgeCount = dueCount + radarToday + activeJobCount + unreadKeptCount;
+  // Opening marks the missed ones read, so the line under the title keeps the number the
+  // badge was showing when it was pressed.
+  const [missedAtOpen, setMissedAtOpen] = useState(0);
+  const breakdown = data?.dueBreakdown ?? { reminders: 0, followUps: 0 };
+  // One sum for the badge and the panel's line, so they cannot disagree (`bellSummary`).
+  const bellParts = {
+    ...breakdown,
+    replies: Math.max(0, dueCount - breakdown.reminders - breakdown.followUps),
+    radarToday,
+    inProgress: activeJobCount,
+    missed: unreadKeptCount,
+  };
+  const badgeCount = bellSummary(bellParts).count;
+  const [dueLine, ...otherLines] = bellSummary({ ...bellParts, missed: missedAtOpen }).line.split(" · ");
   const [lastCount, setLastCount] = useState(badgeCount);
   if (badgeCount > 0 && badgeCount !== lastCount) setLastCount(badgeCount);
   const shownCount = badgeCount > 0 ? badgeCount : lastCount;
@@ -154,6 +169,7 @@ export function NotificationsPanelButton({
         onFocus={() => void loadBody()}
         onClick={(e) => {
           setOrigin(originFromTrigger(e.currentTarget));
+          setMissedAtOpen(unreadKeptCount);
           setOpen(true);
         }}
       >
@@ -206,14 +222,10 @@ export function NotificationsPanelButton({
             <SheetDescription>
               What needs your attention right now.
             </SheetDescription>
-            {data && data.dueBreakdown.reminders + data.dueBreakdown.followUps > 0 && (
+            {dueLine && (
               <p className="text-sm text-muted-foreground" data-testid="due-breakdown">
-                <span className="font-medium text-ink">
-                  {data.dueBreakdown.reminders + data.dueBreakdown.followUps} due
-                </span>
-                {" · "}
-                {data.dueBreakdown.reminders} {data.dueBreakdown.reminders === 1 ? "reminder" : "reminders"} ·{" "}
-                {data.dueBreakdown.followUps} {data.dueBreakdown.followUps === 1 ? "follow-up" : "follow-ups"}
+                <span className="font-medium text-ink">{dueLine}</span>
+                {otherLines.map((part) => ` · ${part}`).join("")}
               </p>
             )}
           </SheetHeader>

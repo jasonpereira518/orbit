@@ -5,7 +5,6 @@ import {
   gmailConnections,
   imports,
   importJobRows,
-  userRecruiterLinks,
   isGmailSenderRow,
   type GmailSenderRowPayload,
   type ImportStats,
@@ -39,7 +38,7 @@ import { submitAiBatch } from "@/lib/ai-batch";
 import { openDecider, type Decider } from "@/lib/decisions/jev";
 import { admitRecruiterCandidates, ruleOutRecruiters } from "@/lib/decisions/recruiter";
 import { markScanCompleted, resolveScanWindow } from "@/lib/recruiter-scan-state";
-import { ensureUserLink, isViewerSharing, upsertCanonicalRecruiter } from "@/lib/recruiters";
+import { isViewerSharing, saveScannedRecruiter, upsertCanonicalRecruiter } from "@/lib/recruiters";
 import { reportError } from "@/lib/report-error";
 
 export { GMAIL_SCAN_IMPORT_TYPE } from "@/lib/gmail-scan-type";
@@ -402,36 +401,16 @@ export async function applyRecruiterVerdict(
     { contributePii: await isViewerSharing(userId), createdByUserId: userId }
   );
 
-  await ensureUserLink({
+  await saveScannedRecruiter({
     userId,
     recruiterId: recruiter.id,
-    status: "contacted",
     source: "gmail",
-    // From THIS user's mailbox: it belongs on their own link whether or not they share.
     email: payload.email,
-    linkedinUrl: result.linkedinUrl,
+    found: result,
+    dates: meta.dates,
+    messageCount: meta.messageCount,
+    gmailThreadId: meta.threadId,
   });
-
-  const db = await getDb();
-  await db
-    .update(userRecruiterLinks)
-    .set({
-      aiSummary: result.summary,
-      companiesMentioned: result.companiesMentioned,
-      rolesDiscussed: result.rolesDiscussed,
-      roleInterviewingFor: result.roleInterviewingFor,
-      emailCount: meta.messageCount,
-      firstEmailAt: meta.dates.length ? new Date(Math.min(...meta.dates)) : null,
-      lastEmailAt: meta.dates.length ? new Date(Math.max(...meta.dates)) : null,
-      gmailThreadId: meta.threadId,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(userRecruiterLinks.userId, userId),
-        eq(userRecruiterLinks.recruiterId, recruiter.id)
-      )
-    );
 
   return "recruiter";
 }

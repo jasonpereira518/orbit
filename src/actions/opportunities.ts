@@ -23,7 +23,7 @@ import {
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { friendlyError } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
-import { createOpportunitySchema, updateOpportunitySchema } from "@/lib/opportunity-input";
+import { createOpportunitySchema, opportunitySnapshotSchema, updateOpportunitySchema } from "@/lib/opportunity-input";
 import { MAX_OPPORTUNITY_LABEL_CHARS } from "@/lib/opportunity-kinds";
 
 type Fail = { ok: false; error: string };
@@ -123,9 +123,11 @@ export async function deleteOpportunity(id: string): Promise<Ok | Fail> {
 
 /** Undo for the delete above — see `restoreOpportunityForUser` for why it gets a new id. */
 export async function restoreOpportunity(row: ContactOpportunity): Promise<Ok | Fail> {
+  const parsed = parseInput(opportunitySnapshotSchema, row, "opportunities.restoreOpportunity");
+  if (!parsed.ok) return parsed;
   try {
     const userId = await requireUserId();
-    const restored = await restoreOpportunityForUser(userId, row);
+    const restored = await restoreOpportunityForUser(userId, parsed.value);
     afterWrite(userId, restored.contactId);
     return { ok: true, opportunity: restored };
   } catch (err) {

@@ -28,6 +28,8 @@ import {
 import { runImportJobById } from "../src/lib/import-job-dispatch";
 import { sessionExternalId } from "../src/lib/conversations/sessions";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { clearFinishedChatTranscripts } from "../src/lib/conversations/clear-finished";
+import { previewUndo } from "../src/lib/imports/import-undo";
 
 const USER = "smoke-chat-import-user";
 
@@ -109,6 +111,11 @@ async function interactionsOf() {
   const db = await getDb();
   return db.select().from(interactions).where(eq(interactions.userId, USER));
 }
+async function payloadsOf(importId: string) {
+  const db = await getDb();
+  const rows = await db.select().from(importJobRows).where(eq(importJobRows.importId, importId));
+  return rows.map((r) => r.payload as ChatConversationRowPayload);
+}
 async function status(importId: string) {
   const db = await getDb();
   const rows = await db.select().from(importJobRows).where(eq(importJobRows.importId, importId));
@@ -171,6 +178,11 @@ async function main() {
   check("unticked: row skipped", (await status(id)).every((s) => s === "skipped"), JSON.stringify(await status(id)));
   check("unticked: no contact", (await contactsOf()).length === 0);
   check("unticked: no interactions", (await interactionsOf()).length === 0);
+  check(
+    "unticked: the skipped row no longer holds the group's messages",
+    (await payloadsOf(id)).every((p) => p.sessions.length === 0),
+    JSON.stringify((await payloadsOf(id)).map((p) => p.sessions.length))
+  );
 
   // 4. Phone identity on create.
   await reset();
@@ -184,6 +196,21 @@ async function main() {
     .from(contactIdentities)
     .where(and(eq(contactIdentities.userId, USER), eq(contactIdentities.kind, "phone_e164")));
   check("phone identity written for the new contact", idents.length === 1 && idents[0].value === "+14155550134" && idents[0].contactId === cs[0].id, JSON.stringify(idents));
+
+  // 4b. A finished import stops holding the messages and the number (clear-finished.ts):
+  // they live on the contact now. Who the conversation was with stays, and undo still works.
+  const kept = await payloadsOf(id);
+  check("finished: the job row's transcripts are cleared", kept.every((p) => p.sessions.length === 0), JSON.stringify(kept.map((p) => p.sessions.length)));
+  check("finished: and its phone number", kept.every((p) => p.participant.phoneE164 === null && p.participant.email === null));
+  check("finished: who it was with is kept", kept[0]?.participant.displayName === "Phone Pat" && kept[0]?.conversationKey === "conv-1");
+  check("finished: the messages are still on the contact", (await interactionsOf()).length === 2);
+  check("finished: the contact keeps its number", cs[0].phone === "+14155550134", String(cs[0].phone));
+  const undo = await previewUndo(USER, id);
+  check(
+    "finished: undo still finds the contact this import created",
+    undo?.withinWindow === true && undo.removable === 1 && undo.candidates[0]?.contactId === cs[0].id,
+    JSON.stringify(undo)
+  );
 
   // 5. Session rows.
   await reset();
@@ -349,6 +376,17 @@ async function main() {
 
   // 11. finalize completed above without throwing (kick is best-effort).
   check("finalize did not break the job", true);
+
+  // 12. The hourly sweep clears imports that finished before the rule existed, and leaves an
+  // unfinished import's pending rows alone so it can still finish.
+  await reset();
+  const olderId = await seedJob([row({ participant: { key: "o", displayName: "Old Olga", phoneE164: "+14155550199", email: "olga@example.com" } })]);
+  await db.update(imports).set({ status: "completed" }).where(eq(imports.id, olderId));
+  const runningId = await seedJob([row({ participant: { key: "r", displayName: "Running Ray", phoneE164: null, email: null } })]);
+  const swept = await clearFinishedChatTranscripts();
+  check("sweep: an older finished import is cleared", swept >= 1 && (await payloadsOf(olderId)).every((p) => p.sessions.length === 0 && p.participant.phoneE164 === null && p.participant.email === null), String(swept));
+  check("sweep: a running import's pending row keeps its messages", (await payloadsOf(runningId)).every((p) => p.sessions.length === 2));
+  check("sweep: running it again finds nothing more", (await clearFinishedChatTranscripts()) === 0);
 
   await reset();
   console.log("chat import engine OK");

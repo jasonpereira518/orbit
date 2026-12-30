@@ -116,7 +116,7 @@ export function cadenceLabel(days: number): string {
  * need to be told the contact has "gone quiet".
  */
 export function keepInTouchDescription(cadenceDays: number, daysSince: number): string {
-  return `${cadenceLabel(cadenceDays)} check-in — last touch ${daysSince} day${
+  return `${cadenceLabel(cadenceDays)} check-in — last in touch ${daysSince} day${
     daysSince === 1 ? "" : "s"
   } ago`;
 }

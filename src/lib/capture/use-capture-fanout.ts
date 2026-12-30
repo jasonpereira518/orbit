@@ -21,6 +21,7 @@
  * rather than aborted on purpose — aborting would lose the id, and the id is the only
  * handle there is on the job it creates.
  */
+import { formatDay } from "@/lib/dates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DEFAULT_FANOUT_CONCURRENCY,
@@ -86,7 +87,7 @@ const defaultUploader: FanoutUploader = async ({ files, label, batchGroupId, anc
     fileHashes,
   });
   if (res.ok && res.duplicate) {
-    const when = new Date(res.duplicate.capturedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    const when = formatDay(res.duplicate.capturedAt);
     return { ok: true, jobId: res.job.id, duplicate: true, notice: `Already captured on ${when} — not read again` };
   }
   if (res.ok) return { ok: true, jobId: res.job.id, notice: prepareNotice(prepared) };

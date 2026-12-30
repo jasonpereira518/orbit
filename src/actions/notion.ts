@@ -29,6 +29,12 @@ import { createCaptureFromText, startCaptureRuns } from "@/lib/cloud-notes/extra
 import { CAPTURE_INPUT_MAX_CHARS } from "@/lib/capture/limits";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { asActionResult, UserFacingError, type ActionResult } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import {
+  NOTION_PERSON_FIELDS,
+  queueNotionPageInputSchema,
+  setNotionDatabaseInputSchema,
+} from "@/lib/connectors/action-input";
 import { safeReturnPath } from "@/lib/safe-return-path";
 import { integrationHref } from "@/components/settings/sections";
 import type { NotionCursor, NotionPersonField } from "@/db/schema";
@@ -130,13 +136,16 @@ const BATCH_ID = /^[\w-]{8,64}$/;
  * nothing saves until the person reviews the cards. The text hash is the dedupe, so an
  * unchanged page is "already in Orbit" and an edited one can be captured again.
  */
-export async function queueNotionPage(input: {
+export async function queueNotionPage(rawInput: {
   pageId: string;
   batchGroupId: string;
 }): Promise<ActionResult<{ status: "queued" | "duplicate"; jobId: string }>> {
+  const parsed = parseInput(queueNotionPageInputSchema, rawInput, "notion.queueNotionPage");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   const userId = await requireNotionUser();
   return asActionResult(async () => {
-    if (!PAGE_ID.test(input?.pageId ?? "")) throw new UserFacingError("Pick a Notion page to extract");
+    if (!PAGE_ID.test(input.pageId)) throw new UserFacingError("Pick a Notion page to extract");
     if (typeof input.batchGroupId !== "string" || !BATCH_ID.test(input.batchGroupId)) {
       throw new UserFacingError("Couldn’t start that — try picking the pages again");
     }
@@ -192,7 +201,7 @@ export async function getNotionColumns(
   });
 }
 
-const FIELDS: readonly NotionPersonField[] = ["fullName", "email", "phone", "linkedinUrl", "company", "title", "location", "notes"];
+const FIELDS: readonly NotionPersonField[] = NOTION_PERSON_FIELDS;
 /** Notion property ids are short opaque strings; they are only ever compared, never sent anywhere. */
 const isColumnId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 64;
 
@@ -201,8 +210,11 @@ const isColumnId = (id: unknown): id is string => typeof id === "string" && id.l
  * choice reads the whole database again; rows already in Orbit only fill blanks.
  */
 export async function setNotionDatabase(
-  choice: { dataSourceId: string; title: string; mapping: NotionMapping } | null,
+  rawChoice: { dataSourceId: string; title: string; mapping: NotionMapping } | null,
 ): Promise<ActionResult<null>> {
+  const parsed = parseInput(setNotionDatabaseInputSchema, rawChoice, "notion.setNotionDatabase");
+  if (!parsed.ok) return parsed;
+  const choice = parsed.value;
   const userId = await requireNotionUser();
   return asActionResult(async () => {
     const connection = await activeConnection(userId);

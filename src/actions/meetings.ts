@@ -14,6 +14,7 @@ import { fetchCalendarWindow } from "@/lib/connectors/google-calendar";
 import { meetingCandidatesFrom, meetingCandidatesFromRows, type MeetingCandidate } from "@/lib/meeting-calendar";
 import { findEventByKey, listUpcomingEvents, matchEventForSession, type CalendarEventRow } from "@/lib/calendar-events";
 import { buildMeetingRecap, type MeetingRecap } from "@/lib/meeting-recap";
+import { whoIsNamed } from "@/lib/note-batches";
 import { listMeetingsFor, type MeetingSourceFilter, type MeetingsPage } from "@/lib/meetings-list";
 import {
   analyzeMeetingTranscript,
@@ -32,6 +33,7 @@ import {
   discardMeetingSessionRow,
   endMeetingSessionRow,
   getMeetingTranscript,
+  relabelSpeaker,
   loadMeetingSelf,
   resumeMeetingSessionRow,
   setMeetingUserNotes,
@@ -43,7 +45,13 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { speechAllowance } from "@/lib/speech-quota";
 import { actionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
-import { analyzeMeetingSessionSchema, createMeetingSessionSchema } from "@/lib/meeting-input";
+import {
+  analyzeMeetingSessionSchema,
+  createMeetingSessionSchema,
+  meetingDetailsSchema,
+  relabelMeetingSpeakerSchema,
+} from "@/lib/meeting-input";
+import { cleanSpeakerName } from "@/lib/speaker-display";
 
 /**
  * Meeting capture's session lifecycle. The audio itself never passes through here — chunks
@@ -169,13 +177,16 @@ export async function endMeetingSession(
   }
 }
 
+/** The meeting page's title and guest editor (`MeetingDetailsEditor`), and chat's rename. */
 export async function saveMeetingDetails(
   id: string,
   input: { title?: string | null; attendees?: MeetingAttendee[] }
 ): Promise<{ ok: true } | Fail> {
+  const parsed = parseInput(meetingDetailsSchema, input, "meetings.saveMeetingDetails");
+  if (!parsed.ok) return parsed;
   try {
     const userId = await requireUserId();
-    const row = await updateMeetingDetails(userId, id, input);
+    const row = await updateMeetingDetails(userId, id, parsed.value);
     if (!row) return { ok: false, error: "That meeting no longer exists" };
     return { ok: true };
   } catch (err) {
@@ -209,6 +220,34 @@ export type MeetingTranscriptView = {
 };
 
 /** The stored transcript, for the live list after a resume and for the results page. */
+/**
+ * Say who a voice is: `to` is a typed name, or "you" for Me. Returns the lines it changed,
+ * which an Undo sends back as `seqs` with `from` and `to` swapped.
+ */
+export async function relabelMeetingSpeaker(
+  id: string,
+  from: string,
+  to: string,
+  seqs?: number[],
+): Promise<{ ok: true; seqs: number[]; to: string } | Fail> {
+  try {
+    const userId = await requireUserId();
+    const parsed = parseInput(relabelMeetingSpeakerSchema, { id, from, to, seqs }, "meetings.relabel-speaker");
+    if (!parsed.ok) return parsed;
+    const input = parsed.value;
+    const name = input.to === "you" || /^speaker-\d{1,4}$/.test(input.to) ? input.to : cleanSpeakerName(input.to);
+    // Back to a recorder label only as an Undo, which names its lines.
+    if (!name || (name !== "you" && name.startsWith("speaker-") && !input.seqs)) {
+      return { ok: false, error: "Give the voice a name" };
+    }
+    const changed = await relabelSpeaker(userId, input.id, { from: input.from, to: name, seqs: input.seqs });
+    if (!changed) return { ok: false, error: "That meeting no longer exists" };
+    return { ok: true, seqs: changed, to: name };
+  } catch (err) {
+    return { ok: false, error: await actionFailure(err, "Couldn’t name that voice", "meetings.relabel-speaker") };
+  }
+}
+
 export async function loadMeetingTranscript(
   id: string
 ): Promise<{ ok: true; transcript: MeetingTranscriptView } | Fail> {
@@ -306,27 +345,15 @@ export async function analyzeMeetingSession(
       }
     }
     if (!t.session.calendarEventKey) {
-      event = await matchEventForSession(userId, t.session.startedAt, {
-        title: t.session.title,
-        attendees: t.session.attendees ?? [],
-      });
+      const read = [...candidateContextCache].flatMap(([key, cached]) => (key.startsWith(`${userId}:`) ? [cached as unknown as CalendarEventRow] : []));
+      event = await matchEventForSession(
+        userId,
+        t.session.startedAt,
+        { title: t.session.title, attendees: t.session.attendees ?? [] },
+        read
+      );
       if (event) {
         await linkMeetingSessionToEvent(userId, t.session.id, { eventKey: event.providerEventId, seriesId: event.seriesId });
-      } else {
-        // Fallback: match against cached upcoming candidates by title or time
-        const sessionMs = t.session.startedAt.getTime();
-        for (const [key, cached] of candidateContextCache.entries()) {
-          if (!key.startsWith(`${userId}:`)) continue;
-          const startMs = cached.startAt.getTime();
-          const endMs = cached.endAt ? cached.endAt.getTime() : startMs + 30 * 60_000;
-          const withinTime = sessionMs >= startMs - 15 * 60_000 && sessionMs <= endMs + 15 * 60_000;
-          const titleMatch = Boolean(t.session.title && cached.title.trim().toLowerCase() === t.session.title.trim().toLowerCase());
-          if (titleMatch || withinTime) {
-            event = cached as unknown as CalendarEventRow;
-            await linkMeetingSessionToEvent(userId, t.session.id, { eventKey: cached.providerEventId, seriesId: cached.seriesId });
-            break;
-          }
-        }
       }
     }
     const seriesId = t.session.calendarSeriesId ?? event?.seriesId ?? null;
@@ -336,8 +363,15 @@ export async function analyzeMeetingSession(
     // otherwise be their address.
     const invited = event?.guestsHidden ? [] : (event?.attendees ?? []).map((a) => a.name).filter(Boolean);
 
+    // Through one microphone, with no voice marked as the user's: the lone voice of a "1:1"
+    // may be the user themself, so it is never named after the other attendee.
+    const micOnly = t.session.captureSurface === "mic";
+    const youKnown = t.segments.some((s) => s.speaker === "you");
     // A 1:1's other voice is the other person; the transcript then reads "Priya:" not "Speaker 1:".
-    const voices = speakerDisplayNames(t.segments, invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name));
+    const voices = speakerDisplayNames(
+      t.segments,
+      micOnly && !youKnown ? [] : invited.length ? invited : (t.session.attendees ?? []).map((a) => a.name)
+    );
     const groupedParagraphs = groupSegmentsIntoParagraphs(t.segments, voices);
     const paragraphs = groupedParagraphs
       .filter((p) => p.text.trim())
@@ -345,7 +379,9 @@ export async function analyzeMeetingSession(
     if (!paragraphs.length) {
       return {
         ok: false,
-        error: "Nothing was transcribed in that meeting — check that call audio was shared",
+        error: micOnly
+          ? "Nothing was transcribed in that meeting — check that the microphone could hear the room"
+          : "Nothing was transcribed in that meeting — check that call audio was shared",
       };
     }
 
@@ -378,6 +414,7 @@ export async function analyzeMeetingSession(
             userNotes: notes || undefined,
             invite: event ? { attendees: invited, agenda: event.agenda } : undefined,
             lastTime: lastOpen.length ? { date: ymdInZone(last!.startedAt, timeZone), actionItems: lastOpen } : undefined,
+            micOnly,
           },
           { complete: completeJson, parseJson: parseAiJson }
         );
@@ -444,8 +481,9 @@ export async function analyzeMeetingSession(
 }
 
 /**
- * The recap email for a summarized meeting: to everyone invited (the calendar event's guests
- * when it is still in the window, else the names typed when recording), from the stored digest.
+ * The recap email for a summarized meeting, from the stored digest: to the guests the meeting's
+ * page lists (the user can put those right), else everyone on the calendar event while it is
+ * still in the window. The summary goes by the same list.
  * Nothing is sent from here — the page opens it in Compose or the user's own mail app.
  */
 export async function getMeetingRecap(id: string): Promise<{ ok: true; recap: MeetingRecap } | Fail> {
@@ -458,15 +496,19 @@ export async function getMeetingRecap(id: string): Promise<{ ok: true; recap: Me
     });
     if (!session?.digest) return { ok: false, error: "That meeting hasn’t been summarized yet" };
     const event = session.calendarEventKey ? await findEventByKey(userId, session.calendarEventKey) : null;
-    const typed = (session.attendees ?? []).map((a) => ({ name: a.name, email: a.email ?? null }));
     const invited = (event?.attendees ?? []).map((a) => ({ name: a.name || a.email, email: a.email || null }));
+    // A guest typed by name alone borrows the address on the invite, when only one there fits.
+    const listed = (session.attendees ?? []).map((a) => {
+      const hits = a.email ? [] : whoIsNamed(invited.map((i) => i.name), a.name);
+      return { name: a.name, email: a.email ?? (hits.length === 1 ? invited[hits[0]].email : null) };
+    });
     const self = await loadMeetingSelf(userId);
     return {
       ok: true,
       recap: buildMeetingRecap({
         title: session.title?.trim() || session.digest.title || "our meeting",
         digest: session.digest,
-        attendees: invited.length ? invited : typed,
+        attendees: listed.length ? listed : invited,
         userFirstName: self.firstName,
         isSelf: (name) => isSelf(name, self),
       }),

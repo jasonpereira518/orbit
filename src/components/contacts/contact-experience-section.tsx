@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { format } from "date-fns";
 import { ArrowRightLeft, Building2, GraduationCap, Sparkles } from "lucide-react";
@@ -285,9 +286,9 @@ export function ContactExperienceSection({
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
           <p className="text-xs text-muted-foreground">
             {profile.source === "extension"
-              ? `From LinkedIn · captured ${format(new Date(profile.capturedAt), "MMM d, yyyy")}`
+              ? `From LinkedIn · captured ${formatDay(profile.capturedAt)}`
               : profile.source === "web"
-                ? `Found by web search · checked ${format(new Date(profile.capturedAt), "MMM d, yyyy")} · may be incomplete`
+                ? `Found by web search · checked ${formatDay(profile.capturedAt)} · may be incomplete`
                 : "From Apollo, not their LinkedIn page directly"}
             {nextCheckAt && ` · next check ~${format(new Date(nextCheckAt), "MMM yyyy")}`}
             {profile.warnings.length > 0 && " · This capture may be incomplete."}
