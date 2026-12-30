@@ -116,7 +116,7 @@ export function CampaignEditor({
           trigger
             ? () => trigger as ReactElement
             : () => (
-                <Button variant="outline" size="sm" className="rounded-full">
+                <Button variant="outline">
                   <Pencil className="mr-1 h-3.5 w-3.5" />
                   Edit campaign
                 </Button>

@@ -95,9 +95,14 @@ import type {
   RosterRow,
 } from "@/lib/events/types";
 import {
+  dismissRecommendedEventForUser,
+  getRecommendedEventsStatus,
   getRecommendedUpcomingEvents,
+  restoreRecommendedEventForUser,
   type RecommendedEvent,
+  type RecommendedEventsStatus,
 } from "@/lib/events/recommendations";
+import { eventStart } from "@/lib/radar/find-day";
 import { markOpportunitySaved } from "@/lib/radar/opportunities";
 import {
   findAttendeeLinkedIn,
@@ -123,6 +128,7 @@ import {
   updateAttendeePatchSchema,
   updateEventPatchSchema,
 } from "@/lib/events/action-input";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 const OAUTH_STATE_COOKIE = "orbit_eventbrite_oauth_state";
 const SURFACE = "page.events";
@@ -144,9 +150,10 @@ export async function listEventsByTab(): Promise<{
 }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const now = new Date();
+  const tz = await viewerTimeZone(userId);
   const [upcoming, past] = await Promise.all([
-    listEventsForUser(userId, 100, { when: "upcoming", now }),
-    listEventsForUser(userId, 100, { when: "past", now }),
+    listEventsForUser(userId, 100, { when: "upcoming", now, tz }),
+    listEventsForUser(userId, 100, { when: "past", now, tz }),
   ]);
   return { upcoming, past };
 }
@@ -990,7 +997,7 @@ export async function addRecommendedEvent(
       userId,
       {
         title: rec.title,
-        startsAt: rec.startsAt ? new Date(rec.startsAt) : null,
+        startsAt: eventStart(rec.startsAt ? new Date(rec.startsAt) : null),
         endsAt: rec.endsAt ? new Date(rec.endsAt) : null,
         venue: rec.venue,
         city: rec.city,
@@ -1010,6 +1017,36 @@ export async function addRecommendedEvent(
 
     revalidateEvents(found.id);
     return { id: found.id, existing: found.existing };
+  });
+}
+
+/** Whether Radar is on and which city it searches: what the Recommended tab's empty state says. */
+export async function getRecommendedEventsState(): Promise<RecommendedEventsStatus> {
+  const userId = await requireUserForReleasedSurface(SURFACE);
+  return getRecommendedEventsStatus(userId);
+}
+
+/** Hide a suggestion for good. It is a Radar find, so it leaves Radar's list as well. */
+export async function dismissRecommendedEvent(id: string): Promise<ActionResult<{ dismissed: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await dismissRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("That suggestion has already changed — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { dismissed: true as const };
+  });
+}
+
+/** Undo for `dismissRecommendedEvent`. */
+export async function restoreRecommendedEvent(id: string): Promise<ActionResult<{ restored: true }>> {
+  return asActionResult(async () => {
+    const userId = await requireUserForReleasedSurface(SURFACE);
+    const result = await restoreRecommendedEventForUser(userId, id);
+    if (!result.ok) throw new UserFacingError("Couldn’t bring that suggestion back — refresh to see the latest");
+    revalidateEvents();
+    revalidatePath("/radar");
+    return { restored: true as const };
   });
 }
 

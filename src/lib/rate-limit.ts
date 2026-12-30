@@ -28,7 +28,7 @@ import { rateLimitBuckets } from "@/db/schema";
  *
  *   draft            30 / 10 min  one AI draft (outreach, recruiter, follow-up, Radar by hand)
  *   brief            20 / 10 min  one model-written contact brief (not the hash/gate skips)
- *   compose          20 / 10 min  "Draft with AI" in the compose window
+ *   compose          50 / 10 min  drafting and changing a message in the compose window
  *   prep             20 / 10 min  meeting talking points
  *   duplicateHints   30 / 10 min  the duplicate-review page asking the model to rank pairs
  *   dictationToken   12 /  5 min  chat-mic tokens, on top of `speechToken` (M-18)
@@ -464,8 +464,12 @@ export const RATE_LIMITS = {
    * brief on file stays (or the plain-language brief is written), the same as a refused key.
    */
   brief: { limit: 20, windowSec: 600 },
-  /** Compose's "Draft with AI". A person writing email clicks it a few times per message. */
-  compose: { limit: 20, windowSec: 600 },
+  /**
+   * Compose's drafts and changes ("Shorter", "Warmer", the person's own words). Each press is
+   * one, and a message can take several on each of three tabs, so 20 would refuse someone
+   * writing to a few people in a row. 50 still stops a script.
+   */
+  compose: { limit: 50, windowSec: 600 },
   /** Meeting prep talking points: one per meeting opened, with room for regenerating. */
   prep: { limit: 20, windowSec: 600 },
   /**

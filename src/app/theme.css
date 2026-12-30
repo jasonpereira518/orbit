@@ -19,13 +19,11 @@
   }
 }
 
-/* Landing layout gates decided by shape, not width alone. Keep each query in
- * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY,
- * HIW_PIN_QUERY): the CSS lays the page out, the hook gates the scrubs. */
+/* A landing layout gate decided by shape, not width alone. Keep the query in
+ * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY):
+ * the CSS lays the page out, the hook gates the scrubs. */
 /* Hero copy and solar system side by side: any landscape window from md up. */
 @custom-variant hero-split (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
-/* "How it works" pins the Earth orbit only where the ring fits with its labels clear. */
-@custom-variant hiw-pin (@media (min-width: 1024px) and (min-height: 720px));
 
 /* The desktop sidebar's wide form: the window is 64rem or wider AND the person has not closed
  * the sidebar to its icon rail (`data-collapsed` on `[data-app-sidebar]`, app-shell.tsx).
@@ -2689,72 +2687,59 @@ html[data-motion="reduce"] .constellation-starfield-drift {
  * a vertical timeline) — and under-estimating is the direction that makes
  * scroll anchoring jump. Re-measure whenever a scene gains or loses content;
  * the audit snippet is in the plan's verification section. */
-/* This scene is md:min-h-[min(110svh,60rem)], so on all but the shortest
- * windows its size is that minimum — declaring it the same way stays exact at
- * every window height instead of being right at one. The 47rem floor is its
- * content (figure plus py-44) for windows shorter than that.
- * The lg sizes are in rem so they follow the big-screen root scale below. */
+/* All without their padding, which the browser adds on top. The lg sizes are in
+ * rem so they follow the big-screen root scale below. */
+/* Its figure. In all but short windows the scene's min-height is taller, and
+ * that applies while it is skipped too. */
 .scene-constellations {
-  --scene-size: max(47rem, min(110svh, 60rem));
+  --scene-size: 38.625rem;
 }
 .scene-comets {
-  --scene-size: 36rem;
+  --scene-size: 24rem;
 }
-/* The Earth-journey scene opts out of the skip entirely, so it needs no
- * --scene-size. Its height comes from the pin wrapper's explicit PIN_SVH
- * (how-it-works-choreography.ts), and contain-intrinsic-size would replace
- * exactly that with a guess while the section is off screen — the jump-past
- * hazard the sizes above exist to avoid. The pin only ever paints one
- * viewport, so there is nothing to save by skipping it. */
-.scene-how {
+/* The Earth story and the closing opt out of the skip entirely, so they need no
+ * --scene-size. Their heights are set in earth-story.css and closing.css, and
+ * contain-intrinsic-size would replace exactly that with a guess while the
+ * section is off screen, the jump-past hazard the sizes above exist to avoid. A
+ * pin only ever paints one viewport, so there is nothing to save by skipping it. */
+.scene-how,
+.scene-finale {
   content-visibility: visible;
 }
 .scene-features {
   --scene-size: 125rem;
 }
-/* Includes the closing wordmark, which grows with the column until max-w-5xl caps it. */
-.scene-finale {
-  --scene-size: 56.25rem;
-}
 
 /* Measured at 500x667 and biased up slightly, since narrower viewports wrap
- * more text. Below lg the constellation scene's content exceeds 90svh, so it
- * needs a px value rather than the viewport-driven one. */
+ * more text. */
 @media (width < 64rem) {
-  /* Stacked heading + figure: ~1000px measured at 820x1180 and 900x700, above the
-   * md:min-h-[min(110svh,60rem)] floor at every md window height. */
+  /* Stacked heading + figure: 867-893px measured from 768 to 1023 wide. */
   .scene-constellations {
-    --scene-size: 1020px;
+    --scene-size: 880px;
   }
   .scene-comets {
-    --scene-size: 540px;
+    --scene-size: 370px;
   }
   .scene-features {
     --scene-size: 2900px;
   }
-  .scene-finale {
-    --scene-size: 1140px;
-  }
 }
 
-/* Below md the mobile pass changed these scenes' heights: constellations lost
- * ~200px of padding, while comets (badge wraps to its own line) and finale
- * (closing CTA is now visible, stacked) grew. Measured at 320/375/767 with
+/* Below md the mobile pass changed these scenes' heights: constellations is 737
+ * (320 wide) to 873px (440 wide), while comets (the comet sits under the card below lg)
+ * grew. Measured at 320/375/767 with
  * content-visibility forced visible, then biased up to the tallest in range —
  * under-estimating is what makes scroll anchoring jump past a section.
  * The 64rem block above still owns 768-1023. */
 @media (width < 48rem) {
   .scene-constellations {
-    --scene-size: 840px;
+    --scene-size: 870px;
   }
   .scene-comets {
-    --scene-size: 660px;
+    --scene-size: 410px;
   }
   .scene-features {
     --scene-size: 3500px;
-  }
-  .scene-finale {
-    --scene-size: 1300px;
   }
 }
 
@@ -2771,8 +2756,8 @@ body:has(.landing-root) {
  * in rem, so raising the root size grows the whole composition instead of
  * leaving a small island in 700px gutters. Media queries ignore the root size,
  * so no breakpoint moves. The svh term stops short, wide windows from scaling
- * past what fits vertically (the "How it works" ring needs ~700 design px of
- * height). Continuous with 16px at 1600 wide; 22px from 2200 up. */
+ * past what fits vertically ("How it works" needs ~600 design px of height).
+ * Continuous with 16px at 1600 wide; 22px from 2200 up. */
 @media (min-width: 1600px) {
   html:has(.landing-root) {
     font-size: max(100%, min(1vw, 2.2svh, 22px));
@@ -3530,6 +3515,140 @@ html[data-celebration-handoff] [data-app-logo] {
   );
 }
 
+/* ── Event star maps ──
+ * The night sky on an event with no cover photo (components/events/event-star-map.tsx). */
+
+/* The faint background dust every sky shares. Each speck repeats on a tile of its own size, so
+ * they never line up into a grid. Far dimmer than any star that stands for somebody. */
+.event-sky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 21% 34%, rgb(232 243 241 / 0.32) 0.5px, transparent 1px),
+    radial-gradient(circle at 63% 12%, rgb(232 243 241 / 0.22) 0.5px, transparent 1px),
+    radial-gradient(circle at 84% 71%, rgb(232 243 241 / 0.28) 0.5px, transparent 1px),
+    radial-gradient(circle at 38% 82%, rgb(232 243 241 / 0.2) 0.5px, transparent 1px),
+    radial-gradient(circle at 12% 63%, rgb(232 243 241 / 0.26) 0.5px, transparent 1px),
+    radial-gradient(circle at 57% 47%, rgb(232 243 241 / 0.18) 0.5px, transparent 1px);
+  background-size:
+    97px 131px,
+    149px 89px,
+    113px 167px,
+    181px 103px,
+    137px 73px,
+    211px 151px;
+}
+
+/* The header sizes its own contents, so the shape sits by the room it has, not the window's. */
+.event-star-hero {
+  container-type: inline-size;
+}
+
+/* Guests are spread over a box of any shape; this keeps their dots round and the same size. They
+ * dim behind the title, bottom left, so no white star sits hard against white lettering. */
+.event-star-field {
+  mask-image: radial-gradient(75% 95% at 8% 100%, rgb(0 0 0 / 0.3) 45%, black);
+}
+.event-star-field path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Phone: below the Theme color button, above the title. */
+.event-star-figure {
+  position: relative;
+  width: min(78%, 20rem);
+  margin: 2.75rem auto -0.75rem;
+}
+/* Wide: beside the title, and low and left enough to pass under that button. */
+@container (min-width: 40rem) {
+  .event-star-figure {
+    position: absolute;
+    top: calc(50% + 0.5rem);
+    right: 3.75rem;
+    width: min(44%, 28.75rem);
+    margin: 0;
+    transform: translateY(-50%);
+  }
+  .event-star-title {
+    max-width: 50%;
+  }
+}
+
+/* A gold star lights: its line and itself fade up, and the star grows into place. Each waits its
+ * turn (`--i`), the fourteenth and last included, inside a second. A star that arrives later, when
+ * someone is connected with the page open, is a new element, so it alone lights. */
+@keyframes event-star-light {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes event-star-grow {
+  from {
+    transform: scale(0.3);
+  }
+}
+.event-star-figure {
+  --star-time: 320ms;
+  --star-step: 45ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-star-light {
+    animation: event-star-light var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+  .event-star-light > g {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: event-star-grow var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+}
+/* end event star maps */
+
+/* ── Who spoke ──
+ * The night panel on a meeting's page (components/meetings/meeting-trails.tsx), the same in light
+ * and dark mode. Its colours are TRAIL_SKY in lib/meeting-trails.ts, where each trail is checked
+ * against them. */
+.trail-sky {
+  background: radial-gradient(120% 140% at 70% 0%, #12264a 0%, #0a1020 60%, #070b16 100%);
+}
+
+/* The trails draw in from the start of the meeting to its end, once. The negative insets leave
+ * room for their glow. */
+@keyframes trail-draw {
+  from {
+    clip-path: inset(-14px 100% -14px -14px);
+  }
+  to {
+    clip-path: inset(-14px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail-draw {
+    animation: trail-draw 900ms var(--ease-house);
+  }
+}
+/* end who spoke */
+
+/* ── Sound wave ──
+ * The floating recorder (components/capture/sound-wave.tsx). You are teal in both themes, as in
+ * "Who spoke"; the call is gold, because gray and teal look the same to some colour-blind people. */
+.sound-wave {
+  --wave-you: #0b9480;
+  --wave-call: #c4861a;
+  /* Plain colours, all of them: a canvas reads these, and not every browser's can mix. */
+  --wave-quiet: rgba(87, 96, 102, 0.4);
+}
+.dark .sound-wave {
+  --wave-you: #38b499;
+  --wave-call: #bf9506;
+  --wave-quiet: rgba(200, 208, 214, 0.35);
+}
+/* The oldest sound fades out instead of being cut off. */
+.sound-wave canvas {
+  mask-image: linear-gradient(to right, transparent, black 16%);
+}
+/* end sound wave */
+
 /* How much room the contacts A-Z rail reserves beside the content column. The rail
  * is thinner below `md` (28px on phones) than on desktop (36px), so the gutter follows
  * it: the rail publishes `var(--content-rail-gutter-size)` rather than a number, and
@@ -3556,12 +3675,16 @@ html[data-celebration-handoff] [data-app-logo] {
 
 /*
  * A 44px touch target on an icon button smaller than that, without moving or resizing the
- * icon. Coarse pointers only: with a mouse the painted button is the target. The element
- * must be positioned (relative or absolute). Neighbours in one row need enough gap that two
- * enlarged areas never overlap: pointer-coarse:gap-4 beside 28px buttons, gap-3 beside 32px.
+ * icon. Coarse pointers only: with a mouse the painted button is the target. The area is laid
+ * out from the element, so it is made `relative` here; `:where` lets its own `absolute` or
+ * `sticky` win. Neighbours in one row need enough gap that two enlarged areas never overlap:
+ * pointer-coarse:gap-4 beside 28px buttons, gap-3 beside 32px.
  */
 @utility tap-target {
   @media (pointer: coarse) {
+    :where(&) {
+      position: relative;
+    }
     &::after {
       content: "";
       position: absolute;

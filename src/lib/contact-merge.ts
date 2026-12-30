@@ -31,17 +31,21 @@
  * be run again.
  */
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { after } from "next/server";
 import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "@/db";
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
 import { scheduleRecalibration } from "@/lib/closeness-cohort";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
-import { scheduleEmbeddingRebuild } from "@/lib/contact-writes";
+import { factListMergeSql, scheduleEmbeddingRebuild } from "@/lib/contact-writes";
+import { factKey, mergeFactList } from "@/lib/fact-lists";
+import { IMPORT_DEFAULT_RELATIONSHIP_SCORE } from "@/lib/closeness";
 import { rebuildContactEmbeddingsBatch } from "@/lib/search";
 
 /**
@@ -150,12 +154,33 @@ export type MergeResult = { mergeId: string; winnerId: string; loserId: string }
  * Merge `loserId` into `winnerId`. Both must belong to `userId`.
  *
  * Field-level policy is `COALESCE(winner, loser)` — the winner's values win and the loser
- * only fills blanks, mirroring `bulkMergeContactsForUser`. `first_interaction_at` and
- * `last_interaction_at` WIDEN with LEAST/GREATEST instead, because merging two records of
+ * only fills blanks, mirroring `bulkMergeContactsForUser`. Lists of facts are joined.
+ * `first_interaction_at` and `last_interaction_at` WIDEN with LEAST/GREATEST instead, because merging two records of
  * the same person can only ever grow the known interaction window.
  */
 /** `repointed` key holding the winner's name a merge replaced: [full, first, last, name_guess JSON]. */
 const WINNER_NAME_KEY = "contacts.winner_name";
+/** `repointed` key naming the winner's blank columns the loser filled, so that undo can empty them. */
+const FILLED_KEY = "contacts.filled";
+/** `repointed` key holding whom those were filled on, and that contact's first and last touch and score before. */
+const FILLED_ON_KEY = "contacts.filled_on";
+/** What a merge only fills where the winner has nothing. The photo's source goes with the photo. */
+const FILLED_COLUMNS = [
+  "company", "company_id", "title", "email", "phone", "linkedin_url", "x_handle", "website", "location", "school",
+  "preferred_name", "profile_image_url", "how_met", "met_context", "date_met", "source",
+  "industry", "ai_summary", "bluesky_handle", "mastodon_acct", "constellation_pin",
+  "cadence_days", "next_follow_up_at", "stated_closeness",
+];
+/** Columns that say more about another one: they come from the same contact as it does, or not at all. */
+const GOES_WITH: Record<string, string[]> = {
+  company: ["company_id"],
+  cadence_days: ["cadence_phrase", "cadence_source", "cadence_set_at"],
+  next_follow_up_at: ["follow_up_status"],
+  stated_closeness: ["relationship_score"],
+};
+/** The lists a merge joins, and the `repointed` key naming what each one gained. */
+const JOINED_LISTS = { key_facts: "keyFacts", shared_interests: "sharedInterests", opportunities: "opportunities" } as const;
+const addedKey = (column: string) => `contacts.added.${column}`;
 
 export async function mergeContacts(
   userId: string,
@@ -176,6 +201,12 @@ export async function mergeContacts(
       lastName: contacts.lastName,
       email: contacts.email,
       nameGuess: contacts.nameGuess,
+      keyFacts: contacts.keyFacts,
+      sharedInterests: contacts.sharedInterests,
+      opportunities: contacts.opportunities,
+      statedCloseness: contacts.statedCloseness,
+      relationshipScore: contacts.relationshipScore,
+      priorityLevel: contacts.priorityLevel,
     })
     .from(contacts)
     .where(and(eq(contacts.userId, userId), sql`${contacts.id} IN (${winnerId}::uuid, ${loserId}::uuid)`));
@@ -196,6 +227,30 @@ export async function mergeContacts(
   const winnerName = takeLoserName
     ? [winnerRow.fullName, winnerRow.firstName ?? "", winnerRow.lastName ?? "", JSON.stringify(winnerRow.nameGuess ?? null)]
     : null;
+
+  // Two columns that are never null, so what an unanswered one looks like is spelled out here.
+  const takeScore =
+    winnerRow.statedCloseness === null &&
+    (loserRow.statedCloseness !== null || winnerRow.relationshipScore === IMPORT_DEFAULT_RELATIONSHIP_SCORE);
+  const takePriority = winnerRow.priorityLevel === 0 && loserRow.priorityLevel > 0;
+  const filledHere = [...(takeScore ? ["relationship_score"] : []), ...(takePriority ? ["priority_level"] : [])];
+  const added = Object.fromEntries(
+    Object.entries(JOINED_LISTS).map(([column, field]) => {
+      const own = mergeFactList(null, winnerRow[field], Infinity).length;
+      return [addedKey(column), mergeFactList(winnerRow[field], loserRow[field]).slice(own)];
+    })
+  );
+
+  // Only a list that gains something is written: joining cuts at a limit, and an edit may hold more.
+  const joinedLists = sql.join(
+    Object.entries(JOINED_LISTS)
+      .filter(([column]) => added[addedKey(column)]?.length)
+      .map(([column, field]) => {
+        const list = sql.identifier(column);
+        return sql`${list} = ${factListMergeSql(sql`w.${list}`, loserRow[field])},`;
+      }),
+    sql` `
+  );
 
   // Generated in JS so every pre-built statement in the batch can reference the archive row
   // it is writing into — nothing can read an id back mid-batch.
@@ -230,9 +285,18 @@ export async function mergeContacts(
           repointed, deleted, status, reason, confidence
         )
         SELECT ${mergeId}::uuid, c.user_id, ${winnerId}::uuid, c.id, to_jsonb(c),
-               ${JSON.stringify({ contact_merges: compressedIds, ...(winnerName ? { [WINNER_NAME_KEY]: winnerName } : {}) })}::jsonb,
+               ${JSON.stringify({ contact_merges: compressedIds, ...added, ...(winnerName ? { [WINNER_NAME_KEY]: winnerName } : {}) })}::jsonb
+               || jsonb_build_object(
+                 ${FILLED_KEY}::text, (
+                   SELECT coalesce(jsonb_agg(col), '[]'::jsonb)
+                     FROM jsonb_array_elements_text(${JSON.stringify([...FILLED_COLUMNS, ...(takeLoserName ? [] : ["first_name", "last_name"])])}::jsonb) col
+                    WHERE to_jsonb(w) ->> col IS NULL AND to_jsonb(c) ->> col IS NOT NULL
+                      AND NOT (col = 'constellation_pin' AND c.constellation_pin = 'out')
+                 ) || ${JSON.stringify(filledHere)}::jsonb,
+                 ${FILLED_ON_KEY}::text, jsonb_build_array(w.id, w.first_interaction_at, w.last_interaction_at, w.relationship_score::text)
+               ),
                '{}'::jsonb, 'in_progress', ${reason}::text, ${confidence}::real
-          FROM contacts c
+          FROM contacts c JOIN contacts w ON w.id = ${winnerId}::uuid AND w.user_id = c.user_id
          WHERE c.id = ${loserId}::uuid AND c.user_id = ${userId}
       `)
     );
@@ -274,6 +338,25 @@ export async function mergeContacts(
                how_met              = COALESCE(w.how_met, l.how_met),
                met_context          = COALESCE(w.met_context, l.met_context),
                date_met             = COALESCE(w.date_met, l.date_met),
+               industry             = COALESCE(w.industry, l.industry),
+               ai_summary           = COALESCE(w.ai_summary, l.ai_summary),
+               bluesky_handle       = COALESCE(w.bluesky_handle, l.bluesky_handle),
+               mastodon_acct        = COALESCE(w.mastodon_acct, l.mastodon_acct),
+               -- "Keep off the map" was said of the duplicate: taking it over would hide the contact kept.
+               constellation_pin    = COALESCE(w.constellation_pin, nullif(l.constellation_pin, 'out')),
+               stated_closeness     = COALESCE(w.stated_closeness, l.stated_closeness),
+               ${takeScore ? sql`relationship_score = l.relationship_score,` : sql``}
+               ${takePriority ? sql`priority_level = l.priority_level,` : sql``}
+               -- Two follow-ups booked: the winner's stands. The other keeps its own reminder.
+               next_follow_up_at    = COALESCE(w.next_follow_up_at, l.next_follow_up_at),
+               follow_up_status     = CASE WHEN w.next_follow_up_at IS NULL AND l.next_follow_up_at IS NOT NULL
+                                           THEN l.follow_up_status ELSE w.follow_up_status END,
+               -- A rhythm is one answer in four columns, never half of each.
+               cadence_days         = COALESCE(w.cadence_days, l.cadence_days),
+               cadence_phrase       = CASE WHEN w.cadence_days IS NULL THEN l.cadence_phrase ELSE w.cadence_phrase END,
+               cadence_source       = CASE WHEN w.cadence_days IS NULL THEN l.cadence_source ELSE w.cadence_source END,
+               cadence_set_at       = CASE WHEN w.cadence_days IS NULL THEN l.cadence_set_at ELSE w.cadence_set_at END,
+               ${joinedLists}
                notes                = CASE
                                         WHEN l.notes IS NULL OR btrim(l.notes) = '' THEN w.notes
                                         WHEN w.notes IS NULL OR btrim(w.notes) = '' THEN l.notes
@@ -700,6 +783,7 @@ export async function mergeContacts(
 
     return statements;
   });
+  contactCountChanged(userId);
 
   await releaseOrphanedLoserPhoto(userId, mergeId, {
     winner: rows.find((r) => r.id === winnerId)?.profileImageUrl ?? null,
@@ -894,6 +978,27 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
   const loserId = merge.loserContactId;
   const winnerId = merge.winnerContactId;
 
+  const filled = repointed[FILLED_KEY] ?? [];
+  const [filledOn, firstTouch, lastTouch, scoreBefore] = (repointed[FILLED_ON_KEY] ?? []) as (string | null)[];
+  // Everybody else merged into the same contact, and what they knew of what this one filled.
+  const others = (
+    await db
+      .select()
+      .from(contactMerges)
+      .where(and(eq(contactMerges.userId, userId), eq(contactMerges.winnerContactId, winnerId), ne(contactMerges.id, mergeId)))
+      .orderBy(contactMerges.mergedAt)
+  ).filter((other) => other.repointed[FILLED_ON_KEY]?.[0] === winnerId);
+  const rest: Record<string, unknown> = {};
+  for (const name of filled) {
+    // Those come with the column they go with. A photo may have been deleted with the contact.
+    if (name === "company_id" || name === "relationship_score" || name === "profile_image_url") continue;
+    const from = others.find((other) => other.loserSnapshot[name])?.loserSnapshot;
+    if (from) for (const column of [name, ...(GOES_WITH[name] ?? [])]) rest[column] = from[column];
+  }
+  const touches = (name: string) => others.flatMap((other) => (other.loserSnapshot[name] ? [new Date(other.loserSnapshot[name] as string).toISOString()] : [])).sort();
+  rest.first_interaction_at = touches("first_interaction_at")[0] ?? null;
+  rest.last_interaction_at = touches("last_interaction_at").at(-1) ?? null;
+
   // The columns the snapshot may actually be inserted into.
   //
   // `sort_key`, `linkedin_slug` and `search_tsv` are GENERATED ALWAYS ... STORED. They are
@@ -992,6 +1097,77 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
              AND contact_id = ${winnerId}::uuid
         `)
       );
+    }
+
+    // 2a. The winner's blanks that the loser filled are blank again, or hold what somebody else
+    //     merged into the winner knew, and the loser's notes come off. Only what still reads as
+    //     it did on the loser: whatever was written since stays.
+    //
+    //     ponytail: not where the winner has itself been merged since. What the survivor holds
+    //     may be its own, and nothing says which, so there it keeps the loser's details.
+    if (filledOn === winnerId) {
+      const column = (name: string) => sql.raw(`"${name}"`);
+      const blank: Record<string, SQL> = {
+        follow_up_status: sql`'none'`, priority_level: sql`0`,
+        relationship_score: sql`coalesce(${scoreBefore ?? null}::int, ${IMPORT_DEFAULT_RELATIONSHIP_SCORE}::int)`,
+      };
+      const emptied = filled.filter((name) => restoreColumns.includes(name)).flatMap((name) => {
+        // The score speaks for the closeness beside it, which may be the only one of the two the merge filled.
+        const same = name === "relationship_score"
+          ? sql`w.relationship_score = l.relationship_score AND w.stated_closeness IS NOT DISTINCT FROM l.stated_closeness`
+          : sql`w.${column(name)} = l.${column(name)}`;
+        const along = (GOES_WITH[name] ?? []).filter((other) => !filled.includes(other));
+        return [name, ...along].map((each) =>
+          sql`${column(each)} = CASE WHEN ${same} THEN ${blank[each] ? sql`coalesce(r.${column(each)}, ${blank[each]})` : sql`r.${column(each)}`} ELSE w.${column(each)} END,`);
+      });
+      for (const list of Object.keys(JOINED_LISTS)) {
+        const keys = (...lists: unknown[]) => new Set(lists.flatMap((known) => mergeFactList(null, known, Infinity).map(factKey)));
+        const knownToOthers = keys(...others.map((other) => other.loserSnapshot[list]));
+        const theirs = keys(snapshot[list]);
+        const gone = (repointed[addedKey(list)] ?? []).filter((fact) => theirs.has(factKey(fact)) && !knownToOthers.has(factKey(fact)));
+        if (!gone.length) continue;
+        emptied.push(sql`${column(list)} = (SELECT coalesce(jsonb_agg(f.v ORDER BY f.i), '[]'::jsonb)
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.${column(list)}) = 'array' THEN w.${column(list)} ELSE '[]'::jsonb END) WITH ORDINALITY f(v, i) WHERE NOT ${JSON.stringify(gone)}::jsonb @> f.v),`);
+      }
+      if (filled.includes("profile_image_url")) {
+        emptied.push(sql`profile_image_source = CASE WHEN w.profile_image_url = l.profile_image_url THEN NULL ELSE w.profile_image_source END,`);
+      }
+      // As whole paragraphs: "Investor" is also how the winner's own "Investor at Sequoia" begins.
+      const gap = sql`E'\n\n'`;
+      const [notes, theirs] = [sql`(${gap} || w.notes || ${gap})`, sql`(${gap} || l.notes || ${gap})`];
+      emptied.push(sql`notes = CASE WHEN btrim(l.notes) <> '' AND strpos(${notes}, ${theirs}) > 0
+        THEN nullif(btrim(left(${notes}, strpos(${notes}, ${theirs}) + 1) || substr(${notes}, strpos(${notes}, ${theirs}) + length(${theirs})), E'\n'), '')
+        ELSE w.notes END,`);
+      // After the interactions have gone back, so that what is left are the winner's own.
+      const own = (which: SQL) =>
+        sql`(SELECT ${which} FROM interactions WHERE contact_id = w.id AND user_id = w.user_id AND ${hasHappened()})`;
+      statements.push(
+        tx.execute(sql`
+          UPDATE contacts w
+             SET ${sql.join(emptied, sql` `)}
+                 first_interaction_at = CASE WHEN w.first_interaction_at = l.first_interaction_at
+                   THEN LEAST(${firstTouch}::timestamptz, r.first_interaction_at, ${own(sql`min(interaction_date)`)}) ELSE w.first_interaction_at END,
+                 last_interaction_at = CASE WHEN w.last_interaction_at = l.last_interaction_at
+                   THEN GREATEST(${lastTouch}::timestamptz, r.last_interaction_at, ${own(sql`max(interaction_date)`)}) ELSE w.last_interaction_at END,
+                 embedding_stale_at = now(), updated_at = now()
+            FROM jsonb_populate_record(NULL::contacts, ${JSON.stringify(restorePayload)}::jsonb) l,
+                 jsonb_populate_record(NULL::contacts, ${JSON.stringify(rest)}::jsonb) r
+           WHERE w.id = ${winnerId}::uuid AND w.user_id = ${userId}
+        `)
+      );
+      // Those blanks were the winner's before the others came too, so undoing them empties these.
+      for (const other of others) {
+        const theirFilled = [...new Set([...(other.repointed[FILLED_KEY] ?? []), ...filled])];
+        const since = other.mergedAt < merge.mergedAt ? other.repointed[FILLED_ON_KEY] : repointed[FILLED_ON_KEY];
+        const theirAdded = Object.fromEntries(Object.keys(JOINED_LISTS).map((list) =>
+          [addedKey(list), [...new Set([...(other.repointed[addedKey(list)] ?? []), ...(repointed[addedKey(list)] ?? [])])]]));
+        statements.push(
+          tx.execute(sql`
+            UPDATE contact_merges SET repointed = repointed || ${JSON.stringify({ [FILLED_KEY]: theirFilled, [FILLED_ON_KEY]: since, ...theirAdded })}::jsonb
+             WHERE id = ${other.id}::uuid AND user_id = ${userId}
+          `)
+        );
+      }
     }
 
     // 2b. memory_chunks.contact_ids, the mirror of the merge's two cases. These id sets are
@@ -1133,6 +1309,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
 
     return statements;
   });
+  contactCountChanged(userId);
 
   // An undo is the strongest "these are two people" there is. Recorded as a dismissal, so
   // neither the sweep (which re-runs on every duplicates-page render and skips only

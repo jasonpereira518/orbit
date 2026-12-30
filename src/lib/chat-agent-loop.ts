@@ -31,7 +31,7 @@ import { createAutoApplyGate, EXPLICIT_ASK_RE, rollBackApplied, type AutoApplyGa
 import { randomUUID } from "node:crypto";
 import { createToolDriver, type ModelTool, type ToolCall, type ToolDriver } from "@/lib/ai-tools";
 import type { AiAccess } from "@/lib/ai-access";
-import type { EvidenceSource } from "@/lib/chat-evidence";
+import type { EvidenceSource, ShownText } from "@/lib/chat-evidence";
 import { NULL_STEPS, toRefs, type StepEmitter } from "@/lib/chat-steps";
 import { createAnswerSplitter, type SplitResult } from "@/lib/chat-stream-protocol";
 import {
@@ -311,6 +311,7 @@ export function promptArgsFromContext(
     calendar: ctx.calendar?.text ?? null,
     openReminders: ctx.openReminders ?? null,
     commitments: ctx.commitments ?? null,
+    endedOffers: ctx.endedOffers ?? null,
     events: ctx.events ?? null,
     userSchools: ctx.userSchools,
   };
@@ -357,7 +358,13 @@ export async function answerWithLookups(
     now?: () => number;
   }
 ): Promise<
-  SplitResult & { evidence: Record<string, EvidenceSource>; run: ChatAgentRun; proposals: StoredProposedAction[] }
+  SplitResult & {
+    evidence: Record<string, EvidenceSource>;
+    /** The words shown under each evidence id, for `pinCitations` once the answer is saved. */
+    shown: Record<string, readonly ShownText[]>;
+    run: ChatAgentRun;
+    proposals: StoredProposedAction[];
+  }
 > {
   const steps = options.steps ?? NULL_STEPS;
   const now = options.now ?? Date.now;
@@ -526,6 +533,7 @@ export async function answerWithLookups(
   return {
     ...guardChatAnswer(userId, split, system),
     evidence: prompt.evidence,
+    shown: prompt.shown,
     run: result,
     proposals: sink.list(),
   };

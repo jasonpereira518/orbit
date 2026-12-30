@@ -1,11 +1,12 @@
 import { promptNow } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isAiAccessError } from "@/lib/ai-access";
 import { getDb } from "@/db";
 import { contactBriefs, contactOpportunities, contacts, interactions, relationshipDigests, reminders } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { completeJson } from "@/lib/ai";
 import { resolveAiAccess } from "@/lib/ai-access";
 import { chooseCompletionKey } from "@/lib/managed-ai-policy";
@@ -367,9 +368,10 @@ export async function generateAndStoreContactBrief(
     rawNotes: true,
   } as const;
   const readInteractions = async () => {
-    // Unfiltered: drives the stored recent discussions and the basis interaction, as before.
+    // Drives the stored recent discussions and the basis interaction. Only what has happened:
+    // calendar sync logs meetings up to 60 days ahead, and those would fill all 20.
     const recent = await db.query.interactions.findMany({
-      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)),
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), hasHappened()),
       columns: recentColumns,
       orderBy: [desc(interactions.interactionDate)],
       limit: 20,
@@ -382,6 +384,7 @@ export async function generateAndStoreContactBrief(
           where: and(
             eq(interactions.userId, userId),
             eq(interactions.contactId, contactId),
+            hasHappened(),
             sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
           ),
           columns: recentColumns,
@@ -389,9 +392,15 @@ export async function generateAndStoreContactBrief(
           limit: 20,
         })
       : recent;
-    return { recent, promptInteractions };
+    // The next one on the calendar, told to the model as booked: it is often the next step.
+    const booked = await db.query.interactions.findFirst({
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), not(hasHappened())),
+      columns: recentColumns,
+      orderBy: [asc(interactions.interactionDate)],
+    });
+    return { recent, promptInteractions, booked };
   };
-  const { recent, promptInteractions } = await readInteractions();
+  const { recent, promptInteractions, booked } = await readInteractions();
 
   // What the brief could never see before: the things this relationship actually owes.
   // Loaded in parallel and each guarded, because a brief that fails because one side query
@@ -454,14 +463,15 @@ export async function generateAndStoreContactBrief(
     ...openItems.slice(0, OPEN_ITEM_LIMIT).map((i) => `- ${i.text}`),
   ];
 
-  const interactionSnippets = promptInteractions
+  const BOOKED = " · booked, has not happened yet";
+  const interactionSnippets = [...(booked ? [booked] : []), ...promptInteractions]
     .map((i) => {
       const text = (i.aiSummary || i.rawNotes || "").trim();
       if (!text) return null;
       const when = i.interactionDate
         ? new Date(i.interactionDate).toISOString().slice(0, 10)
         : "?";
-      return `[${when} · ${i.interactionType}] ${text.slice(0, 400)}`;
+      return `[${when} · ${i.interactionType}${i === booked ? BOOKED : ""}] ${text.slice(0, 400)}`;
     })
     .filter(Boolean) as string[];
 
@@ -641,7 +651,7 @@ export async function generateAndStoreContactBrief(
       dateMet: contact.dateMet,
       howMet: contact.howMet,
       notes: contact.notes,
-      interactionSnippets: interactionSnippets.map((s) =>
+      interactionSnippets: interactionSnippets.filter((s) => !s.includes(BOOKED)).map((s) =>
         clip(s.replace(/^\[[^\]]+\]\s*/, ""), 120)
       ),
     });
@@ -662,7 +672,7 @@ export async function generateAndStoreContactBrief(
   // stay in the summary. The later run owns the brief; this one steps aside.
   // ponytail: covers the interaction rows only; a tag or reminder changed mid-run still races,
   // and the page's stale-hash check repairs those on the next open.
-  if (JSON.stringify(await readInteractions()) !== JSON.stringify({ recent, promptInteractions })) {
+  if (JSON.stringify(await readInteractions()) !== JSON.stringify({ recent, promptInteractions, booked })) {
     return { summary: contact.aiSummary, standing: null, aiError };
   }
 
