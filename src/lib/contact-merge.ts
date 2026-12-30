@@ -1360,6 +1360,22 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       );
     }
 
+    // 3b. The winner's description just came back with the mark it had. Where somebody else's
+    //     summary, filled in by a merge, now stands beside it, that mark isn't true of both, and a
+    //     hash that still matched would give it back.
+    const winnerBrief = (deleted.contact_briefs as { contact_id: string; generated_at: string }[] | undefined)?.find((row) => row.contact_id === winnerId);
+    if (winnerBrief && [filled, ...others.map((other) => other.repointed[FILLED_KEY] ?? [])].some((names) => names.includes("ai_summary"))) {
+      statements.push(
+        tx.execute(sql`
+          UPDATE contact_briefs b SET mail_free = NULL, input_hash = NULL
+            FROM contacts w
+           WHERE b.contact_id = ${winnerId}::uuid AND b.user_id = ${userId}
+             AND b.generated_at = ${winnerBrief.generated_at}::timestamptz
+             AND w.id = b.contact_id AND w.user_id = b.user_id AND w.ai_summary IS NOT NULL
+        `)
+      );
+    }
+
     // 4. Undo the path compression this merge applied, so an older archive row in the chain
     //    points back at the contact that has just come back.
     const compressedIds = repointed.contact_merges ?? [];

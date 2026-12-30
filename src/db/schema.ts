@@ -1312,6 +1312,8 @@ export const userProjects = pgTable(
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    /** Whether mail was in what this was read from: 1 yes, 0 no, null not known. */
+    mailInInput: integer("mail_in_input"),
   },
   (t) => [
     index("user_projects_user_status_idx").on(t.userId, t.status),
@@ -2140,6 +2142,11 @@ export const contactBriefs = pgTable("contact_briefs", {
    * here maps to your goals".
    */
   goalFit: jsonb("goal_fit").$type<{ judged: string[]; items: { goalId: string; why: string }[] } | null>(),
+  /**
+   * 1 when this and `contacts.ai_summary` were written without anything read out of email
+   * (`lib/assistants/mail-about.ts`). Null means not known, and `descriptionsHeldBack` decides.
+   */
+  mailFree: integer("mail_free"),
 });
 
 export type RelationshipTopic = { label: string; lastDiscussedAt: string };

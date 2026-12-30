@@ -45,6 +45,7 @@ const MOCK_CONTEXT: UserDiscoveryContext = {
       lastActivityAt: new Date(),
       createdAt: new Date(),
       updatedAt: new Date(),
+      mailInInput: null,
     },
     {
       id: "proj-2",
@@ -59,6 +60,7 @@ const MOCK_CONTEXT: UserDiscoveryContext = {
       lastActivityAt: new Date(Date.now() - 90 * 86_400_000),
       createdAt: new Date(),
       updatedAt: new Date(),
+      mailInInput: null,
     },
   ],
   goals: ["Lead an engineering team building developer tools"],

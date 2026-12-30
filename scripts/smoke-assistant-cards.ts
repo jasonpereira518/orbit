@@ -37,9 +37,11 @@ import {
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
-import { heldOpportunityIds, mailReminderSql, placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
+import { mailReminderSql } from "../src/lib/assistants/mail-about";
+import { placesFor, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
 import { CARD_LINES } from "../src/lib/assistants/share-cards";
 import { isMailReminder } from "../src/lib/assistants/share-rules";
+import { heldOpportunityIds } from "../src/lib/assistants/share-saves";
 import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
 import { applyRecruiterVerdict } from "../src/lib/gmail-scan-processor";
 import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";

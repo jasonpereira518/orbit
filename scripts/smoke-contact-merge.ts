@@ -21,6 +21,8 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf, closeDb } from "../src/db";
+import { descriptionsHeldBack } from "../src/lib/assistants/share-data";
+import { generateAndStoreContactBrief } from "../src/lib/contact-brief";
 import {
   mergeContacts,
   unmergeContacts,
@@ -662,6 +664,92 @@ async function main() {
     await db.execute(sql`UPDATE contacts SET key_facts = '["Plays chess"]'::jsonb WHERE id = ${full}::uuid`);
     await unmergeContacts(USER, capped.mergeId);
     check("a fact there was no room for, typed since, is the user's own", (await facts(full)) === '["Plays chess"]', await facts(full));
+  }
+
+  // ---------------------------------------------------------------------------------
+  console.log("\nThe mark on a description written without mail, through a merge and its undo...");
+  {
+    /** Someone with a description of their own, written by the writer itself (no AI key: its plain one). */
+    const described = async (name: string, how_met: string) => {
+      const id = await newContact({ full_name: name, how_met });
+      await generateAndStoreContactBrief(USER, id, { force: true, meter: false });
+      await db.execute(sql`UPDATE contact_briefs SET input_hash = 'asked' WHERE contact_id = ${id}::uuid`);
+      return id;
+    };
+    /** Someone whose description, from before there were marks, was written from an email. */
+    const mailed = async (name: string, summary = "MAIL TEXT") => {
+      const id = await newContact({ full_name: name, ai_summary: summary });
+      await db.execute(sql`INSERT INTO interactions (user_id, contact_id, interaction_type, source, ai_summary) VALUES (${USER}, ${id}::uuid, 'email', 'gmail_activity', 'MAIL TEXT')`);
+      await db.execute(sql`INSERT INTO contact_briefs (contact_id, user_id, standing, recent_discussions) VALUES (${id}::uuid, ${USER}, 'MAIL TEXT', '[]'::jsonb)`);
+      return id;
+    };
+    const blankSummary = (id: string) => db.execute(sql`UPDATE contacts SET ai_summary = NULL WHERE id = ${id}::uuid`);
+    const state = async (id: string) => {
+      const [row] = rowsOf<{ summary: string | null; mark: number | null; hash: string | null; brief: string | null }>(await db.execute(sql`
+        SELECT c.ai_summary AS summary, b.mail_free AS mark, b.input_hash AS hash, b.standing AS brief
+          FROM contacts c LEFT JOIN contact_briefs b ON b.contact_id = c.id WHERE c.id = ${id}::uuid`));
+      return row;
+    };
+    const held = async (id: string) => (await descriptionsHeldBack(USER, [id])).has(id);
+
+    await reset();
+    {
+      const [kept, other] = [await described("Ivy Lee", "At a fair"), await mailed("Ivy Lee")];
+      check("a description written now is marked", (await state(kept)).mark === 1 && !(await held(kept)), JSON.stringify(await state(kept)));
+      await blankSummary(kept);
+      const { mergeId } = await mergeContacts(USER, kept, other);
+      const merged = await state(kept);
+      check("one filled from someone else's mail comes without a mark", merged.summary === "MAIL TEXT" && merged.brief === null && (await held(kept)), JSON.stringify(merged));
+      await unmergeContacts(USER, mergeId);
+      const [back, theirs] = [await state(kept), await state(other)];
+      check("  undone, the kept contact's own is marked as it was", back.summary === null && back.mark === 1 && back.hash === "asked" && !(await held(kept)), JSON.stringify(back));
+      check("  and the other's still isn't", theirs.brief === "MAIL TEXT" && theirs.mark === null && (await held(other)), JSON.stringify(theirs));
+    }
+
+    // Each order in which a third contact's description can be standing on the kept one.
+    for (const [what, firstSummary] of [["filled by the second merge", null], ["taking over from the first", "Theirs"]] as const) {
+      await reset();
+      const kept = await described("Ivy Lee", "At a fair");
+      await blankSummary(kept);
+      const [first, second] = [await newContact({ full_name: "Ivy Lee", ai_summary: firstSummary }), await mailed("Ivy Lee")];
+      const one = await mergeContacts(USER, kept, first);
+      const two = await mergeContacts(USER, kept, second);
+      await unmergeContacts(USER, one.mergeId);
+      const mixed = await state(kept);
+      check(`someone else's description, ${what}, takes the mark and the hash off the one brought back`,
+        mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === null && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
+      await unmergeContacts(USER, two.mergeId);
+      const alone = await state(kept);
+      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === null && alone.hash === null, JSON.stringify(alone));
+    }
+
+    await reset();
+    {
+      const [kept, other] = [await described("Ivy Lee", "At a fair"), await mailed("Ivy Lee")];
+      const own = (await state(kept)).summary;
+      await unmergeContacts(USER, (await mergeContacts(USER, kept, other)).mergeId);
+      const back = await state(kept);
+      check("a description that was never replaced keeps its mark", back.summary === own && back.mark === 1 && back.hash === "asked", JSON.stringify(back));
+
+      await blankSummary(kept);
+      const again = await mergeContacts(USER, kept, other);
+      await generateAndStoreContactBrief(USER, kept, { force: true, meter: false });
+      const written = await state(kept);
+      await unmergeContacts(USER, again.mergeId);
+      check("  and so does one written while they were merged", JSON.stringify(await state(kept)) === JSON.stringify(written) && written.mark === 1, JSON.stringify(await state(kept)));
+    }
+
+    // Merges made before the column was there: the archived description has no such key.
+    await reset();
+    {
+      const [kept, other] = [await described("Ivy Lee", "At a fair"), await mailed("Ivy Lee")];
+      const { mergeId } = await mergeContacts(USER, kept, other);
+      await db.execute(sql`UPDATE contact_merges SET deleted = jsonb_set(deleted, '{contact_briefs}',
+        (SELECT jsonb_agg(b - 'mail_free') FROM jsonb_array_elements(deleted -> 'contact_briefs') b)) WHERE id = ${mergeId}::uuid`);
+      await unmergeContacts(USER, mergeId);
+      const [back, theirs] = [await state(kept), await state(other)];
+      check("an older merge can still be undone, and both come back unmarked", back.brief !== null && back.mark === null && theirs.brief === "MAIL TEXT" && theirs.mark === null, JSON.stringify([back, theirs]));
+    }
   }
 
   // ---------------------------------------------------------------------------------

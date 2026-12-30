@@ -50,7 +50,8 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
-import { fieldsFor, mailReminderSql, peopleFor, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
+import { mailReminderSql } from "@/lib/assistants/mail-about";
+import { descriptionsHeldBack, fieldsFor, peopleFor, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
 import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
@@ -175,7 +176,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         withProse: ctx.surface === "chat",
       });
       // Words may still find someone by a held value; the value itself comes back blank.
-      return (await peopleFor(ctx.surface, userId, ranked)).map((c) => ({
+      const people = await peopleFor(ctx.surface, userId, ranked);
+      const held = ctx.surface === "chat" ? null : await descriptionsHeldBack(userId, people.map((c) => c.id));
+      return people.map((c) => ({
         id: c.id,
         name: c.fullName,
         company: c.company,
@@ -184,7 +187,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         location: c.location,
         closenessTier: c.closenessTier ?? null,
         relevance: c.relevance,
-        summary: c.aiSummary ?? null,
+        summary: held?.has(c.id) ? null : (c.aiSummary ?? null),
         notes: c.notes ?? null,
       }));
     },
@@ -255,6 +258,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const clip = (value: string | null, cap: number) =>
         value ? (Number.isFinite(cap) ? value.slice(0, cap) : value) : null;
       const summaryOf = wide ? (i: (typeof recent)[number]) => i.aiSummary : await summariesFor(userId);
+      const describe = wide || !(await descriptionsHeldBack(userId, [stored.id])).has(stored.id);
 
       return {
         id: contact.id,
@@ -267,7 +271,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         linkedinUrl: contact.linkedinUrl,
         closenessTier: contact.closenessTier,
         notes: clip(contact.notes, noteCap),
-        summary: contact.aiSummary,
+        summary: describe ? contact.aiSummary : null,
         // LinkedIn deep read: how you met, kind, overlap, topics, on both surfaces (/privacy,
         // "Assistants you connect yourself"). At most six short lines (`renderRelationshipBlock`).
         // Absent (not null) when there is nothing, so deep read off is today's shape; a failed

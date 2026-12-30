@@ -11,6 +11,8 @@ import { DEMO_SOURCE } from "@/lib/demo-data/seed";
 import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
   cardTouchesMail,
+  hasHeldFields,
+  isMailConversation,
   isMailRecruiter,
   isMailReminder,
   isMailReport,
@@ -220,6 +222,41 @@ describe("events and recruiters", () => {
       ["google_calendar", "cal:e1", null],
       [null, null, null],
     ] as const) assert.equal(loggedEventId({ source, externalId }), want, `${source} ${externalId}`);
+  });
+
+  it("counts a conversation as mail by its source, its type or its event, and leaves messages out", () => {
+    const nameable = new Set(["ours"]);
+    for (const [want, over] of [
+      [true, { source: "gmail_activity", interactionType: "email" }],
+      [true, { source: "inbound_mail", interactionType: "note" }],
+      [true, { source: null, interactionType: "email" }],
+      [true, { source: "a_new_sync", interactionType: "email" }],
+      [true, { source: "event", interactionType: "meeting", externalId: "evt:theirs:c1" }],
+      [true, { source: "capture", externalId: "evt:theirs:c1" }],
+      [true, { source: "event", interactionType: "meeting" }],
+      [false, { source: "event", interactionType: "meeting", externalId: "evt:ours:c1" }],
+      [false, { source: "email_send", interactionType: "email" }],
+      [false, { source: "gmail_activity", interactionType: "email", externalId: "email-send:1" }],
+      [false, { source: "a_new_sync", interactionType: "message" }],
+      [false, { source: "linkedin_messages", interactionType: "linkedin_message" }],
+      [false, { source: "whatsapp", interactionType: "message" }],
+      [false, { source: "ai_derived", interactionType: "reach_out" }],
+      [false, { source: "google_calendar", interactionType: "meeting" }],
+      [false, { source: "capture" }],
+      [false, { source: null }],
+    ] as const) assert.equal(isMailConversation(row(over), nameable), want, JSON.stringify(over));
+  });
+
+  it("knows a person with a held detail, blank or not", () => {
+    const at = "2026-12-01T09:00:00.000Z";
+    for (const [want, source, fieldSources] of [
+      [false, "linkedin", null],
+      [false, null, { title: { s: "user", at }, company: { s: "email_domain", at } }],
+      [true, "linkedin", { phone: { s: "signature", at } }],
+      [true, "linkedin", { title: { s: "a_new_source", at } } as unknown as FieldSources],
+      [true, "email_intel", null],
+      [true, "inbound_mail", { title: { s: "user", at } }],
+    ] as const) assert.equal(hasHeldFields({ source, fieldSources }), want, `${source} ${JSON.stringify(fieldSources)}`);
   });
 
   it("holds a recruiter unless the person logged them", () => {

@@ -32,9 +32,9 @@ import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
 import {
+  descriptionsHeldBack,
   eventTitleFor,
   fieldsFor,
-  heldOpportunityIds,
   peopleFor,
   placesFor,
   sharedBellItems,
@@ -47,6 +47,7 @@ import {
   type Shared,
 } from "@/lib/assistants/share-data";
 import { DERIVED_ORBIT_TYPE, mayNameFirm, mayQuote } from "@/lib/assistants/share-rules";
+import { heldOpportunityIds } from "@/lib/assistants/share-saves";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
@@ -756,6 +757,13 @@ export const FEATURE_TOOLS: OrbitTool[] = [
       const dossier = await loadKnowledgeDossier(userId, args.contactId);
       if (!dossier) return toolError("No contact with that id.");
       [dossier.contact] = await peopleFor(ctx.surface, userId, [dossier.contact]);
+      // One that may have been written from mail reads as if none had been.
+      if (ctx.surface === "mcp" && (await descriptionsHeldBack(userId, [args.contactId])).size > 0) {
+        dossier.contact = { ...dossier.contact, aiSummary: null, keyFacts: [] };
+        dossier.goals = { ...dossier.goals, fits: [], judged: false };
+        dossier.brief = null;
+        dossier.stale = true;
+      }
       // A discussion line quotes one conversation, so it goes out only if that one may.
       if (ctx.surface === "mcp" && dossier.brief) {
         dossier.brief.recentDiscussions = await sharedDiscussions(userId, args.contactId, dossier.brief.recentDiscussions);

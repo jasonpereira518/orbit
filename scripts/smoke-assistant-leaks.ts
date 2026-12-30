@@ -1,7 +1,7 @@
 /**
  * What Claude and ChatGPT must never be handed: text from mail, meeting transcripts and imported
- * messages, what Orbit read about a person out of their mail, and the reminders, cards, events,
- * recruiters and opportunities that came out of it. One marker is planted per kind, every MCP read
+ * messages, what Orbit read about a person out of their mail or wrote about them from it, and the
+ * reminders, cards, events, recruiters and opportunities that came out of it. One marker is planted per kind, every MCP read
  * tool is RUN with real ids, and each whole JSON answer is searched. A tool that errors fails.
  *
  * A tool with nothing to return passes the search and proves nothing. The tools that hold
@@ -36,6 +36,7 @@ import {
   recommendations,
   recruiters,
   reminders,
+  userGoals,
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
@@ -74,6 +75,11 @@ const ids = { contact: "", event: "", summit: "", mailEvent: "" };
 const markers: Record<string, string> = {};
 /** The people Orbit read something about out of mail, by the kind planted on them. */
 const people: Record<string, { id: string; name: string; email: string }> = {};
+/** People with a description Orbit wrote, by whether an assistant may read it. */
+const described = { mailed: "", marked: "", clean: "" };
+/** The parts of a description. `goalWhy` is its reason for one of the person's goals. */
+const DESCRIPTION = ["summary", "standing", "nextStep", "goalWhy", "keyFact"] as const;
+const wrote = (who: keyof typeof described, part: string) => `CANARY-${who.toUpperCase()}-${part.toUpperCase()}-7Q`;
 const QUIETLY = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
 /** Every planted interaction, newest first by `ageHours`. */
 const rows: Array<{ kind: string; id: string }> = [];
@@ -332,6 +338,9 @@ function argsFor(name: string): unknown[] {
     what_needs_attention: [{ limit: 15 }],
     get_dossier: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
   };
+  const both = Object.values(described);
+  map.search_contacts.push({ query: "Described" });
+  for (const tool of ["get_contact", "get_dossier", "get_timeline"]) map[tool].push(...both.map((id) => ({ contactId: id })));
   return map[name] ?? [{}];
 }
 
@@ -411,12 +420,34 @@ async function jobNews() {
 async function briefOn(contactId: string) {
   const db = await getDb();
   const theirs = await db.query.interactions.findMany({ where: eq(interactions.contactId, contactId) });
-  const brief = { standing: "Warm.", recentDiscussions: buildRecentDiscussions(theirs) };
+  const brief = { standing: "Warm.", recentDiscussions: buildRecentDiscussions(theirs), mailFree: 1 };
   await db.insert(contactBriefs).values({ contactId, userId: USER, ...brief }).onConflictDoUpdate({ target: contactBriefs.contactId, set: brief });
+}
+
+/** Three people Orbit described: one from mail, one with mail but marked as written without it, one with none. */
+async function describePeople() {
+  const db = await getDb();
+  const [goal] = await db.insert(userGoals).values({ userId: USER, text: "Find a mentor" }).returning();
+  for (const who of Object.keys(described) as (keyof typeof described)[]) {
+    const [person] = await db
+      .insert(contacts)
+      .values({ userId: USER, fullName: `Described ${who}`, aiSummary: wrote(who, "summary"), keyFacts: [wrote(who, "keyFact")] })
+      .returning();
+    described[who] = person.id;
+    await db.insert(interactions).values({
+      userId: USER, contactId: person.id, interactionType: who === "clean" ? "note" : "email", source: who === "clean" ? "capture" : "gmail_activity",
+      aiSummary: "x", interactionDate: new Date(Date.now() - 200 * HOUR),
+    });
+    await db.insert(contactBriefs).values({
+      contactId: person.id, userId: USER, standing: wrote(who, "standing"), nextStep: wrote(who, "nextStep"), mailFree: who === "marked" ? 1 : null,
+      goalFit: { judged: [goal.id], items: [{ goalId: goal.id, why: wrote(who, "goalWhy") }] },
+    });
+  }
 }
 
 async function clear() {
   const db = await getDb();
+  await db.delete(userGoals).where(eq(userGoals.userId, USER));
   await db.delete(reminders).where(eq(reminders.userId, USER));
   await db.delete(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
@@ -481,11 +512,13 @@ async function seed() {
   const guests = Object.values(people).map((p) => ({ fullName: p.name, email: p.email, company: null, title: null, linkedinUrl: null, xHandle: null }));
   await upsertEventAttendees(USER, summit.id, guests.map((g) => ({ ...g, identityKey: attendeeIdentityKey(g)! })), "csv");
   await jobNews();
+  await describePeople();
   // A brief that quotes every conversation, and one line about a row that does not exist.
   await db.insert(contactBriefs).values({
     contactId: contact.id,
     userId: USER,
     standing: "Warm.",
+    mailFree: 1,
     recentDiscussions: [
       ...rows.map((r) => ({ interactionId: r.id, dateIso: "2026-01-01", line: `${markers[r.kind]} discussed` })),
       { interactionId: "00000000-0000-4000-8000-000000000000", dateIso: "2026-01-01", line: "CANARY-ORPHAN-7Q" },
@@ -501,7 +534,8 @@ async function main() {
   const answers = await runEveryTool(tools);
   const neverShared = NEVER_SHARED.map((kind) => [kind, markers[kind]] as const);
   for (const { tool, text } of answers)
-    for (const [kind, marker] of neverShared) check(`${tool} never shows ${kind}`, !text.includes(marker), text.slice(0, 300));
+    for (const [kind, marker] of [...neverShared, ["a description written from mail", "CANARY-MAILED"]])
+      check(`${tool} never shows ${kind}`, !text.includes(marker), text.slice(0, 300));
 
   // --- the tools that hold conversations did return them, only without their words ---------
 
@@ -529,8 +563,8 @@ async function main() {
   check("get_timeline gives no notes text on mcp", !timeline.includes(" notes"));
 
   const listed = answer("query_interactions") as { total: number; rows: unknown[] };
-  // Each planted row, a note about each person, and the one job move.
-  const planted = rows.length + Object.keys(people).length + 1;
+  // Each planted row, a note about each person, the one job move, and one row for each described.
+  const planted = rows.length + Object.keys(people).length + 1 + Object.keys(described).length;
   check("query_interactions still lists every conversation", listed.total === planted && listed.rows.length === planted, JSON.stringify(listed).slice(0, 300));
   check(
     "query_interactions rows keep their shape",
@@ -684,6 +718,32 @@ async function main() {
       check(`  Orbit's chat still does`, chat.includes("Joined Newco"), chat.slice(0, 500));
     }
   }
+
+  // --- what Orbit wrote about them -----------------------------------------------------------
+
+  const DESCRIBED_BY: Array<[tool: string, args: (id: string) => unknown, parts: readonly string[]]> = [
+    ["search_contacts", () => ({ query: "Described" }), ["summary"]],
+    ["get_contact", (id) => ({ contactId: id }), ["summary"]],
+    ["get_dossier", (id) => ({ contactId: id }), DESCRIPTION],
+  ];
+  for (const [tool, args, parts] of DESCRIBED_BY)
+    for (const who of Object.keys(described) as (keyof typeof described)[]) {
+      const [mcp, chat] = [await call(tool, args(described[who]), "mcp"), await call(tool, args(described[who]), "chat")];
+      const shown = (text: string) => parts.filter((part) => text.includes(wrote(who, part))).join();
+      check(`${tool} gives ${who === "mailed" ? "nothing" : "all"} of the ${who} description`, shown(mcp) === (who === "mailed" ? "" : parts.join()), mcp.slice(0, 600));
+      check("  Orbit's chat still reads all of it", shown(chat) === parts.join(), chat.slice(0, 600));
+    }
+  const without = JSON.parse(await call("get_dossier", { contactId: described.mailed }, "mcp")) as Record<string, Row>;
+  check(
+    "a dossier held back reads like one with none on file",
+    without.contact.fullName === "Described mailed" && without.contact.aiSummary === null && JSON.stringify(without.contact.keyFacts) === "[]" &&
+      without.brief === null && JSON.stringify(without.goals) === JSON.stringify({ activeCount: 1, fits: [], judged: false }) && without.stale === (true as unknown),
+    JSON.stringify(without)
+  );
+  const found = (await list("search_contacts", { query: "Described" })).find((r) => r.id === described.mailed);
+  check("a search still finds them, with a blank summary", found?.summary === null, JSON.stringify(found));
+  const alone = JSON.parse(await call("get_contact", { contactId: described.mailed }, "mcp")) as Row;
+  check("get_contact still has them, with a blank summary", alone.name === "Described mailed" && alone.summary === null, JSON.stringify(alone));
 
   const answered = new Set(answers.filter((a) => !isEmpty(JSON.parse(a.text))).map((a) => a.tool));
   const empty = tools.map((t) => t.name).filter((name) => !answered.has(name));

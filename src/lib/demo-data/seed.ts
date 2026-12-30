@@ -284,6 +284,7 @@ async function seedNetwork(
       recentDiscussions: recent,
       basisInteractionId: recent[0]?.interactionId ?? null,
       model: DEMO_SOURCE,
+      mailFree: 1, // made up, so no email is behind it
     });
   }
   if (interactionRows.length) await db.insert(interactions).values(interactionRows);

@@ -146,6 +146,16 @@ export function loggedEventId(row: Pick<ConversationRow, "source" | "externalId"
   return row.source === EVENT_SOURCE || startsWithAny(CALENDAR_SOURCE_PREFIXES, row.source ?? "") ? "" : null;
 }
 
+/**
+ * Whether a conversation's words are mail, for the list in `mail-about.ts`: an email, one from a
+ * source Orbit doesn't know, or one named after an event that may not be named. Imported messages
+ * aren't mail: a description may be written from them.
+ */
+export function isMailConversation(row: Omit<ConversationRow, "aiSummary">, nameable: ReadonlySet<string>): boolean {
+  const [words, event] = [textClassOf(row), loggedEventId(row)];
+  return words === "mail" || (words === "raw" && row.interactionType === "email") || (event !== null && !nameable.has(event));
+}
+
 export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
   return textClassOf(row) === "note" && row.interactionType !== DERIVED_ORBIT_TYPE;
 }
@@ -192,6 +202,13 @@ export function sharedFields<T extends PersonRow>(person: T): T {
     if (key in out && held) out[key] = null;
   }
   return out as T;
+}
+
+/** Whether `sharedFields` holds any detail of this person. A blank one counts: its old value may have been read. */
+export function hasHeldFields({ source, fieldSources }: Pick<PersonRow, "source" | "fieldSources">): boolean {
+  const filled = Object.fromEntries(FIELD_KEYS.map((key) => [key, "filled"]));
+  const shown: PersonRow = sharedFields({ ...filled, source, fieldSources });
+  return FIELD_KEYS.some((key) => shown[key] === null);
 }
 
 /** The title `matchJobPostings` writes, around the company it names. */

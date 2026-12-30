@@ -3447,7 +3447,8 @@
     "nextStep": null,
     "model": "demo-seed",
     "inputHash": null,
-    "goalFit": null
+    "goalFit": null,
+    "mailFree": 1
   },
   "v1 me": {
     "status": 200,

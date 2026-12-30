@@ -510,12 +510,13 @@ export async function getJobChanges(userId: string, contactId: string): Promise<
 
 /**
  * One "Recent moves" line per contact for the brief and chat: the last year's moves,
- * newest first, in one query for the whole set.
+ * newest first, in one query for the whole set. `say` rewords a move's sentence, or drops it.
  */
 export async function getRecentMoveLines(
   userId: string,
   contactIds: string[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  say: (sentence: string) => string | null = (sentence) => sentence
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (!contactIds.length) return out;
@@ -535,8 +536,9 @@ export async function getRecentMoveLines(
   const byContact = new Map<string, string[]>();
   for (const r of rows) {
     const list = byContact.get(r.contactId) ?? [];
+    const line = say(jobChangeSentence(r));
     // Org names and titles came from web search: one line each, as the career line does.
-    if (list.length < 3) list.push(sanitizeProfileLine(jobChangeSentence(r)));
+    if (line && list.length < 3) list.push(sanitizeProfileLine(line));
     byContact.set(r.contactId, list);
   }
   for (const [id, list] of byContact) out.set(id, list.join("; "));
