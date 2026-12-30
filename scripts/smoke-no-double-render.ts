@@ -58,6 +58,36 @@ const SETTINGS_SAVES = [
   { path: "src/components/settings/target-companies-settings.tsx", module: "target-companies", revalidates: /^\s*revalidatePath\("\/settings"\)/m },
   { path: "src/components/settings/delete-data-dialog.tsx", module: "settings", revalidates: /^\s*revalidatePath\("\/settings"\)/m },
 ];
+/**
+ * Wave 3: everything else that refreshed after a revalidating action. `keeps` is how many
+ * refreshes the file still needs, for paths where nothing was re-rendered. `reads` are actions it
+ * imports that change nothing.
+ */
+const NO_REFRESH: { path: string; module: string; keeps?: number; reads?: string[] }[] = [
+  { path: "src/components/reminders/reminder-form-dialog.tsx", module: "reminders" },
+  { path: "src/components/reminders/reminder-card.tsx", module: "reminders", reads: ["draftFollowUpResponse"] },
+  { path: "src/components/dashboard/suggestion-row.tsx", module: "reminders" },
+  { path: "src/components/follow-up/easy-follow-up.tsx", module: "reminders" },
+  { path: "src/components/contacts/contact-follow-up-section.tsx", module: "reminders" },
+  { path: "src/components/contacts/contact-reminders-section.tsx", module: "reminders" },
+  // Kept: an Undo that found nothing to restore re-rendered nothing.
+  { path: "src/components/reminders/suggested-reminders-panel.tsx", module: "suggested-reminders", keeps: 1 },
+  // Kept: an Undo that failed.
+  { path: "src/components/contacts/contact-opportunities-section.tsx", module: "opportunities", keeps: 1 },
+  { path: "src/components/contacts/contact-profile-overview.tsx", module: "contacts" },
+  { path: "src/components/contacts/editable-fact-list.tsx", module: "contacts" },
+  // Kept: a delete that failed puts the row back and re-reads the list.
+  { path: "src/components/contacts/contacts-list.tsx", module: "contacts", keeps: 1, reads: ["listContactsPage"] },
+  { path: "src/components/radar/use-recommendation-actions.ts", module: "radar" },
+];
+/** Actions that leave revalidating to the function they hand the work to, which is checked too. */
+const DELEGATES: Record<string, { to: string; file: string }> = {
+  moveReminderToList: { to: "updateReminder", file: "src/actions/reminders.ts" },
+  clearContactFollowUp: { to: "clearContactFollowUpForUser", file: "src/lib/reminder-writes.ts" },
+  setOpportunityStatus: { to: "updateOpportunity", file: "src/actions/opportunities.ts" },
+  updateContact: { to: "updateContactForUser", file: "src/lib/contact-writes.ts" },
+};
+const REVALIDATES = /\brevalidate(?:Path|PathIfRequestScoped|ReminderPaths|Radar)\(|\bafterWrite\(/;
 
 console.log("Client: no second render after a revalidating action...");
 {
@@ -109,6 +139,10 @@ console.log("Client: no second render after a revalidating action...");
   check("reminders page: resync reads both", /router\.refresh\(\)/.test(resync) && /refreshCounts\(\)/.test(resync));
   for (const path of [...DASHBOARD_REMINDER_BUTTONS, ...SETTINGS_SAVES.map((s) => s.path)]) {
     check(`${path}: no refresh after its action`, !REFRESHES.test(read(path)));
+  }
+  for (const { path, keeps = 0 } of NO_REFRESH) {
+    const n = (read(path).match(/router\.refresh\(|\brefresh:/g) ?? []).length;
+    check(`${path}: ${keeps ? "refreshes only where nothing was re-rendered" : "no refresh after its actions"}`, n === keeps, `${n} refreshes, ${keeps} expected`);
   }
 }
 
@@ -201,6 +235,20 @@ console.log("\nServer: the actions still revalidate the page those components li
     check(`${path}: its actions are found`, called.length > 0);
     for (const name of called) {
       check(`${name} revalidates /settings (else restore the refresh in ${path})`, revalidates.test(fnBody(actions, name)));
+    }
+  }
+
+  for (const { path, module, reads = [] } of NO_REFRESH) {
+    const file = `src/actions/${module}.ts`;
+    const called = actionsFrom(read(path), `@/actions/${module}`).filter((n) => !reads.includes(n));
+    check(`${path}: its actions are found`, called.length > 0);
+    for (const name of called) {
+      const body = fnBody(read(file), name);
+      const via = DELEGATES[name];
+      const ok = via
+        ? body.includes(`${via.to}(`) && REVALIDATES.test(fnBody(read(via.file), via.to))
+        : REVALIDATES.test(body);
+      check(`${name} revalidates (else restore the refresh in ${path})`, ok);
     }
   }
 }

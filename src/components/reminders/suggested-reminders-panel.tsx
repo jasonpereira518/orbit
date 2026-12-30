@@ -1,8 +1,8 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { PriorityChip } from "@/components/reminders/priority-chip";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
 import { Check, ChevronDown, ChevronUp, Pencil, Sparkles, X } from "lucide-react";
 import { runToastAction } from "@/lib/toast";
@@ -128,11 +128,12 @@ function SuggestionRow({
         },
         success: label,
         failure,
-        refresh: () => router.refresh(),
         undo: undo
           ? () => async () => {
               const result = await undo();
               if (result.restored) onRestored();
+              // Nothing was restored, so nothing was re-rendered: show what it is now.
+              else router.refresh();
               return result;
             }
           : undefined,

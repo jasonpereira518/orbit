@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
 import { Pencil } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -38,7 +37,6 @@ export function ContactRemindersSection({
 }: {
   reminders: ContactReminder[];
 }) {
-  const router = useRouter();
   const [editing, setEditing] = useState<ContactReminder | null>(null);
   const [note, setNote] = useState("");
   const [pending, start] = useGuardedTransition();
@@ -58,7 +56,6 @@ export function ContactRemindersSection({
         });
         toast.success(trimmed ? "Note saved" : "Note cleared");
         setEditing(null);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "That note didn’t save — try again?")

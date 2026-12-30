@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { Check, Pencil, Plus, X } from "lucide-react";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -48,7 +47,6 @@ export function EditableFactList({
   addLabel: string;
   items: string[];
 }) {
-  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<string[]>(items);
   const [pending, start] = useGuardedTransition();
@@ -67,7 +65,6 @@ export function EditableFactList({
         await updateContact(contactId, { [field]: next });
         setEditing(false);
         toast.success(`${title} saved`);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, `Couldn’t save those ${title.toLowerCase()} — try again?`)
