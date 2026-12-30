@@ -40,6 +40,11 @@ on Vercel only; CI still runs both. A preview build also runs the migration with
 previews share one database and a sibling branch's newer schema stamp would otherwise hide this
 branch's DDL.
 
+**Build killed with SIGKILL / "Out of Memory".** Redeploy from the dashboard with "Use existing
+Build Cache" unticked. If that is killed too, the app has outgrown the 8 GB build machine and the
+fix is a smaller build, not another retry. Turbopack's build cache is off on Vercel for this reason
+(`turbopackFileSystemCacheForBuild` in `next.config.ts`).
+
 **Previews are skipped when nobody would open them.** Hobby allows 100 deployments a day
 (cancelled and failed builds count), and every retained deployment's function bundles count
 against Functions Storage. Vercel's Ignored Build Step (`vercel.json` →
