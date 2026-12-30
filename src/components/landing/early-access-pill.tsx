@@ -13,7 +13,7 @@ const MARK_IF_JOINED = `try{if(localStorage.getItem(${JSON.stringify(PASS_SEEN_K
 
 /**
  * Bottom-left nudge to the /interest waitlist; hidden on a device that already joined,
- * and while the finale (#cta) is on screen, where it sat on top of the closing buttons.
+ * and while the closing section is on screen, where it sat on top of the closing buttons.
  *
  * Rendered in the server HTML. It used to render nothing until an effect had read
  * localStorage after hydration, and as the last large element to appear it WAS the
@@ -28,10 +28,10 @@ export function EarlyAccessPill() {
   }, []);
 
   useEffect(() => {
-    const cta = document.getElementById("cta");
-    if (!cta) return;
-    const io = new IntersectionObserver(([entry]) => setAtCta(entry.isIntersecting));
-    io.observe(cta);
+    const closing = document.getElementById("cta")?.closest("section");
+    if (!closing) return;
+    const io = new IntersectionObserver((reports) => setAtCta(reports.at(-1)!.isIntersecting));
+    io.observe(closing);
     return () => io.disconnect();
   }, []);
 

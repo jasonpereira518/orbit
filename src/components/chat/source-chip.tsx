@@ -16,9 +16,9 @@ const CHIP =
 
 /**
  * A `[eN]` marker in an answer, rendered as a small numbered chip. Hovering or clicking it
- * fetches the snippet behind it live — nothing about the source is on the wire until then,
- * and a deleted or edited note reads as "removed" or shows what it says today rather than a
- * stale copy written down when the answer was.
+ * fetches the snippet behind it live — nothing about the source is on the wire until then.
+ * It opens the words the answer was shown; a deleted note reads as "removed", and one edited
+ * since says so.
  *
  * Without `messageId` (the answer is still streaming, so there is no saved row to read the
  * source from yet) it is the same chip, numbered, with nothing to open.
@@ -82,6 +82,20 @@ function LiveSourceChip({ messageId, id, number }: { messageId: string; id: stri
   );
 }
 
+const SOURCE_NOUN = { interaction: "note", contact: "profile", meeting: "meeting" } as const;
+
+/** Said above the words, so what a source says now is never taken for what the answer used. */
+function ChangeLine({ snippet }: { snippet: Extract<Snippet, { found: true }> }) {
+  if (snippet.kind === "email_event" || !snippet.change) return null;
+  const noun = SOURCE_NOUN[snippet.kind];
+  const line = {
+    edited: `This ${noun} has changed since this answer. It still says:`,
+    partly: `Some of what this answer read in this ${noun} is no longer there. It still says:`,
+    gone: `The words behind this answer are no longer in this ${noun}.${snippet.snippet ? " It now says:" : ""}`,
+  }[snippet.change];
+  return <p className="text-muted-foreground">{line}</p>;
+}
+
 /** What a found citation shows: who or what, when, the words, and a way to the source. Pure, so it renders without a popover. */
 export function EvidenceSnippetBody({ snippet }: { snippet: Extract<Snippet, { found: true }> }) {
   return (
@@ -94,7 +108,7 @@ export function EvidenceSnippetBody({ snippet }: { snippet: Extract<Snippet, { f
             <ContactAvatar
               contactId={snippet.contactId}
               fullName={snippet.contactName ?? ""}
-              profileImageUrl={null}
+              profileImageUrl={"photoUrl" in snippet ? snippet.photoUrl : null}
               size="sm"
               className="size-6 shrink-0"
             />
@@ -111,6 +125,7 @@ export function EvidenceSnippetBody({ snippet }: { snippet: Extract<Snippet, { f
         </p>
       )}
       {snippet.kind === "email_event" && <p className="text-muted-foreground">{snippet.date} · Email</p>}
+      <ChangeLine snippet={snippet} />
       {snippet.snippet && <p className="leading-relaxed text-foreground">{snippet.snippet}</p>}
       {snippet.kind === "email_event" && snippet.quote && (
         <p className="border-l-2 border-border pl-2 leading-relaxed text-muted-foreground">In the email: “{snippet.quote}”</p>

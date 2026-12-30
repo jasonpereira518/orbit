@@ -11,11 +11,14 @@ import { emailAvatars, linkedinAvatars, rateLimitBuckets } from "@/db/schema";
 import { deleteSharedAvatarBlob } from "@/lib/avatar-blob";
 import {
   AvatarSourceRateLimitError,
+  avatarSourceDailyLimit,
   downloadAndPersistSharedAvatar,
   hasBlobStorage,
+  hasMicrolinkApiKey,
 } from "@/lib/contact-avatar";
 import { LINKEDIN_HOST_RE, emailAvatarKeySql } from "@/lib/contact-avatar-sql";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { AVATAR_POOL_FILL_INTERACTIVE_RESERVE } from "@/lib/avatar-schedule";
 import {
   adoptSharedPhoto,
   getSharedAvatar,
@@ -24,14 +27,14 @@ import {
 } from "@/lib/shared-avatars";
 
 /** Slugs resolved per hourly run. The shared Unavatar/Microlink allowance is the real cap. */
-export const SHARED_AVATAR_FILL_PER_RUN = 20;
+const SHARED_AVATAR_FILL_PER_RUN = 20;
 /** Rows removed per statement, and statements per run. */
 export const SHARED_AVATAR_SWEEP_BATCH = 200;
 const SWEEP_MAX_BATCHES = 10;
 /** `sharedEmailKey`'s printable-ASCII rule in SQL, so the fill never picks a key JS refuses. */
 const SHAREABLE_EMAIL_SQL = "^[!-~]+@[!-~]+$";
-/** The fill stops while the app-wide allowance of either source has fewer than this left. */
-export const SHARED_FILL_RESERVE = 10;
+/** The fill stops a source while its app-wide allowance has at most this left (interactive reserve). */
+export const SHARED_FILL_RESERVE = AVATAR_POOL_FILL_INTERACTIVE_RESERVE;
 /** Wall-clock ceiling on one fill run. */
 export const SHARED_FILL_BUDGET_MS = 20_000;
 
@@ -83,7 +86,10 @@ async function bucketLeft(bucket: string, policy: { limit: number; windowSec: nu
 
 /** Lookups left today in an app-wide source allowance (`consumeBucket`'s window rule). */
 export function sharedAllowanceLeft(source: "unavatar" | "microlink"): Promise<number> {
-  return bucketLeft(`avatarSource.shared:${source}`, RATE_LIMITS.avatarSourceShared);
+  return bucketLeft(`avatarSource.shared:${source}`, {
+    limit: avatarSourceDailyLimit(source),
+    windowSec: RATE_LIMITS.avatarSourceShared.windowSec,
+  });
 }
 
 /** Lookups left today under the background fill's own daily cap (`avatarFill`). */
@@ -106,23 +112,83 @@ export async function fillSharedAvatars(
   const out = { found: 0, missed: 0, deferred: false };
   if (!hasBlobStorage()) return out;
   const db = await getDb();
-  const result = await db.execute(sql`
-    SELECT c.linkedin_slug AS slug
-      FROM contacts c
-     WHERE c.linkedin_slug IS NOT NULL
-       AND c.linkedin_url ~* ${LINKEDIN_HOST_RE}
-       AND NOT EXISTS (SELECT 1 FROM linkedin_avatars la WHERE la.slug = c.linkedin_slug)
-     GROUP BY c.linkedin_slug
-     ORDER BY count(*) DESC, c.linkedin_slug
+
+  // Priority A: never-tried slugs, multi-account first, interleaved round-robin across users
+  // so one large import never starves smaller accounts.
+  const passA = await db.execute(sql`
+    WITH slug_owners AS (
+      SELECT c.linkedin_slug AS slug,
+             count(DISTINCT c.user_id)::int AS owner_count,
+             min(c.user_id) AS primary_user,
+             min(CASE c.closeness_tier WHEN 'inner' THEN 0 WHEN 'close' THEN 1 WHEN 'warm' THEN 2 WHEN 'dormant' THEN 3 ELSE 4 END) AS tier_rank
+        FROM contacts c
+       WHERE c.linkedin_slug IS NOT NULL
+         AND c.linkedin_url ~* ${LINKEDIN_HOST_RE}
+         AND NOT EXISTS (SELECT 1 FROM linkedin_avatars la WHERE la.slug = c.linkedin_slug)
+       GROUP BY c.linkedin_slug
+    ),
+    ranked AS (
+      SELECT slug, owner_count, tier_rank,
+             row_number() OVER (PARTITION BY primary_user ORDER BY owner_count DESC, tier_rank ASC, slug ASC) AS user_turn
+        FROM slug_owners
+    )
+    SELECT slug, owner_count
+      FROM ranked
+     ORDER BY CASE WHEN owner_count >= 2 THEN 0 ELSE 1 END,
+              owner_count DESC,
+              user_turn ASC,
+              tier_rank ASC,
+              slug ASC
      LIMIT ${limit}
   `);
+  let linkedInCandidates = rowsOf<{ slug: string; owner_count: number }>(passA);
+
+  // Priority B: due negative retries (lowest miss count & most-shared first).
+  if (linkedInCandidates.length < limit) {
+    const remaining = limit - linkedInCandidates.length;
+    const passB = await db.execute(sql`
+      SELECT la.slug, count(DISTINCT c.user_id)::int AS owner_count
+        FROM linkedin_avatars la
+        JOIN contacts c ON c.linkedin_slug = la.slug AND c.linkedin_url ~* ${LINKEDIN_HOST_RE}
+       WHERE la.blocked_at IS NULL
+         AND la.image_url IS NULL
+         AND (la.next_check_at IS NULL OR la.next_check_at <= now())
+       GROUP BY la.slug, la.check_misses, la.next_check_at
+       ORDER BY la.check_misses ASC, owner_count DESC, la.next_check_at ASC NULLS FIRST, la.slug ASC
+       LIMIT ${remaining}
+    `);
+    linkedInCandidates = [...linkedInCandidates, ...rowsOf<{ slug: string; owner_count: number }>(passB)];
+  }
+
+  // Priority C: due stale refreshes — ONLY when no new empty slugs or due retries exist.
+  if (linkedInCandidates.length === 0) {
+    const passC = await db.execute(sql`
+      SELECT la.slug, count(DISTINCT c.user_id)::int AS owner_count
+        FROM linkedin_avatars la
+        JOIN contacts c ON c.linkedin_slug = la.slug AND c.linkedin_url ~* ${LINKEDIN_HOST_RE}
+       WHERE la.blocked_at IS NULL
+         AND la.image_url IS NOT NULL
+         AND la.next_check_at IS NOT NULL
+         AND la.next_check_at <= now()
+       GROUP BY la.slug, la.next_check_at
+       ORDER BY owner_count DESC, la.next_check_at ASC, la.slug ASC
+       LIMIT ${limit}
+    `);
+    linkedInCandidates = rowsOf<{ slug: string; owner_count: number }>(passC);
+  }
+
   const deadline = Date.now() + SHARED_FILL_BUDGET_MS;
-  for (const { slug } of rowsOf<{ slug: string }>(result)) {
+  for (const { slug, owner_count } of linkedInCandidates) {
     if (Date.now() > deadline) break;
     try {
-      const left = await Promise.all([sharedAllowanceLeft("unavatar"), sharedAllowanceLeft("microlink")]);
-      // This lookup spends one (two on a Unavatar miss), so stop at the reserve, not below it.
-      if (Math.min(...left) <= SHARED_FILL_RESERVE) {
+      // Independent per-source checks: exhausting Microlink must NOT halt Unavatar (or vice versa).
+      const [unavatarLeft, microlinkLeft] = await Promise.all([
+        sharedAllowanceLeft("unavatar"),
+        sharedAllowanceLeft("microlink"),
+      ]);
+      const unavatarOk = unavatarLeft > SHARED_FILL_RESERVE;
+      const microlinkOk = hasMicrolinkApiKey() || microlinkLeft > SHARED_FILL_RESERVE;
+      if (!unavatarOk && !microlinkOk) {
         out.deferred = true;
         break;
       }
@@ -131,7 +197,12 @@ export async function fillSharedAvatars(
         `shared:${slug}`,
         `https://www.linkedin.com/in/${slug}`,
         // Hashed: the id becomes part of a bucket key, and a slug is user-controlled text.
-        `system:avatar-fill:${createHash("sha256").update(slug).digest("hex").slice(0, 16)}`
+        `system:avatar-fill:${createHash("sha256").update(slug).digest("hex").slice(0, 16)}`,
+        {
+          skipUnavatar: !unavatarOk,
+          skipMicrolink: !microlinkOk,
+          ownerCount: owner_count,
+        }
       );
       if (got) out.found += 1;
       else out.missed += 1;
@@ -142,7 +213,8 @@ export async function fillSharedAvatars(
     }
   }
 
-  // The email pool: Gravatar is free and unmetered, so only the run's limit and clock apply.
+  // The email pool: Gravatar/Libravatar are free and unmetered, so fill a larger batch independently.
+  const emailLimit = Math.max(limit, 100);
   const emails = await db.execute(sql`
     SELECT ${emailAvatarKeySql} AS key
       FROM contacts
@@ -150,8 +222,8 @@ export async function fillSharedAvatars(
        AND btrim(contacts.email) ~ ${SHAREABLE_EMAIL_SQL}
        AND NOT EXISTS (SELECT 1 FROM email_avatars ea WHERE ea.email_hash = ${emailAvatarKeySql})
      GROUP BY 1
-     ORDER BY count(*) DESC, 1
-     LIMIT ${limit}
+     ORDER BY count(DISTINCT user_id) DESC, count(*) DESC, 1
+     LIMIT ${emailLimit}
   `);
   for (const { key } of rowsOf<{ key: string }>(emails)) {
     if (Date.now() > deadline) break;

@@ -391,6 +391,8 @@ Events marked **(exists)** already have a row somewhere and need no new write; t
 | event | actor | fires at | key properties |
 |---|---|---|---|
 | `error_shown` | system | the error boundaries (`ErrorFallback`, `global-error.tsx`) via `src/lib/client-events.ts` → `/api/p/v` kind `event` (allow-listed); toasts not wired | where (fixed per boundary), error_kind (`chunk_load`, `network`, `server`, `render`, `unknown`) |
+| `constellation_opened` | system | `src/lib/graph/open-report.ts` via `client-events.ts` → `/api/p/v` kind `event`, once per /graph open | viewport, size (bucket), cold, warp, data_to_paint_ms, paint_to_interactive_ms |
+| `constellation_recovered` | system | `src/components/graph/constellation-modules.ts` via `client-events.ts` | kind (`chunk_retry`, `stale_reload`) |
 | `sync_failed` | system | connector sync runners (`src/lib/sync-*.ts`, `calendar-sync.ts`, `gmail-scan-processor.ts`) | provider, error_kind |
 | `email_send_failed` | system | `src/lib/email/*` providers | provider, kind |
 | `feedback_submitted` (exists as row) | user | `src/lib/feedback-submission.ts` `createFeedbackSubmission` | feedback_id, category (new), sentiment (new), page route |

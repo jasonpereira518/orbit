@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import { briefOf, companyFromEmail, guestSubject, type GuestBrief } from "@/lib/guest-profiles";
 import { listUpcomingEvents, relinkEvents, type CalendarEventRow } from "@/lib/calendar-events";
+import { eventDays } from "@/lib/calendar-free";
 import { resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 import { lastSeriesMeeting, loadMeetingSelf } from "@/lib/meeting-sessions";
 import { matchContactsByName } from "@/lib/chat-lanes";
@@ -33,8 +34,9 @@ import { extractEventLinks, platformOf } from "@/lib/events/platforms";
 import { canonicalEventKey } from "@/lib/events/discovery/keys";
 import { combineResolutions, resolveAliases } from "@/lib/events/discovery/aliases";
 import type { AliasKey } from "@/lib/events/discovery/types";
-import { attendedEventFilter, getEventForUser, listRosterForUser } from "@/lib/events/store";
+import { attendedEventFilter, dayOnlyEventEnd, getEventForUser, listRosterForUser } from "@/lib/events/store";
 import { whoToTalkTo, type WhoToTalkToRow } from "@/lib/events/who-to-talk-to";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 import { isHandle } from "@/lib/contact-name-guess";
 export { isHandle };
@@ -125,7 +127,7 @@ export function eventView(e: CalendarEventRow, tz: string) {
   return {
     eventId: e.id,
     title: e.title,
-    day: ymdInZone(e.startAt, tz),
+    day: eventDays(e, tz).first,
     start: e.allDay ? "all day" : when.format(e.startAt),
     end: e.endAt && !e.allDay ? when.format(e.endAt) : null,
     timeZone: tz,
@@ -676,15 +678,16 @@ const UNLOGGED_EVENT_WITHIN_MS = 36 * 3_600_000;
 /**
  * The event that ended in the last day and a half with nobody logged as met and no debrief
  * started — "How was it? Log who you met". An event with no end time is taken to run three
- * hours. One indexed read (`events_user_starts_idx`).
+ * hours, and one that is only a day to run until that day is over for the user. One indexed read (`events_user_starts_idx`).
  */
 export async function lastUnloggedEvent(
   userId: string,
-  now: Date
+  now: Date,
+  tz?: string
 ): Promise<{ eventId: string; title: string; endIso: string } | null> {
   const db = await getDb();
   const since = new Date(now.getTime() - UNLOGGED_EVENT_WITHIN_MS);
-  const ended = sql`COALESCE(e.ends_at, e.starts_at + interval '3 hours')`;
+  const ended = sql`COALESCE(${dayOnlyEventEnd(tz ?? (await viewerTimeZone(userId)))}, e.ends_at, e.starts_at + interval '3 hours')`;
   const rows = rowsOf<{ id: string; title: string; ended: Date | string }>(
     await db.execute(sql`
       SELECT e.id, e.title, ${ended} AS ended

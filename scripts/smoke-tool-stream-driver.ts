@@ -125,7 +125,7 @@ async function main() {
   console.log("\nAnthropic: each round's request reads the previous round's prefix from cache");
   {
     const base = {
-      model: "claude-sonnet-4-5",
+      model: "claude-haiku-5-5",
       maxOutputTokens: 1000,
       temperature: 0.3,
       system: "You answer from the user's network.",
@@ -139,6 +139,7 @@ async function main() {
     );
     check("the top-level breakpoint caches the growing conversation", round.cache_control?.type === "ephemeral");
     check("two breakpoints, under the four a request may carry", JSON.stringify(round).split('"cache_control"').length - 1 === 2);
+    check("a model that always thinks gets room to, so the answer is not cut short", anthropicRoundParams({ ...base, model: "claude-sonnet-5-6", noTools: false }).max_tokens === 17_000 && round.max_tokens === 1000);
     const last = anthropicRoundParams({ ...base, noTools: true });
     check(
       "the tools-off round keeps the same tools and system, so it still reads that cache",

@@ -107,8 +107,11 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // never shows an imported conversation's text. Notion: read-only, only what the person shares on
 // Notion's consent screen, a picked page's text through capture, and a chosen people database's
 // mapped columns, filling blanks only.
-export const TERMS_VERSION = "2026-12-19";
-export const LEGAL_LAST_UPDATED = "December 19, 2026";
+// 2026-12-21 (free automatic photo lookups): Libravatar (one-way SHA-256 email hash),
+// Bluesky, Mastodon, GitHub profile URLs, personal website JSON-LD Person metadata, and
+// Unavatar X handle fallback. Social/website and extension photos stay strictly per-account.
+export const TERMS_VERSION = "2026-12-21";
+export const LEGAL_LAST_UPDATED = "December 21, 2026";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.

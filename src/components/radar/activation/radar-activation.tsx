@@ -1,5 +1,6 @@
 "use client";
 
+import { OrbitLoader } from "@/components/brand/orbit-loader";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
@@ -79,9 +80,7 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
       <div ref={heroRef} className="relative h-[22rem] sm:h-[26rem]">
         <ActivationHeroCanvas nodes={nodes} hidden={phase === "landing"} />
         {phase === "landing" && (
-          <p role="status" className="absolute inset-0 flex items-center justify-center font-heading text-lg text-muted-foreground">
-            Building your first plan…
-          </p>
+          <OrbitLoader size="lg" label="Building your first plan…" className="absolute inset-0 justify-center" />
         )}
       </div>
       <div className="space-y-3 px-6 py-6 text-center">

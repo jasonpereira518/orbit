@@ -216,6 +216,21 @@ async function main() {
       (await dispatchEmailSend(h.id)) === "sent" && (await row(h.id)).providerMessageId === "pm-found" && sent.length === before
     );
 
+    // --- canceling one that may have gone out: it stops, but nobody is told that nothing went out
+    next = ["ambiguous"];
+    const mc = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(mc.id);
+    const mayHave = await cancelEmailSend(USER, mc.id);
+    check("cancel after an ambiguous attempt says maybe_sent", mayHave === "maybe_sent", mayHave);
+    check("  and the row stops", (await row(mc.id)).status === "canceled");
+    const mayHaveAgain = await cancelEmailSend(USER, mc.id);
+    check("  a second cancel says the same", mayHaveAgain === "maybe_sent", mayHaveAgain);
+    next = ["transient"];
+    const tc = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(tc.id);
+    const definitely = await cancelEmailSend(USER, tc.id);
+    check("cancel after a definite failure still says canceled", definitely === "canceled", definitely);
+
     // --- lease lapse
     const l = await must(enqueueEmail(USER, base));
     await db.execute(
@@ -228,6 +243,64 @@ async function main() {
       sql`UPDATE email_sends SET status = 'sending', claimed_by = gen_random_uuid(), lease_until = now() + interval '1 minute', attempts = 1 WHERE id = ${held.id}::uuid`
     );
     check("a live lease is not stolen", (await dispatchEmailSend(held.id)) === "not_claimable");
+
+    // --- a send that kills its function every time (never settles) gives up like any other
+    const k = await must(enqueueEmail(USER, base));
+    await db.execute(
+      sql`UPDATE email_sends SET status = 'sending', claimed_by = gen_random_uuid(), lease_until = now() - interval '1 second', attempts = 5 WHERE id = ${k.id}::uuid`
+    );
+    const beforeKiller = sent.length;
+    found = "miss";
+    check("a sixth attempt is not made", (await dispatchEmailSend(k.id)) === "failed" && sent.length === beforeKiller, `${sent.length - beforeKiller} more sent`);
+    check("…and the row says why", (await row(k.id)).failureKind === "exhausted", String((await row(k.id)).failureKind));
+
+    // --- an attempt cut off before it settled may have reached them: never sent again blind
+    await resetBucket();
+    /** An email whose first attempt was killed mid-send: still `sending`, no failure recorded, lease gone. */
+    const cutOff = async () => {
+      const { id } = await must(enqueueEmail(USER, base));
+      await db.execute(
+        sql`UPDATE email_sends SET status = 'sending', claimed_by = gen_random_uuid(), lease_until = now() - interval '1 second', attempts = 1 WHERE id = ${id}::uuid`
+      );
+      return id;
+    };
+    const stateOf = async (id: string) => {
+      const r = await row(id);
+      return `${r.status}/${r.failureKind}`;
+    };
+    next = [];
+    const beforeCut = sent.length;
+    const cut = await cutOff();
+    found = "unknown";
+    await dispatchEmailSend(cut);
+    check("cut off + unknown Sent → failed as ambiguous", (await stateOf(cut)) === "failed/ambiguous", await stateOf(cut));
+    check("…without calling the provider again", sent.length === beforeCut, `${sent.length - beforeCut} more sent`);
+
+    const beforeHit = sent.length;
+    const cutHit = await cutOff();
+    found = "hit";
+    await dispatchEmailSend(cutHit);
+    check("cut off + found in Sent → sent without resending", (await stateOf(cutHit)) === "sent/null" && sent.length === beforeHit, await stateOf(cutHit));
+
+    const beforeMiss = sent.length;
+    const cutMiss = await cutOff();
+    found = "miss";
+    next = ["transient"];
+    await dispatchEmailSend(cutMiss);
+    check("cut off + Sent miss + transient failure → retry, still ambiguous", (await stateOf(cutMiss)) === "queued/ambiguous", await stateOf(cutMiss));
+    await makeDue(cutMiss);
+    found = "unknown";
+    await dispatchEmailSend(cutMiss);
+    check("…so an unreadable Sent stops the next one too", (await stateOf(cutMiss)) === "failed/ambiguous" && sent.length === beforeMiss, await stateOf(cutMiss));
+
+    // The other side of the rule: a failure that settled as definite is safe to send again.
+    const beforeDefinite = sent.length;
+    next = ["transient"];
+    const definite = await must(enqueueEmail(USER, base));
+    await dispatchEmailSend(definite.id);
+    await makeDue(definite.id);
+    await dispatchEmailSend(definite.id);
+    check("a definite failure + unknown Sent still sends", (await stateOf(definite.id)) === "sent/null" && sent.length === beforeDefinite + 1, await stateOf(definite.id));
 
     // --- idempotency
     await resetBucket();
@@ -306,6 +379,14 @@ async function main() {
     check("claim leases on the DB clock", src.includes("lease_until = now() +"));
     check("claim takes lapsed leases only", src.includes("status = 'sending' AND lease_until < now()"));
     check("outbox never imports next/server directly", !/from "next\/server"/.test(src));
+    // The drain runs every half hour and stops 30s before its budget ends. It had 40s, so ten
+    // seconds of sending per run; anything else due waited for the next one.
+    const route = readFileSync("src/app/api/email/drain/route.ts", "utf8");
+    const seconds = Number(/maxDuration = (\d+)/.exec(route)?.[1]);
+    const budget = Number(/budgetMs: ([\d_]+)/.exec(route)?.[1]?.replaceAll("_", "")) / 1000;
+    check("the scheduled drain has minutes to send in, not seconds", budget - 30 >= 180, `${budget - 30}s`);
+    // The last send may start 30s before the budget ends and take 60s with files, plus the read.
+    check("…and room to finish the last one", seconds - budget >= 45, `${seconds - budget}s`);
   } finally {
     setProviderOverride("gmail", null);
     setProviderOverride("outlook", null);

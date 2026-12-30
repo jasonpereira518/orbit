@@ -1,4 +1,5 @@
 import { cancelBatchJobsFor } from "@/lib/ai-batch";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { reportError } from "@/lib/report-error";
 import { retireStripeCustomer } from "@/lib/stripe-customer-retire";
@@ -42,6 +43,7 @@ import {
   chatThreads,
   orbitVoiceSessions,
   closenessCohorts,
+  constellationVersions,
   companies,
   connectorConnections,
   connectorOutbox,
@@ -778,6 +780,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
         )
       );
       await db.delete(contacts).where(eq(contacts.userId, userId));
+      contactCountChanged(userId);
       // Cascades from `companies`, and deleted explicitly for the same reason as the
       // duplicate-prevention rows above — it carries its own `user_id`. It's also a
       // statement of intent — where this person wants to work — which is not something to
@@ -945,6 +948,10 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
       })
     : undefined;
   await db.delete(userSettings).where(eq(userSettings.userId, userId));
+  // The constellation's change counter (`constellation_versions`). Kept by triggers on the
+  // contacts, tags and goals the steps before this one deleted, each of which moved it, so it
+  // goes last: deleted any earlier, those deletes would have written it straight back.
+  await db.delete(constellationVersions).where(eq(constellationVersions.userId, userId));
   if (preserved) {
     await db.insert(userSettings).values({ userId, ...preserved });
   }
