@@ -500,9 +500,14 @@
      by `cosmo/cosmo-root.tsx`. 0px when Cosmo is off or hidden. */
   --orbit-cosmo-height: 0px;
 
-  /* Where the job widget starts: above Cosmo. */
-  --orbit-stack-bottom: calc(
-    var(--orbit-corner-bottom) + var(--orbit-cosmo-height)
+  /* How far the Capture circle stands above the tab bar's band (1.125rem) and 4px to spare.
+     0 where there is no bar. */
+  --orbit-capture-rise: 1.375rem;
+
+  /* Where the job widget starts: above Cosmo, and on phones clear of the Capture circle. */
+  --orbit-stack-bottom: max(
+    calc(var(--orbit-corner-bottom) + var(--orbit-cosmo-height)),
+    calc(var(--orbit-bottom-nav) + var(--orbit-capture-rise))
   );
 
   /* Toasts stack ABOVE the job widget, never on it. */
@@ -542,6 +547,7 @@
     --orbit-toast-right: calc(var(--orbit-corner-right) + var(--orbit-corner-shift));
     /* The nav is `md:hidden`, so there is no band to avoid. */
     --orbit-bottom-nav: 0px;
+    --orbit-capture-rise: 0px;
   }
 }
 
@@ -3252,6 +3258,20 @@ html [data-sonner-toaster] {
     ) {
     --y: translateY(0) scale(0.98);
   }
+}
+
+/* Sonner paints the close button black in dark, from an unlayered rule that no class can beat,
+   so it is restated here for both themes: clear at rest, the accent under the pointer. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button]:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-foreground);
 }
 
 /* The content column scrolls once a message outgrows `max-h-40`. Keep that
