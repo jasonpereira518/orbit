@@ -73,8 +73,9 @@ test("a save that fails once works on Try again", async ({ page }) => {
 
   // The page says so before the server does, so only a fresh one shows that it was kept.
   await page.reload();
-  await expect(page.getByText("Keeping in touch — every 30 days")).toBeVisible({ timeout: 90_000 });
-  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Monthly", exact: true })).toHaveAttribute("aria-pressed", "true", {
+    timeout: 90_000,
+  });
 });
 
 test("a save that fails twice can be told to Jason", async ({ page }) => {

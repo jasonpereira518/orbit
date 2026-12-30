@@ -445,6 +445,7 @@ export default async function ContactDetailPage({
         <ContactFollowUpSection
           contactId={contact.id}
           nextFollowUpAt={contact.nextFollowUpAt}
+          keepInTouchDays={contact.cadenceDays}
           details={{
             email: Boolean(contact.email?.trim()),
             linkedin: Boolean(contact.linkedinUrl?.trim()),
