@@ -42,9 +42,11 @@ const NOTE = "orbit:quiet-retry";
 /** The last retry of each page. */
 const retries = new Map<string, Retry>();
 
-function markOf({ digest, name, message }: Failure): Mark {
+function markOf(error: unknown): Mark {
+  // Code can throw anything, null and plain words included.
+  const { digest, name, message = error } = (error ?? {}) as Partial<Failure>;
   // In development a message can hold anything, and the digest says enough.
-  return digest ? { digest } : { name, message: message.slice(0, 200) };
+  return digest ? { digest } : { name, message: typeof message === "string" ? message.slice(0, 200) : undefined };
 }
 
 function isSame(a: Mark | undefined, b: Mark): boolean {
@@ -72,7 +74,9 @@ function takeNote(): { key: string; at: number; failure: Mark } | null {
 }
 
 // Read as this document loads: a note found now is from the one before it, whose retry this is.
-const unanswered = typeof window === "undefined" ? null : takeNote();
+const found = typeof window === "undefined" ? null : takeNote();
+// Unless it is older than any answer: then nobody waited for that one, and this is a new visit.
+const unanswered = found && Date.now() - found.at < SLOWEST_ANSWER_MS ? found : null;
 if (unanswered) {
   const { key, at, failure } = unanswered;
   retries.set(key, { at, failure, until: Date.now() + GIVE_UP_AFTER_MS, answered: false });
@@ -121,7 +125,7 @@ function decide(key: string, error: Failure, skip: boolean) {
   const before = answers && tried ? last.shown : undefined;
   // A failed load has a digest (the server's) or is code that didn't download. Anything else broke
   // while drawing, and would again.
-  const failedLoad = Boolean(error.digest) || errorKindOf(error) === "chunk_load";
+  const failedLoad = Boolean(error?.digest) || errorKindOf(error) === "chunk_load";
   return {
     error,
     waiting: !skip && !unanswered && !answers && failedLoad && quietRetryDue(key),
@@ -165,6 +169,8 @@ export function useQuietRetry(
   const giveUp = useEffectEvent(() => setSeen((s) => ({ ...s, waiting: false })));
   const isConnected = useEffectEvent(async () => !connected || (await connected()));
   const tryAgain = useEffectEvent(() => {
+    // React stops the effects of a page it hides and starts them again when it is shown.
+    if (tried) return;
     if (skip || !leaveNote(key, error)) return giveUp();
     // Marked now and not when the timer is set: React runs effects twice in development, and the
     // first run would use up the turn.

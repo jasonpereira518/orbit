@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { StrictMode, createElement } from "react";
+import { Activity, StrictMode, createElement, type ActivityProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 type QuietRetry = typeof import("@/lib/quiet-retry");
@@ -48,7 +48,7 @@ const pass = async (ms: number) => {
 };
 
 describe("one quiet retry a minute", () => {
-  it("is due once per boundary and path", () => {
+  it("is due once a minute for each page", () => {
     const { quietRetryDue, markQuietRetry } = newDocument();
     assert.equal(quietRetryDue("boundary.app:/contacts", 0), true);
     markQuietRetry("boundary.app:/contacts", 0);
@@ -109,6 +109,13 @@ for (const strict of [false, true]) {
     async function draw(error: Failure, { skip = false, instance = 1, says = "This page didn’t load" } = {}) {
       const screen = createElement(Screen, { key: instance, error, skip, says });
       root.render(strict ? createElement(StrictMode, null, screen) : screen);
+      await settle();
+    }
+    /** What React does with a page kept for later: its effects stop, its state stays. */
+    async function hide(error: Failure, hidden: boolean) {
+      const screen = createElement(Screen, { error, skip: false, says: "" });
+      const kept = createElement(Activity, { mode: hidden ? "hidden" : "visible" } as ActivityProps, screen);
+      root.render(strict ? createElement(StrictMode, null, kept) : kept);
       await settle();
     }
     async function leave() {
@@ -280,6 +287,50 @@ for (const strict of [false, true]) {
         sessionStorage.setItem = setItem;
       }
     });
+
+    it("retries once in all when it is hidden and shown again", async () => {
+      const error = server();
+      await hide(error, false);
+      await pass(500);
+      await hide(error, true);
+      await pass(5_000);
+      assert.equal(retries, 0, "not while nobody can see it");
+      await hide(error, false);
+      await pass(1_000);
+      assert.equal(retries, 1);
+      await hide(error, true);
+      await pass(2_000);
+      await hide(error, false);
+      await pass(70_000);
+      assert.equal(retries, 1);
+      assert.deepEqual(seen, { waiting: false, tried: true }, "and it still gives up");
+    });
+
+    it("takes no notice of a note left long ago", async () => {
+      const at = Date.now();
+      for (const [ago, tried] of [[299_000, true], [3_600_000, false]] as const) {
+        tab.set("orbit:quiet-retry", JSON.stringify({ key, at: at - ago, failure: { digest: server().digest } }));
+        quiet = newDocument();
+        await draw(server(), { instance: ago });
+        assert.deepEqual(seen, { waiting: !tried, tried }, `${ago / 1_000} seconds ago`);
+        await leave();
+      }
+    });
+
+    for (const [what, thrown] of [["null", null], ["undefined", undefined], ["a string", "boom"], ["an object with no message", { code: 7 }]] as const) {
+      it(`copes with ${what} being thrown`, async () => {
+        const odd = thrown as unknown as Failure;
+        await draw(odd);
+        assert.deepEqual(seen, { waiting: false, tried: false });
+        await leave();
+        await draw(server(), { instance: 2 });
+        await pass(1_000);
+        assert.equal(quiet.isRepeatFailure(key, odd), false);
+        await draw(odd, { instance: 3 });
+        assert.deepEqual(seen, { waiting: false, tried: true });
+        assert.equal(retries, 1);
+      });
+    }
 
     // A page may take five minutes to answer (`maxDuration`), long after the turn is over.
     for (const slow of [61_000, 299_000]) {

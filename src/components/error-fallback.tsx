@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { downloaded } from "@/lib/async";
 import { getConnectivity, onReconnect, retryConnectionNow, useConnectivity } from "@/lib/connectivity-store";
@@ -21,6 +21,13 @@ const OrbitArt = lazy(() =>
   import("@/components/brand/orbit-art").then(
     (m) => ({ default: m.OrbitArt }),
     () => ({ default: (() => null) as unknown as typeof import("@/components/brand/orbit-art").OrbitArt }),
+  ),
+);
+/** The app's one sign of loading (docs/brand.md), fetched the same way. */
+const PlanetMark = lazy(() =>
+  import("@/components/brand/planet-mark-sprite").then(
+    (m) => ({ default: m.PlanetMarkSprite }),
+    () => ({ default: (() => null) as unknown as typeof import("@/components/brand/planet-mark-sprite").PlanetMarkSprite }),
   ),
 );
 
@@ -60,16 +67,22 @@ export function ErrorFallback({
   /** Something is on that loading the page anew would end (a meeting, a call): no quiet retry. */
   busy?: boolean;
 }) {
-  const { status } = useConnectivity();
+  const { status, failedProbes } = useConnectivity();
+  // Kept once the connection is back: the page is asked for again then, and the answer comes with
+  // a new screen or none. Until it does, "This page didn’t load" would only flash by, and so would
+  // "Can’t reach Orbit" while a network that has just come back is being tried.
+  const [lost, setLost] = useState(status);
+  const trying = status === "unreachable" && failedProbes === 0 && lost !== "online";
+  if (status !== "online" && status !== lost && !trying) setLost(status);
   // The page failed because the connection did, not because Orbit is broken. Said as such,
   // not reported as a fault (a train tunnel is not a Sentry event), and retried by itself
   // the moment the connection is back.
-  const offline = status !== "online" || isNetworkError(error);
+  const offline = lost !== "online" || isNetworkError(error);
   // Orbit's own database is refusing queries: every page is down, so "this page didn’t load"
   // would be wrong.
   const outage = !offline && isDatabaseOutage(error) ? DATABASE_OUTAGE_SCREEN : null;
   const title = offline
-    ? status === "unreachable"
+    ? lost === "unreachable"
       ? "Can’t reach Orbit"
       : "You’re offline"
     : outage
@@ -114,9 +127,18 @@ export function ErrorFallback({
   }, [offline, retry]);
 
   const canReport = useFeedbackAvailable();
+  // Only inside the app, where someone is signed in to send it. Not offline or in an outage, as a
+  // report could neither arrive nor be saved, but one already pressed says what came of it.
+  const pressed = useReport(showing) !== NOT_SENT;
+  const canTell = canReport && !outage && (!offline || pressed);
+  const tellHadFocus = useRef(false);
+  useEffect(() => {
+    if (!canTell && tellHadFocus.current) headingRef.current?.focus({ preventScroll: true });
+  }, [canTell]);
 
-  // Keyed, so the screen is a new element when it comes: that is what gets an alert read out.
-  if (waiting) return <div key="waiting" aria-busy="true" className="min-h-[50dvh]" />;
+  // A component of its own, so the screen is a new element when it comes: that is what gets an
+  // alert read out.
+  if (waiting) return <Waiting />;
 
   return (
     <div
@@ -156,9 +178,35 @@ export function ErrorFallback({
         <Link href={home.href} className={cn(buttonVariants({ variant: "outline" }))}>
           {home.label}
         </Link>
-        {/* Only inside the app, where someone is signed in to send it. Not offline or in an outage,
-            as a report could neither arrive nor be saved. */}
-        {canReport && !offline && !outage && <TellJason showing={showing} digest={error.digest} />}
+        {canTell && <TellJason showing={showing} digest={error?.digest} hadFocus={tellHadFocus} />}
+      </div>
+    </div>
+  );
+}
+
+/** How long a page is empty before it says that something is going on. Most retries are over by then. */
+const SLOW_AFTER_MS = 2_000;
+
+/** The page while Orbit tries again by itself. */
+function Waiting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    // Not busy once it says so, or a screen reader may hold the words back.
+    <div aria-busy={slow ? undefined : true} className="flex min-h-[50dvh] items-center justify-center">
+      {/* There from the start: only words that come into it later are read out. */}
+      <div role="status">
+        {slow && (
+          <>
+            <Suspense>
+              <PlanetMark variant="sm" lapSeconds={1.6} className="size-7" />
+            </Suspense>
+            <span className="sr-only">Loading…</span>
+          </>
+        )}
       </div>
     </div>
   );
@@ -202,6 +250,11 @@ function reportOn(showing: object) {
   return made;
 }
 
+function useReport(showing: object): Report {
+  const { subscribe, getSnapshot, getServerSnapshot } = reportOn(showing);
+  return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
 /** Loaded when pressed, as this file is in every page's first load. No download, no send. */
 async function sendToJason(words: string, digest?: string): Promise<Report["outcome"]> {
   try {
@@ -232,20 +285,28 @@ async function sendToJason(words: string, digest?: string): Promise<Report["outc
  * is more than the error boundary of every page should carry. How the button behaves has to
  * change in both.
  */
-function TellJason({ showing, digest }: { showing: object; digest?: string }) {
-  const report = reportOn(showing);
-  const { sending, outcome } = useSyncExternalStore(report.subscribe, report.getSnapshot, report.getServerSnapshot);
+function TellJason({
+  showing,
+  digest,
+  hadFocus,
+}: {
+  showing: object;
+  digest?: string;
+  /** Whether its button had the focus when it went. */
+  hadFocus: RefObject<boolean>;
+}) {
+  const { sending, outcome } = useReport(showing);
   // Read out when it comes, and not again when the screen around it is swapped.
   const [already] = useState(outcome);
   const role = outcome === already ? undefined : "status";
   const sentRef = useRef<HTMLParagraphElement>(null);
-  const hadFocus = useRef(false);
 
   async function press() {
     if (sending) return;
     const words = `Error screen on ${window.location.pathname}`;
     // It didn't send, so what a press opens now is the feedback panel, as on the pop-ups.
     if (outcome) return reportProblem(words);
+    const report = reportOn(showing);
     report.set({ sending: true, outcome: null });
     report.set({ sending: false, outcome: await sendToJason(words, digest) });
   }

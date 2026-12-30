@@ -211,8 +211,8 @@ async function wait() {
   console.log("while Orbit tries again by itself");
   await open(APP, [server()]);
   const block = container.querySelector("[aria-busy=true]");
-  check("the page is an empty block", said() === "" && block?.className === "min-h-[50dvh]", (container as Element).innerHTML);
-  check("…announced to nobody", find("[role]") === null && find("[aria-live]") === null);
+  check("the page is an empty block", said() === "" && /\bmin-h-\[50dvh\]/.test(block?.className ?? "") && find("[aria-hidden]") === null, (container as Element).innerHTML);
+  check("…announced to nobody", find("[role=alert]") === null && find("[role=status]")?.textContent === "");
   check("…with Sentry told", toSentry.length === 1, toSentry.length);
   await pass(1_000);
   check("a retry that works leaves the page", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
@@ -228,6 +228,20 @@ async function wait() {
   await open(APP, [server(), server("99")]);
   await pass(1_000);
   check("a different second failure is sent", toSentry.length === 2, toSentry.length);
+
+  await open(APP, [server(), slow(server())]);
+  const region = find("[role=status]");
+  await pass(1_000);
+  await pass(999);
+  check("nothing shows for two seconds", said() === "" && find("[aria-hidden]") === null, (container as Element).innerHTML);
+  await pass(1);
+  await skeletonOver();
+  check("then a small sign of loading does, read out once",
+    find("[role=status]") === region && region?.textContent === "Loading…" && find("[aria-hidden]") !== null && find("[aria-busy=true]") === null, (container as Element).innerHTML);
+  await pass(7_000);
+  check("…and stays", region?.textContent === "Loading…", said());
+  await pass(1_000);
+  check("…until the screen comes", find("h1")?.textContent === "This page didn’t load" && find("[role=status]") === null, said());
 
   await open(APP, [server(), Object.assign(server(), { inLayout: true })]);
   await pass(1_000);
@@ -326,6 +340,28 @@ async function heldBack() {
   await settle();
   check("…and the page loads once it is back", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
 
+  console.log("back online, with the page still on its way");
+  setFeedbackWidgetMounted(true);
+  for (const gone of ["You’re offline", "Can’t reach Orbit"]) {
+    await open(APP, [server(), server(), slow(server("99"))]);
+    await pass(1_000);
+    // With no network at all, or with one that Orbit doesn't answer on.
+    route(() => Promise.reject(new TypeError("Failed to fetch")));
+    page.window.dispatchEvent(new page.window.Event("offline"));
+    if (gone === "Can’t reach Orbit") page.window.dispatchEvent(new page.window.Event("online"));
+    await settle();
+    check(`“${gone}” shows`, said().startsWith(`No connection${gone}`), said());
+    route(() => new Response(null, { status: 200 }));
+    if (gone === "Can’t reach Orbit") await pass(3_000);
+    else page.window.dispatchEvent(new page.window.Event("online"));
+    await settle();
+    check("…and stays while the page is asked for again", steps.length === 2 && said().startsWith(`No connection${gone}`), { steps, said: said() });
+    arrive();
+    await settle();
+    check("…until it answers", said().startsWith("This page didn’t load"), said());
+  }
+  setFeedbackWidgetMounted(false);
+
   const call = () => openVoice(null, {} as never);
   for (const file of [APP, "(clerk)/(app)/(main)/graph/error.tsx"]) {
     for (const [what, on, off] of [
@@ -367,6 +403,10 @@ async function words() {
   await open(APP, [() => new Error("Cannot read properties of undefined")]);
   check("an error that isn’t a failed load shows at once, not claiming a second try",
     said() === "This page didn’t loadYour contacts and notes are safe.Try againGo to dashboardTell Jason" && steps.length === 0, said());
+  for (const thrown of [null, undefined, "boom", {}]) {
+    await open(APP, [() => thrown]);
+    check(`so does ${JSON.stringify(thrown)} when that is what was thrown`, said().startsWith("This page didn’t loadYour contacts and notes are safe."), said());
+  }
   setFeedbackWidgetMounted(false);
 
   await open("(site)/error.tsx", [server(), server()]);
@@ -452,6 +492,47 @@ async function tellJason() {
   await press("Tell Jason");
   check("…and takes none that was elsewhere", active === find("h1"), active?.textContent);
 
+  console.log("the connection drops with Tell Jason up");
+  const drop = async () => {
+    page.window.dispatchEvent(new page.window.Event("offline"));
+    await settle();
+  };
+  const back = async () => {
+    route(() => new Response(null, { status: 200 }));
+    page.window.dispatchEvent(new page.window.Event("online"));
+    await settle();
+  };
+  await fail();
+  pressable().at(-1)!.focus();
+  await drop();
+  check("not pressed, it goes, and focus goes to the heading", labels().length === 2 && active === find("h1"), { labels: labels(), active: active?.textContent });
+  await back();
+  await fail();
+  const elsewhere = page.document.body.appendChild(page.document.createElement("textarea")) as unknown as HTMLElement;
+  elsewhere.focus();
+  await drop();
+  check("…but not from anywhere else", active === elsewhere, active?.textContent);
+  elsewhere.remove();
+  await back();
+
+  await fail();
+  route(() => new Promise((resolve) => { answer = resolve; }));
+  await press("Tell Jason");
+  pressable().at(-1)!.focus();
+  await drop();
+  check("once pressed it stays, still sending", labels().at(-1) === "Sending…" && active?.textContent === "Sending…", { labels: labels(), active: active?.textContent });
+  answer(Response.json({ ok: true }));
+  await settle();
+  check("…and says what came of it, with the focus", find("[role=status]")?.textContent === "Jason knows" && active === find("[role=status]"), said());
+  await back();
+
+  await fail();
+  route(() => new Response(null, { status: 500 }));
+  await press("Tell Jason");
+  await drop();
+  check("one that didn’t send stays too", labels().at(-1) === "Write to Jason" && said().endsWith("That didn’t send"), said());
+  await back();
+
   for (const status of [429, 422]) {
     await fail();
     route(() => Response.json({ message: "You’ve told Jason a few times just now — try again in 3 minutes" }, { status }));
@@ -525,6 +606,9 @@ async function globalError() {
   check("code that didn’t download shows at once, as the connection may be gone", find("h1")?.textContent === "This page didn’t load");
   await pass(20_000);
   check("…and isn’t retried", steps.length === 0, steps);
+
+  await open("global-error.tsx", [() => null], { whole: true });
+  check("so does null, if that is what was thrown", find("h1")?.textContent === "This page didn’t load");
 
   browser.onLine = false;
   await open("global-error.tsx", [server()], { whole: true });

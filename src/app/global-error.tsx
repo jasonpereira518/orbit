@@ -38,7 +38,7 @@ export default function GlobalError({
     key: usePathname(),
     // With a digest the server answered, so the connection was there a moment ago. Without one it
     // may be the connection that went, and a retry would end in the browser's own error page.
-    skip: offline || !error.digest,
+    skip: offline || !error?.digest,
   });
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Kept while it waits: the layout takes its title with it, and the tab would show the address.
