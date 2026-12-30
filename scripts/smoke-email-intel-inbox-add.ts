@@ -19,6 +19,8 @@ import {
   recommendations,
   userSettings,
 } from "../src/db/schema";
+import { resolveOrCreateContact } from "../src/lib/contact-resolve";
+import { createContactForUser } from "../src/lib/contact-writes";
 import { addInboxPersonForUser, dismissInboxPersonForUser, INBOX_GONE_MESSAGE } from "../src/lib/email-intel/inbox-actions";
 import { loadInboxPeople } from "../src/lib/email-intel/inbox-people";
 import { deleteEmailIntelData, upsertThreadResult } from "../src/lib/email-intel/store";
@@ -112,6 +114,8 @@ async function main() {
   check("with the address, normalized", contact!.email === "dana.kim@northwind.example");
   check("and the title the email gave", contact!.title === "Technical Recruiter");
   check("marked as coming from email insights", contact!.source === "email_intel");
+  // An assistant is not told what was read out of mail. The address is not that.
+  check("the title, and only the title, is marked as read from mail", Object.keys(contact!.fieldSources ?? {}).join() === "title" && contact!.fieldSources?.title?.s === "signature", JSON.stringify(contact!.fieldSources));
   check("with no company, no notes and no summary: nothing of the email itself", contact!.company === null && contact!.notes === null && !contact!.aiSummary);
   const identities = await db.select().from(contactIdentities).where(and(eq(contactIdentities.userId, U), eq(contactIdentities.contactId, contact!.id)));
   check("the address is claimed, so duplicate prevention knows it", identities.some((i) => i.kind === "email" && i.value === "dana.kim@northwind.example"));
@@ -166,6 +170,21 @@ async function main() {
   const ignoredBefore = (await db.select().from(ignoredPeople).where(eq(ignoredPeople.userId, U))).length;
   check("dismissing someone never offered is fine, and writes nothing", (await dismissInboxPersonForUser(U, "ghost@acme.example")).ok && (await db.select().from(ignoredPeople).where(eq(ignoredPeople.userId, U))).length === ignoredBefore);
   check("another account's person cannot be dismissed from here", (await dismissInboxPersonForUser(U, "vera@acme.example")).ok && (await db.select().from(ignoredPeople).where(eq(ignoredPeople.userId, V))).length === 0);
+
+  console.log("\nAn add that lands on a contact already there");
+  // The strip leaves out people it knows, so this is the race: added elsewhere a moment ago.
+  const opts = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
+  const ora = { fullName: "Ora Finch", email: "ora@acme.example" };
+  const known = await createContactForUser(U, { ...ora, company: "Acme", source: "linkedin" }, opts);
+  const add = () => resolveOrCreateContact(U, { ...ora, title: "Design Lead", source: "email_intel" }, { ...opts, sourceOf: { title: "signature" } });
+  const read = async () => (await db.select().from(contacts).where(eq(contacts.id, known.id)))[0]!;
+  const landed = await add();
+  const filled = await read();
+  check("fills the blank title, marked as read from mail", landed.contactId === known.id && filled.title === "Design Lead" && Object.keys(filled.fieldSources ?? {}).join() === "title" && filled.fieldSources?.title?.s === "signature", JSON.stringify(filled.fieldSources));
+  await db.update(contacts).set({ title: "Partner", fieldSources: null }).where(eq(contacts.id, known.id));
+  await add();
+  const kept = await read();
+  check("a title already there is neither changed nor marked", kept.title === "Partner" && kept.fieldSources === null, JSON.stringify(kept.fieldSources));
 
   console.log("\nThe plan cap");
   const { contactLimit } = await getEntitlements(CAPPED);

@@ -148,6 +148,7 @@
 @source "../lib/analytics-redact.ts";
 @source "../lib/api/keys.ts";
 @source "../lib/app-url.ts";
+@source "../lib/assistants/share-rules.ts";
 @source "../lib/async.ts";
 @source "../lib/attribution-parse.ts";
 @source "../lib/auth.ts";
@@ -229,6 +230,7 @@
 @source "../lib/dictation.ts";
 @source "../lib/duplicate-count-memo.ts";
 @source "../lib/duplicates.ts";
+@source "../lib/email-intel/types.ts";
 @source "../lib/entitlements.ts";
 @source "../lib/error-events.ts";
 @source "../lib/errors.ts";
@@ -309,7 +311,9 @@
 @source "../lib/product-events.ts";
 @source "../lib/provider-connections.ts";
 @source "../lib/query-counter.ts";
+@source "../lib/radar/email-text.ts";
 @source "../lib/radar/triggers.ts";
+@source "../lib/radar/types.ts";
 @source "../lib/rate-limit.ts";
 @source "../lib/recruiters.ts";
 @source "../lib/related-contacts-sql.ts";

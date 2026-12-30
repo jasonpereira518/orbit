@@ -144,9 +144,23 @@ export type ContactWriteOptions = {
    * (names, photos, tags, ratings).
    */
   by?: FieldSource;
+  /**
+   * Where particular fields came from, for a writer with no single `by`: each one this write
+   * carries a value for is stamped, and none is gated. An inbox add names only the title: the
+   * address is the person's own, and stamping it too would hide it from an assistant.
+   */
+  sourceOf?: Partial<Record<FieldKey, FieldSource>>;
   /** When the incoming facts were true (a job's start month). Defaults to now. */
   at?: Date;
 };
+
+function namedStamps(input: Partial<ContactInput>, sourceOf: ContactWriteOptions["sourceOf"], at: Date): FieldSources {
+  const out: FieldSources = {};
+  for (const [field, source] of Object.entries(sourceOf ?? {}) as Array<[FieldKey, FieldSource]>) {
+    Object.assign(out, stampsFor({ [field]: input[field] }, source, at));
+  }
+  return out;
+}
 
 /** The sourced columns, read before a gated write. */
 const FIELD_SELECT = {
@@ -507,9 +521,11 @@ function contactInsertValues(
   now: Date,
   nameBy?: "user",
   by?: FieldSource,
-  at?: Date
+  at?: Date,
+  sourceOf?: ContactWriteOptions["sourceOf"]
 ) {
   const metAt = safeTimestamp(input.dateMet);
+  const named = namedStamps(input, sourceOf, at ?? now);
   // A person's name as sources hand it over ("DOE, JANE (Acme)") is stored formatted; a
   // handle, address or anything else is stored as given, for the name sweep to read later.
   // A name the user typed is theirs, as typed.
@@ -532,7 +548,9 @@ function contactInsertValues(
         : {}),
     ...(by
       ? { fieldSources: stampsFor({ ...sourcedPart(input), company: companyFields.company }, by, at ?? now) }
-      : {}),
+      : Object.keys(named).length
+        ? { fieldSources: named }
+        : {}),
     company: companyFields.company,
     companyId: companyFields.companyId,
     title: input.title,
@@ -664,7 +682,7 @@ export async function createContactForUser(
   const [contact] = await db
     .insert(contacts)
     .values({
-      ...contactInsertValues(userId, input, companyFields, now, options?.nameBy, options?.by, options?.at),
+      ...contactInsertValues(userId, input, companyFields, now, options?.nameBy, options?.by, options?.at, options?.sourceOf),
       // Stale from birth: the embedding is built after the response (see deferEmbeddingRebuild).
       embeddingStaleAt: now,
     })
@@ -974,7 +992,7 @@ export async function createContactsBulkForUser(
   );
 
   const values = admitted.map((input, i) => ({
-    ...contactInsertValues(userId, input, companyFieldsList[i], now, options?.nameBy, options?.by, options?.at),
+    ...contactInsertValues(userId, input, companyFieldsList[i], now, options?.nameBy, options?.by, options?.at, options?.sourceOf),
     // Flagged, not embedded. `skipEmbedding` used to mean "the caller will embed these in
     // a batch"; it now means "the backfill will" — the same promise with the provider call
     // moved out of the write loop.
@@ -1358,6 +1376,8 @@ export async function updateContactForUser(
         changes = decision.changes;
       }
     }
+  } else {
+    stamps = namedStamps(input, options?.sourceOf, options?.at ?? staleAt);
   }
   // How you met, when the person sets it: the LinkedIn deep read never writes over it
   // (`canReplaceMet`). Not a FieldKey, so no merge tier reads this stamp.

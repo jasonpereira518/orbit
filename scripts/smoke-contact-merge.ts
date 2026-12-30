@@ -473,6 +473,67 @@ async function main() {
   }
 
   // ---------------------------------------------------------------------------------
+  console.log("\nEach detail keeps the record of where it came from...");
+  await reset();
+  {
+    type Stamps = Record<string, { s: string; at: string }> | null;
+    const read = async (id: string) =>
+      rowsOf<{ title: string | null; company: string | null; phone: string | null; email: string | null; field_sources: Stamps }>(
+        await db.execute(sql`SELECT * FROM contacts WHERE id = ${id}::uuid`))[0]!;
+    const from = (stamps: Stamps) => JSON.stringify(Object.fromEntries(Object.entries(stamps ?? {}).map(([k, v]) => [k, v.s]).sort()));
+    const stamps = (fields: Record<string, string>) =>
+      JSON.stringify(Object.fromEntries(Object.entries(fields).map(([k, s]) => [k, { s, at: "2026-01-01T00:00:00.000Z" }])));
+
+    const kept = await newContact({ full_name: "Ivy Lee", company: "Acme", field_sources: stamps({ company: "user" }) });
+    const signed = await newContact({ full_name: "Ivy Lee", company: "Globex", title: "VP Sales", phone: "+14155550100", field_sources: stamps({ company: "import", title: "signature" }) });
+    const before = await read(kept);
+    const { mergeId } = await mergeContacts(USER, kept, signed);
+    let now = await read(kept);
+    check("a filled detail brings its source, one already there keeps its own, an unknown one stays unknown",
+      now.title === "VP Sales" && now.phone !== null && from(now.field_sources) === JSON.stringify({ company: "user", title: "signature" }), JSON.stringify(now.field_sources));
+    await unmergeContacts(USER, mergeId);
+    check("  undo puts the sources back too", JSON.stringify((await read(kept)).field_sources) === JSON.stringify(before.field_sources), JSON.stringify((await read(kept)).field_sources));
+    check("  on both", from((await read(signed)).field_sources) === JSON.stringify({ company: "import", title: "signature" }));
+
+    // Someone out of the mailbox whose title was written before sources were kept.
+    for (const source of ["email_intel", "inbound_mail"]) {
+      const plain = await newContact({ full_name: "Noa Lee", source: "manual" });
+      const mailed = await newContact({ full_name: "Noa Lee", source, title: "Recruiter", email: `${source}@noa.example` });
+      const merged = await mergeContacts(USER, plain, mailed);
+      now = await read(plain);
+      check(`an unmarked title from ${source} is marked as read from mail, the address is not`,
+        now.title === "Recruiter" && now.email !== null && from(now.field_sources) === JSON.stringify({ title: "signature" }), JSON.stringify(now.field_sources));
+      await unmergeContacts(USER, merged.mergeId);
+      now = await read(plain);
+      check("  undo leaves no mark on the blank", now.title === null && now.field_sources === null, JSON.stringify(now.field_sources));
+    }
+
+    // A title the person cleared: the blank is theirs, the value that fills it is not.
+    const cleared = await newContact({ full_name: "Zoe Lee", field_sources: stamps({ title: "user" }) });
+    const titled = await newContact({ full_name: "Zoe Lee", title: "Analyst", field_sources: stamps({ title: "signature" }) });
+    const third = await newContact({ full_name: "Zoe Lee", title: "Analyst", phone: "+14155550123", field_sources: stamps({ title: "import" }) });
+    const one = await mergeContacts(USER, cleared, titled);
+    now = await read(cleared);
+    check("the person's mark on a blank does not vouch for what fills it", from(now.field_sources) === JSON.stringify({ title: "signature" }), JSON.stringify(now.field_sources));
+    const two = await mergeContacts(USER, cleared, third);
+    await unmergeContacts(USER, one.mergeId);
+    now = await read(cleared);
+    check("  a title a second person also had takes that person's source", now.title === "Analyst" && from(now.field_sources) === JSON.stringify({ title: "import" }), JSON.stringify([now.title, now.field_sources]));
+    await unmergeContacts(USER, two.mergeId);
+    now = await read(cleared);
+    check("  and with both out the blank is the person's again", now.title === null && from(now.field_sources) === JSON.stringify({ title: "user" }), JSON.stringify([now.title, now.field_sources]));
+
+    // Written since the merge, so it is nobody's to take back.
+    const edited = await newContact({ full_name: "Uma Lee" });
+    const other = await newContact({ full_name: "Uma Lee", title: "Analyst", field_sources: stamps({ title: "signature" }) });
+    const last = await mergeContacts(USER, edited, other);
+    await db.execute(sql`UPDATE contacts SET title = 'Partner', field_sources = ${stamps({ title: "user" })}::jsonb WHERE id = ${edited}::uuid`);
+    await unmergeContacts(USER, last.mergeId);
+    now = await read(edited);
+    check("a detail changed since keeps its new source", now.title === "Partner" && from(now.field_sources) === JSON.stringify({ title: "user" }), JSON.stringify([now.title, now.field_sources]));
+  }
+
+  // ---------------------------------------------------------------------------------
   console.log("\nRadar: a ban follows the merge, a colliding card is archived, unmerge restores both...");
   {
     await reset();

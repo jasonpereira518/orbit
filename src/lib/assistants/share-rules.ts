@@ -97,6 +97,7 @@ export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolea
 
 /** `contacts.source` of people who came out of a mailbox. */
 export const MAILBOX_CONTACT_SOURCES = [EMAIL_INTEL_CONTACT_SOURCE, "inbound_mail"] as const;
+export const isFromMailbox = (source: string | null | undefined) => has(MAILBOX_CONTACT_SOURCES, source ?? "");
 
 export type PersonRow = { source: string | null; fieldSources: FieldSources | null } & Partial<Record<FieldKey, string | null>>;
 
@@ -116,13 +117,15 @@ const STAMP_IS_SHARED: Record<FieldSource, boolean> = {
   signature: false,
   email_domain: true,
 };
+/** The same decision as a list, for a database filter. */
+export const SHARED_STAMPS = (Object.keys(STAMP_IS_SHARED) as FieldSource[]).filter((s) => STAMP_IS_SHARED[s]);
 
 /**
  * Held fields become null: anything stamped by a source not marked shared, and for someone who
  * came out of the mailbox, everything but the address that carries no stamp.
  */
 export function sharedFields<T extends PersonRow>(person: T): T {
-  const fromMail = has(MAILBOX_CONTACT_SOURCES, person.source ?? "");
+  const fromMail = isFromMailbox(person.source);
   const out: PersonRow = { ...person };
   for (const key of FIELD_KEYS) {
     const stamp = person.fieldSources?.[key]?.s;
