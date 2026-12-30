@@ -116,22 +116,25 @@ export async function logRecruiterForUser(userId: string, input: LogRecruiterInp
   const rating =
     typeof input.personalRating === "number" && input.personalRating >= 1 && input.personalRating <= 5
       ? input.personalRating
-      : null;
+      : undefined;
 
+  // Logging someone again fills in what is given and leaves the rest of the link alone.
   const { created } = await ensureUserLink({
     userId,
     recruiterId: recruiterId,
-    status: input.status || "planned",
-    roleInterviewingFor: input.roleInterviewingFor,
+    // "planned" is where a new link starts, and what the form sends untouched, so it never moves
+    // an existing one back. The recruiter's own page can.
+    status: input.status === "planned" ? undefined : input.status,
+    roleInterviewingFor: input.roleInterviewingFor?.trim() || undefined,
     email: input.email,
     phone: input.phone,
     linkedinUrl: input.linkedinUrl,
-    notes: input.notes || null,
+    notes: input.notes || undefined,
     source: input.source || "manual",
     personalRating: rating,
   });
 
-  if (rating !== null) {
+  if (rating !== undefined) {
     await recomputeRecruiterRating(recruiterId);
   }
   return { id: recruiterId, linkCreated: created };

@@ -519,6 +519,30 @@ END:VCALENDAR`;
       JSON.stringify(past) === JSON.stringify(["Last week", "Last month", "No date"]),
       JSON.stringify(past)
     );
+
+    // A day with no time (the add dialog's UTC midnight, no zone) lasts until that day ends for the
+    // user. In New York the 13th used to end at 8 PM on the 12th.
+    await reset();
+    await make("All day the 13th", new Date("2026-09-13T00:00:00Z"));
+    await createEventForUser(USER, { title: "Midnight UTC with a zone", startsAt: new Date("2026-09-13T00:00:00Z"), timezone: "America/New_York" });
+    const titlesAt = async (when: "upcoming" | "past", at: string, tz: string) =>
+      (await listEventsForUser(USER, 100, { when, now: new Date(at), tz })).map((e) => e.title).join(" | ");
+    const both = "All day the 13th | Midnight UTC with a zone";
+    check("before it: upcoming", (await titlesAt("upcoming", "2026-09-12T23:00:00Z", "America/New_York")).split(" | ").sort().join(" | ") === both);
+    check("the evening before, New York: still upcoming", (await titlesAt("upcoming", "2026-09-13T00:30:00Z", "America/New_York")) === "All day the 13th", await titlesAt("upcoming", "2026-09-13T00:30:00Z", "America/New_York"));
+    check("  and an event with a real start time is judged by it", (await titlesAt("past", "2026-09-13T00:30:00Z", "America/New_York")) === "Midnight UTC with a zone");
+    check("that evening, New York: still upcoming", (await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York")) === "All day the 13th");
+    check("the day after, New York: past", (await titlesAt("upcoming", "2026-09-14T04:30:00Z", "America/New_York")) === "");
+    // The same day as an event page gives it (first day = last day), and as chat stored it (noon).
+    await reset();
+    await make("One-day page", new Date("2026-09-13T00:00:00Z"), new Date("2026-09-13T00:00:00Z"));
+    await make("From chat", new Date("2026-09-13T12:00:00Z"));
+    const bothForms = "From chat | One-day page";
+    check("both other ways a day is stored last the day too", (await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York")).split(" | ").sort().join(" | ") === bothForms, await titlesAt("upcoming", "2026-09-14T03:30:00Z", "America/New_York"));
+    check("  and no longer", (await titlesAt("upcoming", "2026-09-14T04:30:00Z", "America/New_York")) === "");
+    await reset();
+    await make("All day the 13th", new Date("2026-09-13T00:00:00Z"));
+    check("the day after, Tokyo: past", (await titlesAt("upcoming", "2026-09-13T15:30:00Z", "Asia/Tokyo")) === "");
   }
 
   console.log("\ncovers for events that never had a page read");

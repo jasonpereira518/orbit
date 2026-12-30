@@ -51,12 +51,14 @@ const IDLE: IntroRun = {
 let run: IntroRun = IDLE;
 let hostRegistered = false;
 let chunkLoaded = false;
+let coldAtOpen = false;
 let ready = false;
 let beatTimer: ReturnType<typeof setTimeout> | null = null;
 let endTimer: ReturnType<typeof setTimeout> | null = null;
 let hiddenAt: number | null = null;
 let visibilityBound = false;
 let lateTimer: ReturnType<typeof setTimeout> | null = null;
+let graceTimer: ReturnType<typeof setTimeout> | null = null;
 let suppressed = false;
 
 const listeners = new Set<(next: IntroRun) => void>();
@@ -99,6 +101,11 @@ export function isGraphChunkLoaded() {
   return chunkLoaded;
 }
 
+/** Whether the chart's code had to be fetched for this open (read by `open-report.ts`). */
+export function openWasCold() {
+  return coldAtOpen;
+}
+
 /**
  * The intro host is on screen and able to render an animation.
  *
@@ -107,6 +114,9 @@ export function isGraphChunkLoaded() {
  */
 export function registerIntroHost() {
   hostRegistered = true;
+  // The host mounts with the page shell, before `preloadConstellation` can start the chunk, so
+  // this is the moment "was the chart's code already here" has an honest answer for the open.
+  coldAtOpen = !chunkLoaded;
   bindVisibility();
   startLateFallback();
   return () => {
@@ -185,6 +195,31 @@ function bindVisibility() {
 export function suppressIntro() {
   suppressed = true;
   clearLateFallback();
+  clearGrace();
+}
+
+/**
+ * Start the intro after `afterMs`, unless the chart is ready by then: a predicted wait that
+ * might not happen (`introStartDelayMs`). A ready signal cancels it, as it cancels the late
+ * fallback, so a fast load never sees a run. With no delay this is `beginIntro`.
+ */
+export function beginIntroUnlessReady(reason: IntroReason, afterMs: number) {
+  if (afterMs <= 0) {
+    beginIntro(reason);
+    return;
+  }
+  if (suppressed || !hostRegistered || ready || run.status !== "idle" || graceTimer !== null) return;
+  graceTimer = setTimeout(() => {
+    graceTimer = null;
+    if (ready) return;
+    beginIntro(reason);
+  }, afterMs);
+}
+
+function clearGrace() {
+  if (graceTimer === null) return;
+  clearTimeout(graceTimer);
+  graceTimer = null;
 }
 
 export function beginIntro(reason: IntroReason): boolean {
@@ -211,8 +246,9 @@ export function markGraphViewportReady() {
   ready = true;
   // Before anything else: a chart that settles at 1190ms must not trip a fallback at 1200ms and
   // then be held for the full minimum beat. Cancelling here is what stops the safety net from
-  // making a nearly-finished load longer than it was.
+  // making a nearly-finished load longer than it was. The cold-chunk grace likewise.
   clearLateFallback();
+  clearGrace();
   if (run.status !== "running") return;
   scheduleArrival();
 }
@@ -238,6 +274,7 @@ function scheduleArrival() {
 
 export function resetIntro() {
   clearLateFallback();
+  clearGrace();
   if (beatTimer !== null) clearTimeout(beatTimer);
   if (endTimer !== null) clearTimeout(endTimer);
   beatTimer = null;
@@ -252,6 +289,7 @@ export function resetIntro() {
 export function __resetIntroForTests() {
   hostRegistered = false;
   chunkLoaded = false;
+  coldAtOpen = false;
   suppressed = false;
   resetIntro();
 }

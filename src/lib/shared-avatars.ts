@@ -11,6 +11,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { emailAvatars, linkedinAvatars } from "@/db/schema";
 import { AVATAR_RECHECK_DAYS } from "@/lib/avatar-backfill";
+import { nextAvatarMissDue, nextAvatarRefreshDue } from "@/lib/avatar-schedule";
 import { deleteSharedAvatarBlob } from "@/lib/avatar-blob";
 import {
   downloadAndPersistSharedAvatar,
@@ -20,6 +21,7 @@ import {
   gravatarAvatarUrl,
   hasBlobStorage,
 } from "@/lib/contact-avatar";
+import { libravatarAvatarUrl } from "@/lib/avatar-sources";
 import { isLinkedInProfilePhoto } from "@/lib/contact-avatar-url";
 import { LINKEDIN_HOST_RE } from "@/lib/contact-avatar-sql";
 
@@ -40,7 +42,7 @@ export type ProfileImageSource =
 export type SharedLinkedInPhoto = { sharedUrl: string };
 
 /** A positive (photo found) row is trusted this long before it is re-resolved. */
-export const SHARED_AVATAR_POSITIVE_DAYS = 180;
+const SHARED_AVATAR_POSITIVE_DAYS = 180;
 const DAY_MS = 86_400_000;
 
 /**
@@ -77,12 +79,15 @@ export async function getSharedAvatar(slug: string): Promise<SharedAvatarRow | n
   return row ?? null;
 }
 
-/** Negative rows are fresh AVATAR_RECHECK_DAYS, positive ones SHARED_AVATAR_POSITIVE_DAYS. A blocked row is always fresh: never re-fetched. */
+/** Uses `nextCheckAt` when set (schema v240); falls back to legacy `resolvedAt` windows. A blocked row is always fresh. */
 export function isSharedFresh(
-  row: Pick<SharedAvatarRow, "imageUrl" | "resolvedAt" | "blockedAt">,
+  row: Pick<SharedAvatarRow, "imageUrl" | "resolvedAt" | "blockedAt"> & {
+    nextCheckAt?: Date | null;
+  },
   now: Date = new Date()
 ): boolean {
   if (row.blockedAt) return true;
+  if (row.nextCheckAt) return row.nextCheckAt.getTime() > now.getTime();
   const days = row.imageUrl ? SHARED_AVATAR_POSITIVE_DAYS : AVATAR_RECHECK_DAYS;
   return now.getTime() - row.resolvedAt.getTime() < days * DAY_MS;
 }
@@ -90,6 +95,7 @@ export function isSharedFresh(
 /**
  * Insert or update a slug's row. Never touches a blocked row; a "found nothing" result
  * (imageUrl null) never replaces a stored photo unless `refresh` (a deliberate re-check).
+ * Populates `nextCheckAt` and `checkMisses` (exponential backoff on misses, reset on hit).
  * Returns whether the row was written.
  */
 export async function upsertSharedAvatar(input: {
@@ -97,17 +103,37 @@ export async function upsertSharedAvatar(input: {
   imageUrl: string | null;
   source: SharedAvatarSource;
   refresh?: boolean;
+  ownerCount?: number;
+  priorMisses?: number;
 }): Promise<boolean> {
   // Readers only ever show an https image; refuse anything else at the door too.
   if (input.imageUrl !== null && !input.imageUrl.startsWith("https://")) return false;
   const db = await getDb();
-  const values = { slug: input.slug, imageUrl: input.imageUrl, source: input.source, resolvedAt: new Date() };
+  const isHit = input.imageUrl !== null;
+  const nextMisses = isHit ? 0 : Math.max(0, input.priorMisses ?? 0) + 1;
+  const nextCheckAt = isHit
+    ? nextAvatarRefreshDue(null, input.ownerCount ?? 1)
+    : nextAvatarMissDue(nextMisses);
+  const values = {
+    slug: input.slug,
+    imageUrl: input.imageUrl,
+    source: input.source,
+    resolvedAt: new Date(),
+    nextCheckAt,
+    checkMisses: nextMisses,
+  };
   const rows = await db
     .insert(linkedinAvatars)
     .values(values)
     .onConflictDoUpdate({
       target: linkedinAvatars.slug,
-      set: { imageUrl: values.imageUrl, source: values.source, resolvedAt: values.resolvedAt },
+      set: {
+        imageUrl: values.imageUrl,
+        source: values.source,
+        resolvedAt: values.resolvedAt,
+        nextCheckAt: values.nextCheckAt,
+        checkMisses: values.checkMisses,
+      },
       setWhere: and(
         isNull(linkedinAvatars.blockedAt),
         input.imageUrl !== null || input.refresh
@@ -143,14 +169,16 @@ export async function adoptSharedPhoto(
 /**
  * Adopt an external photo URL (e.g. from Chrome extension or direct capture) into the shared pool.
  * Only genuine LinkedIn profile photos on media.licdn.com are pooled.
+ * Pass `forceRefresh` to bypass the freshness window (still respects `blockedAt`).
  */
 export async function adoptPhotoIntoSharedPool(
   slug: string,
   photoUrl: string,
-  source: SharedAvatarSource = "extension"
+  source: SharedAvatarSource = "extension",
+  opts?: { forceRefresh?: boolean }
 ): Promise<SharedLinkedInPhoto | null> {
   const row = await getSharedAvatar(slug);
-  if (row?.blockedAt || (row?.imageUrl && isSharedFresh(row))) {
+  if (row?.blockedAt || (!opts?.forceRefresh && row?.imageUrl && isSharedFresh(row))) {
     return row?.imageUrl ? { sharedUrl: row.imageUrl } : null;
   }
   if (!isLinkedInProfilePhoto(photoUrl)) return null;
@@ -164,6 +192,24 @@ export async function adoptPhotoIntoSharedPool(
     return adoptSharedPhoto(slug, row, photoUrl, source);
   }
   return null;
+}
+
+/**
+ * Mark an existing non-blocked shared LinkedIn photo as freshly checked without altering its
+ * stored image or source (used when a deliberate refresh misses so the old photo stays intact).
+ */
+export async function touchSharedAvatarChecked(slug: string, ownerCount = 1): Promise<boolean> {
+  const db = await getDb();
+  const rows = await db
+    .update(linkedinAvatars)
+    .set({
+      resolvedAt: new Date(),
+      nextCheckAt: nextAvatarRefreshDue(null, ownerCount),
+      checkMisses: 0,
+    })
+    .where(and(eq(linkedinAvatars.slug, slug), isNull(linkedinAvatars.blockedAt)))
+    .returning();
+  return rows.length > 0;
 }
 
 /**
@@ -183,7 +229,8 @@ export async function adoptPhotoIntoSharedPool(
 export async function resolveLinkedInPhotoCached(
   contactId: string,
   linkedinUrl: string,
-  userId: string | null
+  userId: string | null,
+  opts?: { skipDirect?: boolean; skipUnavatar?: boolean; skipMicrolink?: boolean; ownerCount?: number }
 ): Promise<string | SharedLinkedInPhoto | null> {
   const slug = sharedPhotoSlug(linkedinUrl);
   if (!slug) return fetchLinkedInPhotoUrl(contactId, linkedinUrl, userId);
@@ -199,15 +246,16 @@ export async function resolveLinkedInPhotoCached(
     return own;
   }
 
-  const found = await fetchLinkedInPhoto(linkedinUrl, userId, { sharedSlug: slug });
+  const found = await fetchLinkedInPhoto(linkedinUrl, userId, { sharedSlug: slug }, opts);
   if (found) return adoptSharedPhoto(slug, row, found.url, found.source);
   if (row?.imageUrl) {
     // Restart the photo's clock only if it is still the one we read: a concurrent refresh
     // may have replaced it (and deleted its object), which must never be written back.
+    const nextCheck = nextAvatarRefreshDue(null, opts?.ownerCount ?? 1);
     const db = await getDb();
     await db
       .update(linkedinAvatars)
-      .set({ resolvedAt: sql`now()` })
+      .set({ resolvedAt: sql`now()`, nextCheckAt: nextCheck })
       .where(
         and(
           eq(linkedinAvatars.slug, slug),
@@ -219,7 +267,7 @@ export async function resolveLinkedInPhotoCached(
     return current?.imageUrl && !current.blockedAt ? { sharedUrl: current.imageUrl } : null;
   }
   // Negative rows name the first tier asked.
-  await upsertSharedAvatar({ slug, imageUrl: null, source: "linkedin_direct" });
+  await upsertSharedAvatar({ slug, imageUrl: null, source: "linkedin_direct", priorMisses: row?.checkMisses ?? 0 });
   return null;
 }
 
@@ -259,22 +307,37 @@ export async function upsertSharedEmailAvatar(input: {
   imageUrl: string | null;
   source?: SharedEmailAvatarRow["source"];
   refresh?: boolean;
+  ownerCount?: number;
+  priorMisses?: number;
 }): Promise<boolean> {
   if (!EMAIL_KEY.test(input.emailHash)) return false;
   if (input.imageUrl !== null && !input.imageUrl.startsWith("https://")) return false;
   const db = await getDb();
+  const isHit = input.imageUrl !== null;
+  const nextMisses = isHit ? 0 : Math.max(0, input.priorMisses ?? 0) + 1;
+  const nextCheckAt = isHit
+    ? nextAvatarRefreshDue(null, input.ownerCount ?? 1)
+    : nextAvatarMissDue(nextMisses);
   const values = {
     emailHash: input.emailHash,
     imageUrl: input.imageUrl,
     source: input.source ?? "gravatar",
     resolvedAt: new Date(),
+    nextCheckAt,
+    checkMisses: nextMisses,
   };
   const rows = await db
     .insert(emailAvatars)
     .values(values)
     .onConflictDoUpdate({
       target: emailAvatars.emailHash,
-      set: { imageUrl: values.imageUrl, source: values.source, resolvedAt: values.resolvedAt },
+      set: {
+        imageUrl: values.imageUrl,
+        source: values.source,
+        resolvedAt: values.resolvedAt,
+        nextCheckAt: values.nextCheckAt,
+        checkMisses: values.checkMisses,
+      },
       setWhere: and(
         isNull(emailAvatars.blockedAt),
         input.imageUrl !== null || input.refresh ? undefined : isNull(emailAvatars.imageUrl)
@@ -312,15 +375,30 @@ export async function resolveGravatarCached(
 }
 
 /**
- * Ask Gravatar for the address behind `key` (its URL is built from the hash alone) and record
- * the answer in the pool, photo or miss, replacing `previous`. Blob store required.
+ * Ask Gravatar (then federated Libravatar on miss) for the address behind `key` (both URLs are
+ * built from the SHA-256 hash alone) and record the answer in the pool, photo or miss,
+ * replacing `previous`. Blob store required.
  */
 export async function poolGravatarPhoto(
   key: string,
   previous: SharedEmailAvatarRow | null
 ): Promise<SharedLinkedInPhoto | null> {
-  const stored = await downloadAndPersistSharedAvatar(key, gravatarAvatarUrl(key));
-  const written = await upsertSharedEmailAvatar({ emailHash: key, imageUrl: stored, refresh: true });
+  let source: SharedEmailAvatarRow["source"] = "gravatar";
+  let stored = await downloadAndPersistSharedAvatar(key, gravatarAvatarUrl(key));
+  if (!stored) {
+    const fromLibravatar = await downloadAndPersistSharedAvatar(key, libravatarAvatarUrl(key));
+    if (fromLibravatar) {
+      stored = fromLibravatar;
+      source = "libravatar";
+    }
+  }
+  const written = await upsertSharedEmailAvatar({
+    emailHash: key,
+    imageUrl: stored,
+    source,
+    refresh: true,
+    priorMisses: previous?.checkMisses ?? 0,
+  });
   if (!written) {
     // Lost a race with a takedown.
     await deleteSharedAvatarBlob(stored);

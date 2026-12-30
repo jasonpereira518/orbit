@@ -14,6 +14,7 @@ import { fetchCalendarWindow } from "@/lib/connectors/google-calendar";
 import { meetingCandidatesFrom, meetingCandidatesFromRows, type MeetingCandidate } from "@/lib/meeting-calendar";
 import { findEventByKey, listUpcomingEvents, matchEventForSession, type CalendarEventRow } from "@/lib/calendar-events";
 import { buildMeetingRecap, type MeetingRecap } from "@/lib/meeting-recap";
+import { whoIsNamed } from "@/lib/note-batches";
 import { listMeetingsFor, type MeetingSourceFilter, type MeetingsPage } from "@/lib/meetings-list";
 import {
   analyzeMeetingTranscript,
@@ -176,6 +177,7 @@ export async function endMeetingSession(
   }
 }
 
+/** The meeting page's title and guest editor (`MeetingDetailsEditor`), and chat's rename. */
 export async function saveMeetingDetails(
   id: string,
   input: { title?: string | null; attendees?: MeetingAttendee[] }
@@ -343,27 +345,15 @@ export async function analyzeMeetingSession(
       }
     }
     if (!t.session.calendarEventKey) {
-      event = await matchEventForSession(userId, t.session.startedAt, {
-        title: t.session.title,
-        attendees: t.session.attendees ?? [],
-      });
+      const read = [...candidateContextCache].flatMap(([key, cached]) => (key.startsWith(`${userId}:`) ? [cached as unknown as CalendarEventRow] : []));
+      event = await matchEventForSession(
+        userId,
+        t.session.startedAt,
+        { title: t.session.title, attendees: t.session.attendees ?? [] },
+        read
+      );
       if (event) {
         await linkMeetingSessionToEvent(userId, t.session.id, { eventKey: event.providerEventId, seriesId: event.seriesId });
-      } else {
-        // Fallback: match against cached upcoming candidates by title or time
-        const sessionMs = t.session.startedAt.getTime();
-        for (const [key, cached] of candidateContextCache.entries()) {
-          if (!key.startsWith(`${userId}:`)) continue;
-          const startMs = cached.startAt.getTime();
-          const endMs = cached.endAt ? cached.endAt.getTime() : startMs + 30 * 60_000;
-          const withinTime = sessionMs >= startMs - 15 * 60_000 && sessionMs <= endMs + 15 * 60_000;
-          const titleMatch = Boolean(t.session.title && cached.title.trim().toLowerCase() === t.session.title.trim().toLowerCase());
-          if (titleMatch || withinTime) {
-            event = cached as unknown as CalendarEventRow;
-            await linkMeetingSessionToEvent(userId, t.session.id, { eventKey: cached.providerEventId, seriesId: cached.seriesId });
-            break;
-          }
-        }
       }
     }
     const seriesId = t.session.calendarSeriesId ?? event?.seriesId ?? null;
@@ -491,8 +481,9 @@ export async function analyzeMeetingSession(
 }
 
 /**
- * The recap email for a summarized meeting: to everyone invited (the calendar event's guests
- * when it is still in the window, else the names typed when recording), from the stored digest.
+ * The recap email for a summarized meeting, from the stored digest: to the guests the meeting's
+ * page lists (the user can put those right), else everyone on the calendar event while it is
+ * still in the window. The summary goes by the same list.
  * Nothing is sent from here — the page opens it in Compose or the user's own mail app.
  */
 export async function getMeetingRecap(id: string): Promise<{ ok: true; recap: MeetingRecap } | Fail> {
@@ -505,15 +496,19 @@ export async function getMeetingRecap(id: string): Promise<{ ok: true; recap: Me
     });
     if (!session?.digest) return { ok: false, error: "That meeting hasn’t been summarized yet" };
     const event = session.calendarEventKey ? await findEventByKey(userId, session.calendarEventKey) : null;
-    const typed = (session.attendees ?? []).map((a) => ({ name: a.name, email: a.email ?? null }));
     const invited = (event?.attendees ?? []).map((a) => ({ name: a.name || a.email, email: a.email || null }));
+    // A guest typed by name alone borrows the address on the invite, when only one there fits.
+    const listed = (session.attendees ?? []).map((a) => {
+      const hits = a.email ? [] : whoIsNamed(invited.map((i) => i.name), a.name);
+      return { name: a.name, email: a.email ?? (hits.length === 1 ? invited[hits[0]].email : null) };
+    });
     const self = await loadMeetingSelf(userId);
     return {
       ok: true,
       recap: buildMeetingRecap({
         title: session.title?.trim() || session.digest.title || "our meeting",
         digest: session.digest,
-        attendees: invited.length ? invited : typed,
+        attendees: listed.length ? listed : invited,
         userFirstName: self.firstName,
         isSelf: (name) => isSelf(name, self),
       }),

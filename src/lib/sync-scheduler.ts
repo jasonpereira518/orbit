@@ -26,6 +26,7 @@ import {
   advanceCursor as advanceGoogleCalendarCursor,
   fetchCalendarPage as fetchGoogleCalendarPage,
   fetchCalendarWindow as fetchGoogleCalendarWindow,
+  occurrencesOf,
   storedEventsOf,
   toNetworkEventsDecided,
   type CalendarFetchResult,
@@ -34,16 +35,13 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { gmailConnections, outlookConnections, userSettings } from "@/db/schema";
 import { markRadarDirty } from "@/lib/radar/triggers";
-import {
-  emailActivitySince,
-  markEmailActivitySynced,
-  syncEmailActivity,
-} from "@/lib/email-activity-server";
+import { runMailboxPass } from "@/lib/email-activity-server";
 import {
   advanceCursor as advanceMicrosoftCalendarCursor,
   fetchCalendarPage as fetchMicrosoftCalendarPage,
   fetchCalendarWindow as fetchMicrosoftCalendarWindow,
   MICROSOFT_DEFAULT_CALENDAR_ID,
+  occurrencesOf as microsoftOccurrencesOf,
   storedEventsOf as storedMicrosoftEventsOf,
 } from "@/lib/connectors/microsoft-calendar";
 import {
@@ -75,6 +73,7 @@ import {
   enabledSourcesFor,
   saveSourceCursor,
   seedCalendarSources,
+  type CalendarSourceRow,
 } from "@/lib/calendar-sources";
 import {
   claimDueConnectorConnections,
@@ -83,9 +82,10 @@ import {
   markConnectorSyncSucceeded,
 } from "@/lib/connectors/connections";
 import { connectorById } from "@/lib/connectors/registry";
-import { finalizeIngest, ingestEvents, openIngestContext } from "@/lib/ingest/events";
+import { finalizeIngest, ingestEvents, openIngestContext, type IngestContext } from "@/lib/ingest/events";
 import { eventsWindow, pruneStaleCalendarEvents, refreshCalendarWindow } from "@/lib/calendar-events";
 import { ingestPeople } from "@/lib/ingest/people";
+import { kickFreeAvatarSweep } from "@/lib/avatar-free-sweep";
 import {
   initialBlockedCount,
   startCursorForCap,
@@ -115,6 +115,7 @@ import { runEnrichmentPass } from "@/lib/events/enrich-queue";
 import { backfillPersonKeys } from "@/lib/events/people-store";
 import { calendarEventsToCandidates } from "@/lib/events/discovery/from-calendar";
 import { recordDiscoveryCandidates } from "@/lib/events/discovery/record";
+import { ownIdentity } from "@/lib/own-identity";
 import { reportAndContinue, reportError } from "@/lib/report-error";
 import { track } from "@/lib/product-events";
 import { eventId } from "@/lib/product-event-ids";
@@ -408,6 +409,54 @@ async function recordCalendarEventDiscovery(
   }
 }
 
+/** Ticks and meetings both land on the half hour, so each pass looks back past the last one. */
+const OCCURRENCE_OVERLAP_MS = 60 * 60 * 1000;
+
+type OwnIdentity = Awaited<ReturnType<typeof ownIdentity>>;
+
+/** Recurring instances read from one calendar's near window, and when that calendar last synced. */
+type WindowOccurrences = ReturnType<typeof occurrencesOf> & { since: Date | null };
+
+/**
+ * Log each standing meeting as it happens.
+ *
+ * The sync token only reports what CHANGED, and the first read stops 60 days out, so a weekly
+ * call that nobody edits stops arriving two months after connecting and its people drift down
+ * the closeness list while the calls go on. The window read already holds every instance of the
+ * last two days; the ones that started since the previous pass are ingested here.
+ *
+ * Never creates a contact: the series itself did that when it first synced, and a weekly call
+ * must not keep bringing back someone the person deleted. A calendar's first pass is skipped,
+ * because the full read right after it covers the same days.
+ */
+async function logStartedOccurrences(
+  ctx: IngestContext,
+  stats: SyncRunStats,
+  windows: WindowOccurrences[],
+  own: OwnIdentity,
+  now: Date,
+  where: string
+): Promise<void> {
+  for (const { events, selfEmails, since } of windows) {
+    if (!since) continue;
+    // The external id makes a meeting read twice a no-op, so overlapping is free and a gap is not.
+    const from = new Date(since.getTime() - OCCURRENCE_OVERLAP_MS);
+    const started = events.filter((e) => e.start && e.start > from && e.start <= now);
+    if (started.length === 0) continue;
+    try {
+      const decided = await toNetworkEventsDecided(ctx.engines, started, selfEmails, own);
+      if (decided.events.length === 0) continue;
+      const annotateOnly = { ...ctx, options: { ...ctx.options, createsContacts: false } };
+      const ingested = await ingestEvents(annotateOnly, decided.events);
+      stats.eventsIngested += ingested.eventsSeen;
+      stats.interactionsLogged += ingested.interactionsLogged;
+    } catch (err) {
+      // Best-effort like the window read it came from: never the reason a calendar sync fails.
+      reportError(err, { where, userId: ctx.userId, level: "warning" });
+    }
+  }
+}
+
 /**
  * Sync one Google connection's calendar, paging until the provider says it is done or the
  * per-connection budget runs out.
@@ -440,18 +489,21 @@ async function syncGoogleCalendar(
 
   // The near-calendar mirror first: one windowed read per calendar, independent of the sync
   // tokens below. Best-effort — a failure here costs chat a stale window, never the sync.
+  const occurrences: WindowOccurrences[] = [];
   if (deps.fetchWindow) {
     const { from, to } = eventsWindow(now);
     for (const source of sources) {
       try {
         const read = await deps.fetchWindow({ accessToken, calendarId: source.calendarId, from, to, maxPages: 4 });
         await refreshCalendarWindow(conn.userId, source.id, { events: storedEventsOf(read.items), complete: read.complete }, now);
+        occurrences.push({ ...occurrencesOf(read.items), since: source.lastSyncedAt });
       } catch (err) {
         reportError(err, { where: "job.sync.gcal-window", userId: conn.userId, level: "warning" });
       }
     }
   }
 
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "google_calendar",
     // A meeting is evidence the user knows this person, so calendar sync populates the
@@ -465,8 +517,10 @@ async function syncGoogleCalendar(
     // still fold; a name on its own now becomes a review suggestion instead.
     // `calendarAdapter` keeps 0.6 because it only annotates and never creates or merges.
   });
+  await logStartedOccurrences(ctx, stats, occurrences, own, now, "job.sync.gcal-occurrences");
 
-  for (const source of sources) {
+  // True when the budget ran out mid-calendar.
+  const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
     // The cursor lives on the `calendar_sources` row; the connection's own (pre-migration)
     // cursor — `startCursor` — only ever belonged to the primary calendar, and covers the one
     // pass where `seedCalendarSources` just created that row and carried it over.
@@ -487,7 +541,7 @@ async function syncGoogleCalendar(
         throw err;
       }
 
-      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
       const events = decided.events;
       stats.calendarSkippedByDecision += decided.skippedByDecision;
       stats.calendarKeptByDecision += decided.keptByDecision;
@@ -514,20 +568,15 @@ async function syncGoogleCalendar(
       if (deadlineReached(deadline)) {
         await finalizeIngest(ctx);
         await saveSourceCursor(source.id, cursor, now);
-        return { cursor: startCursor, exhausted: true };
+        return true;
       }
     }
     await saveSourceCursor(source.id, cursor, now);
-    // Out of time between calendars: the next run starts over the list, and the calendars
-    // already done answer from their fresh syncTokens almost for free.
-    if (deadlineReached(deadline) && source !== sources[sources.length - 1]) {
-      await finalizeIngest(ctx);
-      return { cursor: startCursor, exhausted: true };
-    }
-  }
+    return false;
+  };
 
-  await finalizeIngest(ctx);
-  return { cursor: startCursor, exhausted: false };
+  const exhausted = await syncEachCalendar(conn, sources, ctx, deadline, "job.sync.gcal-source", syncOne);
+  return { cursor: startCursor, exhausted };
 }
 
 /**
@@ -606,7 +655,54 @@ async function syncGoogleContacts(
   // Recalibrate closeness only for the run that finishes an initial read (no delta token was
   // held when it started), and only with budget to spare — the hourly drain is the backstop.
   await finalizeIngest(ctx, { recalibrate: !from?.syncToken && !deadlineReached(deadline) });
+  if (stats.contactsCreated > 0 || (!from?.syncToken && stats.addressBookMatched > 0)) {
+    await kickFreeAvatarSweep(ctx.userId).catch(() => null);
+  }
   return { cursor, exhausted: false };
+}
+
+/**
+ * Every calendar on a Google or Microsoft connection in turn, each on its own. One that cannot
+ * be read (unshared, deleted, a bad page) is reported and stepped over: it used to stop the
+ * calendars after it AND the contacts phase, and walk the whole connection up the retry ladder
+ * until it was switched off. Its cursor is untouched, so the next pass simply tries it again.
+ *
+ * Only when not one calendar could be read is it the connection's failure, and thrown.
+ * Returns true when the budget ran out: the next run starts over the list, and the calendars
+ * already done answer from their fresh sync tokens almost for free.
+ */
+async function syncEachCalendar(
+  conn: ClaimedConnection,
+  sources: CalendarSourceRow[],
+  ctx: IngestContext,
+  deadline: number,
+  where: string,
+  syncOne: (source: CalendarSourceRow) => Promise<boolean>
+): Promise<boolean> {
+  let firstError: unknown = null;
+  let read = 0;
+  let exhausted = false;
+  for (const [i, source] of sources.entries()) {
+    try {
+      // Mid-calendar: `syncOne` has already finalized what it ingested.
+      if (await syncOne(source)) return true;
+      read += 1;
+    } catch (err) {
+      if (err instanceof ReauthRequiredError) throw err;
+      firstError ??= err;
+      // A connection's only calendar is about to be thrown, and reported by the pass itself.
+      if (sources.length > 1) {
+        reportError(err, { where, userId: conn.userId, level: "warning", extra: { connectionId: conn.id, sourceId: source.id } });
+      }
+    }
+    if (deadlineReached(deadline) && i < sources.length - 1) {
+      exhausted = true;
+      break;
+    }
+  }
+  await finalizeIngest(ctx);
+  if (firstError !== null && read === 0) throw firstError;
+  return exhausted;
 }
 
 /**
@@ -694,6 +790,7 @@ async function syncMicrosoftCalendar(
   const accessToken = await (deps.getMicrosoftAccessToken ?? getValidOutlookAccessToken)(conn.userId);
 
   // The near-calendar mirror, best-effort — the same block as Google's, one read per calendar.
+  const occurrences: WindowOccurrences[] = [];
   if (deps.fetchMicrosoftWindow) {
     const { from, to } = eventsWindow(now);
     for (const source of sources) {
@@ -705,19 +802,22 @@ async function syncMicrosoftCalendar(
           { events: storedMicrosoftEventsOf(read.items, conn.emailAddress), complete: read.complete },
           now
         );
+        occurrences.push({ ...microsoftOccurrencesOf(read.items, conn.emailAddress), since: source.lastSyncedAt });
       } catch (err) {
         reportError(err, { where: "job.sync.outlook-window", userId: conn.userId, level: "warning" });
       }
     }
   }
 
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "microsoft_calendar",
     // Same business decision as the Google path — see its comment above.
     createsContacts: true,
   });
+  await logStartedOccurrences(ctx, stats, occurrences, own, now, "job.sync.outlook-occurrences");
 
-  for (const source of sources) {
+  const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
     // The connection's pre-migration cursor only ever belonged to the default calendar.
     let cursor =
       source.syncCursor ?? (source.calendarId === MICROSOFT_DEFAULT_CALENDAR_ID ? conn.syncCursor?.calendar ?? null : null);
@@ -742,7 +842,7 @@ async function syncMicrosoftCalendar(
         throw err;
       }
 
-      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
       const events = decided.events;
       stats.calendarSkippedByDecision += decided.skippedByDecision;
       stats.calendarKeptByDecision += decided.keptByDecision;
@@ -764,19 +864,14 @@ async function syncMicrosoftCalendar(
       if (deadlineReached(deadline)) {
         await finalizeIngest(ctx);
         await saveSourceCursor(source.id, cursor, now);
-        return { exhausted: true };
+        return true;
       }
     }
     await saveSourceCursor(source.id, cursor, now);
-    // Out of time between calendars: the next run starts over the list.
-    if (deadlineReached(deadline) && source !== sources[sources.length - 1]) {
-      await finalizeIngest(ctx);
-      return { exhausted: true };
-    }
-  }
+    return false;
+  };
 
-  await finalizeIngest(ctx);
-  return { exhausted: false };
+  return { exhausted: await syncEachCalendar(conn, sources, ctx, deadline, "job.sync.outlook-source", syncOne) };
 }
 
 /**
@@ -849,6 +944,9 @@ async function syncMicrosoftContacts(
 
   // Same rule as Google's contacts phase: recalibrate only when an initial read just finished.
   await finalizeIngest(ctx, { recalibrate: !from?.syncToken && !deadlineReached(deadline) });
+  if (stats.contactsCreated > 0 || (!from?.syncToken && stats.addressBookMatched > 0)) {
+    await kickFreeAvatarSweep(ctx.userId).catch(() => null);
+  }
   return { cursor, exhausted: false };
 }
 
@@ -964,6 +1062,7 @@ async function syncAppleCalendar(
   }
 
   const creds = await appleCredentials(conn.id);
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "apple_calendar",
     // Same business decision as the Google and Microsoft paths — see the Google comment above.
@@ -1046,7 +1145,7 @@ async function syncAppleCalendar(
           throw err;
         }
 
-        const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+        const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
         const events = decided.events;
         stats.calendarSkippedByDecision += decided.skippedByDecision;
         stats.calendarKeptByDecision += decided.keptByDecision;
@@ -1172,28 +1271,11 @@ async function syncMailboxActivity(
     return;
   }
 
-  // Taken BEFORE the reads: mail that lands while the pass runs is then picked up next time.
-  const startedAt = new Date();
-  const since = await emailActivitySince(conn.userId);
-  let pageToken: string | null = null;
-  // A first sync reaches back 90 days, which is more than one page of ids; the cap keeps one
-  // account from using the whole function budget (the rest is picked up by the next pass).
-  for (let page = 0; page < MAILBOX_MAX_PAGES; page++) {
-    const result = await syncEmailActivity(conn.userId, {
-      selfEmail: connection.emailAddress,
-      since,
-      pageToken,
-    });
-    stats.emailInteractionsLogged += result.interactionsLogged;
-    pageToken = result.nextPageToken;
-    if (!pageToken) break;
-  }
-  await markEmailActivitySynced(conn.userId, startedAt);
-  stats.mailboxesSynced++;
+  const pass = await runMailboxPass(conn.userId, connection.emailAddress);
+  stats.emailInteractionsLogged += pass.interactionsLogged;
+  if (pass.searched) stats.mailboxesSynced++;
+  else stats.mailboxesSkipped++;
 }
-
-/** Pages of 100 message ids one mailbox pass reads before leaving the rest to the next tick. */
-const MAILBOX_MAX_PAGES = 5;
 
 /** One claimed Google connection, start to finish: the cron pool and Sync now both run this. */
 async function runGoogleClaimed(conn: ClaimedConnection, stats: SyncRunStats, now: Date, deps: SyncDeps): Promise<void> {
