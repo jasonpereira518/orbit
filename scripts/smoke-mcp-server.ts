@@ -495,6 +495,7 @@ run(async () => {
       mcpClientFrom({ clientId: "oac_learned", userAgent: "node-fetch" }) === "claude"
   );
   check("a result's item count is a length, never content", resultCountOf([1, 2, 3]) === 3 && resultCountOf({ goals: ["a", "b"] }) === 2 && resultCountOf({ a: [1], b: [2] }) === undefined && resultCountOf({ created: true }) === undefined && resultCountOf("x") === undefined);
+  check("  and leaves out the item that counts what was held back", resultCountOf([1, 2, { heldBack: 4, why: "from your email" }]) === 2);
 
   // Connections. The earlier requests were all this one key with no recognisable assistant.
   await settle("mcp_connected", 1);

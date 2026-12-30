@@ -242,8 +242,11 @@ export type RadarBriefing = {
   activeProjectsCount?: number;
 };
 
+/** Reads the briefing's cards and finds, for a caller that may show only some of them. */
+export type BriefingReads = { cards?: () => Promise<RecommendationRow[]>; finds?: () => Promise<OpportunityView[]> };
+
 /** The dashboard's morning briefing, in three statements. Never builds anything itself. */
-export async function loadRadarBriefing(userId: string): Promise<RadarBriefing> {
+export async function loadRadarBriefing(userId: string, reads: BriefingReads = {}): Promise<RadarBriefing> {
   const state = await loadRadarState(userId);
   // `state.paused` means "not on" (never turned on, or switched off): the dashboard hides
   // Radar then, however much it ran before, and shows its legacy suggestions card instead.
@@ -252,9 +255,9 @@ export async function loadRadarBriefing(userId: string): Promise<RadarBriefing> 
   }
   const { listActiveProjectsForUser } = await import("@/lib/projects/store");
   const [pending, projects, finds] = await Promise.all([
-    listPendingRecommendations(userId, RADAR_CAPS.pending),
+    reads.cards ? reads.cards() : listPendingRecommendations(userId, RADAR_CAPS.pending),
     listActiveProjectsForUser(userId, { limit: 10 }).catch(() => []),
-    listOpenOpportunities(userId).catch(() => []),
+    (reads.finds ? reads.finds() : listOpenOpportunities(userId)).catch(() => []),
   ]);
   // Today's moments lead when there are any; otherwise the week's best few.
   const todayRecs = pending.filter((r) => r.bucket === "today");

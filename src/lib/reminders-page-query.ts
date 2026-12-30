@@ -115,7 +115,8 @@ function filterConditions(
   userId: string,
   filters: RemindersPageFilters,
   inboxId: string | null,
-  today: string
+  today: string,
+  hiddenWords?: SQL<boolean>
 ): SQL[] {
   const dueDay = dueDaySql(filters.tz);
   const conds: SQL[] = [eq(reminders.userId, userId)];
@@ -154,9 +155,9 @@ function filterConditions(
   const q = filters.q?.trim();
   if (q) {
     const pattern = `%${escapeLike(q.toLowerCase())}%`;
+    const words = sql`(lower(${reminders.title}) like ${pattern} or lower(coalesce(${reminders.description}, '')) like ${pattern})`;
     conds.push(sql`(
-      lower(${reminders.title}) like ${pattern}
-      or lower(coalesce(${reminders.description}, '')) like ${pattern}
+      ${hiddenWords ? sql`(${words} and not ${hiddenWords})` : words}
       or lower(coalesce(${contacts.fullName}, '')) like ${pattern}
       or lower(coalesce(${contacts.preferredName}, '')) like ${pattern}
     )`);
@@ -175,14 +176,19 @@ export async function queryRemindersPage(
   db: Db,
   userId: string,
   filters: RemindersPageFilters,
-  opts: { inboxId: string | null; now?: Date }
+  opts: {
+    inboxId: string | null;
+    now?: Date;
+    /** Rows whose own words a search must not match, because the caller won't show them. */
+    hiddenWords?: SQL<boolean>;
+  }
 ): Promise<RemindersPage> {
   const today = ymdInZone(opts.now ?? new Date(), filters.tz);
   const limit = Math.max(1, Math.min(200, filters.limit ?? REMINDERS_PAGE_SIZE));
   const done = !filters.listId && filters.view === "done";
   const dueDay = dueDaySql(filters.tz);
 
-  const conds = filterConditions(userId, filters, opts.inboxId, today);
+  const conds = filterConditions(userId, filters, opts.inboxId, today, opts.hiddenWords);
   const cursor = decodeCursor(filters.cursor, done);
   const todayFirst = !filters.listId && filters.view === "today";
   const todayRank = sql`case when ${dueDay} = ${today}::date then 0 else 1 end`;

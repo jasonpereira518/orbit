@@ -10,7 +10,7 @@
  * only once that page is released to the user, exactly as in chat (`releasedToolsFor`).
  */
 import { z } from "zod";
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   contactOpportunities,
@@ -31,14 +31,28 @@ import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
-import { fieldsFor, peopleFor, sharedBellItems } from "@/lib/assistants/share-data";
-import { DERIVED_ORBIT_TYPE, mayQuote, sharedSummary } from "@/lib/assistants/share-rules";
+import {
+  eventTitleFor,
+  fieldsFor,
+  heldOpportunityIds,
+  peopleFor,
+  sharedBellItems,
+  sharedCards,
+  splitEvents,
+  splitFinds,
+  splitRecruiters,
+  summariesFor,
+  withHeldBack,
+  type Shared,
+} from "@/lib/assistants/share-data";
+import { DERIVED_ORBIT_TYPE, isMailRecruiter, mayQuote } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
-import { listPendingRecommendations } from "@/lib/radar/store";
+import { listPendingRecommendations, type RecommendationRow } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
+import { RADAR_CAPS } from "@/lib/radar/score";
 import { loadNotificationPanel } from "@/lib/notification-panel";
 import { listConnectorConnections } from "@/lib/connectors/connections";
-import { listOpenOpportunities } from "@/lib/radar/opportunity-actions";
+import { listOpenOpportunities, OPPORTUNITIES_SHOWN, type OpportunityView } from "@/lib/radar/opportunity-actions";
 import { LANE_OF_KIND, LANE_TITLES, leadReason } from "@/lib/radar/types";
 import { toolError } from "@/lib/tools/registry";
 import {
@@ -48,13 +62,33 @@ import {
   type ContactMissingField,
 } from "@/lib/hybrid-search";
 import { INTERACTION_GROUPS, queryInteractions } from "@/lib/interaction-queries";
-import type { OrbitTool } from "@/lib/tools/registry";
+import type { OrbitTool, ToolSurface } from "@/lib/tools/registry";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
 
 const BOTH = ["mcp", "chat"] as const;
 const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
 const few = (max = 4) => z.array(z.string().min(1).max(80)).max(max).optional();
+/** How many shared events `events_with_contact` lists. */
+const EVENTS_WITH_CONTACT = 20;
 const day = (v: Date | string | null | undefined) => (v ? new Date(v).toISOString().slice(0, 10) : null);
+
+/**
+ * More rows than an account has of what these lists show. An assistant's list reads this many and
+ * is cut after the held rows are out, so it is still full and the count covers everything.
+ */
+const ALL_ROWS = 1_000;
+
+async function radarCardsFor(surface: ToolSurface, userId: string, limit: number): Promise<Shared<RecommendationRow>> {
+  if (surface === "chat") return { shown: await listPendingRecommendations(userId, limit), heldBack: 0 };
+  const { shown, heldBack } = await sharedCards(userId, await listPendingRecommendations(userId, ALL_ROWS));
+  return { shown: shown.slice(0, limit), heldBack };
+}
+
+async function radarFindsFor(surface: ToolSurface, userId: string): Promise<Shared<OpportunityView>> {
+  if (surface === "chat") return { shown: await listOpenOpportunities(userId), heldBack: 0 };
+  const { shown, heldBack } = splitFinds(await listOpenOpportunities(userId, new Date(), ALL_ROWS));
+  return { shown: shown.slice(0, OPPORTUNITIES_SHOWN), heldBack };
+}
 
 /** The discussions that match a conversation an assistant may be quoted. One that matches none is dropped. */
 async function sharedDiscussions(userId: string, contactId: string, discussions: RecentDiscussion[]) {
@@ -67,11 +101,12 @@ async function sharedDiscussions(userId: string, contactId: string, discussions:
     ),
     columns: { id: true, interactionType: true, source: true, direction: true, externalId: true, aiSummary: true, rawNotes: true },
   });
-  const quotable = new Map(rows.filter(mayQuote).map((r) => [r.id, r]));
+  const summaryOf = await summariesFor(userId);
+  const quotable = new Map(rows.filter((r) => mayQuote(r) && summaryOf(r) !== null).map((r) => [r.id, r]));
   return discussions.flatMap((d) => {
     const row = quotable.get(d.interactionId);
     // A job move is told by its new half alone, so its stored line is not quoted.
-    const line = row?.interactionType === DERIVED_ORBIT_TYPE ? sharedSummary(row) : d.line;
+    const line = row?.interactionType === DERIVED_ORBIT_TYPE ? summaryOf(row) : d.line;
     return row && line ? [{ ...d, line }] : [];
   });
 }
@@ -191,7 +226,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
       ctx
     ) {
       return queryInteractions(userId, {
-        summaryFor: ctx.surface === "mcp" ? sharedSummary : undefined,
+        summaryFor: ctx.surface === "chat" ? undefined : await summariesFor(userId),
         contactId: args.contactId,
         types: args.types,
         source: args.source,
@@ -220,10 +255,12 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "events",
     fields: { mcp: ["id", "title", "date", "venue", "city", "hosted", "rosterSize", "inYourContacts"] },
     releasedSurface: "page.events",
-    async run(userId, args: { when: "upcoming" | "past" | "all"; limit: number }) {
+    async run(userId, args: { when: "upcoming" | "past" | "all"; limit: number }, ctx) {
       const tz = await viewerTimeZone(userId);
-      const rows = await listEventsForUser(userId, args.limit, args.when === "all" ? {} : { when: args.when, tz });
-      return rows.map((e) => ({
+      const chat = ctx.surface === "chat";
+      const rows = await listEventsForUser(userId, chat ? args.limit : ALL_ROWS, args.when === "all" ? {} : { when: args.when, tz });
+      const { shown, heldBack } = chat ? { shown: rows, heldBack: 0 } : splitEvents(rows);
+      const listed = shown.slice(0, args.limit).map((e) => ({
         id: e.id,
         title: e.title,
         date: eventDay(e.startsAt, e.timezone, tz),
@@ -233,6 +270,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         rosterSize: e.attendeeCount,
         inYourContacts: e.connectedCount,
       }));
+      return withHeldBack(listed, heldBack);
     },
   },
 
@@ -264,7 +302,12 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           (args.in_contacts === undefined || Boolean(r.contactId) === args.in_contacts)
       );
       return {
-        event: { id: event.id, title: event.title, date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)), notes: event.notes },
+        event: {
+          id: event.id,
+          title: eventTitleFor(ctx.surface, event),
+          date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)),
+          notes: event.notes,
+        },
         total: roster.length,
         people: roster.slice(0, args.limit).map((r) => ({
           // For mark_spoke_to: a roster row is named by its own id, contact or not.
@@ -301,7 +344,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
       if (!event) return toolError("No event with that id.");
       const ranked = await whoToTalkTo(userId, event, { limit: args.limit, shown: fieldsFor(ctx.surface) });
       return {
-        event: { id: event.id, title: event.title, date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)) },
+        event: { id: event.id, title: eventTitleFor(ctx.surface, event), date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)) },
         when: ranked.when,
         people: ranked.rows.map((r) => ({
           attendeeId: r.attendeeId,
@@ -327,9 +370,17 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "events",
     fields: { mcp: ["eventId", "title", "date", "spokeTo"] },
     releasedSurface: "page.events",
-    async run(userId, args: { contactId: string }) {
-      const [rows, tz] = await Promise.all([listEventsTogetherForContact(userId, args.contactId), viewerTimeZone(userId)]);
-      return rows.map((e) => ({ eventId: e.eventId, title: e.title, date: eventDay(e.startsAt, e.timezone, tz), spokeTo: e.spokeTo }));
+    async run(userId, args: { contactId: string }, ctx) {
+      const chat = ctx.surface === "chat";
+      const [rows, tz] = await Promise.all([
+        listEventsTogetherForContact(userId, args.contactId, chat ? EVENTS_WITH_CONTACT : ALL_ROWS),
+        viewerTimeZone(userId),
+      ]);
+      const { shown, heldBack } = chat ? { shown: rows, heldBack: 0 } : splitEvents(rows);
+      const listed = shown
+        .slice(0, EVENTS_WITH_CONTACT)
+        .map((e) => ({ eventId: e.eventId, title: e.title, date: eventDay(e.startsAt, e.timezone, tz), spokeTo: e.spokeTo }));
+      return withHeldBack(listed, heldBack);
     },
   },
 
@@ -350,8 +401,18 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     scope: "read",
     resultLabel: "opportunities",
     fields: { mcp: ["id", "contactId", "contactName", "kind", "label", "status", "direction", "dueDate"] },
-    async run(userId, args: { contactId?: string; status: "open" | "all"; limit: number }) {
+    async run(userId, args: { contactId?: string; status: "open" | "all"; limit: number }, ctx) {
       const db = await getDb();
+      const asked = and(
+        eq(contactOpportunities.userId, userId),
+        ...(args.contactId ? [eq(contactOpportunities.contactId, args.contactId)] : []),
+        ...(args.status === "open" ? [eq(contactOpportunities.status, "open")] : [])
+      );
+      let held: string[] = [];
+      if (ctx.surface !== "chat") {
+        const all = await db.select({ id: contactOpportunities.id }).from(contactOpportunities).where(asked);
+        held = [...(await heldOpportunityIds(userId, all.map((r) => r.id)))];
+      }
       const rows = await db
         .select({
           id: contactOpportunities.id,
@@ -365,16 +426,10 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         })
         .from(contactOpportunities)
         .innerJoin(contacts, and(eq(contacts.id, contactOpportunities.contactId), eq(contacts.userId, userId)))
-        .where(
-          and(
-            eq(contactOpportunities.userId, userId),
-            ...(args.contactId ? [eq(contactOpportunities.contactId, args.contactId)] : []),
-            ...(args.status === "open" ? [eq(contactOpportunities.status, "open")] : [])
-          )
-        )
+        .where(held.length ? and(asked, notInArray(contactOpportunities.id, held)) : asked)
         .orderBy(sql`${contactOpportunities.dueDate} asc nulls last`, desc(contactOpportunities.createdAt))
         .limit(args.limit);
-      return rows.map((r) => ({ ...r, dueDate: day(r.dueDate) }));
+      return withHeldBack(rows.map((r) => ({ ...r, dueDate: day(r.dueDate) })), held.length);
     },
   },
 
@@ -392,8 +447,9 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     fields: { mcp: ["id", "contactId", "name", "company", "kind", "lane", "playType", "priority", "why", "nextStep", "proof"] },
     releasedSurface: "page.radar",
     async run(userId, args: { limit: number }, ctx) {
-      const cards = await peopleFor(ctx.surface, userId, await listPendingRecommendations(userId, args.limit), (c) => c.contactId);
-      return cards.map((c) => ({
+      const { shown, heldBack } = await radarCardsFor(ctx.surface, userId, args.limit);
+      const cards = await peopleFor(ctx.surface, userId, shown, (c) => c.contactId);
+      const listed = cards.map((c) => ({
         // The card's own id: what schedule/snooze/dismiss_recommendation name.
         id: c.id,
         contactId: c.contactId,
@@ -409,6 +465,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         // What the card rests on, so an answer can cite it: the quote, or the record or link's label.
         proof: c.evidence.slice(0, 2).map((e) => (e.proof?.type === "quote" ? `“${e.proof.quote}”` : e.label)),
       }));
+      return withHeldBack(listed, heldBack);
     },
   },
 
@@ -426,9 +483,9 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "finds",
     fields: { mcp: ["kind", "title", "why", "when", "deadline", "url", "introducer"] },
     releasedSurface: "page.radar",
-    async run(userId) {
-      const finds = await listOpenOpportunities(userId);
-      return finds.map((f) => ({
+    async run(userId, _args, ctx) {
+      const { shown, heldBack } = await radarFindsFor(ctx.surface, userId);
+      const listed = shown.map((f) => ({
         id: f.id,
         kind: f.kind,
         title: f.title,
@@ -438,6 +495,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         url: f.url,
         introducer: f.introducer?.name ?? null,
       }));
+      return withHeldBack(listed, heldBack);
     },
   },
 
@@ -486,10 +544,19 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "briefing",
-    fields: { mcp: ["hasRun", "paused", "today", "total", "drafts", "top", "topFinds"] },
+    fields: { mcp: ["hasRun", "paused", "today", "total", "drafts", "top", "topFinds", "heldBack"] },
     releasedSurface: "page.radar",
     async run(userId, _args, ctx) {
-      const briefing = await loadRadarBriefing(userId);
+      let heldBack = 0;
+      const counting = async <T>(read: Promise<Shared<T>>) => {
+        const { shown, heldBack: held } = await read;
+        heldBack += held;
+        return shown;
+      };
+      const briefing = await loadRadarBriefing(userId, {
+        cards: () => counting(radarCardsFor(ctx.surface, userId, RADAR_CAPS.pending)),
+        finds: () => counting(radarFindsFor(ctx.surface, userId)),
+      });
       const top = await peopleFor(ctx.surface, userId, briefing.top.slice(0, 3), (c) => c.contactId);
       return {
         hasRun: briefing.hasRun,
@@ -512,6 +579,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
           url: f.url,
           score: f.score,
         })),
+        ...(heldBack ? { heldBack } : {}),
       };
     },
   },
@@ -641,24 +709,31 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "recruiters",
     fields: { mcp: ["recruiterId", "name", "firm", "specialty", "status", "personalRating", "updated"] },
     releasedSurface: "page.recruiters",
-    async run(userId, args: { limit: number }) {
+    async run(userId, args: { limit: number }, ctx) {
+      const chat = ctx.surface === "chat";
       const db = await getDb();
       const links = await db.query.userRecruiterLinks.findMany({
         where: eq(userRecruiterLinks.userId, userId),
         with: { recruiter: { columns: { id: true, fullName: true, firm: true, specialty: true } } },
         orderBy: [desc(userRecruiterLinks.updatedAt)],
-        limit: args.limit,
+        ...(chat ? { limit: args.limit } : {}),
       });
+      const { shown, heldBack } = chat ? { shown: links, heldBack: 0 } : splitRecruiters(links);
       // Contact details stay behind the recruiters page's own unlock rules.
-      return links.map((l) => ({
-        recruiterId: l.recruiter.id,
-        name: l.recruiter.fullName,
-        firm: l.recruiter.firm,
-        specialty: l.recruiter.specialty,
-        status: l.status,
-        personalRating: l.personalRating,
-        updated: day(l.updatedAt),
-      }));
+      const listed = shown.slice(0, args.limit).map((l) => {
+        // A contact is named as one, without what the mailbox said of them.
+        const fromMail = !chat && isMailRecruiter(l.source);
+        return {
+          recruiterId: l.recruiter.id,
+          name: l.recruiter.fullName,
+          firm: fromMail ? null : l.recruiter.firm,
+          specialty: fromMail ? [] : l.recruiter.specialty,
+          status: l.status,
+          personalRating: l.personalRating,
+          updated: day(l.updatedAt),
+        };
+      });
+      return withHeldBack(listed, heldBack);
     },
   },
 

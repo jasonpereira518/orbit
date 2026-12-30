@@ -1,8 +1,8 @@
 /**
  * What Claude and ChatGPT must never be handed: text from mail, meeting transcripts and imported
- * messages, and what Orbit read about a person out of their mail. One marker is planted per kind,
- * every MCP read tool is RUN with real ids, and each whole JSON answer is searched. A tool that
- * errors fails.
+ * messages, what Orbit read about a person out of their mail, and the reminders, cards, events,
+ * recruiters and opportunities that came out of it. One marker is planted per kind, every MCP read
+ * tool is RUN with real ids, and each whole JSON answer is searched. A tool that errors fails.
  *
  * A tool with nothing to return passes the search and proves nothing. The tools that hold
  * conversations or people are checked for the planted rows too; the rest are named at the end of
@@ -32,12 +32,17 @@ import {
   meetingSessions,
   meetingTranscriptSegments,
   noteBatches,
+  radarOpportunities,
   recommendations,
+  recruiters,
+  reminders,
+  userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
 import { buildRecentDiscussions } from "../src/lib/contact-brief";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
 import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
+import { scheduleEmailEventReminder } from "../src/lib/email-intel/reminders";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
 import { attendeeIdentityKey } from "../src/lib/events/identity";
 import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store";
@@ -45,6 +50,8 @@ import { detectJobChanges, loadJobBaseline, recordJobChanges } from "../src/lib/
 import { jobCompanyBucketKey, jobCompanyKeys } from "../src/lib/jobs/company-match";
 import { matchJobPostings } from "../src/lib/jobs/matcher";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
+import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
+import { createReminderForUser } from "../src/lib/reminder-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from "../src/lib/tools/registry";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -62,7 +69,7 @@ function check(label: string, ok: boolean, detail?: string) {
   }
 }
 
-const ids = { contact: "", event: "", summit: "" };
+const ids = { contact: "", event: "", summit: "", mailEvent: "" };
 const markers: Record<string, string> = {};
 /** The people Orbit read something about out of mail, by the kind planted on them. */
 const people: Record<string, { id: string; name: string; email: string }> = {};
@@ -100,6 +107,46 @@ function signature(name: string, known: { company?: string; title?: string }, fi
     await updateContactForUser(USER, person.id, { [field]: marker }, { ...QUIETLY, by: "signature" });
     people[kind] = { id: person.id, name, email };
   };
+}
+
+/** One thing Orbit read in the mailbox. */
+async function mailEvent(threadId: string, values: Omit<typeof emailEvents.$inferInsert, "userId" | "threadRowId" | "source" | "occurredAt">) {
+  const db = await getDb();
+  await upsertThreadResult(USER, {
+    threadId, lastMessageId: "m1", subject: "x", participants: ["mary@shelley.example"],
+    lastDirection: "in", decision: "classify", triageScore: 3, event: null,
+  });
+  const [thread] = await db.select().from(emailThreads).where(and(eq(emailThreads.userId, USER), eq(emailThreads.threadId, threadId)));
+  const [row] = await db
+    .insert(emailEvents)
+    .values({ ...values, userId: USER, threadRowId: thread.id, source: "ai", occurredAt: new Date(Date.now() - 24 * HOUR) })
+    .returning();
+  return row;
+}
+
+/** A Radar card about Ada that an email is behind. */
+async function mailCard(marker: string, kind: "opportunity" | "heads_up") {
+  const db = await getDb();
+  const [card] = await db
+    .insert(recommendations)
+    .values({
+      userId: USER, contactId: ids.contact, kind, score: 99, bucket: "soon", inputsHash: marker,
+      reasons: [{ code: "email_job", label: `${marker} is hiring`, points: 30 }],
+      evidence: [{ label: `${marker} evidence`, at: null, code: "email_job" }],
+      expiresAt: new Date(Date.now() + 48 * HOUR),
+    })
+    .returning();
+  return card.id;
+}
+
+/** A recruiter the mail scan logged. Someone who is also a contact is still named. */
+async function scannedRecruiter(fullName: string, firm: string, contactId: string | null) {
+  const db = await getDb();
+  const [row] = await db
+    .insert(recruiters)
+    .values({ fullName, nameNormalized: fullName.toLowerCase(), firm, specialty: [firm], createdByUserId: USER })
+    .returning();
+  await db.insert(userRecruiterLinks).values({ userId: USER, recruiterId: row.id, source: "gmail", contactId });
 }
 
 /**
@@ -149,21 +196,53 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
   signatureCompany: signature("Alan Turing", { title: "Analyst" }, "company"),
   oldEmployer: signature("Katherine Johnson", { title: "Analyst" }, "company"),
   inboxTitle: async (marker, kind) => {
-    const db = await getDb();
     const email = "mary@shelley.example";
-    await upsertThreadResult(USER, {
-      threadId: "smoke-assistant-leaks", lastMessageId: "m1", subject: "x", participants: [email],
-      lastDirection: "in", decision: "classify", triageScore: 3, event: null,
-    });
-    const [thread] = await db.select().from(emailThreads).where(eq(emailThreads.userId, USER));
-    await db.insert(emailEvents).values({
-      userId: USER, threadRowId: thread.id, source: "ai", kind: "process_update", stage: "screening", company: "Northwind",
-      occurredAt: new Date(Date.now() - 24 * HOUR), summary: "A phone screen", confidence: 0.9,
+    await mailEvent("smoke-assistant-leaks", {
+      kind: "process_update", stage: "screening", company: "Northwind", summary: "A phone screen", confidence: 0.9,
       people: [{ name: "Mary Shelley", email, title: marker }],
     });
     const added = await addInboxPersonForUser(USER, email);
     if (!added.ok) throw new Error(`adding the inbox person failed: ${added.message}`);
     people[kind] = { id: added.contactId, name: "Mary Shelley", email };
+  },
+  // Through the writer, so a change to what it stores breaks this.
+  mailReminder: async (marker) => {
+    const event = await mailEvent("smoke-assistant-leaks-reminder", {
+      kind: "job_posting", company: marker, role: `${marker} role`, summary: `${marker} summary`, evidenceQuote: `${marker} quote`, confidence: 0.9,
+    });
+    const made = await scheduleEmailEventReminder(USER, { contactId: ids.contact, eventId: event.id, onThread: true, days: 3 });
+    if (!made?.created) throw new Error("the mail reminder was not made");
+  },
+  mailCard: async (marker) => void (await mailCard(marker, "heads_up")),
+  // The words of a card that has since been acted on: only the opportunity still holds them.
+  mailOpportunity: async (marker) => {
+    const saved = await trackRadarOpportunityForUser(USER, { source: "recommendation", id: await mailCard(marker, "opportunity") });
+    if (!saved.ok) throw new Error(`saving the opportunity failed: ${saved.message}`);
+  },
+  mailFind: async (marker) => {
+    const db = await getDb();
+    await db.insert(radarOpportunities).values({
+      userId: USER, kind: "event", title: marker, why: `${marker} why`, dedupeKey: marker, score: 90,
+      evidence: [{ label: `${marker} evidence`, at: null, code: "email_event" }],
+    });
+  },
+  mailRecruiter: (marker) => scannedRecruiter(marker, `${marker} firm`, null),
+  mailRecruiterFirm: (marker) => scannedRecruiter("Rosalind Franklin", marker, ids.contact),
+  // Orbit once logged a conversation for each guest, named after the event.
+  mailEvent: async (marker, kind) => {
+    const db = await getDb();
+    const [event] = await db
+      .insert(events)
+      .values({
+        userId: USER, title: marker, venue: `${marker} venue`, city: `${marker} city`, startsAt: new Date(Date.now() - 72 * HOUR),
+        discoveredVia: "gmail", rsvpStatus: "going", roleSource: "inferred",
+      })
+      .returning();
+    ids.mailEvent = event.id;
+    await db
+      .insert(eventAttendees)
+      .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: ids.contact, attendeeRole: "speaker", identityKey: "ada" });
+    await conversation(33, { interactionType: "meeting", source: "event", externalId: `evt:${event.id}:${ids.contact}` })(marker, kind);
   },
 };
 
@@ -191,6 +270,13 @@ const NEVER_SHARED = [
   "signatureCompany",
   "oldEmployer",
   "inboxTitle",
+  "mailReminder",
+  "mailCard",
+  "mailOpportunity",
+  "mailFind",
+  "mailRecruiter",
+  "mailRecruiterFirm",
+  "mailEvent",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
 
@@ -225,9 +311,13 @@ function argsFor(name: string): unknown[] {
       { group_by: "contact" },
       { group_by: "type" },
     ],
-    get_event_roster: [{ eventId }],
-    who_to_talk_to: [{ eventId }, { eventId: ids.summit }],
+    list_reminders: [{ view: "upcoming" }, { view: "upcoming", contactId }],
+    list_events: [{}, { when: "past" }],
+    get_event_roster: [{ eventId }, { eventId: ids.mailEvent }],
+    who_to_talk_to: [{ eventId }, { eventId: ids.summit }, { eventId: ids.mailEvent }],
     events_with_contact: [{ contactId }],
+    list_opportunities: [{}, { status: "all" }, { status: "all", contactId }],
+    list_radar_cards: [{}, { limit: 10 }],
     what_needs_attention: [{ limit: 15 }],
     get_dossier: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
   };
@@ -278,7 +368,7 @@ const PEOPLE_TOOLS: Array<[tool: string, args: (person: { id: string; name: stri
 async function opening(company: string, title: string, contactId: string) {
   const db = await getDb();
   const day = new Date(Date.now() - 24 * HOUR);
-  await db.insert(contactOpportunities).values({ userId: USER, contactId, kind: "internship", label: "an internship", status: "open", createdBy: "ai" });
+  await db.insert(contactOpportunities).values({ userId: USER, contactId, kind: "internship", label: "an internship", status: "open", createdBy: "user" });
   await db.insert(jobPostings).values({
     sourceId: FEED, externalId: title, companyName: company, companyKey: jobCompanyBucketKey(jobCompanyKeys(company)!), title,
     url: "https://jobs.example", datePosted: day, dateUpdated: day,
@@ -316,6 +406,10 @@ async function briefOn(contactId: string) {
 
 async function clear() {
   const db = await getDb();
+  await db.delete(reminders).where(eq(reminders.userId, USER));
+  await db.delete(userRecruiterLinks).where(eq(userRecruiterLinks.userId, USER));
+  await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
+  await db.delete(radarOpportunities).where(eq(radarOpportunities.userId, USER));
   await db.delete(jobFeedSources).where(eq(jobFeedSources.id, FEED));
   await db.delete(aiSuggestions).where(eq(aiSuggestions.userId, USER));
   await db.delete(emailThreads).where(eq(emailThreads.userId, USER));
@@ -348,6 +442,8 @@ async function seed() {
   await db
     .insert(eventAttendees)
     .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: contact.id, identityKey: "ada" });
+  await createReminderForUser(USER, { contactId: contact.id, title: "Bring the book back", dueDate: new Date(Date.now() + 96 * HOUR).toISOString() });
+  await db.insert(radarOpportunities).values({ userId: USER, kind: "event", title: "Meetup downtown", why: "Near you", dedupeKey: "own", score: 80 });
   for (const kind of Object.keys(PLANT)) await plant(kind);
   // Each of them is due and long unspoken to, was met at the event, and has a Radar card.
   for (const [i, person] of Object.values(people).entries()) {
@@ -361,7 +457,7 @@ async function seed() {
       .where(eq(contacts.id, person.id));
     await db.insert(recommendations).values({
       userId: USER, contactId: person.id, kind: "reconnect", score: 90 - i, bucket: "soon", inputsHash: person.id,
-      reasons: [{ code: "quiet", label: "Quiet for a while", points: 10 }], expiresAt: new Date(Date.now() + 48 * HOUR),
+      reasons: [{ code: "dormant", label: "Quiet for a while", points: 10 }], expiresAt: new Date(Date.now() + 48 * HOUR),
     });
   }
   await recordMetAtEvent(USER, event.id, Object.values(people).map((p) => p.id));
@@ -453,6 +549,49 @@ async function main() {
 
   const captures = answer("recent_captures") as Array<{ people: number }>;
   check("recent_captures still lists the capture", captures.length === 1, JSON.stringify(captures));
+
+  // --- what else came out of the mailbox: `smoke-assistant-cards` has the finer points --------
+
+  type Row = Record<string, unknown>;
+  const list = async (name: string, args: unknown) => JSON.parse(await call(name, args, "mcp")) as Row[];
+
+  const reminderList = await list("list_reminders", { view: "upcoming" });
+  check("the reminder keeps its person and date", reminderList.some((r) => r.title === "A reminder from an email" && r.contactId === ids.contact && r.dueDate), JSON.stringify(reminderList));
+  check("a reminder the person set is unchanged", reminderList.some((r) => r.title === "Bring the book back"), JSON.stringify(reminderList));
+
+  for (const [tool, args, key, named] of [
+    ["list_radar_cards", { limit: 10 }, "name", Object.values(people).map((p) => p.name)],
+    ["list_radar_finds", {}, "title", ["Meetup downtown"]],
+    ["list_my_recruiters", {}, "name", ["Rosalind Franklin"]],
+    ["list_opportunities", { status: "all" }, "label", ["an internship", "an internship", "an internship"]],
+    ["list_events", {}, "title", ["Founders mixer", "Summit"]],
+    ["events_with_contact", { contactId: ids.contact }, "title", ["Founders mixer"]],
+  ] as const) {
+    const answer = await list(tool, args);
+    check(`${tool} counts the one from an email`, JSON.stringify(answer.at(-1)) === '{"heldBack":1,"why":"from your email"}', JSON.stringify(answer));
+    check(`${tool} still names the rest`, answer.slice(0, -1).map((r) => r[key]).sort().join() === [...named].sort().join(), JSON.stringify(answer));
+  }
+
+  // Orbit's own chat: the same rows, whole, and nothing counted.
+  for (const [tool, args, kind] of [
+    ["list_reminders", { view: "upcoming" }, "mailReminder"],
+    ["what_needs_attention", { limit: 15 }, "mailReminder"],
+    ["list_radar_cards", { limit: 10 }, "mailCard"],
+    ["radar_briefing", {}, "mailCard"],
+    ["radar_briefing", {}, "mailFind"],
+    ["list_radar_finds", {}, "mailFind"],
+    ["list_my_recruiters", {}, "mailRecruiter"],
+    ["list_my_recruiters", {}, "mailRecruiterFirm"],
+    ["list_opportunities", { status: "all" }, "mailOpportunity"],
+    ["list_events", {}, "mailEvent"],
+    ["events_with_contact", { contactId: ids.contact }, "mailEvent"],
+    ["get_event_roster", { eventId: ids.mailEvent }, "mailEvent"],
+    ["who_to_talk_to", { eventId: ids.mailEvent }, "mailEvent"],
+    ["get_timeline", { contactId: ids.contact, limit: 20 }, "mailEvent"],
+  ] as const) {
+    const chat = await call(tool, args, "chat");
+    check(`Orbit's chat still reads ${kind} through ${tool}`, chat.includes(markers[kind]) && !chat.includes("heldBack"), chat.slice(0, 400));
+  }
 
   // --- Orbit's own chat answers as before ---------------------------------------------------
 

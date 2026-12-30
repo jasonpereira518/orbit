@@ -243,6 +243,10 @@ async function main() {
     "a field the allowlist has never heard of is dropped, not passed through",
     !JSON.stringify(project({ id: "1", somethingNew: "x" }, ["id"])).includes("somethingNew")
   );
+  const count = { heldBack: 2, why: "from your email" };
+  check("project() lets a list say how many rows it left out", JSON.stringify(project([{ id: "1" }, count], ["id"])) === JSON.stringify([{ id: "1" }, count]));
+  for (const like of [{ ...count, notes: NOTE_MARKER }, { ...count, why: NOTE_MARKER }, { ...count, heldBack: NOTE_MARKER }])
+    check("  and nothing that only looks like that", JSON.stringify(project([like], ["id"])) === "[{}]", JSON.stringify(like));
 
   // --- the real thing: run every MCP read tool and hunt for the canary -------------------
 

@@ -50,8 +50,8 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
-import { fieldsFor, peopleFor } from "@/lib/assistants/share-data";
-import { isPassageSource, sharedFields, sharedSummary } from "@/lib/assistants/share-rules";
+import { fieldsFor, mailReminderSql, peopleFor, sharedReminders, summariesFor } from "@/lib/assistants/share-data";
+import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
 import { searchMemories } from "@/lib/memory-search";
@@ -254,6 +254,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>
         value ? (Number.isFinite(cap) ? value.slice(0, cap) : value) : null;
+      const summaryOf = wide ? (i: (typeof recent)[number]) => i.aiSummary : await summariesFor(userId);
 
       return {
         id: contact.id,
@@ -283,7 +284,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           // differently from one the user typed.
           source: i.source,
           // Over MCP, mail and imported messages say only that they happened.
-          summary: wide ? i.aiSummary : sharedSummary(i),
+          summary: summaryOf(i),
           notes: wide || isPassageSource(i) ? clip(i.rawNotes, entryCap) : null,
         })),
       };
@@ -358,8 +359,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     resultLabel: "reminders",
     async run(
       userId,
-      args: { view: "today" | "upcoming" | "anytime" | "done"; contactId?: string; query?: string; limit: number }
+      args: { view: "today" | "upcoming" | "anytime" | "done"; contactId?: string; query?: string; limit: number },
+      ctx
     ) {
+      const chat = ctx.surface === "chat";
       const db = await getDb();
       const inboxId = await getInboxListId(userId);
       // The user's day: the cookie in chat, the zone the app last saved for an assistant
@@ -375,9 +378,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           limit: args.limit,
           tz: await viewerTimeZone(userId),
         },
-        { inboxId }
+        { inboxId, ...(chat ? {} : { hiddenWords: mailReminderSql }) }
       );
-      return page.items.map((r) => ({
+      const items = chat ? page.items : await sharedReminders(userId, page.items, (r) => r.id);
+      return items.map((r) => ({
         id: r.id,
         title: r.title,
         description: r.description,
@@ -486,8 +490,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // documented exception to the fan-out rule — one person, by id, capped — and a
       // timeline is a wider window on the same field for the same person. Widening an
       // exception is how it stops being one, so MCP gets the dates, the kinds and the
-      // summaries `sharedSummary` allows, which is enough to say when and how often.
+      // summaries `summariesFor` allows, which is enough to say when and how often.
       const wide = ctx.surface === "chat";
+      const summaryOf = wide ? (i: (typeof rows)[number]) => i.aiSummary : await summariesFor(userId);
       return {
         contactId: contact.id,
         name: contact.fullName,
@@ -496,7 +501,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           at: i.interactionDate ? new Date(i.interactionDate).toISOString() : null,
           type: i.interactionType,
           source: i.source,
-          summary: wide ? i.aiSummary : sharedSummary(i),
+          summary: summaryOf(i),
           ...(wide ? { notes: i.rawNotes } : {}),
         })),
       };

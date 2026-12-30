@@ -1,0 +1,510 @@
+/**
+ * Which Radar cards, opportunities, reminders, events and recruiters Claude and ChatGPT may see.
+ *
+ *  - A card is held when a line on it rests on mail, on a conversation that may not be quoted, on
+ *    a held employer, or on a row that can't be found or belongs to someone else.
+ *  - An opportunity saved from a card is held with the card, however the card's words got there.
+ *  - A limit is filled with rows that may be shown, and the number left out comes after it.
+ *  - Orbit's own chat gets every row.
+ *
+ * PGlite, no AI key. Run: npx tsx scripts/smoke-assistant-cards.ts
+ */
+import "./smoke/_env";
+
+import { createHash, randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { getDb } from "../src/db";
+import {
+  actionItems,
+  aiSuggestions,
+  contactCareerMoves,
+  contactExperiences,
+  contactOpportunities,
+  contacts,
+  eventAttendees,
+  events,
+  interactions,
+  memoryChunks,
+  noteBatches,
+  radarOpportunities,
+  recommendations,
+  recruiters,
+  reminders,
+  userRecruiterLinks,
+  userSettings,
+} from "../src/db/schema";
+import { heldOpportunityIds, mailReminderSql, sharedCards, sharedReminders, splitRecruiters } from "../src/lib/assistants/share-data";
+import { isMailReminder } from "../src/lib/assistants/share-rules";
+import { deleteOpportunityForUser, insertOpportunities, legacyOpportunityDrafts, restoreOpportunityForUser } from "../src/lib/contact-opportunities";
+import { JOB_SIGNAL_SUGGESTION_TYPE } from "../src/lib/jobs/matcher";
+import { emptyNoteBatchResult } from "../src/lib/note-batches";
+import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
+import type { RadarEvidence, RadarProofTable, RadarReason } from "../src/lib/radar/types";
+import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
+import { isToolError, runTool, type ToolSurface } from "../src/lib/tools/registry";
+import { ensureUserSettings } from "../src/lib/user-settings";
+import { checker } from "./smoke/check";
+
+const USER = "smoke-assistant-cards-user";
+const OTHER = "smoke-assistant-cards-other";
+const DAY = 86_400_000;
+const NOBODY = "00000000-0000-4000-8000-000000000000";
+const t = checker();
+const soon = () => new Date(Date.now() + 5 * DAY);
+
+async function clear() {
+  const db = await getDb();
+  const mine = [USER, OTHER];
+  await db.delete(reminders).where(inArray(reminders.userId, mine));
+  await db.delete(userRecruiterLinks).where(inArray(userRecruiterLinks.userId, mine));
+  await db.delete(recruiters).where(inArray(recruiters.createdByUserId, mine));
+  await db.delete(radarOpportunities).where(inArray(radarOpportunities.userId, mine));
+  await db.delete(aiSuggestions).where(inArray(aiSuggestions.userId, mine));
+  await db.delete(noteBatches).where(inArray(noteBatches.userId, mine));
+  await db.delete(events).where(inArray(events.userId, mine));
+  await db.delete(contacts).where(inArray(contacts.userId, mine));
+}
+
+type Line = [code: string, label: string, points?: number];
+const proof = (table: RadarProofTable, id: string, quote?: string) =>
+  quote === undefined ? { type: "record" as const, table, id } : { type: "quote" as const, table, id, quote };
+const line = (code: string, table: RadarProofTable, id: string, quote?: string): RadarEvidence => ({ code, label: "A label", at: null, proof: proof(table, id, quote) });
+
+let ada = ""; // works at Acme, as she says
+let sam = ""; // works at Heldco, read out of a signature
+const card = (contactId: string, lines: Line[], evidence: RadarEvidence[] = []) => ({
+  id: randomUUID(),
+  contactId,
+  reasons: lines.map(([code, label, points = 10]): RadarReason => ({ code, label, points })),
+  evidence,
+});
+type Card = ReturnType<typeof card>;
+
+/** The first reason of each card as an assistant would read it, or "held". */
+async function shownAs(cards: Card[]): Promise<string[]> {
+  const { shown, heldBack } = await sharedCards(USER, cards);
+  if (shown.length + heldBack !== cards.length) throw new Error("a card is neither shown nor counted");
+  const lines = new Map(shown.map((c) => [c.id, c.reasons[0].label]));
+  return cards.map((c) => lines.get(c.id) ?? "held");
+}
+
+async function conversation(userId: string, contactId: string, values: Partial<typeof interactions.$inferInsert>) {
+  const db = await getDb();
+  const [row] = await db
+    .insert(interactions)
+    .values({ userId, contactId, interactionType: "note", interactionDate: new Date(), aiSummary: "a summary", ...values })
+    .returning();
+  return row.id;
+}
+
+/** One of each row a card can rest on, for one account. */
+async function plantRows(userId: string, contactId: string) {
+  const db = await getDb();
+  const talk = {
+    note: await conversation(userId, contactId, { source: "capture", rawNotes: "my note" }),
+    calendar: await conversation(userId, contactId, { interactionType: "meeting", source: "google_calendar", rawNotes: "an agenda someone else wrote" }),
+    bareCalendar: await conversation(userId, contactId, { interactionType: "meeting", source: "google_calendar" }),
+    api: await conversation(userId, contactId, { interactionType: "meeting", source: "api:x" }),
+    message: await conversation(userId, contactId, { interactionType: "linkedin_message", source: "linkedin_messages" }),
+    mail: await conversation(userId, contactId, { interactionType: "email", source: "gmail_activity" }),
+  };
+  const item = async (interactionId: string) =>
+    (await db.insert(actionItems).values({ userId, contactId, interactionId, text: "Send it", itemHash: randomUUID() }).returning())[0].id;
+  const passage = async (sourceKind: "interaction" | "note_batch" | "brief" | "email_event", sourceId: string) =>
+    (await db.insert(memoryChunks).values({ userId, sourceKind, sourceId, contactId, content: "words", contentHash: randomUUID() }).returning())[0].id;
+  const event = async (discoveredVia: "gcal" | "gmail" | null) => {
+    const [row] = await db.insert(events).values({ userId, title: "Mixer", startsAt: soon(), discoveredVia, rsvpStatus: "going" }).returning();
+    const [guest] = await db.insert(eventAttendees).values({ userId, eventId: row.id, fullName: "Ada", contactId, identityKey: "ada" }).returning();
+    return { id: row.id, guest: guest.id };
+  };
+  const opening = async (company: string, suggestionType = JOB_SIGNAL_SUGGESTION_TYPE) =>
+    (await db.insert(aiSuggestions).values({ userId, suggestionType, title: `2 new roles at ${company}`, description: "Works there — Intern", relatedContactIds: [contactId] }).returning())[0].id;
+  const move = async (over: Partial<typeof contactCareerMoves.$inferInsert>) =>
+    (
+      await db
+        .insert(contactCareerMoves)
+        .values({ userId, contactId, kind: "joined", toOrg: "Newco", toTitle: "Lead", fromOrg: "Oldco", source: "web", dedupeKey: randomUUID(), ...over })
+        .returning()
+    )[0].id;
+  const [job] = await db
+    .insert(contactExperiences)
+    .values({ userId, contactId, kind: "role", organization: "Acme", organizationNormalized: "acme", source: "extension" })
+    .returning();
+  return {
+    talk,
+    items: { note: await item(talk.note), message: await item(talk.message) },
+    passages: {
+      note: await passage("interaction", talk.note),
+      agenda: await passage("interaction", talk.calendar),
+      calendarLine: await passage("interaction", talk.bareCalendar),
+      message: await passage("interaction", talk.message),
+      batch: await passage("note_batch", randomUUID()),
+      brief: await passage("brief", randomUUID()),
+      mail: await passage("email_event", randomUUID()),
+      orphan: await passage("interaction", randomUUID()),
+    },
+    events: { own: await event(null), calendar: await event("gcal"), mail: await event("gmail") },
+    openings: { acme: await opening("Acme, Inc."), heldco: await opening("Heldco"), other: await opening("Acme", "something_else") },
+    moves: { joined: await move({}), left: await move({ kind: "left", toOrg: null, toTitle: null }), nowhere: await move({ toOrg: null }) },
+    job: job.id,
+  };
+}
+
+async function cardLines() {
+  console.log("\nWhat holds a card");
+  const mine = await plantRows(USER, ada);
+  const db = await getDb();
+  const [stranger] = await db.insert(contacts).values({ userId: OTHER, fullName: "Bea", company: "Acme" }).returning();
+  const theirs = await plantRows(OTHER, stranger.id);
+
+  const cases: Array<[what: string, card: Card, shown: string]> = [];
+  const add = (what: string, shown: string | true, lines: Line[], evidence: RadarEvidence[] = [], contactId = ada) =>
+    cases.push([what, card(contactId, lines, evidence), shown === true ? lines[0][1] : shown]);
+
+  // [the code, what it says, and the rows it can name: which clear it, which hold it]
+  const rested: Array<[code: string, table: RadarProofTable, clears: string[], holds: string[]]> = [
+    ["action_item_open", "action_items", [mine.items.note], [mine.items.message, theirs.items.note]],
+    ["event_upcoming", "events", [mine.events.own.id, mine.events.calendar.id], [mine.events.mail.id, theirs.events.own.id]],
+    ["post_event", "events", [mine.events.own.id], [mine.events.mail.id]],
+    ["event_leverage", "event_attendees", [mine.events.own.guest], [mine.events.mail.guest, theirs.events.own.guest]],
+    [
+      "semantic_match",
+      "memory_chunks",
+      [mine.passages.note, mine.passages.batch, mine.passages.calendarLine],
+      [mine.passages.agenda, mine.passages.message, mine.passages.brief, mine.passages.mail, mine.passages.orphan, theirs.passages.note, theirs.passages.batch],
+    ],
+    ["job_posting", "ai_suggestions", [mine.openings.acme], [mine.openings.heldco, mine.openings.other, theirs.openings.acme]],
+    ["warm_path", "contact_career_moves", [mine.moves.joined], [mine.moves.nowhere, theirs.moves.joined]],
+    ["warm_path", "contact_experiences", [mine.job], [theirs.job]],
+  ];
+  for (const [code, table, clears, holds] of rested) {
+    // As the scorer writes them: a career move or a job is pointed at, never quoted.
+    const words = table.startsWith("contact_") ? undefined : "words";
+    clears.forEach((id, i) => add(`${code} on a row that may be shared (${i + 1})`, true, [[code, `a line for ${code}`]], [line(code, table, id, words)]));
+    [...holds, NOBODY, "not an id"].forEach((id, i) => add(`${code} on one that may not (${i + 1})`, "held", [[code, `a line for ${code}`]], [line(code, table, id, words)]));
+    add(`${code} that names no row`, "held", [[code, `a line for ${code}`]]);
+    add(`${code} that rests on another table`, "held", [[code, `a line for ${code}`]], [line(code, "target_companies", ada)]);
+    // A second line whose row didn't fit on the card can't be checked.
+    add(`two ${code} lines and one row`, "held", [[code, "one"], [code, "two"]], [line(code, table, clears[0], words)]);
+    add(`also:${code}, which never names its row`, "held", [["dormant", "Quiet"], [`also:${code}`, `a line for ${code}`, 0]]);
+  }
+
+  // The day is the card's own; only the evidence repeats the conversation.
+  for (const [id, shown] of [[mine.talk.note, true], [mine.talk.calendar, true], [mine.talk.api, "held"], [mine.talk.mail, "held"], [theirs.talk.note, "held"]] as const)
+    add("a meeting ahead", shown, [["upcoming_meeting", "You’re meeting Friday"]], [line("upcoming_meeting", "interactions", id)]);
+  // Orbit once logged a conversation for each guest of an event, in the event's own words.
+  const logged = (externalId: string | null) => conversation(USER, ada, { interactionType: "meeting", source: "event", externalId });
+  for (const [externalId, shown] of [[`evt:${mine.events.own.id}:${ada}`, true], [`evt:${mine.events.mail.id}:${ada}`, "held"], [`evt:${NOBODY}:${ada}`, "held"], [null, "held"]] as const)
+    add(`a conversation logged from an event (${shown})`, shown, [["upcoming_meeting", "You’re meeting Friday"]], [line("upcoming_meeting", "interactions", await logged(externalId))]);
+  add("a meeting ahead, on another card", true, [["dormant", "Quiet"], ["also:upcoming_meeting", "You’re meeting Friday", 0]]);
+
+  const both = (a: string, b: string) => [line("connect_introduce", "memory_chunks", a, "words"), line("connect_introduce", "memory_chunks", b, "words")];
+  const introduce: Line[] = [["connect_introduce", "Introduce to Bo"]];
+  add("two people, both from notes", true, introduce, both(mine.passages.note, mine.passages.batch));
+  add("two people, the other from a message", "held", introduce, both(mine.passages.note, mine.passages.message));
+  add("two people, one note missing", "held", introduce, [both(mine.passages.note, "")[0]]);
+
+  add("a way in that quotes the move", "held", [["warm_path", "Recently joined Newco"]], [line("warm_path", "contact_career_moves", mine.moves.joined, "from Oldco")]);
+  add("a match read off the LinkedIn deep read", true, [["semantic_match", "Strong match"]], [line("semantic_match", "relationship_digests", ada, "words")]);
+  add("a match that quotes nothing", true, [["semantic_match", "Strong match"]], [line("semantic_match", "contacts", ada)]);
+  add("a match that quotes the person's record", "held", [["semantic_match", "Strong match"]], [line("semantic_match", "contacts", ada, "words")]);
+
+  const target: Line = ["target_company", "Works at Acme, on your target list", 5];
+  add("their company, as they may be shown", true, [["dormant", "Quiet"], target]);
+  add("a company read out of a signature", "held", [["dormant", "Quiet"], ["target_company", "Works at Heldco, on your target list", 5]], [], sam);
+  add("a company they have since left", "held", [["dormant", "Quiet"], ["target_company", "Works at Oldco, on your target list", 5]]);
+  add("no company named", true, [["dormant", "Quiet"], ["target_company", "At a company on your target list", 5]], [], sam);
+  add("a company for a person who is gone", "held", [["dormant", "Quiet"], target], [], NOBODY);
+  const guest = line("event_leverage", "event_attendees", mine.events.own.guest);
+  add("the company in an event line", true, [["event_leverage", "At Mixer — works at target org Acme"]], [guest]);
+  // The scorer cuts the line at 200 characters, which can cut the name.
+  const cut = (named: string, length: number) => " — works at target org ".padStart(length - named.length, "x") + named;
+  add("a company cut short with its line", true, [["event_leverage", cut("Ac", 200)]], [guest]);
+  add("a name that only starts the same", "held", [["event_leverage", cut("Ac", 60)]], [guest]);
+  add("a held company cut short", "held", [["event_leverage", cut("Hel", 200)]], [guest], sam);
+  add("a held company in an event line", "held", [["event_leverage", "At Mixer — works at target org Heldco"]], [guest], sam);
+
+  add("a job move, its old half left out", "Joined Newco as Lead", [["job_change", "Joined Newco as Lead (from Oldco)"]], [line("job_change", "contact_career_moves", mine.moves.joined)]);
+  add("a job move, reworded since", "Joined Newco as Lead", [["job_change", "Left Oldco for Newco"]], [line("job_change", "contact_career_moves", mine.moves.joined)]);
+  add("someone who left", "Left their last job", [["job_change_left", "Left Oldco"]], [line("job_change_left", "contact_career_moves", mine.moves.left)]);
+  for (const id of [NOBODY, theirs.moves.joined]) add("a job move whose row is gone", "held", [["job_change", "Joined Newco"]], [line("job_change", "contact_career_moves", id)]);
+
+  // Only a day or a count, even when the record behind it is mail.
+  add("a date on a mail row", true, [["met_recently", "You met 3 days ago"]], [line("met_recently", "interactions", mine.talk.mail)]);
+  add("the same line, quoting the row", "held", [["met_recently", "You met 3 days ago"]], [line("met_recently", "interactions", mine.talk.mail, "words")]);
+  add("what they owe, from Orbit's digest", true, [["open_thread", "You owe them: a reply"]], [line("open_thread", "relationship_digests", ada, "a reply")]);
+  add("a post of theirs", true, [["social_post", "Posted on LinkedIn: “hi”"]], [line("social_post", "contact_signals", NOBODY, "hi")]);
+  add("an email", "held", [["email_job", "Heldco is hiring"]]);
+  add("an email, on another card", "held", [["dormant", "Quiet"], ["also:email_job", "Heldco is hiring", 0]]);
+  add("an email behind the evidence alone", "held", [["dormant", "Quiet"]], [{ label: "x", at: null, code: "dormant", ref: { emailEventId: NOBODY, onThread: true } }]);
+
+  // Nobody has decided on these.
+  for (const code of ["a_new_code", "also:a_new_code", "constructor", "", "also:"]) add(`the code "${code}"`, "held", [["dormant", "Quiet"], [code, "words"]]);
+  add("evidence with an unknown code", "held", [["dormant", "Quiet"]], [line("a_new_code", "interactions", mine.talk.note)]);
+  add("evidence with no code", "held", [["dormant", "Quiet"]], [{ label: "x", at: null }]);
+
+  // Task 4 decides about projects and descriptions. Until then they are as they were.
+  add("a project, for now", true, [["dormant", "Quiet"], ["project_match", "Matches your active project: X", 5], ["also:brief_next_step", "Next step: X", 0]]);
+
+  const got = await shownAs(cases.map(([, c]) => c));
+  cases.forEach(([what, , want], i) => t.check(what, got[i] === want, got[i]));
+  t.check("no cards, no answer", (await sharedCards(USER, [])).shown.length === 0);
+}
+
+async function savedOpportunities() {
+  console.log("\nOpportunities");
+  const db = await getDb();
+  await db.delete(contactOpportunities).where(eq(contactOpportunities.userId, USER));
+  const [mailEvent] = await db.insert(events).values({ userId: USER, title: "Secret dinner", startsAt: soon(), discoveredVia: "gmail" }).returning();
+  const [move] = await db.select().from(contactCareerMoves).where(and(eq(contactCareerMoves.userId, USER), eq(contactCareerMoves.kind, "joined"))).limit(1);
+
+  /** Saves a card through Radar's own writer and returns the opportunity. */
+  const save = async (lines: Line[], evidence: RadarEvidence[] = []) => {
+    const [rec] = await db
+      .insert(recommendations)
+      .values({ ...card(ada, lines, evidence), userId: USER, kind: "opportunity", score: 1, bucket: "soon", inputsHash: "x", expiresAt: soon() })
+      .returning();
+    const saved = await trackRadarOpportunityForUser(USER, { source: "recommendation", id: rec.id });
+    if (!saved.ok) throw new Error(saved.message);
+    const [row] = await db.select().from(contactOpportunities).where(eq(contactOpportunities.userId, USER)).orderBy(sql`created_at desc`).limit(1);
+    return { row, recId: rec.id };
+  };
+  const held = async (id: string) => (await heldOpportunityIds(USER, [id])).has(id);
+
+  const quiet = await save([["dormant", "Quiet for a while"]]);
+  t.check("saved from a card that may be shown", !(await held(quiet.row.id)), quiet.row.label);
+  const mail = await save([["email_job", "Heldco is hiring"]]);
+  t.check("saved from a card made from mail", await held(mail.row.id), mail.row.label);
+  const dinner = await save([["event_upcoming", "You’ll both be at Secret dinner"]], [line("event_upcoming", "events", mailEvent.id)]);
+  t.check("saved from a card that names an event found in the mailbox", (await held(dinner.row.id)) && dinner.row.label.includes("Secret dinner"));
+  const moved = await save([["job_change", "Joined Newco (from Oldco)"]], [line("job_change", "contact_career_moves", move.id)]);
+  t.check("saved with the half of a job move that is left out", (await held(moved.row.id)) && moved.row.label.includes("Oldco"));
+
+  // A card about a saved opportunity follows it back to the first card.
+  for (const [what, from, want] of [["may be shown", quiet, "Open referral"], ["was made from mail", mail, "held"]] as const) {
+    const about = line("open_opportunity", "contact_opportunities", from.row.id, from.row.label);
+    const [shown] = await shownAs([card(ada, [["open_opportunity", "Open referral"]], [about])]);
+    t.check(`a card about an opportunity whose own card ${what}`, shown === want, shown);
+    const again = await save([["open_opportunity", "Open referral"]], [about]);
+    t.check("  and one saved from that card", (await held(again.row.id)) === (want === "held"));
+  }
+
+  // Rows no writer makes: a card about the opportunity saved from it, and another account's card.
+  const hashOf = (kind: "rec" | "opp", id: string) => createHash("sha256").update(`radar:${kind}:${id}`).digest("hex").slice(0, 32);
+  const [bea] = await db.select().from(contacts).where(eq(contacts.userId, OTHER)).limit(1);
+  const stored = async (userId: string, contactId: string, evidence: RadarEvidence[]) =>
+    (
+      await db
+        .insert(recommendations)
+        .values({ ...card(contactId, [["open_opportunity", "Open referral"]], evidence), userId, kind: "reconnect", score: 1, bucket: "soon", inputsHash: "x", expiresAt: soon() })
+        .returning()
+    )[0].id;
+  const circular = randomUUID();
+  await db.insert(contactOpportunities).values({
+    id: circular, userId: USER, contactId: ada, kind: "referral", label: "x",
+    itemHash: hashOf("rec", await stored(USER, ada, [line("open_opportunity", "contact_opportunities", circular)])),
+  });
+  t.check("one whose card is about itself", await held(circular));
+  const [theirCard] = await db
+    .insert(recommendations)
+    .values({ ...card(bea.id, [["dormant", "Quiet"]]), userId: OTHER, kind: "reconnect", score: 1, bucket: "soon", inputsHash: "x", expiresAt: soon() })
+    .returning();
+  const [theirFind] = await db.insert(radarOpportunities).values({ userId: OTHER, kind: "event", title: "x", dedupeKey: "x" }).returning();
+  for (const itemHash of [hashOf("rec", theirCard.id), hashOf("opp", theirFind.id)]) {
+    const [row] = await insertOpportunities(USER, [{ contactId: ada, kind: "referral", label: "x", itemHash }]);
+    t.check("one that points at another account's", await held(row.id));
+  }
+
+  const deleted = await deleteOpportunityForUser(USER, mail.row.id);
+  const undone = await restoreOpportunityForUser(USER, deleted!);
+  t.check("deleting it and undoing that doesn't free it", await held(undone.id), String(undone.itemHash));
+
+  await db.delete(recommendations).where(eq(recommendations.id, quiet.recId));
+  t.check("saved from a card that is gone", await held(quiet.row.id));
+
+  const find = async (evidence: RadarEvidence[]) => {
+    const [row] = await db
+      .insert(radarOpportunities)
+      .values({ userId: USER, kind: "person", title: "Someone to meet", dedupeKey: randomUUID(), relatedContactIds: [ada], evidence })
+      .returning();
+    const saved = await trackRadarOpportunityForUser(USER, { source: "opportunity", id: row.id });
+    if (!saved.ok) throw new Error(saved.message);
+    const [made] = await db.select().from(contactOpportunities).where(eq(contactOpportunities.userId, USER)).orderBy(sql`created_at desc`).limit(1);
+    return made.id;
+  };
+  t.check("saved from a web find", !(await held(await find([{ label: "x", at: null, code: "person_to_meet", proof: { type: "url", url: "https://x.example" } }]))));
+  t.check("saved from a find an email is behind", await held(await find([{ label: "x", at: null, code: "email_event" }])));
+
+  const [batch] = await db
+    .insert(noteBatches)
+    .values({ userId: USER, sourceHash: "x", sourceText: "x", anchorDate: new Date(), result: emptyNoteBatchResult() })
+    .returning();
+  const theirs = (await db.select().from(contacts).where(eq(contacts.userId, OTHER)).limit(1))[0].id;
+  const make = async (over: Partial<Parameters<typeof insertOpportunities>[1][number]>, userId = USER) =>
+    (await insertOpportunities(userId, [{ contactId: userId === USER ? ada : theirs, kind: "referral", label: "x", ...over }]))[0].id;
+  const talk = (source: string) => conversation(USER, ada, { source });
+  for (const [what, id, want] of [
+    ["one the person added", await make({}), false],
+    ["one from a note", await make({ createdBy: "ai", noteBatchId: batch.id, itemHash: "a" }), false],
+    ["one from a conversation that may be quoted", await make({ createdBy: "ai", sourceInteractionId: await talk("capture"), itemHash: "b" }), false],
+    ["one from a message", await make({ createdBy: "ai", sourceInteractionId: await talk("whatsapp"), itemHash: "c" }), true],
+    ["one a model made, from nothing it says", await make({ createdBy: "ai" }), true],
+    ["one with a hash that matches no card", await make({ itemHash: "d" }), true],
+    ["one carried over from before opportunities had rows", await make(legacyOpportunityDrafts(ada, ["can refer me"])[0]), true],
+    ["another account's", await make({}, OTHER), true],
+    ["one that is gone", NOBODY, true],
+  ] as const)
+    t.check(what, (await held(id)) === want);
+  t.check("none asked, none held", (await heldOpportunityIds(USER, [])).size === 0);
+}
+
+async function ask<T>(name: string, args: unknown, surface: ToolSurface = "mcp"): Promise<T> {
+  const out = await runTool(ORBIT_TOOLS.find((o) => o.name === name)!, USER, args, { surface, scopes: ["read"] });
+  if (isToolError(out)) throw new Error(`${name}: ${out.error}`);
+  return out as T;
+}
+type Row = Record<string, unknown>;
+const COUNT = (n: number) => JSON.stringify({ heldBack: n, why: "from your email" });
+
+/** `n` rows are listed, then how many were left out. */
+async function lists(tool: string, args: Row, n: number, heldBack: number, stored: number) {
+  const answer = await ask<Row[]>(tool, args);
+  const what = `${tool} ${JSON.stringify(args)}`;
+  const last = heldBack ? answer.pop() : undefined;
+  t.check(`${what}: ${n} rows, ${heldBack} left out`, answer.length === n && (!heldBack || JSON.stringify(last) === COUNT(heldBack)), JSON.stringify([...answer, last]).slice(0, 400));
+  t.check("  none of them the held ones", !JSON.stringify(answer).includes("Heldword"), JSON.stringify(answer).slice(0, 400));
+  const chat = await ask<Row[]>(tool, args, "chat");
+  t.check("  Orbit's chat lists them all and counts none", chat.length === stored && !JSON.stringify(chat).includes("heldBack"), String(chat.length));
+}
+
+async function tools() {
+  console.log("\nLimits and totals");
+  await clear();
+  await people();
+  const db = await getDb();
+  await ensureUserSettings(USER);
+  await db.update(userSettings).set({ radarEnabledAt: new Date(), radarLastRunAt: new Date() }).where(eq(userSettings.userId, USER));
+
+  const quiet = [{ code: "dormant", label: "Quiet", points: 10 }];
+  const fromMail = [{ code: "email_job", label: "Heldword is hiring", points: 10 }];
+  const kinds = ["heads_up", "follow_up", "reach_out", "reconnect", "share", "ask"] as const;
+  // The best three are held, one of them for today, so a list cut before the check would be short.
+  await db.insert(recommendations).values(
+    kinds.map((kind, i) => ({
+      userId: USER, contactId: ada, kind, score: 90 - i, bucket: i === 0 || i === 5 ? ("today" as const) : ("soon" as const), inputsHash: "x", expiresAt: soon(),
+      reasons: i < 3 ? fromMail : quiet, draft: { body: "x", channel: "email" as const, inputsHash: "x", generatedAt: "2026-01-01" },
+    }))
+  );
+  await lists("list_radar_cards", { limit: 2 }, 2, 3, 2);
+  await lists("list_radar_cards", { limit: 10 }, 3, 3, 6);
+
+  const find = (title: string, code: string, score: number) => ({ userId: USER, kind: "event" as const, title, score, dedupeKey: title, evidence: [{ label: "x", at: null, code }] });
+  await db.insert(radarOpportunities).values([find("Heldword", "email_event", 99), ...[1, 2, 3, 4, 5, 6, 7].map((n) => find(`Find ${n}`, "event_near_you", 50 - n))]);
+  await lists("list_radar_finds", {}, 6, 1, 6);
+  await db.delete(radarOpportunities).where(and(eq(radarOpportunities.userId, USER), sql`title > 'Find 1' and title <> 'Heldword'`));
+
+  type Briefing = { today: number; total: number; drafts: number; top: unknown[]; topFinds: unknown[]; heldBack?: number };
+  const [shown, whole] = [await ask<Briefing>("radar_briefing", {}), await ask<Briefing>("radar_briefing", {}, "chat")];
+  const counts = (b: Briefing) => [b.today, b.total, b.drafts, b.top.length, b.topFinds.length, b.heldBack ?? "none"].join();
+  t.check("radar_briefing counts only what it may show", counts(shown) === "1,4,3,1,1,4", counts(shown));
+  t.check("  Orbit's chat counts everything", counts(whole) === "2,8,6,2,2,none", counts(whole));
+
+  await insertOpportunities(USER, [1, 2, 3].map((n) => ({ contactId: ada, kind: "referral" as const, label: `Heldword ${n}`, itemHash: `h${n}`, dueDate: soon() })));
+  await insertOpportunities(USER, [1, 2, 3].map((n) => ({ contactId: ada, kind: "referral" as const, label: `Own ${n}` })));
+  await lists("list_opportunities", { limit: 2 }, 2, 3, 2);
+  await lists("list_opportunities", { limit: 30, contactId: ada }, 3, 3, 6);
+  await lists("list_opportunities", { contactId: sam }, 0, 0, 0);
+
+  const event = (title: string, discoveredVia: "gmail" | "gcal" | null, days: number) => ({ userId: USER, title, discoveredVia, rsvpStatus: "going" as const, startsAt: new Date(Date.now() + days * DAY), notes: "my notes" });
+  const made = await db.insert(events).values([event("Heldword 1", "gmail", 1), event("Heldword 2", "gmail", 2), event("Mixer", null, 3), event("Dinner", "gcal", 4), event("Heldword 3", "gmail", -4)]).returning();
+  await db.insert(eventAttendees).values(made.map((e) => ({ userId: USER, eventId: e.id, fullName: "Ada", contactId: ada, identityKey: "ada" })));
+  await lists("list_events", { when: "upcoming", limit: 1 }, 1, 2, 1);
+  await lists("list_events", { when: "past" }, 0, 1, 1);
+  await lists("events_with_contact", { contactId: ada }, 2, 3, 5);
+  for (const tool of ["get_event_roster", "who_to_talk_to"]) {
+    const { event: heldEvent } = await ask<{ event: Row }>(tool, { eventId: made[0].id });
+    const { event: ownEvent } = await ask<{ event: Row }>(tool, { eventId: made[2].id });
+    t.check(`${tool} doesn't name an event found in the mailbox`, heldEvent.title === "An event from an email" && Boolean(heldEvent.date) && ownEvent.title === "Mixer", JSON.stringify(heldEvent));
+  }
+
+  const recruiter = async (fullName: string, source: "gmail" | "outlook" | "manual" | "chat", contactId: string | null) => {
+    const [row] = await db.insert(recruiters).values({ fullName, nameNormalized: fullName, firm: `${fullName} firm`, specialty: ["x"], createdByUserId: USER }).returning();
+    await db.insert(userRecruiterLinks).values({ userId: USER, recruiterId: row.id, source, contactId });
+  };
+  await recruiter("Rosa", "manual", null);
+  await recruiter("Rui", "chat", null);
+  await recruiter("Ada", "gmail", ada);
+  await recruiter("Heldword G", "gmail", null);
+  await recruiter("Heldword O", "outlook", null);
+  await lists("list_my_recruiters", { limit: 2 }, 2, 2, 2);
+  await lists("list_my_recruiters", {}, 3, 2, 5);
+  const listed = await ask<Row[]>("list_my_recruiters", {});
+  const firm = (name: string) => JSON.stringify(listed.filter((r) => r.name === name).map((r) => [r.firm, r.specialty]));
+  t.check("a recruiter who is a contact is named, without what the mail said of them", firm("Ada") === "[[null,[]]]", firm("Ada"));
+  t.check("one the person logged is whole", firm("Rosa") === '[["Rosa firm",["x"]]]', firm("Rosa"));
+  const split = splitRecruiters([
+    { source: "gmail", contactId: null }, { source: "gmail", contactId: ada }, { source: "a_new_source", contactId: null }, { source: "manual", contactId: null },
+  ]);
+  t.check("splitRecruiters holds a source nobody has decided on", split.heldBack === 2 && split.shown.length === 2, JSON.stringify(split));
+}
+
+async function mailReminders() {
+  console.log("\nReminders");
+  const db = await getDb();
+  await db.delete(reminders).where(eq(reminders.userId, USER));
+  const talk = await conversation(USER, ada, {});
+  // The shape the mail reminder has, and that shape with one thing changed.
+  const mail = { createdBy: "ai", reminderType: "ai_suggested", origin: "implied", itemHash: "h" } as const;
+  const shapes: Array<Partial<typeof reminders.$inferInsert>> = [
+    mail, { ...mail, createdBy: "user" }, { ...mail, reminderType: "capture" }, { ...mail, origin: "explicit" },
+    { ...mail, itemHash: null }, { ...mail, itemHash: "" }, { ...mail, sourceInteractionId: talk }, {},
+  ];
+  const rows = await db
+    .insert(reminders)
+    .values(shapes.map((shape, i) => ({ userId: USER, contactId: ada, title: `Heldword ${i}`, description: "Heldword too", dueDate: soon(), reminderType: "manual", ...shape, ...(shape.itemHash ? { itemHash: `h${i}` } : {}) }) as typeof reminders.$inferInsert))
+    .returning();
+  const read = await db.select({ id: reminders.id, held: sql<boolean>`${mailReminderSql}` }).from(reminders).where(eq(reminders.userId, USER));
+  const inSql = new Map(read.map((r) => [r.id, r.held]));
+  rows.forEach((row, i) => t.check(`shape ${i}: the database and the rule agree`, inSql.get(row.id) === isMailReminder(row), `${inSql.get(row.id)} ${isMailReminder(row)}`));
+  t.check("one of them is from mail", rows.filter(isMailReminder).length === 1);
+
+  const [mailOne, second] = rows;
+  const [first, own, gone] = await sharedReminders(USER, [
+    { reminderId: mailOne.id, title: "x", description: "x" }, { reminderId: second.id, title: "x", description: "x" }, { reminderId: NOBODY, title: "x", description: "x" },
+  ], (r) => r.reminderId);
+  t.check("sharedReminders: the mail one, one of the person's, one that is gone", [first, own, gone].map((r) => `${r.title}|${r.description}`).join() === "A reminder from an email|null,x|x,A reminder from an email|null");
+
+  const search = async (query: string, surface: ToolSurface) => (await ask<Row[]>("list_reminders", { view: "upcoming", query }, surface)).length;
+  t.check("a word search doesn't match the hidden title", (await search("heldword 0", "mcp")) === 0 && (await search("heldword 0", "chat")) === 1);
+  t.check("nor the hidden description", (await search("heldword too", "mcp")) === shapes.length - 1 && (await search("heldword too", "chat")) === shapes.length);
+  t.check("the person's name still matches", (await search("ada", "mcp")) === shapes.length);
+}
+
+async function people() {
+  const db = await getDb();
+  const signature = { company: { s: "signature" as const, at: "2026-01-01T00:00:00.000Z" } };
+  const rows = await db
+    .insert(contacts)
+    .values([
+      { userId: USER, fullName: "Ada", company: "Acme", source: "linkedin" },
+      { userId: USER, fullName: "Sam", company: "Heldco", source: "linkedin", fieldSources: signature },
+    ])
+    .returning();
+  [ada, sam] = rows.map((r) => r.id);
+}
+
+async function main() {
+  await clear();
+  await people();
+  await cardLines();
+  await savedOpportunities();
+  await tools();
+  await mailReminders();
+  await clear();
+  t.done("Assistant card checks");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
