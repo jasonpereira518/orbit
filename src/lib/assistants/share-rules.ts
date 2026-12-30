@@ -3,8 +3,10 @@
  * reaches them, and anything this module does not recognise is held back. Pure: no database,
  * no Next.
  */
+import type { RecruiterLinkSource } from "@/db/schema";
 import { FIELD_KEYS, type FieldKey, type FieldSource, type FieldSources } from "@/lib/contact-fields";
 import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
+import type { DiscoverySource } from "@/lib/events/discovery/types";
 import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
 import { isEmailDerived, isEmailReasonCode } from "@/lib/radar/email-text";
 import type { RadarEvidence, RadarProof, RadarProofTable, RadarReason } from "@/lib/radar/types";
@@ -38,6 +40,8 @@ export const CALENDAR_SOURCES = [
   "calendar_import",
   "event",
 ] as const;
+/** Rows Orbit once logged for each guest of an event, with the event's title as their words. */
+const EVENT_SOURCE = "event";
 export const CALENDAR_SOURCE_PREFIXES = ["event:"] as const;
 export const NOTE_SOURCES = ["capture", "ai_capture", "chat_proposed", "chrome_extension", "granola", "mcp"] as const;
 /** Orbit's own sample conversations (`DEMO_SOURCE`), read like a row with no source. */
@@ -111,6 +115,30 @@ export function sharedSummary(row: ConversationRow): string | null {
   }
 }
 
+/** Where an event was first seen, and whether it may be named. Listed so a new one has to be decided. */
+const EVENT_IS_SHARED: Record<DiscoverySource, boolean> = {
+  gcal: true,
+  ics: true,
+  luma_ics: true,
+  partiful_ics: true,
+  gmail: false,
+};
+/** An event no search found was added by the person. */
+export function mayNameEvent(discoveredVia: string | null): boolean {
+  return discoveredVia === null || (Object.hasOwn(EVENT_IS_SHARED, discoveredVia) && EVENT_IS_SHARED[discoveredVia as DiscoverySource]);
+}
+export const HELD_EVENT_TITLE = "An event from an email";
+
+/**
+ * The event a conversation was logged from (`eventExternalIdBase`), because its words are that
+ * event's title. Empty when it came from an event and doesn't say which; null for any other row.
+ */
+export function loggedEventId(row: Pick<ConversationRow, "source" | "externalId">): string | null {
+  const id = /^evt:([^:]+)/.exec(row.externalId ?? "")?.[1];
+  if (id) return id;
+  return row.source === EVENT_SOURCE || startsWithAny(CALENDAR_SOURCE_PREFIXES, row.source ?? "") ? "" : null;
+}
+
 export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
   return textClassOf(row) === "note" && row.interactionType !== DERIVED_ORBIT_TYPE;
 }
@@ -175,6 +203,12 @@ export function sharedJobSignal(
   return { title: `New roles where ${person.name} works`, body: null };
 }
 
+/** How a recruiter was logged, and whether that is the person's own doing. Listed as above. */
+const RECRUITER_IS_SHARED: Record<RecruiterLinkSource, boolean> = { manual: true, chat: true, gmail: false, outlook: false };
+export function isMailRecruiter(source: string): boolean {
+  return !(Object.hasOwn(RECRUITER_IS_SHARED, source) && RECRUITER_IS_SHARED[source as RecruiterLinkSource]);
+}
+
 export type ReminderRow = {
   title: string;
   description: string | null;
@@ -203,11 +237,14 @@ export function isMailReminder(row: ReminderRow): boolean {
   );
 }
 
+/** What is said of a mail reminder. Its person and its date are the owner's own. */
+export const MAIL_REMINDER_WORDS = { title: "A reminder from an email", description: null } as const;
+
 export function sharedReminder<T extends ReminderRow>(row: T): T {
   if (!isMailReminder(row)) return row;
   // A whole row also carries the email's own quote.
   const quote = "sourceExcerpt" in row ? { sourceExcerpt: null } : {};
-  return { ...row, ...quote, title: "A reminder from an email", description: null };
+  return { ...row, ...quote, ...MAIL_REMINDER_WORDS };
 }
 
 /**

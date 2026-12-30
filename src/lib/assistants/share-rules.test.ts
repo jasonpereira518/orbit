@@ -11,8 +11,11 @@ import { DEMO_SOURCE } from "@/lib/demo-data/seed";
 import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
 import {
   cardTouchesMail,
+  isMailRecruiter,
   isMailReminder,
   isPassageSource,
+  loggedEventId,
+  mayNameEvent,
   mayQuote,
   SAMPLE_SOURCE,
   sharedFields,
@@ -184,6 +187,30 @@ describe("reminders", () => {
       { createdBy: "user" }, { reminderType: "extracted_date" }, { origin: null }, { itemHash: null },
       { noteBatchId: "b" }, { sourceInteractionId: "i" }, { importId: "m" },
     ]) assert.equal(isMailReminder({ ...mailReminder, ...other }), false, JSON.stringify(other));
+  });
+});
+
+describe("events and recruiters", () => {
+  it("names an event unless it was found in the mailbox, or nobody has decided on where it came from", () => {
+    for (const via of [null, "gcal", "ics", "luma_ics", "partiful_ics"]) assert.equal(mayNameEvent(via), true, String(via));
+    for (const via of ["gmail", "outlook_mail", "", "constructor"]) assert.equal(mayNameEvent(via), false, via);
+  });
+
+  it("finds the event a conversation was logged from", () => {
+    for (const [source, externalId, want] of [
+      ["event", "evt:e1:c1", "e1"],
+      ["event:luma", "evt:e1:c1", "e1"],
+      ["capture", "evt:e1:c1", "e1"],
+      ["event", null, ""],
+      ["event:luma", "cal:e1", ""],
+      ["google_calendar", "cal:e1", null],
+      [null, null, null],
+    ] as const) assert.equal(loggedEventId({ source, externalId }), want, `${source} ${externalId}`);
+  });
+
+  it("holds a recruiter unless the person logged them", () => {
+    for (const source of ["manual", "chat"]) assert.equal(isMailRecruiter(source), false, source);
+    for (const source of ["gmail", "outlook", "a_new_source", "constructor"]) assert.equal(isMailRecruiter(source), true, source);
   });
 });
 
