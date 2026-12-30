@@ -522,8 +522,10 @@ export function endReminderSaves(ids: Reminders) {
   for (const [key, save] of saves) {
     // A reminder's note has a key of its own, one part longer.
     if (!/^reminder:[^:]+$/.test(key)) continue;
-    // One still running may be another reminder's, so it is still heard from if it fails.
-    if (save.card === undefined) save.overtaken = true;
+    // One still running, the first time or by Try again, may be another reminder's. So it is still
+    // heard from if it fails.
+    const again = save.card !== undefined && liveCards.get(save.card)?.card.view().phase === "trying";
+    if (save.card === undefined || again) save.overtaken = true;
     else endSave(key);
   }
 }

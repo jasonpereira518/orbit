@@ -366,6 +366,42 @@ async function newerReminderWrites() {
   await running;
   check("still says it didn’t work, but offers no Try again", view()?.title === "Couldn’t snooze that" && view()?.button?.kind === "tell", view());
 
+  /** A snooze that failed and is being tried again. */
+  const pressedAgain = async () => {
+    reset();
+    const again = pending();
+    const snooze = scripted<unknown>(no, again.run);
+    await runToastAction({ run: snooze.run, success: "Snoozed", failure: "Couldn’t snooze that — try again?", offline: { kind: "reminder.snooze", args: [R2, 7], subject: R2 } });
+    dismissed.length = 0;
+    const id = `id-${nextId}`;
+    void cardOf()!.press();
+    return { ...again, id, card: cardOf()! };
+  };
+  let again = await pressedAgain();
+  endReminderSaves("any");
+  again.fails(refused());
+  await ticks();
+  check("so does a Try again that was running", !dismissed.includes(again.id) && again.card.view().title === "Still couldn’t snooze that" && again.card.view().button?.kind === "tell", { dismissed, view: again.card.view() });
+
+  again = await pressedAgain();
+  endReminderSaves("any");
+  again.fails(new TypeError("Failed to fetch"));
+  await ticks();
+  check("…which isn’t kept to send later either, if the connection went", !said().length, said());
+
+  again = await pressedAgain();
+  endReminderSaves("any");
+  again.works();
+  await ticks();
+  check("…and says so if it worked", said().join() === "Snoozed", said());
+
+  again = await pressedAgain();
+  endReminderSaves([R2]);
+  check("one that is named goes at once", dismissed.includes(again.id), dismissed);
+  again.fails(refused());
+  await ticks();
+  check("…and isn’t heard from", said().length === 0 && calls.length === 2, calls.length);
+
   reset();
   await runEdit({ key: `reminder:${R1}:note`, save: async () => { throw refused(); }, failure: "That note didn’t save — try again?" });
   endReminderSaves("any");
