@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Check, Copy, ExternalLink, Terminal } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { AccountHeader, BrandStrip, FeatureRow } from "@/components/settings/account-page";
+import { AssistantConnectionsList } from "@/components/settings/assistant-connections-list";
 import { PROVIDER_THEMES } from "@/components/settings/provider-themes";
 import { cn } from "@/lib/utils";
 import { SegmentedControl } from "@/components/settings/account-rows";
@@ -169,6 +170,8 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
           onAction={() => {}}
         />
       </ul>
+
+      <AssistantConnectionsList />
 
       {assistant === "claude" && url ? (
         <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-xs space-y-2">

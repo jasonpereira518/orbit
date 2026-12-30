@@ -1253,6 +1253,19 @@ CREATE TABLE IF NOT EXISTS account_audit_log (
 );
 CREATE INDEX IF NOT EXISTS account_audit_log_subject_idx ON account_audit_log(subject_user_id, created_at);
 CREATE INDEX IF NOT EXISTS account_audit_log_action_idx ON account_audit_log(action, created_at);
+CREATE TABLE IF NOT EXISTS assistant_connections (
+  user_id text NOT NULL,
+  credential text NOT NULL,
+  via text NOT NULL,
+  client text NOT NULL,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_tool_at timestamptz,
+  changes_read_at timestamptz,
+  changes_window_from timestamptz,
+  can_save integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, credential)
+);
 CREATE TABLE IF NOT EXISTS api_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3312,10 +3325,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
 // 267 = contact_briefs.mail_free (the description was written without anything read out of email,
 // so a connected assistant may read it), user_projects.mail_in_input (the same question about a
-// project) and contacts.merge_undone (this contact's description may be from another's mail). All
-// nullable with no default: null is "not known", and undoing a merge made before this restores a
-// contact and a brief that have no such key. Scanned every remote ref on Dec 30 2026: main holds
-// 263, the highest branch 266.
+// project) and contacts.merge_undone (this contact's description may be from another's mail). The
+// three are nullable with no default: null is "not known", and undoing a merge made before this
+// restores a contact and a brief that have no such key. Also assistant_connections: one row for
+// each sign-in an assistant has used (an OAuth client or an API key). Scanned every remote ref on
+// Dec 30 2026: main holds 263, the highest branch 266.
 export const SCHEMA_VERSION = 267;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been

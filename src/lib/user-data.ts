@@ -23,6 +23,7 @@ import {
   apiIdempotencyKeys,
   agentSendRequests,
   apiKeys,
+  assistantConnections,
   appleConnections,
   billingEvents,
   creditAccounts,
@@ -595,6 +596,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
   api: {
     exports: [
       own(apiKeys),
+      own(assistantConnections, "credential"),
       own(webhookEndpoints),
       own(outboundWebhookDeliveries),
       own(apiIdempotencyKeys, "idempotency_key"),
@@ -603,6 +605,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     ],
     counts: [
       apiKeys,
+      assistantConnections,
       webhookEndpoints,
       outboundWebhookDeliveries,
       apiIdempotencyKeys,
@@ -620,6 +623,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // rule here admits no exceptions that are not written down — and this is the fifth
       // user-scoped table family caught by `scripts/smoke-purge.ts` rather than by review.
       await db.delete(apiKeys).where(eq(apiKeys.userId, userId));
+      await db.delete(assistantConnections).where(eq(assistantConnections.userId, userId));
       // Drafts an assistant wrote. They hold message bodies the user never sent, which is
       // exactly the kind of content a deletion is meant to take with it.
       await db.delete(agentSendRequests).where(eq(agentSendRequests.userId, userId));

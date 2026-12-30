@@ -37,6 +37,7 @@ import { recordAiSecurityEvent } from "@/lib/ai-security";
 import { readBodyCapped } from "@/lib/net-guard";
 import { initializeClientName, mcpClientFrom } from "@/lib/mcp/client";
 import { trackMcpConnected } from "@/lib/mcp/events";
+import { credentialOf, recordAssistantSeen } from "@/lib/assistants/connections";
 
 /**
  * JSON-RPC messages one HTTP request may carry.
@@ -250,6 +251,14 @@ export async function handleMcpRequest(
     userAgent: request.headers.get("user-agent"),
   });
   trackMcpConnected({ userId: caller.userId, client, via: caller.via });
+  const sighting = {
+    userId: caller.userId,
+    credential: credentialOf(caller),
+    client,
+    via: caller.via,
+    toolCalls,
+  };
+  deferTelemetry(() => recordAssistantSeen(sighting));
 
   const keyId = caller.keyId;
   if (keyId) deferTelemetry(() => touchApiKeyLastUsed(keyId));

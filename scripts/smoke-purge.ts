@@ -811,6 +811,12 @@ async function seed() {
     keyHash: "0".repeat(64),
     scopes: ["read"],
   });
+  await db.insert(schema.assistantConnections).values({
+    userId: USER,
+    credential: "oauth:purge-fixture",
+    via: "oauth",
+    client: "claude",
+  });
   // A message an assistant drafted. It holds a body the user never sent, which is exactly
   // the kind of content a deletion has to take with it.
   // A queued outbound email, body included.

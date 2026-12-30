@@ -4618,6 +4618,28 @@ export const apiKeys = pgTable(
 );
 
 /**
+ * One sign-in an assistant has used: `oauth:<client id>` or `key:<api key id>`. See
+ * `src/lib/assistants/connections.ts`.
+ */
+export const assistantConnections = pgTable(
+  "assistant_connections",
+  {
+    userId: text("user_id").notNull(),
+    credential: text("credential").notNull(),
+    via: text("via").$type<"oauth" | "api_key">().notNull(),
+    /** What the caller looks like. For display only: nothing is decided by it. */
+    client: text("client").$type<"claude" | "chatgpt" | "other">().notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastToolAt: timestamp("last_tool_at", { withTimezone: true }),
+    changesReadAt: timestamp("changes_read_at", { withTimezone: true }),
+    changesWindowFrom: timestamp("changes_window_from", { withTimezone: true }),
+    canSave: integer("can_save").default(0).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.credential] })]
+);
+
+/**
  * A message an assistant wrote, waiting for the user to approve or reject it.
  *
  * THE TABLE IS THE SAFETY CONTROL, not a queue for convenience. The MCP server has a
