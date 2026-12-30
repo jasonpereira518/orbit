@@ -346,6 +346,11 @@ function checkPlainWords(file: string, src: string) {
       if (/^toast\.(error|failure|success|message|warning|info)$/.test(callee)) {
         for (const arg of node.arguments) check(arg, "");
       }
+      // The panel is already the way to tell him, and its own trouble may be that it can't send.
+      if (/components\/feedback\//.test(slashed(file)) && /^toast\.(error|failure)$/.test(callee) && !/\breport: false\b/.test(node.getText())) {
+        const at = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+        problems.add(`${file}:${at}  [the feedback panel offers Tell Jason — pass report: false]`);
+      }
       if (coded && callee === "toast.error" && node.arguments[0]) {
         for (const words of resultWords(node.arguments[0])) {
           const known = `${slashed(file)} ${words.getText()}`;

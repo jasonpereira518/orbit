@@ -22,9 +22,9 @@ import {
   type FeedbackSubmissionInput,
 } from "@/lib/feedback-submission";
 import { triageFeedback } from "@/lib/feedback-triage";
-import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { RATE_LIMITS, consumeBucket, formatRetryAfter, isRateLimitedError } from "@/lib/rate-limit";
 
-export type FeedbackSubmitResult =
+export type FilingResult =
   | { ok: true; id: string }
   /** `limited` marks the refusal that means "later", as opposed to "not like that". */
   | { ok: false; message: string; limited?: true };
@@ -32,13 +32,18 @@ export type FeedbackSubmitResult =
 export async function submitFeedbackFor(
   userId: string,
   input: FeedbackSubmissionInput,
+  /** Given for Tell Jason, and only then. */
   extra?: { errorRef: string | null }
-): Promise<FeedbackSubmitResult> {
+): Promise<FilingResult> {
   try {
-    await consumeBucket("feedback", userId, RATE_LIMITS.feedback);
+    if (extra) await consumeBucket("feedbackProblem", userId, RATE_LIMITS.feedbackProblem);
+    else await consumeBucket("feedback", userId, RATE_LIMITS.feedback);
   } catch (err) {
     if (isRateLimitedError(err)) {
-      return { ok: false, message: err.message, limited: true };
+      const message = extra
+        ? `You’ve told Jason a few times just now — try again in ${formatRetryAfter(err.retryAfterSec)}`
+        : err.message;
+      return { ok: false, message, limited: true };
     }
     throw err;
   }

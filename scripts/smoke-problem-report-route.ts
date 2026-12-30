@@ -1,7 +1,7 @@
 /**
  * The route behind "Tell Jason": one press files an ordinary piece of feedback. The code from
- * the error goes where only admins look, the account comes from the session, and the limiter
- * that guards the feedback panel guards this too.
+ * the error goes where only admins look, the account comes from the session, and pressing it
+ * has a limit of its own, so it never uses up the messages someone can write in the panel.
  *
  * Runs as `demo-user` against a throwaway PGlite. Run: npx tsx scripts/smoke-problem-report-route.ts
  */
@@ -10,6 +10,7 @@ import { run } from "./smoke/_env";
 
 import { createRequire } from "node:module";
 import { eq, like } from "drizzle-orm";
+import { submitFeedback } from "../src/actions/feedback";
 import { POST } from "../src/app/api/feedback/problem/route";
 import { getDb } from "../src/db";
 import { feedback, rateLimitBuckets } from "../src/db/schema";
@@ -51,7 +52,7 @@ run(async () => {
   const db = await getDb();
   // The runner shares one PGlite per shard, so start and finish with an empty bucket.
   const cleanup = async () => {
-    await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "feedback:%"));
+    await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "feedback%"));
     await db.delete(feedback).where(eq(feedback.subject, "Couldn’t save that"));
   };
   env.NODE_ENV = "development";
@@ -89,13 +90,18 @@ run(async () => {
   );
 
   // The bad bodies above spent nothing, so four more are allowed and the sixth is not.
-  for (let i = 0; i < 4; i += 1) await post(report);
+  for (let i = 2; i <= 5; i += 1) {
+    const res = await post(report);
+    check(`quick one number ${i} answers 200`, res.status === 200, res);
+  }
   const sixth = await post(report);
   check(
-    "a sixth quick one answers 429 with the limiter’s words",
-    sixth.status === 429 && Boolean(sixth.body.message),
+    "a sixth answers 429, and says when in words for a card",
+    sixth.status === 429 && /^You’ve told Jason a few times just now — try again in \d+ minutes?$/.test(sixth.body.message ?? ""),
     sixth
   );
+  const written = await submitFeedback({ subject: "Couldn’t save that", text: "It happens every time", path: "/contacts/42" });
+  check("someone at that limit can still write to him", written.ok, written);
 
   await Promise.all(pending);
   await cleanup();

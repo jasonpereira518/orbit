@@ -454,9 +454,9 @@ async function tellJason() {
 
   for (const status of [429, 422]) {
     await fail();
-    route(() => Response.json({ message: "You've hit the feedback limit. Try again in 3 minutes." }, { status }));
+    route(() => Response.json({ message: "You’ve told Jason a few times just now — try again in 3 minutes" }, { status }));
     await press("Tell Jason");
-    check(`a ${status} says why`, find("[role=status]")?.textContent === "That didn’t sendYou've hit the feedback limit. Try again in 3 minutes.", said());
+    check(`a ${status} says why`, find("[role=status]")?.textContent === "That didn’t sendYou’ve told Jason a few times just now — try again in 3 minutes", said());
   }
 
   for (const [how, reply] of [

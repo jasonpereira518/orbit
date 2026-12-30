@@ -208,7 +208,7 @@ async function sendToJason(words: string, digest?: string): Promise<Report["outc
     const [{ createErrorCard }, { tellJason }] = await downloaded(
       Promise.all([import("@/lib/error-card"), import("@/lib/tell-jason")])
     );
-    // The route's own reason ("You've hit the feedback limit"). When it gives none, the card says
+    // The route's own reason ("You’ve told Jason a few times just now"). When it gives none, the card says
     // to try again in a moment, but here the button that is left writes to Jason.
     let reason: string | null = null;
     const card = createErrorCard({ words, ref: digest }, async (problem) => {

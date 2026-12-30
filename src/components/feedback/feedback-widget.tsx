@@ -483,7 +483,7 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
     } catch (err) {
       setPhase("composing");
       if (!(err instanceof CaptureError)) {
-        toast.error("Couldn’t capture the screen — you can still send your note");
+        toast.error("Couldn’t capture the screen — you can still send your note", { report: false });
         return;
       }
       switch (err.reason) {
@@ -492,14 +492,14 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
           // a toast for a deliberate cancel is noise.
           break;
         case "no-source":
-          toast.error("There was no screen or window to capture");
+          toast.error("There was no screen or window to capture", { report: false });
           break;
         case "unsupported":
           setCaptureSupported(false);
-          toast.error("This browser can’t capture the screen — you can still send your note");
+          toast.error("This browser can’t capture the screen — you can still send your note", { report: false });
           break;
         default:
-          toast.error("Couldn’t capture the screen — you can still send your note");
+          toast.error("Couldn’t capture the screen — you can still send your note", { report: false });
       }
     }
   }, [shots, chatShots]);
@@ -521,7 +521,7 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
         const encoded = await cropDownscaleEncode(frame, crop, [], MAX_SCREENSHOT_BYTES);
         const used = list.reduce((sum, s) => sum + s.bytes, 0);
         if (used + encoded.bytes > MAX_SUBMISSION_BYTES) {
-          toast.error("That screenshot would go over the attachment limit — remove one first");
+          toast.error("That screenshot would go over the attachment limit — remove one first", { report: false });
           setPhase("composing");
           return;
         }
@@ -540,7 +540,7 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
         ]);
         setPhase("composing");
       } catch {
-        toast.error("That screenshot is too large — try selecting a smaller area");
+        toast.error("That screenshot is too large — try selecting a smaller area", { report: false });
         setPhase("composing");
       } finally {
         releaseFrame(frame);
@@ -599,7 +599,7 @@ export function FeedbackWidget({ viewingAsUser = false }: { viewingAsUser?: bool
         )
       );
     } catch {
-      toast.error("Couldn’t hide those areas, so that screenshot was removed");
+      toast.error("Couldn’t hide those areas, so that screenshot was removed", { report: false });
       URL.revokeObjectURL(shot.previewUrl);
       setShots((prev) => prev.filter((s) => s.id !== shot.id));
     } finally {

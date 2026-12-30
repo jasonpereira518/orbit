@@ -1,6 +1,6 @@
 /**
  * Tell Jason: files the error someone just read as ordinary feedback, so the inbox, the
- * message to Jason, replies and limits all work as they do for the panel. See
+ * message to Jason and replies all work as they do for the panel. See
  * `src/lib/tell-jason.ts` for why this is a route.
  */
 import { authErrorResponse, routeError } from "@/lib/api/route-error";
