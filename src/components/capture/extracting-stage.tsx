@@ -1,16 +1,18 @@
 "use client";
 
 /**
- * What the page shows between Extract and the first card: a small orbit, the words for
- * what is happening, and — once the result is in — a beat of "Found 3 people" before the
- * deck slides in. Pure CSS for the orbit so it keeps turning pre-hydration and in a hidden
- * tab; `motion-reduce:animate-none` is the whole reduced-motion story.
+ * What the page shows between Extract and the first card: the planet (`OrbitLoader`'s, drawn
+ * here at the same size because this stage has its own heading), the words for what is
+ * happening, and — once the result is in — a beat of "Found 3 people" before the deck slides
+ * in. The lap is CSS, so it keeps turning pre-hydration and in a hidden tab; the global
+ * reduced-motion clamp rests it.
  *
  * While reading, `onStop` renders a Stop. The host decides what stopping means (capture-flow
  * discards the job and hands the notes back untouched); this only offers it.
  */
 import { motion } from "motion/react";
 import { DUR, EASE_HOUSE } from "@/lib/motion";
+import { PlanetMarkSprite } from "@/components/brand/planet-mark-sprite";
 import { cn } from "@/lib/utils";
 
 export function ExtractingStage({
@@ -50,7 +52,12 @@ export function ExtractingStage({
       transition={{ duration: DUR.base, ease: EASE_HOUSE }}
       className="flex min-h-[22rem] flex-col items-center justify-center gap-5 rounded-2xl border border-border/70 bg-card p-8 text-center"
     >
-      <OrbitSpinner done={phase !== "reading"} failed={phase === "failed"} />
+      <PlanetMarkSprite
+        variant="lg"
+        lapSeconds={3}
+        paused={phase !== "reading"}
+        className={cn("size-14", phase === "failed" && "opacity-50 grayscale")}
+      />
       <div className="space-y-1.5">
         <h2 className="font-[family-name:var(--font-display)] text-2xl text-ink">{heading}</h2>
         <p className="text-sm text-muted-foreground">
@@ -88,17 +95,5 @@ export function ExtractingStage({
         </div>
       )}
     </motion.div>
-  );
-}
-
-function OrbitSpinner({ done, failed }: { done: boolean; failed: boolean }) {
-  return (
-    <div className="relative size-14" aria-hidden>
-      <div className={cn("absolute inset-0 rounded-full border border-border/70", failed && "border-destructive/40")} />
-      <div className={cn("absolute inset-[38%] rounded-full bg-primary/80", failed && "bg-destructive/70")} />
-      <div className={cn("absolute inset-0 motion-reduce:animate-none", !done && "animate-spin [animation-duration:1.8s]")}>
-        <div className={cn("absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rounded-full bg-primary shadow-[0_0_8px_var(--color-primary)]", failed && "bg-destructive shadow-none")} />
-      </div>
-    </div>
   );
 }

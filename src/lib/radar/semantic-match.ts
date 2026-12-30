@@ -24,7 +24,7 @@ import { searchMemories } from "@/lib/memory-search";
 import { metContactSql } from "@/lib/met-contact";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { scoreProjectMatch, type UserProject } from "@/lib/projects/store";
-import { contentTokens } from "@/lib/search-tokens";
+import { contentTokens, mentionsTerm } from "@/lib/search-tokens";
 import type { RadarSignal, RadarSteering } from "@/lib/radar/types";
 
 const MAX_SEMANTIC_CONTACTS = 60;
@@ -249,7 +249,7 @@ export async function findSemanticMatches(
     const quote = cleanSingleLine(full.content, 180);
     if (!quote) continue;
     const lower = full.content.toLowerCase();
-    if ([...avoid].some((term) => lower.includes(term))) continue;
+    if ([...avoid].some((term) => mentionsTerm(lower, term))) continue;
     const proj = scoreProjectMatch(opts.projects, full.content);
     for (const cid of m.contactIds) {
       if (!metSet.has(cid)) continue;
@@ -283,12 +283,12 @@ export async function findSemanticMatches(
     const blob = [r.working_on, r.what_they_do, r.headline, ...topicNames, ...needNames, ...offerNames, ...skillNames].filter(Boolean).join(" ");
     if (!blob.trim()) continue;
     const lower = blob.toLowerCase();
-    if ([...avoid].some((term) => lower.includes(term))) continue;
+    if ([...avoid].some((term) => mentionsTerm(lower, term))) continue;
 
     const proj = scoreProjectMatch(opts.projects, blob);
     const tokens = contentTokens(blob).map((t) => t.toLowerCase());
     const overlap = tokens.filter((t) => intentTokens.has(t));
-    const steeringTopics = (opts.steering?.topics ?? []).filter((t) => lower.includes(t.toLowerCase()));
+    const steeringTopics = (opts.steering?.topics ?? []).filter((t) => mentionsTerm(lower, t));
 
     const tokenScore = overlap.length > 0 ? Math.min(0.65, 0.22 + overlap.length * 0.08) : 0;
     const projScore = proj.score > 0 ? Math.min(0.8, 0.3 + proj.score * 0.015) : 0;

@@ -13,13 +13,14 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { EVIDENCE_FLOOR } from "@/lib/closeness-evidence";
-import { attendedEventFilter } from "@/lib/events/store";
+import { attendedEventFilter, dayOnlyEventEnd } from "@/lib/events/store";
 import { AI_DERIVED_SOURCE } from "@/lib/interaction-provenance";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import { ENCOUNTER_TYPES, metContactSql } from "@/lib/met-contact";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isCongratsWorthy } from "@/lib/job-changes";
-import { OPEN_OPPORTUNITY_STATUSES } from "@/lib/opportunity-kinds";
+import { OPEN_OPPORTUNITY_STATUSES, PROMISE_OVERDUE_DAYS } from "@/lib/opportunity-kinds";
 import { LINKEDIN_QUIET_MAX_DAYS } from "@/lib/outreach-thresholds";
 import { RADAR_WINDOWS, type RadarTier } from "@/lib/radar/score";
 import type { RadarSignal } from "@/lib/radar/types";
@@ -36,8 +37,6 @@ const PREP_AHEAD_DAYS = RADAR_WINDOWS.prepAhead;
 const POST_EVENT_DAYS = 14;
 /** Action items older than this are archaeology, not a loop to close. */
 const ACTION_ITEM_MAX_DAYS = 180;
-/** How overdue an opportunity can be and still be worth raising. */
-const OPPORTUNITY_OVERDUE_DAYS = 30;
 /** A brief's next step older than this is likely stale. */
 const BRIEF_MAX_DAYS = 60;
 
@@ -53,7 +52,8 @@ function asDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export async function produceInternalSignals(userId: string, now: Date): Promise<RadarSignal[]> {
+/** `tz` is the user's zone, when the caller is already reading it. */
+export async function produceInternalSignals(userId: string, now: Date, tz: Promise<string> = viewerTimeZone(userId)): Promise<RadarSignal[]> {
   const db = await getDb();
   const [messages, meetings, events, items, opportunities, briefs, jobs, moves, threads, encounters] = await Promise.all([
     // LinkedIn threads, one row per contact whose latest message is in the window. Direction
@@ -85,8 +85,8 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
        ORDER BY contact_id, interaction_date ASC
     `),
     // Events the user attended or will attend, with the contacts linked to their rosters.
-    db.execute(sql`
-      SELECT e.id, a.contact_id, e.title, e.starts_at, e.ends_at
+    tz.then(async (zone) => db.execute(sql`
+      SELECT e.id, a.contact_id, e.title, e.starts_at, COALESCE(${dayOnlyEventEnd(zone)}, e.ends_at) AS ends_at
         FROM events e
         JOIN event_attendees a ON a.event_id = e.id AND a.user_id = e.user_id
        WHERE e.user_id = ${userId}
@@ -94,7 +94,7 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
          AND ${attendedEventFilter()}
          AND e.starts_at >= ${daysBefore(now, POST_EVENT_DAYS)}
          AND e.starts_at <= ${daysAfter(now, PREP_AHEAD_DAYS)}
-    `),
+    `)),
     // Open action items per contact: how many, the oldest, and what the oldest says.
     db.execute(sql`
       SELECT contact_id,
@@ -118,7 +118,7 @@ export async function produceInternalSignals(userId: string, now: Date): Promise
        WHERE user_id = ${userId}
          AND status IN (${sql.join(OPEN_OPPORTUNITY_STATUSES.map((status) => sql`${status}`), sql`, `)})
          AND due_date IS NOT NULL
-         AND due_date >= ${daysBefore(now, OPPORTUNITY_OVERDUE_DAYS)}
+         AND due_date >= ${daysBefore(now, PROMISE_OVERDUE_DAYS)}
          AND due_date <= ${daysAfter(now, PREP_AHEAD_DAYS)}
        ORDER BY contact_id, due_date ASC
     `),

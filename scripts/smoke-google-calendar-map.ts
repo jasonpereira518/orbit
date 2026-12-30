@@ -15,6 +15,7 @@ import {
   toNetworkEvents,
   toParsedEvent,
 } from "../src/lib/connectors/google-calendar";
+import { occurrenceUid } from "../src/lib/recurrence";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -157,6 +158,19 @@ async function main() {
     const page = await fetchCalendarPage({ accessToken: "x", cursor: null, fetchImpl: impl });
     check("a cancelled event is counted as a tombstone", page.tombstones === 1, String(page.tombstones));
     check("a cancelled event is not returned as an event", page.events.length === 1);
+  }
+
+  // --- Every meeting of a series is its own interaction ----------------------------------------
+  {
+    const slot = (over: Record<string, unknown>) =>
+      toParsedEvent({ id: "x", iCalUID: "weekly@google.com", recurringEventId: "weekly", summary: "1:1", ...over } as never)?.uid;
+    const first = slot({ start: { dateTime: "2026-12-01T15:00:00Z" }, originalStartTime: { dateTime: "2026-12-01T15:00:00Z" } });
+    const second = slot({ start: { dateTime: "2026-12-08T15:00:00Z" }, originalStartTime: { dateTime: "2026-12-08T15:00:00Z" } });
+    const moved = slot({ start: { dateTime: "2026-12-09T10:00:00Z" }, originalStartTime: { dateTime: "2026-12-08T15:00:00Z" } });
+    check("two weeks of one series have different ids", Boolean(first) && first !== second, `${first} / ${second}`);
+    check("a rescheduled meeting keeps its id", second === moved, `${second} / ${moved}`);
+    check("the id is the one the .ics import gives", second === occurrenceUid("weekly@google.com", new Date("2026-12-08T15:00:00Z")));
+    check("a one-off event keeps its own", slot({ recurringEventId: undefined, start: { dateTime: "2026-12-01T15:00:00Z" } }) === "weekly@google.com");
   }
 
   // --- The cursor rule that loses events if it is wrong --------------------------------------------

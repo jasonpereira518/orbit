@@ -106,6 +106,46 @@ test("a new chat can start while another is still answering, which lands in its 
   await expect(delta).not.toHaveAccessibleName(/new answer/);
 });
 
+test("a chat can be archived and brought back, and a temporary chat is never listed", async ({ page }) => {
+  await page.goto("/chat");
+  const alpha = rail(page).getByRole("button", { name: /^Alpha question/ });
+  await expect(alpha).toBeVisible({ timeout: 30_000 });
+
+  await untilHydrated(
+    () => rail(page).getByRole("button", { name: /^Chat options: Alpha question/ }).click(),
+    () => expect(page.getByRole("menuitem", { name: "Archive" })).toBeVisible({ timeout: 2_000 })
+  );
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await expect(alpha).toHaveCount(0);
+
+  // The Archived view lists it, and Unarchive puts it back in the history.
+  await rail(page).getByRole("button", { name: "Archived", exact: true }).click();
+  const archived = rail(page).getByRole("region", { name: "Archived chats" });
+  await archived.getByRole("button", { name: /^Unarchive: Alpha question/ }).click();
+  await rail(page).getByRole("button", { name: "Archived chats", exact: true }).click();
+  await expect(alpha).toBeVisible({ timeout: 30_000 });
+
+  // A temporary chat answers like any other, but stays out of the history.
+  const TEMP = "Foxtrot question about my network";
+  const toggle = rail(page).getByRole("button", { name: "Temporary chat" }).locator("visible=true").first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Not saved", { exact: true })).toBeVisible();
+  await ask(page, TEMP);
+  await expect(page.getByText(ANSWER)).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Export chat" })).toHaveCount(0);
+  await expect(rail(page).getByRole("button", { name: /^Foxtrot question/ })).toHaveCount(0);
+
+  // Leaving it deletes it: it is gone after a reload too.
+  await rail(page).getByRole("button", { name: "New chat", exact: true }).locator("visible=true").first().click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByText("Not saved", { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(alpha).toBeVisible({ timeout: 30_000 });
+  await expect(rail(page).getByRole("button", { name: /^Foxtrot question/ })).toHaveCount(0);
+});
+
 test("the floating ask bar streams an answer in place and files it as a thread", async ({ page }) => {
   const THIRD = "Charlie question from the bar";
   await page.goto("/dashboard");

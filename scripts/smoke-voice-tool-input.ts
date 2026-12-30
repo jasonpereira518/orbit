@@ -43,6 +43,13 @@ t.check("not a date: nothing", say("Ada Lovelace") === null && say("2026") === n
 const annotated = withSpokenDates({ meetings: [{ title: "Coffee", startIso: "2026-11-14T15:00:00Z" }] }, tz, now) as {
   meetings: Array<Record<string, string>>;
 };
+// A reminder due on a day is stored at UTC midnight or noon. It is that day, with no time.
+const spokenDue = (v: string) => (withSpokenDates({ dueDate: v }, tz, now) as Record<string, string>).dueDate_spoken;
+t.check("a due day at UTC midnight is that day", spokenDue("2026-11-14T00:00:00.000Z") === "tomorrow", spokenDue("2026-11-14T00:00:00.000Z"));
+t.check("  and at UTC noon", spokenDue("2026-11-14T12:00:00.000Z") === "tomorrow", spokenDue("2026-11-14T12:00:00.000Z"));
+t.check("a due time is still a time", spokenDue("2026-11-14T15:30:00.000Z") === "tomorrow at 10:30 AM", spokenDue("2026-11-14T15:30:00.000Z"));
+const early = withSpokenDates({ startIso: "2026-11-14T12:00:00.000Z" }, tz, now) as Record<string, string>;
+t.check("a 7 AM meeting (UTC noon) keeps its time", early.startIso_spoken === "tomorrow at 7 AM", early.startIso_spoken);
 t.check("results gain a spoken twin per date", annotated.meetings[0].startIso_spoken === "tomorrow at 10 AM" && annotated.meetings[0].title === "Coffee");
 
 t.done("voice tool input and spoken dates smoke tests");

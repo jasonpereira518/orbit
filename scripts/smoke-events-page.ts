@@ -76,6 +76,11 @@ function main() {
     // Both numbers, always: "40 people" hides whether any of them became contacts.
     check("both counts are shown", attended.includes("6 of 40"), attended);
     check("a dateless event says so", text(React.createElement(EventCard, { event: { ...base, role: "attended" as const, startsAt: null } })).includes("Date not set"));
+    // Without `grid-cols-1` a phone's one column is as wide as the longest title, and every card
+    // on the page runs off the right edge with it.
+    const grids = ["src/app/(clerk)/(app)/(main)/events/page.tsx", "src/components/events/recommended-events-tab.tsx"]
+      .flatMap((file) => readFileSync(file, "utf8").match(/"[^"]*\bgrid gap-[^"]*sm:grid-cols-2"/g) ?? []);
+    check("a long title cannot push the cards off a phone", grids.length === 0, grids.join(" "));
     check("a themed card renders without a cover", html(React.createElement(EventCard, { event: { ...base, role: "attended" as const } })).includes("linear-gradient"));
     // A date typed with no time is stored as UTC midnight; the card must not slide it back a day.
     const dayOnly = text(React.createElement(EventCard, { event: { ...base, role: "attended" as const, startsAt: new Date("2026-10-25T00:00:00.000Z") } }));
@@ -128,6 +133,9 @@ function main() {
     // The rule that keeps the plan cap honest: the connector fills the roster, the human
     // decides who becomes a contact.
     const sync = code("src/lib/events/sync.ts");
+    const actions = readFileSync("src/actions/events.ts", "utf8");
+    const listing = actions.slice(actions.indexOf("export async function listEventsByTab"), actions.indexOf("export async function listHiddenEvents"));
+    check("opening the page never hides an event (it undid Add back)", listing.length > 0 && !listing.includes("dismiss"));
     check("the background sync never calls ingestEvents", !sync.includes("ingestEvents"));
 
     // theme.ts is imported by a client component, so it must stay free of server-only deps.

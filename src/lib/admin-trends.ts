@@ -139,7 +139,13 @@ const FEATURES = [
   { key: "capture", label: "Capture", table: "capture_jobs", where: "status = 'saved'" },
   { key: "chat", label: "Chat", table: "chat_messages", where: "role = 'user'" },
   { key: "meetings", label: "Meetings", table: "meeting_sessions", where: "status IN ('ended', 'analyzed', 'saved')" },
-  { key: "reminders", label: "Reminders", table: "reminders", where: "created_by IN ('user', 'extension')" },
+  {
+    key: "reminders",
+    label: "Reminders",
+    table: "reminders",
+    // Not the ones the guided tour plants on its example people (as in `activity.ts`).
+    where: `created_by IN ('user', 'extension') AND NOT EXISTS (SELECT 1 FROM contacts tc WHERE tc.id = f.contact_id AND tc.source = '${TOUR_EXAMPLE_SOURCE}')`,
+  },
   { key: "imports", label: "Imports", table: "imports", where: "status = 'completed'" },
   { key: "goals", label: "Goals", table: "user_goals", where: "true" },
   // The extension has no rows of its own that mean "used it": `extension_usage` is a rate-limit

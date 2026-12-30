@@ -1,18 +1,9 @@
 "use client";
 
-import { formatTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import {
-  BookOpen,
-  Check,
-  Loader2,
-  NotebookPen,
-  Save,
-  Sparkles,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { BookOpen, NotebookPen, Sparkles } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { saveEventNotes } from "@/actions/events";
 import { friendlyError } from "@/lib/errors";
@@ -25,9 +16,8 @@ export function EventNotesPanel({
   initialNotes?: string | null;
 }) {
   const [notes, setNotes] = useState(initialNotes ?? "");
-  const [pending, start] = useTransition();
+  const [, start] = useTransition();
   const [syncStatus, setSyncStatus] = useState<"idle" | "saving" | "synced" | "dirty">("idle");
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   function executeSave(content: string) {
@@ -41,7 +31,6 @@ export function EventNotesPanel({
           return;
         }
         setSyncStatus("synced");
-        setLastSavedAt(formatTime(new Date()));
       } catch (err) {
         setSyncStatus("dirty");
         toast.error(friendlyError(err, "Couldn’t save notes"));
@@ -69,7 +58,7 @@ export function EventNotesPanel({
   }, []);
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5 shadow-sm transition-all">
+    <div className="panel p-5 shadow-sm transition-all">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
         <div className="flex items-center gap-2.5">
           <div className="flex size-8 items-center justify-center rounded-lg bg-[var(--event-tint,theme(colors.primary.DEFAULT/10))] text-[var(--event-accent,theme(colors.primary.DEFAULT))]">
@@ -78,36 +67,15 @@ export function EventNotesPanel({
           <div>
             <h3 className="font-medium text-ink">Event notes and learnings</h3>
             <p className="text-xs text-muted-foreground">
-              Jot down key takeaways, impressions, and action items. They show up in Knowledge.
+              Jot down key takeaways, impressions, and action items. Chat can answer from them.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {syncStatus === "saving" && (
-            <span className="inline-flex items-center gap-1 text-2xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" /> Saving…
-            </span>
-          )}
-          {syncStatus === "synced" && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2 py-0.5 text-2xs font-medium text-success">
-              <Check className="size-3" /> Synced to Knowledge Context {lastSavedAt ? `(${lastSavedAt})` : ""}
-            </span>
-          )}
-          {syncStatus === "dirty" && (
-            <span className="text-2xs text-amber-500 font-medium">Unsaved changes</span>
-          )}
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => executeSave(notes)}
-            disabled={pending || syncStatus === "synced"}
-            className="h-8 gap-1.5 text-xs"
-          >
-            <Save className="size-3.5" /> Save
-          </Button>
-        </div>
+        {/* Saved like meeting notes: after a pause in typing and on leaving the box. */}
+        <span className="text-xs text-muted-foreground" aria-live="polite">
+          {syncStatus === "saving" ? "Saving…" : syncStatus === "synced" ? "Saved" : null}
+        </span>
       </div>
 
       <div className="mt-3">
@@ -115,6 +83,11 @@ export function EventNotesPanel({
           {...tourAnchor("event.notes")}
           value={notes}
           onChange={(e) => handleNotesChange(e.target.value)}
+          onBlur={() => {
+            if (syncStatus !== "dirty") return;
+            if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+            executeSave(notes);
+          }}
           placeholder="Take notes: who you spoke to, what you learned, follow-up promises, interesting ideas… (you can ask about these notes in Chat)"
           className="min-h-[140px] w-full resize-y rounded-xl border border-border/60 bg-background/50 p-3 text-sm text-ink placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
         />
@@ -123,7 +96,7 @@ export function EventNotesPanel({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <div className="flex items-center gap-1.5 text-muted-foreground">
           <Sparkles className="size-3.5 text-primary" />
-          <span>Searchable in <strong>Chat</strong> and listed under <strong>Knowledge</strong>.</span>
+          <span>Searchable in <strong>Chat</strong>.</span>
         </div>
 
         <Link
