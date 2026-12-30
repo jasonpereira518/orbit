@@ -18,8 +18,9 @@ function isClipped(el: HTMLElement | null) {
  * Hover (or focus) a notification row and the rest of its text opens in a bubble above it.
  *
  * Rows keep to a line each (`truncate`), or two for something missed (`line-clamp-2`), so the
- * list stays scannable; the bubble is where the full title and detail live. It only opens when something is actually cut off, so a
- * short notification does not grow a bubble that repeats what is already on screen.
+ * list stays scannable; the bubble is where the full title and detail live. It only opens when
+ * something is actually cut off, so a short notification does not grow a bubble that repeats
+ * what is already on screen.
  *
  * `render` is the element that becomes the hover target (the row's link or text block) and
  * `children` its content, exactly as they would be without the bubble.

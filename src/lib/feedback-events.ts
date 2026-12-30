@@ -149,8 +149,9 @@ export function useFeedbackAvailable(): boolean {
 
 /**
  * Open a new message about something that just went wrong — the "Write to Jason" on error
- * toasts and error screens, there once Tell Jason didn't send. The page is captured with every report anyway; this fills in the
- * subject and marks it broken so all that's left is a sentence of what they were doing.
+ * toasts and error screens, there once Tell Jason didn't send. The page is captured with every
+ * report anyway; this fills in the subject and marks it broken so all that's left is a sentence
+ * of what they were doing.
  */
 export function reportProblem(what: string) {
   const subject = what.replace(/\s+/g, " ").trim().slice(0, 100) || "Something went wrong";

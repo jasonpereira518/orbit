@@ -106,7 +106,7 @@ async function main() {
     page.document.querySelector("main")!.replaceChildren(host);
     const root = createRoot(host as unknown as Element, { onUncaughtError: (err) => check("it draws", false, err) });
     root.render(element);
-    await wait(20);
+    await until(() => host.querySelector("button") !== null);
     const click = async (label: RegExp) => {
       const target = [...host.querySelectorAll("button")].find((b) => label.test(b.textContent ?? ""));
       const event = new page.window.Event("click", { bubbles: true, cancelable: true });
