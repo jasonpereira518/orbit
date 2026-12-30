@@ -180,7 +180,7 @@ export function BackButton({ onClick, disabled }: { onClick: () => void; disable
 }
 
 /** The card surface every onboarding choice and form sits on. */
-export const CARD = "rounded-2xl border border-border/70 bg-card";
+export const CARD = "panel";
 
 /** A rounded icon square: teal on light teal, or gold on light gold. */
 export function IconBadge({

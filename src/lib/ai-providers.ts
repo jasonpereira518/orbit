@@ -113,8 +113,10 @@ export const PROVIDER_MODELS: Record<
   anthropic: [
     { value: "claude-haiku-5-5", label: "Claude Haiku 5.5", tier: "cheapest" },
     { value: "claude-haiku-4-5", label: "Claude Haiku 4.5" },
-    { value: "claude-sonnet-4-5", label: "Claude Sonnet 4.5", tier: "balanced" },
-    { value: "claude-opus-4-5", label: "Claude Opus 4.5", tier: "best" },
+    { value: "claude-sonnet-5-6", label: "Claude Sonnet 5.6", tier: "balanced" },
+    // Not Opus 5.6: same price, but it answers 400 to an organization with zero data
+    // retention, and Orbit cannot tell that about a person's own key. It can still be typed.
+    { value: "claude-opus-5-5", label: "Claude Opus 5.5", tier: "best" },
   ],
   /**
    * Verified against `GET https://openrouter.ai/api/v1/models` on 2026-09-23; every one
@@ -143,7 +145,7 @@ export const PROVIDER_MODELS: Record<
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
   gemini: "gemini-3.8-flash",
   openai: "gpt-4.1-mini",
-  anthropic: "claude-sonnet-4-5",
+  anthropic: "claude-sonnet-5-6",
   openrouter: "google/gemini-3.8-flash",
 };
 
@@ -168,7 +170,12 @@ export const LEGACY_MODEL_MAP: Record<string, string> = {
   "gemini-2.5-pro": "gemini-3.8-flash",
   // Was offered as a preset but was never a valid Anthropic id (the 4.0 alias was
   // claude-opus-4-0, and that snapshot retired June 15 2026). Stored settings migrate on read.
-  "claude-opus-4": "claude-opus-4-5",
+  "claude-opus-4": "claude-opus-5-5",
+  // Retired Nov 30 2026 (a 404 on every call) and retiring Jan 22 2027.
+  "claude-sonnet-4-5": "claude-sonnet-5-6",
+  "claude-sonnet-4-5-20250929": "claude-sonnet-5-6",
+  "claude-opus-4-5": "claude-opus-5-5",
+  "claude-opus-4-5-20251101": "claude-opus-5-5",
 };
 
 /**
@@ -215,12 +222,27 @@ function anthropicFamilyId(model: string): string {
 }
 
 /**
- * Haiku 5.5 thinks adaptively by default at effort `medium`, and thinking bills as output.
- * Orbit's calls are extraction and short answers, where deeper thinking measurably hurt on
- * Gemini, so they run at `low`. A spreadable request fragment; empty for every other model.
+ * Claude 5.x thinks adaptively by default, at effort `medium` or `high`, and thinking bills as
+ * output. Orbit's calls are extraction and short answers, where deeper thinking measurably hurt
+ * on Gemini, so they run at `low`. A spreadable request fragment; empty for every other model.
  */
 export function anthropicEffort(model: string): { output_config?: { effort: "low" } } {
-  return anthropicFamilyId(model).startsWith("claude-haiku-5") ? { output_config: { effort: "low" } } : {};
+  return /^claude-(haiku|sonnet|opus)-5/.test(anthropicFamilyId(model)) ? { output_config: { effort: "low" } } : {};
+}
+
+/** Room for thinking at `low` effort, from Anthropic's Sonnet 5.6 migration guide. */
+const ANTHROPIC_THINKING_TOKENS = 16_000;
+/** The SDK throws before sending an unstreamed request that asks for more than this. */
+const ANTHROPIC_UNSTREAMED_MAX_TOKENS = 21_333;
+
+/**
+ * `max_tokens` for an answer of up to `answerTokens`. Sonnet and Opus 5.x cannot turn thinking
+ * off, and it spends the same budget: a 400-token cap could go on thinking alone and cut the
+ * answer off. A ceiling, not a charge. Haiku 5.5's caps were set with its thinking in them.
+ */
+export function anthropicMaxTokens(model: string, answerTokens: number): number {
+  const thinks = /^claude-(sonnet|opus)-5/.test(anthropicFamilyId(model));
+  return Math.min(answerTokens + (thinks ? ANTHROPIC_THINKING_TOKENS : 0), ANTHROPIC_UNSTREAMED_MAX_TOKENS);
 }
 
 export function anthropicAcceptsTemperature(model: string): boolean {

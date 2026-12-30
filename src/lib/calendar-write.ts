@@ -172,9 +172,9 @@ async function sourceFor(userId: string, conn: Connection): Promise<string | nul
 /**
  * Remove an event Orbit added, by its provider id, and its `calendar_events` row. The provider
  * is the one its stored row came from; without a row (not synced yet), the connection that
- * may write. Already gone at the provider counts as removed.
+ * may write. Already gone at the provider counts as removed; false is nobody to ask.
  */
-export async function removeCalendarMeeting(userId: string, eventId: string, deps: CalendarWriteDeps = {}): Promise<void> {
+export async function removeCalendarMeeting(userId: string, eventId: string, deps: CalendarWriteDeps = {}): Promise<boolean> {
   const db = await getDb();
   const [row] = await db
     .select({ provider: calendarSources.provider })
@@ -184,7 +184,7 @@ export async function removeCalendarMeeting(userId: string, eventId: string, dep
     .limit(1);
   const state = row ? null : await calendarWriteState(userId);
   const provider = row?.provider ?? (state?.kind === "ready" ? state.provider : null);
-  if (provider !== "google" && provider !== "microsoft") return;
+  if (provider !== "google" && provider !== "microsoft") return false;
 
   const doFetch = deps.fetchImpl ?? fetch;
   const id = encodeURIComponent(eventId);
@@ -202,6 +202,7 @@ export async function removeCalendarMeeting(userId: string, eventId: string, dep
         });
   if (!res.ok && res.status !== 404 && res.status !== 410) throw new Error(`The calendar refused the removal (${res.status})`);
   await db.delete(calendarEvents).where(and(eq(calendarEvents.userId, userId), eq(calendarEvents.providerEventId, eventId)));
+  return true;
 }
 
 /** Put a `meet` reminder's meeting on the calendar and link the two. Null when nothing may write. */

@@ -192,6 +192,27 @@ async function main() {
     lastFriday.map((e) => e.start?.toISOString()).join(",")
   );
 
+  // Google and Apple write "the second Tuesday" as BYDAY=2TU, with no BYSETPOS at all.
+  const daysOf = (dtstart: string, rrule: string, to: string) =>
+    expandEvent(evt(dtstart), parseRRule(`RRULE:${rrule}`), { from: new Date("2026-01-01T00:00:00Z"), to: new Date(to) })
+      .map((e) => e.start?.toISOString().slice(5, 10))
+      .join();
+  const ordinalCases: Array<[string, string, string, string, string]> = [
+    ["the second Tuesday", "2026-01-13T14:00:00Z", "FREQ=MONTHLY;BYDAY=2TU", "2026-05-01T00:00:00Z", "01-13,02-10,03-10,04-14"],
+    ["the last Friday", "2026-01-30T14:00:00Z", "FREQ=MONTHLY;BYDAY=-1FR", "2026-05-01T00:00:00Z", "01-30,02-27,03-27,04-24"],
+    ["the first and third Monday", "2026-01-05T14:00:00Z", "FREQ=MONTHLY;BYDAY=1MO,3MO", "2026-03-01T00:00:00Z", "01-05,01-19,02-02,02-16"],
+    ["the first Monday and third Wednesday", "2026-01-05T14:00:00Z", "FREQ=MONTHLY;BYDAY=1MO,3WE", "2026-03-01T00:00:00Z", "01-05,01-21,02-02,02-18"],
+    ["the second Tuesday, every other month", "2026-01-13T14:00:00Z", "FREQ=MONTHLY;INTERVAL=2;BYDAY=2TU", "2026-06-01T00:00:00Z", "01-13,03-10,05-12"],
+    ["the second Tuesday, three times", "2026-01-13T14:00:00Z", "FREQ=MONTHLY;BYDAY=2TU;COUNT=3", "2026-07-01T00:00:00Z", "01-13,02-10,03-10"],
+    ["a fifth Friday, only in months that have one", "2026-01-30T14:00:00Z", "FREQ=MONTHLY;BYDAY=5FR", "2026-08-01T00:00:00Z", "01-30,05-29,07-31"],
+    ["every Tuesday of the month", "2026-01-06T14:00:00Z", "FREQ=MONTHLY;BYDAY=TU", "2026-02-01T00:00:00Z", "01-06,01-13,01-20,01-27"],
+  ];
+  for (const [label, dtstart, rrule, to, expected] of ordinalCases) {
+    const got = daysOf(dtstart, rrule, to);
+    check(`MONTHLY ${label}`, got === expected, got);
+  }
+  check("a numbered weekday on a WEEKLY rule means nothing: the master alone", daysOf("2026-01-13T14:00:00Z", "FREQ=WEEKLY;BYDAY=2TU", "2026-03-01T00:00:00Z") === "01-13");
+
   // Out of the documented subset (negative BYMONTHDAY — "last day of the month" — is real
   // RFC 5545 but not one this module implements): falls back to the master alone. The point
   // of this check is as much that it RETURNS at all as what it returns — a rule like this
@@ -276,6 +297,54 @@ async function main() {
     exDates: parsed[0]!.exDates ?? [],
   });
   check("a weekly feed event yields its occurrences minus EXDATE", fromFeed.length === 2, `got ${fromFeed.length}`);
+
+  // --- Outlook's zone names. The series follows New York's clocks (they change on 8 March 2026),
+  //     and each repeat keeps the id it was logged under when the zone was read as UTC, so the
+  //     next sync corrects the stored meeting instead of logging a second one. ---
+  for (const zone of ["Eastern Standard Time", '"Eastern Standard Time"', '"America/New_York"']) {
+    const outlook = expandIcsEvents(
+      parseIcsEvents(
+        [
+          "BEGIN:VCALENDAR",
+          "BEGIN:VEVENT",
+          "UID:outlook-1",
+          "SUMMARY:1:1 with Priya",
+          `DTSTART;TZID=${zone}:20260303T090000`,
+          `DTEND;TZID=${zone}:20260303T093000`,
+          "RRULE:FREQ=WEEKLY;COUNT=4",
+          `EXDATE;TZID=${zone}:20260317T090000`,
+          "END:VEVENT",
+          "BEGIN:VEVENT",
+          "UID:outlook-1",
+          `RECURRENCE-ID;TZID=${zone}:20260324T090000`,
+          "SUMMARY:1:1 with Priya (moved)",
+          `DTSTART;TZID=${zone}:20260325T140000`,
+          `DTEND;TZID=${zone}:20260325T143000`,
+          "END:VEVENT",
+          "BEGIN:VEVENT",
+          "UID:outlook-orphan",
+          `RECURRENCE-ID;TZID=${zone}:20260311T100000`,
+          "SUMMARY:Moved, without its series",
+          `DTSTART;TZID=${zone}:20260312T100000`,
+          "END:VEVENT",
+          "END:VCALENDAR",
+        ].join("\r\n")
+      ),
+      WINDOW
+    );
+    const outlookRows = outlook.map((e) => `${e.uid} ${e.start?.toISOString()}`).sort().join("\n");
+    check(
+      `a series in ${zone} meets at the right hour, under the ids it already had`,
+      outlookRows ===
+        [
+          "outlook-1 2026-03-03T14:00:00.000Z",
+          "outlook-1_2026-03-10T09:00:00.000Z 2026-03-10T13:00:00.000Z",
+          "outlook-1_2026-03-24T09:00:00.000Z 2026-03-25T18:00:00.000Z",
+          "outlook-orphan_2026-03-11T10:00:00.000Z 2026-03-12T14:00:00.000Z",
+        ].join("\n"),
+      `got\n${outlookRows}`
+    );
+  }
 
   // --- REGRESSION 1: RECURRENCE-ID overrides ---
   //

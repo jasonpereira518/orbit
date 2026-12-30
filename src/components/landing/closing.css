@@ -1,0 +1,160 @@
+/* The landing page's closing section (landing-closing.tsx). The headline, its rings and the button
+ * have a screen to themselves, and the answers follow under it. Sizes go by the window's height as
+ * well as its width. Where it can play, that screen is held still for a while, and closing-rings.ts
+ * gathers its stars as the page scrolls. */
+.closing {
+  position: relative;
+}
+/* As far down as links stop short of their target (theme.css), so they land where it starts. */
+.closing-anchor {
+  position: absolute;
+  top: 6rem;
+}
+.closing-stage {
+  --size: clamp(2.25rem, min(6vw, 10.2svh), 6.5rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100svh;
+  /* Room for the header, and for the rings, which rise above the headline. */
+  padding: calc(4.75rem + 0.9 * var(--size)) 2.5rem 2.5rem;
+}
+.closing-stage > * {
+  position: relative;
+}
+/* One behind the headline and one in front of it. Both start below the header with a soft edge. */
+.closing-stage > .closing-sky {
+  position: absolute;
+  inset: 0 0 auto;
+  width: 100%;
+  height: 100lvh;
+  mask-image: linear-gradient(transparent, #000 5rem);
+  pointer-events: none;
+}
+.closing-heading {
+  margin-top: auto;
+  font: 300 var(--size) / 1.06 var(--font-display);
+  letter-spacing: -0.03em;
+  text-align: center;
+  white-space: nowrap;
+  color: #f3f8f6;
+}
+/* closing-rings.ts puts each name beside its star. */
+.closing-stage > .closing-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  white-space: nowrap;
+  text-shadow:
+    0 1px 10px rgb(3 6 18 / 0.95),
+    0 0 3px rgb(3 6 18 / 0.9);
+  color: #f2c14e;
+  pointer-events: none;
+}
+.closing-name > span {
+  display: block;
+  font: 400 1.3125rem / 1.25 var(--font-display);
+  color: #f3f8f6;
+}
+.closing-lead {
+  max-width: 39rem;
+  margin-top: calc(1.25 * var(--size) + 2.5rem); /* clear of the rings, which hang below the headline */
+  font-size: clamp(1.0625rem, 1.32vw, 1.25rem);
+  line-height: 1.55;
+  text-align: center;
+  text-wrap: balance;
+  color: #b4c4c0;
+}
+.closing-ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1.625rem;
+  margin-top: clamp(1.75rem, 4.5svh, 3rem);
+  margin-bottom: auto;
+}
+.closing-more {
+  position: relative;
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: clamp(3rem, 9svh, 7rem) 0 clamp(2rem, 5svh, 4rem);
+}
+/* Where the headline's stars write "Orbit", under the footer's links. As wide as the answers, but
+ * never so tall that the links above it end up behind the header. */
+.closing-word {
+  position: relative;
+  aspect-ratio: 3.4; /* WORD_SHAPE in closing-letters.ts */
+  max-width: clamp(12rem, (100svh - 15rem) * 3.4, 64rem);
+  margin: 1.875rem auto 2.125rem;
+  touch-action: pan-y; /* a swipe up still scrolls, a swipe across lights the stars */
+}
+
+@media (width < 56.25rem) {
+  .closing-lead {
+    margin-top: calc(1.25 * var(--size) + 4.75rem); /* a name hangs over it here */
+  }
+}
+@media (width < 48rem) {
+  .closing-stage {
+    --size: min(9.7vw, 2.75rem);
+    padding: clamp(9.5rem, 25svh, 10.375rem) 1.5rem 2.25rem;
+  }
+  .closing-lead {
+    margin-top: 8.25rem;
+    font-size: 1.0625rem;
+  }
+  .closing-ask {
+    flex-direction: column;
+    width: 100%;
+    margin-top: clamp(1.25rem, 4svh, 2.25rem);
+  }
+  .closing-stage > .closing-name {
+    font-size: 0.9375rem;
+  }
+  .closing-name > span {
+    font-size: 1.125rem;
+  }
+  .closing-word {
+    margin: 1.5rem auto 1.625rem;
+  }
+}
+/* Here the word would run into the social links in the page's corner. */
+@media (48rem <= width < 80rem) {
+  .closing-word {
+    width: calc(100% - 3.5rem);
+    max-width: clamp(12rem, (100svh - 15rem) * 3.4, 58rem);
+    margin-bottom: 3.875rem;
+  }
+}
+
+/* A sideways phone: not held still, so there is no need to fit one screen, and the names want room. */
+@media (width >= 48rem) and (height < 480px) {
+  .closing-stage {
+    padding-top: 9rem;
+  }
+  .closing-lead {
+    margin-top: 8.5rem;
+  }
+}
+
+/* Held still. On small screens the height asked for is the device's: the window's changes as a
+ * phone browser's bars come and go, and the page would jump. Phones under 700px would hold the
+ * button under the fade at the bottom of the page, so there it plays as the section comes up. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) and (width >= 64rem) and (height >= 480px),
+  (scripting: enabled) and (prefers-reduced-motion: no-preference) and (width < 64rem) and (device-height >= 700px) and (aspect-ratio <= 3/2) {
+  html:not([data-motion="reduce"]) .closing {
+    .closing-stage {
+      position: sticky;
+      top: 0;
+    }
+    &::after {
+      content: "";
+      display: block;
+      height: 140lvh;
+    }
+  }
+}

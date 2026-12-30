@@ -22,6 +22,7 @@ import { parsePushSubscription, type PushTransport } from "../src/lib/push";
 import { buildRadarDigestEmail, buildRadarMomentEmail, digestSections, findsSummary } from "../src/lib/radar/digest-email";
 import { radarMomentUnsubscribeUrl, unsubscribeRadarMoments, type DigestDeliver, type DigestMessage } from "../src/lib/radar/digest";
 import { momentPushText, sendRadarMoments } from "../src/lib/radar/moments";
+import { scoreOpportunityFind } from "../src/lib/radar/opportunity-score";
 import { loadRadarBriefing } from "../src/lib/radar/page-data";
 import { briefingHeadline } from "../src/lib/radar/briefing";
 import { RECOMMENDATION_KINDS, type RecommendationKind } from "../src/lib/radar/types";
@@ -40,7 +41,8 @@ run(async () => {
   const NOMAIL = fakeUserId("reach-nomail");
   const FAIL = fakeUserId("reach-fail");
   const OFF = fakeUserId("reach-off");
-  const users = [ALL, NOMAIL, FAIL, OFF];
+  const FINDS = fakeUserId("reach-finds");
+  const users = [ALL, NOMAIL, FAIL, OFF, FINDS];
   try {
     await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "%reach-%"));
     for (const u of users) {
@@ -66,7 +68,12 @@ run(async () => {
     await card(NOMAIL, 1, "follow_up", "today", 50);
     await card(FAIL, 1, "follow_up", "today", 50);
     await card(OFF, 1, "follow_up", "today", 50);
-    await db.insert(radarOpportunities).values({ userId: ALL, kind: "event", title: "Climate Meetup", url: "https://example.com/e", startsAt: new Date(Date.now() + 5 * DAY), expiresAt: new Date(Date.now() + 5 * DAY), dedupeKey: "e1" });
+    await db.insert(radarOpportunities).values({ userId: ALL, kind: "event", title: "Climate Meetup", url: "https://example.com/e", startsAt: new Date(Date.now() + 20 * DAY), expiresAt: new Date(Date.now() + 20 * DAY), dedupeKey: "e1" });
+
+    // Found a month ago, when it was nowhere near "today"; it is tomorrow now. Nobody to message.
+    const tomorrow = new Date(Date.now() + DAY);
+    const monthAgo = new Date(Date.now() - 29 * DAY);
+    await db.insert(radarOpportunities).values({ userId: FINDS, kind: "event", title: "Tomorrow Meetup", startsAt: tomorrow, expiresAt: tomorrow, createdAt: monthAgo, dedupeKey: "f1", ...scoreOpportunityFind({ kind: "event", startsAt: tomorrow, now: monthAgo }) });
 
     const subs = [
       { userId: ALL, endpoint: `https://push.example.com/${ALL}/keep`, p256dh: "BKeep", auth: "aKeep" },
@@ -107,6 +114,7 @@ run(async () => {
     t.check("it carries its own one-click link", mailsTo(ALL)[0]!.unsubscribeUrl.includes("kind=moment"));
     t.check("with the email off, the push still goes and no email", pushed.some((p) => p.endpoint.endsWith("/nomail")) && mailsTo(NOMAIL).length === 0);
     t.check("an account with Radar off gets nothing", mailsTo(OFF).length === 0);
+    t.check("tomorrow's event alerts someone with nobody to message", mailsTo(FINDS).length === 1 && mailsTo(FINDS)[0]!.html.includes("Tomorrow Meetup"), mailsTo(FINDS).map((m) => m.subject).join());
 
     const before = pushed.length;
     await sendRadarMoments(new Date(NOON.getTime() + 3 * 3600_000), { push, deliver, report });

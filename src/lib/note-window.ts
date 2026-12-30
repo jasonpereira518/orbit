@@ -16,7 +16,7 @@
  *
  * Pure: no DB, no React, no AI. `scripts/smoke-note-window.ts` drives it directly.
  */
-import { contentTokens } from "@/lib/search-tokens";
+import { contentTokens, mentionsWord } from "@/lib/search-tokens";
 
 /**
  * How far the window slides each step, as a fraction of its own length.
@@ -68,7 +68,8 @@ export function pickNoteWindow(
   for (let start = 0; start <= lastStart && steps < MAX_WINDOWS; start += stride, steps++) {
     const window = haystack.slice(start, start + budget);
     let score = 0;
-    for (const term of terms) if (window.includes(term)) score++;
+    // A two-letter term by word, or "ai" scores every window with "said" in it.
+    for (const term of terms) if (term.length < 3 ? mentionsWord(window, term) : window.includes(term)) score++;
     // Strictly greater, so ties keep the EARLIEST window. Notes are written newest-last by
     // some paths and newest-first by others; with no way to tell which, the head is the
     // least surprising tie-break and matches what callers saw before this existed.

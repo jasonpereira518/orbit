@@ -94,9 +94,9 @@ function scope(userId: string, options: MemorySearchOptions): SQL {
 /**
  * The words arm.
  *
- * OR-expanded the same way `ftsArm` expands a contact query, with the same token list from
- * `@/lib/search-tokens` — a question that finds a contact by a word must find that word's
- * passage too, or retrieval and grounding disagree about what the question was about.
+ * OR-expanded, so that any word of the question is enough, as it is for finding a contact — a
+ * question that finds a contact by a word must find that word's passage too, or retrieval and
+ * grounding disagree about what the question was about.
  */
 async function lexicalArm(
   userId: string,

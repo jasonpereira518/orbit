@@ -22,6 +22,7 @@ import { chatMessages, chatThreads, contacts, interactions, reminders } from "..
 import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink } from "../src/lib/tools/chat-proposals";
 import { commitProposedAction, dismissProposedAction } from "../src/actions/chat-actions";
+import { shortDayLabel, ymdInZone } from "../src/lib/reminder-due-bucket";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 
 const USER = "demo-user";
@@ -82,13 +83,33 @@ async function main() {
     check("the interaction actually exists", Boolean(created));
     check("with the exact text proposed, not re-derived", created?.rawNotes === "Talked about the Series A.");
     check("keyed for idempotency", created?.externalId === `chat:${messageId}:${action.id}`);
-    check("direction is out — this is the user's own note", created?.direction === "out");
+    check("it says nothing about who wrote to whom: a note is not a message sent", created?.direction === null, String(created?.direction));
 
     console.log("committing again is refused, and creates nothing twice");
     const again = await commitProposedAction(messageId, action.id);
     check("refused", again.ok === false);
     const count = await db.query.interactions.findMany({ where: eq(interactions.contactId, contactId) });
     check("still exactly one interaction", count.length === 1);
+  }
+
+  console.log("a note about another day");
+  {
+    const day = (ago: number) => ymdInZone(new Date(Date.now() - ago * 86_400_000), "UTC");
+    const noteFor = async (ago: number) => {
+      const { messageId, contactId, actions } = await seedMessage((cid) => [["log_note", { contactId: cid, text: "Had lunch, talked pricing.", occurred_on: day(ago) }]]);
+      const res = await commitProposedAction(messageId, actions[0]!.id);
+      const row = await db.query.interactions.findFirst({ where: eq(interactions.contactId, contactId) });
+      const who = await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) });
+      return { res, preview: actions[0]!.preview, on: row?.interactionDate?.toISOString().slice(0, 10), touch: who?.lastInteractionAt?.toISOString().slice(0, 10), at: row?.interactionDate };
+    };
+    const past = await noteFor(10);
+    check("is kept on the day it happened", past.on === day(10), JSON.stringify(past));
+    check("  and so is last touch", past.touch === day(10), JSON.stringify(past));
+    check("  and the card says which day", past.preview.startsWith(`Log a note on Ada Lovelace, ${shortDayLabel(day(10))}: “Had lunch`), past.preview);
+    const same = await noteFor(0);
+    check("today is now, never later today", Boolean(same.at && same.at.getTime() <= Date.now()), JSON.stringify(same));
+    const ahead = await noteFor(-3);
+    check("a day still to come is refused", ahead.res.ok === false && !ahead.on, JSON.stringify(ahead));
   }
 
   console.log("committing create_reminder");
