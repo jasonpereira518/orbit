@@ -185,6 +185,23 @@ it("signing out leaves no one's record behind for the next account", async () =>
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
+it("nor does going straight to another account", async () => {
+  const api = { ...SERVER };
+  const p = await mount({}, api);
+  api["POST /resolve"] = offline;
+  await p.signInAs("user-b");
+  expect(asked(p, "GET /me")).toBe(2);
+  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).not.toContain("Amara rebuilds billing systems.");
+});
+
+it("whose events are then listed on the connections page", async () => {
+  const tab = linkedIn("/mynetwork/invite-connect/connections/", { kind: "list" });
+  const p = await mountPanel({ tab, api: { ...SERVER, "GET /events": () => ({ events: [] }) } });
+  await p.signInAs("user-b");
+  expect(asked(p, "GET /events")).toBe(2);
+});
+
 it('"add as new" on one page never carries to the next', async () => {
   const known = SERVER["POST /resolve"];
   const p = await mount(

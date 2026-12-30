@@ -3,15 +3,16 @@ import { CLERK_PUBLISHABLE_KEY, DEV_SECRET } from "@/lib/env";
 
 export type Session = {
   isLoaded: boolean;
-  isSignedIn: boolean;
+  /** Who is signed in, so that one account can be told from the next. Null is nobody. */
+  userId: string | null;
   getToken: () => Promise<string | null>;
 };
 
 function useClerkSession(): Session {
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, userId, getToken } = useAuth();
   return {
     isLoaded,
-    isSignedIn: Boolean(isSignedIn),
+    userId: userId ?? null,
     getToken: () => getToken(),
   };
 }
@@ -23,7 +24,7 @@ function useClerkSession(): Session {
 function useDevSession(): Session {
   return {
     isLoaded: true,
-    isSignedIn: Boolean(DEV_SECRET),
+    userId: DEV_SECRET ? "dev" : null,
     getToken: async () => null,
   };
 }

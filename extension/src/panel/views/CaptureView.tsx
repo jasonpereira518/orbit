@@ -59,6 +59,8 @@ export function CaptureView({
   // From the click until the person is on screen. What is sent is the form as it
   // was at the click, so anything typed after it would be lost.
   const saving = busy || state.settling;
+  // They were, from an earlier read of this page: adding them again would make a second contact.
+  const alreadyAdded = Boolean(state.added);
   const [error, setError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<MatchCandidate[] | null>(null);
 
@@ -255,7 +257,8 @@ export function CaptureView({
           {error.startsWith("Orbit already has") ? (
             <button
               onClick={() => void save(true)}
-              className="mt-1.5 text-[11px] text-[var(--primary)] underline-offset-2 hover:underline"
+              disabled={alreadyAdded}
+              className="mt-1.5 text-[11px] text-[var(--primary)] underline-offset-2 hover:underline disabled:opacity-50"
             >
               Add anyway
             </button>
@@ -267,7 +270,7 @@ export function CaptureView({
         <Button
           size="lg"
           onClick={() => void save(false)}
-          disabled={saving}
+          disabled={saving || alreadyAdded}
         >
           {saving ? (
             <Loader2 size={15} className="animate-spin" />

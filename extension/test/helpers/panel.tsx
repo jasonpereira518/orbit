@@ -27,7 +27,7 @@ import type { Intent } from "@/lib/intents";
 import { App } from "@/panel/App";
 import { createFakeBrowser } from "../../dev/fake-browser";
 
-const session = { isLoaded: true, isSignedIn: true, getToken: async () => null };
+const session = { isLoaded: true, userId: "user-a" as string | null, getToken: async () => null };
 vi.mock("@/panel/state/useSession", () => ({ useSession: () => session }));
 
 /**
@@ -58,7 +58,10 @@ export type TestPanel = {
   /** The same id again is the tab itself navigating or loading; another id is a switch. */
   moveTo(tab: TestTab): Promise<void>;
   clickIcon(): Promise<void>;
+  /** Out, or in again as the same person. */
   setSignedIn(value: boolean): Promise<void>;
+  /** Null is signed out. Another id is another account, with no signed-out moment between the two. */
+  signInAs(userId: string | null): Promise<void>;
   /** The session a panel opened with `sessionLoaded: false` was waiting for. */
   loadSession(): Promise<void>;
   /** The next answer on this route waits until the returned function runs. */
@@ -99,7 +102,7 @@ export async function mountPanel({
   await unmount();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
-  session.isSignedIn = true;
+  session.userId = "user-a";
   session.isLoaded = sessionLoaded;
 
   let tab = opened;
@@ -209,9 +212,10 @@ export async function mountPanel({
         tab = { ...tab, url: tab.url || (tab.page?.url ?? "") };
         iconClicked({ id: crypto.randomUUID(), at: Date.now(), kind: "action", tabId: tab.id, windowId: 1 });
       }),
-    setSignedIn: (value) =>
+    setSignedIn: (value) => panel.signInAs(value ? "user-a" : null),
+    signInAs: (userId) =>
       after(() => {
-        session.isSignedIn = value;
+        session.userId = userId;
         root.render(<App />);
       }),
     loadSession: () =>

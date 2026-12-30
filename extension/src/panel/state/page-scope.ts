@@ -13,8 +13,20 @@
 
 import type { PageContext } from "@contract";
 
-/** Which page this is, and about whom: a site can put someone else at the same address. */
-export const pageKey = (page: PageContext) => `${page.url} ${page.identity.name?.value ?? ""}`;
+/**
+ * Which page this is, and about whom: a site can put someone else at the same address.
+ *
+ * A name read twice can differ, by a count of unread things ("(3) Amara Osei") or its spacing,
+ * so a handle is better. Only one the page has as its own, though ("high"): a link to a
+ * profile somewhere on it can be the site's, and the same for everyone there.
+ */
+export function pageKey({ url, identity: { name, handle } }: PageContext): string {
+  const who =
+    handle?.confidence === "high"
+      ? handle.value
+      : (name?.value ?? "").trim().replace(/^\(\d+\+?\)\s*/, "").replace(/\s+/g, " ");
+  return `${url} ${who}`;
+}
 
 export type PageScope = {
   /** The page these decisions were taken on (see `pageKey`). */

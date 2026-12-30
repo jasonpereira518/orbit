@@ -128,7 +128,7 @@ export function HomeView({
   reason,
   detail,
   lostAccess,
-  signedIn,
+  userId,
   api,
   done,
   onSignIn,
@@ -139,8 +139,8 @@ export function HomeView({
   reason: HomeReason;
   detail: string | null;
   lostAccess: boolean;
-  /** null while the session is still loading. */
-  signedIn: boolean | null;
+  /** Who is signed in: null is nobody, undefined while the session is still loading. */
+  userId: string | null | undefined;
   api: OrbitApi;
   done: Done;
   onSignIn: () => void;
@@ -191,17 +191,17 @@ export function HomeView({
     setHome("loading");
     setQuery("");
     if (!unsaved) setSelected(null);
-  }, [signedIn]);
+  }, [userId]);
 
   useEffect(() => {
-    if (signedIn) void loadHome();
-  }, [signedIn, loadHome, done.changes]);
+    if (userId) void loadHome();
+  }, [userId, loadHome, done.changes]);
 
   // The panel can stay open for days, and between tabs Orbit can't read this view stays up.
   // So coming back to it, or moving tab, loads a list that is old or from another day again.
   // The one on screen, and any note being typed, stay as they are meanwhile.
   useEffect(() => {
-    if (!signedIn) return;
+    if (!userId) return;
     const freshen = () => {
       const asked = new Date(askedAtRef.current);
       const now = new Date();
@@ -214,7 +214,7 @@ export function HomeView({
       unsubscribe();
       document.removeEventListener("visibilitychange", freshen);
     };
-  }, [signedIn, loadHome]);
+  }, [userId, loadHome]);
 
   // Debounced, and each new search cancels the last, so answers can't cross.
   const q = query.trim();
@@ -267,7 +267,7 @@ export function HomeView({
   const underHint = reason !== "no-person";
 
   // A session that ends mid-note leaves the note up, to be copied or cancelled.
-  if (signedIn === false && !unsaved) {
+  if (userId === null && !unsaved) {
     return (
       <div className="scroll-area flex-1">
         {hint}
@@ -285,7 +285,7 @@ export function HomeView({
 
   const loaded = typeof home === "string" ? null : home;
   // Null once loaded: the plan has no Reminders, so there is nothing to say about them.
-  const showDue = signedIn !== false && loaded?.dueReminders !== null;
+  const showDue = userId !== null && loaded?.dueReminders !== null;
   const due = loaded?.dueReminders?.filter((r) => !done.finishedSince(r.id, loaded.askedAt)) ?? [];
   const people = isSearch ? (search?.results ?? []) : (loaded?.recentContacts ?? []);
   const message = flash ?? done.message;

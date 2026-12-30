@@ -33,7 +33,7 @@ const TIER_WORD = {
 } as const;
 
 export function App() {
-  const { state, api, signedIn, unreachable, reload, refresh, setDirty, followPending } = usePanel();
+  const { state, api, userId, unreachable, reload, refresh, setDirty, showAdded, followPending } = usePanel();
   const [signInClicked, setSignInClicked] = useState(false);
   const signIn = () => {
     browser().openTab(`${APP_URL}/sign-in`);
@@ -67,6 +67,8 @@ export function App() {
   }
 
   const contact = state.resolved?.contact ?? null;
+  // The seal is for someone in Orbit: an answer that names no one opens it again.
+  if (sealed && state.resolved && !contact && !state.settling && !state.resolving) decide({ sealed: false });
   // Offline with prior data for *this same page* (usePanel only keeps
   // `resolved` set in that case — see its own comment) means there's a real
   // record to show, stale, instead of a dead end.
@@ -97,17 +99,24 @@ export function App() {
     staleOffline,
   });
 
+  const alreadyAdded = route.name === "new" && Boolean(state.added);
+  const discard = () => {
+    decide({ forceCreate: false }); // that was for the draft
+    followPending();
+  };
+
   const verdict = () => {
     // Once a draft exists the panel is bound to the draft, not to the tab —
     // so navigating away asks rather than discarding what was typed.
-    if (state.pendingUrl || state.changedInOrbit) {
+    if (alreadyAdded || state.pendingUrl || state.changedInOrbit) {
       return (
         <VerdictZone tone="accent">
           <span className="flex-1 truncate">
-            {state.pendingUrl ? "You've moved on" : "Changed in Orbit"} — this isn&apos;t saved yet
+            {alreadyAdded ? "Already added to Orbit" : state.pendingUrl ? "You've moved on" : "Changed in Orbit"}{" "}
+            — this isn&apos;t saved yet
           </span>
           <button
-            onClick={followPending}
+            onClick={discard}
             className="shrink-0 text-[var(--primary)] hover:underline"
           >
             Discard
@@ -209,7 +218,7 @@ export function App() {
           reason={route.reason}
           detail={route.detail}
           lostAccess={route.lostAccess}
-          signedIn={signedIn}
+          userId={userId}
           api={api}
           done={done}
           onSignIn={signIn}
@@ -263,7 +272,7 @@ export function App() {
           done={done}
           onChanged={(options) => void refresh(options)}
           onDirtyChange={setDirty}
-          held={Boolean(state.pendingUrl) || state.changedInOrbit || signedIn === false}
+          held={Boolean(state.pendingUrl) || state.changedInOrbit || userId === null}
           arrived={arrived}
         />
       );
@@ -292,9 +301,7 @@ export function App() {
           // put, dimmed, and re-reads the person; then the known-contact view
           // rises in under it. The user should feel they've arrived at knowing
           // this person, not that they received a receipt.
-          decide({ sealed: true, forceCreate: false });
-          setDirty(false);
-          void refresh({ quiet: true, saved });
+          if (showAdded(saved)) decide({ sealed: true, forceCreate: false });
         }}
       />
     );

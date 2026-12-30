@@ -606,6 +606,18 @@ it("signed out, it offers to sign in, and leaves no one's list behind for the ne
   expect(p.text()).toContain("Send the deck");
 });
 
+it("nor when someone else signs in straight away, though a note being written stays", async () => {
+  const p = await noting(UNCLICKED);
+  expect(p.text()).toContain("Send the deck");
+  const answer = p.hold("GET /home");
+  await p.signInAs("user-b");
+  expect(p.text()).not.toContain("Send the deck");
+  expect(p.field(NOTE).value).toBe("Wants an intro");
+  await answer();
+  expect(p.text()).toContain("Send the deck");
+  expect(p.field(NOTE).value).toBe("Wants an intro");
+});
+
 it("a session that ends mid-note keeps the note", async () => {
   const p = await noting(UNCLICKED);
   await p.setSignedIn(false);

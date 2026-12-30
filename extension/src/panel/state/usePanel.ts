@@ -51,7 +51,12 @@ export type PanelState = {
   pendingUrl: string | null;
   /** Who this page is about changed in Orbit while something typed here isn't saved. */
   changedInOrbit: boolean;
+  /** Someone just added from this page, whom something typed in the add form since keeps off screen. */
+  added: Known | null;
 };
+
+/** What Orbit said about a page (see `pageKey`). */
+type Known = { key: string; resolved: Asked<ResolveResponse> };
 
 const INITIAL: PanelState = {
   phase: "loading",
@@ -72,6 +77,7 @@ const INITIAL: PanelState = {
   errorCode: null,
   pendingUrl: null,
   changedInOrbit: false,
+  added: null,
 };
 
 /**
@@ -89,6 +95,7 @@ const SESSION_WAIT_MS = 5000;
 
 export function usePanel() {
   const session = useSession();
+  const { isLoaded, userId } = session;
   const [state, setState] = useState<PanelState>(INITIAL);
   const abortRef = useRef<AbortController | null>(null);
   // Something typed here isn't saved yet. Nothing may redraw the screen under it.
@@ -102,10 +109,7 @@ export function usePanel() {
   // failed re-resolve of that *same* page can fall back to it (the "Offline —
   // showing what Orbit had" promise) without ever showing it under a
   // *different* page's identity zone.
-  const lastResolvedRef = useRef<{
-    key: string;
-    resolved: Asked<ResolveResponse>;
-  } | null>(null);
+  const lastResolvedRef = useRef<Known | null>(null);
   // Counts `refresh`es, so that only the answer to the latest one is shown.
   const askedRef = useRef(0);
 
@@ -134,6 +138,7 @@ export function usePanel() {
   const forgetAccount = useCallback(() => {
     meCacheRef.current = null;
     lastResolvedRef.current = null;
+    setState((s) => ({ ...s, added: null }));
   }, []);
 
   const loadStarters = useCallback(
@@ -174,6 +179,7 @@ export function usePanel() {
       ...s,
       pendingUrl: null,
       changedInOrbit: false,
+      added: null,
       resolving: true,
       settling: false,
       starters: [],
@@ -238,9 +244,9 @@ export function usePanel() {
     // initialising. Gating this behind auth made the panel's first paint wait
     // on 1.3MB of SDK parse plus a session sync — the exact opposite of the
     // staged-arrival design. When the session resolves, `run` re-fires.
-    if (!session.isLoaded) return;
+    if (!isLoaded) return;
 
-    if (!session.isSignedIn) {
+    if (!userId) {
       setState((s) => ({ ...s, phase: "signed-out", resolving: false }));
       return;
     }
@@ -267,11 +273,7 @@ export function usePanel() {
     try {
       const [me, answer] = await Promise.all([
         loadMe(controller.signal),
-        api.resolve(page, {
-          // A page that names no one may be about someone else by now.
-          contactId: page.identity.name ? same?.contact?.id : undefined,
-          signal: controller.signal,
-        }),
+        api.resolve(page, { contactId: same?.contact?.id, signal: controller.signal }),
       ]);
       if (controller.signal.aborted) return;
       // A write that finished meanwhile asked again (see `refresh`), and that
@@ -315,16 +317,21 @@ export function usePanel() {
         // data (kept above) or it was already cleared for a new page.
       }));
     }
-  }, [api, forgetAccount, loadMe, loadStarters, session.isLoaded, session.isSignedIn]);
+  }, [api, forgetAccount, loadMe, loadStarters, isLoaded, userId]);
 
   useEffect(() => {
-    if (session.isLoaded && !session.isSignedIn) forgetAccount();
     // A session that ends mid-sentence changes nothing on screen until the text
     // is saved or cancelled (see `setDirty`).
     if (dirtyRef.current) readOwedRef.current = true;
     else void run();
-    return () => abortRef.current?.abort();
-  }, [run, forgetAccount, session.isLoaded, session.isSignedIn]);
+    return () => {
+      abortRef.current?.abort();
+      if (!userId) return;
+      // Whoever that was is gone, whether nobody is signed in now or someone else is.
+      forgetAccount();
+      if (!dirtyRef.current) setState(INITIAL);
+    };
+  }, [run, forgetAccount, userId]);
 
   /**
    * Follow the tab.
@@ -450,38 +457,20 @@ export function usePanel() {
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
    * keeps the body on screen, dimmed, rather than dropping it to skeletons. While something is
    * typed, or when asked for `inPlace`, the body stays exactly as it is: skeletons would take
-   * the text, or the message just shown there, with them. `saved` is whoever was just added.
+   * the text, or the message just shown there, with them.
    */
-  const refresh = useCallback(async (options?: {
-    quiet?: boolean;
-    inPlace?: boolean;
-    saved?: Asked<SaveContactResponse>;
-  }) => {
+  const refresh = useCallback(async (options?: { quiet?: boolean; inPlace?: boolean }) => {
     const page = shownRef.current;
-    // Read again while someone was being added, the add form is a new one, and
-    // may already hold something typed.
-    if (options?.quiet && dirtyRef.current) return;
     const key = state.page && pageKey(state.page);
-    const samePerson = !page || pageKey(page) === key;
-    // From here on this page is about whoever was just added, even if it is only now being read
-    // again. Orbit is told so when it is asked, and if it can't answer, they are shown as saved.
-    // (A save can also land after a sign-out, which must leave no one behind: `forgetAccount`.)
-    if (options?.saved && key && samePerson && state.resolved && sessionRef.current.isSignedIn) {
-      const { contact, askedAt } = options.saved;
-      const resolved = { ...state.resolved, status: "confident" as const, contact, candidates: [], changes: [], askedAt };
-      lastResolvedRef.current = { key, resolved };
-    }
     // A write can finish after the panel has moved on: nothing here to update.
     // The same page read again meanwhile still needs it.
-    if (!page || page.url !== state.page?.url) return;
+    if (!page || pageKey(page) !== key) return;
     /** What Orbit last said about this page. */
     const known = () => {
       const last = lastResolvedRef.current;
-      return last?.key === pageKey(page) ? last.resolved : null;
+      return last?.key === key ? last.resolved : null;
     };
-    // Someone else is at that address by now, and the write wasn't about them: nothing shows.
-    const inPlace = dirtyRef.current || options?.inPlace || !samePerson;
-    const flag = inPlace ? null : options?.quiet ? "settling" : "resolving";
+    const flag = options?.quiet ? "settling" : dirtyRef.current || options?.inPlace ? null : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));
     const asked = ++askedRef.current;
@@ -491,28 +480,29 @@ export function usePanel() {
       // Asked again since, after another write: this answer may not know about it.
       if (asked !== askedRef.current) return setState((s) => ({ ...s, ...done }));
       const answered = { ...done, phase: "ready" as const, error: null, errorCode: null };
+      const typed = dirtyRef.current;
       // Who the typed text is about was removed, merged or matched in Orbit, which is another
       // screen. This one stays until the text is dealt with.
       const last = known();
-      if (dirtyRef.current && (resolved.contact?.id !== last?.contact?.id || resolved.status !== last?.status)) {
+      if (typed && (resolved.contact?.id !== last?.contact?.id || resolved.status !== last?.status)) {
         readOwedRef.current = true;
         // After a sign-out there is nothing left to compare with, so nothing to say.
         return setState((s) => ({ ...s, ...answered, changedInOrbit: Boolean(last) }));
       }
-      lastResolvedRef.current = { key: pageKey(page), resolved };
-      setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false }));
+      lastResolvedRef.current = { key, resolved };
+      setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false, added: typed ? s.added : null }));
     } catch {
       if (page === shownRef.current) setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
     }
-  }, [api, state.page, state.resolved]);
+  }, [api, state.page]);
 
   /** Read the page again: "Try again", or "I've signed in". */
   const reload = useCallback(async () => {
     if (dirtyRef.current) return refresh();
     // Clerk gives up for good when it can't load, so only opening the panel afresh asks again.
-    if (!session.isLoaded) return window.location.reload();
+    if (!isLoaded) return window.location.reload();
     return run();
-  }, [refresh, run, session.isLoaded]);
+  }, [refresh, run, isLoaded]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it
@@ -532,30 +522,57 @@ export function usePanel() {
     [follow, state.page]
   );
 
+  /**
+   * Someone was just added. This is where it is decided whether the panel goes on to show them,
+   * and the answer is whether it does. What was typed in the form they were added with is saved,
+   * so that holds nothing up any more.
+   */
+  const showAdded = useCallback(
+    (saved: Asked<SaveContactResponse>): boolean => {
+      setDirty(false);
+      const page = shownRef.current;
+      const key = state.page && pageKey(state.page);
+      if (!key || !state.resolved) return false;
+      // The panel has moved on, or the save was made by someone who isn't signed in any more.
+      if ((page && pageKey(page) !== key) || sessionRef.current.userId !== userId) return false;
+      // From here on this page is about them, even if it is only now being read again. Orbit is
+      // told so when it is asked, and if it can't answer, they are shown as they were saved.
+      const { contact, askedAt } = saved;
+      const resolved = { ...state.resolved, status: "confident" as const, contact, candidates: [], changes: [], askedAt };
+      // Unless the page was read again meanwhile and something is typed in the form that came
+      // back. That stays, and they wait until it is discarded.
+      const held = dirtyRef.current;
+      setState((s) => ({ ...s, added: held ? { key, resolved } : null }));
+      if (held) return false;
+      lastResolvedRef.current = { key, resolved };
+      void refresh({ quiet: true });
+      return true;
+    },
+    [refresh, setDirty, state.page, state.resolved, userId]
+  );
+
   /** Discard the held draft and move to the page the user is actually on. */
   const followPending = useCallback(() => {
     dirtyRef.current = false;
     readOwedRef.current = false;
-    // Between two tabs Orbit can't read, Home would otherwise stay up with the draft still in it.
-    setState((s) => ({ ...s, phase: "loading" }));
+    if (state.added) lastResolvedRef.current = state.added;
+    // Nothing of the draft may stay up meanwhile, nor Home with it between two tabs Orbit can't read.
+    setState((s) => ({ ...s, phase: "loading", resolving: true }));
     void follow(true);
-  }, [follow]);
-
-  /** null while the session is still loading. */
-  const signedIn = session.isLoaded ? session.isSignedIn : null;
+  }, [follow, state.added]);
 
   // With no connection the session never loads, and everything that waits for it would wait
   // for good. It is only said over `state`, which is ready to go on if the session does load.
   const [waited, setWaited] = useState(false);
   useEffect(() => {
-    if (session.isLoaded) return;
+    if (isLoaded) return;
     const timer = window.setTimeout(() => setWaited(true), SESSION_WAIT_MS);
     return () => {
       window.clearTimeout(timer);
       setWaited(false);
     };
-  }, [session.isLoaded]);
-  const unreachable = waited && !session.isLoaded;
+  }, [isLoaded]);
+  const unreachable = waited && !isLoaded;
   const shown: PanelState =
     unreachable && state.resolving
       ? {
@@ -567,5 +584,17 @@ export function usePanel() {
         }
       : state;
 
-  return { state: shown, setState, api, signedIn, unreachable, reload, refresh, setDirty, followPending };
+  return {
+    state: shown,
+    setState,
+    api,
+    /** Who is signed in: null is nobody, and undefined is not known while the session is still loading. */
+    userId: isLoaded ? userId : undefined,
+    unreachable,
+    reload,
+    refresh,
+    setDirty,
+    showAdded,
+    followPending,
+  };
 }

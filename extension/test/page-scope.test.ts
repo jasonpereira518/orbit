@@ -3,10 +3,42 @@
  * the cases it actually got wrong, written as the sequence a user performs.
  */
 import { describe, expect, it } from "vitest";
-import { emptyScope, scopeFor, type PageScope } from "@/panel/state/page-scope";
+import type { FieldConfidence, PageContext } from "@contract";
+import { emptyScope, pageKey, scopeFor, type PageScope } from "@/panel/state/page-scope";
 
 const AMARA = "https://www.linkedin.com/in/amara-osei";
 const BEN = "https://www.linkedin.com/in/ben-tate";
+
+describe("pageKey", () => {
+  const key = (name: string | null, handle?: string, confidence: FieldConfidence = "high") =>
+    pageKey({
+      url: AMARA,
+      identity: {
+        name: name && { value: name, source: "h1", confidence: "high" },
+        handle: handle ? { value: handle, source: "url", confidence } : null,
+      },
+    } as PageContext);
+
+  it("is the same page whatever its count of unread things, or its spacing", () => {
+    for (const same of ["(3) Amara Osei", "(20+) Amara Osei", "  Amara \n Osei "]) {
+      expect(key(same)).toBe(key("Amara Osei"));
+    }
+  });
+
+  it("is another page when it is about someone else, or about no one", () => {
+    expect(key("Ben Adeyemi")).not.toBe(key("Amara Osei"));
+    expect(key(null)).not.toBe(key("Amara Osei"));
+  });
+
+  it("goes by the handle where the page has the person's own", () => {
+    expect(key("Amara Osei on X: \"Shipped!\"", "amara")).toBe(key("Amara Osei", "amara"));
+    expect(key("Amara Osei", "amara")).not.toBe(key("Amara Osei", "amara2"));
+  });
+
+  it("but not by one it only links to, which can be the site's own", () => {
+    expect(key("Ben Adeyemi", "acme", "medium")).not.toBe(key("Amara Osei", "acme", "medium"));
+  });
+});
 
 describe("scopeFor", () => {
   it("keeps decisions while the user stays on one page", () => {
