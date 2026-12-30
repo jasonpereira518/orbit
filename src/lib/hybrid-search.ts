@@ -7,6 +7,7 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings, interactions } from "@/db/schema";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { opensAhead } from "@/lib/viewer-time-zone";
 import {
@@ -212,8 +213,8 @@ function anyNamed(column: SQL, values: string[], opts: { inside?: boolean } = {}
  * School filter, so the two can't disagree about who is an alum. By word (`anyNamed`).
  * The outer query must read FROM `contacts` unaliased.
  */
-export function schoolCondition(userId: string, schools: string[]): SQL {
-  return sql`(${anyNamed(sql`lower(coalesce(contacts.school, ''))`, schools)} or ${experienceExists(
+export function schoolCondition(userId: string, schools: string[], shown: FieldColumn = asStored): SQL {
+  return sql`(${anyNamed(sql`lower(coalesce(${shown("school", sql`contacts.school`)}, ''))`, schools)} or ${experienceExists(
     userId,
     schools,
     ["education"]
@@ -240,7 +241,9 @@ function experienceExists(userId: string, values: string[], kinds: readonly stri
  */
 function filterCondition(
   userId: string,
-  filters: SearchFilters | null | undefined
+  filters: SearchFilters | null | undefined,
+  /** Someone who matches only on a field the reader may not see does not match. */
+  shown: FieldColumn = asStored
 ): SQL | null {
   if (!filters) return null;
   const parts: SQL[] = [];
@@ -250,7 +253,7 @@ function filterCondition(
   const companies = clean(filters.companies);
   if (companies.length) {
     parts.push(
-      sql`(${anyNamed(sql`lower(coalesce(contacts.company, ''))`, companies)} or ${experienceExists(
+      sql`(${anyNamed(sql`lower(coalesce(${shown("company", sql`contacts.company`)}, ''))`, companies)} or ${experienceExists(
         userId,
         companies,
         ["role"]
@@ -258,12 +261,12 @@ function filterCondition(
     );
   }
   const industries = clean(filters.industries);
-  if (industries.length) parts.push(anyNamed(sql`lower(coalesce(contacts.industry, ''))`, industries, { inside: true }));
+  if (industries.length) parts.push(anyNamed(sql`lower(coalesce(${shown("industry", sql`contacts.industry`)}, ''))`, industries, { inside: true }));
   const schools = clean(filters.schools);
-  if (schools.length) parts.push(schoolCondition(userId, schools));
+  if (schools.length) parts.push(schoolCondition(userId, schools, shown));
   // A country arrives as itself plus its cities (chat-retrieval's understandQuery): up to 8.
   const locations = clean(filters.locations, 8);
-  if (locations.length) parts.push(anyNamed(sql`lower(coalesce(contacts.location, ''))`, locations));
+  if (locations.length) parts.push(anyNamed(sql`lower(coalesce(${shown("location", sql`contacts.location`)}, ''))`, locations));
 
   const tagNames = clean(filters.tags);
   if (tagNames.length) {
@@ -1057,10 +1060,15 @@ export type ContactQuery = {
   sort?: (typeof CONTACT_SORTS)[number];
   groupBy?: ContactGroup;
   limit?: number;
+  /**
+   * The fields as this reader may see them. Filters, groups and rows read them that way, so a
+   * held value lists nobody and names no group. Only `total` still counts everyone.
+   */
+  shown?: FieldColumn;
 };
 
 export type ContactQueryResult = {
-  /** Everyone matching. Exact, whatever the row limit. */
+  /** Everyone matching. Exact, whatever the row limit and whatever is held from this reader. */
   total: number;
   /** Counts per group, largest first (at most 25), when `groupBy` was asked for. */
   groups?: Array<{ key: string; count: number }>;
@@ -1094,9 +1102,9 @@ const MISSING_COLUMN: Record<ContactMissingField, SQL> = {
  */
 export async function queryContacts(userId: string, q: ContactQuery): Promise<ContactQueryResult> {
   const lastAt = lastTouchSql(userId);
+  const shown = q.shown ?? asStored;
   const conditions = [
     sql`contacts.user_id = ${userId}`,
-    filterCondition(userId, q.filters),
     q.window ? await windowCondition(userId, q.window) : null,
     q.addedAfter ? sql`contacts.created_at >= ${dayStart(q.addedAfter)}::timestamptz` : null,
     q.addedBefore ? sql`contacts.created_at < ${dayAfter(q.addedBefore)}::timestamptz` : null,
@@ -1105,7 +1113,11 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
       : null,
     ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${MISSING_COLUMN[field]}, '')), '') is null`),
   ].filter((c): c is SQL => c !== null);
-  const where = sql.join(conditions, sql` and `);
+  const whereAs = (fields: FieldColumn) => {
+    const filters = filterCondition(userId, q.filters, fields);
+    return sql.join(filters ? [...conditions, filters] : conditions, sql` and `);
+  };
+  const where = whereAs(shown);
   const limit = Math.min(Math.max(q.limit ?? 25, 0), 50);
   const order =
     q.sort === "name"
@@ -1116,16 +1128,18 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
           ? sql`last_at desc nulls last, contacts.full_name`
           : sql`case contacts.closeness_tier when 'inner' then 0 when 'mid' then 1 when 'outer' then 2 else 3 end, last_at desc nulls last, contacts.full_name`;
   const db = await getDb();
-  const [rowsResult, groupsResult] = await Promise.all([
+  const [rowsResult, groupsResult, everyone] = await Promise.all([
     db.execute(sql`
-      select contacts.id, contacts.full_name, contacts.title, contacts.company, contacts.closeness_tier,
+      select contacts.id, contacts.full_name, ${shown("title", sql`contacts.title`)} as title,
+             ${shown("company", sql`contacts.company`)} as company, contacts.closeness_tier,
              contacts.created_at, count(*) over() as total, ${lastAt} as last_at
         from contacts
        where ${where}
        order by ${order}
        limit ${Math.max(limit, 1)}
     `),
-    q.groupBy ? db.execute(groupQuery(q.groupBy, where)) : Promise.resolve(null),
+    q.groupBy ? db.execute(groupQuery(q.groupBy, where, shown)) : Promise.resolve(null),
+    shown === asStored ? null : db.execute(sql`select count(*) as total from contacts where ${whereAs(asStored)}`),
   ]);
   const rows = rowsOf<{
     id: string;
@@ -1139,9 +1153,9 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   }>(rowsResult);
   const day = (v: Date | string | null) => (v ? new Date(v).toISOString().slice(0, 10) : null);
   // A row limit of 0 is a count: one row still runs, for the exact total, and is not returned.
-  const total = rows.length ? Number(rows[0].total) : 0;
+  const [counted] = everyone ? rowsOf<{ total: number | string }>(everyone) : rows;
   return {
-    total,
+    total: Number(counted?.total ?? 0),
     ...(groupsResult
       ? {
           groups: rowsOf<{ key: string | null; count: number | string }>(groupsResult).map((g) => ({
@@ -1162,7 +1176,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   };
 }
 
-function groupQuery(group: ContactGroup, where: SQL): SQL {
+function groupQuery(group: ContactGroup, where: SQL, shown: FieldColumn): SQL {
   if (group === "tag") {
     return sql`
       select t.name as key, count(distinct contacts.id) as count
@@ -1175,10 +1189,10 @@ function groupQuery(group: ContactGroup, where: SQL): SQL {
        limit 25`;
   }
   const column = {
-    company: sql`contacts.company`,
-    industry: sql`contacts.industry`,
-    school: sql`contacts.school`,
-    location: sql`contacts.location`,
+    company: shown("company", sql`contacts.company`),
+    industry: shown("industry", sql`contacts.industry`),
+    school: shown("school", sql`contacts.school`),
+    location: shown("location", sql`contacts.location`),
     tier: sql`contacts.closeness_tier`,
   }[group];
   return sql`

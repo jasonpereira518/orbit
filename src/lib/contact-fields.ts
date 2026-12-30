@@ -19,6 +19,8 @@
  * sync. Pure, no I/O: the one place the rule lives (tested by scripts/smoke-contact-fields.ts).
  */
 
+import type { SQL } from "drizzle-orm";
+
 export const FIELD_SOURCE_TIER = {
   user: 4,
   extension: 3,
@@ -67,6 +69,14 @@ export const FIELD_KEYS = [
 ] as const;
 
 export type FieldKey = (typeof FIELD_KEYS)[number];
+
+/**
+ * A contact field as one reader may see it, in SQL: `value`, or null where it is held back from
+ * them. `person` is what the query calls the contacts table.
+ */
+export type FieldColumn = (key: FieldKey, value: SQL, person?: string) => SQL;
+/** Orbit itself reads every field as stored. */
+export const asStored: FieldColumn = (_key, value) => value;
 
 export type FieldStamp = { s: FieldSource; at: string };
 /**

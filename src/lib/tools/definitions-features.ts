@@ -31,11 +31,12 @@ import { listEventsTogetherForContact } from "@/lib/events/people-store";
 import { whoToTalkTo } from "@/lib/events/who-to-talk-to";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import type { RecentDiscussion } from "@/lib/contact-brief";
+import { fieldsFor, peopleFor } from "@/lib/assistants/share-data";
 import { mayQuote, sharedSummary } from "@/lib/assistants/share-rules";
 import { campaignMetricAggregates, metricsFromAggregates } from "@/lib/outreach-metrics-sql";
 import { listPendingRecommendations } from "@/lib/radar/store";
 import { loadRadarBriefing } from "@/lib/radar/page-data";
-import { loadNotificationPanel } from "@/lib/notification-panel";
+import { followUpDetail, loadNotificationPanel } from "@/lib/notification-panel";
 import { listConnectorConnections } from "@/lib/connectors/connections";
 import { listOpenOpportunities } from "@/lib/radar/opportunity-actions";
 import { LANE_OF_KIND, LANE_TITLES, leadReason } from "@/lib/radar/types";
@@ -120,7 +121,8 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         sort?: (typeof CONTACT_SORTS)[number];
         group_by?: (typeof CONTACT_GROUPS)[number];
         limit: number;
-      }
+      },
+      ctx
     ) {
       return queryContacts(userId, {
         filters: {
@@ -142,6 +144,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         sort: args.sort,
         groupBy: args.group_by,
         limit: args.limit,
+        shown: fieldsFor(ctx.surface),
       });
     },
   },
@@ -247,10 +250,10 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "people",
     fields: { mcp: ["event", "total", "people"] },
     releasedSurface: "page.events",
-    async run(userId, args: { eventId: string; spoke_to?: boolean; in_contacts?: boolean; limit: number }) {
+    async run(userId, args: { eventId: string; spoke_to?: boolean; in_contacts?: boolean; limit: number }, ctx) {
       const event = await getEventForUser(userId, args.eventId);
       if (!event) return toolError("No event with that id.");
-      const roster = (await listRosterForUser(userId, args.eventId)).filter(
+      const roster = (await listRosterForUser(userId, args.eventId, { shown: fieldsFor(ctx.surface) })).filter(
         (r) =>
           (args.spoke_to === undefined || r.spokeTo === args.spoke_to) &&
           (args.in_contacts === undefined || Boolean(r.contactId) === args.in_contacts)
@@ -288,10 +291,10 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "people",
     fields: { mcp: ["event", "when", "people"] },
     releasedSurface: "page.events",
-    async run(userId, args: { eventId: string; limit: number }) {
+    async run(userId, args: { eventId: string; limit: number }, ctx) {
       const event = await getEventForUser(userId, args.eventId);
       if (!event) return toolError("No event with that id.");
-      const ranked = await whoToTalkTo(userId, event, { limit: args.limit });
+      const ranked = await whoToTalkTo(userId, event, { limit: args.limit, shown: fieldsFor(ctx.surface) });
       return {
         event: { id: event.id, title: event.title, date: eventDay(event.startsAt, event.timezone, await viewerTimeZone(userId)) },
         when: ranked.when,
@@ -383,8 +386,8 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "suggestions",
     fields: { mcp: ["id", "contactId", "name", "company", "kind", "lane", "playType", "priority", "why", "nextStep", "proof"] },
     releasedSurface: "page.radar",
-    async run(userId, args: { limit: number }) {
-      const cards = await listPendingRecommendations(userId, args.limit);
+    async run(userId, args: { limit: number }, ctx) {
+      const cards = await peopleFor(ctx.surface, userId, await listPendingRecommendations(userId, args.limit), (c) => c.contactId);
       return cards.map((c) => ({
         // The card's own id: what schedule/snooze/dismiss_recommendation name.
         id: c.id,
@@ -447,13 +450,22 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     scope: "read",
     resultLabel: "items",
     fields: { mcp: ["items", "dueCount", "problems"] },
-    async run(userId, args: { limit: number }) {
+    async run(userId, args: { limit: number }, ctx) {
       const panel = await loadNotificationPanel(userId, new Date(), { withAlerts: true });
+      const items = panel.items.slice(0, args.limit);
+      // A follow-up's line is the person's title and company, so it is made again from the shown ones.
+      const followUps = await peopleFor(
+        ctx.surface,
+        userId,
+        items.filter((i) => i.kind === "follow_up").map((i) => ({ item: i.id, contactId: i.contactId ?? null, title: i.contactTitle ?? null, company: i.company ?? null })),
+        (p) => p.contactId
+      );
+      const detailOf = new Map(followUps.map((p) => [p.item, followUpDetail(p.title, p.company)]));
       return {
-        items: panel.items.slice(0, args.limit).map((item) => ({
+        items: items.map((item) => ({
           kind: item.kind,
           title: item.title,
-          detail: item.body,
+          detail: item.kind === "follow_up" ? (detailOf.get(item.id) ?? null) : item.body,
           due: item.dueAt,
           urgency: item.urgency,
           contactId: item.contactId ?? null,
@@ -478,15 +490,16 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     resultLabel: "briefing",
     fields: { mcp: ["hasRun", "paused", "today", "total", "drafts", "top", "topFinds"] },
     releasedSurface: "page.radar",
-    async run(userId) {
+    async run(userId, _args, ctx) {
       const briefing = await loadRadarBriefing(userId);
+      const top = await peopleFor(ctx.surface, userId, briefing.top.slice(0, 3), (c) => c.contactId);
       return {
         hasRun: briefing.hasRun,
         paused: briefing.paused,
         today: briefing.today,
         total: briefing.total,
         drafts: briefing.drafts,
-        top: briefing.top.slice(0, 3).map((c) => ({
+        top: top.map((c) => ({
           id: c.id,
           contactId: c.contactId,
           name: c.contactName,
@@ -669,13 +682,14 @@ export const FEATURE_TOOLS: OrbitTool[] = [
     async run(userId, args: { contactId: string }, ctx) {
       const dossier = await loadKnowledgeDossier(userId, args.contactId);
       if (!dossier) return toolError("No contact with that id.");
+      [dossier.contact] = await peopleFor(ctx.surface, userId, [dossier.contact]);
       // A discussion line quotes one conversation, so it goes out only if that one may.
       if (ctx.surface === "mcp" && dossier.brief) {
         dossier.brief.recentDiscussions = await sharedDiscussions(userId, args.contactId, dossier.brief.recentDiscussions);
       }
       // Absent (not null) when there is nothing, so deep read off is today's shape; a failed read
       // never fails the dossier.
-      const contexts = await loadRelationshipContexts(userId, [args.contactId]).catch(() => null);
+      const contexts = await loadRelationshipContexts(userId, [args.contactId], { shown: fieldsFor(ctx.surface) }).catch(() => null);
       const relationship = renderRelationshipBlock(contexts?.get(args.contactId));
       return relationship ? { ...dossier, relationship } : dossier;
     },

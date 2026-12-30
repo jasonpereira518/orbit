@@ -50,7 +50,8 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
-import { isPassageSource, sharedSummary } from "@/lib/assistants/share-rules";
+import { fieldsFor, peopleFor } from "@/lib/assistants/share-data";
+import { isPassageSource, sharedFields, sharedSummary } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
 import { searchMemories } from "@/lib/memory-search";
@@ -173,7 +174,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         // MCP's allowlist drops `notes`, so it is not read for that surface at all.
         withProse: ctx.surface === "chat",
       });
-      return ranked.map((c) => ({
+      // Words may still find someone by a held value; the value itself comes back blank.
+      return (await peopleFor(ctx.surface, userId, ranked)).map((c) => ({
         id: c.id,
         name: c.fullName,
         company: c.company,
@@ -203,7 +205,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       const db = await getDb();
       // Both reads at once: the interactions are scoped by userId too, so a contact that is
       // not the caller's reads nothing of anyone else's and the result is simply discarded.
-      const [contact, recent] = await Promise.all([
+      const [stored, recent] = await Promise.all([
         // Scoped by userId as well as id: an id is guessable in principle, and this is the
         // one tool that returns free-text notes. Only the fields returned below — the row
         // also carries the stored avatar, up to ~120 KB of base64 this never used.
@@ -221,6 +223,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             closenessTier: true,
             notes: true,
             aiSummary: true,
+            source: true,
+            fieldSources: true,
           },
         }),
         db.query.interactions.findMany({
@@ -238,13 +242,14 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           },
         }),
       ]);
-      if (!contact) return toolError("No such contact.");
+      if (!stored) return toolError("No such contact.");
 
       // Truncated for MCP: that is the field an attacker can write to, and there is no
       // reason an outside model needs more than this much of it at once. Chat gets the
       // whole thing — it is one person, asked for by id, and the answer is only as good as
       // the record it was given.
       const wide = ctx.surface === "chat";
+      const contact = wide ? stored : sharedFields(stored);
       const noteCap = wide ? Number.POSITIVE_INFINITY : 2000;
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>
@@ -267,7 +272,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         // Absent (not null) when there is nothing, so deep read off is today's shape; a failed
         // read never fails the tool.
         ...(await (async () => {
-          const contexts = await loadRelationshipContexts(userId, [contact.id]).catch(() => null);
+          const contexts = await loadRelationshipContexts(userId, [contact.id], { shown: fieldsFor(ctx.surface) }).catch(() => null);
           const relationship = renderRelationshipBlock(contexts?.get(contact.id));
           return relationship ? { relationship } : {};
         })()),
@@ -298,10 +303,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "rosters",
-    async run(userId, args: { company: string; limit: number }) {
+    async run(userId, args: { company: string; limit: number }, ctx) {
       // `findOrgRosters` takes the raw question and extracts organisation names itself, so
       // the company is passed through as prose rather than pre-parsed.
-      const rosters = await findOrgRosters(userId, args.company);
+      const rosters = await findOrgRosters(userId, args.company, { shown: fieldsFor(ctx.surface) });
       return rosters.map((r) => ({ ...r, people: r.people.slice(0, args.limit) }));
     },
   },
@@ -318,9 +323,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "followups",
-    async run(userId, args: { limit: number }) {
+    async run(userId, args: { limit: number }, ctx) {
       const due = await loadDueFollowUps(userId);
-      return due.slice(0, args.limit).map((c) => ({
+      return (await peopleFor(ctx.surface, userId, due.slice(0, args.limit))).map((c) => ({
         contactId: c.id,
         name: c.fullName,
         company: c.company,
@@ -396,7 +401,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "overview",
-    async run(userId) {
+    async run(userId, _args, ctx) {
       // Neither half loads the whole network's scores any more when the stored ones are
       // current (`storedCohortSummary`, `storedScoresAreCurrent`), so there is no shared
       // cohort read to pass between them.
@@ -409,7 +414,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         stats: stats.items.map((i) => ({ label: i.label, value: i.value })),
         dueFollowUpCount: due.length,
-        recentContacts: due.slice(0, 5).map((c) => ({
+        recentContacts: (await peopleFor(ctx.surface, userId, due.slice(0, 5))).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,
@@ -538,20 +543,19 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "paths",
-    async run(userId, args: { target: string; limit: number }) {
+    async run(userId, args: { target: string; limit: number }, ctx) {
       // Two readings of one string, because "how do I get to Stripe" and "how do I get to
       // Dana Wu" are the same question with different answers, and the caller should not
       // have to know which kind of name they are holding.
       const [rosters, named] = await Promise.all([
-        findOrgRosters(userId, args.target),
+        findOrgRosters(userId, args.target, { shown: fieldsFor(ctx.surface) }),
         matchContactsByName(userId, args.target),
       ]);
 
       // The shortest path is no path: if the target is already a contact, say so first.
       // Only a strong name match ("Dana" ↔ "Dana Wu") counts: a shared surname is not
       // "already known", and a path search for the person should still run.
-      const alreadyKnown = named.strong
-        .slice(0, 3)
+      const alreadyKnown = (await peopleFor(ctx.surface, userId, named.strong.slice(0, 3)))
         .map((c) => ({ contactId: c.id, name: c.name, company: c.company, title: c.title }));
 
       const known = new Set(alreadyKnown.map((c) => c.contactId));
@@ -581,7 +585,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         target: args.target,
         alreadyKnown,
-        introducers: (await withShownLastTouch(userId, ranked)).map((c) => ({
+        introducers: (await peopleFor(ctx.surface, userId, await withShownLastTouch(userId, ranked))).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,

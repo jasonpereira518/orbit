@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import {
@@ -7,6 +7,7 @@ import {
   questionMentionsOrg,
 } from "@/lib/chat-roster-match";
 import { canonicalCompanyClusterName } from "@/lib/company-family";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { foldSchoolNames } from "@/lib/school-name";
 import { normalizeCompanyName } from "@/lib/company-name";
 import { settle, unwrap } from "@/lib/settled";
@@ -42,18 +43,31 @@ const MAX_ROSTERS = 2;
 // suggestion cards have to ask the same question before offering "Who else do I know at
 // {company}?", and a second copy of the list would drift.
 
-type OrgRow = { name: string; kind: "company" | "school"; total: number };
+/** `shown`: how many of `total` this reader may be told are there. */
+type OrgRow = { name: string; kind: "company" | "school"; total: number; shown: number };
 
 export async function findOrgRosters(
   userId: string,
   question: string,
-  /** Who is listed first, and so who a big company's listing cap keeps. */
-  { recentFirst = false }: { recentFirst?: boolean } = {}
+  {
+    recentFirst = false,
+    shown = asStored,
+  }: {
+    /** Who is listed first, and so who a big company's listing cap keeps. */
+    recentFirst?: boolean;
+    /**
+     * The fields as this reader may see them. Nobody is listed for a held value, and an
+     * organisation known only from held values is not found. `total` still counts everyone.
+     */
+    shown?: FieldColumn;
+  } = {}
 ): Promise<OrgRoster[]> {
   const haystack = normalizeQuestionForOrgs(question);
   if (haystack.trim().length < MIN_ORG_NAME_LEN) return [];
 
   const db = await getDb();
+  const employer = shown("company", sql`contacts.company`);
+  const school = shown("school", sql`contacts.school`);
 
   // Two grouped scans rather than one, because a contact belongs to their employer AND
   // their school. This was `coalesce(company, school)` with a `case` for the kind, which
@@ -63,21 +77,23 @@ export async function findOrgRosters(
   // "authoritative and exhaustive". Two scans is the price of the count being true.
   const groupedBy = (
     column: typeof contacts.company | typeof contacts.school,
-    kind: "company" | "school"
+    kind: "company" | "school",
+    asShown: SQL
   ) =>
     db
       .select({
         name: sql<string>`${column}`,
         kind: sql<"company" | "school">`${kind}`,
         total: sql<number>`count(*)::int`,
+        shown: sql<number>`count(${asShown})::int`,
       })
       .from(contacts)
       .where(and(eq(contacts.userId, userId), isNotNull(column)))
       .groupBy(column);
 
   const [companyRows, schoolRows] = await Promise.all([
-    groupedBy(contacts.company, "company"),
-    groupedBy(contacts.school, "school"),
+    groupedBy(contacts.company, "company", employer),
+    groupedBy(contacts.school, "school", school),
   ]);
   const orgRows = [...companyRows, ...schoolRows];
 
@@ -85,13 +101,17 @@ export async function findOrgRosters(
   // "Massachusetts Institute of Technology" were two organisations with two counts, so a
   // question naming either saw half the alumni. Built before the loop because folding a
   // name needs to know every other name.
-  const schoolFold = foldSchoolNames(
-    orgRows.filter((r) => r.kind === "school").map((r) => (r.name || "").trim())
-  );
+  const schoolNames = (rows: OrgRow[]) => rows.map((r) => (r.name || "").trim());
+  const schoolFold = foldSchoolNames(schoolNames(schoolRows));
+  // A fold may stand on a spelling this reader may not see, so what a school is called comes
+  // from one over the rest.
+  const nameable = schoolRows.filter((r) => r.shown > 0);
+  const schoolDisplay =
+    nameable.length === schoolRows.length ? schoolFold : foldSchoolNames(schoolNames(nameable));
 
   // Fold aliases together the same way the constellation does, so "AWS" and "Amazon Web
   // Services" are one organisation here too and the count matches what the map shows.
-  const byCanonical = new Map<string, { kind: "company" | "school"; display: string; variants: Set<string>; total: number }>();
+  const byCanonical = new Map<string, { kind: "company" | "school"; display: string | null; variants: Set<string>; total: number }>();
   for (const row of orgRows as OrgRow[]) {
     const raw = (row.name || "").trim();
     if (!raw) continue;
@@ -102,16 +122,20 @@ export async function findOrgRosters(
     const key = `${row.kind}:${normalizeCompanyName(canonical)}`;
     const entry = byCanonical.get(key) ?? {
       kind: row.kind,
-      display: canonical,
+      display: null,
       variants: new Set<string>(),
       total: 0,
     };
-    entry.variants.add(raw);
     entry.total += Number(row.total) || 0;
+    if (Number(row.shown) > 0) {
+      entry.variants.add(raw);
+      entry.display ??= row.kind === "company" ? canonical : schoolDisplay.get(raw) || raw;
+    }
     byCanonical.set(key, entry);
   }
 
   const matched = [...byCanonical.values()]
+    .flatMap(({ display, ...entry }) => (display === null ? [] : [{ ...entry, display }]))
     .filter(
       (entry) =>
         questionMentionsOrg(haystack, entry.display) ||
@@ -132,17 +156,17 @@ export async function findOrgRosters(
       where: and(
         eq(contacts.userId, userId),
         entry.kind === "company"
-          ? inArray(contacts.company, variants)
-          : inArray(contacts.school, variants),
+          ? inArray(employer, variants)
+          : inArray(school, variants),
         entry.kind === "company" ? isNotNull(contacts.company) : isNotNull(contacts.school)
       ),
       columns: {
         id: true,
         fullName: true,
         preferredName: true,
-        title: true,
         closeness: true,
       },
+      extras: { title: sql<string | null>`${shown("title", sql`contacts.title`)}`.as("title") },
       orderBy: (c, { desc }) =>
         recentFirst ? [sql`${c.lastInteractionAt} desc nulls last`, desc(c.closeness)] : [desc(c.closeness)],
       limit: ROSTER_PEOPLE_CAP,

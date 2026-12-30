@@ -1,8 +1,12 @@
 /**
  * What Claude and ChatGPT must never be handed: text from mail, meeting transcripts and imported
- * messages. One marker is planted per kind, every MCP read tool is RUN with real ids, and each
- * whole JSON answer is searched. A tool that errors, or a tool that holds conversations and
- * comes back without the planted person, fails too, so nothing passes by returning nothing.
+ * messages, and what Orbit read about a person out of their mail. One marker is planted per kind,
+ * every MCP read tool is RUN with real ids, and each whole JSON answer is searched. A tool that
+ * errors fails.
+ *
+ * A tool with nothing to return passes the search and proves nothing. The tools that hold
+ * conversations or people are checked for the planted rows too; the rest are named at the end of
+ * the run while they still come back empty.
  *
  * To cover another kind of text: add a recipe to `PLANT`, list the kind in `NEVER_SHARED`, and
  * give any new tool that needs arguments an entry in `argsFor`.
@@ -16,13 +20,22 @@ import { getDb } from "../src/db";
 import {
   contactBriefs,
   contacts,
+  emailEvents,
+  emailThreads,
   eventAttendees,
   events,
   interactions,
   meetingSessions,
   meetingTranscriptSegments,
   noteBatches,
+  recommendations,
+  userSettings,
 } from "../src/db/schema";
+import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
+import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
+import { upsertThreadResult } from "../src/lib/email-intel/store";
+import { attendeeIdentityKey } from "../src/lib/events/identity";
+import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from "../src/lib/tools/registry";
@@ -40,8 +53,11 @@ function check(label: string, ok: boolean, detail?: string) {
   }
 }
 
-const ids = { contact: "", event: "" };
+const ids = { contact: "", event: "", summit: "" };
 const markers: Record<string, string> = {};
+/** The people Orbit read something about out of mail, by the kind planted on them. */
+const people: Record<string, { id: string; name: string; email: string }> = {};
+const QUIETLY = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
 /** Every planted interaction, newest first by `ageHours`. */
 const rows: Array<{ kind: string; id: string }> = [];
 
@@ -64,6 +80,16 @@ function conversation(
       })
       .returning();
     rows.push({ kind, id: row.id });
+  };
+}
+
+/** Someone whose `field` was read out of an email signature, through the writer that does it. */
+function signature(name: string, known: { company?: string; title?: string }, field: "company" | "title") {
+  return async (marker: string, kind: string) => {
+    const email = `${kind.toLowerCase()}@people.example`;
+    const person = await createContactForUser(USER, { fullName: name, email, source: "linkedin", ...known }, QUIETLY);
+    await updateContactForUser(USER, person.id, { [field]: marker }, { ...QUIETLY, by: "signature" });
+    people[kind] = { id: person.id, name, email };
   };
 }
 
@@ -110,6 +136,25 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
       result: emptyNoteBatchResult(),
     });
   },
+  signatureTitle: signature("Grace Hopper", { company: "Acme" }, "title"),
+  signatureCompany: signature("Alan Turing", { title: "Analyst" }, "company"),
+  inboxTitle: async (marker, kind) => {
+    const db = await getDb();
+    const email = "mary@shelley.example";
+    await upsertThreadResult(USER, {
+      threadId: "smoke-assistant-leaks", lastMessageId: "m1", subject: "x", participants: [email],
+      lastDirection: "in", decision: "classify", triageScore: 3, event: null,
+    });
+    const [thread] = await db.select().from(emailThreads).where(eq(emailThreads.userId, USER));
+    await db.insert(emailEvents).values({
+      userId: USER, threadRowId: thread.id, source: "ai", kind: "process_update", stage: "screening", company: "Northwind",
+      occurredAt: new Date(Date.now() - 24 * HOUR), summary: "A phone screen", confidence: 0.9,
+      people: [{ name: "Mary Shelley", email, title: marker }],
+    });
+    const added = await addInboxPersonForUser(USER, email);
+    if (!added.ok) throw new Error(`adding the inbox person failed: ${added.message}`);
+    people[kind] = { id: added.contactId, name: "Mary Shelley", email };
+  },
 };
 
 /** Inserts a row holding a unique marker and returns the marker. */
@@ -132,19 +177,36 @@ const NEVER_SHARED = [
   "api",
   "transcript",
   "captureText",
+  "signatureTitle",
+  "signatureCompany",
+  "inboxTitle",
 ];
-const MAIL_AND_MESSAGES = NEVER_SHARED.filter((k) => k !== "transcript" && k !== "captureText");
+const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
+
+/** What stands in for the words of each, by the row's `source`. */
+const REPLACED: Array<[source: string | null, summary: string | null]> = [
+  ["gmail_activity", "Email received"],
+  ["inbound_mail", "Email received"],
+  ["linkedin_messages", "LinkedIn message sent"],
+  ["whatsapp", "WhatsApp message received"],
+  ["imessage", "iMessage sent"],
+  ["ai_derived", "Message"],
+  ["api:x", null],
+  [null, null],
+];
 
 /** One or more argument sets per tool. A tool not named here runs with none. */
 function argsFor(name: string): unknown[] {
   const contactId = ids.contact;
   const eventId = ids.event;
+  const mailPeople = Object.values(people);
   const map: Record<string, unknown[]> = {
-    search_contacts: [{ query: "Ada" }],
-    get_contact: [{ contactId }],
+    search_contacts: [{ query: "Ada" }, ...mailPeople.map((p) => ({ query: p.name }))],
+    get_contact: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
     who_do_i_know_at: [{ company: "Acme" }],
     get_timeline: [{ contactId, limit: 20 }],
-    find_path_to: [{ target: "Acme" }],
+    find_path_to: [{ target: "Acme" }, ...mailPeople.map((p) => ({ target: p.name }))],
+    query_contacts: [{}, { companies: ["Acme"] }, { group_by: "company" }],
     query_interactions: [
       { limit: 50 },
       { contactId, limit: 50 },
@@ -153,9 +215,9 @@ function argsFor(name: string): unknown[] {
       { group_by: "type" },
     ],
     get_event_roster: [{ eventId }],
-    who_to_talk_to: [{ eventId }],
+    who_to_talk_to: [{ eventId }, { eventId: ids.summit }],
     events_with_contact: [{ contactId }],
-    get_dossier: [{ contactId }],
+    get_dossier: [{ contactId }, ...mailPeople.map((p) => ({ contactId: p.id }))],
   };
   return map[name] ?? [{}];
 }
@@ -176,8 +238,33 @@ async function runEveryTool(tools: readonly OrbitTool[]): Promise<{ tool: string
   return out;
 }
 
+/** Nothing in it but blanks, zeros and empty lists. */
+function isEmpty(value: unknown): boolean {
+  if (value && typeof value === "object") return Object.values(value).every(isEmpty);
+  return !value;
+}
+
+/** Which kinds a tool shows Orbit's own chat, so must hold back from an assistant beside the person's name. */
+const PEOPLE_TOOLS: Array<[tool: string, args: (person: { id: string; name: string }) => unknown, kinds: string[]]> = [
+  ["search_contacts", (p) => ({ query: p.name }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["get_contact", (p) => ({ contactId: p.id }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["who_do_i_know_at", () => ({ company: "Acme" }), ["signatureTitle"]],
+  ["due_followups", () => ({}), ["signatureCompany"]],
+  ["get_network_overview", () => ({}), ["signatureCompany"]],
+  ["find_path_to", () => ({ target: "Acme" }), ["signatureTitle"]],
+  ["find_path_to", (p) => ({ target: p.name }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["query_contacts", () => ({}), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["get_event_roster", () => ({ eventId: ids.event }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["who_to_talk_to", () => ({ eventId: ids.summit }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["list_radar_cards", () => ({}), ["signatureCompany"]],
+  ["radar_briefing", () => ({}), ["signatureCompany"]],
+  ["what_needs_attention", () => ({}), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+  ["get_dossier", (p) => ({ contactId: p.id }), ["signatureTitle", "signatureCompany", "inboxTitle"]],
+];
+
 async function clear() {
   const db = await getDb();
+  await db.delete(emailThreads).where(eq(emailThreads.userId, USER));
   await db.delete(meetingSessions).where(eq(meetingSessions.userId, USER));
   await db.delete(noteBatches).where(eq(noteBatches.userId, USER));
   await db.delete(eventAttendees).where(eq(eventAttendees.userId, USER));
@@ -190,6 +277,10 @@ async function clear() {
 async function seed() {
   const db = await getDb();
   await ensureUserSettings(USER);
+  await db
+    .update(userSettings)
+    .set({ emailIntelEnabled: 1, radarEnabledAt: new Date(), radarLastRunAt: new Date() })
+    .where(eq(userSettings.userId, USER));
   const [contact] = await db
     .insert(contacts)
     .values({ userId: USER, fullName: "Ada Lovelace", company: "Acme", title: "Engineer" })
@@ -204,6 +295,30 @@ async function seed() {
     .insert(eventAttendees)
     .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: contact.id, identityKey: "ada" });
   for (const kind of Object.keys(PLANT)) await plant(kind);
+  // Each of them is due and long unspoken to, was met at the event, and has a Radar card.
+  for (const [i, person] of Object.values(people).entries()) {
+    await db.insert(interactions).values({
+      userId: USER, contactId: person.id, interactionType: "note", source: "capture", aiSummary: "Talked at the mixer",
+      interactionDate: new Date(Date.now() - 48 * HOUR),
+    });
+    await db
+      .update(contacts)
+      .set({ nextFollowUpAt: new Date(Date.now() - 24 * HOUR), lastInteractionAt: new Date(Date.now() - 5000 * HOUR) })
+      .where(eq(contacts.id, person.id));
+    await db.insert(recommendations).values({
+      userId: USER, contactId: person.id, kind: "reconnect", score: 90 - i, bucket: "soon", inputsHash: person.id,
+      reasons: [{ code: "quiet", label: "Quiet for a while", points: 10 }], expiresAt: new Date(Date.now() + 48 * HOUR),
+    });
+  }
+  await recordMetAtEvent(USER, event.id, Object.values(people).map((p) => p.id));
+  // Next week's guest list knows only their addresses, so Orbit fills in what the contact says.
+  const [summit] = await db
+    .insert(events)
+    .values({ userId: USER, title: "Summit", startsAt: new Date(Date.now() + 150 * HOUR) })
+    .returning();
+  ids.summit = summit.id;
+  const guests = Object.values(people).map((p) => ({ fullName: p.name, email: p.email, company: null, title: null, linkedinUrl: null, xHandle: null }));
+  await upsertEventAttendees(USER, summit.id, guests.map((g) => ({ ...g, identityKey: attendeeIdentityKey(g)! })), "csv");
   // A brief that quotes every conversation, and one line about a row that does not exist.
   await db.insert(contactBriefs).values({
     contactId: contact.id,
@@ -240,6 +355,8 @@ async function main() {
     JSON.stringify(listedSources)
   );
   check("get_contact still shows the person's own note", JSON.stringify(contact).includes(`${markers.note} notes`));
+  // An event's description is written by whoever sent the invite.
+  check("get_contact never shows a calendar event's description", !JSON.stringify(contact).includes(`${markers.calendar} notes`));
 
   const timeline = answers.find((a) => a.tool === "get_timeline")!.text;
   check("get_timeline still says the email happened", timeline.includes("Email received"));
@@ -249,13 +366,26 @@ async function main() {
   );
   check("get_timeline gives no notes text on mcp", !timeline.includes(" notes"));
 
-  const listed = answer("query_interactions") as { total: number; rows: Array<Record<string, unknown>> };
-  check("query_interactions still lists every conversation", listed.total === rows.length && listed.rows.length === rows.length, JSON.stringify(listed).slice(0, 300));
+  const listed = answer("query_interactions") as { total: number; rows: unknown[] };
+  const planted = rows.length + Object.keys(people).length;
+  check("query_interactions still lists every conversation", listed.total === planted && listed.rows.length === planted, JSON.stringify(listed).slice(0, 300));
   check(
     "query_interactions rows keep their shape",
     Object.keys(listed.rows[0] ?? {}).join() === "id,date,type,source,contactId,contactName,summary",
     Object.keys(listed.rows[0] ?? {}).join()
   );
+
+  type Said = Array<{ source: string | null; summary: string | null; contactId?: string }>;
+  const said: Array<[tool: string, entries: Said]> = [
+    ["get_contact", contact.interactions],
+    ["get_timeline", (JSON.parse(timeline) as { entries: Said }).entries],
+    ["query_interactions", (listed.rows as Said).filter((r) => r.contactId === ids.contact)],
+  ];
+  for (const [tool, entries] of said)
+    for (const [source, summary] of REPLACED) {
+      const shown = entries.filter((e) => e.source === source).map((e) => e.summary);
+      check(`${tool} gives ${summary ? `"${summary}"` : "nothing"} for ${source ?? "an unsourced email"}`, shown.length === 1 && shown[0] === summary, JSON.stringify(shown));
+    }
 
   const dossier = answers.find((a) => a.tool === "get_dossier")!.text;
   check(
@@ -286,6 +416,22 @@ async function main() {
       chat.slice(0, 300)
     );
   }
+
+  // --- what Orbit read about a person out of their mail ------------------------------------
+
+  for (const [tool, args, kinds] of PEOPLE_TOOLS)
+    for (const kind of kinds) {
+      const person = people[kind];
+      const shared = await call(tool, args(person), "mcp");
+      check(`${tool} still names the person behind ${kind}`, shared.includes(person.name), shared.slice(0, 300));
+      check(`${tool} holds back their ${kind}`, !shared.includes(markers[kind]), shared.slice(0, 300));
+      const own = await call(tool, args(person), "chat");
+      check(`Orbit's chat still reads ${kind} through ${tool}`, own.includes(person.name) && own.includes(markers[kind]), own.slice(0, 300));
+    }
+
+  const answered = new Set(answers.filter((a) => !isEmpty(JSON.parse(a.text))).map((a) => a.tool));
+  const empty = tools.map((t) => t.name).filter((name) => !answered.has(name));
+  console.log(`\nNothing to return on this account, so not proven here: ${empty.join(", ") || "none"}`);
 
   await clear();
   if (failures > 0) {

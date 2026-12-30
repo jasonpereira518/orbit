@@ -65,6 +65,11 @@ export function desktopNotificationItems(
     });
 }
 
+/** The line under a follow-up: what they do and where. */
+export function followUpDetail(title: string | null | undefined, company: string | null | undefined): string | null {
+  return [title, company].filter(Boolean).join(" · ") || null;
+}
+
 /** Upcoming follow-ups are shown this far ahead; further out is noise. */
 const UPCOMING_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
 
@@ -342,7 +347,7 @@ export async function loadNotificationPanel(
       id: `followup:${c.id}:${dueAt.toISOString().slice(0, 10)}`,
       kind: "follow_up",
       title: `Follow up with ${name}`,
-      body: [c.title, c.company].filter(Boolean).join(" · ") || null,
+      body: followUpDetail(c.title, c.company),
       url: `/contacts/${c.id}`,
       dueAt: dueAt.toISOString(),
       urgency: isDue ? "due" : "upcoming",
