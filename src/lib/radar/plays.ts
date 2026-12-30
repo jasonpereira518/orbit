@@ -13,7 +13,7 @@ import { contactOpportunities, contacts, radarOpportunities, recommendations, us
 import { cleanSingleLine } from "@/lib/ai-security";
 import { parsePersonTitle } from "@/lib/radar/person-title";
 import { recordFeedback } from "@/lib/radar/store";
-import type { RadarPlayState, RadarSteering } from "@/lib/radar/types";
+import { savedCardLabel, type RadarPlayState, type RadarSteering } from "@/lib/radar/types";
 import { scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { isLinkedInProfileUrl } from "@/lib/contact-input";
@@ -183,8 +183,7 @@ export async function trackRadarOpportunityForUser(
       .limit(1);
     if (!rec || rec.status !== "pending") return { ok: false, message: "That card has already changed" };
 
-    const lead = rec.reasons.find((r) => r.points > 0)?.label ?? rec.kind;
-    const label = (rec.aiNote?.nextStep || rec.aiNote?.why || lead).slice(0, 160);
+    const label = savedCardLabel(rec);
     const itemHash = createHash("sha256").update(`radar:rec:${rec.id}`).digest("hex").slice(0, 32);
     const oppKind = rec.kind === "introduce" ? "introduction" : rec.kind === "warm_path" ? "referral" : "collaboration";
 

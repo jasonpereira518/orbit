@@ -2,19 +2,26 @@
  * Which Radar cards Claude and ChatGPT may see. A card repeats words from rows Orbit read, and
  * some of those rows came out of a mailbox, so every line is checked against the row it rests on.
  * The rows are named by the card's own proofs and read with one query per table for a whole list.
- * A row that can't be found holds the card.
+ * A line whose row can't be found holds the card. An `also:` line names no row, so it is left out
+ * instead, unless it is mail's.
  */
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { actionItems, aiSuggestions, contactCareerMoves, contactExperiences, contacts, eventAttendees, events, interactions, memoryChunks } from "@/db/schema";
-import { cardTouchesMail, isPassageSource, loggedEventId, mayNameEvent, mayQuote, sharedFields, sharedJobMove, sharedJobSignal, type ConversationRow } from "@/lib/assistants/share-rules";
+import { actionItems, aiSuggestions, contactCareerMoves, contactExperiences, contacts, eventAliases, eventAttendees, events, interactions, memoryChunks } from "@/db/schema";
+import { cardTouchesMail, isMailReport, isPassageSource, loggedEventId, mayNameEvent, mayQuote, sharedFields, sharedJobMove, sharedJobSignal, type ConversationRow } from "@/lib/assistants/share-rules";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isUuid } from "@/lib/input/ids";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import type { MemorySourceKind } from "@/lib/memory-chunks";
-import type { RadarEvidence, RadarProofTable, RadarReason } from "@/lib/radar/types";
+import type { RadarAiNote, RadarEvidence, RadarProofTable, RadarReason } from "@/lib/radar/types";
 
-export type RadarCard = { contactId: string; reasons: RadarReason[]; evidence: RadarEvidence[] };
+export type RadarCard = {
+  contactId: string;
+  reasons: RadarReason[];
+  evidence: RadarEvidence[];
+  aiNote?: RadarAiNote | null;
+  aiAngle?: string | null;
+};
 
 /** What a line's words rest on, with how many of the card's proofs each such line has to have. */
 const PROOFS_NEEDED = {
@@ -91,7 +98,9 @@ export const CARD_LINES: Record<string, LineRests> = {
   brief_next_step: "undecided",
 };
 
-const plainCode = (code: string) => (code.startsWith("also:") ? code.slice("also:".length) : code);
+/** The reason for the person's next best card, told as one extra line on this one. */
+const isAlso = (code: string) => code.startsWith("also:");
+const plainCode = (code: string) => (isAlso(code) ? code.slice("also:".length) : code);
 const restsOn = (code: string): LineRests | undefined => (Object.hasOwn(CARD_LINES, plainCode(code)) ? CARD_LINES[plainCode(code)] : undefined);
 
 /* ---------------------------------------------------------------- the rows ----- */
@@ -106,6 +115,17 @@ export async function nameableEvents(userId: string, ids: readonly (string | nul
     .from(events)
     .where(and(eq(events.userId, userId), inArray(events.id, asked)));
   return new Set(rows.filter((r) => mayNameEvent(r.discoveredVia)).map((r) => r.id));
+}
+
+/** The events among these that an email has reported, so where they are may be that email's words. */
+export async function mailReportedEvents(userId: string, ids: readonly string[]): Promise<Set<string | null>> {
+  if (!ids.length) return new Set();
+  const db = await getDb();
+  const rows = await db
+    .select({ eventId: eventAliases.eventId, kind: eventAliases.kind, value: eventAliases.value, source: eventAliases.source })
+    .from(eventAliases)
+    .where(and(eq(eventAliases.userId, userId), inArray(eventAliases.eventId, [...ids])));
+  return new Set(rows.filter(isMailReport).map((r) => r.eventId));
 }
 
 type Conversation = Omit<ConversationRow, "aiSummary"> & { id: string; hasNotes: boolean };
@@ -266,32 +286,32 @@ function companyClears(label: string, rests: LineRests, person: { company: strin
   return Boolean(shown) && (named === shown || (label.length === LINE_MAX && shown!.startsWith(named)));
 }
 
+/** One line of a card in words that may be shared, or null. */
+function sharedLine(card: RadarCard, index: number, rows: Rows): RadarReason | null {
+  const reason = card.reasons[index];
+  const code = plainCode(reason.code);
+  const rests = restsOn(reason.code);
+  if (!rests || rests === "mail" || !companyClears(reason.label, rests, rows.people.get(card.contactId))) return null;
+  // Two proofs fit on a card and an "also" line has none, so a line can be left without its own.
+  const before = card.reasons.slice(0, index).filter((r) => plainCode(r.code) === code).length;
+  const proofs = card.evidence.filter((e) => e.code === code);
+  if (proofs.length < PROOFS_NEEDED[rests] * (before + 1)) return null;
+  if (rests !== "move") return reason;
+  // Said again from the move itself: the stored line can name the job they left.
+  const proof = proofs[before].proof;
+  const move = proof && proof.type !== "url" ? rows.moves.get(proof.id) : undefined;
+  const label = move ? sharedJobMove(jobChangeSentence(move)) : null;
+  return label ? { ...reason, label } : null;
+}
+
 /** The card as it may be shared, or null when a line on it may not be. */
 function sharedCard<T extends RadarCard>(card: T, rows: Rows): T | null {
   if (cardTouchesMail(card) || !card.evidence.every((e) => proofClears(e, card, rows))) return null;
-  const proofsOf = (code: string) => card.evidence.filter((e) => e.code === plainCode(code));
-  const seen = new Map<string, number>();
-  const reasons: RadarReason[] = [];
-  for (const reason of card.reasons) {
-    const rests = restsOn(reason.code);
-    if (!rests || rests === "mail" || !companyClears(reason.label, rests, rows.people.get(card.contactId))) return null;
-    // Two proofs fit on a card and an "also" line has none, so a line can be left without its own.
-    const before = seen.get(plainCode(reason.code)) ?? 0;
-    seen.set(plainCode(reason.code), before + 1);
-    const proofs = proofsOf(reason.code);
-    if (proofs.length < PROOFS_NEEDED[rests] * (before + 1)) return null;
-    if (rests !== "move") {
-      reasons.push(reason);
-      continue;
-    }
-    // Said again from the move itself: the stored line can name the job they left.
-    const proof = proofs[before].proof;
-    const move = proof && proof.type !== "url" ? rows.moves.get(proof.id) : undefined;
-    const label = move ? sharedJobMove(jobChangeSentence(move)) : null;
-    if (!label) return null;
-    reasons.push({ ...reason, label });
-  }
-  return { ...card, reasons };
+  const lines = card.reasons.map((_, i) => sharedLine(card, i, rows));
+  if (lines.some((line, i) => !line && !isAlso(card.reasons[i].code))) return null;
+  const shared = { ...card, reasons: lines.filter((line) => line !== null) };
+  // The AI wrote from the stored lines, so it can repeat what one that changed or went had said.
+  return lines.every((line, i) => line?.label === card.reasons[i].label) ? shared : { ...shared, aiNote: null, aiAngle: null };
 }
 
 /**

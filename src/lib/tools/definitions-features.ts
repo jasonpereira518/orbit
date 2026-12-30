@@ -36,6 +36,7 @@ import {
   fieldsFor,
   heldOpportunityIds,
   peopleFor,
+  placesFor,
   sharedBellItems,
   sharedCards,
   splitEvents,
@@ -54,7 +55,7 @@ import { loadNotificationPanel } from "@/lib/notification-panel";
 import { listConnectorConnections } from "@/lib/connectors/connections";
 import { listOpenOpportunities, OPPORTUNITIES_SHOWN, type OpportunityView } from "@/lib/radar/opportunity-actions";
 import { LANE_OF_KIND, LANE_TITLES, leadReason } from "@/lib/radar/types";
-import { toolError } from "@/lib/tools/registry";
+import { toolError, UNTRACED_WHY } from "@/lib/tools/registry";
 import {
   CONTACT_GROUPS,
   CONTACT_SORTS,
@@ -260,7 +261,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
       const chat = ctx.surface === "chat";
       const rows = await listEventsForUser(userId, chat ? args.limit : ALL_ROWS, args.when === "all" ? {} : { when: args.when, tz });
       const { shown, heldBack } = chat ? { shown: rows, heldBack: 0 } : splitEvents(rows);
-      const listed = shown.slice(0, args.limit).map((e) => ({
+      const listed = (await placesFor(ctx.surface, userId, shown.slice(0, args.limit))).map((e) => ({
         id: e.id,
         title: e.title,
         date: eventDay(e.startsAt, e.timezone, tz),
@@ -429,7 +430,7 @@ export const FEATURE_TOOLS: OrbitTool[] = [
         .where(held.length ? and(asked, notInArray(contactOpportunities.id, held)) : asked)
         .orderBy(sql`${contactOpportunities.dueDate} asc nulls last`, desc(contactOpportunities.createdAt))
         .limit(args.limit);
-      return withHeldBack(rows.map((r) => ({ ...r, dueDate: day(r.dueDate) })), held.length);
+      return withHeldBack(rows.map((r) => ({ ...r, dueDate: day(r.dueDate) })), held.length, UNTRACED_WHY);
     },
   },
 

@@ -244,8 +244,10 @@ async function main() {
     !JSON.stringify(project({ id: "1", somethingNew: "x" }, ["id"])).includes("somethingNew")
   );
   const count = { heldBack: 2, why: "from your email" };
-  check("project() lets a list say how many rows it left out", JSON.stringify(project([{ id: "1" }, count], ["id"])) === JSON.stringify([{ id: "1" }, count]));
-  for (const like of [{ ...count, notes: NOTE_MARKER }, { ...count, why: NOTE_MARKER }, { ...count, heldBack: NOTE_MARKER }])
+  const unsure = { heldBack: 2, why: "from your email, or Orbit can't tell where it came from" };
+  for (const said of [count, unsure])
+    check("project() lets a list say how many rows it left out", JSON.stringify(project([{ id: "1" }, said], ["id"])) === JSON.stringify([{ id: "1" }, said]), said.why);
+  for (const like of [{ ...count, notes: NOTE_MARKER }, { ...count, why: NOTE_MARKER }, { ...count, heldBack: NOTE_MARKER }, { ...unsure, notes: NOTE_MARKER }, { ...count, why: `${unsure.why} ${NOTE_MARKER}` }, { ...count, why: "from your email, or" }])
     check("  and nothing that only looks like that", JSON.stringify(project([like], ["id"])) === "[{}]", JSON.stringify(like));
 
   // --- the real thing: run every MCP read tool and hunt for the canary -------------------

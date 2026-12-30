@@ -13,6 +13,7 @@ import {
   cardTouchesMail,
   isMailRecruiter,
   isMailReminder,
+  isMailReport,
   isPassageSource,
   loggedEventId,
   mayNameEvent,
@@ -194,6 +195,17 @@ describe("events and recruiters", () => {
   it("names an event unless it was found in the mailbox, or nobody has decided on where it came from", () => {
     for (const via of [null, "gcal", "ics", "luma_ics", "partiful_ics"]) assert.equal(mayNameEvent(via), true, String(via));
     for (const via of ["gmail", "outlook_mail", "", "constructor"]) assert.equal(mayNameEvent(via), false, via);
+  });
+
+  it("knows an email's report by its own key, or by the source the key was saved under", () => {
+    for (const [kind, value, source, want] of [
+      ["source_ref", "gmail:m1", "gmail", true],
+      ["source_ref", "gmail:m1", "gcal", true], // joined with a calendar's report
+      ["url", "luma.com/x", "gmail", true],
+      ["source_ref", "gcal:u1", "gcal", false],
+      ["url", "gmail:m1", "manual", false],
+      ["source_ref", "ics:gmail:m1", "ics", false],
+    ] as const) assert.equal(isMailReport({ kind, value, source }), want, `${kind} ${value} ${source}`);
   });
 
   it("finds the event a conversation was logged from", () => {

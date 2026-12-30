@@ -57,7 +57,8 @@ describe("what each line of a card rests on", () => {
     assert.deepEqual([...new Set([...codes, ...CONTEXT_CODES, ...EMAIL_REASON_CODES].map(plain))].sort(), Object.keys(CARD_LINES).sort());
   });
 
-  it("holds everything the mailbox writes", () => {
-    for (const code of EMAIL_REASON_CODES) assert.equal(CARD_LINES[code], "mail", code);
+  // Both ways: `also:` on a code only this list called mail would be left out, not hold its card.
+  it("calls mail exactly what the mailbox writes", () => {
+    assert.deepEqual(Object.keys(CARD_LINES).filter((code) => CARD_LINES[code] === "mail").sort(), [...EMAIL_REASON_CODES].sort());
   });
 });

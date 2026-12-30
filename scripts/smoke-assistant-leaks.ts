@@ -44,6 +44,7 @@ import { createContactForUser, updateContactForUser } from "../src/lib/contact-w
 import { addInboxPersonForUser } from "../src/lib/email-intel/inbox-actions";
 import { scheduleEmailEventReminder } from "../src/lib/email-intel/reminders";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
+import { recordDiscoveryCandidates } from "../src/lib/events/discovery/record";
 import { attendeeIdentityKey } from "../src/lib/events/identity";
 import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store";
 import { detectJobChanges, loadJobBaseline, recordJobChanges } from "../src/lib/job-changes";
@@ -244,6 +245,15 @@ const PLANT: Record<string, (marker: string, kind: string) => Promise<void>> = {
       .values({ eventId: event.id, userId: USER, fullName: "Ada Lovelace", contactId: ids.contact, attendeeRole: "speaker", identityKey: "ada" });
     await conversation(33, { interactionType: "meeting", source: "event", externalId: `evt:${event.id}:${ids.contact}` })(marker, kind);
   },
+  // An event the calendar found, and an email then said where it is.
+  mailPlace: async (marker) => {
+    const report = {
+      url: null, platform: "luma" as const, providerEventId: "evt-rooftop", title: "Rooftop talk", startsAt: new Date(Date.now() + 96 * HOUR), endsAt: null,
+      timezone: null, location: null, roleHint: null, rsvpHint: "going" as const, attendees: [], evidence: {},
+    };
+    await recordDiscoveryCandidates(USER, [{ ...report, source: "gcal", sourceRef: "gcal:rooftop" }]);
+    await recordDiscoveryCandidates(USER, [{ ...report, source: "gmail", sourceRef: "gmail:rooftop", location: `${marker} hall`, url: `https://luma.com/${marker}` }]);
+  },
 };
 
 /** Inserts a row holding a unique marker and returns the marker. */
@@ -277,6 +287,7 @@ const NEVER_SHARED = [
   "mailRecruiter",
   "mailRecruiterFirm",
   "mailEvent",
+  "mailPlace",
 ];
 const MAIL_AND_MESSAGES = ["gmail", "inboundMail", "linkedin", "whatsapp", "imessage", "unsourcedEmail", "reachOut", "api"];
 
@@ -564,11 +575,12 @@ async function main() {
     ["list_radar_finds", {}, "title", ["Meetup downtown"]],
     ["list_my_recruiters", {}, "name", ["Rosalind Franklin"]],
     ["list_opportunities", { status: "all" }, "label", ["an internship", "an internship", "an internship"]],
-    ["list_events", {}, "title", ["Founders mixer", "Summit"]],
+    ["list_events", {}, "title", ["Founders mixer", "Rooftop talk", "Summit"]],
     ["events_with_contact", { contactId: ids.contact }, "title", ["Founders mixer"]],
   ] as const) {
     const answer = await list(tool, args);
-    check(`${tool} counts the one from an email`, JSON.stringify(answer.at(-1)) === '{"heldBack":1,"why":"from your email"}', JSON.stringify(answer));
+    const why = tool === "list_opportunities" ? "from your email, or Orbit can't tell where it came from" : "from your email";
+    check(`${tool} counts the one from an email`, JSON.stringify(answer.at(-1)) === JSON.stringify({ heldBack: 1, why }), JSON.stringify(answer));
     check(`${tool} still names the rest`, answer.slice(0, -1).map((r) => r[key]).sort().join() === [...named].sort().join(), JSON.stringify(answer));
   }
 
@@ -584,6 +596,7 @@ async function main() {
     ["list_my_recruiters", {}, "mailRecruiterFirm"],
     ["list_opportunities", { status: "all" }, "mailOpportunity"],
     ["list_events", {}, "mailEvent"],
+    ["list_events", {}, "mailPlace"],
     ["events_with_contact", { contactId: ids.contact }, "mailEvent"],
     ["get_event_roster", { eventId: ids.mailEvent }, "mailEvent"],
     ["who_to_talk_to", { eventId: ids.mailEvent }, "mailEvent"],

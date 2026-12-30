@@ -128,6 +128,13 @@ export function mayNameEvent(discoveredVia: string | null): boolean {
   return discoveredVia === null || (Object.hasOwn(EVENT_IS_SHARED, discoveredVia) && EVENT_IS_SHARED[discoveredVia as DiscoverySource]);
 }
 export const HELD_EVENT_TITLE = "An event from an email";
+/**
+ * Whether a key in `event_aliases` was left by an email about the event. The email's own key says
+ * so even when its report was joined with a calendar's and saved under the calendar's name.
+ */
+export function isMailReport(alias: { kind: string; value: string; source: string }): boolean {
+  return alias.source === "gmail" || (alias.kind === "source_ref" && alias.value.startsWith("gmail:"));
+}
 
 /**
  * The event a conversation was logged from (`eventExternalIdBase`), because its words are that

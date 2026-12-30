@@ -182,6 +182,12 @@ export function leadReason(reasons: readonly RadarReason[]): RadarReason | undef
   return reasons.find((r) => r.points > 0 && !CONTEXT_CODES.has(r.code) && !r.code.startsWith("also:"));
 }
 
+/** What an opportunity saved from a card is called. `share-data.ts` works it out again to tell whose words those are. */
+export function savedCardLabel(card: { kind: string; reasons: readonly RadarReason[]; aiNote: RadarAiNote | null }): string {
+  const lead = card.reasons.find((r) => r.points > 0)?.label ?? card.kind;
+  return (card.aiNote?.nextStep || card.aiNote?.why || lead).slice(0, 160);
+}
+
 /** A new role or title: news to congratulate. */
 export const JOB_MOVE_CODE = "job_change";
 /** A departure with no new role yet: a check-in, never a congratulation. */

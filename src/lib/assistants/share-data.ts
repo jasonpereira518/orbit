@@ -9,7 +9,7 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contactOpportunities, contacts, events, radarOpportunities, recommendations, reminders } from "@/db/schema";
-import { conversationsOf, judgeCards, mayRepeat, nameableEvents, type RadarCard } from "@/lib/assistants/share-cards";
+import { conversationsOf, judgeCards, mailReportedEvents, mayRepeat, nameableEvents, type RadarCard } from "@/lib/assistants/share-cards";
 import {
   cardTouchesMail,
   HELD_EVENT_TITLE,
@@ -32,7 +32,7 @@ import { JOB_CHANGE_SUGGESTION_TYPE } from "@/lib/job-changes";
 import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import { isUuid } from "@/lib/input/ids";
 import { followUpDetail } from "@/lib/notification-panel";
-import type { RadarEvidence } from "@/lib/radar/types";
+import { savedCardLabel, type RadarEvidence } from "@/lib/radar/types";
 import { HELD_BACK_WHY, type HeldBack, type ToolSurface } from "@/lib/tools/registry";
 
 /** What may be shown, and how many of the rows that answered the question may not. */
@@ -44,8 +44,8 @@ function split<T>(rows: readonly T[], mayShow: (row: T) => boolean): Shared<T> {
 }
 
 /** A list with one last item saying how many rows were left out, when any were. */
-export function withHeldBack<T>(rows: readonly T[], heldBack: number): Array<T | HeldBack> {
-  return heldBack > 0 ? [...rows, { heldBack, why: HELD_BACK_WHY }] : [...rows];
+export function withHeldBack<T>(rows: readonly T[], heldBack: number, why: HeldBack["why"] = HELD_BACK_WHY): Array<T | HeldBack> {
+  return heldBack > 0 ? [...rows, { heldBack, why }] : [...rows];
 }
 
 /* ------------------------------------------------------------------ people ----- */
@@ -184,6 +184,17 @@ export const splitEvents = <T extends { discoveredVia: string | null }>(rows: re
 export const eventTitleFor = (surface: ToolSurface, event: { title: string; discoveredVia: string | null }): string =>
   surface === "chat" || mayNameEvent(event.discoveredVia) ? event.title : HELD_EVENT_TITLE;
 
+/** Events without their venue, city and link where an email has reported them. Their title and date stay. */
+export async function placesFor<T extends { id: string; venue: string | null; city: string | null; url: string | null }>(
+  surface: ToolSurface,
+  userId: string,
+  rows: readonly T[]
+): Promise<T[]> {
+  if (surface === "chat") return [...rows];
+  const reported = await mailReportedEvents(userId, rows.map((e) => e.id));
+  return rows.map((e) => (reported.has(e.id) ? { ...e, venue: null, city: null, url: null } : e));
+}
+
 /**
  * `sharedSummary` for this account's conversations. One logged from an event has the event's
  * title as its words, so it is told only when that event may be named.
@@ -205,7 +216,7 @@ export function splitRecruiters<T extends { source: string; contactId: string | 
 
 /* --------------------------------------------------- Radar, opportunities ----- */
 
-/** Radar cards that may be shown. A job move is told by its new half alone. */
+/** Radar cards that may be shown, without the lines and the AI's words that may not. */
 export async function sharedCards<T extends RadarCard>(userId: string, cards: readonly T[]): Promise<Shared<T>> {
   const shown = (await judgeCards(userId, cards, heldOpportunityIds)).filter((card) => card !== null);
   return { shown, heldBack: cards.length - shown.length };
@@ -263,7 +274,14 @@ async function sharedSaveHashes(userId: string, hashes: string[], savesLeft: num
   const db = await getDb();
   const [cards, finds] = await Promise.all([
     db
-      .select({ hash: recHash, contactId: recommendations.contactId, reasons: recommendations.reasons, evidence: recommendations.evidence })
+      .select({
+        hash: recHash,
+        contactId: recommendations.contactId,
+        kind: recommendations.kind,
+        reasons: recommendations.reasons,
+        evidence: recommendations.evidence,
+        aiNote: recommendations.aiNote,
+      })
       .from(recommendations)
       .where(and(eq(recommendations.userId, userId), inArray(recHash, hashes))),
     db
@@ -272,7 +290,7 @@ async function sharedSaveHashes(userId: string, hashes: string[], savesLeft: num
       .where(and(eq(radarOpportunities.userId, userId), inArray(oppHash, hashes))),
   ]);
   const judged = await judgeCards(userId, cards, (user, ids) => heldSaves(user, ids, savesLeft - 1));
-  // The saved label is the card's stored line, so a card that had to be reworded doesn't clear it.
-  const same = cards.filter((card, i) => judged[i]?.reasons.every((r, n) => r.label === card.reasons[n].label));
+  // Saved in the card's stored words, so it clears only while those words are still on the card.
+  const same = cards.filter((card, i) => judged[i] && savedCardLabel(judged[i]) === savedCardLabel(card));
   return new Set([...same, ...splitFinds(finds).shown].map((row) => row.hash));
 }
