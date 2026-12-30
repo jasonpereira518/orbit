@@ -83,3 +83,6 @@ export function formatPersonName(raw: string | null | undefined): PersonName | n
   const fullName = words.join(" ");
   return { fullName, ...splitName(fullName) };
 }
+
+/** What to call someone in a sentence: "Elena" for "Dr. Elena Vasquez". */
+export const firstNameOf = (fullName: string): string => formatPersonName(fullName)?.firstName ?? fullName;

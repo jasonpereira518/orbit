@@ -447,7 +447,7 @@ export const DEMO_PEOPLE: DemoPerson[] = [
     company: "Stripe",
     location: "Remote",
     // High closeness, no follow-up scheduled, 96 days quiet: exactly what the dashboard's
-    // "Suggested outreach" queue is built to surface.
+    // "Worth reaching out to" queue is built to surface.
     closeness: 4,
     howMet: "Open-source contributor on a library I maintain",
     metDaysAgo: 260,

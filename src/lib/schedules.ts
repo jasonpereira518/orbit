@@ -49,6 +49,8 @@ export const JOB_SCHEDULES: readonly JobSchedule[] = [
   { id: "webhooks-drain", cron: "0 * * * *", method: "POST", path: "/api/webhooks/outbound/drain" },
   // Opening the app re-checks a drive older than an hour itself (OPEN_RESCAN_MS).
   { id: "cloud-notes", cron: "0 * * * *", method: "POST", path: "/api/cloud-notes/run" },
+  // Each person's own 8:00 to 11:00, so it has to look every hour. An idle hour is one small read.
+  { id: "morning-message", cron: "0 * * * *", method: "POST", path: "/api/reminders/morning" },
   // Every hour of Sunday AND Monday UTC: the route sends only to people whose own Monday
   // 06:00–09:00 it is (Auckland's Monday morning is Sunday evening in UTC).
   { id: "radar-digest", cron: "0 * * * 0,1", method: "POST", path: "/api/radar/digest" },
@@ -56,7 +58,8 @@ export const JOB_SCHEDULES: readonly JobSchedule[] = [
   { id: "ops-rollup", cron: "30 0 * * *", method: "POST", path: "/api/ops/rollup" },
   { id: "speech-usage", cron: "30 5 * * *", method: "POST", path: "/api/ops/speech-usage" },
   { id: "billing-reconcile", cron: "30 6 * * *", method: "POST", path: "/api/ops/billing-reconcile" },
-  { id: "weekly-digest", cron: "0 14 * * 1", method: "POST", path: "/api/ops/weekly-digest" },
+  // At :30: Monday's :00 ticks already start ten jobs, the most any tick may.
+  { id: "weekly-digest", cron: "30 13 * * 1", method: "POST", path: "/api/ops/weekly-digest" },
   { id: "contacts-upkeep", cron: "30 3 1 * *", method: "POST", path: "/api/contacts/monthly-upkeep" },
 ];
 

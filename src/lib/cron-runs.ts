@@ -34,6 +34,7 @@ export type CronJobName =
   | "radar.digest"
   | "radar.run"
   | "radar.web"
+  | "reminders.morning"
   | "sync.run"
   | "webhooks.drain"
   | "work-history.sweep";

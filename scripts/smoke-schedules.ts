@@ -29,7 +29,7 @@ const publicRoutes = readFileSync("src/lib/public-routes.ts", "utf8");
 const table = JOB_SCHEDULES;
 const scheduled = (path: string) => table.filter((s) => s.path === path);
 
-check("the job table has every job", table.length === 20, `${table.length} rows`);
+check("the job table has every job", table.length === 21, `${table.length} rows`);
 check("every job id is unique", new Set(table.map((s) => s.id)).size === table.length);
 for (const s of table) {
   check(`${s.path} is scheduled exactly once`, scheduled(s.path).length === 1);
@@ -68,7 +68,7 @@ for (let t = Date.parse("2026-11-29T00:00:00Z"); t < Date.parse("2026-12-06T00:0
 }
 check("every job is listed on a tick mark, so it runs at the minute it says", offMark.length === 0, offMark.slice(0, 3).join(", "));
 const hourlyAt = (minute: string) => table.filter((j) => j.cron === `${minute} * * * *`).length;
-check("the hourly jobs are split between :00 and :30", hourlyAt("0") === 5 && hourlyAt("30") === 5, `${hourlyAt("0")} / ${hourlyAt("30")}`);
+check("the hourly jobs are split between :00 and :30", hourlyAt("0") === 6 && hourlyAt("30") === 5, `${hourlyAt("0")} / ${hourlyAt("30")}`);
 // Each job is a function invocation even when idle, and Vercel Hobby caps Fluid Active CPU: only
 // what a person or an alert waits on runs every tick, and no tick starts more than ten (it was eleven or twelve).
 const everyTick = table.filter((j) => j.cron === "*/30 * * * *").map((j) => j.id).sort();
@@ -91,6 +91,7 @@ for (const [path, guard] of [
   ["src/app/api/connectors/outbox/drain/route.ts", "hasDueOutbox"],
   ["src/app/api/cloud-notes/run/route.ts", "hasDueSources"],
   ["src/app/api/credits/notices/route.ts", "loadCreditNoticeCandidates"],
+  ["src/app/api/reminders/morning/route.ts", "hasMorningWork"],
 ] as const) {
   const src = readFileSync(path, "utf8").slice(readFileSync(path, "utf8").indexOf("export async function POST"));
   const at = src.indexOf(`${guard}(`);
@@ -119,6 +120,7 @@ for (let t = weekStart; t < weekStart + 7 * 86_400_000; t += TICK_MINUTES * 60_0
 const perWeek: Record<string, number> = {
   "ops-sweep": 336, "sync-run": 336, "email-drain": 336, "email-intel": 168, "cloud-notes": 168, "webhooks-drain": 168,
   "connectors-outbox": 168, "credit-notices": 84, "process-stalled": 168, "radar-run": 168, "radar-web": 168, "radar-digest": 48, "ops-rollup": 7, "billing-reconcile": 7, "weekly-digest": 1, "contacts-upkeep": 1,
+  "morning-message": 168,
 };
 for (const [id, n] of Object.entries(perWeek)) check(`a week of ticks starts ${id} ${n} times`, starts.get(id) === n, String(starts.get(id)));
 // A tick a minute or two late, or early, still stands for its own window: nothing repeats or goes missing.

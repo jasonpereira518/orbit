@@ -52,6 +52,7 @@ import { POST as emailDrain } from "../src/app/api/email/drain/route";
 import { POST as connectorsOutboxDrain } from "../src/app/api/connectors/outbox/drain/route";
 import { POST as webhooksOutboundDrain } from "../src/app/api/webhooks/outbound/drain/route";
 import { POST as creditsNotices } from "../src/app/api/credits/notices/route";
+import { POST as remindersMorning } from "../src/app/api/reminders/morning/route";
 import { POST as cloudNotesRun } from "../src/app/api/cloud-notes/run/route";
 import { POST as syncRun } from "../src/app/api/sync/run/route";
 import { POST as speechUsage } from "../src/app/api/ops/speech-usage/route";
@@ -140,6 +141,7 @@ const DYNAMIC: Record<string, Handler> = {
   "connectors/outbox/drain": connectorsOutboxDrain,
   "webhooks/outbound/drain": webhooksOutboundDrain,
   "credits/notices": creditsNotices,
+  "reminders/morning": remindersMorning,
   "cloud-notes/run": cloudNotesRun,
   "sync/run": syncRun,
   "ops/speech-usage": speechUsage,

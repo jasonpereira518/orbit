@@ -9,6 +9,9 @@
  * The key list below is written out independently of `PROVIDER_KEY_ENV`, so dropping a name
  * from the preamble fails here instead of quietly re-arming it.
  *
+ * The web push keys go too, with no way to keep them: with real ones, a smoke could send a push
+ * to a real device.
+ *
  * Pure: no database, no network. Run: npx tsx scripts/smoke-provider-keys-stripped.ts
  */
 import { spawnSync } from "node:child_process";
@@ -44,6 +47,8 @@ const BILLABLE = [
   "ORBIT_DEEPGRAM",
 ];
 
+const PUSH = ["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"];
+
 function check(label: string, cond: boolean, detail?: string) {
   if (!cond) throw new Error(`${label} FAILED${detail ? `: ${detail}` : ""}`);
   console.log("  ok  " + label);
@@ -55,12 +60,14 @@ async function main() {
   // Set BEFORE the preamble loads — a static import would hoist above these lines. dotenv
   // never overwrites a set variable, so these stand in for a shell export AND a .env.local.
   delete process.env.SMOKE_ALLOW_PROVIDER_KEYS;
-  for (const name of BILLABLE) process.env[name] = `smoke-fake-${name.toLowerCase()}`;
+  for (const name of [...BILLABLE, ...PUSH]) process.env[name] = `smoke-fake-${name.toLowerCase()}`;
 
   const { PROVIDER_KEY_ENV } = await import("./smoke/_env");
 
   const survivors = BILLABLE.filter((name) => process.env[name] !== undefined);
   check("no billable provider key survives the preamble", survivors.length === 0, survivors.join(", "));
+  const pushKeys = PUSH.filter((name) => process.env[name] !== undefined);
+  check("nor does a web push key", pushKeys.length === 0, pushKeys.join(", "));
   const unlisted = BILLABLE.filter((name) => !(PROVIDER_KEY_ENV as readonly string[]).includes(name));
   check("the preamble's list names every billable key", unlisted.length === 0, unlisted.join(", "));
 
@@ -74,7 +81,7 @@ async function main() {
     [TSX_CLI, "-e", `import "./scripts/smoke/_env"; console.log(JSON.stringify(Object.keys(process.env)));`],
     {
       encoding: "utf8",
-      env: { ...process.env, SMOKE_ALLOW_PROVIDER_KEYS: "1", GEMINI_API_KEY: "smoke-fake-opt-in" },
+      env: { ...process.env, SMOKE_ALLOW_PROVIDER_KEYS: "1", GEMINI_API_KEY: "smoke-fake-opt-in", VAPID_PRIVATE_KEY: "smoke-fake-push" },
     },
   );
   // `status` is null rather than a number when the spawn itself failed, which is the shape
@@ -86,6 +93,7 @@ async function main() {
   );
   const kept: string[] = JSON.parse(probe.stdout.trim().split("\n").pop() ?? "[]");
   check("SMOKE_ALLOW_PROVIDER_KEYS=1 keeps an explicitly set key", kept.includes("GEMINI_API_KEY"));
+  check("but not a web push key", !kept.includes("VAPID_PRIVATE_KEY"));
 
   console.log("\nAll provider-key checks passed.");
 }

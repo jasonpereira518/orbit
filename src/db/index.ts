@@ -164,7 +164,9 @@ CREATE TABLE IF NOT EXISTS user_settings (
   radar_opened_at timestamptz,
   radar_dirty_at timestamptz,
   radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
-  radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb
+  radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb,
+  morning_message_enabled integer NOT NULL DEFAULT 1,
+  morning_message_last_day text
 );
 CREATE UNIQUE INDEX IF NOT EXISTS user_settings_inbound_log_token_uidx ON user_settings(inbound_log_token) WHERE inbound_log_token IS NOT NULL;
 CREATE TABLE IF NOT EXISTS companies (
@@ -314,6 +316,14 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS push_subscriptions_endpoint_uidx ON push_subscriptions(endpoint);
 CREATE INDEX IF NOT EXISTS push_subscriptions_user_idx ON push_subscriptions(user_id);
+CREATE TABLE IF NOT EXISTS reminder_mentions (
+  user_id text NOT NULL,
+  item_id uuid NOT NULL,
+  due_day text NOT NULL,
+  times integer NOT NULL DEFAULT 1,
+  last_day text NOT NULL,
+  PRIMARY KEY (user_id, item_id, due_day)
+);
 CREATE TABLE IF NOT EXISTS chat_memories (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3307,7 +3317,11 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
 // this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
-export const SCHEMA_VERSION = 263;
+// 266 = the morning push: reminder_mentions (which due items a morning message has already named,
+// per due day) and user_settings.morning_message_enabled / morning_message_last_day (the switch
+// and the one-message-a-day claim). Scanned every remote ref on Dec 28 2026: main holds 263 and
+// open branches hold 264 and 265, so this skips both.
+export const SCHEMA_VERSION = 266;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -5005,6 +5019,9 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "relationship_digests", "needs", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "relationship_digests", "offers", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "recommendations", "dossier_hash", "text");
+  // v266: the morning push.
+  await ensureColumn(client, "user_settings", "morning_message_enabled", "integer NOT NULL DEFAULT 1");
+  await ensureColumn(client, "user_settings", "morning_message_last_day", "text");
 
   // Schema v17 note-processing provenance columns (interactions/reminders note_batch_id
   // and friends), and admin console v2's own indexes, are covered by the shared `alters`
@@ -6078,6 +6095,9 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  // Schema v266: the morning push. reminder_mentions is a new table (created from the template).
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS morning_message_enabled integer NOT NULL DEFAULT 1`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS morning_message_last_day text`,
 ];
 
 /**

@@ -722,6 +722,10 @@ export const userSettings = pgTable("user_settings", {
   radarWebNextAt: timestamp("radar_web_next_at", { withTimezone: true }),
   /** Local day ("2026-11-11") of the last same-day Radar email, claimed before sending. */
   radarMomentLastDay: text("radar_moment_last_day"),
+  /** 1 = send the morning push of what is due (`reminderMentions` is what it has named). */
+  morningMessageEnabled: integer("morning_message_enabled").default(1).notNull(),
+  /** Local day ("2026-11-11") of the last morning message, claimed before sending. */
+  morningMessageLastDay: text("morning_message_last_day"),
   /** 1 = email the person the day something on Radar won't keep (at most one a day). */
   radarMomentEmailEnabled: integer("radar_moment_email_enabled").default(1).notNull(),
   /**
@@ -1387,6 +1391,26 @@ export const pushSubscriptions = pgTable(
     uniqueIndex("push_subscriptions_endpoint_uidx").on(t.endpoint),
     index("push_subscriptions_user_idx").on(t.userId),
   ]
+);
+
+/**
+ * Which due items a morning message has named, per due day, so an ignored one comes up once
+ * more and then never again. `itemId` is a reminder's id, or a contact's for a follow-up with no
+ * reminder behind it. No foreign key, and deliberately not `contact_id`: after a contact merge
+ * the worst case is one extra mention.
+ */
+export const reminderMentions = pgTable(
+  "reminder_mentions",
+  {
+    userId: text("user_id").notNull(),
+    itemId: uuid("item_id").notNull(),
+    /** YYYY-MM-DD. A rescheduled item has a new due day, so it starts over. */
+    dueDay: text("due_day").notNull(),
+    times: integer("times").default(1).notNull(),
+    /** YYYY-MM-DD of the latest message that named it. */
+    lastDay: text("last_day").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemId, t.dueDay] })]
 );
 
 /**

@@ -6,6 +6,8 @@ import { toast } from "@/lib/toast";
 import { Button } from "@/components/ui/button";
 import { playDing, setDingMuted, useDingMuted } from "@/lib/ding";
 import { SettingsRow } from "@/components/settings/settings-section";
+import { DeviceNotificationsRow } from "@/components/settings/device-notifications-row";
+import { MorningMessageSetting } from "@/components/settings/morning-message-setting";
 import {
   DESKTOP_PREFERENCE_EVENT,
   ensureNotificationPermission,
@@ -21,9 +23,12 @@ import {
 
 export function NotificationSettings({
   initialAccountEnabled,
+  morningPush,
 }: {
   /** The account's recorded preference; null if it has never been set. */
   initialAccountEnabled: boolean | null;
+  /** Given when this account can get the morning push, which swaps in the device's own row. */
+  morningPush?: { messageEnabled: boolean };
 }) {
   const [permission, setPermission] =
     useState<NotificationPermissionState>("default");
@@ -108,6 +113,23 @@ export function NotificationSettings({
         toast.message("Allow notifications when prompted, then try again", { keep: false });
       }
     });
+  }
+
+  if (morningPush) {
+    return (
+      <>
+        <DeviceNotificationsRow
+          alertsInOrbit={enabled && permission === "granted"}
+          onAlertsInOrbit={(on) => {
+            setDesktopNotificationsPreferred(on);
+            setEnabled(on);
+            setPermission(getNotificationSupport());
+          }}
+        />
+        <MorningMessageSetting initialEnabled={morningPush.messageEnabled} />
+        <CompletionSoundRow />
+      </>
+    );
   }
 
   return (

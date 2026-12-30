@@ -79,6 +79,7 @@ const CROSS_ORIGIN_ALLOWED: Record<string, string> = {
   "radar/run": "cron secret",
   "radar/web": "cron secret",
   "relationships/run": "cron secret",
+  "reminders/morning": "cron secret",
   "sync/run": "cron secret",
   "webhooks/outbound/drain": "cron secret",
   "work-history/research": "internal secret",

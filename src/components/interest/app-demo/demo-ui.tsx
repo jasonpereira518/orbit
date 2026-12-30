@@ -6,7 +6,7 @@ import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge"
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { INTERACTION_FAMILIES, INTERACTION_TYPES, type InteractionTypeValue } from "@/lib/interaction-types";
-import { LOOKS, initials, tierOf, type DemoPerson, type Look, type SuggestionReason, type TimelineSource, type TimelineType } from "./demo-cast";
+import { LOOKS, initials, tierOf, type DemoPerson, type Look, type TimelineSource, type TimelineType } from "./demo-cast";
 
 /**
  * The preview's look is the app's own, not a copy of it: the window carries the real `dark`
@@ -161,17 +161,6 @@ export function ClosenessChip({ closeness }: { closeness: number }) {
       {closeness}%
     </span>
   );
-}
-
-const REASON_STYLE: Record<SuggestionReason, string> = {
-  Dormant: "bg-amber-500/15 text-amber-200",
-  "LinkedIn quiet": "bg-sky-500/15 text-sky-200",
-  "Post-event": "bg-violet-500/15 text-violet-200",
-  "Score bump": "bg-emerald-500/15 text-emerald-200",
-};
-
-export function ReasonPill({ reason }: { reason: SuggestionReason }) {
-  return <span className={cn("rounded-full px-2 py-0.5 text-3xs font-medium", REASON_STYLE[reason])}>{reason}</span>;
 }
 
 export function LinkedInGlyph({ className }: { className?: string }) {

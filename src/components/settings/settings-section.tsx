@@ -134,7 +134,8 @@ export function SettingsRow({
           </p>
         ) : null}
         </div>
-        {action ? <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div> : null}
+        {/* `max-w-full` so the buttons wrap in a narrow row; stacked, their touch areas need the gap (`tap-target`). */}
+        {action ? <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2 pointer-coarse:gap-y-4">{action}</div> : null}
       </div>
       {children}
     </div>

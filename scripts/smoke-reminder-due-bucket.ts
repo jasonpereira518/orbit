@@ -12,8 +12,10 @@ import {
   daysBetweenYmd,
   dueDayOf,
   dueLabelFor,
+  endOfLocalDay,
   isDateOnlyDue,
   isValidTimeZone,
+  lastDueInstant,
   resolveTimeZone,
   snoozePresets,
   weekdayOfYmd,
@@ -55,6 +57,28 @@ eq("a timed value is read in the viewer's zone (east)", dueDayOf("2026-09-18T20:
 eq("null is no day", dueDayOf(null, "UTC"), null);
 eq("garbage is no day", dueDayOf("not a date", "UTC"), null);
 eq("ymdInZone across a DST change (LA, Nov 1 2026)", ymdInZone(new Date("2026-11-01T08:30:00Z"), "America/Los_Angeles"), "2026-11-01");
+
+console.log("\nend of the local day");
+const NY = "America/New_York";
+const endOf = (iso: string, tz: string) => endOfLocalDay(new Date(iso), tz).toISOString();
+eq("an ordinary day", endOf("2026-12-14T13:00:00Z", NY), "2026-12-15T04:59:59.999Z");
+eq("from its first instant", endOf("2026-12-14T05:00:00Z", NY), "2026-12-15T04:59:59.999Z");
+eq("from its last", endOf("2026-12-15T04:59:59.999Z", NY), "2026-12-15T04:59:59.999Z");
+eq("a 23-hour day (Mar 14 2027)", endOf("2027-03-14T05:00:00Z", NY), "2027-03-15T03:59:59.999Z");
+eq("a 25-hour day (Nov 1 2026)", endOf("2026-11-01T04:00:00Z", NY), "2026-11-02T04:59:59.999Z");
+// Midnight here is UTC midnight or noon, which `wallTimeToUtc` moves by a second.
+eq("UTC", endOf("2026-12-14T13:00:00Z", "UTC"), "2026-12-14T23:59:59.999Z");
+eq("twelve hours ahead", endOf("2026-12-14T13:00:00Z", "Pacific/Fiji"), "2026-12-15T11:59:59.999Z");
+eq("a half-hour zone", endOf("2026-12-14T13:00:00Z", "Asia/Kolkata"), "2026-12-14T18:29:59.999Z");
+eq("the next day has no midnight (clocks skip it)", endOf("2026-09-05T13:00:00Z", "America/Santiago"), "2026-09-06T03:59:59.999Z");
+
+console.log("\nthe last instant due today");
+const lastDue = (iso: string, tz: string) => lastDueInstant(new Date(iso), tz).toISOString();
+eq("New York: the end of the day", lastDue("2026-12-14T13:00:00Z", NY), "2026-12-15T04:59:59.999Z");
+eq("UTC: the end of the day", lastDue("2026-12-14T13:00:00Z", "UTC"), "2026-12-14T23:59:59.999Z");
+// A bare date is stored at UTC noon, which here is already the next day. Both are 8am on the 14th.
+eq("Auckland: UTC noon of the local day", lastDue("2026-12-13T19:00:00Z", "Pacific/Auckland"), "2026-12-14T12:00:00.000Z");
+eq("Fiji: UTC noon of the local day", lastDue("2026-12-13T20:00:00Z", "Pacific/Fiji"), "2026-12-14T12:00:00.000Z");
 
 console.log("\nday arithmetic");
 eq("adds across a month end", addDaysYmd("2026-09-29", 3), "2026-10-02");

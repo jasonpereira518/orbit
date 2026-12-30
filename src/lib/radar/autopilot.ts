@@ -102,7 +102,7 @@ export async function applyAutopilot(userId: string, settings: RadarAutopilot, n
     const days = autopilotDays(t.kind, t.evidence ?? [], now);
     if (days === null) continue;
     try {
-      const result = await scheduleContactFollowUpForUser(userId, t.contact_id, days);
+      const result = await scheduleContactFollowUpForUser(userId, t.contact_id, days, { createdBy: "system" });
       const action: RadarAutopilotAction = {
         reminderId: result.reminder.id,
         dueDate: result.dueDate,

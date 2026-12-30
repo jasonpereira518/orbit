@@ -109,6 +109,7 @@ import {
   recruiters,
   recruiterScanState,
   reminderLists,
+  reminderMentions,
   reminders,
   speechUsage,
   suggestedReminders,
@@ -216,10 +217,10 @@ export type ExportSource = {
 };
 
 /** Every row of `table` whose `user_id` is this user, in a stable order. */
-export function ownRowsSource(table: PgTable, orderBy = "id"): ExportSource {
+export function ownRowsSource(table: PgTable, ...orderBy: string[]): ExportSource {
   const name = getTableName(table);
   const pageColumns: NonNullable<ExportSource["pageColumns"]> = (columns, userId, limit, offset) =>
-    sql`SELECT ${columns} FROM ${sql.identifier(name)} WHERE user_id = ${userId} ORDER BY ${sql.identifier(orderBy)} LIMIT ${limit} OFFSET ${offset}`;
+    sql`SELECT ${columns} FROM ${sql.identifier(name)} WHERE user_id = ${userId} ORDER BY ${sql.join((orderBy.length ? orderBy : ["id"]).map((c) => sql.identifier(c)), sql`, `)} LIMIT ${limit} OFFSET ${offset}`;
   return {
     name,
     page: (userId, limit, offset) => pageColumns(sql`*`, userId, limit, offset),
@@ -394,7 +395,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   reminders: {
-    exports: [own(reminders), own(reminderLists), own(suggestedReminders)],
+    exports: [own(reminders), own(reminderLists), own(suggestedReminders), own(reminderMentions, "item_id", "due_day")],
     counts: [reminders, reminderLists, suggestedReminders],
     run: async (db, userId) => {
       // Before `reminders` (and before `contacts`, further down): its FKs are `set null`,
@@ -402,6 +403,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       await db.delete(suggestedReminders).where(eq(suggestedReminders.userId, userId));
       await db.delete(reminders).where(eq(reminders.userId, userId));
       await db.delete(reminderLists).where(eq(reminderLists.userId, userId));
+      // What a morning message has named. No foreign key to cascade from.
+      await db.delete(reminderMentions).where(eq(reminderMentions.userId, userId));
     },
   },
   imports: {
@@ -918,6 +921,10 @@ const PRESERVED_SETTINGS_COLUMNS = {
   radarDigestTz: true,
   radarDigestLastWeek: true,
   radarDigestUnsubTokenHash: true,
+  // The morning push: the switch is a preference, and the day claim survives like the digest's
+  // week claim, so a delete cannot send a second message the same day.
+  morningMessageEnabled: true,
+  morningMessageLastDay: true,
   // Same reasoning for the credit email: a delete must not break the link in the last one.
   creditEmailUnsubTokenHash: true,
   // Part of the Clerk identity mirror: without it, a replayed older user.updated could revert

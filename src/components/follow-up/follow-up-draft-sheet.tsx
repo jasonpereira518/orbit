@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -41,6 +41,7 @@ export function FollowUpDraftSheet({
   description,
   onSent,
   onUndone,
+  finalFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -57,9 +58,11 @@ export function FollowUpDraftSheet({
   subject?: string;
   title?: string;
   description?: string;
-  /** The email is queued, or the message was marked sent; `onUndone` follows if Undo takes an email back. */
+  /** The email is queued, or the message was marked sent; `onUndone` follows if an email is taken back or fails. */
   onSent?: () => void;
   onUndone?: () => void;
+  /** Where focus goes when it closes, for an opener that may be gone by then. */
+  finalFocus?: ComponentProps<typeof SheetContent>["finalFocus"];
 }) {
   const router = useRouter();
   const [draft, setDraft] = useState("");
@@ -176,6 +179,10 @@ export function FollowUpDraftSheet({
             onUndone?.();
             router.refresh();
           },
+          onSettled: (status) => {
+            if (status === "failed") onUndone?.();
+            router.refresh();
+          },
         });
         onSent?.();
         onOpenChange(false);
@@ -208,6 +215,7 @@ export function FollowUpDraftSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        finalFocus={finalFocus}
         className="flex w-full flex-col gap-0 overflow-y-auto sm:max-w-md"
       >
         <SheetHeader>

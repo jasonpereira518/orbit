@@ -16,12 +16,12 @@
  * irreversible, so it costs a deliberate click.
  */
 import { useState, useTransition } from "react";
-import { AlertTriangle, Bot, Check, ChevronDown, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, X } from "lucide-react";
 import { approveAgentDraft, rejectAgentDraft } from "@/actions/agent-sends";
 import type { AgentSendSummary } from "@/lib/agent-sends";
+import { Section } from "@/components/dashboard/section";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
@@ -31,17 +31,11 @@ export function AgentDraftsCard({ drafts }: { drafts: AgentSendSummary[] }) {
   if (rows.length === 0) return null;
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-center gap-2 space-y-0">
-        <Bot className="text-muted-foreground size-4" aria-hidden />
-        <CardTitle as="h2" className="text-base">
-          Waiting for you to send
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <p className="text-muted-foreground text-sm">
-          Your assistant wrote {rows.length === 1 ? "this" : "these"}. Orbit has not sent
-          anything — read it, edit it if you like, then send or discard.
+    <Section title="Waiting for you to send">
+      <div className="panel divide-y divide-border/70 px-4 sm:px-6">
+        <p className="type-support py-3.5">
+          Your assistant wrote {rows.length === 1 ? "this" : "these"}. Orbit has not sent anything. Read it, edit it if you
+          like, then send or discard.
         </p>
         {rows.map((draft) => (
           <DraftRow
@@ -50,8 +44,8 @@ export function AgentDraftsCard({ drafts }: { drafts: AgentSendSummary[] }) {
             onDone={() => setRows((prev) => prev.filter((d) => d.id !== draft.id))}
           />
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }
 
@@ -103,10 +97,10 @@ function DraftRow({ draft, onDone }: { draft: AgentSendSummary; onDone: () => vo
   }
 
   return (
-    <div className="space-y-2 rounded-lg border p-3">
+    <div className="space-y-2.5 py-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">
+          <p className="type-row truncate">
             {draft.subject || "(no subject)"}
           </p>
           <p className="text-muted-foreground break-all font-mono text-xs">
@@ -116,7 +110,7 @@ function DraftRow({ draft, onDone }: { draft: AgentSendSummary; onDone: () => vo
           </p>
         </div>
         {draft.clientName ? (
-          <span className="text-muted-foreground text-xs">via {draft.clientName}</span>
+          <span className="type-meta">via {draft.clientName}</span>
         ) : null}
       </div>
 
@@ -141,9 +135,9 @@ function DraftRow({ draft, onDone }: { draft: AgentSendSummary; onDone: () => vo
       ) : null}
 
       {needsConfirm ? (
-        <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs" role="alert">
+        <div className="space-y-1.5 rounded-lg border border-warning-border bg-warning-surface px-3 py-2.5 text-sm" role="alert">
           <p className="flex items-start gap-1.5 font-medium">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
             {draft.recipientTrust === "mismatch"
               ? `Attached to ${draft.contactName ?? "a contact"}, but addressed to ${draft.toEmail} — not their email.`
               : `${draft.toEmail} isn’t anyone in your contacts.`}
@@ -155,7 +149,7 @@ function DraftRow({ draft, onDone }: { draft: AgentSendSummary; onDone: () => vo
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="-ml-2 flex flex-wrap items-center gap-2">
         <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)}>
           <ChevronDown className="size-4" aria-hidden />
           {open ? "Collapse" : "Read and edit"}

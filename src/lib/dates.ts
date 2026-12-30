@@ -203,6 +203,11 @@ export function formatDay(value: DateInput, options: HouseOptions = {}): string 
   return house(value, DAY, options);
 }
 
+/** "Monday, November 2", for the one heading that names today. Takes the day itself, YYYY-MM-DD. */
+export function formatToday(ymd: string): string {
+  return new Date(`${ymd}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" });
+}
+
 /** "Mon, Nov 2, 8:50 AM", with the year by the same rule as `formatDay`. */
 export function formatDayTime(value: DateInput, options: HouseOptions = {}): string {
   return house(value, { ...DAY, ...TIME }, options);

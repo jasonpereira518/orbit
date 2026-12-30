@@ -1,7 +1,7 @@
 /* Orbit service worker.
  *
  * Two jobs: desktop notifications while the app is installed or backgrounded
- * (`notificationclick`), and web push (`push`): Radar's same-day alerts, sent by the server
+ * (`notificationclick`), and web push (`push`): the morning message and Radar's same-day alerts, sent by the server
  * (`src/lib/push.ts`) even when no Orbit tab is open. A push carries `{ title, body, url, kind }`
  * and never a name, because a lock screen shows it to anyone nearby.
  *
@@ -38,15 +38,19 @@ self.addEventListener("push", (event) => {
     data = {};
   }
   // Only same-origin paths open on click: a payload is the server's, but the worker trusts no URL.
-  const url = typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/radar";
+  const url = typeof data.url === "string" && data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/dashboard";
   const title = typeof data.title === "string" && data.title ? data.title.slice(0, 120) : "Orbit";
   const body = typeof data.body === "string" ? data.body.slice(0, 240) : "";
+  // The kinds the server sends; a click on any other is not reported.
+  const kind = ["radar_moment", "morning", "test"].includes(data.kind) ? data.kind : undefined;
   event.waitUntil(
     self.registration.showNotification(title, {
       body,
       icon: "/icon.png",
       tag: url,
-      data: { url, kind: data.kind === "radar_moment" ? "radar_moment" : undefined },
+      // A push to the same address replaces the last one, and should still be heard.
+      renotify: true,
+      data: { url, kind },
     })
   );
 });
@@ -71,17 +75,24 @@ self.addEventListener("notificationclick", (event) => {
     );
   }
 
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ("focus" in client) {
-          client.navigate(url);
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(url);
-      }
-    })
-  );
+  event.waitUntil(openPage(url));
 });
+
+/**
+ * Take the person to `url`. A tab is reused only when it is already on that page: any other may
+ * hold something half written. Only the tabs this worker controls are looked at, because it cannot
+ * move the rest (`navigate` rejects); with none of those, a new one is opened.
+ *
+ * A tap lets the worker do one thing to a window, only for a moment, and `focus` spends it. So the
+ * tab comes forward at once, while it loads, and if it will not move it stays as it is: it is on
+ * that page already, and `openWindow` would be refused by then.
+ */
+async function openPage(url) {
+  const { pathname } = new URL(url, self.location.origin);
+  const tabs = await self.clients.matchAll({ type: "window" });
+  const tab = tabs.find((client) => new URL(client.url).pathname === pathname);
+  if (!tab) return self.clients.openWindow(url);
+  const moved = tab.navigate(url).catch(() => undefined);
+  await tab.focus().catch(() => undefined);
+  return moved;
+}

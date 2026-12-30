@@ -99,6 +99,8 @@ export const PUBLIC_ROUTES = [
   "/api/radar/digest",
   // The credit emails, on the ten-minute schedule — same CRON_SECRET gate.
   "/api/credits/notices",
+  // The morning push, hourly — same CRON_SECRET gate.
+  "/api/reminders/morning",
   "/api/webhooks/outbound/drain",
   "/api/connectors/outbox/drain",
   "/api/email/drain",

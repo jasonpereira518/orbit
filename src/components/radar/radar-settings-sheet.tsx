@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Settings2 } from "lucide-react";
@@ -19,8 +19,9 @@ import {
   type RadarActionResult,
   type RadarV2Result,
 } from "@/actions/radar";
-import { SW_PATH } from "@/lib/browser-notifications";
+import { usePushDevice } from "@/components/notifications/use-push-device";
 import { friendlyError } from "@/lib/errors";
+import { PUSH_HINTS } from "@/lib/push-device";
 import type { RadarSettingsView } from "@/lib/radar/page-data";
 import { AUTOPILOT_KINDS, KIND_LABELS, type RadarSteering } from "@/lib/radar/types";
 import { toast } from "@/lib/toast";
@@ -122,98 +123,12 @@ function Toggle({
   );
 }
 
-type PushState = "loading" | "unset" | "unsupported" | "denied" | "off" | "on";
-
-const PUSH_HINTS: Record<PushState, string> = {
-  loading: "Checking this browser…",
-  unset: "Push isn’t set up on this server yet.",
-  unsupported: "This browser can’t receive push. On iPhone, add Orbit to your Home Screen first.",
-  denied: "Notifications are blocked for Orbit in this browser’s settings.",
-  off: "An alert on this device when something on Today won’t keep.",
-  on: "On for this device.",
-};
-
-/** The VAPID public key as the bytes `pushManager.subscribe` wants. */
-function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
-  const pad = "=".repeat((4 - (base64url.length % 4)) % 4);
-  const raw = atob((base64url + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  const out = new Uint8Array(new ArrayBuffer(raw.length));
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
-}
-
-/**
- * "Push on this device": one browser's subscription, made here and saved for the account
- * (`src/lib/push.ts`). Registers the notification worker itself, since the app only registers
- * it in production builds.
- */
+/** "Push on this device": one browser's subscription (`usePushDevice`). */
 function PushRow() {
-  const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim() || "";
-  const [state, setState] = useState<PushState>("loading");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    const read = async (): Promise<PushState> => {
-      if (!key) return "unset";
-      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
-      if (Notification.permission === "denied") return "denied";
-      const reg = await navigator.serviceWorker.getRegistration("/");
-      return (await reg?.pushManager.getSubscription()) ? "on" : "off";
-    };
-    void read()
-      .catch((): PushState => "unsupported")
-      .then((next) => {
-        if (live) setState(next);
-      });
-    return () => {
-      live = false;
-    };
-  }, [key]);
-
-  const turnOn = async () => {
-    setBusy(true);
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== "granted") {
-        setState(permission === "denied" ? "denied" : "off");
-        return;
-      }
-      await navigator.serviceWorker.register(SW_PATH, { scope: "/" });
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
-      const result = await saveRadarPushSubscription(sub.toJSON());
-      if (!result.ok) {
-        await sub.unsubscribe().catch(() => false);
-        toast.error(result.message);
-        return;
-      }
-      setState("on");
-      if (result.message) toast.success(result.message);
-    } catch (err) {
-      toast.error(friendlyError(err, "Couldn’t turn on push in this browser — try again?"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const turnOff = async () => {
-    setBusy(true);
-    try {
-      const reg = await navigator.serviceWorker.getRegistration("/");
-      const sub = await reg?.pushManager.getSubscription();
-      if (sub) {
-        await removeRadarPushSubscription(sub.endpoint);
-        await sub.unsubscribe().catch(() => false);
-      }
-      setState("off");
-      toast.success("Push off for this device");
-    } catch (err) {
-      toast.error(friendlyError(err, "Couldn’t turn that off — try again?"));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { state, busy, turnOn, turnOff } = usePushDevice({
+    save: saveRadarPushSubscription,
+    remove: removeRadarPushSubscription,
+  });
 
   const actionable = state === "on" || state === "off";
   return (

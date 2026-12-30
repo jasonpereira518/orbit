@@ -17,7 +17,8 @@
  *      developer's real key turned "no key configured" cases into live, billed provider
  *      calls (and failures when the account ran dry). CI has no `.env.local`, which is why
  *      only laptops saw it. A script that needs a key sets a fake one itself, after this
- *      import.
+ *      import. The web push keys go as well, always: with real ones a smoke could reach a
+ *      real device.
  *   4. DELETES Clerk and OAuth client credentials unless the matching `SMOKE_ALLOW_*` is
  *      `1` (see the blocks below). They are mode switches rather than billable keys:
  *      `isDemoMode()`, `isGmailConfigured()` and `isOutlookConfigured()` all read them, so
@@ -69,6 +70,9 @@ export const PROVIDER_KEY_ENV = [
 if (process.env.SMOKE_ALLOW_PROVIDER_KEYS !== "1") {
   for (const name of PROVIDER_KEY_ENV) delete process.env[name];
 }
+
+// Nothing keeps these: no smoke has a reason to send a real push.
+for (const name of ["NEXT_PUBLIC_VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"]) delete process.env[name];
 
 /**
  * Clerk credentials are a mode switch, not a billable key: `isDemoMode()` is

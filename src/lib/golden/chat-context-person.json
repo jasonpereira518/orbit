@@ -72,6 +72,8 @@
       "linkedinRefreshIntervalDays": null,
       "linkedinReminderShownAt": null,
       "maxNudgeSeenAt": null,
+      "morningMessageEnabled": 1,
+      "morningMessageLastDay": null,
       "onboardingCompletedAt": null,
       "onboardingPath": null,
       "onboardingStep": null,

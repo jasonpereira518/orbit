@@ -23,7 +23,9 @@ import {
   getDashboardCounts,
   getGoalAlignedContactIds,
 } from "@/lib/dashboard-aggregates";
-import { getDueCounts } from "@/lib/due-counts";
+import { loadTodayDue } from "@/lib/due-counts";
+import { loadMentionedToday } from "@/lib/morning-message/load";
+import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { ensureStoredScoresCurrent, type ClosenessScalars } from "@/lib/closeness-cohort";
 import {
@@ -69,7 +71,7 @@ const AUTO_SUGGESTION_TYPES = [
 const MAX_AUTO_SUGGESTIONS = 12;
 
 /**
- * The dashboard's "Constellation preview" card is a decorative, non-interactive
+ * The dashboard's "Constellation" card is a decorative, non-interactive
  * glance at the network (no search/filter UI) — it doesn't need every contact,
  * just enough to read as a constellation. Capping it keeps the dashboard's
  * render/layout cost bounded regardless of network size, instead of paying
@@ -938,7 +940,8 @@ export async function getDashboardData(
   // userName may be a promise so the Clerk profile fetch can run concurrently
   // with the DB queries below (its only consumer is graphPreview.summary).
   // `now` is for tests that pin the clock; the page never passes it.
-  options?: { userName?: string | Promise<string | undefined>; tz?: string; now?: Date }
+  // `fromMorning`: opened from the morning message, so what it named today is listed first.
+  options?: { userName?: string | Promise<string | undefined>; tz?: string; now?: Date; fromMorning?: boolean }
 ) {
   const db = await getDb();
 
@@ -986,7 +989,13 @@ export async function getDashboardData(
     // Aggregates Postgres answers better than a pass over the network would. See
     // dashboard-aggregates.ts.
     getDashboardCounts(userId),
-    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then((tz) => getDueCounts(userId, tz, now)),
+    // The Today list and what is due in all, in one statement (due-counts.ts).
+    (options?.tz ? Promise.resolve(options.tz) : viewerTimeZone(userId)).then(async (tz) => {
+      const day = ymdInZone(now, tz);
+      // One more read, so only when asked: the ordinary dashboard keeps its statement budget.
+      const first = options?.fromMorning ? await loadMentionedToday(userId, day) : [];
+      return { tz, day, ...(await loadTodayDue(userId, tz, now, { first })) };
+    }),
     getGoalAlignedContactIds(userId, GOAL_ALIGNED_CAP),
     loadClusterTallies(userId),
     // Who may be drawn, grouped by what their cluster depends on. Eligibility is decided in
@@ -1058,6 +1067,7 @@ export async function getDashboardData(
   const referencedIds = [
     ...filteredReminders.map((r) => r.contactId),
     ...filteredSuggestions.map((s) => s.relatedContactIds?.[0]),
+    ...due.items.map((i) => i.contactId),
   ].filter((id): id is string => Boolean(id));
 
   // ONE hydration for every bounded set that needs a renderable contact. It carries the
@@ -1244,6 +1254,9 @@ export async function getDashboardData(
       title: c.title ?? null,
       company: c.company ?? null,
       avatarUrl: c.avatarUrl ?? null,
+      // Kept: this row replaces the hydrated one, and a suggestion about someone updated
+      // recently used to lose its "Last in touch" here.
+      lastInteractionAt: c.lastInteractionAt ?? null,
     });
     contactNameById.set(c.id, c.preferredName || c.fullName);
   }
@@ -1268,6 +1281,7 @@ export async function getDashboardData(
       dueReminders: due.reminders,
       topCompany: null as { name: string; count: number } | null,
     },
+    today: due,
     recentContacts,
     dueFollowUps: dueFollowUps.map((c) => ({ ...c, lastInteractionAt: shownTouch.get(c.id) ?? null })),
     reminders: filteredReminders,
@@ -1511,13 +1525,15 @@ export type ClearedFollowUp = {
 /**
  * Every path that books a follow-up (scheduleContactFollowUpForUser, snoozeReminderTo, the
  * outreach queue, the extension, capture) writes the SAME instant to the reminder and to
- * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so finishing or
- * deleting it ends the follow-up. A different instant is a separate commitment and leaves the
- * clock alone. Returns what Undo needs to put it back.
+ * `contacts.next_follow_up_at`. A match means this reminder IS the follow-up, so the clock goes
+ * where the reminder goes: to `to`, or nowhere when that is null. A different instant is a
+ * separate commitment and leaves the clock alone. `reminder` is the reminder as it was before.
+ * Returns what Undo needs to put it back.
  */
-async function clearFollowUpOf(
+export async function moveFollowUpOf(
   userId: string,
-  reminder: { contactId: string | null; dueDate: Date | null }
+  reminder: { contactId: string | null; dueDate: Date | null },
+  to: Date | null
 ): Promise<ClearedFollowUp | undefined> {
   if (!reminder.contactId || !reminder.dueDate) return undefined;
   const db = await getDb();
@@ -1529,7 +1545,7 @@ async function clearFollowUpOf(
   if (contact?.nextFollowUpAt?.getTime() !== reminder.dueDate.getTime()) return undefined;
   await db
     .update(contacts)
-    .set({ nextFollowUpAt: null, followUpStatus: "none", updatedAt: new Date() })
+    .set({ nextFollowUpAt: to, followUpStatus: to ? "pending" : "none", updatedAt: new Date() })
     .where(mine);
   return {
     contactId: reminder.contactId,
@@ -1537,6 +1553,10 @@ async function clearFollowUpOf(
     previousFollowUpStatus: contact.followUpStatus ?? null,
   };
 }
+
+/** Finishing or deleting a reminder ends the follow-up it is. */
+const clearFollowUpOf = (userId: string, reminder: { contactId: string | null; dueDate: Date | null }) =>
+  moveFollowUpOf(userId, reminder, null);
 
 /**
  * Undo `clearFollowUpOf`, only while the clock is still what it left (cleared): a follow-up

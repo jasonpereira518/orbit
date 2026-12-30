@@ -110,15 +110,15 @@ tick; the Vercel Hobby plan caps Fluid Active CPU.
 | Cadence | Jobs |
 | --- | --- |
 | Every tick (:00, :30) | `ops-sweep`, `sync-run`, `email-drain` (queued and scheduled sends) |
-| Hourly :00 | `work-history`, `name-sweep`, `radar-web`, `webhooks-drain`, `cloud-notes` |
+| Hourly :00 | `work-history`, `name-sweep`, `radar-web`, `webhooks-drain`, `cloud-notes`, `morning-message` |
 | Hourly :30 | `process-stalled`, `radar-run`, `jobs-feed`, `connectors-outbox`, `email-intel` |
 | :30 of every even hour | `credit-notices` |
 | Sun and Mon, hourly :00 | `radar-digest` |
-| Daily / weekly / monthly | `ops-rollup` 00:30, `speech-usage` 05:30, `billing-reconcile` 06:30, `weekly-digest` Mon 14:00, `contacts-upkeep` the 1st 03:30 |
+| Daily / weekly / monthly | `ops-rollup` 00:30, `speech-usage` 05:30, `billing-reconcile` 06:30, `weekly-digest` Mon 13:30, `contacts-upkeep` the 1st 03:30 |
 
-`email-drain`, `webhooks-drain`, `connectors-outbox`, `credit-notices` and `cloud-notes` answer
-`{"idle": true}` and write no `cron_runs` row when nothing is due, so a quiet ledger for them is
-normal. `email-intel` always writes one (its "stopped running" alert reads it). The email
+`email-drain`, `webhooks-drain`, `connectors-outbox`, `credit-notices`, `cloud-notes` and
+`morning-message` answer `{"idle": true}` and write no `cron_runs` row when nothing is due, so a
+quiet ledger for them is normal. `email-intel` always writes one (its "stopped running" alert reads it). The email
 attachment sweep inside `process-stalled` lists Blob storage only at 03:30 UTC (it is metered);
 the rest of it runs hourly.
 

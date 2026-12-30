@@ -7,6 +7,7 @@
  *   - The same-day email goes out at most once a day, only with its switch on; a refused send
  *     gives the day back. Its one-click link turns off that email and nothing else.
  *   - A push never names anyone; a subscription the push service says is gone is deleted.
+ *   - When pushes cannot be sent at all, the same-day emails still go.
  *   - The Monday email groups the week by Today and lane and counts the web finds.
  *   - The bell counts Today's moments; the briefing leads with them.
  *
@@ -14,6 +15,7 @@
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
+import { registerHooks } from "node:module";
 import { eq, like } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { pushSubscriptions, radarOpportunities, rateLimitBuckets, recommendations, userSettings } from "../src/db/schema";
@@ -29,6 +31,7 @@ import { RECOMMENDATION_KINDS, type RecommendationKind } from "../src/lib/radar/
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, purgeUsers } from "./smoke/factories";
+import { deviceAt } from "./smoke/push-service";
 
 const t = checker();
 const DAY = 86_400_000;
@@ -45,13 +48,14 @@ run(async () => {
   const users = [ALL, NOMAIL, FAIL, OFF, FINDS];
   try {
     await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "%reach-%"));
-    for (const u of users) {
+    const setUp = async (u: string) => {
       await ensureUserSettings(u);
       await db
         .update(userSettings)
         .set({ email: `${u}@example.com`, radarDigestTz: "UTC", radarEnabledAt: u === OFF ? null : new Date(NOON.getTime() - 10 * DAY), radarLastRunAt: NOON, radarPaused: 0, radarMomentEmailEnabled: u === NOMAIL ? 0 : 1 })
         .where(eq(userSettings.userId, u));
-    }
+    };
+    for (const u of users) await setUp(u);
     const card = async (userId: string, n: number, kind: RecommendationKind, bucket: "today" | "soon", score: number) => {
       const c = (await insertContact(db, userId, n, { fullName: `Person ${userId.slice(-4)}-${n}` }))!;
       const [row] = await db
@@ -127,6 +131,37 @@ run(async () => {
     const nextDay = pushed.slice(before).filter((p) => p.endpoint.includes(ALL));
     t.check("the next day only the card not yet alerted goes out", nextDay.length === 1 && nextDay[0]!.payload.url.includes(a3.id), nextDay.map((p) => p.payload.url).join());
     t.check("and a new day may bring one more email", mailsTo(ALL).length === 2 && mailsTo(ALL)[1]!.subject === "1 thing on Radar won’t keep");
+
+    // An install where the push library cannot be loaded. The address is this machine's, where nothing listens.
+    const unlucky = [fakeUserId("reach-unlucky-a"), fakeUserId("reach-unlucky-b")];
+    users.push(...unlucky);
+    for (const u of unlucky) {
+      await setUp(u);
+      await card(u, 1, "follow_up", "today", 50);
+      const { endpoint, keys } = deviceAt(`https://127.0.0.1:1/${u}`);
+      await db.insert(pushSubscriptions).values({ userId: u, endpoint, ...keys });
+    }
+    const env = process.env as Record<string, string | undefined>;
+    const keys = { NEXT_PUBLIC_VAPID_PUBLIC_KEY: "smoke", VAPID_PRIVATE_KEY: "smoke", VAPID_SUBJECT: "mailto:smoke@example.com" };
+    const missing = registerHooks({
+      resolve(name, context, next) {
+        if (name === "web-push") throw new Error("no such library");
+        return next(name, context);
+      },
+    });
+    const logged: string[] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+    Object.assign(env, keys);
+    let stopped = "";
+    const stats = await sendRadarMoments(NOON, { deliver, report }).catch((err) => void (stopped = String(err)));
+    for (const name of Object.keys(keys)) delete env[name];
+    console.error = realError;
+    missing.deregister();
+    t.check("pushes that cannot be sent do not end the run", !stopped, stopped);
+    t.check("this person still gets the email, and so does the next", unlucky.map((u) => mailsTo(u).length).join() === "1,1", unlucky.map((u) => mailsTo(u).length).join());
+    t.check("each counts as a failure", stats?.failed === 2 && stats.pushed === 0 && stats.emailed === 2, JSON.stringify(stats));
+    t.check("and is reported", unlucky.every((u) => logged.some((l) => l.startsWith("[orbit:job.radar.moments.push]") && l.includes(u))), logged.join("\n"));
 
     console.log("\nunsubscribe and push input");
     const token = new URL(radarMomentUnsubscribeUrl(ALL)).searchParams.get("token");
