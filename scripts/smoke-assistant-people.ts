@@ -161,7 +161,14 @@ async function countsAndLists() {
     t.check(`sorted by ${sort}: everyone, in the order chat gives`, mcp.rows.map((r) => r.id).join() === chat.rows.map((r) => r.id).join() && mcp.rows.length === 3);
     t.check("  with the held fields blank", mcp.rows.find((r) => r.id === secret.id)?.company === null);
   }
-  t.check("someone whose company is held is not one without a company", (await ask<People>("query_contacts", { missing: ["company"] })).total === 0);
+  const stored = { company: "Heldco", title: "Heldtitle", phone: "+47 555 0100", linkedinUrl: "https://www.linkedin.com/in/held-hal", email: "hal@held.co" };
+  await add({ fullName: "Held Hal", ...stored, fieldSources: fromMail("company", "title", "phone", "linkedinUrl") });
+  await add({ fullName: "Full Fay", ...stored, linkedinUrl: "https://www.linkedin.com/in/full-fay", email: "fay@held.co" });
+  for (const [field, told] of [["company", "Held Hal,Past Pat,Secret Sam"], ["title", "Held Hal,Past Pat,Secret Sam"], ["phone", "Held Hal,Open Olga,Past Pat,Secret Sam"], ["linkedin", "Held Hal,Open Olga,Past Pat,Secret Sam"], ["email", "Open Olga,Past Pat,Secret Sam"]] as const) {
+    const [mcp, chat] = [await ask<People>("query_contacts", { missing: [field] }), await ask<People>("query_contacts", { missing: [field] }, "chat")];
+    t.check(`missing ${field}: a held one reads as none, as it does in the row`, names(mcp.rows) === told && mcp.total === mcp.rows.length, names(mcp.rows));
+    t.check("  Orbit's chat goes by what is stored", names(chat.rows) === (field === "company" || field === "title" ? "" : "Open Olga,Past Pat,Secret Sam"), names(chat.rows));
+  }
   await clear();
 }
 

@@ -7,7 +7,7 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings, interactions } from "@/db/schema";
-import { asStored, type FieldColumn } from "@/lib/contact-fields";
+import { asStored, type FieldColumn, type FieldKey } from "@/lib/contact-fields";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { opensAhead } from "@/lib/viewer-time-zone";
 import {
@@ -1055,14 +1055,14 @@ export type ContactQuery = {
   addedBefore?: string;
   /** No interaction logged at all. */
   neverInteracted?: boolean;
-  /** Contacts with each of these fields blank. */
+  /** Contacts with each of these fields blank, or held from this reader. */
   missing?: ContactMissingField[];
   sort?: (typeof CONTACT_SORTS)[number];
   groupBy?: ContactGroup;
   limit?: number;
   /**
    * The fields as this reader may see them. Filters, groups and rows read them that way, so a
-   * held value lists nobody, counts nobody and names no group.
+   * held value lists nobody, counts nobody and names no group, and is as good as missing.
    */
   shown?: FieldColumn;
 };
@@ -1085,12 +1085,12 @@ export type ContactQueryResult = {
   }>;
 };
 
-const MISSING_COLUMN: Record<ContactMissingField, SQL> = {
-  email: sql`contacts.email`,
-  phone: sql`contacts.phone`,
-  company: sql`contacts.company`,
-  title: sql`contacts.title`,
-  linkedin: sql`contacts.linkedin_url`,
+const MISSING_COLUMN: Record<ContactMissingField, [FieldKey, SQL]> = {
+  email: ["email", sql`contacts.email`],
+  phone: ["phone", sql`contacts.phone`],
+  company: ["company", sql`contacts.company`],
+  title: ["title", sql`contacts.title`],
+  linkedin: ["linkedinUrl", sql`contacts.linkedin_url`],
 };
 
 /**
@@ -1112,7 +1112,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
     q.neverInteracted
       ? sql`not exists (select 1 from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id and ${hasHappened(I)})`
       : null,
-    ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${MISSING_COLUMN[field]}, '')), '') is null`),
+    ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${shown(...MISSING_COLUMN[field])}, '')), '') is null`),
   ].filter((c): c is SQL => c !== null);
   const where = sql.join(conditions, sql` and `);
   const limit = Math.min(Math.max(q.limit ?? 25, 0), 50);
