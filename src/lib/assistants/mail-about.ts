@@ -88,9 +88,8 @@ export async function mailAbout(userId: string, contactIds: readonly string[]): 
 }
 
 /**
- * Of these people, those merged with somebody: whoever was kept, for as long as the merge stands,
- * and both sides of one that was undone. A merge moves a description, or what it was written from,
- * to another person, and leaves most of the signs of mail behind.
+ * Of these people, whoever was kept in a merge, for as long as it stands, and both sides of one
+ * undone before an undo wrote that on the contacts themselves (`contacts.mergeUndone`).
  */
 async function everMerged(userId: string, ids: string[]): Promise<Set<string>> {
   const db = await getDb();
@@ -106,10 +105,10 @@ async function everMerged(userId: string, ids: string[]): Promise<Set<string>> {
 
 /**
  * Whose description was, or may have been, written from mail. One marked `mail_free` was not. Any
- * other is held for someone on the list, and where nothing says what it was written from:
+ * other is held for someone on the list, and where the signs may be gone:
  * - it names a conversation no longer on file, which may have been the mail;
- * - its person was merged with somebody, which an undone merge marks as 0;
- * - it has no row of its own. Orbit writes one with every description, so this came another way.
+ * - its person was ever merged with somebody, undone or not. A merge moves a description, or what
+ *   it was written from, to another person, and leaves most of the signs of mail behind.
  *
  * Ask this before reading a description. A new one, marked, can be written between the two, and
  * the old words would go out under its mark. `mail` is the list for these people, when it has been
@@ -121,8 +120,7 @@ export async function descriptionsHeldBack(userId: string, contactIds: readonly 
   const rows = await db
     .select({
       id: contacts.id,
-      described: sql<boolean>`coalesce(${contacts.aiSummary}, '') <> ''`,
-      brief: contactBriefs.contactId,
+      mergeUndone: contacts.mergeUndone,
       mailFree: contactBriefs.mailFree,
       basis: contactBriefs.basisInteractionId,
       discussions: contactBriefs.recentDiscussions,
@@ -133,7 +131,7 @@ export async function descriptionsHeldBack(userId: string, contactIds: readonly 
   const marked = new Set(rows.filter((row) => row.mailFree === 1).map((row) => row.id));
   const unmarked = contactIds.filter((id) => !marked.has(id));
   if (!unmarked.length) return new Set();
-  const unsourced = new Set(rows.filter((row) => row.mailFree === 0 || (row.described && !row.brief)).map((row) => row.id));
+  const undone = new Set(rows.filter((row) => row.mergeUndone).map((row) => row.id));
   const named = new Map(rows.map((row) => [row.id, [...(row.basis ? [row.basis] : []), ...(row.discussions ?? []).map((d) => d.interactionId)]]));
   const [{ people }, merged, onFile] = await Promise.all([
     mail ?? mailAbout(userId, unmarked),
@@ -141,5 +139,5 @@ export async function descriptionsHeldBack(userId: string, contactIds: readonly 
     conversationsOf(userId, unmarked.flatMap((id) => named.get(id) ?? [])),
   ]);
   const still = new Set(onFile.map((row) => row.id));
-  return new Set(unmarked.filter((id) => people.has(id) || merged.has(id) || unsourced.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
+  return new Set(unmarked.filter((id) => people.has(id) || merged.has(id) || undone.has(id) || named.get(id)?.some((conversation) => !still.has(conversation))));
 }

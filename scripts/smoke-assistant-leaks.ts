@@ -53,17 +53,25 @@ import { recordMetAtEvent, upsertEventAttendees } from "../src/lib/events/store"
 import { detectJobChanges, loadJobBaseline, recordJobChanges } from "../src/lib/job-changes";
 import { jobCompanyBucketKey, jobCompanyKeys } from "../src/lib/jobs/company-match";
 import { matchJobPostings } from "../src/lib/jobs/matcher";
+import { saveNoteBatch } from "../src/lib/note-batch-save";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { trackRadarOpportunityForUser } from "../src/lib/radar/plays";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool, type ToolSurface } from "../src/lib/tools/registry";
+import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
 const USER = "smoke-assistant-leaks-user";
 const HOUR = 3_600_000;
 const FEED = "smoke-assistant-leaks.feed";
+/** What reading a note gives for a person, with nothing in it but who and what `saveNoteBatch` is told. */
+const PARSED = {
+  company: "Larkspur", role: null, presence: "participant" as const, location: null, email: null, linkedin_url: null, met_at: null, topics: [], action_items: [],
+  follow_up_recommendation: null, follow_up_days: null, relationship_score_suggestion: 3, relevance: null, tags: [], key_facts: [], opportunities: [],
+  implied_next_steps: [], shared_interests: [], suggested_next_message: null, confidence: 0.9, interaction_date: "2026-09-01", low_confidence_fields: [],
+};
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -354,11 +362,11 @@ async function call(name: string, args: unknown, surface: ToolSurface): Promise<
   return JSON.stringify(payload);
 }
 
-/** Every tool on the MCP surface, with real ids, as the JSON an assistant would read. */
-async function runEveryTool(tools: readonly OrbitTool[]): Promise<{ tool: string; text: string }[]> {
+/** Every one of these tools, with real ids, as the JSON an assistant would read. */
+async function runEveryTool(tools: readonly OrbitTool[], surface: ToolSurface = "mcp"): Promise<{ tool: string; text: string }[]> {
   const out: { tool: string; text: string }[] = [];
   for (const tool of tools) {
-    for (const args of argsFor(tool.name)) out.push({ tool: tool.name, text: await call(tool.name, args, "mcp") });
+    for (const args of argsFor(tool.name)) out.push({ tool: tool.name, text: await call(tool.name, args, surface) });
   }
   return out;
 }
@@ -539,6 +547,9 @@ async function main() {
   for (const { tool, text } of answers)
     for (const [kind, marker] of [...neverShared, ["a description written from mail", "CANARY-MAILED"]])
       check(`${tool} never shows ${kind}`, !text.includes(marker), text.slice(0, 300));
+
+  // Orbit's own bookkeeping about a contact, which a row handed over whole would carry.
+  for (const { tool, text } of [...answers, ...(await runEveryTool(tools, "chat"))]) check(`${tool} doesn't say a merge was undone`, !/merge_?undone/i.test(text), text.slice(0, 300));
 
   // --- the tools that hold conversations did return them, only without their words ---------
 
@@ -788,6 +799,28 @@ async function main() {
     check(`${tool} doesn't give old words edited in the panel under the new mark`, !(await gives("mailed", "mcp")));
     check("  and gives an edit where there was never mail", await gives("clean", "mcp"));
     check("  Orbit's chat reads both", (await gives("mailed", "chat")) && (await gives("clean", "chat")));
+  }
+
+  // Neither a Drive import nor the panel writes a row beside the words it saves, so only mail holds them.
+  const NOTE = "Coffee with Described Drive. She runs payments.";
+  const saved = await saveNoteBatch(USER, {
+    sourceText: NOTE, sourceHash: hashSourceNote(NOTE), anchorIso: "2026-09-01", anchorBasis: "note", entryPoint: "capture", commitments: [], mentions: [],
+    participants: [{ notes: NOTE, parsed: { ...PARSED, name: "Described Drive", summary: "CANARY-DRIVE-7Q" }, createReminder: false, relationshipScore: 3, tagNames: [], fillOnly: true }],
+    skipped: { relative: 0, unverifiable: 0, past: 0 },
+  });
+  const panel = await createContactForUser(USER, { fullName: "Described Panel", source: "linkedin" }, QUIETLY);
+  await saveContactFromExtension(USER, { mode: "merge", contactId: panel.id, page: {} as PageContext, fields: { fullName: "Described Panel", aiSummary: "CANARY-PANEL-7Q" } }, () => {});
+  for (const [what, id, words] of [["a Drive import", saved.contactIds[0], "CANARY-DRIVE-7Q"], ["the panel", panel.id, "CANARY-PANEL-7Q"]] as const) {
+    // The description alone: the note it was read from may have the same words, and is shared.
+    const by = async () => {
+      const [found, one, dossier] = [await list("search_contacts", { query: "Described" }), await call("get_contact", { contactId: id }, "mcp"), await call("get_dossier", { contactId: id }, "mcp")];
+      const given = [found.find((r) => r.id === id)?.summary, JSON.parse(one).summary, JSON.parse(dossier).contact.aiSummary];
+      return DESCRIBED_BY.flatMap(([tool], i) => (given[i] === words ? [tool] : [])).join();
+    };
+    check(`a description from ${what} has no row beside it`, !(await db.query.contactBriefs.findFirst({ where: eq(contactBriefs.contactId, id) })));
+    check("  and is given where there was never mail", (await by()) === DESCRIBED_BY.map(([tool]) => tool).join(), await by());
+    await db.insert(interactions).values({ userId: USER, contactId: id, interactionType: "email", source: "gmail_activity", aiSummary: "x", interactionDate: new Date() });
+    check("  and not where there was", (await by()) === "", await by());
   }
 
   const asked = async (query: string) => {

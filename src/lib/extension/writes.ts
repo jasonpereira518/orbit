@@ -159,7 +159,7 @@ export async function saveContactFromExtension(
       await db
         .update(contactBriefs)
         .set({ mailFree: null })
-        .where(and(eq(contactBriefs.contactId, target), eq(contactBriefs.userId, userId), eq(contactBriefs.mailFree, 1)));
+        .where(and(eq(contactBriefs.contactId, target), eq(contactBriefs.userId, userId)));
     }
     await updateContactForUser(userId, target, patch, {
       ...WRITE_OPTIONS,

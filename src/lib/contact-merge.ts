@@ -1115,6 +1115,15 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       `)
     );
 
+    // 1a. Both sides say so on their own row. A description may have been copied from the other, or
+    //     written from their mail, and the record of this merge goes when either of them is deleted.
+    statements.push(
+      tx.execute(sql`
+        UPDATE contacts SET merge_undone = 1
+         WHERE user_id = ${userId} AND id IN (${winnerId}::uuid, ${loserId}::uuid)
+      `)
+    );
+
     // 1b. The winner's own name, when the merge gave it the loser's — and only if nobody has
     //     renamed it since (it still carries exactly the name the loser had).
     const winnerName = repointed[WINNER_NAME_KEY];
@@ -1376,15 +1385,6 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
         `)
       );
     }
-
-    // 3c. A description that isn't marked by now may have been written from the other contact's
-    //     mail while they were one, and nothing else will say so once that contact is deleted.
-    statements.push(
-      tx.execute(sql`
-        UPDATE contact_briefs SET mail_free = 0
-         WHERE contact_id = ${winnerId}::uuid AND user_id = ${userId} AND mail_free IS NULL
-      `)
-    );
 
     // 4. Undo the path compression this merge applied, so an older archive row in the chain
     //    points back at the contact that has just come back.

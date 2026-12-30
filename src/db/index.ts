@@ -208,6 +208,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   priority_level integer NOT NULL DEFAULT 0,
   source text,
   industry text,
+  merge_undone integer,
   constellation_pin text,
   met_context text,
   date_met timestamptz,
@@ -3310,9 +3311,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
 // 267 = contact_briefs.mail_free (the description was written without anything read out of email,
-// so a connected assistant may read it) and user_projects.mail_in_input (the same question about a
-// project). Both nullable with no default: null is "not known", and undoing a merge made before
-// this restores a brief that has no such key. Scanned every remote ref on Dec 30 2026: main holds
+// so a connected assistant may read it), user_projects.mail_in_input (the same question about a
+// project) and contacts.merge_undone (this contact's description may be from another's mail). All
+// nullable with no default: null is "not known", and undoing a merge made before this restores a
+// contact and a brief that have no such key. Scanned every remote ref on Dec 30 2026: main holds
 // 263, the highest branch 266.
 export const SCHEMA_VERSION = 267;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
@@ -6088,6 +6090,7 @@ const alters = [
   // Schema v267: whether anything read out of email went into a description or a project.
   `ALTER TABLE contact_briefs ADD COLUMN IF NOT EXISTS mail_free integer`,
   `ALTER TABLE user_projects ADD COLUMN IF NOT EXISTS mail_in_input integer`,
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merge_undone integer`,
 ];
 
 /**

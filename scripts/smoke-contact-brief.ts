@@ -32,7 +32,7 @@ import {
 } from "../src/db/schema";
 import { syncActionItems } from "../src/lib/action-items";
 import { descriptionsHeldBack } from "../src/lib/assistants/share-data";
-import { mergeContacts } from "../src/lib/contact-merge";
+import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import { SKIP_GATE_TUNING } from "../src/lib/decisions/catalog";
 import type { Engines } from "../src/lib/decisions/engine";
@@ -458,9 +458,14 @@ async function mailPath() {
 
   {
     const id = await neverMailed(false);
-    await mergeContacts(MAILED, id, await person({ fullName: "Noor Haddad" }));
+    const { mergeId } = await mergeContacts(MAILED, id, await person({ fullName: "Noor Haddad" }));
     await rewrite(id);
     expect("nor does being kept in a merge change the words", (await onFile(id)).inputHash === HASHES_BEFORE.full && lastPrompt.includes("(from Stripe)"), lastPrompt);
+    await unmergeContacts(MAILED, mergeId);
+    await unmarked(id);
+    expect("  or having one undone, but an old text is written again", (await descriptionsHeldBack(MAILED, [id])).size === 1 && (await rewrite(id)) > 0);
+    expect("  in the same words", (await onFile(id)).inputHash === HASHES_BEFORE.full && lastPrompt.includes("(from Stripe)"), lastPrompt);
+    expect("  and is shared then", (await descriptionsHeldBack(MAILED, [id])).size === 0);
   }
 
   console.log("\nEach thing mail can leave on a person");

@@ -889,6 +889,11 @@ export const contacts = pgTable(
     source: text("source"),
     industry: text("industry"),
     /**
+     * 1 on both contacts once a merge of theirs is undone (schema 267), and never taken off: their
+     * description may have been written from each other's mail. Only `descriptionsHeldBack` reads it.
+     */
+    mergeUndone: integer("merge_undone"),
+    /**
      * The user's manual override of constellation eligibility: `'in'` forces the contact onto
      * the star chart however little evidence there is, `'out'` keeps them off it however much
      * there is. NULL — the default — means "decide automatically", which
@@ -2145,7 +2150,6 @@ export const contactBriefs = pgTable("contact_briefs", {
   /**
    * 1 when this and `contacts.ai_summary` were written without anything read out of email
    * (`lib/assistants/mail-about.ts`). Null means not known, and `descriptionsHeldBack` decides.
-   * 0 means held whatever else is known: a merge into this contact was undone.
    */
   mailFree: integer("mail_free"),
 });

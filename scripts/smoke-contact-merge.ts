@@ -31,8 +31,6 @@ import {
   recordDuplicateSuggestion,
 } from "../src/lib/contact-merge";
 import { createContactForUser, updateContactForUser } from "../src/lib/contact-writes";
-import type { PageContext } from "../src/lib/extension/contract";
-import { saveContactFromExtension } from "../src/lib/extension/writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { runTool } from "../src/lib/tools/registry";
 
@@ -247,12 +245,13 @@ async function main() {
     );
     check("the contact is back, with its original id", after.length === 1);
     if (after.length === 1) {
-      // Two columns are legitimately not restored verbatim. `updated_at` moves because the
+      // Three columns are legitimately not restored verbatim. `merge_undone` is what the undo
+      // writes on them. `updated_at` moves because the
       // row was just written, and `embedding_stale_at` is deliberately set by the rebuild
       // the unmerge schedules — a restored contact's stored vector describes the merged
       // state and has to be recomputed. Everything else, including columns not declared in
       // schema.ts, must come back exactly.
-      const ignore = new Set(["updated_at", "embedding_stale_at"]);
+      const ignore = new Set(["merge_undone", "updated_at", "embedding_stale_at"]);
       const diffs = Object.keys(before).filter(
         (k) => !ignore.has(k) && JSON.stringify(before[k]) !== JSON.stringify(after[0]!.row[k])
       );
@@ -702,6 +701,7 @@ async function main() {
       return row;
     };
     const held = async (id: string) => (await descriptionsHeldBack(USER, [id])).has(id);
+    const undone = (id: string) => scalar<number | null>(sql`SELECT merge_undone AS v FROM contacts WHERE id = ${id}::uuid`);
 
     await reset();
     {
@@ -728,10 +728,10 @@ async function main() {
       await unmergeContacts(USER, one.mergeId);
       const mixed = await state(kept);
       check(`someone else's description, ${what}, takes the mark and the hash off the one brought back`,
-        mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === 0 && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
+        mixed.summary === "MAIL TEXT" && mixed.brief !== null && mixed.mark === null && mixed.hash === null && (await held(kept)), JSON.stringify(mixed));
       await unmergeContacts(USER, two.mergeId);
       const alone = await state(kept);
-      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === 0 && alone.hash === null, JSON.stringify(alone));
+      check("  and undoing that one too leaves it no less held", alone.summary === null && alone.mark === null && alone.hash === null, JSON.stringify(alone));
     }
 
     await reset();
@@ -750,16 +750,29 @@ async function main() {
       check("  and so does one written while they were merged", JSON.stringify(await state(kept)) === JSON.stringify(written) && written.mark === 1, JSON.stringify(await state(kept)));
     }
 
-    // Merges made before the column was there: the archived description has no such key.
+    // Merges made before the columns were there: the archived contact and description have no such keys.
     await reset();
     {
       const [kept, other] = [await described("Ivy Lee", "At a fair"), await mailed("Ivy Lee")];
       const { mergeId } = await mergeContacts(USER, kept, other);
-      await db.execute(sql`UPDATE contact_merges SET deleted = jsonb_set(deleted, '{contact_briefs}',
+      await db.execute(sql`UPDATE contact_merges SET loser_snapshot = loser_snapshot - 'merge_undone', deleted = jsonb_set(deleted, '{contact_briefs}',
         (SELECT jsonb_agg(b - 'mail_free') FROM jsonb_array_elements(deleted -> 'contact_briefs') b)) WHERE id = ${mergeId}::uuid`);
       await unmergeContacts(USER, mergeId);
       const [back, theirs] = [await state(kept), await state(other)];
-      check("an older merge can still be undone, and neither comes back marked", back.brief !== null && back.mark === 0 && theirs.brief === "MAIL TEXT" && theirs.mark === null, JSON.stringify([back, theirs]));
+      check("an older merge can still be undone, and both come back unmarked", back.brief !== null && back.mark === null && theirs.brief === "MAIL TEXT" && theirs.mark === null, JSON.stringify([back, theirs]));
+      check("  and both contacts say that a merge of theirs was undone", (await undone(kept)) === 1 && (await undone(other)) === 1);
+    }
+
+    await reset();
+    {
+      const [a, b, c] = [await mailed("Ivy Lee"), await newContact({ full_name: "Ivy Lee" }), await newContact({ full_name: "Ivy Lee" })];
+      check("nobody says so from the start", (await undone(a)) === null && (await undone(b)) === null);
+      await unmergeContacts(USER, (await mergeContacts(USER, b, a)).mergeId);
+      const { mergeId } = await mergeContacts(USER, c, a);
+      const kept = await scalar<string | null>(sql`SELECT loser_snapshot ->> 'merge_undone' AS v FROM contact_merges WHERE id = ${mergeId}::uuid`);
+      check("the next merge keeps that with the one merged away, and doesn't give it to the one kept", kept === "1" && (await undone(c)) === null, `${kept} ${await undone(c)}`);
+      await unmergeContacts(USER, mergeId);
+      check("  until it is undone too", (await undone(a)) === 1 && (await undone(c)) === 1);
     }
   }
 
@@ -844,7 +857,7 @@ async function main() {
         const back = await descriptionsHeldBack(USER, ids);
         return ids.map((id) => (back.has(id) ? "held" : "told")).join();
       };
-      check("nobody is held for having no description", (await heldOf(a, b, never)) === "told,told,told", await heldOf(a, b, never));
+      check("nobody is held to begin with", (await heldOf(a, b, never)) === "told,told,told", await heldOf(a, b, never));
       const { mergeId } = await mergeContacts(USER, a, b);
       await describe(a, "Dana paints.");
       await db.execute(sql`UPDATE contact_merges SET user_id = ${OTHER} WHERE id = ${mergeId}::uuid`);
@@ -855,8 +868,13 @@ async function main() {
       for (const id of [a, b]) await describe(id, "Dana paints.");
       check("both sides of an undone merge are held, and nobody else", (await heldOf(a, b, never)) === "held,held,told", await heldOf(a, b, never));
       await db.execute(sql`UPDATE duplicate_suggestions SET reason = 'Dismissed by hand' WHERE user_id = ${USER}`);
+      check("  by what the contacts say alone", (await heldOf(a, b, never)) === "held,held,told", await heldOf(a, b, never));
+      // Undone before an undo wrote that on them.
+      await db.execute(sql`UPDATE contacts SET merge_undone = NULL WHERE user_id = ${USER}`);
       check("  a pair dismissed by hand was never merged", (await heldOf(a, b)) === "told,told", await heldOf(a, b));
-      await db.execute(sql`UPDATE duplicate_suggestions SET reason = 'Merge undone', user_id = ${OTHER} WHERE user_id = ${USER}`);
+      await db.execute(sql`UPDATE duplicate_suggestions SET reason = 'Merge undone' WHERE user_id = ${USER}`);
+      check("  one from an undo was", (await heldOf(a, b, never)) === "held,held,told", await heldOf(a, b, never));
+      await db.execute(sql`UPDATE duplicate_suggestions SET user_id = ${OTHER} WHERE user_id = ${USER}`);
       check("  and another account's pair says nothing", (await heldOf(a, b)) === "told,told", await heldOf(a, b));
     }
 
@@ -879,6 +897,9 @@ async function main() {
             for (const row of rowsOf<{ id: string }>(await db.execute(sql`SELECT id FROM contacts WHERE user_id = ${USER}`))) {
               const by = await toldBy(row.id, "SECRET");
               if (by) told.push(`${when}: ${"ABC"[three.indexOf(row.id)]} by ${by}`);
+              // All three were merged, so each says so itself or is the one kept in a merge that stands.
+              const says = await scalar<boolean>(sql`SELECT merge_undone = 1 OR EXISTS (SELECT 1 FROM contact_merges m WHERE m.winner_contact_id = c.id) AS v FROM contacts c WHERE id = ${row.id}::uuid`);
+              if (!says) told.push(`${when}: nothing says ${"ABC"[three.indexOf(row.id)]} was merged`);
             }
           };
           await look("merged");
@@ -910,6 +931,43 @@ async function main() {
       await checkHeld("text brought back on someone it was never about is held even when the others are deleted", b, "SECRET");
     }
 
+    // The one merged away comes back without its change log, which was all that held its description.
+    const typedOver = async () => {
+      const id = await person({}, { by: "linkedin_export" });
+      await updateContactForUser(USER, id, { title: "Head of SECRET" }, { ...QUIETLY, by: "signature" });
+      await updateContactForUser(USER, id, { title: "Potter" }, { ...QUIETLY, by: "user" });
+      await describe(id, "Dana is Head of SECRET.");
+      return id;
+    };
+    for (const [what, then] of [
+      ["the kept one is merged into a third", async (kept: string) => mergeContacts(USER, await person({}), kept)],
+      ["the kept one is deleted", (kept: string) => deleteContactForUser(USER, kept)],
+    ] as const) {
+      await reset();
+      const [other, kept] = [await typedOver(), await linkedIn()];
+      await checkHeld("a title read in a signature and typed over since", other, "SECRET");
+      await unmergeContacts(USER, (await mergeContacts(USER, kept, other)).mergeId);
+      await checkHeld("  merged away and brought back", other, "SECRET");
+      await then(kept);
+      await checkHeld(`  and when ${what}`, other, "SECRET");
+    }
+
+    await reset();
+    {
+      const [a, b, c] = [await person({}), await person({ title: "Potter" }), await person({})];
+      await email(a);
+      const one = await mergeContacts(USER, b, a);
+      await describe(b, "Dana wrote about SECRET.");
+      const two = await mergeContacts(USER, c, b);
+      await unmergeContacts(USER, one.mergeId);
+      await unmergeContacts(USER, two.mergeId);
+      await deleteContactForUser(USER, c);
+      await checkHeld("one written on the middle one of three, both merges undone and the last one deleted", b, "SECRET");
+      await generateAndStoreContactBrief(USER, b, { force: true, meter: false });
+      const { summary } = await scalarRow<{ summary: string }>(sql`SELECT ai_summary AS summary FROM contacts WHERE id = ${b}::uuid`);
+      check("  written again, it is told, without those words", !summary.includes("SECRET") && (await toldBy(b, summary)) === EVERY, `${summary} ${await toldBy(b, summary)}`);
+    }
+
     await reset();
     {
       const [kept, other] = [await person({ title: "Potter" }), await person({})];
@@ -919,13 +977,6 @@ async function main() {
       await checkHeld("one written while they were merged, before the marks", kept, "SECRET");
       await unmergeContacts(USER, mergeId);
       await checkHeld("  held after the undo too, when the email has gone back", kept, "SECRET");
-      const fields = { fullName: "Dana Reyes", aiSummary: "Dana wrote about SECRET, edited." };
-      await saveContactFromExtension(USER, { mode: "merge", contactId: kept, page: {} as PageContext, fields }, () => {});
-      // Undone before an undo wrote that on the description itself.
-      const mark = await scalar<number | null>(sql`SELECT mail_free AS v FROM contact_briefs WHERE contact_id = ${kept}::uuid`);
-      await db.execute(sql`UPDATE contact_briefs SET mail_free = NULL WHERE contact_id = ${kept}::uuid`);
-      await checkHeld("  by the record of the undo alone", kept, "SECRET");
-      await db.execute(sql`UPDATE contact_briefs SET mail_free = ${mark}::integer WHERE contact_id = ${kept}::uuid`);
       await deleteContactForUser(USER, other);
       await checkHeld("  and when the other one is deleted, which takes the record of the merge along", kept, "SECRET");
       await generateAndStoreContactBrief(USER, kept, { force: true, meter: false });
