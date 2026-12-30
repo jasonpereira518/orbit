@@ -23,9 +23,8 @@ optimized one ([FINAL_BENCHMARKS.md](FINAL_BENCHMARKS.md)); this run was used to
 
 - **Not production.** No Clerk, no Neon, no pgvector, no AI provider, no Vercel cold start. The 20 ms per
   statement is an assumption, so compare before with after; do not read them as what a user sees.
-- **Lab, not field.** LCP, CLS and blocking time come from the browser during scripted visits. INP is
-  the longest scripted interaction, a stand-in for the field metric. Real visitors' numbers are at
-  `/admin/analytics`.
+- **Lab, not field.** LCP, CLS and blocking time come from the browser during scripted visits. Real
+  visitors' numbers are at `/admin/analytics`.
 - **One shared computer.** A dev server from other work used about 7 GB of memory during the second half
   of the page loads at 500 contacts. This is why the final comparison alternates the two versions.
 - **Small samples outside the main tier.** 30 runs for desktop at 500 contacts, 10 on mobile and for new
@@ -37,6 +36,8 @@ optimized one ([FINAL_BENCHMARKS.md](FINAL_BENCHMARKS.md)); this run was used to
   made pages look far slower than on HTTP/2. Discarded, kept in [`raw/superseded-http1/`](raw/superseded-http1).
 - The search step failed at 2,000 and 10,000 contacts because the script could not read rows that were
   off screen. The script was wrong, not the search. Those numbers come from the final run.
+- The slowest interaction of a session (a stand-in for INP) was read after a page load had erased it, so
+  these runs have none. It is in the final run, for both versions.
 - 4 of 1,160 page loads were lost, most likely because the front reused a connection the server had
   just closed. The front was fixed; the losses are counted as errors below.
 

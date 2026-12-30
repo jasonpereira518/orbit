@@ -1,0 +1,112 @@
+Seeding 340 people...
+Asking 120 questions, 1 round(s)...
+
+Overall (120 questions)
+                          today      new
+  best person first       0.567    0.908
+  nDCG@10                 0.632    0.943
+  found in 12             0.677    0.957
+
+Time and database work per search
+                          today      new
+  median ms                12.2     12.6
+  p95 ms                   18.4     19.2
+  statements (most)           4        3
+
+name (15 questions)
+                          today      new
+  best person first       1.000    1.000
+  nDCG@10                 1.000    1.000
+  found in 12             1.000    1.000
+
+org (15 questions)
+                          today      new
+  best person first       0.733    1.000
+  nDCG@10                 0.855    1.000
+  found in 12             0.917    1.000
+
+conditions (15 questions)
+                          today      new
+  best person first       0.600    0.933
+  nDCG@10                 0.683    0.957
+  found in 12             0.790    1.000
+
+topic (15 questions)
+                          today      new
+  best person first       0.533    0.867
+  nDCG@10                 0.624    0.915
+  found in 12             0.683    0.950
+
+synonym (15 questions)
+                          today      new
+  best person first       0.067    0.933
+  nDCG@10                 0.162    0.927
+  found in 12             0.233    0.933
+
+notes (15 questions)
+                          today      new
+  best person first       0.733    0.867
+  nDCG@10                 0.760    0.943
+  found in 12             0.783    0.989
+
+context (15 questions)
+                          today      new
+  best person first       0.200    0.733
+  nDCG@10                 0.309    0.872
+  found in 12             0.344    0.852
+
+tie (15 questions)
+                          today      new
+  best person first       0.667    0.933
+  nDCG@10                 0.663    0.933
+  found in 12             0.667    0.933
+
+Best person not first
+  t-org-5 "people who used to work at Spotify"  today: erik@spotify.example, new: right
+  t-org-6 "anyone at Morgan Reed?"  today: morgan@lakeshore.example, new: right
+  t-org-10 "Clemson grads"  today: nobody, new: right
+  t-conditions-1 "fintech people in New York"  today: amelia@nyt.example, new: right
+  t-conditions-2 "product managers in New York"  today: amelia@nyt.example, new: right
+  t-conditions-3 "angel or venture investors in health tech"  today: d061@distractor.example, new: right
+  t-conditions-4 "engineers at AI companies"  today: hana@notion.example, new: right
+  t-conditions-6 "marketers who launched a card product"  today: dev@plaid.example, new: mateo@sunpeel.example
+  t-topic-1 "who knows about payments infrastructure?"  today: right, new: tom@datadog.example
+  t-topic-2 "anyone working on recommender systems or ML?"  today: d106@distractor.example, new: right
+  t-topic-4 "investors who focus on fintech"  today: dev@plaid.example, new: right
+  t-topic-5 "a recruiter for senior engineering roles"  today: beatrix@thistledown.example, new: right
+  t-topic-8 "recruiters"  today: nobody, new: right
+  t-synonym-1 "someone who can help me hire site reliability engineers"  today: elena@bluefin.example, new: right
+  t-synonym-2 "journalists covering technology"  today: nobody, new: right
+  t-synonym-3 "VCs investing in healthcare AI"  today: d151@distractor.example, new: right
+  t-synonym-4 "reporters who write about tech policy"  today: tom@datadog.example, new: right
+  t-synonym-5 "ML engineer"  today: nobody, new: right
+  t-synonym-6 "who works on RAG"  today: anselm@halbmond.example, new: right
+  t-synonym-7 "people in the Bay Area"  today: nobody, new: right
+  t-synonym-8 "a headhunter in San Francisco"  today: sam@anthropic.example, new: right
+  t-synonym-9 "someone who tests software for a living"  today: d271@distractor.example, new: right
+  t-synonym-10 "who could build me a bookcase?"  today: nobody, new: right
+  t-notes-7 "who brews their own beer?"  today: nobody, new: right
+  t-context-2 "who should I talk to about design?"  today: lena@figma.example, new: right
+  t-context-3 "which investor should I pitch?"  today: nobody, new: right
+  t-context-4 "which investor should I pitch?"  today: nobody, new: right
+  t-context-5 "who can I ask about AI?"  today: d010@distractor.example, new: sam@anthropic.example
+  t-context-6 "who can I ask about AI?"  today: d010@distractor.example, new: right
+  t-context-7 "who should I meet in New York?"  today: amelia@nyt.example, new: right
+  t-context-9 "who should I see in Denver?"  today: d168@distractor.example, new: d114@distractor.example
+  t-context-10 "who should I see in Denver?"  today: d168@distractor.example, new: right
+  t-tie-4 "Rice alumni"  today: nobody, new: right
+  t-tie-7 "my dog is limping, who can I ask?"  today: nobody, new: right
+
+Tuning questions (80 questions)
+                          today      new
+  best person first       0.588    0.950
+  nDCG@10                 0.663    0.965
+  found in 12             0.709    0.956
+
+Held-back questions (40 questions)
+                          today      new
+  best person first       0.525    0.825
+  nDCG@10                 0.570    0.901
+  found in 12             0.613    0.960
+
+Scores written to C:/JASON/College/Projects/orbit/.claude/worktrees/perf-audit/.data/raw/final/ai-opt/eval-search.json

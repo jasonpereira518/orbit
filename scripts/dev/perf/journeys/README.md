@@ -35,6 +35,8 @@ node scripts/dev/perf/journeys/bench.mjs --suite=loads --targets=base=4101,opt=4
 node scripts/dev/perf/journeys/report.mjs work.json --compare=base,opt --gate=5
 ```
 
+To look closer at one result, add `--runs=24` and `--pages=/contacts,/graph` to a single stage.
+
 `--gate=5` exits non-zero when a workflow is more than 5% slower and the difference is not noise.
 Keep the machine idle while it runs, and never run two benches at once.
 
@@ -46,6 +48,8 @@ Keep the machine idle while it runs, and never run two benches at once.
 | `bench.mjs --suite=work` | one returning person's session, 33 timed steps |
 | `suite.mjs` | all stages of the audit; halfway through each, the builds swap servers, because the first and second server were not equally fast |
 | `newuser.mjs` | a new person's first session on an empty account, one server per run |
+| `ai.mjs` | a chat answer through the production server: first word and whole answer, with a stand-in provider (needs `serve.mjs --ai=1` and `latency/mock-providers.mjs`) |
+| `trace.mjs` | waterfall, screenshots and a Playwright trace of three slow workflows; for looking, not for timing |
 | `report.mjs` | spread per step, or before/after with a bootstrap interval |
 
 ## What to keep in mind
