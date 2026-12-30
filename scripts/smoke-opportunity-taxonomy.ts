@@ -64,7 +64,7 @@ console.log("\nvocabulary");
 
 // 2. Statuses, and the open subset the mirror and the job matcher both read.
 {
-  const values = OPPORTUNITY_STATUSES.map((s) => s.value);
+  const values: string[] = OPPORTUNITY_STATUSES.map((s) => s.value);
   check("statuses are unique", new Set(values).size === values.length);
   check("  open subset is a subset", OPEN_OPPORTUNITY_STATUSES.every((s) => values.includes(s)));
   check("  'open' is open", isOpenOpportunityStatus("open"));
@@ -72,6 +72,10 @@ console.log("\nvocabulary");
   check("  'landed' is not open", !isOpenOpportunityStatus("landed"));
   check("  'dismissed' is not open", !isOpenOpportunityStatus("dismissed"));
   check("  an unknown status is not open", !isOpenOpportunityStatus("banana"));
+  check("Orbit's own closings are not open", !isOpenOpportunityStatus("withdrawn") && !isOpenOpportunityStatus("expired"));
+  check("  have names a person can read", opportunityStatusLabel("withdrawn") === "Taken back" && opportunityStatusLabel("expired") === "Expired");
+  check("  survive a round trip", normalizeOpportunityStatus("withdrawn") === "withdrawn" && normalizeOpportunityStatus("expired") === "expired");
+  check("  and are not on the list people pick from", !values.includes("withdrawn") && !values.includes("expired"));
   check("job signal kinds are real kinds", JOB_SIGNAL_KINDS.every((k) => isOpportunityKind(k)));
 }
 

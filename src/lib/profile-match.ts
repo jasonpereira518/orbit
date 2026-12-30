@@ -13,8 +13,7 @@
  * Pure. Covered by scripts/smoke-profile-match.ts.
  */
 import type { WebSource } from "@/lib/ai";
-import { companyFamilyRoot } from "@/lib/company-family";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { employerKey } from "@/lib/company-family";
 import { linkedinSlug } from "@/lib/duplicates";
 import { companyFromEmail } from "@/lib/guest-profiles";
 import { compareNames } from "@/lib/names/compare";
@@ -25,8 +24,6 @@ export function citedLinkedInUrl(url: unknown, sources: Pick<WebSource, "url">[]
   if (!slug) return null;
   return sources.some((s) => linkedinSlug(s.url) === slug) ? `https://www.linkedin.com/in/${slug}` : null;
 }
-
-const orgKey = (v: string | null | undefined) => (v?.trim() ? (companyFamilyRoot(v) ?? normalizeCompanyKey(v)) : "");
 
 /**
  * A full name and an employer or school to search with: worth a search without a profile URL.
@@ -44,10 +41,10 @@ export function corroborates(
 ): boolean {
   const relation = compareNames(contact.fullName, answer.name);
   if (relation !== "same" && relation !== "variant") return false;
-  const known = new Set([orgKey(contact.company), orgKey(companyFromEmail(contact.email))].filter(Boolean));
-  const school = orgKey(contact.school);
+  const known = new Set([employerKey(contact.company), employerKey(companyFromEmail(contact.email))].filter(Boolean));
+  const school = employerKey(contact.school);
   return answer.experiences.some((e) => {
-    const key = orgKey(e.organization);
+    const key = employerKey(e.organization);
     if (!key) return false;
     return e.kind === "education" ? key === school : known.has(key);
   });

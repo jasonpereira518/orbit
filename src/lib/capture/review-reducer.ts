@@ -20,6 +20,7 @@ import {
   planNameKey,
   planReminders,
   shouldCreateFollowUp,
+  whoIsNamed,
   type PlannedReminder,
   type ReminderPlanCommitment,
   type ReminderPlanParticipant,
@@ -437,6 +438,24 @@ export function reminderFactsFor(
   };
 }
 
+/**
+ * A name the notes used → the name that person's card is saved under: "Priya" on a card since
+ * renamed "Priya Raman". The save ties reminders to people by it. Left-out cards count too, so
+ * what was theirs lands on no namesake. `picked` is who the user chose for the reminder instead.
+ */
+export function savedNames(items: readonly BulkNotePersonPreview[], decisions: CaptureDecisions | null | undefined) {
+  const people = peopleDecisions(decisions);
+  const read = items.map((item) => item.parsed.name);
+  const saved = items.map((item) => people[item.key]?.edits?.name?.trim() || item.parsed.name);
+  return (inNotes: string | null, picked?: string | null): string | null => {
+    if (picked && saved.some((name) => planNameKey(name) === planNameKey(picked))) return picked;
+    const name = picked || inNotes;
+    const hits = whoIsNamed(read, name);
+    if (hits.length > 1) return null;
+    return hits.length ? saved[hits[0]] ?? null : name;
+  };
+}
+
 /** Every reminder a save of this job would write, given the dated suggestions still ticked. */
 export function plannedCaptureReminders(
   result: Pick<CaptureJobResult, "items" | "anchorIso">,
@@ -461,10 +480,9 @@ export function followUpReasons(
   planned: readonly PlannedReminder[]
 ): Array<{ name: string; line: string }> {
   const followUps = new Set(planned.filter((p) => p.kind === "follow_up").map((p) => p.contactKey));
-  return acceptedPeople(result.items, decisions).flatMap(({ item, decision }) => {
+  return acceptedPeople(result.items, decisions).flatMap(({ item, decision }, i) => {
     const facts = reminderFactsFor(item, decision);
-    const key = planNameKey(facts.name);
-    if (!facts.createReminder || !facts.name || !key || !followUps.has(key)) return [];
+    if (!facts.createReminder || !facts.name || !followUps.has(String(i))) return [];
     const line = item.parsed.follow_up_recommendation
       ? "Your notes asked for a follow-up"
       : `You marked this a real conversation, so Orbit set a follow-up in ${facts.followUpDays} days`;

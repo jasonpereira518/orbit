@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { Play } from "lucide-react";
@@ -15,10 +15,17 @@ const PREVIEW = "/landing/trailer/orbit-trailer-preview.mp4";
 const STILL = "/landing/trailer/orbit-trailer-still.jpg";
 const CAPTIONS = "/landing/trailer/orbit-trailer-en.vtt";
 
+export type LandingTrailerHandle = {
+  /** Opens the player and starts it; focus returns to `trigger` on close. */
+  open: (trigger: HTMLElement) => void;
+};
+
 export function LandingTrailer({
+  ref,
   children,
   reducedMotion,
 }: {
+  ref?: Ref<LandingTrailerHandle>;
   children: ReactNode;
   reducedMotion: boolean;
 }) {
@@ -107,6 +114,9 @@ export function LandingTrailer({
     setMediaActive(true);
     playTrailer(true);
   }
+
+  // The hero's Watch demo button opens this same player (watch-demo-button.tsx).
+  useImperativeHandle(ref, () => ({ open: openPlayer }));
 
   function closePlayer() {
     clearTimeout(overlayTimer.current);

@@ -171,9 +171,13 @@ run(async () => {
     await addContacts(offHost, 13, `https://example.com/in/${offHost}`);
     await db.insert(linkedinAvatars).values({ slug: hasRow, imageUrl: `${BLOB}/avatars-shared/keep.jpg`, source: "unavatar" });
 
-    // Room for one lookup above the reserve: the fill must stop there, not run the allowance dry.
+    // Room for one Unavatar lookup above the reserve, and Microlink already at reserve:
+    // the fill must stop right after A, not run either allowance below its reserve.
     const sharedLimit = RATE_LIMITS.avatarSourceShared.limit;
-    await db.insert(rateLimitBuckets).values({ bucket: "avatarSource.shared:unavatar", windowStartedAt: new Date(), count: sharedLimit - SHARED_FILL_RESERVE - 1 });
+    await db.insert(rateLimitBuckets).values([
+      { bucket: "avatarSource.shared:unavatar", windowStartedAt: new Date(), count: sharedLimit - SHARED_FILL_RESERVE - 1 },
+      { bucket: "avatarSource.shared:microlink", windowStartedAt: new Date(), count: sharedLimit - SHARED_FILL_RESERVE },
+    ]);
     unavatarAsked.length = 0;
     microlinkAsked.length = 0;
     const first = await fillSharedAvatars();
@@ -187,6 +191,7 @@ run(async () => {
     check("the system id in a bucket key is a hash, not the slug", keys.length > 0 && keys.every((k) => !k.includes(P)), JSON.stringify(keys));
 
     await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarSource.shared:unavatar"));
+    await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarSource.shared:microlink"));
     await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarFill:daily"));
     await db.insert(rateLimitBuckets).values({ bucket: "avatarFill:daily", windowStartedAt: new Date(), count: RATE_LIMITS.avatarFill.limit });
     unavatarAsked.length = 0;
@@ -194,14 +199,17 @@ run(async () => {
     check("the fill's own daily cap stops it before any lookup", capped.deferred && capped.found === 0 && unavatarAsked.length === 0, JSON.stringify(capped));
     await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarFill:daily"));
 
-    await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarSource.shared:unavatar"));
+    // Also prove independent sources: Microlink exhausted must NOT block Unavatar.
+    await db.insert(rateLimitBuckets).values({ bucket: "avatarSource.shared:microlink", windowStartedAt: new Date(), count: sharedLimit - SHARED_FILL_RESERVE });
     unavatarAsked.length = 0;
+    microlinkAsked.length = 0;
     // Bounded to the two slugs this check is about: other smokes sharing the database can leave
     // LinkedIn contacts behind, and an unbounded run spends the allowance on them and defers.
     const second = await fillSharedAvatars(2);
     const order = mine().filter((s) => s === "fill-b" || s === "fill-c");
-    check("the next run takes the next-most-shared", JSON.stringify(order) === JSON.stringify(["fill-b", "fill-c"]) && !second.deferred && second.found >= 2, JSON.stringify({ second, order }));
+    check("the next run takes the next-most-shared even while Microlink is exhausted", JSON.stringify(order) === JSON.stringify(["fill-b", "fill-c"]) && !second.deferred && second.found >= 2 && microlinkAsked.filter((u) => u.includes(P)).length === 0, JSON.stringify({ second, order, microlinkAsked }));
     check("…and A, already filled, is not looked up again", !mine().includes("fill-a"));
+    await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, "avatarSource.shared:microlink"));
 
     console.log("\nOrphan sweep");
     const shared = `${P}shared`;

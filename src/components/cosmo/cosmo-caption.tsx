@@ -66,7 +66,7 @@ export function CosmoCaption() {
   const said = shown ? captionTail(plainSpeech(shown.text), shown.count) : "";
   if (!said && !lastUser) return null;
   return (
-    <div data-cosmo-caption className="pointer-events-auto w-full rounded-2xl border border-border/70 bg-card px-3 py-2 text-sm shadow-lg">
+    <div data-cosmo-caption className="pointer-events-auto w-full panel px-3 py-2 text-sm shadow-lg">
       {lastUser && <p className="truncate text-xs text-muted-foreground">You: {plainSpeech(lastUser)}</p>}
       {said && (
         <p className="line-clamp-2 text-foreground" data-cut={shown?.cut || undefined}>

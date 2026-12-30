@@ -11,7 +11,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { noteQuery } from "@/lib/query-counter";
-import { RELATED_SQL_LOWER } from "@/lib/related-contacts";
+import { RELATED_SQL_LOWER } from "@/lib/related-contacts-sql";
 import { AI_DERIVED_SOURCE, EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { sha256Hex } from "@/lib/crypto";
 import { randomUUID } from "node:crypto";
@@ -203,6 +203,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   profile_image_url text,
   profile_image_checked_at timestamp,
   profile_image_source text,
+  profile_image_due_at timestamptz,
+  profile_image_misses integer NOT NULL DEFAULT 0,
   relationship_score integer NOT NULL DEFAULT 2,
   priority_level integer NOT NULL DEFAULT 0,
   source text,
@@ -926,6 +928,8 @@ CREATE TABLE IF NOT EXISTS chat_threads (
   stopped_turn_id text,
   pending_steer jsonb,
   pinned_at timestamptz,
+  archived_at timestamptz,
+  temporary_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -1738,18 +1742,24 @@ CREATE TABLE IF NOT EXISTS linkedin_avatars (
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
 CREATE INDEX IF NOT EXISTS linkedin_avatars_resolved_at_idx ON linkedin_avatars(resolved_at);
+CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS email_avatars (
   email_hash text PRIMARY KEY,
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
+CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS public_work_history (
   slug text PRIMARY KEY,
   answer jsonb,
@@ -3286,7 +3296,19 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // 258 = contacts.name_pronunciation (jsonb, nullable): Orbit's guess at how Cosmo should say the
 // name (Cosmo name pronunciation). Built as 253; renumbered to 258 on Dec 19 2026 when main
 // reached 257. Scanned every remote ref that day: none above 257.
-export const SCHEMA_VERSION = 258;
+// 261 = constellation_versions and its row triggers on contacts, contact_tags, tags,
+// contact_touch_counts, user_goals and user_settings: a per-user counter the constellation's
+// focus refetch compares instead of re-reading the network. Built as 259; renumbered to 261 on
+// Dec 20 2026 before merging. Scanned every remote ref that day: main holds 258, open branches
+// hold 259 (claude/privacy-cancel-billing-on-delete) and 260 (claude/privacy-deletion-tombstones).
+// 262 = avatar refresh cadence & exponential miss backoff: contacts.profile_image_due_at /
+// profile_image_misses, linkedin_avatars / email_avatars next_check_at / check_misses, plus
+// partial due indexes.
+// 263 = chat_threads.archived_at (a chat archived out of the history list) and
+// chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
+// this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
+// Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
+export const SCHEMA_VERSION = 263;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3494,6 +3516,128 @@ const TOUCH_COUNT_DDL = [
      WHERE notes IS NOT NULL AND btrim(notes) <> ''`,
 ];
 
+/**
+ * Every `contacts` column the constellation payload is built from (`loadGraphData` and the SQL
+ * it shares in `constellation-sql.ts` and `contact-avatar-sql.ts`). An UPDATE that changes none
+ * of them leaves the chart as it was, so it does not move the version. `linkedin_slug` is not
+ * listed: it is generated from `linkedin_url`, which is. `smoke-constellation-version` fails if
+ * the graph starts reading a column missing here.
+ */
+export const CONSTELLATION_CONTACT_COLUMNS = [
+  // First: a closeness recalibration writes only rows whose breakdown changed, so the WHEN
+  // clause below is decided by its first comparison for every row of that bulk update.
+  "closeness_breakdown",
+  "full_name",
+  "preferred_name",
+  "company",
+  "school",
+  "industry",
+  "title",
+  "relationship_score",
+  "last_interaction_at",
+  "next_follow_up_at",
+  "constellation_pin",
+  "stated_closeness",
+  "priority_level",
+  "ai_summary",
+  "key_facts",
+  "email",
+  "linkedin_url",
+  "profile_image_source",
+  // Compared through what the chart can see, not byte for byte: an inline image is up to 120 KB
+  // and the chart only ever shows its owner-only route, and notes only as "has notes".
+  "profile_image_url",
+  "notes",
+] as const;
+
+const constellationAvatarKey = (row: string) =>
+  `(CASE WHEN substr(${row}.profile_image_url, 1, 11) = 'data:image/' THEN 'data:image/' ELSE ${row}.profile_image_url END)`;
+const constellationHasNotes = (row: string) => `(${row}.notes IS NOT NULL AND btrim(${row}.notes) <> '')`;
+const CONSTELLATION_CONTACT_UPDATE_OF = CONSTELLATION_CONTACT_COLUMNS.join(", ");
+const CONSTELLATION_CONTACT_CHANGED = [
+  ...CONSTELLATION_CONTACT_COLUMNS.filter((c) => c !== "profile_image_url" && c !== "notes").map(
+    (c) => `OLD.${c} IS DISTINCT FROM NEW.${c}`
+  ),
+  `${constellationAvatarKey("OLD")} IS DISTINCT FROM ${constellationAvatarKey("NEW")}`,
+  `${constellationHasNotes("OLD")} IS DISTINCT FROM ${constellationHasNotes("NEW")}`,
+].join(" OR ");
+
+/**
+ * `constellation_versions`: a per-user counter that moves whenever anything the constellation
+ * draws changes, so a refetch can ask "has it changed?" for the price of one row
+ * (`refreshGraphData`) instead of re-reading the network.
+ *
+ * Kept by the database rather than by the app's writers: the graph is built from contacts, tags,
+ * interaction tallies, goals and settings, written from dozens of places, and a counter any one
+ * of them forgot would leave a chart silently stale. Its own counter rather than
+ * `closeness_cohorts.dirty_seq`, because marking the cohort dirty also schedules a closeness
+ * recalibration, which an edit to a follow-up date has no business causing.
+ *
+ * Row triggers with `UPDATE OF` and `WHEN`, so an update that touches nothing the chart reads
+ * (an embedding, an avatar probe) never fires. `orbit_constellation_bump` moves a user's
+ * counter at most once per transaction (a transaction-local setting remembers it), so a bulk
+ * write of 500 contacts or a whole recalibration is one upsert, not 500.
+ */
+const CONSTELLATION_VERSION_DDL = [
+  // Two columns the triggers below name that the base DDL template does not create (the `alters`
+  // list and `ensureColumn` add them, and both run before this list in every real migration).
+  // Restated here, exactly as there, so this list stands on the template alone, the way
+  // `smoke-scale-schema` applies it.
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS stated_closeness integer`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS social_links jsonb DEFAULT '{}'`,
+  `CREATE TABLE IF NOT EXISTS constellation_versions (
+     user_id text PRIMARY KEY,
+     seq bigint NOT NULL DEFAULT 0,
+     changed_at timestamptz NOT NULL DEFAULT now()
+   )`,
+  `CREATE OR REPLACE FUNCTION orbit_constellation_bump(uid text) RETURNS void LANGUAGE plpgsql AS $f$
+   BEGIN
+     IF uid IS NULL OR current_setting('orbit.constellation_bumped', true) = uid THEN
+       RETURN;
+     END IF;
+     INSERT INTO constellation_versions AS v (user_id, seq, changed_at) VALUES (uid, 1, now())
+     ON CONFLICT (user_id) DO UPDATE SET seq = v.seq + 1, changed_at = now();
+     PERFORM set_config('orbit.constellation_bumped', uid, true);
+   END $f$`,
+  `CREATE OR REPLACE FUNCTION orbit_constellation_user_row() RETURNS trigger LANGUAGE plpgsql AS $f$
+   BEGIN
+     IF TG_OP = 'DELETE' THEN
+       PERFORM orbit_constellation_bump(OLD.user_id);
+     ELSE
+       PERFORM orbit_constellation_bump(NEW.user_id);
+     END IF;
+     RETURN NULL;
+   END $f$`,
+  // contact_tags has no user_id of its own. A link deleted with its contact finds no contact
+  // here and moves nothing; the contact's own delete already did.
+  `CREATE OR REPLACE FUNCTION orbit_constellation_contact_tag() RETURNS trigger LANGUAGE plpgsql AS $f$
+   BEGIN
+     PERFORM orbit_constellation_bump((SELECT user_id FROM contacts WHERE id =
+       CASE WHEN TG_OP = 'DELETE' THEN OLD.contact_id ELSE NEW.contact_id END));
+     RETURN NULL;
+   END $f$`,
+  `CREATE OR REPLACE TRIGGER contacts_constellation_write AFTER INSERT OR DELETE ON contacts
+     FOR EACH ROW EXECUTE FUNCTION orbit_constellation_user_row()`,
+  `CREATE OR REPLACE TRIGGER contacts_constellation_update
+     AFTER UPDATE OF ${CONSTELLATION_CONTACT_UPDATE_OF} ON contacts
+     FOR EACH ROW WHEN (${CONSTELLATION_CONTACT_CHANGED})
+     EXECUTE FUNCTION orbit_constellation_user_row()`,
+  `CREATE OR REPLACE TRIGGER contact_tags_constellation AFTER INSERT OR DELETE ON contact_tags
+     FOR EACH ROW EXECUTE FUNCTION orbit_constellation_contact_tag()`,
+  `CREATE OR REPLACE TRIGGER tags_constellation_rename AFTER UPDATE OF name ON tags
+     FOR EACH ROW WHEN (OLD.name IS DISTINCT FROM NEW.name)
+     EXECUTE FUNCTION orbit_constellation_user_row()`,
+  // Itself trigger-kept from interactions, so a logged, synced or deleted interaction counts.
+  `CREATE OR REPLACE TRIGGER contact_touch_counts_constellation
+     AFTER INSERT OR UPDATE OR DELETE ON contact_touch_counts
+     FOR EACH ROW EXECUTE FUNCTION orbit_constellation_user_row()`,
+  `CREATE OR REPLACE TRIGGER user_goals_constellation AFTER INSERT OR UPDATE OR DELETE ON user_goals
+     FOR EACH ROW EXECUTE FUNCTION orbit_constellation_user_row()`,
+  `CREATE OR REPLACE TRIGGER user_settings_constellation AFTER UPDATE OF social_links ON user_settings
+     FOR EACH ROW WHEN (OLD.social_links IS DISTINCT FROM NEW.social_links)
+     EXECUTE FUNCTION orbit_constellation_user_row()`,
+];
+
 export const SCALE_DDL: string[] = [
   `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS orbit_voice_enabled boolean DEFAULT false`,
   `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS orbit_voice_changed_at timestamptz`,
@@ -3680,6 +3824,7 @@ export const SCALE_DDL: string[] = [
   `ALTER TABLE closeness_cohorts ADD COLUMN IF NOT EXISTS recalc_lease_until timestamptz`,
 
   ...TOUCH_COUNT_DDL,
+  ...CONSTELLATION_VERSION_DDL,
 
   // --- Indexes ---------------------------------------------------------------------
   //
@@ -3707,6 +3852,9 @@ export const SCALE_DDL: string[] = [
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pending_steer jsonb`,
   // v215: pinned conversations. See `pinThread`.
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
+  // v263: archived and temporary chats. See `archiveThread` and `TEMPORARY_CHAT_MS`.
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS archived_at timestamptz`,
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS temporary_until timestamptz`,
   // v216: files attached to a chat question. See `@/lib/chat-attachments`.
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments jsonb`,
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_turn_id text`,
@@ -3838,12 +3986,11 @@ export const SCALE_DDL: string[] = [
      ON contact_profiles(user_id, contact_id)`,
   `CREATE INDEX IF NOT EXISTS contact_experiences_contact_idx
      ON contact_experiences(user_id, contact_id, sort_index)`,
-  // "Who has ever worked at X". Read by experienceArm in src/lib/hybrid-search.ts -- but
+  // "Who has ever worked at X". Read by wordsArm in src/lib/search-words-arm.ts -- but
   // for its LEADING COLUMN ONLY: EXPLAIN over 60k rows across 120 tenants shows a bitmap
   // index scan whose Index Cond is user_id alone, scoping the scan to one tenant, after
-  // which the organization patterns are applied as a post-index filter. The arm ORs
-  // word-boundary patterns (leading wildcard, unindexable) with its exact/prefix tiers,
-  // and that disjunction is what stops the second column from being used.
+  // which the organization patterns are applied as a post-index filter. They start with a
+  // wildcard, and that is what stops the second column from being used.
   //
   // It is NOT read by experienceExists in filterCondition, despite an earlier comment here
   // saying so: Postgres hashes that correlated subquery into a SubPlan and seq-scans
@@ -4912,6 +5059,12 @@ export function rowsOf<T>(result: unknown): T[] {
   return ((result as { rows?: T[] } | null)?.rows ?? []);
 }
 
+/** Postgres unique_violation, as either driver (PGlite, Neon) surfaces it, cause included. */
+export function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
+
 export function isPgvectorAvailable() {
   return Boolean(globalForDb.orbitPgvector);
 }
@@ -4945,12 +5098,14 @@ export function neonClient() {
  * search just falls back for that row.
  */
 export async function backfillEmbeddingVectors(
-  sql: ReturnType<typeof neon>,
-  limit = 500
+  sql: Pick<ReturnType<typeof neon>, "query">,
+  limit = 500,
+  /** Spliced in as an identifier, so a closed union: the two tables that have the column. */
+  table: "contact_embeddings" | "memory_chunks" = "contact_embeddings"
 ) {
   const result = await sql.query(
     `SELECT id, embedding
-     FROM contact_embeddings
+     FROM ${table}
      WHERE embedding_vector IS NULL
        AND embedding IS NOT NULL
      LIMIT ${Number(limit) || 500}`
@@ -4974,7 +5129,7 @@ export async function backfillEmbeddingVectors(
     .join(", ");
   try {
     await sql.query(
-      `UPDATE contact_embeddings AS ce
+      `UPDATE ${table} AS ce
        SET embedding_vector = v.vec
        FROM (VALUES ${tuples}) AS v(id, vec)
        WHERE ce.id = v.id`,
@@ -4993,7 +5148,7 @@ export async function backfillEmbeddingVectors(
     try {
       const literal = formatVectorLiteral(row.embedding);
       await sql.query(
-        `UPDATE contact_embeddings
+        `UPDATE ${table}
          SET embedding_vector = $1::vector
          WHERE id = $2`,
         [literal, row.id]
@@ -5910,6 +6065,20 @@ const alters = [
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS needs jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS offers jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS dossier_hash text`,
+  // Schema v262: avatar refresh cadence, exponential miss backoff, and partial due indexes.
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_due_at timestamptz`,
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS contacts_avatar_due_idx ON contacts(user_id, profile_image_due_at) WHERE profile_image_source IS DISTINCT FROM 'upload'`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  // One-time seed of due dates for already-checked rows (NULL remains "due immediately").
+  `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
+  `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
 ];
 
 /**
