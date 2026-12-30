@@ -73,6 +73,11 @@ export type NetworkParticipant = {
   phone?: string | null;
   company?: string | null;
   title?: string | null;
+  /**
+   * Too little to make a contact of (`EventPerson.knownOnly`). An address goes to the contact who
+   * has it, a name to the one contact with that name; with two such, there is no telling which.
+   */
+  knownOnly?: boolean;
 };
 
 export type NetworkEventType = "meeting" | "email" | "message" | "call";
@@ -389,7 +394,8 @@ export async function ingestEvents(
     company: pair.participant.company ?? null,
     title: pair.participant.title ?? null,
   });
-  const bestByPair = pairs.map((pair) => findDuplicateCandidatesIndexed(ctx.index, probeOf(pair))[0]);
+  const matchesByPair = pairs.map((pair) => findDuplicateCandidatesIndexed(ctx.index, probeOf(pair)));
+  const bestByPair = matchesByPair.map((matches) => matches[0]);
   const nameFolds = bestByPair
     .map((best, i) => ({ best, i }))
     .filter((x) => x.best && !x.best.strong && x.best.confidence >= ctx.options.matchConfidence);
@@ -417,7 +423,12 @@ export async function ingestEvents(
     // the next sync — silently, and with no way back. Both calendar paths now use the default
     // 0.85, which name+company and name+title clear and a bare name does not.
     const heldForReview = vetoed.has(pairIndex);
-    const canFold = best ? best.confidence >= ctx.options.matchConfidence && !heldForReview : false;
+    const { knownOnly, email } = pair.participant;
+    const canFold = knownOnly
+      ? email ? Boolean(best?.strong) : matchesByPair[pairIndex].length === 1
+      : best
+        ? best.confidence >= ctx.options.matchConfidence && !heldForReview
+        : false;
 
     if (best && canFold) {
       const contactId = best.contact.id;
@@ -436,7 +447,7 @@ export async function ingestEvents(
       continue;
     }
 
-    if (!ctx.options.createsContacts) {
+    if (!ctx.options.createsContacts || knownOnly) {
       stats.unmatched++;
       continue;
     }

@@ -167,12 +167,14 @@ export function InteractionDetailSheet({
 
   function saveEdit() {
     const id = editTarget(editingId, interactionId);
-    if (!id) return;
+    if (!id || !detail) return;
+    // Only a day that was changed: sent back as it stood, it would move the note to noon.
+    const moved = formDate !== format(new Date(detail.interactionDate), "yyyy-MM-dd");
     start(async () => {
       try {
         await updateInteraction(id, {
           interactionType: formType,
-          interactionDate: formDate,
+          ...(moved ? { interactionDate: formDate } : {}),
           aiSummary: formSummary.trim(),
           rawNotes: formNotes.trim(),
         });

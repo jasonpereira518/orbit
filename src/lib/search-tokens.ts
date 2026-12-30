@@ -58,12 +58,13 @@ const LATIN_WORD_CHAR = /[a-z0-9\u00c0-\u024f]/;
 /**
  * Whether `lowerText` contains `lowerWord` as a whole word (or run of words): what a NAME
  * needs, where `mentionsTerm`'s running on would find Tom King in "Kingston" and Ana Adams in
- * "Adam". The same Latin letters count as word characters, for the same reason.
+ * "Adam". The same Latin letters count as word characters, for the same reason. `counts` may
+ * turn a place down, and the next one is looked at.
  */
-export function mentionsWord(lowerText: string, lowerWord: string): boolean {
+export function mentionsWord(lowerText: string, lowerWord: string, counts?: (at: number) => boolean): boolean {
   if (!lowerWord) return false;
   for (let at = lowerText.indexOf(lowerWord); at !== -1; at = lowerText.indexOf(lowerWord, at + 1)) {
-    if (!LATIN_WORD_CHAR.test(lowerText.charAt(at - 1)) && !LATIN_WORD_CHAR.test(lowerText.charAt(at + lowerWord.length))) return true;
+    if (!LATIN_WORD_CHAR.test(lowerText.charAt(at - 1)) && !LATIN_WORD_CHAR.test(lowerText.charAt(at + lowerWord.length)) && (!counts || counts(at))) return true;
   }
   return false;
 }

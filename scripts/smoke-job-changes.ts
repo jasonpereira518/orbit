@@ -103,6 +103,24 @@ function detection() {
     detectJobChanges(baseline([snap("Stripe", { title: "Sr. PM" })]), [role("Stripe", { title: "sr pm" })]).length === 0
   );
 
+  const titled = (stored: string[], now: string[]) =>
+    detectJobChanges(baseline(stored.map((title) => snap("Stripe", { title }))), now.map((title) => role("Stripe", { title })));
+  check("two titles held at once, found again, are no change", titled(["Co-Founder", "CEO"], ["Co-Founder", "CEO"]).length === 0, JSON.stringify(titled(["Co-Founder", "CEO"], ["Co-Founder", "CEO"])));
+  check("  whichever is listed first", titled(["CEO", "Co-Founder"], ["Co-Founder", "CEO"]).length === 0);
+  const swapped = titled(["Co-Founder", "CEO"], ["Co-Founder", "Chairman"]);
+  check("  and a new one is a change from the one it replaced", swapped.length === 1 && swapped[0]?.fromTitle === "CEO", JSON.stringify(swapped));
+  const found = (startYear: number | null) => detectJobChanges(baseline([snap("Tidal", { title: "Co-Founder" })]), [role("Tidal", { title: "Co-Founder" }), role("Tidal", { title: "CEO", startYear, startMonth: 9 })], new Date(2026, 9, 7));
+  check("a second title found beside the one they still hold is no news", found(null).length === 0 && found(2023).length === 0, JSON.stringify(found(2023)));
+  check("  unless it has just begun", found(2026)[0]?.kind === "title_change");
+  const untitled = detectJobChanges(baseline([snap("Stripe"), snap("Stripe", { title: null })]), [role("Stripe", { title: "Director of Product" })]);
+  check("a role saved with no title hides no promotion", untitled.length === 1 && untitled[0]?.fromTitle === "PM", JSON.stringify(untitled));
+  for (const [mine, web] of [["PM", "Product Manager"], ["Senior PM", "Sr. Product Manager"], ["VP of Engineering", "Vice President, Engineering"], ["CEO", "Chief Executive Officer"], ["Cofounder & CTO", "Co-Founder and Chief Technology Officer"]]) {
+    check(`${mine} and ${web} are one title`, titled([mine], [web]).length === 0 && titled([web], [mine]).length === 0, JSON.stringify(titled([mine], [web])));
+  }
+  for (const [was, is] of [["Product Manager", "Program Manager"], ["VP of Sales", "SVP of Sales"], ["PM", "Director of Product"]]) {
+    check(`${was} to ${is} is a change`, titled([was], [is]).length === 1);
+  }
+
   const first = detectJobChanges({ hasBaseline: false, roles: [], recentlyLeft: new Set() }, [role("Ramp")]);
   check("a first-ever capture is not a move", first.length === 0);
 

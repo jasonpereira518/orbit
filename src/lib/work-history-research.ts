@@ -653,7 +653,7 @@ async function researchOnce(
     const moves = await recordJobChanges(
       userId,
       contactId,
-      detectJobChanges(baseline, answer.experiences),
+      detectJobChanges(baseline, answer.experiences, now),
       { source: "web", now }
     );
     const patch: { company?: string; title?: string; school?: string; location?: string; linkedinUrl?: string } = {};

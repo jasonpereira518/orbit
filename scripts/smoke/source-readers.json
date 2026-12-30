@@ -25,7 +25,8 @@
     "src/lib/contact-writes.ts"
   ],
   "smoke-activation-events.ts": [
-    "src/actions/reminders.ts"
+    "src/actions/reminders.ts",
+    "src/lib/follow-up-touch.ts"
   ],
   "smoke-admin-analytics.ts": [
     "scripts/run-smoke.ts",
@@ -351,6 +352,10 @@
   "smoke-landing-cards.ts": [
     "src/components/landing"
   ],
+  "smoke-landing-closing.ts": [
+    "src/app/(site)/page.tsx",
+    "src/components/landing/closing.css"
+  ],
   "smoke-legal-pages.ts": [
     "src/app/(site)/(docs)/privacy/page.tsx",
     "src/app/(site)/(docs)/terms/page.tsx"
@@ -445,7 +450,6 @@
     "src/components/contacts/people-list-shell.tsx",
     "src/components/events/edit-event-dialog.tsx",
     "src/components/feedback/feedback-panel.tsx",
-    "src/components/outreach/unified-outreach-hub.tsx",
     "src/components/settings/integrations-dialog.tsx",
     "src/components/ui/segmented-control.tsx"
   ],
@@ -626,6 +630,7 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
+    "src/components/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"

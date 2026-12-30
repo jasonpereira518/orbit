@@ -68,6 +68,8 @@ import {
   rebuildContactEmbedding,
   rebuildContactEmbeddingsBatch,
 } from "@/lib/search";
+import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import {
   cleanContactFreeText,
   normalizeContactInput,
@@ -334,6 +336,8 @@ export type LogInteractionInput = {
    * volume fallback in `src/lib/constellation-eligibility.ts`.
    */
   direction?: "in" | "out" | null;
+  /** The same words are logged on other people too, so they do not say whose offer they take back. */
+  forSeveralPeople?: boolean;
 };
 
 /** Thrown when a write targets a contact the user does not own (or that no longer exists). */
@@ -1288,7 +1292,7 @@ export async function bulkMergeContactsForUser(
  * and deduplicated in JavaScript first (`mergeFactList(null, incoming)`), so the SQL only has
  * to union two clean lists.
  */
-function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
+export function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
   const clean = mergeFactList(null, incoming);
   const norm = (v: SQL) => sql`lower(regexp_replace(btrim(${v}), '[[:space:]]+', ' ', 'g'))`;
   return sql`(
@@ -1576,6 +1580,46 @@ export async function updateContactForUser(
   return contact;
 }
 
+/**
+ * What `last_interaction_at` becomes once a touch is dated `when`: the LATEST of that, the
+ * touches already logged and the stored date, so writing up March's coffee does not undo
+ * yesterday's call. Two stored dates are no touch at all and are left out: the stamp every
+ * create writes (`metAt ?? now`), or the first note about someone added today could never say
+ * when you really spoke; and a synced meeting that is still to come. `movedFrom` is the date a
+ * corrected note used to have: a stored date that came from it goes too.
+ */
+function lastTouchWith(userId: string, contactId: string, when: Date | null, movedFrom?: Date): SQL {
+  return sql`greatest(
+               ${when?.toISOString() ?? null}::timestamptz,
+               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
+                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
+                                                              and ${contacts.createdAt} + interval '5 minutes'
+                     and ${contacts.lastInteractionAt} is distinct from ${movedFrom?.toISOString() ?? null}::timestamptz
+                    then ${contacts.lastInteractionAt} end,
+               (select max(${interactions.interactionDate}) from ${interactions}
+                 where ${interactions.userId} = ${userId}
+                   and ${interactions.contactId} = ${contactId}
+                   and ${countsAsTouch()} and ${hasHappened()})
+             )`;
+}
+
+/**
+ * After a logged note's date was corrected (the row already holds the new one, and `from` is what
+ * it was): last touch and closeness follow. A date still to come counts for nothing, and where no
+ * touch is left that has happened it goes back to the stamp a create writes, which means none yet.
+ */
+export async function moveLastTouch(userId: string, contactId: string, from: Date) {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      lastInteractionAt: sql`coalesce(${lastTouchWith(userId, contactId, null, from)}, ${contacts.createdAt})`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
+  await scoreAfterWrite(userId, contactId);
+}
+
 export async function logInteractionForUser(
   userId: string,
   input: LogInteractionInput,
@@ -1613,26 +1657,10 @@ export async function logInteractionForUser(
   // avatar — on every logged note. Raw SQL because an explicit `.returning({ … })` does not
   // type-check against the union `Db` (see contact-identity.ts); the timestamps are bound
   // as `toISOString()`, which is exactly what the columns' own mapper sends.
-  //
-  // Last touch is the LATEST of this note, the touches already logged and the stored date, so
-  // writing up March's coffee does not undo yesterday's call. Two stored dates are no touch at
-  // all and are left out: the stamp every create writes (`metAt ?? now`), or the first note
-  // about someone added today could never say when you really spoke; and a synced meeting that
-  // is still to come.
   const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
     await db.execute(sql`
       update ${contacts}
-         set last_interaction_at = greatest(
-               ${when.toISOString()}::timestamptz,
-               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
-                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
-                                                              and ${contacts.createdAt} + interval '5 minutes'
-                    then ${contacts.lastInteractionAt} end,
-               (select max(${interactions.interactionDate}) from ${interactions}
-                 where ${interactions.userId} = ${userId}
-                   and ${interactions.contactId} = ${input.contactId}
-                   and ${countsAsTouch()} and ${hasHappened()})
-             ),
+         set last_interaction_at = ${lastTouchWith(userId, input.contactId, when)},
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}
@@ -1671,6 +1699,14 @@ export async function logInteractionForUser(
   if (input.actionItems?.length) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, row.id, input.contactId, row.actionItems ?? []);
+  }
+
+  // A capture does this itself, so its Undo knows what to put back (`saveNoteBatch`). What the
+  // person sent is their own words, not a note about somebody.
+  if (!input.noteBatchId && !input.forSeveralPeople && input.direction !== "out") {
+    await takeBackOffers(userId, { contactId: input.contactId, note: row.rawNotes, noteDate: when }).catch(
+      reportAndContinue({ where: "job.stale-offers.note", userId }, [])
+    );
   }
 
   if ((input.rawNotes || input.aiSummary) && !options?.skipEmbedding) {
@@ -1773,20 +1809,23 @@ export async function logNoteInteractionForUser(
  *
  * The part that needs care is `contacts.last_interaction_at`. Every other writer only ever
  * stamps it forward, so this is the one path that has to walk it back: it is recomputed from
- * the interactions that remain, and set to null when none do. Leaving it stale would keep a
- * deleted touch propping up the recency half of the closeness score indefinitely.
+ * the touches that remain (a noticed job move is on the timeline but is not one), and set to
+ * null when none do. Leaving it stale would keep a deleted touch propping up the recency half
+ * of the closeness score indefinitely.
+ *
+ * `previousLastInteractionAt` is for an Undo that knows the date the interaction overwrote. That
+ * date can have no row behind it (a date met, an import), so it stands unless a touch is newer.
  */
 export async function deleteInteractionForUser(
   userId: string,
   interactionId: string,
-  options?: ContactWriteOptions
+  options?: ContactWriteOptions & { previousLastInteractionAt?: Date | null }
 ) {
   const db = await getDb();
 
   const existing = await db.query.interactions.findFirst({
     where: and(eq(interactions.id, interactionId), eq(interactions.userId, userId)),
-    // Existence and the owning contact are all that is read — not the note body.
-    columns: { contactId: true },
+    columns: { contactId: true, rawNotes: true, interactionDate: true, createdAt: true },
   });
   if (!existing) throw new Error("Interaction not found");
   const contactId = existing.contactId;
@@ -1794,6 +1833,9 @@ export async function deleteInteractionForUser(
   await db
     .delete(interactions)
     .where(and(eq(interactions.id, interactionId), eq(interactions.userId, userId)));
+  await giveBackOffers(userId, { contactId, note: existing.rawNotes, noteDate: existing.interactionDate, savedAt: existing.createdAt }).catch(
+    reportAndContinue({ where: "job.stale-offers.delete", userId }, undefined)
+  );
 
   // `memory_chunks.source_id` is a plain uuid with no foreign key — deliberately, so the
   // table can index things that are not interactions — so nothing cascades here. Left to the
@@ -1809,9 +1851,11 @@ export async function deleteInteractionForUser(
   const [remaining] = await db
     .select({ latest: sql<Date | null>`max(${interactions.interactionDate})` })
     .from(interactions)
-    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)));
+    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), countsAsTouch()));
 
-  const latest = remaining?.latest ? new Date(remaining.latest) : null;
+  const newestTouch = remaining?.latest ? new Date(remaining.latest) : null;
+  const previous = options?.previousLastInteractionAt ?? null;
+  const latest = previous && (!newestTouch || previous > newestTouch) ? previous : newestTouch;
   await db
     .update(contacts)
     .set({ lastInteractionAt: latest, updatedAt: new Date() })

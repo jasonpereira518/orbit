@@ -21,6 +21,8 @@
  *     production Next.js replaces a thrown Server Action message with a digest, so that
  *     shape shows a paragraph about Server Components; in development it shows raw
  *     provider bodies. Use `friendlyError(err, "<copy>")`.
+ *   - An action's own refusal is thrown as a `UserFacingError`. As a plain `Error` the toast
+ *     shows the generic line instead, and "Connect Google or Outlook in Settings" is lost.
  *
  * Run: npx tsx scripts/smoke-toast-copy.ts
  */
@@ -96,11 +98,7 @@ function checkText(where: string, text: string) {
     if (broken(text))
       problems.push(`${where}  [${rule}]  ${text.slice(0, 90)}`);
   }
-  // These three keep theirs until #775 lands (consistency PR 12b).
-  if (
-    text.trimEnd().endsWith("!") &&
-    !/\/outreach\/(campaign-workspace|find-prospects-search|linkedin-browser-use-dialog)\.tsx/.test(where)
-  )
+  if (text.trimEnd().endsWith("!"))
     problems.push(`${where}  [trailing "!"]  ${text.slice(0, 90)}`);
 }
 
@@ -118,6 +116,12 @@ for (const file of walk(ROOT)) {
       problems.push(
         `${where}  [raw error text in a toast — use friendlyError]`,
       );
+    }
+  }
+
+  if (file.startsWith("src/components/")) {
+    for (const m of src.matchAll(/throw new Error\(\w+\.message\b/g)) {
+      problems.push(`${file}:${line(m.index!)}  [a refusal the toast will hide — throw a UserFacingError]`);
     }
   }
 

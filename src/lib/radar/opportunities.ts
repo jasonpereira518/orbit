@@ -245,7 +245,7 @@ async function findEvents(
       startsAt,
       expiresAt: startsAt,
       ...scored,
-      evidence: [proofOf(url, venue ? `At ${venue}` : "Event page", "event_near_you")],
+      evidence: [{ ...proofOf(url, venue ? `At ${venue}` : "Event page", "event_near_you"), city }],
       dedupeKey: `event:${url}`,
     });
   }

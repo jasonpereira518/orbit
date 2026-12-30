@@ -289,6 +289,8 @@ export type RadarEvidence = {
    * Never text from the mail itself.
    */
   ref?: { emailEventId: string; onThread: boolean } | null;
+  /** On an event find: the city the search was for. The account's city can change afterwards. */
+  city?: string;
 };
 
 /** The optional AI line, cached against the inputs it was written from. */

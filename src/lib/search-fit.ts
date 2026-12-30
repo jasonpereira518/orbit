@@ -7,7 +7,7 @@
  *
  * A leaf, like `search-request.ts`: nothing here may import anything that reaches `@/db`.
  */
-import { nameTokens } from "@/lib/names/key";
+import { foldAccents, nameTokens } from "@/lib/names/key";
 import { isLoneLetter } from "@/lib/search-cues";
 import { wordsInFull, type RequestWord, type SearchRequest } from "@/lib/search-request";
 import { FTS_STOPWORDS } from "@/lib/search-tokens";
@@ -163,19 +163,11 @@ export function contenders<C extends Candidate>(
 }
 
 /**
- * Lower case without accents. Only the marks Latin, Greek and Cyrillic letters carry are
- * dropped: in Japanese, Thai or Hindi a mark is part of the letter or word.
- */
-function fold(text: string): string {
-  return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
-}
-
-/**
  * For goals, which follow the search in keeping the marks that `nameTokens` drops, so that a
  * word in another script is not matched by a different one.
  */
 function wordsOf(text: string): string[] {
-  return fold(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
+  return foldAccents(text).split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 }
 
 function letterPairs(chars: string[]): string[] {
@@ -292,7 +284,7 @@ const NOTED = 0.5;
  */
 function textOf(fields: Array<string | null | undefined>): string {
   // One pass over everything, which is several times quicker than one for each field.
-  const words = fold(fields.map((field) => field ?? "").join("|")).replace(/[^\p{L}\p{M}\p{N}|]+/gu, " ");
+  const words = foldAccents(fields.map((field) => field ?? "").join("|")).replace(/[^\p{L}\p{M}\p{N}|]+/gu, " ");
   return ` ${words.replaceAll("|", " | ")} `;
 }
 
@@ -330,7 +322,7 @@ export type GoalMatcher = { words: RequestWord[]; most: 0 | 1; match: (person: P
 export function goalMatcher(goals: SearchRequest[], request: SearchRequest): GoalMatcher {
   const prepare = (word: RequestWord) => ({
     word,
-    stem: fold(word.stem),
+    stem: foldAccents(word.stem),
     text: ` ${wordsOf(word.text).join(" ")} `,
     needles: needlesOf(word),
     who: (word.who ?? []).map((one) => [one, ...partOfOtherJobs(one)].map((phrase) => ` ${wordsOf(phrase).join(" ")} `)),
