@@ -425,7 +425,13 @@ async function shownAtOnce() {
   const { KEEP_IN_TOUCH_PRESETS: presets } = nodeRequire("../src/lib/keep-in-touch") as typeof import("../src/lib/keep-in-touch");
   const [one, two] = presets;
   const pressed = () => all("[aria-pressed=true]").map((b) => b.textContent).join();
-  await draw(createElement(ContactFollowUpSection, { contactId: "c1", keepInTouchDays: null, details: { email: false, linkedin: false, sms: false } as never }));
+  const every = (days: number | null) => createElement(ContactFollowUpSection, { contactId: "c1", keepInTouchDays: days, details: { email: false, linkedin: false, sms: false } as never });
+  await draw(every(14));
+  check("an interval none of the four stands for is said in words", body().includes("Every 14 days") && !body().includes("Not set") && pressed() === "", body());
+  await draw(every(two.days));
+  check("one of the four is only lit", pressed() === two.label && !/Not set|Every \d/.test(body()), body());
+  await draw(every(null));
+  check("and none is “Not set”", body().includes("Not set") && pressed() === "", body());
   await press(one.label);
   check("changes at once", pressed() === one.label, pressed());
   await lastAsked().fails();

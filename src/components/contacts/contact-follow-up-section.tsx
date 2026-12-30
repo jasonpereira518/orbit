@@ -39,7 +39,7 @@ import { DatePickerButton, toLocalYmd } from "@/components/ui/date-picker";
 import type { ChannelDetails } from "@/lib/compose-channels";
 import { openCompose } from "@/lib/compose-events";
 import type { ComposeChannel } from "@/lib/compose-text";
-import { KEEP_IN_TOUCH_PRESETS } from "@/lib/keep-in-touch";
+import { KEEP_IN_TOUCH_PRESETS, cadenceLabel } from "@/lib/keep-in-touch";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -274,8 +274,9 @@ export function ContactFollowUpSection({
             <p className="text-xs font-medium text-muted-foreground">
               Keep in touch
             </p>
-            {cadence ? null : (
-              <p className="text-xs text-muted-foreground">Not set</p>
+            {/* One of the four is lit below. A note can set any other, which is said here. */}
+            {KEEP_IN_TOUCH_PRESETS.some((preset) => preset.days === cadence) ? null : (
+              <p className="text-xs text-muted-foreground">{cadence ? cadenceLabel(cadence) : "Not set"}</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
