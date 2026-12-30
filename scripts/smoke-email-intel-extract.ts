@@ -107,6 +107,19 @@ const suspicious = validateExtraction(
 );
 check("an injection-shaped summary drops the event", suspicious.events.length === 0 && suspicious.rejected.suspicious === 1, JSON.stringify(suspicious.rejected));
 
+// "In September" about something done is the September just gone, and the grammar only looks ahead:
+// it dated the application after the rejection, so the board said Applied.
+const dated = (date_phrase: string, due_phrase: string | null = null) =>
+  validateExtraction(
+    emailIntelSchema.parse({ events: [{ kind: "news", company: "X", summary: "Applied.", evidence_quote: "Line one about alpha.", confidence: 0.9, date_phrase, due_phrase }] }),
+    { ...capCtx, anchor: new Date(2026, 11, 28, 12) }
+  ).events[0]!;
+for (const phrase of ["in September", "in December", "this week", "earlier this month", "early this month"]) {
+  check(`"${phrase}" names no day something happened`, ymd(dated(phrase).occurredAt) === "2026-12-28", String(ymd(dated(phrase).occurredAt)));
+}
+check("a day still does", ymd(dated("next Tuesday").occurredAt) === "2026-12-29", String(ymd(dated("next Tuesday").occurredAt)));
+check("and a deadline may be a month", ymd(dated("today", "by March").dueAt) === "2027-3-1", String(ymd(dated("today", "by March").dueAt)));
+
 const long = validateExtraction(
   emailIntelSchema.parse({
     events: [{ kind: "news", company: "X", summary: "A long quote.", evidence_quote: `Line one about alpha. ${"padding ".repeat(60)}`, confidence: 0.9 }],

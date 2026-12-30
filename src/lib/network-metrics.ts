@@ -8,7 +8,7 @@ import {
   type ClosenessBreakdown,
   type ClosenessContact,
 } from "@/lib/closeness";
-import { mentionsWord } from "@/lib/search-tokens";
+import { mentionsName, nameAliases } from "@/lib/name-mentions";
 
 export type PeerEdgeReason =
   | "company"
@@ -98,22 +98,7 @@ function contactCorpus(c: GraphContactInput) {
     c.notes || "",
     ...(c.sharedInterests || []),
   ]
-    .join(" ")
-    .toLowerCase();
-}
-
-function nameAliases(c: GraphContactInput) {
-  const names = new Set<string>();
-  const full = c.fullName.trim();
-  const preferred = (c.preferredName || "").trim();
-  if (full.length >= 3) names.add(full.toLowerCase());
-  if (preferred.length >= 3) names.add(preferred.toLowerCase());
-  const parts = full.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    const last = parts[parts.length - 1];
-    if (last.length >= 4) names.add(last.toLowerCase());
-  }
-  return [...names];
+    .join("\n");
 }
 
 /**
@@ -126,6 +111,7 @@ function nameAliases(c: GraphContactInput) {
  */
 type SoftKnowsFacts = {
   corpus: string;
+  corpusLower: string;
   aliases: string[];
   tagsLower: string[];
   tagsSet: Set<string>;
@@ -136,7 +122,7 @@ type SoftKnowsFacts = {
 
 function mentionsAliasOf(textOwner: SoftKnowsFacts, named: SoftKnowsFacts) {
   if (!textOwner.corpus) return false;
-  return named.aliases.some((alias) => mentionsWord(textOwner.corpus, alias));
+  return named.aliases.some((alias) => mentionsName(textOwner.corpus, textOwner.corpusLower, alias));
 }
 
 /**
@@ -183,8 +169,10 @@ function addSoftKnowsEdges(
     const interestsLower = (c.sharedInterests || []).map((t) =>
       t.toLowerCase()
     );
+    const corpus = contactCorpus(c);
     return {
-      corpus: contactCorpus(c),
+      corpus,
+      corpusLower: corpus.toLowerCase(),
       // `nameAliases` already drops anything shorter than 3, which is the bar the pair
       // comparison used to re-apply per alias per pair.
       aliases: nameAliases(c).filter((alias) => alias.length >= 3),

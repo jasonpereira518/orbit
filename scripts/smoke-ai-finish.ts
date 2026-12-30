@@ -1,6 +1,7 @@
 /**
  * Why a model stopped: the per-provider mapping, and what `completeJson` does with a reply
- * that was cut off or refused. Local PGlite, stubbed Gemini. Run: npx tsx scripts/smoke-ai-finish.ts
+ * that was cut off or refused. Also how a paused Claude web search is resumed.
+ * Local PGlite, stubbed Gemini and Claude. Run: npx tsx scripts/smoke-ai-finish.ts
  */
 import "./smoke/_env";
 process.env.ORBIT_AI_RESULT_CACHE = "off";
@@ -8,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { usageEvents, userSettings } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
-import { completeJson, createEmbedding } from "../src/lib/ai";
+import { completeJson, createEmbedding, webSearchJson } from "../src/lib/ai";
 import { AI_REFUSAL_MESSAGE, AiFinishError, anthropicFinish, geminiFinish, openaiFinish, openaiResponsesFinish } from "../src/lib/ai-finish";
 import { AI_INCOMPLETE_MESSAGE, classifyAiError } from "../src/lib/errors";
 
@@ -50,11 +51,19 @@ const seenCaps: number[] = [];
 /** HTTP statuses to answer before the scripted reply, one per request; 0 = no failure. */
 let failFirst: number[] = [];
 let embedRequests = 0;
+/** Scripted Claude replies, and the requests that asked for them. */
+type ClaudeRequest = { system: unknown; tools: unknown; messages: Array<{ role: string; content: unknown }> };
+let claudeQueue: object[] = [];
+const claudeSent: ClaudeRequest[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (!/generativelanguage/.test(url)) return realFetch(input, init);
   const raw = init?.body ?? (input instanceof Request ? await input.clone().text() : null);
+  if (/api\.anthropic\.com/.test(url)) {
+    claudeSent.push(JSON.parse(String(raw)) as ClaudeRequest);
+    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", ...claudeQueue.shift() });
+  }
+  if (!/generativelanguage/.test(url)) return realFetch(input, init);
   if (/embedContent|batchEmbed/.test(url)) {
     embedRequests++;
     return Response.json({ error: { code: 503, message: "overloaded", status: "UNAVAILABLE" } }, { status: 503 });
@@ -124,6 +133,28 @@ async function main() {
   const rows = await db.select().from(usageEvents).where(eq(usageEvents.userId, USER));
   const kinds = rows.map((r) => `${r.success ? "ok" : r.errorKind}`).sort();
   check("each attempt is its own ledger row, failures carry their kind", kinds.filter((k) => k === "truncated").length === 3 && kinds.filter((k) => k === "refusal").length === 1, kinds.join(","));
+
+  /* ---- a Claude web search that pauses partway ---- */
+  // Claude's thinking is only valid after the exact system, tools and messages it followed, so
+  // a resume that changes any of them can be refused. A resumed reply holds only what is new.
+  await db.update(userSettings).set({ aiProvider: "anthropic", aiModel: "claude-haiku-5-5", anthropicApiKeyEncrypted: encrypt("fake-anthropic") }).where(eq(userSettings.userId, USER));
+  const page = (id: string, url: string) => [
+    { type: "server_tool_use", id, name: "web_search", input: { query: "ada" } },
+    { type: "web_search_tool_result", tool_use_id: id, content: [{ type: "web_search_result", url, title: "Ada", encrypted_content: "x", page_age: null }] },
+  ];
+  const usage = { input_tokens: 5, output_tokens: 5, server_tool_use: { web_search_requests: 1 } };
+  const pausedTurn = [{ type: "thinking", thinking: "", signature: "sig" }, ...page("srvtoolu_1", "https://www.linkedin.com/in/ada")];
+  claudeQueue = [
+    { stop_reason: "pause_turn", content: pausedTurn, usage },
+    { stop_reason: "end_turn", content: [...page("srvtoolu_2", "https://example.com/ada"), { type: "text", text: '{"name":"Ada"}' }], usage },
+  ];
+  const searched = await webSearchJson(USER, { operation: "research.person", system: "s", user: "u", maxSearches: 3, fetchDomains: ["example.com"] });
+  const [first, resumed] = claudeSent;
+  check("a paused search is resumed once and answers", claudeSent.length === 2 && searched.json === '{"name":"Ada"}', `${claudeSent.length} requests, ${searched.json}`);
+  check("…with the same tools, search limit included", JSON.stringify(resumed?.tools) === JSON.stringify(first?.tools), JSON.stringify(resumed?.tools));
+  check("…the same instructions and question", resumed?.system === first?.system && JSON.stringify(resumed?.messages[0]) === JSON.stringify(first?.messages[0]));
+  check("…and the paused turn sent back untouched", resumed?.messages.length === 2 && JSON.stringify(resumed.messages[1]) === JSON.stringify({ role: "assistant", content: pausedTurn }), JSON.stringify(resumed?.messages[1]));
+  check("pages found before the pause still count as sources", searched.sources.map((s) => s.url).join(" ") === "https://www.linkedin.com/in/ada https://example.com/ada", JSON.stringify(searched.sources));
 
   await db.delete(usageEvents).where(eq(usageEvents.userId, USER));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));

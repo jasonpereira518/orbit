@@ -3985,12 +3985,11 @@ export const SCALE_DDL: string[] = [
      ON contact_profiles(user_id, contact_id)`,
   `CREATE INDEX IF NOT EXISTS contact_experiences_contact_idx
      ON contact_experiences(user_id, contact_id, sort_index)`,
-  // "Who has ever worked at X". Read by experienceArm in src/lib/hybrid-search.ts -- but
+  // "Who has ever worked at X". Read by wordsArm in src/lib/search-words-arm.ts -- but
   // for its LEADING COLUMN ONLY: EXPLAIN over 60k rows across 120 tenants shows a bitmap
   // index scan whose Index Cond is user_id alone, scoping the scan to one tenant, after
-  // which the organization patterns are applied as a post-index filter. The arm ORs
-  // word-boundary patterns (leading wildcard, unindexable) with its exact/prefix tiers,
-  // and that disjunction is what stops the second column from being used.
+  // which the organization patterns are applied as a post-index filter. They start with a
+  // wildcard, and that is what stops the second column from being used.
   //
   // It is NOT read by experienceExists in filterCondition, despite an earlier comment here
   // saying so: Postgres hashes that correlated subquery into a SubPlan and seq-scans
@@ -5057,6 +5056,12 @@ const ADMIN_V2_STATEMENTS = [
 export function rowsOf<T>(result: unknown): T[] {
   if (Array.isArray(result)) return result as T[];
   return ((result as { rows?: T[] } | null)?.rows ?? []);
+}
+
+/** Postgres unique_violation, as either driver (PGlite, Neon) surfaces it, cause included. */
+export function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
 }
 
 export function isPgvectorAvailable() {

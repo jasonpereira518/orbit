@@ -92,7 +92,7 @@ async function main() {
   check("a blank subject becomes the default", (() => { const r = checkContent({ subject: "  ", body: "Hi" }); return r.ok && r.subject === DEFAULT_SEND_SUBJECT; })());
   check("a subject is one line", (() => { const r = checkContent({ subject: "a\r\nBcc: x@y.com", body: "Hi" }); return r.ok && !/[\r\n]/.test(r.subject); })());
   check("an over-long subject is refused", !checkContent({ subject: "x".repeat(201), body: "Hi" }).ok);
-  check("an over-long body is refused or capped, never sent whole", (() => { const r = checkContent({ body: "x".repeat(6000) }); return !r.ok || r.body.length <= 5000; })());
+  check("an over-long body is refused, never sent cut off", (() => { const r = checkContent({ body: "x".repeat(6000) }); return !r.ok && r.reason === "body_too_long"; })());
   check("the body is cleaned of invisible characters", (() => { const r = checkContent({ body: `Hi${String.fromCharCode(0x200b, 0)}there` }); return r.ok && r.body === "Hithere"; })());
 
   console.log("keys and classification");

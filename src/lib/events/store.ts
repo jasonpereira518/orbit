@@ -32,6 +32,7 @@ import type {
   RosterRow,
 } from "@/lib/events/types";
 import type { ParsedAttendee } from "@/lib/events/parse-roster";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 export type EventListRow = Pick<
   EventRecord,
@@ -84,6 +85,18 @@ export function attendedEventFilter() {
 }
 
 /**
+ * When an event `e` that is only a day ends. "Friday the 13th" is stored with no zone, at UTC
+ * midnight (the add dialog, an event page) or noon (chat, once), and no end or the same one: it
+ * runs until the 13th is over in the user's zone. Null for an event with a time.
+ * ponytail: 7 PM EST with no zone is UTC midnight too, and reads as a day; nothing stored tells them apart.
+ */
+export function dayOnlyEventEnd(tz: string) {
+  const day = sql`(e.starts_at AT TIME ZONE 'UTC')`;
+  return sql`CASE WHEN e.timezone IS NULL AND (e.ends_at IS NULL OR e.ends_at = e.starts_at) AND ${day}::time IN ('00:00', '12:00')
+    THEN (date_trunc('day', ${day}) + interval '1 day') AT TIME ZONE ${tz} END`;
+}
+
+/**
  * The list page.
  *
  * Counts come from one grouped subquery rather than a query per event — a page of 50 events
@@ -95,7 +108,8 @@ export function attendedEventFilter() {
  * ordering total.
  *
  * `when` splits the list the way the page's tabs do. An event is upcoming until it ENDS, so a
- * conference on its second day is still on the Upcoming tab; one with no date at all is past,
+ * conference on its second day is still on the Upcoming tab, and a day with no time lasts until
+ * that day ends for the user (`dayOnlyEventEnd`); one with no date at all is past,
  * because an event nobody can place in the future is not something to plan around. Upcoming
  * runs soonest-first — the next thing on the calendar belongs at the top — and past runs
  * newest-first.
@@ -103,11 +117,11 @@ export function attendedEventFilter() {
 export async function listEventsForUser(
   userId: string,
   limit = 100,
-  options: { hidden?: boolean; when?: "upcoming" | "past"; now?: Date } = {}
+  options: { hidden?: boolean; when?: "upcoming" | "past"; now?: Date; tz?: string } = {}
 ): Promise<EventListRow[]> {
   const db = await getDb();
   const now = options.now ?? new Date();
-  const endsAt = sql`COALESCE(e.ends_at, e.starts_at)`;
+  const endsAt = options.when && sql`COALESCE(${dayOnlyEventEnd(options.tz ?? (await viewerTimeZone(userId)))}, e.ends_at, e.starts_at)`;
   const whenFilter =
     options.when === "upcoming"
       ? sql`AND ${endsAt} >= ${now}`

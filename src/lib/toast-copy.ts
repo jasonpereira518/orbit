@@ -23,6 +23,7 @@
 export const TOAST_COPY = {
   saveFailed: "That didn’t save — try again?",
   sendFailed: "That didn’t send — try again?",
+  mayHaveSent: "May have sent — check your Sent folder",
   deleteFailed: "Couldn’t delete that — try again?",
   undoFailed: "Couldn’t undo that — try again?",
   mergeFailed: "Couldn’t merge those — try again?",
