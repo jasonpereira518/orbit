@@ -1,0 +1,179 @@
+/**
+ * What Claude and ChatGPT may see. Text from mail, transcripts and imported messages never
+ * reaches them, and anything this module does not recognise is held back. Pure: no database,
+ * no Next.
+ */
+import { FIELD_KEYS, type FieldKey, type FieldSources } from "@/lib/contact-fields";
+import { EMAIL_INTEL_CONTACT_SOURCE } from "@/lib/email-intel/types";
+import { isEmailDerived, isEmailReasonCode } from "@/lib/radar/email-text";
+import type { RadarEvidence, RadarProof, RadarProofTable, RadarReason } from "@/lib/radar/types";
+
+export type TextClass = "note" | "orbit" | "calendar" | "own_send" | "mail" | "message" | "raw";
+export type ConversationRow = {
+  interactionType: string;
+  source: string | null;
+  direction: string | null;
+  externalId: string | null;
+  aiSummary: string | null;
+};
+
+/** `interactions.source` by class. A database filter is built from these too: keep one copy. */
+export const OWN_SEND_SOURCES = ["email_send", "chat_send", "recruiter_send"] as const;
+export const OWN_SEND_ID_PREFIX = "email-send:";
+export const MAIL_SOURCES = ["gmail_activity", "inbound_mail"] as const;
+export const MESSAGE_SOURCES = ["linkedin_messages", "whatsapp", "imessage"] as const;
+/** Model output over messages, except job moves: one writer keeps the message's first words. */
+export const DERIVED_SOURCE = "ai_derived";
+export const DERIVED_ORBIT_TYPE = "job_change";
+export const ORBIT_SOURCES = ["follow_up", "linkedin_export"] as const;
+export const ORBIT_SOURCE_PREFIXES = ["outreach:"] as const;
+export const CALENDAR_SOURCES = [
+  "google_calendar",
+  "microsoft_calendar",
+  "apple_calendar",
+  "calendar_sync",
+  "calendar_import",
+  "event",
+] as const;
+export const CALENDAR_SOURCE_PREFIXES = ["event:"] as const;
+export const NOTE_SOURCES = ["capture", "ai_capture", "chat_proposed", "chrome_extension", "granola", "mcp"] as const;
+/** A row with no source was typed by the person, unless its type says it is someone's message. */
+export const UNSOURCED_RAW_TYPES = ["email", "message", "linkedin_message"] as const;
+
+const has = (list: readonly string[], value: string) => list.includes(value);
+const startsWithAny = (prefixes: readonly string[], value: string) => prefixes.some((p) => value.startsWith(p));
+
+export function textClassOf(row: Omit<ConversationRow, "aiSummary">): TextClass {
+  const source = row.source ?? "";
+  if (row.externalId?.startsWith(OWN_SEND_ID_PREFIX) || has(OWN_SEND_SOURCES, source)) return "own_send";
+  if (!source) return has(UNSOURCED_RAW_TYPES, row.interactionType) ? "raw" : "note";
+  if (has(MAIL_SOURCES, source)) return "mail";
+  if (source === DERIVED_SOURCE) return row.interactionType === DERIVED_ORBIT_TYPE ? "orbit" : "message";
+  if (has(MESSAGE_SOURCES, source)) return "message";
+  if (has(ORBIT_SOURCES, source) || startsWithAny(ORBIT_SOURCE_PREFIXES, source)) return "orbit";
+  if (has(CALENDAR_SOURCES, source) || startsWithAny(CALENDAR_SOURCE_PREFIXES, source)) return "calendar";
+  if (has(NOTE_SOURCES, source)) return "note";
+  return "raw";
+}
+
+const MESSAGE_KINDS: Record<string, string> = {
+  linkedin_messages: "LinkedIn message",
+  whatsapp: "WhatsApp message",
+  imessage: "iMessage",
+};
+const DIRECTION_WORDS: Record<string, string> = { in: " received", out: " sent" };
+
+export function sharedSummary(row: ConversationRow): string | null {
+  const direction = DIRECTION_WORDS[row.direction ?? ""] ?? "";
+  switch (textClassOf(row)) {
+    case "mail":
+      return `Email${direction}`;
+    case "message":
+      return `${MESSAGE_KINDS[row.source ?? ""] ?? "Message"}${direction}`;
+    case "raw":
+      return null;
+    default:
+      return row.aiSummary;
+  }
+}
+
+export function isPassageSource(row: Omit<ConversationRow, "aiSummary">): boolean {
+  return textClassOf(row) === "note";
+}
+
+/** `contacts.source` of people who came out of a mailbox. */
+export const MAILBOX_CONTACT_SOURCES = [EMAIL_INTEL_CONTACT_SOURCE, "inbound_mail"] as const;
+
+export type PersonRow = { source: string | null; fieldSources: FieldSources | null } & Partial<Record<FieldKey, string | null>>;
+
+/**
+ * Held fields become null: anything read from a signature, and for someone who came out of the
+ * mailbox, everything but the address that no better source has stamped.
+ */
+export function sharedFields<T extends PersonRow>(person: T): T {
+  const fromMail = has(MAILBOX_CONTACT_SOURCES, person.source ?? "");
+  const out: PersonRow = { ...person };
+  for (const key of FIELD_KEYS) {
+    const stamp = person.fieldSources?.[key]?.s;
+    if (key in out && (stamp === "signature" || (fromMail && key !== "email" && !stamp))) out[key] = null;
+  }
+  return out as T;
+}
+
+export type ReminderRow = {
+  title: string;
+  description: string | null;
+  createdBy: string;
+  reminderType: string;
+  origin: string | null;
+  itemHash: string | null;
+  noteBatchId: string | null;
+  sourceInteractionId: string | null;
+  importId: string | null;
+};
+
+/**
+ * The shape `email-intel/reminders.ts` writes. Read from the reminder alone, so it still holds
+ * after the email it came from is deleted.
+ */
+export function isMailReminder(row: ReminderRow): boolean {
+  return (
+    row.createdBy === "ai" &&
+    row.reminderType === "ai_suggested" &&
+    row.origin === "implied" &&
+    Boolean(row.itemHash) &&
+    !row.noteBatchId &&
+    !row.sourceInteractionId &&
+    !row.importId
+  );
+}
+
+export function sharedReminder<T extends ReminderRow>(row: T): T {
+  if (!isMailReminder(row)) return row;
+  // A whole row also carries the email's own quote.
+  const quote = "sourceExcerpt" in row ? { sourceExcerpt: null } : {};
+  return { ...row, ...quote, title: "A reminder from an email", description: null };
+}
+
+/**
+ * Whether a proof's table holds mail. Every table is listed so a new one has to be decided.
+ * `interactions` and `memory_chunks` hold mail beside notes, and a proof does not say which
+ * row it is: a caller that shows their words has to check the row.
+ */
+const PROOF_TABLE_IS_MAIL: Record<RadarProofTable, boolean> = {
+  email_events: true,
+  contacts: false,
+  interactions: false,
+  events: false,
+  action_items: false,
+  contact_opportunities: false,
+  relationship_digests: false,
+  contact_career_moves: false,
+  contact_signals: false,
+  ai_suggestions: false,
+  memory_chunks: false,
+  contact_experiences: false,
+  target_companies: false,
+  user_projects: false,
+  event_attendees: false,
+  contact_briefs: false,
+};
+
+function proofIsMail(proof: RadarProof): boolean {
+  switch (proof.type) {
+    case "url":
+      return false; // a public page
+    case "record":
+    case "quote":
+      return PROOF_TABLE_IS_MAIL[proof.table] !== false;
+    default:
+      return true;
+  }
+}
+
+export function cardTouchesMail(card: { reasons: readonly RadarReason[]; evidence: readonly RadarEvidence[] }): boolean {
+  return (
+    isEmailDerived(card.reasons) ||
+    card.evidence.some((e) => (e.code !== undefined && isEmailReasonCode(e.code)) || (e.proof !== undefined && proofIsMail(e.proof)))
+  );
+}

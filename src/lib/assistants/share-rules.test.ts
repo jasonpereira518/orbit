@@ -1,0 +1,273 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import type { RadarEvidence, RadarProof } from "@/lib/radar/types";
+import {
+  cardTouchesMail,
+  isMailReminder,
+  isPassageSource,
+  sharedFields,
+  sharedReminder,
+  sharedSummary,
+  textClassOf,
+  type ConversationRow,
+  type ReminderRow,
+} from "./share-rules";
+
+const row = (over: Partial<ConversationRow>): ConversationRow => ({
+  interactionType: "note",
+  source: null,
+  direction: null,
+  externalId: null,
+  aiSummary: null,
+  ...over,
+});
+
+const mailReminder: ReminderRow = {
+  title: "Send the deck",
+  description: "They asked for it",
+  createdBy: "ai",
+  reminderType: "ai_suggested",
+  origin: "implied",
+  itemHash: "abc",
+  noteBatchId: null,
+  sourceInteractionId: null,
+  importId: null,
+};
+
+describe("conversation text", () => {
+  it("never repeats mail, message or unlisted text", () => {
+    for (const [source, direction, want] of [
+      ["gmail_activity", "in", "Email received"], ["inbound_mail", "out", "Email sent"],
+      ["gmail_activity", null, "Email"],
+      ["linkedin_messages", "in", "LinkedIn message received"], ["whatsapp", "out", "WhatsApp message sent"],
+      ["imessage", null, "iMessage"],
+      ["api:abc", null, null], ["made_up_source", null, null],
+    ] as const) assert.equal(sharedSummary(row({ source, direction, aiSummary: "SECRET" })), want);
+  });
+
+  it("keeps what Orbit or the person wrote", () => {
+    assert.equal(sharedSummary(row({ source: "capture", aiSummary: "Talked about the PM role" })), "Talked about the PM role");
+    assert.equal(sharedSummary(row({ source: "mcp", externalId: "email-send:1:2", aiSummary: "Emailed: Hello" })), "Emailed: Hello");
+    for (const source of ["follow_up", "outreach:email", "linkedin_export", "google_calendar", "event:luma"]) {
+      assert.equal(sharedSummary(row({ source, aiSummary: "Kept" })), "Kept");
+    }
+  });
+
+  it("holds li-event text but keeps job moves", () => {
+    assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "reach_out", aiSummary: "SECRET" })), "Message");
+    assert.equal(sharedSummary(row({ source: "ai_derived", interactionType: "job_change", aiSummary: "Joined Figma" })), "Joined Figma");
+  });
+
+  it("only class note can become a passage", () => {
+    assert.equal(isPassageSource(row({ source: null, interactionType: "note" })), true);
+    assert.equal(isPassageSource(row({ source: null, interactionType: "linkedin_message" })), false);
+    assert.equal(isPassageSource(row({ source: null, interactionType: "email" })), false);
+    assert.equal(isPassageSource(row({ source: "mcp", externalId: "email-send:1:2" })), false);
+    assert.equal(isPassageSource(row({ source: "google_calendar" })), false);
+  });
+});
+
+describe("contact fields", () => {
+  it("holds signature fields, and the title of someone added from the inbox", () => {
+    const p = sharedFields({ source: "email_intel", fieldSources: { phone: { s: "signature", at: "" } }, email: "a@b.co", title: "VP", phone: "1" });
+    assert.deepEqual([p.email, p.title, p.phone], ["a@b.co", null, null]);
+    assert.equal(sharedFields({ source: "email_intel", fieldSources: { title: { s: "user", at: "" } }, title: "VP" }).title, "VP");
+    assert.equal(sharedFields({ source: "inbound_mail", fieldSources: null, company: "Acme" }).company, null);
+  });
+
+  it("holds only signature fields for everyone else, and leaves the input alone", () => {
+    const person = { source: "manual", fieldSources: { phone: { s: "signature" as const, at: "" } }, title: "VP", phone: "1", name: "A" };
+    assert.deepEqual(sharedFields(person), { ...person, phone: null });
+    assert.equal(person.phone, "1");
+    assert.ok(!("company" in sharedFields(person)));
+  });
+});
+
+describe("reminders", () => {
+  it("a reminder made from an email loses its words", () => {
+    const r = sharedReminder({ ...mailReminder, title: "SECRET", description: "SECRET" });
+    assert.deepEqual([r.title, r.description], ["A reminder from an email", null]);
+    assert.equal(sharedReminder({ ...mailReminder, noteBatchId: "b" }).title, "Send the deck"); // from notes: kept
+    assert.equal(sharedReminder({ ...mailReminder, sourceExcerpt: "SECRET" }).sourceExcerpt, null);
+  });
+
+  it("needs every mark of the mail writer", () => {
+    assert.equal(isMailReminder(mailReminder), true);
+    for (const other of [
+      { createdBy: "user" }, { reminderType: "extracted_date" }, { origin: null }, { itemHash: null },
+      { noteBatchId: "b" }, { sourceInteractionId: "i" }, { importId: "m" },
+    ]) assert.equal(isMailReminder({ ...mailReminder, ...other }), false, JSON.stringify(other));
+  });
+});
+
+describe("Radar cards", () => {
+  const card = (proof: unknown, code?: string) =>
+    cardTouchesMail({ reasons: [], evidence: [{ label: "", at: null, code, proof: proof as RadarProof } satisfies RadarEvidence] });
+
+  it("a card is mail's if any reason or proof is", () => {
+    assert.equal(cardTouchesMail({ reasons: [{ code: "also:email_news", label: "", points: 0 }], evidence: [] }), true);
+    assert.equal(card({ type: "record", table: "email_events", id: "x" }), true);
+    assert.equal(card({ type: "quote", table: "email_events", id: "x", quote: "q" }), true);
+    assert.equal(card(undefined, "email_followup"), true);
+  });
+
+  it("counts a proof it does not know as mail", () => {
+    assert.equal(card({ type: "thread", id: "x" }), true);
+    assert.equal(card({ type: "record", table: "mail_threads", id: "x" }), true);
+  });
+
+  it("leaves a card with no mail in it", () => {
+    assert.equal(card({ type: "record", table: "contacts", id: "x" }), false);
+    assert.equal(card({ type: "quote", table: "action_items", id: "x", quote: "q" }), false);
+    assert.equal(card({ type: "url", url: "https://example.com" }), false);
+    assert.equal(card(undefined, "job_change"), false);
+  });
+});
+
+/**
+ * The guard: a new writer of conversation rows must say which class its source is. It reads the
+ * syntax tree rather than the text, and fails on any caller whose source it cannot work out.
+ */
+const SRC = fileURLToPath(new URL("../../", import.meta.url));
+
+/** The writers, and where each takes the object that holds `source`. */
+const WRITERS: Record<string, number> = {
+  openIngestContext: 1,
+  logInteractionForUser: 1,
+  logNoteInteractionForUser: 1,
+  logInteraction: 0,
+  applyNetworkingEvents: 2,
+};
+
+/** Callers whose source is computed: the values each can pass. Keyed by file and expression. */
+const COMPUTED: Record<string, string[]> = {
+  // Hands a client's input on; the clients' own calls to `logInteraction` are read above.
+  "actions/contacts.ts | parsed.value": [],
+  // Hands its own input on; its callers are read above.
+  "lib/contact-writes.ts | input": [],
+  "lib/calendar-sync.ts | source": ["calendar_sync"],
+  "lib/events/connect.ts | connectSource(event)": ["event", "event:luma"],
+  // The other values are `interactionSource` literals, read below.
+  'lib/note-batch-save.ts | p.interactionSource ?? input.interactionSource ?? "capture"': ["capture"],
+  // Read from HOOKS below.
+  "lib/email/outbox.ts | hooks.interactionSource": [],
+  "lib/email/origins.ts | source": [],
+};
+
+/** Address books and people databases: they add people and never write a conversation row. */
+const PEOPLE_ONLY = new Set(["google_contacts", "microsoft_contacts", "notion"]);
+
+function collectSources() {
+  const files = (readdirSync(SRC, { recursive: true }) as string[])
+    .filter((f) => /\.tsx?$/.test(f) && !/\.(test|d)\.tsx?$/.test(f) && !f.startsWith("test-support"))
+    .map((f) => {
+      const path = join(SRC, f);
+      return ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+    });
+
+  const nodes: { file: string; node: ts.Node }[] = [];
+  for (const sf of files) {
+    const file = relative(SRC, sf.fileName).replaceAll("\\", "/");
+    const walk = (node: ts.Node) => {
+      nodes.push({ file, node });
+      ts.forEachChild(node, walk);
+    };
+    walk(sf);
+  }
+
+  const constants = new Map<string, string>();
+  for (const { node } of nodes) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isStringLiteralLike(node.initializer)
+      && /^[A-Z_]+$/.test(node.name.text)) constants.set(node.name.text, node.initializer.text);
+  }
+
+  const found = new Map<string, string>(); // source → a file that passes it
+  const unresolved: string[] = [];
+  const used = new Set<string>();
+
+  const take = (file: string, expr: ts.Expression) => {
+    if (ts.isStringLiteralLike(expr)) found.set(expr.text, file);
+    else if (ts.isIdentifier(expr) && constants.has(expr.text)) found.set(constants.get(expr.text)!, file);
+    // `outreach:${channel}`: a family, checked by one member of it.
+    else if (ts.isTemplateExpression(expr) && expr.head.text.endsWith(":")) found.set(`${expr.head.text}x`, file);
+    else computed(file, expr);
+  };
+  const computed = (file: string, expr: ts.Node) => {
+    const key = `${file} | ${expr.getText()}`;
+    const values = COMPUTED[key];
+    if (!values) return void unresolved.push(key);
+    used.add(key);
+    for (const v of values) found.set(v, file);
+  };
+
+  for (const { file, node } of nodes) {
+    // A writer used as anything but a direct call (aliased, stored, passed on) would be missed.
+    if (ts.isIdentifier(node) && Object.hasOwn(WRITERS, node.text)) {
+      const p = node.parent;
+      const fine =
+        (ts.isCallExpression(p) && p.expression === node) ||
+        ts.isFunctionDeclaration(p) ||
+        ((ts.isImportSpecifier(p) || ts.isExportSpecifier(p)) && !p.propertyName) ||
+        (ts.isBindingElement(p) && !p.propertyName);
+      if (!fine) unresolved.push(`${file} | ${node.text} used without being called`);
+    }
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && Object.hasOwn(WRITERS, node.expression.text)) {
+      const arg = node.arguments[WRITERS[node.expression.text]];
+      if (!arg) continue;
+      if (!ts.isObjectLiteralExpression(arg)) {
+        computed(file, arg);
+        continue;
+      }
+      let named = false;
+      for (const prop of arg.properties) {
+        if (prop.name?.getText() !== "source") continue;
+        named = true;
+        if (ts.isPropertyAssignment(prop)) take(file, prop.initializer);
+        else if (ts.isShorthandPropertyAssignment(prop)) take(file, prop.name);
+        else computed(file, prop);
+      }
+      if (!named) for (const prop of arg.properties) if (ts.isSpreadAssignment(prop)) computed(file, prop);
+    }
+    // A capture's or an email hook's own source, which reaches the writer through a variable.
+    if (ts.isPropertyAssignment(node) && node.name.getText() === "interactionSource") take(file, node.initializer);
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === "interactionSource") take(file, node.name);
+
+    if (file === "lib/email/origins.ts" && ts.isVariableDeclaration(node) && node.name.getText() === "HOOKS") {
+      assert.ok(node.initializer && ts.isObjectLiteralExpression(node.initializer), "HOOKS is no longer an object literal");
+      for (const hook of node.initializer.properties) {
+        const value = ts.isPropertyAssignment(hook) ? hook.initializer : null;
+        if (value && ts.isCallExpression(value) && value.expression.getText() === "defaults") take(file, value.arguments[0]);
+        else unresolved.push(`${file} | HOOKS ${hook.getText()}`);
+      }
+    }
+  }
+
+  return { found, unresolved, stale: Object.keys(COMPUTED).filter((key) => !used.has(key)) };
+}
+
+describe("every source Orbit writes has a class", () => {
+  const { found, unresolved, stale } = collectSources();
+
+  it("works out every caller's source", () => {
+    assert.deepEqual(unresolved, [], "say what these can pass in COMPUTED");
+    assert.deepEqual(stale, [], "these COMPUTED entries match no caller");
+  });
+
+  it("lists each one in a class", () => {
+    // A scan that finds nothing would pass: these come from each way a source is written.
+    for (const known of ["inbound_mail", "gmail_activity", "google_calendar", "mcp", "granola", "email_send", "outreach:x", "api:x"]) {
+      assert.ok(found.has(known), `the scan lost ${known}`);
+    }
+    const unlisted = [...found].filter(
+      ([source]) =>
+        !source.startsWith("api:") &&
+        !PEOPLE_ONLY.has(source) &&
+        textClassOf({ source, interactionType: "meeting", direction: null, externalId: null }) === "raw",
+    );
+    assert.deepEqual(unlisted, [], "add these sources to a list in share-rules.ts");
+  });
+});
