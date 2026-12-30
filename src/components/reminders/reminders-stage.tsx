@@ -1,6 +1,6 @@
 "use client";
 
-import { refreshPulse } from "@/lib/app-pulse-store";
+import { refreshPulseSoon } from "@/lib/app-pulse-store";
 
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { usePathname, useRouter } from "next/navigation";
@@ -413,7 +413,7 @@ export function RemindersStage({
    * (`smoke-no-double-render` pins both halves).
    */
   function refreshCounts() {
-    void refreshPulse(true); // Not returned: `runToastAction` would wait for it.
+    refreshPulseSoon();
   }
 
   /** After an action failed or was queued offline: nothing was re-rendered, so re-read the page. */

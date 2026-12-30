@@ -68,6 +68,31 @@ export function refreshPulse(force = false): Promise<void> {
   return run;
 }
 
+/** How long the counts wait for another save, and the longest a run of saves can hold them. */
+export const PULSE_SETTLE_MS = 500;
+export const PULSE_SETTLE_MAX_MS = 3_000;
+let soon: { timer: number; since: number } | null = null;
+
+/**
+ * A forced refresh for after a save that may be one of several, as when ticking off reminders.
+ *
+ * Next sends Server Actions one at a time, and this read is one, so a refresh after each save
+ * held up the next save. A run of them now shares one read, sent once they pause and never
+ * later than `PULSE_SETTLE_MAX_MS` after the first. It starts after the last save landed, so
+ * what it reads is never older than that.
+ */
+export function refreshPulseSoon(): void {
+  const now = Date.now();
+  const since = soon?.since ?? now;
+  if (soon) window.clearTimeout(soon.timer);
+  const wait = Math.max(0, Math.min(PULSE_SETTLE_MS, since + PULSE_SETTLE_MAX_MS - now));
+  const timer = window.setTimeout(() => {
+    soon = null;
+    void refreshPulse(true);
+  }, wait);
+  soon = { timer, since };
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1 && timer === null) {

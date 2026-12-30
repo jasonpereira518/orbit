@@ -134,7 +134,7 @@ console.log("Client: no second render after a revalidating action...");
     );
   }
   const counts = fnBody(stage, "refreshCounts");
-  check("reminders page: refreshCounts reads the pulse and not the page", /refreshPulse\(true\)/.test(counts) && !/router\.refresh\(/.test(counts));
+  check("reminders page: refreshCounts reads the pulse and not the page", /refreshPulseSoon\(\)/.test(counts) && !/router\.refresh\(/.test(counts));
   const resync = fnBody(stage, "resync");
   check("reminders page: resync reads both", /router\.refresh\(\)/.test(resync) && /refreshCounts\(\)/.test(resync));
   for (const path of [...DASHBOARD_REMINDER_BUTTONS, ...SETTINGS_SAVES.map((s) => s.path)]) {

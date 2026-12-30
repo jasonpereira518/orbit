@@ -63,4 +63,26 @@ describe("app-pulse-store", () => {
     assert.deepEqual(store.getSnapshot(), { pulse: null, loading: false });
     assert.equal(store.getSnapshot(), store.getServerSnapshot());
   });
+
+  it("refreshes after a run of saves share one read, sent when the saves pause", (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+    let fired = 0;
+    const off = store.subscribe(() => fired++);
+    const pending = () => [...env.timeouts.values()].map((x) => x.ms);
+    const before = env.timeouts.size;
+    mod.refreshPulseSoon();
+    t.mock.timers.setTime(1_000_400);
+    mod.refreshPulseSoon();
+    assert.equal(env.timeouts.size, before + 1, "the second save replaces the first one's read");
+    assert.equal(pending().at(-1), mod.PULSE_SETTLE_MS);
+    assert.equal(fired, 0, "nothing is read between two saves");
+    // Someone who never pauses still gets the counts.
+    t.mock.timers.setTime(1_000_000 + mod.PULSE_SETTLE_MAX_MS - 100);
+    mod.refreshPulseSoon();
+    assert.equal(pending().at(-1), 100);
+    [...env.timeouts.values()].at(-1)!.fn();
+    assert.equal(fired, 1);
+    assert.equal(store.getSnapshot().loading, true);
+    off();
+  });
 });
