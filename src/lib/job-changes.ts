@@ -10,8 +10,8 @@
  *
  * ## What counts as a move
  *
- * Employers are compared by family (`companyFamilyRoot`, so Google → Google DeepMind is not
- * a move) and otherwise by `normalizeCompanyKey`. Deliberately NOT `companyFamilyKey`: its
+ * Employers are compared by `employerKey`: by family (Google → Google DeepMind is not a move)
+ * and otherwise by name without its legal form (Ramp → Ramp, Inc. is not one either). Deliberately NOT `companyFamilyKey`: its
  * first-word fallback would make Bank of America → Bank of Montreal the same employer.
  *
  * Web search is the usual source, and search results lag and disagree. So a move is only
@@ -36,8 +36,7 @@ import {
   type ContactJobChangeKind,
   type ContactProfileSource,
 } from "@/db/schema";
-import { companyFamilyRoot } from "@/lib/company-family";
-import { normalizeCompanyKey } from "@/lib/company-name";
+import { employerKey } from "@/lib/company-family";
 import type { IncomingExperience } from "@/lib/contact-profile";
 import { jobChangeSentence, sanitizeProfileLine } from "@/lib/contact-profile-format";
 import type { FieldChange } from "@/lib/extension/contract";
@@ -60,11 +59,11 @@ export { jobChangeSentence };
 
 /**
  * Retire a contact's pending congratulations nudge once the person has written to them, so
- * the panel and chat stop asking after the email went out.
+ * the panel and chat stop asking after the email went out. Returns the nudges it retired.
  */
-export async function settleJobChangeCongratsForUser(userId: string, contactId: string) {
+export async function settleJobChangeCongratsForUser(userId: string, contactId: string): Promise<string[]> {
   const db = await getDb();
-  await db
+  const settled = await db
     .update(aiSuggestions)
     .set({ status: "dismissed" })
     .where(
@@ -72,6 +71,25 @@ export async function settleJobChangeCongratsForUser(userId: string, contactId: 
         eq(aiSuggestions.userId, userId),
         eq(aiSuggestions.suggestionType, JOB_CHANGE_SUGGESTION_TYPE),
         eq(aiSuggestions.status, "pending"),
+        sql`${aiSuggestions.relatedContactIds} ->> 0 = ${contactId}`
+      )
+    )
+    .returning();
+  return settled.map((s) => s.id);
+}
+
+/** Undo for `settleJobChangeCongratsForUser`: the named nudges, if they are this contact's and still retired. */
+export async function restoreJobChangeCongratsForUser(userId: string, contactId: string, ids: string[]) {
+  const db = await getDb();
+  await db
+    .update(aiSuggestions)
+    .set({ status: "pending" })
+    .where(
+      and(
+        inArray(aiSuggestions.id, ids),
+        eq(aiSuggestions.userId, userId),
+        eq(aiSuggestions.suggestionType, JOB_CHANGE_SUGGESTION_TYPE),
+        eq(aiSuggestions.status, "dismissed"),
         sql`${aiSuggestions.relatedContactIds} ->> 0 = ${contactId}`
       )
     );
@@ -119,6 +137,8 @@ export type DetectedJobChange = {
   startedYear: number | null;
   startedMonth: number | null;
   dedupeKey: string;
+  /** At one of several jobs held at once: an advisor or board seat added on top, not a move. */
+  alongside?: boolean;
 };
 
 export type StoredJobChange = DetectedJobChange & {
@@ -127,17 +147,28 @@ export type StoredJobChange = DetectedJobChange & {
   detectedAt: Date;
 };
 
-/** The key two employer names are compared by. Empty for a blank name. */
-export function employerKey(org: string | null | undefined): string {
-  if (!org?.trim()) return "";
-  return companyFamilyRoot(org) ?? normalizeCompanyKey(org);
-}
-
 function titleKey(title: string | null | undefined): string {
   return (title ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+const SHORT_FOR: Record<string, string> = {
+  sr: "senior", snr: "senior", jr: "junior", mgr: "manager", dir: "director", assoc: "associate", asst: "assistant",
+  vp: "vice president", svp: "senior vice president", evp: "executive vice president", avp: "assistant vice president",
+  ceo: "chief executive officer", cto: "chief technology officer", cfo: "chief financial officer", coo: "chief operating officer",
+  cmo: "chief marketing officer", cio: "chief information officer", gm: "general manager", md: "managing director",
+  swe: "software engineer", cofounder: "co founder",
+};
+const PM_IS = ["product manager", "project manager", "program manager"];
+
+/** "VP of Engineering" and "Vice President, Engineering": one title in two spellings, so no change of job. */
+function sameTitle(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((title) =>
+    titleKey(title).split(" ").filter((word) => !["of", "the", "and"].includes(word)).map((word) => SHORT_FOR[word] ?? word).join(" "));
+  // "PM" is any of the three, which are not each other.
+  return x === y || PM_IS.some((role) => x.replace(/\bpm\b/, role) === y.replace(/\bpm\b/, role));
 }
 
 /**
@@ -155,7 +186,7 @@ export function isStoredCurrentRole(
     (s) =>
       s.isCurrent &&
       employerKey(s.organization) === key &&
-      (!s.title || !role.title || titleKey(s.title) === titleKey(role.title))
+      (!s.title || !role.title || sameTitle(s.title, role.title))
   );
 }
 
@@ -178,7 +209,7 @@ function hashKey(parts: Array<string | number | null>): string {
  * Returns nothing without a baseline, so a contact's first-ever history never reads as a
  * string of career changes.
  */
-export function detectJobChanges(before: JobBaseline, after: IncomingExperience[]): DetectedJobChange[] {
+export function detectJobChanges(before: JobBaseline, after: IncomingExperience[], now: Date = new Date()): DetectedJobChange[] {
   if (!before.hasBaseline) return [];
 
   const prevCurrent = before.roles.filter((r) => r.isCurrent && employerKey(r.organization));
@@ -201,8 +232,13 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
     const key = employerKey(role.organization);
     if (prevKeys.has(key)) {
       // Same employer family: a new title there is a promotion or a change of role.
-      const prev = prevCurrent.find((r) => employerKey(r.organization) === key)!;
-      if (prev.title && role.title && titleKey(prev.title) !== titleKey(role.title)) {
+      // Somebody may hold two at once, "Co-Founder" and "CEO". Neither replaced the other, so one
+      // found beside all they had is news only when it has just begun.
+      const titled = prevCurrent.filter((r) => r.title && employerKey(r.organization) === key);
+      const gone = titled.find((r) => !nextCurrent.some((next) => next.title && isStoredCurrentRole(next, [r])));
+      const began = role.startYear !== null && isCongratsWorthy({ kind: "title_change", startedYear: role.startYear, startedMonth: role.startMonth }, now);
+      const prev = gone ?? (began ? titled[0] : undefined);
+      if (prev && role.title && !isStoredCurrentRole(role, titled)) {
         changes.push({
           kind: "title_change",
           fromOrg: prev.organization,
@@ -212,6 +248,7 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
           startedYear: role.startYear,
           startedMonth: role.startMonth,
           dedupeKey: hashKey(["title_change", key, titleKey(prev.title), titleKey(role.title)]),
+          ...(prevKeys.size > 1 ? { alongside: true } : {}),
         });
       }
       continue;
@@ -230,6 +267,7 @@ export function detectJobChanges(before: JobBaseline, after: IncomingExperience[
       startedYear: role.startYear,
       startedMonth: role.startMonth,
       dedupeKey: hashKey(["joined", employerKey(replaced?.organization), key, titleKey(role.title)]),
+      ...(prevCurrent.length > 0 && !replaced ? { alongside: true } : {}),
     });
   }
 
@@ -368,9 +406,17 @@ export async function recordJobChanges(
   const newChanges = changes.filter((c) => fresh.has(c.dedupeKey));
   if (!newChanges.length) return [];
 
+  const contact = await db.query.contacts.findFirst({
+    where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
+    columns: { fullName: true, company: true },
+  });
+
   // 1. The contact follows the new role, so lists, search and the graph show where they
-  //    are now. The old values live on in the log.
-  const current = newChanges.find((c) => c.kind === "joined") ?? newChanges.find((c) => c.kind === "title_change");
+  //    are now. The old values live on in the log. A role taken on ALONGSIDE the main job, or
+  //    a new title at a second one, is logged and shown but does not become the main job.
+  const mainEmployer = employerKey(contact?.company);
+  const main = newChanges.filter((c) => !c.alongside || !mainEmployer || employerKey(c.toOrg) === mainEmployer);
+  const current = main.find((c) => c.kind === "joined") ?? main.find((c) => c.kind === "title_change");
   if (current?.toOrg) {
     await updateContactForUser(
       userId,
@@ -416,10 +462,6 @@ export async function recordJobChanges(
   //    first search after a long gap happened to find years late, and never for leaving.
   const nudge = newChanges.find((c) => isCongratsWorthy(c, now));
   if (nudge) {
-    const contact = await db.query.contacts.findFirst({
-      where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
-      columns: { fullName: true },
-    });
     const name = contact?.fullName?.split(/\s+/)[0] || "They";
     await db
       .insert(aiSuggestions)
@@ -505,7 +547,8 @@ export async function getRecentMoveLines(
  * The newest logged move, shaped as the extension's page diff, for its congratulations
  * opener when the page itself shows nothing new — the move was already noticed by a web
  * search, so the page and Orbit agree. Only a recent move: congratulating someone on a job
- * they started a year ago reads as not paying attention.
+ * they started a year ago reads as not paying attention. And only one at the job they are
+ * shown with: a board seat added on top is no change of company.
  */
 export async function recentMoveAsFieldChanges(
   userId: string,
@@ -514,19 +557,26 @@ export async function recentMoveAsFieldChanges(
 ): Promise<FieldChange[]> {
   const db = await getDb();
   const since = new Date(now.getTime() - CONGRATS_MAX_AGE_MONTHS * 30 * 86_400_000);
-  const [move] = await db
-    .select()
-    .from(contactCareerMoves)
-    .where(
-      and(
-        eq(contactCareerMoves.userId, userId),
-        eq(contactCareerMoves.contactId, contactId),
-        inArray(contactCareerMoves.kind, ["joined", "title_change"]),
-        gte(contactCareerMoves.detectedAt, since)
+  const [moves, contact] = await Promise.all([
+    db
+      .select()
+      .from(contactCareerMoves)
+      .where(
+        and(
+          eq(contactCareerMoves.userId, userId),
+          eq(contactCareerMoves.contactId, contactId),
+          inArray(contactCareerMoves.kind, ["joined", "title_change"]),
+          gte(contactCareerMoves.detectedAt, since)
+        )
       )
-    )
-    .orderBy(desc(contactCareerMoves.detectedAt))
-    .limit(1);
+      .orderBy(desc(contactCareerMoves.detectedAt)),
+    db.query.contacts.findFirst({
+      where: and(eq(contacts.userId, userId), eq(contacts.id, contactId)),
+      columns: { company: true },
+    }),
+  ]);
+  const mainEmployer = employerKey(contact?.company);
+  const move = moves.find((m) => m.toOrg && (!mainEmployer || employerKey(m.toOrg) === mainEmployer));
   if (!move?.toOrg) return [];
   const changes: FieldChange[] = [];
   if (move.kind === "joined") changes.push({ field: "company", from: move.fromOrg, to: move.toOrg });

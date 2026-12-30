@@ -188,26 +188,19 @@ export function composeSlate<T extends RadarPick>(
   const liveByKey = new Map(
     live.filter((c) => c.status === "pending").map((c) => [recommendationKey(c.contactId, c.kind), c])
   );
-  const adjusted = ranked.map((p) => {
+  const picks = ranked.map((p) => ({ ...p, bucket: bucketOf(p, now) }));
+  const effective = (p: T) => {
     const existing = liveByKey.get(recommendationKey(p.contactId, p.kind));
-    const bonus = existing ? hysteresisBonus(existing, now) : 0;
-    const effective = Math.min(100, p.score + bonus);
-    return {
-      pick: { ...p, bucket: bucketOf(p, now) },
-      effective,
-    };
-  });
-  adjusted.sort(
-    (a, b) => b.effective - a.effective || a.pick.contactId.localeCompare(b.pick.contactId)
-  );
+    return Math.min(100, p.score + (existing ? hysteresisBonus(existing, now) : 0));
+  };
   const perKindCap = Math.max(2, Math.ceil(limits.planSize / 2));
-  const sortedPicks = adjusted.map((x) => x.pick);
-  const plan = rankPicks(sortedPicks, { pending: limits.planSize, perKind: perKindCap });
+  const plan = rankPicks(picks, { pending: limits.planSize, perKind: perKindCap }, effective);
   const inPlan = new Set(plan.map((p) => recommendationKey(p.contactId, p.kind)));
   const todayRoom = Math.max(0, limits.todayMax - plan.filter((p) => p.bucket === "today").length);
   const extra = rankPicks(
-    sortedPicks.filter((p) => p.bucket === "today" && !inPlan.has(recommendationKey(p.contactId, p.kind))),
-    { pending: todayRoom, perKind: todayRoom }
+    picks.filter((p) => p.bucket === "today" && !inPlan.has(recommendationKey(p.contactId, p.kind))),
+    { pending: todayRoom, perKind: todayRoom },
+    effective
   );
   return [...plan, ...extra];
 }

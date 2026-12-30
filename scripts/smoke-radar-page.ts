@@ -18,6 +18,8 @@ import { getDb } from "../src/db";
 import { contacts, events, radarOpportunities, radarRuns, recommendationFeedback, recommendations, reminders, userGoals } from "../src/db/schema";
 import { dismissRecommendationForUser } from "../src/lib/radar/actions-core";
 import { dismissOpportunityForUser, listOpenOpportunities, saveOpportunityForUser } from "../src/lib/radar/opportunity-actions";
+import { dayOnly } from "../src/lib/radar/find-day";
+import { scoreOpportunityFind } from "../src/lib/radar/opportunity-score";
 import { loadRadarPage } from "../src/lib/radar/page-data";
 import { parsePersonTitle, personTitle } from "../src/lib/radar/person-title";
 import { loadModelTallies, loadSuppressions } from "../src/lib/radar/store";
@@ -110,6 +112,27 @@ run(async () => {
     t.check("a person find names the introducer", rosa?.introducer?.contactId === mei.id && rosa.introducer.name === "Mei Tan", JSON.stringify(rosa?.introducer));
     t.check("a person's title reads back", JSON.stringify(parsePersonTitle(rosa!.title)) === JSON.stringify({ fullName: "Rosa Alvarez", title: "Partnerships lead", company: "Fluence" }));
 
+    // A find is scored when it is found, then its day gets closer.
+    const LIVE = fakeUserId("radar-page-live");
+    users.push(LIVE);
+    const found = (title: string, kind: "event" | "program", inDaysFromNow: number, foundDaysAgo: number, steering = false) => {
+      const date = at(inDaysFromNow);
+      const dates = kind === "event" ? { startsAt: date, expiresAt: date } : { expiresAt: date };
+      return { userId: LIVE, kind, title, dedupeKey: title, createdAt: at(-foundDaysAgo), ...dates, ...scoreOpportunityFind({ kind, ...dates, hasProjectsOrSteering: steering, now: at(-foundDaysAgo) }) };
+    };
+    await db.insert(radarOpportunities).values([
+      found("Tomorrow's meetup", "event", 1, 29),
+      found("Closing program", "program", 5, 25),
+      found("On topic next week", "event", 6, 30, true),
+      ...[15, 16, 17, 18, 19].map((d) => found(`In ${d} days`, "event", d, 1)),
+    ]);
+    const live = await listOpenOpportunities(LIVE, NOW);
+    t.check("tomorrow's event leads, however far off it was when found", live[0]?.title === "Tomorrow's meetup", live.map((o) => `${o.title} ${o.score} ${o.bucket}`).join(", "));
+    t.check("  under Today, like one found today", live[0]?.bucket === "today" && live[0].score === scoreOpportunityFind({ kind: "event", startsAt: at(1), now: NOW }).score, `${live[0]?.score} ${live[0]?.bucket}`);
+    const at60 = live.slice(1, 3).map((o) => `${o.title} ${o.score} ${o.bucket}`).sort().join();
+    t.check("  a deadline close by moves up too, and a find on your topics keeps its lead", at60 === "Closing program 60 today,On topic next week 60 today", at60);
+    t.check("  and one no closer to its day is scored as before", live[3]?.score === 40 && live[3].bucket === "soon", `${live[3]?.title} ${live[3]?.score} ${live[3]?.bucket}`);
+
     const page = await loadRadarPage(USER);
     t.check("the page carries the finds", page.opportunities.length === 4);
     t.check("the page knows when the week was built", page.weekBuiltAt !== null && Math.abs(page.weekBuiltAt.getTime() - at(-2).getTime()) < 1000);
@@ -118,6 +141,11 @@ run(async () => {
     const savedEvent = await saveOpportunityForUser(USER, idOf("event:a"), NOW);
     const [ev] = await db.select().from(events).where(and(eq(events.userId, USER), eq(events.url, "https://www.meetup.com/climate/1")));
     t.check("saving an event puts it on the Events page, venue and all", savedEvent.ok && ev?.venue === "Capital Factory", ev?.venue ?? "none");
+    const day = new Date(`${at(12).toISOString().slice(0, 10)}T00:00:00Z`);
+    const [dated] = await db.insert(radarOpportunities).values({ userId: USER, kind: "event", title: "Date Only Day", url: "https://example.com/date-only", startsAt: dayOnly(day), expiresAt: dayOnly(day), dedupeKey: "event:date-only" }).returning();
+    await saveOpportunityForUser(USER, dated!.id, NOW);
+    const datedEvent = await db.query.events.findFirst({ where: and(eq(events.userId, USER), eq(events.title, "Date Only Day")) });
+    t.check("saving one with a date and no time saves just the day", datedEvent?.startsAt?.getTime() === day.getTime(), String(datedEvent?.startsAt?.toISOString()));
     const savedPerson = await saveOpportunityForUser(USER, idOf("person:a"), NOW);
     const [person] = await db.select().from(contacts).where(and(eq(contacts.userId, USER), eq(contacts.fullName, "Rosa Alvarez")));
     t.check("saving a person makes them a contact", savedPerson.ok && person?.company === "Fluence" && person.title === "Partnerships lead", `${person?.company} ${person?.title}`);

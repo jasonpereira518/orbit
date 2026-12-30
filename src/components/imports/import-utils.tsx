@@ -1,5 +1,6 @@
 "use client";
 
+import { OrbitLoader } from "@/components/brand/orbit-loader";
 import { type ReactNode, useRef } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -206,7 +207,7 @@ export function ImportProgress({
 
   return (
     <section
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-5"
+      className="space-y-4 panel p-5"
       role="status"
       aria-live="polite"
     >
@@ -333,7 +334,7 @@ export function ConnectedImportSkeleton({ id, title }: { id: string; title: stri
     <section
       id={id}
       aria-busy="true"
-      className="space-y-4 rounded-2xl border border-border/70 bg-card p-6"
+      className="space-y-4 panel p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -351,10 +352,5 @@ export function ConnectedImportSkeleton({ id, title }: { id: string; title: stri
 }
 
 export function BusyHint({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="size-3.5 shrink-0 animate-spin" />
-      <span>{children}</span>
-    </div>
-  );
+  return <OrbitLoader label={children} />;
 }

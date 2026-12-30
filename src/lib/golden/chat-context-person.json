@@ -180,6 +180,7 @@
       ]
     ]
   },
+  "endedOffers": null,
   "eventIds": {
     "<map>": []
   },
@@ -210,7 +211,8 @@
         {
           "date": "2026-09-12",
           "id": "<id:3>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -242,11 +244,13 @@
   "retrieved": [
     {
       "aiSummary": null,
+      "closeness": null,
       "closenessTier": null,
       "company": "Acme",
       "dateMet": null,
       "email": "ada@acme.test",
       "filterMatched": true,
+      "fit": 0.8333333333333335,
       "fullName": "Ada Lovelace",
       "howMet": null,
       "id": "<id:2>",
@@ -298,7 +302,8 @@
             {
               "date": "2026-09-12",
               "id": "<id:3>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "textAt": 23
             }
           ]
         }

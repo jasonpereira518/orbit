@@ -53,7 +53,7 @@ async function guardedImageFetch(startUrl: string): Promise<Response | null> {
  * Fetch a cover and store it, returning what the page should render.
  *
  * Returns null rather than throwing: a cover that cannot be fetched is a missing graphic,
- * not a failed import, and the hero falls back to a generated gradient (`eventGradient`).
+ * not a failed import, and the event falls back to its star map (`EventStarMap`).
  */
 export async function persistEventCover(
   eventId: string,

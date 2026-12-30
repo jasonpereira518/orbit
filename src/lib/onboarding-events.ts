@@ -1,13 +1,20 @@
 import { track } from "@/lib/product-events";
 import { eventId } from "@/lib/product-event-ids";
-import { PATH_STAGES, type OnboardingPath } from "@/lib/onboarding-steps";
+import {
+  PATH_STAGES,
+  RETIRED_STEPS,
+  isOnboardingStep,
+  stageOf,
+  type OnboardingPath,
+  type OnboardingStage,
+} from "@/lib/onboarding-steps";
 import { TOUR_STOP_IDS_LIST } from "@/lib/tour/tour-stops";
 
 /**
  * `onboarding_*` product events. Pure of the database: the actions read the previous step
  * (the one the person is leaving) and hand it here, so the rules live in one testable place.
  *
- * `onboarding_step_completed` means the step the person LEFT, going forward. The actions
+ * `onboarding_step_completed` means the stage the person LEFT, going forward. The actions
  * persist the step they are arriving at, so the previous value in the row is the one that was
  * finished. Going back finishes nothing, and a step finished before (a replayed tour, back
  * then forward) lands on the same deterministic id and is dropped by the insert.
@@ -34,22 +41,35 @@ function trackStepCompleted(userId: string, path: OnboardingPath, step: string):
 }
 
 /**
- * Moving to `next` finishes `previous` when `next` is further along the path. A step that is
- * not on the path's main line (a retired id resumed from storage) finishes nothing.
+ * The stage that moving from `previous` to `next` finishes, or null. Positions are compared by
+ * stage (`stageOf`), because the steps where people are added (capture, manual, import, triage)
+ * are branches of "Your people" and not on the main line themselves. Moving within a stage,
+ * going back, and a retired id resumed from storage finish nothing.
  */
+export function completedStage(
+  path: string | null | undefined,
+  previous: string | null | undefined,
+  next: string
+): OnboardingStage | null {
+  if (path !== "tour" && path !== "quick") return null;
+  if (!isOnboardingStep(previous) || !isOnboardingStep(next)) return null;
+  if (RETIRED_STEPS.includes(previous) || RETIRED_STEPS.includes(next)) return null;
+  const stages: readonly OnboardingStage[] = PATH_STAGES[path];
+  const stage = stageOf(previous, path);
+  const from = stages.indexOf(stage);
+  const to = stages.indexOf(stageOf(next, path));
+  if (from < 0 || to < 0 || to <= from) return null;
+  return stage;
+}
+
 export function trackOnboardingStepAdvance(
   userId: string,
   path: string | null | undefined,
   previous: string | null | undefined,
   next: string
 ): void {
-  if (path !== "tour" && path !== "quick") return;
-  if (!previous || previous === next) return;
-  const stages: readonly string[] = PATH_STAGES[path];
-  const from = stages.indexOf(previous);
-  const to = stages.indexOf(next);
-  if (from < 0 || to < 0 || to <= from) return;
-  trackStepCompleted(userId, path, previous);
+  const stage = completedStage(path, previous, next);
+  if (stage) trackStepCompleted(userId, path as OnboardingPath, stage);
 }
 
 /** The in-app tour: a null previous stop means the first stop. */

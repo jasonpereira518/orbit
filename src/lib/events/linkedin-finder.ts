@@ -18,6 +18,8 @@ import { getDb } from "@/db";
 import { contactIdentities, contacts, eventAttendees, events } from "@/db/schema";
 import { parseAiJson, userCanUseAi, webSearchJson } from "@/lib/ai";
 import { updateAttendeeForUser } from "@/lib/events/store";
+import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
+import { nameTokens } from "@/lib/names/key";
 import { citedLinkedInUrl } from "@/lib/profile-match";
 
 export type FindLinkedInResult = {
@@ -61,6 +63,8 @@ export function normalizeLinkedInUrl(raw: string | null | undefined): string | n
 
   return null;
 }
+
+const hasLinkedIn = sql`(${eventAttendees.linkedinUrl} IS NOT NULL AND btrim(${eventAttendees.linkedinUrl}) != '')`;
 
 /**
  * Attempt to match attendee against existing contacts in user's network
@@ -136,71 +140,46 @@ async function findFromNetwork(
     }
   }
 
-  // 3. Check other event rosters for this user (cross-event resolution)
-  if (email || (fullName && fullName.trim().length > 2)) {
-    const pastAttendees = await db
+  // 3. The same email on another of this user's rosters
+  if (email) {
+    const [byEmail] = await db
       .select({ linkedinUrl: eventAttendees.linkedinUrl })
       .from(eventAttendees)
-      .where(
-        and(
-          eq(eventAttendees.userId, userId),
-          sql`(${eventAttendees.linkedinUrl} IS NOT NULL AND btrim(${eventAttendees.linkedinUrl}) != '')`,
-          email
-            ? eq(eventAttendees.email, email.toLowerCase().trim())
-            : ilike(eventAttendees.fullName, fullName!.trim())
-        )
-      )
+      .where(and(eq(eventAttendees.userId, userId), hasLinkedIn, eq(eventAttendees.email, email.toLowerCase().trim())))
       .limit(1);
-    if (pastAttendees[0]?.linkedinUrl) {
-      const valid = normalizeLinkedInUrl(pastAttendees[0].linkedinUrl);
-      if (valid) return valid;
-    }
+    const valid = normalizeLinkedInUrl(byEmail?.linkedinUrl);
+    if (valid) return valid;
   }
 
-  // 4. Name + Company match across contacts
-  if (fullName && fullName.trim().length > 2) {
-    const nameMatch = await db
-      .select({ id: contacts.id, linkedinUrl: contacts.linkedinUrl, company: contacts.company })
+  // 4. The same full name at the same company, on another roster or among contacts. A name alone
+  // is shared by strangers, and a namesake's profile makes two people one across events.
+  const works = jobCompanyKeys(company);
+  if (!fullName || !works || nameTokens(fullName).length < 2) return null;
+  const [rosters, known] = await Promise.all([
+    db
+      .select({ company: eventAttendees.company, linkedinUrl: eventAttendees.linkedinUrl })
+      .from(eventAttendees)
+      .where(and(eq(eventAttendees.userId, userId), hasLinkedIn, ilike(eventAttendees.fullName, fullName.trim())))
+      .limit(20),
+    db
+      .select({ company: contacts.company, linkedinUrl: contacts.linkedinUrl, slug: contactIdentities.value })
       .from(contacts)
-      .where(
-        and(
-          eq(contacts.userId, userId),
-          ilike(contacts.fullName, fullName.trim())
-        )
+      .leftJoin(
+        contactIdentities,
+        and(eq(contactIdentities.contactId, contacts.id), eq(contactIdentities.kind, "linkedin_slug"))
       )
-      .limit(5);
-
-    for (const match of nameMatch) {
-      let isAligned = true;
-      if (company && match.company) {
-        const compA = company.toLowerCase().trim();
-        const compB = match.company.toLowerCase().trim();
-        isAligned = compA.includes(compB) || compB.includes(compA);
-      }
-      if (isAligned) {
-        if (match.linkedinUrl) {
-          const valid = normalizeLinkedInUrl(match.linkedinUrl);
-          if (valid) return valid;
-        }
-        const [idRow] = await db
-          .select({ value: contactIdentities.value })
-          .from(contactIdentities)
-          .where(
-            and(
-              eq(contactIdentities.userId, userId),
-              eq(contactIdentities.contactId, match.id),
-              eq(contactIdentities.kind, "linkedin_slug")
-            )
-          )
-          .limit(1);
-        if (idRow?.value) {
-          return `https://www.linkedin.com/in/${idRow.value.toLowerCase()}`;
-        }
-      }
-    }
+      .where(and(eq(contacts.userId, userId), ilike(contacts.fullName, fullName.trim())))
+      .limit(20),
+  ]);
+  const profiles = new Set<string>();
+  for (const match of [...rosters.map((r) => ({ ...r, slug: null })), ...known]) {
+    const theirs = jobCompanyKeys(match.company);
+    if (!theirs || !companiesMatch(works, theirs)) continue;
+    const url = normalizeLinkedInUrl(match.linkedinUrl) ?? normalizeLinkedInUrl(match.slug && `https://www.linkedin.com/in/${match.slug}`);
+    if (url) profiles.add(url);
   }
-
-  return null;
+  // Two people of one name at one company: neither.
+  return profiles.size === 1 ? [...profiles][0] : null;
 }
 
 /**

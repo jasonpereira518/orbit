@@ -5,6 +5,7 @@
  * Range: 0 to 30 points.
  */
 
+import { mentionsTerm } from "@/lib/search-tokens";
 import type { RawCandidate, UserDiscoveryContext, MatchedProject } from "../types";
 
 export type ProjectScoreResult = {
@@ -62,7 +63,7 @@ export function scoreProjectAffinity(
     // Direct topic matches
     const sharedTopics: string[] = [];
     for (const topic of projectTopics) {
-      if (candidateTokens.has(topic) || candidatePoolParts.some((p) => p.toLowerCase().includes(topic))) {
+      if (candidateTokens.has(topic) || candidatePoolParts.some((p) => mentionsTerm(p.toLowerCase(), topic))) {
         sharedTopics.push(topic);
       }
     }
