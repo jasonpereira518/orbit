@@ -1,6 +1,6 @@
 /**
  * The marketing footer: one component, thumb-sized links, the header's two buttons with a
- * 44px hit area, and the landing page's closing wordmark.
+ * 44px hit area, the waitlist page's closing wordmark, and the landing page's room for its own.
  *
  * Rendering pins what a visitor can reach. The structural checks pin why the component
  * exists: the footer used to be pasted into three pages, and a fix applied to one copy is a
@@ -75,7 +75,7 @@ function main() {
   const waitlist = code(WAITLIST_PAGE);
   check("the waitlist page does not render the site footer", !waitlist.includes("MarketingFooter"));
 
-  console.log("\nLanding wordmark:");
+  console.log("\nWaitlist wordmark:");
   const mark = renderToStaticMarkup(React.createElement(FooterWordmark));
   check("is decorative: hidden from assistive tech", /^<div\b[^>]*\baria-hidden="true"/.test(mark));
   // The canvas only fills in on hydration, so the server HTML must already hold the
@@ -145,18 +145,15 @@ function main() {
     pitchFor(1152) === 7 && pitchFor(2000) === 7 && pitchFor(311) === 4.5
   );
 
-  // Its bottom edge is the page's: anything after it (a Reveal wrapper closing, a sibling)
-  // brings back the empty band below the footer. And <Reveal> would hide it forever on a
-  // phone, where the whole wordmark fits inside the band its observer ignores.
+  // The landing page's word is written by its closing's stars (closing-rings.ts), so the page
+  // ships only the room for it. That has to be in the server HTML, or the page grows on arrival.
+  console.log("\nLanding page's word:");
   const scenes = code("src/components/landing/landing-scenes.tsx");
   check(
-    "the landing page renders it after the footer",
-    scenes.indexOf("<FooterWordmark") > scenes.indexOf("<MarketingFooter")
+    "there is room for it under the footer's links, last in the page and hidden from assistive tech",
+    /<MarketingFooter\b[^>]*\/>[\s{}]*<div data-word aria-hidden="true" className="closing-word" \/>\s*<\/section>/.test(scenes)
   );
-  check(
-    "it is the last thing in the finale, not wrapped in <Reveal>",
-    /<FooterWordmark\b[^>]*\/>\s*<\/section>/.test(scenes)
-  );
+  check("the page doesn't load the waitlist's wordmark as well", !scenes.includes("FooterWordmark"));
   for (const page of PAGES.slice(1)) {
     check(`${page} ends on the plain footer`, !code(page).includes("FooterWordmark"));
   }

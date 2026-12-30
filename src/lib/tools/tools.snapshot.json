@@ -361,7 +361,8 @@
           "date",
           "kind",
           "contactIds",
-          "snippet"
+          "snippet",
+          "closedOffers"
         ]
       },
       "surfaceKey": null,

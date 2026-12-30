@@ -11,10 +11,11 @@ import { startOutlookOAuth } from "@/actions/outlook";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { getChatSendContext, sendChatDraftViaGmail, type ChatSendContext } from "@/actions/chat-send";
 import { useChatThreadId } from "@/components/chat/chat-thread-context";
+import { useCopied } from "@/components/chat/cards/chat-card";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { SEND_SUBJECT_MAX, checkContent } from "@/lib/chat-send";
+import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND, checkContent } from "@/lib/chat-send";
 import { stashSendResume } from "@/lib/chat-send-resume";
 import type { MailboxId } from "@/lib/email/sender";
 import { friendlyError } from "@/lib/errors";
@@ -110,7 +111,7 @@ function SendPanel({
   // Read once: the panel is mounted for one opening of the dialog, and a later edit must not refetch.
   const [openingSubject] = useState(suggestedSubject);
   const [problem, setProblem] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, flashCopied] = useCopied();
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +132,7 @@ function SendPanel({
   // What will go, cleaned exactly as the server will clean it.
   const content = checkContent({ subject, body });
   const finalBody = content.ok ? content.body : body;
+  const alert = problem ?? (!content.ok && content.reason === "body_too_long" ? `${TOO_LONG_TO_SEND}.` : null);
 
   const connect = useCallback(async (provider: MailboxId) => {
     setBusy(true);
@@ -152,8 +154,7 @@ function SendPanel({
   async function copy() {
     try {
       await navigator.clipboard.writeText(finalBody);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
+      flashCopied();
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
@@ -266,10 +267,10 @@ function SendPanel({
             </p>
           )}
 
-          {problem && (
+          {alert && (
             <p className="flex items-start gap-2 text-sm text-foreground" role="alert">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-              <span>{problem}</span>
+              <span>{alert}</span>
             </p>
           )}
         </div>

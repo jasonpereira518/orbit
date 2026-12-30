@@ -260,7 +260,7 @@ export function PlanSettings({
       {...tourAnchor("settings.plan")}
       data-plan={entitlements.plan}
       className={cn(
-        "relative overflow-hidden rounded-2xl border bg-card p-6",
+        "relative overflow-hidden panel p-6",
         accent.ring
       )}
     >

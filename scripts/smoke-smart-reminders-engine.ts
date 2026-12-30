@@ -42,6 +42,12 @@ console.log("Starting smart reminders engine smoke tests...\n");
   check("term sheet has high importance score (>= 80)", termSheet.importanceScore >= 80);
   check("category is action_item", termSheet.category === "action_item");
 
+  // Keywords are words: "sign" is not in "design", nor "hire" in "Shire".
+  const design = scoreReminderImportance({ title: "Send design feedback to Ana" });
+  check("\"design\" is not \"sign\"", design.priority !== "critical", `${design.priority}: ${design.importanceReason}`);
+  const signing = scoreReminderImportance({ title: "Sign the lease" });
+  check("…and \"sign\" still is", signing.importanceReason.includes("(sign)"), signing.importanceReason);
+
   // High priority intro
   const intro = scoreReminderImportance({
     title: "Introduce Alice to VP of Engineering",
@@ -116,6 +122,15 @@ console.log("Starting smart reminders engine smoke tests...\n");
     priority: "high",
   });
   check("High priority deliverable schedules within 48h (Sept 16)", highActionTiming.dueDateIso === "2026-09-16");
+
+  // An older note: the day Orbit would have chosen has gone by, so it is chosen again from today.
+  const today = new Date(2026, 11, 28, 12, 0, 0, 0); // Monday Dec 28
+  const older = resolveSmartFollowUpTiming({ anchorDate: anchor, today, category: "action_item", priority: "high" });
+  check("An older note's undated promise is due from today, not in the past", older.dueDateIso === "2026-12-30", older.dueDateIso);
+  const dayOld = resolveSmartFollowUpTiming({ anchorDate: new Date(2026, 11, 27, 12), today, category: "action_item", priority: "high" });
+  check("Yesterday's note still counts from yesterday", dayOld.dueDateIso === "2026-12-29", dayOld.dueDateIso);
+  const stated = resolveSmartFollowUpTiming({ anchorDate: anchor, today, resolvedDueDate: statedSat, category: "action_item", priority: "high" });
+  check("A date the note stated is never moved", stated.dueDateIso === "2026-09-19", stated.dueDateIso);
 
   // Contextual Event: Post-Board Meeting
   const boardMeetingTiming = resolveSmartFollowUpTiming({

@@ -225,6 +225,21 @@ check(
 );
 // The redaction ships to every page, the waitlist's own domain included. It must not be
 // the route list: that is the one place the app's page names would be in client JS.
+const rootLayoutSrc = readFileSync("src/app/layout.tsx", "utf8");
+const siteLayoutSrc = readFileSync("src/app/(site)/layout.tsx", "utf8");
+const telemetrySrc = readFileSync("src/components/analytics/vercel-telemetry.tsx", "utf8");
+check(
+  "Vercel Analytics is mounted in (site)/layout.tsx only, not the root layout",
+  /<VercelAnalytics\s*\/>/.test(siteLayoutSrc) &&
+    !/<VercelAnalytics\s*\/>/.test(rootLayoutSrc) &&
+    !/<VercelTelemetry\s*\/>/.test(rootLayoutSrc)
+);
+check(
+  "Speed Insights is mounted at the root with a sampling rate ≤ 0.1",
+  /<VercelSpeedInsights\s*\/>/.test(rootLayoutSrc) &&
+    /SPEED_INSIGHTS_SAMPLE_RATE\s*=\s*0\.1\b/.test(telemetrySrc) &&
+    /sampleRate=\{SPEED_INSIGHTS_SAMPLE_RATE\}/.test(telemetrySrc)
+);
 const redactSource = readFileSync("src/lib/analytics-redact.ts", "utf8")
   .replace(/\/\*[\s\S]*?\*\//g, " ")
   .replace(/^\s*\/\/.*$/gm, " ");
