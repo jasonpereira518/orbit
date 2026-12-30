@@ -15,6 +15,7 @@
  *
  * Run: npx tsx scripts/smoke-import-history-render.ts
  */
+import "./lib/css-modules-stub";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -321,9 +322,9 @@ check("...and never with the word “failed”", !/\bfailed\b/i.test(drive), "")
 
 console.log("Worth a look dates");
 const SEP_21 = new Date("2026-09-21T12:00:00Z");
-check("a due date reads as a day, not an ISO string", formatFlagDue("2026-09-01", SEP_21) === "Sep 1", formatFlagDue("2026-09-01", SEP_21));
-check("…read as a calendar day in any timezone", formatFlagDue("2026-09-30", SEP_21) === "Sep 30", formatFlagDue("2026-09-30", SEP_21));
-check("…with the year only when it isn't this one", formatFlagDue("2025-12-28", SEP_21) === "Dec 28, 2025", formatFlagDue("2025-12-28", SEP_21));
+check("a due date reads as a day, not an ISO string", formatFlagDue("2026-09-01", SEP_21) === "Tue, Sep 1", formatFlagDue("2026-09-01", SEP_21));
+check("…read as a calendar day in any timezone", formatFlagDue("2026-09-30", SEP_21) === "Wed, Sep 30", formatFlagDue("2026-09-30", SEP_21));
+check("…with the year only when it isn't this one", formatFlagDue("2025-12-28", SEP_21) === "Sun, Dec 28, 2025", formatFlagDue("2025-12-28", SEP_21));
 
 console.log("Empty state");
 const empty = render([]);

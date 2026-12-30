@@ -99,6 +99,10 @@ check(
   syncable.map((c) => c.id).join(",")
 );
 
+check(
+  "Granola carries its desktop start link",
+  connectorById("granola")?.startMeetingUrl === "granola://new-document?creation_source=orbit",
+);
 check("connectorById finds a known id", connectorById("google") !== null);
 check("connectorById rejects an unknown id", connectorById("nope") === null);
 check("connectorsByFamily partitions the registry", CONNECTORS.every((c) => connectorsByFamily(c.family).includes(c)));

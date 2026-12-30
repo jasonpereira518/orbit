@@ -4,10 +4,12 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userGoals } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
+import { refreshRadarAfterResponse } from "@/lib/radar/run";
 import {
   addGoalForUser,
   deleteGoalForUser,
   listActiveGoalTextsForUser,
+  goalSnapshotSchema,
   restoreGoalForUser,
   updateGoalProgressForUser,
   MAX_GOAL_CATEGORY_CHARS,
@@ -48,7 +50,9 @@ export async function addGoal(
   return asActionResult(async () => {
     const parsed = parseInput(addGoalOptionsSchema, options, "goals.add");
     if (!parsed.ok) throw new UserFacingError(parsed.error);
-    const row = await addGoalForUser(await requireUserId(), text, parsed.value);
+    const userId = await requireUserId();
+    const row = await addGoalForUser(userId, text, parsed.value);
+    refreshRadarAfterResponse(userId);
     revalidateGoalPaths();
     return row;
   });
@@ -56,14 +60,16 @@ export async function addGoal(
 
 export async function updateGoalProgress(id: string, progress: string | null) {
   return asActionResult(async () => {
-    const row = await updateGoalProgressForUser(await requireUserId(), id, progress);
+    const userId = await requireUserId();
+    const row = await updateGoalProgressForUser(userId, id, progress);
+    refreshRadarAfterResponse(userId);
     revalidateGoalPaths();
     return row;
   });
 }
 
 function revalidateGoalPaths() {
-  for (const path of ["/settings", "/graph", "/contacts", "/dashboard"]) {
+  for (const path of ["/settings", "/graph", "/contacts", "/dashboard", "/radar"]) {
     revalidatePathIfRequestScoped(path);
   }
 }
@@ -78,7 +84,9 @@ function revalidateGoalPaths() {
  * `createdAt` is an exact restore that asks nothing of any reader.
  */
 export async function deleteGoal(id: string) {
-  const snapshot = await deleteGoalForUser(await requireUserId(), id);
+  const userId = await requireUserId();
+  const snapshot = await deleteGoalForUser(userId, id);
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
   return snapshot;
 }
@@ -90,7 +98,13 @@ export async function deleteGoal(id: string) {
  * that already exists is left alone rather than overwritten.
  */
 export async function restoreGoal(snapshot: GoalSnapshot) {
-  const result = await restoreGoalForUser(await requireUserId(), snapshot);
+  // A malformed snapshot is answered the way the restore has always answered one it can't
+  // use: nothing restored (the toast's Undo then says so), before any auth or write.
+  const parsed = parseInput(goalSnapshotSchema, snapshot, "goals.restoreGoal");
+  if (!parsed.ok) return { restored: false };
+  const userId = await requireUserId();
+  const result = await restoreGoalForUser(userId, parsed.value);
+  refreshRadarAfterResponse(userId);
   revalidateGoalPaths();
   return result;
 }

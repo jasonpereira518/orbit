@@ -361,7 +361,8 @@
           "date",
           "kind",
           "contactIds",
-          "snippet"
+          "snippet",
+          "closedOffers"
         ]
       },
       "surfaceKey": null,
@@ -1822,8 +1823,10 @@
           "company",
           "kind",
           "lane",
+          "playType",
           "priority",
           "why",
+          "nextStep",
           "proof"
         ]
       },
@@ -1927,7 +1930,8 @@
           "today",
           "total",
           "drafts",
-          "top"
+          "top",
+          "topFinds"
         ]
       },
       "surfaceKey": null,

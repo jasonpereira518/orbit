@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       try {
         const stats = await runNameSweep(userId);
         // Only on progress, so a row that can never be settled cannot loop the kick.
-        if (stats.more && stats.checked > 0) await kickNameSweep(userId);
+        if (stats.more && (stats.checked > 0 || stats.pronounced > 0)) await kickNameSweep(userId);
       } catch (err) {
         reportError(err, { where: "job.name-sweep", userId, level: "warning" });
       }
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   const handle = await startCronRun("contacts.name-sweep", cronTrigger(request));
   try {
     const users = await usersWithNameCandidates(USERS_PER_RUN);
-    const totals = { users: 0, checked: 0, renamed: 0, weak: 0, none: 0 };
+    const totals = { users: 0, checked: 0, renamed: 0, weak: 0, none: 0, pronounced: 0 };
     let more = users.length === USERS_PER_RUN;
     for (const u of users) {
       if (Date.now() >= deadline) {
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
       totals.renamed += stats.renamed;
       totals.weak += stats.weak;
       totals.none += stats.none;
+      totals.pronounced += stats.pronounced;
       more ||= stats.more;
     }
     await finishCronRun(handle, { status: more ? "partial" : "ok", stats: totals });

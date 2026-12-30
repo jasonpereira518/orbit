@@ -53,6 +53,15 @@ export const OPPORTUNITY_STATUSES = [
   tone: "open" | "active" | "good" | "bad" | "muted";
 }[];
 
+/**
+ * How Orbit closes an offer itself (`@/lib/stale-offers`): a later note took it back, or its date
+ * passed. Apart from the list above, which is what a person, or chat for them, picks from.
+ */
+const ENDED_STATUSES = [
+  { value: "withdrawn", label: "Taken back" },
+  { value: "expired", label: "Expired" },
+] as const satisfies readonly { value: OpportunityStatus; label: string }[];
+
 /** The statuses that still want something from you — and the only ones the mirror carries. */
 export const OPEN_OPPORTUNITY_STATUSES: readonly OpportunityStatus[] = ["open", "in_progress"];
 
@@ -60,7 +69,23 @@ export const OPEN_OPPORTUNITY_STATUSES: readonly OpportunityStatus[] = ["open", 
 export const JOB_SIGNAL_KINDS: readonly OpportunityKind[] = ["internship", "referral"];
 
 const KIND_VALUES = new Set<string>(OPPORTUNITY_KINDS.map((k) => k.value));
-const STATUS_VALUES = new Set<string>(OPPORTUNITY_STATUSES.map((s) => s.value));
+const STATUS_VALUES = new Set<string>([...OPPORTUNITY_STATUSES, ...ENDED_STATUSES].map((s) => s.value));
+
+/** How long after its date a promise is only late: Radar asks about it, and then it is let go. */
+export const PROMISE_OVERDUE_DAYS = 30;
+
+/**
+ * Whether an offer's date is a deadline, after which there is nothing left to take up. Otherwise
+ * it is the day somebody said they would do it by, or could start, and passing it only makes them
+ * late. So the note's words for the date have to open with it: "applications close Oct 15", and
+ * not "after her fund closes" or a job's "by Monday", when she sends the listing.
+ *
+ * A pattern that JavaScript and Postgres read alike: `closePassedOffers` uses it too.
+ */
+export const DEADLINE = "^(the )?(applications? (are )?(due|closes?|closing)( |$)|apply by|deadline|closes|expires|last day to apply)";
+/** The words for a day something starts, which passing it does not end. Read by Postgres only. */
+export const STARTS = "^(the )?(applications? (are )?(re)?open|applications? (are )?closed|opens|after|once|from|start|not before)";
+export const isDeadline = (rawDatePhrase: string | null) => new RegExp(DEADLINE, "i").test(rawDatePhrase ?? "");
 
 /**
  * Model output that is right in spirit and wrong in vocabulary.
@@ -229,7 +254,7 @@ export function opportunityKindLabel(raw: string | null | undefined): string {
 
 export function opportunityStatusLabel(raw: string | null | undefined): string {
   const status = normalizeOpportunityStatus(raw);
-  return OPPORTUNITY_STATUSES.find((s) => s.value === status)?.label ?? "Open";
+  return [...OPPORTUNITY_STATUSES, ...ENDED_STATUSES].find((s) => s.value === status)?.label ?? "Open";
 }
 
 export function isOpenOpportunityStatus(status: string): boolean {

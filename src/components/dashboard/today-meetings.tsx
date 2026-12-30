@@ -13,7 +13,6 @@ import { getDb } from "@/db";
 import { contacts, reminders, type CalendarEventAttendee } from "@/db/schema";
 import { AddAttendeeButton } from "@/components/dashboard/add-attendee-button";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireUserId } from "@/lib/auth";
@@ -35,12 +34,6 @@ type Person = {
 
 const CALL: Record<string, string> = { meet: "Google Meet", zoom: "Zoom", teams: "Teams", webex: "Webex" };
 
-function initials(name: string) {
-  // An email stands in for a missing name: its domain is not part of who they are.
-  const parts = name.split("@")[0].split(/[\s._-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
-}
-
 function untilLabel(start: Date, now: Date) {
   const min = Math.round((start.getTime() - now.getTime()) / 60_000);
   if (min <= 0) return "Happening now";
@@ -51,24 +44,18 @@ function untilLabel(start: Date, now: Date) {
 }
 
 function PersonAvatar({ p, size = "sm", className }: { p: Person; size?: "sm" | "default" | "lg"; className?: string }) {
-  if (p.contactId) {
-    return (
-      <ContactAvatar
-        contactId={p.contactId}
-        firstName={p.firstName}
-        fullName={p.name}
-        profileImageUrl={p.photo}
-        // Every guest has an email, so the avatar route (LinkedIn → Unavatar → Gravatar) has something to try.
-        resolveOnDemand
-        size={size}
-        className={className}
-      />
-    );
-  }
+  // A guest who is not a contact yet gets the same silhouette a contact without a photo does.
   return (
-    <Avatar size={size} className={className} role="img" aria-label={p.name}>
-      <AvatarFallback className="bg-primary/10 font-medium text-primary">{initials(p.name)}</AvatarFallback>
-    </Avatar>
+    <ContactAvatar
+      contactId={p.contactId}
+      firstName={p.firstName}
+      fullName={p.name}
+      profileImageUrl={p.photo}
+      // Every guest has an email, so the avatar route (LinkedIn → Unavatar → Gravatar) has something to try.
+      resolveOnDemand
+      size={size}
+      className={className}
+    />
   );
 }
 

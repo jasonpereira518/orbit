@@ -14,6 +14,11 @@ import {
 } from "@/lib/calendar-sync";
 import { asActionResult, UserFacingError } from "@/lib/errors";
 import { actionFailure } from "@/lib/action-failure";
+import { parseInput } from "@/lib/action";
+import {
+  addCalendarSubscriptionInputSchema,
+  updateCalendarSubscriptionInputSchema,
+} from "@/lib/calendar-subscription-input";
 
 function normalizeIcsUrl(raw: string) {
   let url = raw.trim();
@@ -65,11 +70,14 @@ export async function listCalendarSubscriptions() {
   return rows.map(forClient);
 }
 
-export async function addCalendarSubscription(input: {
+export async function addCalendarSubscription(rawInput: {
   icsUrl: string;
   label?: string;
   selfEmail?: string;
 }) {
+  const parsed = parseInput(addCalendarSubscriptionInputSchema, rawInput, "calendar.addCalendarSubscription");
+  if (!parsed.ok) return parsed;
+  const input = parsed.value;
   return asActionResult(async () => {
     const userId = await requireSyncUser();
     const db = await getDb();
@@ -114,13 +122,16 @@ export async function addCalendarSubscription(input: {
 
 export async function updateCalendarSubscription(
   id: string,
-  input: {
+  rawInput: {
     label?: string;
     icsUrl?: string;
     selfEmail?: string | null;
     enabled?: boolean;
   }
 ) {
+  const parsed = parseInput(updateCalendarSubscriptionInputSchema, rawInput, "calendar.updateCalendarSubscription");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const input = parsed.value;
   const userId = await requireUserId();
   const db = await getDb();
 

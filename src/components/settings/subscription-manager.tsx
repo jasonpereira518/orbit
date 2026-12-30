@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,11 +46,7 @@ function money(cents: number, currency: string) {
 
 function day(seconds: number | null) {
   if (!seconds) return null;
-  return new Date(seconds * 1000).toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+  return formatDay(seconds * 1000);
 }
 
 /**

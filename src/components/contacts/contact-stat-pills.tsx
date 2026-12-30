@@ -42,7 +42,7 @@ export function ContactStatPills({
   const lastLabel = !since
     ? "No interactions yet"
     : hasLoggedInteraction
-      ? `Last touch ${since}`
+      ? `Last in touch ${since}`
       : `Connected ${since}`;
 
   return (
@@ -56,9 +56,7 @@ export function ContactStatPills({
         body={
           <>
             <p className="text-muted-foreground">
-              Where this person sits in your network: your rating, how recently and how often
-              you&apos;re in touch, and how they fit your goals — ranked against everyone else
-              you know.
+              Orbit uses your rating, how recently and how often you&apos;re in touch, and how this person fits your goals.
             </p>
             <div className="space-y-1.5 border-t pt-2">
               <div className="flex items-center justify-between text-xs">

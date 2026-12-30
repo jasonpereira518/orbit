@@ -6,7 +6,6 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import Link from "next/link";
 import {
   Building2,
-  Compass,
   ExternalLink,
   Filter,
   GraduationCap,
@@ -40,14 +39,18 @@ import type { BrightDataCandidate, PeopleSearchCriteria } from "@/lib/brightdata
 import type { OutreachSuggestion } from "@/lib/outreach-suggestions";
 import { BrightDataIntegrationGuide } from "@/components/outreach/brightdata-integration-guide";
 import { IntroRequestDialog } from "@/components/outreach/intro-request-dialog";
+import { SuccessCheck } from "@/components/motion/success-check";
 import { cn } from "@/lib/utils";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { EmptyState } from "@/components/ui/empty-state";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
 
 type SearchMode = "description" | "company" | "fields";
 
 const SEARCH_MODES = [
   { id: "description" as const, label: "Person", icon: Sparkles },
   { id: "company" as const, label: "Company", icon: Building2 },
-  { id: "fields" as const, label: "Role & Location", icon: Filter },
+  { id: "fields" as const, label: "Role and location", icon: Filter },
 ];
 
 const STARTER_PERSON_SUGGESTIONS = [
@@ -77,7 +80,7 @@ const STARTER_ROLE_SUGGESTIONS = [
 ];
 
 const SENIORITY_OPTIONS = [
-  "All Seniorities",
+  "All seniorities",
   "Executive / C-Level",
   "VP",
   "Director",
@@ -86,7 +89,7 @@ const SENIORITY_OPTIONS = [
 ].map((s) => ({ value: s, label: s }));
 
 const INDUSTRY_OPTIONS = [
-  "All Industries",
+  "All industries",
   "Artificial Intelligence",
   "B2B SaaS",
   "Developer Tools",
@@ -112,9 +115,9 @@ export function FindProspectsSearch({
   const [companyName, setCompanyName] = useState("");
   const [companyRole, setCompanyRole] = useState("");
   const [titleInput, setTitleInput] = useState("");
-  const [seniorityInput, setSeniorityInput] = useState("All Seniorities");
+  const [seniorityInput, setSeniorityInput] = useState("All seniorities");
   const [locationInput, setLocationInput] = useState("");
-  const [industryInput, setIndustryInput] = useState("All Industries");
+  const [industryInput, setIndustryInput] = useState("All industries");
 
   // Results & Flow Suggestions
   const [candidates, setCandidates] = useState<BrightDataCandidate[]>([]);
@@ -129,6 +132,8 @@ export function FindProspectsSearch({
   }));
   const [hasSearched, setHasSearched] = useState(false);
   const [savingContactId, setSavingContactId] = useState<string | null>(null);
+  // Saved this visit: the button becomes a drawn check and "Saved" (moment 14).
+  const [savedIds, setSavedIds] = useState<Set<string>>(() => new Set());
   const [introCandidate, setIntroCandidate] = useState<BrightDataCandidate | null>(null);
   const [introDialogOpen, setIntroDialogOpen] = useState(false);
 
@@ -149,7 +154,7 @@ export function FindProspectsSearch({
         if (res.candidates.length > 0) {
           toast.success(`Found ${res.candidates.length} matching people`);
         } else {
-          toast.message("No matching people found — try adjusting your query");
+          toast.message(res.message ?? "No matching people found — try adjusting your query");
         }
       } catch (err) {
         toast.error(friendlyError(err, "Search didn’t finish"));
@@ -180,8 +185,8 @@ export function FindProspectsSearch({
 
     executeSearch({
       titles: titles.length ? titles : undefined,
-      seniorities: seniorityInput !== "All Seniorities" ? [seniorityInput] : undefined,
-      industries: industryInput !== "All Industries" ? [industryInput] : undefined,
+      seniorities: seniorityInput !== "All seniorities" ? [seniorityInput] : undefined,
+      industries: industryInput !== "All industries" ? [industryInput] : undefined,
       locations,
       limit: 8,
     });
@@ -222,7 +227,7 @@ export function FindProspectsSearch({
 
   async function handleAddSelectedToCampaign() {
     if (!selectedCampaignId) {
-      toast.error("Please select a campaign first");
+      toast.error("Choose a campaign first");
       return;
     }
     const toAdd = candidates.filter((c) => selectedCandidates.has(c.id));
@@ -237,7 +242,7 @@ export function FindProspectsSearch({
           campaignId: selectedCampaignId,
           candidates: toAdd,
         });
-        toast.success(`Added ${res.added} prospects to campaign with drafts generated!`);
+        toast.success(`Added ${res.added} ${res.added === 1 ? "prospect" : "prospects"} and wrote drafts`);
         setSelectedCandidates(new Set());
         onProspectsAdded?.();
       } catch (err) {
@@ -257,6 +262,7 @@ export function FindProspectsSearch({
         linkedinUrl: candidate.linkedinUrl,
       });
       toast.success(`Saved ${candidate.fullName} to your contacts`);
+      setSavedIds((prev) => new Set(prev).add(candidate.id));
     } catch {
       toast.error("Couldn’t save contact");
     } finally {
@@ -267,27 +273,20 @@ export function FindProspectsSearch({
   return (
     <div className="space-y-6">
       {/* Search Container Card */}
-      <div className="rounded-2xl border border-border/70 bg-card p-5 space-y-4">
+      <div className="panel p-5 space-y-4">
         {/* Top bar: Mode switcher & Scraper status */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-border/70 bg-muted/40 p-1 text-xs">
-            {SEARCH_MODES.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setMode(id)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium transition-colors",
-                  mode === id
-                    ? "bg-card text-ink shadow-xs"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedTabs
+            size="sm"
+            label="Search by"
+            value={mode}
+            onChange={setMode}
+            tabs={SEARCH_MODES.map(({ id, label, icon: Icon }) => ({
+              key: id,
+              label,
+              icon: <Icon className="relative size-3.5" aria-hidden />,
+            }))}
+          />
 
           <BrightDataIntegrationGuide isConfigured={isBrightDataLive} />
         </div>
@@ -323,7 +322,7 @@ export function FindProspectsSearch({
                   ) : (
                     <Search className="h-4 w-4" />
                   )}
-                  Find People
+                  Find people
                 </Button>
               </div>
             </div>
@@ -365,7 +364,7 @@ export function FindProspectsSearch({
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
               <div className="sm:col-span-6 space-y-1.5">
                 <Label className="text-xs font-medium text-muted-foreground block">
-                  Company Name
+                  Company
                 </Label>
                 <Input
                   value={companyName}
@@ -378,7 +377,7 @@ export function FindProspectsSearch({
               </div>
               <div className="sm:col-span-4 space-y-1.5">
                 <Label className="text-xs font-medium text-muted-foreground block">
-                  Target Role (optional)
+                  Role (optional)
                 </Label>
                 <Input
                   value={companyRole}
@@ -428,13 +427,13 @@ export function FindProspectsSearch({
           </form>
         )}
 
-        {/* Mode 3: By Role & Location */}
+        {/* Mode 3: By role and location */}
         {mode === "fields" && (
           <form onSubmit={handleFieldsSubmit} className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="space-y-1.5">
                 <Label className="text-xs font-medium text-muted-foreground block">
-                  Job Title
+                  Job title
                 </Label>
                 <Input
                   value={titleInput}
@@ -540,7 +539,7 @@ export function FindProspectsSearch({
                 ) : (
                   <Filter className="h-4 w-4" />
                 )}
-                Filter Search
+                Search
               </Button>
             </div>
           </form>
@@ -552,11 +551,11 @@ export function FindProspectsSearch({
         <div className="space-y-3 pt-2">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-            <span>Searching web & LinkedIn profiles via BrightData...</span>
+            <span>Searching the web and LinkedIn…</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="animate-pulse rounded-2xl border border-border/60 bg-card p-4 space-y-3">
+              <div key={i} className="animate-pulse panel p-4 space-y-3">
                 <div className="flex items-start gap-3">
                   <div className="h-11 w-11 rounded-full bg-muted" />
                   <div className="space-y-1.5 flex-1">
@@ -576,15 +575,11 @@ export function FindProspectsSearch({
 
       {/* Initial Empty State (before any search has run) */}
       {!hasSearched && !pending && (
-        <div className="rounded-2xl border border-dashed border-border/70 p-10 text-center bg-card/30">
-          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <Compass className="h-5 w-5" />
-          </div>
-          <h3 className="font-semibold text-ink text-base">Search Anyone Outside Your Network</h3>
-          <p className="mt-1 text-sm text-muted-foreground max-w-sm mx-auto">
-            Find people by role, company, or what they do. We pull verified profile pictures, current titles, and recent company news.
-          </p>
-        </div>
+        <EmptyState
+          art="telescope"
+          title="Find people outside your network"
+          description="Search by role, company, or what someone does. Results show their current title and any recent company news."
+        />
       )}
 
       {/* Results Section */}
@@ -598,7 +593,7 @@ export function FindProspectsSearch({
                 onClick={selectAll}
                 className="font-medium text-ink hover:underline"
               >
-                {selectedCandidates.size === candidates.length ? "Deselect All" : "Select All"} ({candidates.length})
+                {selectedCandidates.size === candidates.length ? "Deselect all" : "Select all"} ({candidates.length})
               </button>
               <span className="text-muted-foreground">·</span>
               <span className="text-muted-foreground">
@@ -616,7 +611,7 @@ export function FindProspectsSearch({
                     }}
                     items={campaignOptions}
                   >
-                    <SelectTrigger aria-label="Select campaign" className="h-8 rounded-full border border-input bg-background px-3 text-xs shadow-xs">
+                    <SelectTrigger aria-label="Select campaign" className="h-8 rounded-lg border border-input bg-background px-3 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent alignItemWithTrigger={false} className="p-1 rounded-xl">
@@ -631,19 +626,18 @@ export function FindProspectsSearch({
                     size="sm"
                     disabled={selectedCandidates.size === 0}
                     onClick={handleAddSelectedToCampaign}
-                    className="text-xs gap-1.5 h-8 px-3 rounded-full"
                   >
                     <Plus className="h-3.5 w-3.5" />
-                    Add to Campaign
+                    Add to campaign
                   </Button>
                 </>
               ) : (
                 <Link
                   href="/outreach/new"
-                  className={cn(buttonVariants({ size: "sm" }), "text-xs gap-1.5 h-8 px-3")}
+                  className={buttonVariants({ size: "sm" })}
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Create Campaign
+                  New campaign
                 </Link>
               )}
             </div>
@@ -651,39 +645,26 @@ export function FindProspectsSearch({
 
           {/* Candidates Cards Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {candidates.map((candidate) => {
+            {candidates.map((candidate, i) => {
               const isSelected = selectedCandidates.has(candidate.id);
               const isSaving = savingContactId === candidate.id;
+              const isSaved = savedIds.has(candidate.id);
 
               return (
                 <div
                   key={candidate.id}
                   onClick={() => toggleCandidateSelection(candidate.id)}
+                  // Results rise in 40ms apart (moment 14), capped so a long list isn't a wait.
+                  style={{ "--reveal-delay": `${Math.min(i, 6) * 40}ms` } as React.CSSProperties}
                   className={cn(
-                    "rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 text-left",
+                    "reveal-mount rounded-2xl border p-4 transition-all cursor-pointer flex flex-col justify-between gap-3 text-left",
                     isSelected
                       ? "border-primary bg-primary/[0.02] ring-1 ring-primary shadow-xs"
                       : "border-border/70 bg-card hover:border-border hover:shadow-xs"
                   )}
                 >
                   <div className="flex items-start gap-3">
-                    {/* Profile Picture / Initials */}
-                    <div className="relative h-11 w-11 shrink-0 rounded-full overflow-hidden border border-border/70 bg-muted">
-                      {candidate.avatarUrl ? (
-                        <img
-                          src={candidate.avatarUrl}
-                          alt={candidate.fullName}
-                          className="h-full w-full object-cover"
-                          onError={(e) => {
-                            (e.target as HTMLElement).style.display = "none";
-                          }}
-                        />
-                      ) : (
-                        <div className="h-full w-full flex items-center justify-center font-medium text-xs text-muted-foreground">
-                          {candidate.fullName.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                    </div>
+                    <ContactAvatar fullName={candidate.fullName} profileImageUrl={candidate.avatarUrl} className="shrink-0" />
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -696,13 +677,13 @@ export function FindProspectsSearch({
                               className={cn(
                                 "shrink-0 rounded-full px-2 py-0.5 text-3xs font-semibold border",
                                 candidate.tier === "must_meet"
-                                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
+                                  ? "bg-success/10 text-success border-success/25"
                                   : candidate.tier === "strong_fit"
                                   ? "bg-primary/10 text-primary border-primary/25"
                                   : "bg-muted/80 text-muted-foreground border-border/70"
                               )}
                             >
-                              {candidate.score}% Match
+                              {candidate.score}% match
                             </span>
                           )}
                         </div>
@@ -715,8 +696,7 @@ export function FindProspectsSearch({
                         />
                       </div>
                       <p className="text-xs text-ink/80 truncate mt-0.5">
-                        {candidate.title} <span className="text-muted-foreground">at</span>{" "}
-                        <span className="font-medium text-ink">{candidate.company}</span>
+                        {[candidate.title, candidate.company].filter(Boolean).join(" at ") || "Role not known"}
                       </p>
                       <p className="text-2xs text-muted-foreground mt-0.5 truncate">
                         {candidate.location}
@@ -726,14 +706,16 @@ export function FindProspectsSearch({
 
                   {/* Warm Intro Callout Banner (if mutual contact exists) */}
                   {candidate.introPath && (
-                    <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-2.5 flex items-center justify-between gap-2">
+                    <div className="rounded-xl border border-primary/25 bg-primary/5 p-2.5 flex items-center justify-between gap-2">
                       <div className="min-w-0 flex items-center gap-2 text-xs">
-                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                           <UserCheck className="h-3.5 w-3.5" />
                         </span>
                         <div className="truncate">
-                          <span className="font-medium text-emerald-950 dark:text-emerald-200 block truncate text-xs">
-                            Warm intro via {candidate.introPath.introducerName}
+                          <span className="font-medium text-ink block truncate text-xs">
+                            {candidate.introPath.introFeasibility === "high"
+                              ? `Warm intro via ${candidate.introPath.introducerName}`
+                              : `${candidate.introPath.introducerName} may know them`}
                           </span>
                           <span className="text-2xs text-muted-foreground block truncate">
                             {candidate.introPath.relationshipContext}
@@ -748,9 +730,9 @@ export function FindProspectsSearch({
                           setIntroCandidate(candidate);
                           setIntroDialogOpen(true);
                         }}
-                        className="h-7 text-xs border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 shrink-0 rounded-lg px-2.5"
+                        className="shrink-0"
                       >
-                        Request Intro
+                        Request intro
                       </Button>
                     </div>
                   )}
@@ -766,7 +748,7 @@ export function FindProspectsSearch({
                         {candidate.matchReason}
                       </span>
                       {Boolean(candidate.matchedProjects && candidate.matchedProjects.length > 0) && (
-                        <span className="rounded-full border border-purple-500/25 bg-purple-500/10 px-2 py-0.5 text-3xs font-medium text-purple-700 dark:text-purple-300 inline-flex items-center gap-1">
+                        <span className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-3xs font-medium text-muted-foreground inline-flex items-center gap-1">
                           <Sparkles className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">
                             Project: {candidate.matchedProjects![0].projectTitle}
@@ -774,7 +756,7 @@ export function FindProspectsSearch({
                         </span>
                       )}
                       {Boolean(candidate.eventOverlap && candidate.eventOverlap.coAttendedCount > 0) && (
-                        <span className="rounded-full border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-3xs font-medium text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                        <span className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-3xs font-medium text-muted-foreground inline-flex items-center gap-1">
                           <span className="truncate">
                             {candidate.eventOverlap!.coAttendedCount} shared event
                             {candidate.eventOverlap!.coAttendedCount > 1 ? "s" : ""}
@@ -782,7 +764,7 @@ export function FindProspectsSearch({
                         </span>
                       )}
                       {Boolean(candidate.education || candidate.almaMater) && (
-                        <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-3xs font-medium text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1">
+                        <span className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-3xs font-medium text-muted-foreground inline-flex items-center gap-1">
                           <GraduationCap className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">{candidate.education || candidate.almaMater}</span>
                         </span>
@@ -797,7 +779,7 @@ export function FindProspectsSearch({
                           </span>
                         ))}
                       {candidate.recentNews && (
-                        <span className="rounded-full border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-0.5 text-3xs font-medium text-emerald-600 dark:text-emerald-400 truncate max-w-full inline-flex items-center gap-1">
+                        <span className="rounded-full border border-border/60 bg-muted/40 px-2.5 py-0.5 text-3xs font-medium text-muted-foreground truncate max-w-full inline-flex items-center gap-1">
                           <TrendingUp className="h-2.5 w-2.5 shrink-0" />
                           <span className="truncate">{candidate.recentNews}</span>
                         </span>
@@ -815,7 +797,7 @@ export function FindProspectsSearch({
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex items-center gap-1 text-primary hover:underline text-2xs"
                       >
-                        LinkedIn Profile <ExternalLink className="h-2.5 w-2.5" />
+                        LinkedIn profile <ExternalLink className="h-2.5 w-2.5" />
                       </a>
                     ) : (
                       <span className="text-muted-foreground text-2xs">Public web profile</span>
@@ -825,16 +807,18 @@ export function FindProspectsSearch({
                       <Button
                         variant="ghost"
                         size="sm"
-                        disabled={isSaving}
+                        disabled={isSaving || isSaved}
                         onClick={() => handleSaveContact(candidate)}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-ink gap-1"
+                        className="h-7 min-w-[7.5rem] justify-center px-2 text-xs text-muted-foreground hover:text-ink gap-1 disabled:opacity-100"
                       >
-                        {isSaving ? (
+                        {isSaved ? (
+                          <SuccessCheck className="size-3" />
+                        ) : isSaving ? (
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
                           <UserPlus className="h-3 w-3" />
                         )}
-                        Save Contact
+                        {isSaved ? "Added" : "Add contact"}
                       </Button>
                     </div>
                   </div>

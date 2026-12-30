@@ -1,131 +1,57 @@
-"use client";
-
-import { useRef } from "react";
-import { motion, useScroll, useTransform } from "motion/react";
-import { scrub01 } from "@/lib/motion";
-import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
+import dust from "@/components/landing/comet/dust.webp";
+import gas from "@/components/landing/comet/gas.webp";
+import haze from "@/components/landing/comet/haze.webp";
+import rock from "@/components/landing/comet/rock.webp";
+import { ScrollPlay } from "@/components/landing/scroll-play";
 import "./comet-streak.css";
 
-/**
- * Sparks are CSS-animated (not scroll-scrubbed). Driving opacity/x/y from
- * useTransform on every spark forced ~24 MotionValue updates per scroll
- * frame and was the main hitch when this section entered view.
- */
-const SPARKS = [
-  { top: "38%", left: "62%", size: 2.5, hot: true, delay: "0s" },
-  { top: "46%", left: "74%", size: 2, hot: false, delay: "0.2s" },
-  { top: "54%", left: "68%", size: 2.5, hot: true, delay: "0.38s" },
-  { top: "32%", left: "70%", size: 1.5, hot: false, delay: "0.55s" },
-] as const;
+const ART = { dust, gas, haze, rock };
 
 /**
- * Scene C centerpiece: a meteor scrubbed across the reminders section.
- * Performance: a single motion wrapper owns x/y/opacity. Glow, trail, and
- * sparks are static (or CSS-animated) children so scroll doesn’t re-paint
- * blurs or re-run per-spark transforms. Reduced motion: resting pose.
+ * Scene C centerpiece: a small comet flying through the reminders section with the person's
+ * name under it. Beside the copy from lg, under the card below that (the section's bottom
+ * padding makes the room).
+ *
+ * The markup is the comet at rest: that is what reduced motion and no JavaScript show. Otherwise
+ * scroll-play.tsx loads comet-flight.ts, which flies it with the scroll, and comet-gl.ts draws the
+ * tails and dust on the canvas in place of the two still tail pictures, which stay if there is no
+ * WebGL.
+ * The images come from scripts/brand/landing-comet-{rock,tails}.py. They are imported, not kept
+ * in public/, because their positions are written in the code: an old picture from the browser's
+ * cache would come loose from the rock.
  */
 export function CometStreak() {
-  const ref = useRef<HTMLDivElement>(null);
-  const reduced = usePrefersReducedMotion();
-
-  const { scrollYProgress } = useScroll({
-    target: ref,
-    offset: ["start end", "end start"],
-  });
-
-  const x = useTransform(scrollYProgress, [0, 1], ["-15vw", "105vw"]);
-  const y = useTransform(scrollYProgress, [0, 1], ["0vh", "22vh"]);
-  const opacity = useTransform(scrollYProgress, (v) =>
-    v < 0.5 ? scrub01(v, 0.12, 0.5) : 1 - scrub01(v, 0.5, 0.88)
-  );
-
   return (
-    <div
-      ref={ref}
-      aria-hidden
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-    >
-      <motion.div
-        className="comet-streak absolute left-0 top-[6%] rotate-[11deg]"
-        style={
-          reduced
-            ? { left: "58%", top: "14%", opacity: 0.45 }
-            : { x, y, opacity }
-        }
-      >
-        {/* Art’s ~45° diagonal neutralized with -rotate-45 so the rock leads
-            along +x; container’s 11° is the shallow dive. */}
-        <div className="relative h-14 w-14 md:h-[4.25rem] md:w-[4.25rem]">
-          {/* Trail — sits behind the flame (left), fades out; no filled disc. */}
-          <div
-            className="absolute top-[46%] right-[55%] h-3 w-48 -translate-y-1/2 rounded-full opacity-50 blur-[6px] md:w-72"
-            style={{
-              background:
-                "linear-gradient(90deg, transparent 0%, rgba(255,107,74,0.35) 55%, rgba(255,179,71,0.45) 100%)",
-            }}
-          />
-          <div
-            className="absolute top-[48%] right-[52%] h-[3px] w-56 -translate-y-1/2 rounded-full opacity-80 blur-[1.5px] md:h-[3.5px] md:w-80"
-            style={{
-              background:
-                "linear-gradient(90deg, transparent 0%, rgba(255,107,74,0.15) 35%, rgba(255,179,71,0.55) 75%, rgba(255,241,204,0.7) 100%)",
-            }}
-          />
-          <div
-            className="absolute top-[48%] right-[50%] h-px w-64 -translate-y-1/2 rounded-full opacity-70 md:w-96"
-            style={{
-              background:
-                "linear-gradient(90deg, transparent 0%, rgba(255,179,71,0.2) 50%, rgba(255,241,204,0.65) 100%)",
-            }}
-          />
-
-          {/* Soft bloom behind the rock only — never a hard circular plate. */}
-          <div
-            className="absolute left-[52%] top-[48%] z-[1] h-8 w-8 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-90 blur-md md:h-9 md:w-9"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(255,241,204,0.9) 0%, rgba(255,179,71,0.55) 45%, transparent 70%)",
-            }}
-          />
-          <div
-            className="absolute left-[52%] top-[48%] z-[1] h-11 w-11 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-70 blur-lg md:h-12 md:w-12"
-            style={{
-              background:
-                "radial-gradient(circle, rgba(255,107,74,0.45) 0%, rgba(255,107,74,0.15) 50%, transparent 70%)",
-            }}
-          />
-
-          {/* eslint-disable-next-line @next/next/no-img-element -- local landing bitmap */}
-          <img
-            src="/landing/meteor.png"
-            alt=""
-            draggable={false}
-            decoding="async"
-            className="relative z-10 size-full -scale-x-100 -rotate-45 object-contain"
-          />
-
-          {!reduced &&
-            SPARKS.map((spark) => (
-              <span
-                key={spark.delay + spark.left}
-                className="comet-spark absolute z-20 rounded-full"
-                style={{
-                  top: spark.top,
-                  left: spark.left,
-                  width: spark.size,
-                  height: spark.size,
-                  backgroundColor: spark.hot
-                    ? "rgb(255, 241, 204)"
-                    : "rgb(255, 179, 71)",
-                  boxShadow: spark.hot
-                    ? "0 0 6px 1px rgba(255,107,74,0.85)"
-                    : "0 0 5px 1px rgba(255,179,71,0.7)",
-                  animationDelay: spark.delay,
-                }}
-              />
-            ))}
+    <ScrollPlay aria-hidden scene="comet" className="comet-sky pointer-events-none absolute inset-0 overflow-hidden">
+      <canvas className="absolute inset-0 size-full" />
+      <div className="comet">
+        <div className="comet-body">
+          <Art name="dust" />
+          <Art name="gas" />
+          <Art name="rock" />
+          <Art name="haze" />
+          <div data-comet-name className="comet-name text-center whitespace-nowrap">
+            <p className="font-[family-name:var(--font-display)] text-2xl leading-tight text-[#e8f3f1]">
+              Priya Raman
+            </p>
+            <p className="mt-0.5 text-base text-[#f2c14e]">3 weeks since you spoke</p>
+          </div>
         </div>
-      </motion.div>
-    </div>
+      </div>
+    </ScrollPlay>
+  );
+}
+
+function Art({ name }: { name: keyof typeof ART }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- local landing bitmap
+    <img
+      src={ART[name].src}
+      alt=""
+      draggable={false}
+      loading="lazy"
+      decoding="async"
+      className={`comet-art comet-${name}`}
+    />
   );
 }

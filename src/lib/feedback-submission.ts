@@ -88,6 +88,54 @@ export const feedbackSubmissionSchema = z.object({
   screenshots: z.array(screenshotSchema).max(MAX_SCREENSHOTS).default([]),
 });
 
+/**
+ * The SHAPE gates the feedback Server Actions run with `parseInput` before the limiter or any
+ * write (`submitFeedback`, `sendFeedbackMessage`): the keys the panel and the chat send
+ * (`.strict()`), the right types, and ceilings well above the schemas above, which still run
+ * afterwards and still answer with their own messages ("Add a note before sending.", "Up to
+ * N screenshots per message"). Only what the widget cannot produce gets the generic refusal,
+ * and it gets it before it can spend one of the person's rate tokens.
+ */
+const screenshotInputSchema = z
+  .object({
+    dataUrl: z.string().max(Math.ceil(MAX_SCREENSHOT_BYTES * 1.4) * 2),
+    note: z.string().max(MAX_SHOT_NOTE * 4).optional(),
+    width: z.number().optional(),
+    height: z.number().optional(),
+  })
+  .strict();
+
+/** Above `MAX_SCREENSHOTS`, so the chat's own "Up to N screenshots" message still answers. */
+export const feedbackScreenshotsInputSchema = z.array(screenshotInputSchema).max(50);
+
+export const feedbackSubmissionInputSchema = z
+  .object({
+    text: z.string().max(MAX_FEEDBACK_TEXT * 4),
+    subject: z.string().max(MAX_FEEDBACK_SUBJECT * 4),
+    area: feedbackSubmissionSchema.shape.area,
+    category: feedbackSubmissionSchema.shape.category,
+    path: z.string().max(10_000).optional(),
+    viewport: z.object({ w: z.number(), h: z.number() }).strict().optional(),
+    devicePixelRatio: z.number().optional(),
+    theme: feedbackSubmissionSchema.shape.theme,
+    timeZone: z.string().max(1_000).optional(),
+    clientBuildTime: z.string().max(1_000).optional(),
+    contactOk: z.boolean().optional(),
+    screenshots: feedbackScreenshotsInputSchema.optional(),
+  })
+  .strict();
+
+/**
+ * `sendFeedbackMessage(feedbackId, body, screenshots)`, checked as the tuple it is posted as,
+ * so a body that is not a string is refused rather than thrown on. The message's own length
+ * and "write something" rules still run in the action with their own words.
+ */
+export const feedbackMessageInputSchema = z.tuple([
+  z.string().max(200),
+  z.string().max(20_000),
+  feedbackScreenshotsInputSchema,
+]);
+
 export type FeedbackSubmissionInput = z.input<typeof feedbackSubmissionSchema>;
 export type FeedbackSubmissionParsed = z.output<typeof feedbackSubmissionSchema>;
 

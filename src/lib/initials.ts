@@ -56,10 +56,3 @@ export function initialsFromName(name: string): string {
   }
   return (lead + words[words.length - 1][0]).toUpperCase();
 }
-
-/** One letter for a name, grapheme-safe, or "?" when there is none. */
-export function firstInitial(name: string): string {
-  const words = name.trim().split(/\s+/).map(fromFirstLetter);
-  const lead = words.find((g) => g.length > 0)?.[0];
-  return lead ? lead.toUpperCase() : "?";
-}

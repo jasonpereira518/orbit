@@ -18,6 +18,7 @@ import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
 import { findConfidentDuplicate } from "@/lib/contact-resolve";
 import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
 import { decodeIsoIdCursor, encodeIsoIdCursor } from "@/lib/cursor";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { auditUntrustedWrite, cleanAgentContactFields } from "@/lib/ai-security";
 
 export const runtime = "nodejs";
@@ -119,7 +120,7 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return apiOk({
-    contacts: page.map(publicContact),
+    contacts: (await withShownLastTouch(caller.userId, page)).map(publicContact),
     nextCursor: hasMore ? encodeCursor(page[page.length - 1]) : null,
   });
 });

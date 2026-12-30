@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDay } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { Calendar as CalendarIcon } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -200,7 +201,7 @@ export function CalendarImportSection({
                       <td className="px-3 py-2">{row.summary}</td>
                       <td className="px-3 py-2 text-muted-foreground">
                         {row.start
-                          ? new Date(row.start).toLocaleDateString()
+                          ? formatDay(row.start)
                           : "—"}
                       </td>
                       <td className="px-3 py-2">

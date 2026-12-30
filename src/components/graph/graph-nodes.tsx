@@ -257,6 +257,7 @@ function ContactNodeComponent({
         className={cn(
           "group relative cursor-pointer",
           data.entering && "constellation-planet-enter",
+          data.leaving && "constellation-planet-leave",
           data.raised && "z-20"
         )}
         style={{ width: disc, height: disc }}
@@ -347,6 +348,7 @@ function ContactNodeComponent({
       className={cn(
         "group relative cursor-pointer",
         data.entering && "constellation-planet-enter",
+        data.leaving && "constellation-planet-leave",
         data.raised && "z-20",
         data.spotlight && "z-30"
       )}

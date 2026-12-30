@@ -50,6 +50,9 @@ const SECRETS = {
   gmailAccess: "SENTINEL-gmail-access-Threnodyne",
   gmailRefresh: "SENTINEL-gmail-refresh-Ombrishaw",
   chat: "SENTINEL chat transcript — who should I introduce to Wrenfield?",
+  // A WhatsApp or iMessage conversation imported onto a contact: other people's messages,
+  // verbatim, which the console must never show (the privacy policy's operator "Never" list).
+  importedChat: "SENTINEL imported WhatsApp — 14:02 Me: are you free Thursday? / 14:05 Perrin: yes",
 };
 
 /** Real content that SHOULD now come back. */
@@ -122,6 +125,16 @@ async function seed() {
     rawNotes: VISIBLE.rawNotes,
     interactionDate: new Date(),
   });
+  // Older, so the call above stays the most recent interaction the checks below read first.
+  await db.insert(interactions).values({
+    userId: USER,
+    contactId: contact.id,
+    interactionType: "message",
+    source: "whatsapp",
+    rawNotes: SECRETS.importedChat,
+    aiSummary: SECRETS.importedChat.slice(0, 240),
+    interactionDate: new Date(Date.now() - 86_400_000),
+  });
 
   const [thread] = await db
     .insert(chatThreads)
@@ -192,6 +205,11 @@ async function main() {
   check(
     "presence counts survived the ungating",
     record.interactions[0]?.hasRawNotes === true
+  );
+  const importedChat = record.interactions.find((i) => i.source === "whatsapp");
+  check(
+    "an imported WhatsApp conversation is listed, but not what it said",
+    Boolean(importedChat) && importedChat?.detail.rawNotes === null && importedChat?.detail.aiSummary === null
   );
   assertNoForbiddenValues(record, forbidden);
   console.log("  ok  the contact record carries no credential or transcript");

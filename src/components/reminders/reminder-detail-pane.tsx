@@ -1,5 +1,6 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useMemo, useState, useTransition } from "react";
@@ -125,7 +126,7 @@ export function ReminderDetailPane({
           <p
             className={cn(
               "text-xs font-medium",
-              due.bucket === "overdue" ? "text-amber-700 dark:text-warning" : "text-muted-foreground"
+              due.bucket === "overdue" ? "text-warning" : "text-muted-foreground"
             )}
           >
             {due.bucket === "overdue" || due.bucket === "today" || due.bucket === "tomorrow"
@@ -200,7 +201,7 @@ function ContactSection({ item }: { item: ReminderRow }) {
         <div className="mt-3 flex flex-wrap gap-1.5">
           <Link href={`/capture?contactId=${item.contactId}`} className={action}>
             {item.actionKind === "meet" ? <Coffee className="size-3.5" /> : <NotebookPen className="size-3.5" />}
-            {item.actionKind === "meet" ? "Log meeting" : "Log"}
+            {item.actionKind === "meet" ? "Log meeting" : "Log a note"}
           </Link>
           {item.contactPhone && (
             <a href={`tel:${item.contactPhone}`} className={action}>
@@ -265,16 +266,7 @@ function ProvenanceSection({ item }: { item: ReminderRow }) {
       </SectionHeading>
       <div className="space-y-2 text-sm">
         <div className="flex flex-wrap items-center gap-1.5">
-          {item.priority === "critical" && (
-            <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-              Critical
-            </span>
-          )}
-          {item.priority === "high" && (
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-              High Priority
-            </span>
-          )}
+          <PriorityChip priority={item.priority} />
           {item.category === "waiting_on" && (
             <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-3xs font-medium text-sky-700 dark:text-sky-300">
               Waiting on them

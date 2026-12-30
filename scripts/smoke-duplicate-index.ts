@@ -397,5 +397,30 @@ function expectMatch(
   if (!sameProfile || sameProfile.confidence !== 0.98) throw new Error("same LinkedIn URL should still match at 0.98");
 }
 
+// One inbox, one phone line, one common name: shared, so never proof of one person.
+{
+  const best = (a: Partial<Parameters<typeof matchAgainst>[1]>, b: Partial<Parameters<typeof matchAgainst>[1]>) =>
+    matchAgainst([{ id: "a", email: null, linkedinUrl: null, xHandle: null, company: null, title: null, fullName: "", ...a } as never], b)[0];
+  const expect = (label: string, ok: boolean, got: unknown) => {
+    if (!ok) throw new Error(`${label}: ${JSON.stringify(got)}`);
+  };
+  const inbox = best({ fullName: "Jane Doe", email: "info@acme.com" }, { fullName: "Bob Smith", email: "info@acme.com" });
+  expect("two people on info@ are not a match", !inbox, inbox);
+  const inboxSame = best({ fullName: "Jane Doe", email: "info@acme.com" }, { fullName: "Jane Doe", email: "info@acme.com" });
+  expect("the same name on info@ still is", inboxSame?.confidence === 0.95, inboxSame);
+  const line = best({ fullName: "Alice Park", phone: "+14155550100" }, { fullName: "Tom Reed", phone: "+14155550100" });
+  expect("two people on one phone line are asked about, not merged", line !== undefined && !line.strong && line.confidence < 0.85, line);
+  const nick = best({ fullName: "Michael Torres", phone: "+14155550100" }, { fullName: "Mike Torres", phone: "+14155550100" });
+  expect("one person's phone under a nickname still merges", nick?.confidence === 0.95, nick);
+  const mom = best({ fullName: "Linda Reed", phone: "+14155550100" }, { fullName: "Mom", phone: "+14155550100" });
+  expect("a phone saved under one word still merges", mom?.confidence === 0.95, mom);
+  const namesake = best({ fullName: "Michael Chen", title: "Software Engineer", company: "Google" }, { fullName: "Michael Chen", title: "Software Engineer", company: "Meta" });
+  expect("same name and title at two companies is asked about", namesake !== undefined && namesake.confidence < 0.85, namesake);
+  const suffix = best({ fullName: "Michael Chen", title: "Engineer", company: "Acme" }, { fullName: "Michael Chen", title: "Engineer", company: "Acme, Inc." });
+  expect("Acme and Acme, Inc. are one company", suffix !== undefined && suffix.confidence >= 0.85, suffix);
+  const personal = best({ fullName: "Jane Doe", email: "jane@x.com" }, { fullName: "J. Smith-Doe", email: "jane@x.com" });
+  expect("a personal address is still proof, whatever the name", personal?.confidence === 0.95, personal);
+}
+
 console.log("duplicate index smoke tests passed");
 process.exit(0);

@@ -43,6 +43,8 @@ export type TourSeed = {
 
 /** The pause between a tick appearing and the next stop, so the person sees what they did. */
 const DONE_BEAT_MS = 1100;
+/** Pages whose background is dark whatever the theme: the rail drops its glass there. */
+const DARK_ROUTES = ["/graph", "/meetings"];
 /** How long the person must be off a stop's page before the rail offers the way back. */
 const OFF_ROUTE_MS = 2500;
 /** A push that has not changed the URL by then is pushed once more. */
@@ -57,6 +59,14 @@ type CaptureSnapshot = { id: string; status: string } | null;
 /** A stop whose prerequisite was skipped would wait for something that cannot appear. */
 function reachable(stop: TourStop, completed: ReadonlySet<TourStopId>) {
   return !stop.requiresDone || completed.has(stop.requiresDone);
+}
+
+/** Scroll `el` into view with `margin` px kept clear below it (the phone panel's height). */
+function scrollIntoViewAbove(el: HTMLElement, margin: number, block: ScrollLogicalPosition, smooth: boolean) {
+  const before = el.style.scrollMarginBottom;
+  if (margin > 0) el.style.scrollMarginBottom = `${margin}px`;
+  el.scrollIntoView({ block, behavior: smooth ? "smooth" : "auto" });
+  el.style.scrollMarginBottom = before;
 }
 
 function isEditable(target: EventTarget | null) {
@@ -96,6 +106,10 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
   // null = follow the placement (collapse when the card would sit on the anchor's centre);
   // a click on the pill or the chevron overrides it until the next stop.
   const [collapsedChoice, setCollapsedChoice] = useState<boolean | null>(null);
+  // The phone panel: the person's own toggle, else its title row alone when the stop's
+  // target would sit under it even after scrolling. Both reset on every stop.
+  const [phoneChoice, setPhoneChoice] = useState<boolean | null>(null);
+  const [phoneCoveredFor, setPhoneCoveredFor] = useState<TourStopId | null>(null);
   // Bumped on every stop entry, so the guide cursor's one real click is per visit.
   const [entry, setEntry] = useState(0);
 
@@ -140,16 +154,22 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
     if (!isContactDetailPath(pathname)) offProfileSinceEntry.current = true;
   }, [pathname]);
 
+  // The stop whose capture note this visit already handed to the page, so it is never
+  // written twice (see the prefill effect below).
+  const prefilledFor = useRef<TourStopId | null>(null);
+
   // ---- moving between stops -------------------------------------------------------------
   const go = useCallback(
     (next: TourStopId) => {
       armedSeq.current = latestSeq.current;
+      prefilledFor.current = null;
       captureAtEntry.current = latestCapture.current;
       offProfileSinceEntry.current = !isContactDetailPath(window.location.pathname);
       setStopId(next);
       setDone(false);
       setOffRoute(false);
       setCollapsedChoice(null);
+      setPhoneChoice(null);
       setEntry((n) => n + 1);
       void saveTourStop(next)
         .then((res) => {
@@ -173,7 +193,10 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
       router.push(lastProfile ?? "/contacts");
       return;
     }
-    if (stop.onEnter === "prefill-capture-note") handOffToCapture(TOUR_EXAMPLE_NOTE);
+    if (stop.onEnter === "prefill-capture-note") {
+      prefilledFor.current = stop.id;
+      handOffToCapture(TOUR_EXAMPLE_NOTE);
+    }
     router.push(stop.route);
   }, [lastProfile, router, stop]);
 
@@ -196,7 +219,10 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
     // they opened. With none yet, the rail asks them to open someone.
     const target = stop.route.includes(":") ? lastProfile : stop.route;
     if (!target) return;
-    if (stop.onEnter === "prefill-capture-note") handOffToCapture(TOUR_EXAMPLE_NOTE);
+    if (stop.onEnter === "prefill-capture-note") {
+      prefilledFor.current = stop.id;
+      handOffToCapture(TOUR_EXAMPLE_NOTE);
+    }
     pushedAt.current = Date.now();
     router.push(target);
     // A page that refreshes the router or rewrites its own URL from an effect can make Next
@@ -253,6 +279,12 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
         break;
       default:
         satisfied = events.seq > armedSeq.current && events.last?.name === stop.doneWhen;
+        // Resumed on a profile (a later visit, Back from the browser): "open a person" is
+        // done already, and the next stop lives right here.
+        if (!satisfied && stop.id === "contacts.open" && isContactDetailPath(pathname)) {
+          const log = stops.find((s) => s.id === "contact.log");
+          if (log) skipTo = log.id;
+        }
         // Opening the example lead (Priya) from the search stop does "open a person" too.
         if (!satisfied && stop.id === "contacts.search" && events.seq > armedSeq.current && events.last?.name === "contacts.opened-example") {
           const open = stops.find((s) => s.id === "contacts.open");
@@ -320,19 +352,52 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
   const cursorEl = useSelectorRect(onRoute && !closed ? (stop.cursorTarget ?? null) : null, `${stop.id}:cursor`);
   const missing = onRoute && stop.anchor != null && anchor.status === "missing";
 
-  // Focus the control when the stop asks for it, and bring it into view, once per stop.
+  // A stop that pre-fills the capture box does it whenever the stop is on its page with the
+  // box empty, not only before the tour's own push: someone resuming on /capture the next
+  // day would otherwise find "a note is already in the box" over an empty box. A draft the
+  // page restored, or anything typed, counts as not empty and is left alone.
+  useEffect(() => {
+    if (stop.onEnter !== "prefill-capture-note" || !anchor.el || alreadyDone || prefilledFor.current === stop.id) return;
+    const el = anchor.el;
+    const id = stop.id;
+    // After the page's own draft restore, which runs a microtask after it mounts.
+    const t = window.setTimeout(() => {
+      const box = el.matches("textarea") ? (el as HTMLTextAreaElement) : el.querySelector("textarea");
+      if (!box || box.value.trim() || prefilledFor.current === id) return;
+      prefilledFor.current = id;
+      handOffToCapture(TOUR_EXAMPLE_NOTE);
+    }, 300);
+    return () => window.clearTimeout(t);
+  }, [alreadyDone, anchor.el, stop.id, stop.onEnter]);
+
+  // Focus the control when the stop asks for it, and bring it into view, once per stop. On
+  // a phone the panel covers the bottom of the screen, so "in view" means above it.
   const settledFor = useRef<TourStopId | null>(null);
   useEffect(() => {
     if (!anchor.el || settledFor.current === stop.id) return;
     settledFor.current = stop.id;
     const el = anchor.el;
+    const id = stop.id;
     const r = el.getBoundingClientRect();
-    const partlyOff = r.top < 0 || r.bottom > window.innerHeight;
+    const panel = isDesktop ? null : phoneRef.current?.getBoundingClientRect();
+    const floor = panel && panel.height > 0 ? panel.top : window.innerHeight;
+    const smooth = !prefersReducedMotion();
+    const partlyOff = r.top < 0 || r.bottom > floor;
     if (partlyOff && getComputedStyle(el).position !== "fixed") {
-      el.scrollIntoView({
-        block: VIEWPORT_LOCKED.has(pathname) ? "nearest" : "center",
-        behavior: prefersReducedMotion() ? "auto" : "smooth",
-      });
+      scrollIntoViewAbove(
+        el,
+        floor < window.innerHeight ? window.innerHeight - floor + 12 : 0,
+        VIEWPORT_LOCKED.has(pathname) || floor < window.innerHeight ? "nearest" : "center",
+        smooth,
+      );
+    }
+    if (floor < window.innerHeight) {
+      // Still under the panel once the scroll settles (a tall target, a page that does not
+      // scroll): start the panel as its title row, one tap from the instructions.
+      window.setTimeout(() => {
+        const after = el.getBoundingClientRect();
+        if (after.top + Math.min(after.height, 48) > floor) setPhoneCoveredFor(id);
+      }, smooth ? 500 : 50);
     }
     if (stop.focusAnchor) {
       const target = el.matches("input, textarea, [contenteditable]")
@@ -340,7 +405,7 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
         : el.querySelector<HTMLElement>("input, textarea, [contenteditable]");
       target?.focus({ preventScroll: true });
     }
-  }, [anchor.el, pathname, stop.focusAnchor, stop.id]);
+  }, [anchor.el, isDesktop, pathname, stop.focusAnchor, stop.id]);
 
   // ---- placement ------------------------------------------------------------------------
   useEffect(() => {
@@ -494,6 +559,7 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
               y: pointEl.rect.top + Math.min(pointEl.rect.height / 2, 28),
             }
       : null;
+  const phoneCollapsed = phoneChoice ?? phoneCoveredFor === stop.id;
   const cursorOff = closed || isFinish || dialogUp;
   const cursorTarget = cursorOff ? null : offRoute ? navLink : onStopTarget;
   const stopDone = done || alreadyDone;
@@ -526,6 +592,9 @@ export function TourRuntime({ seed, hidden }: { seed: TourSeed; hidden: Readonly
         flipped={flipped}
         collapsed={collapsed}
         onToggleCollapsed={() => setCollapsedChoice(!collapsed)}
+        phoneCollapsed={phoneCollapsed}
+        onTogglePhoneCollapsed={() => setPhoneChoice(!phoneCollapsed)}
+        solid={DARK_ROUTES.some((r) => pathname === r || pathname.startsWith(`${r}/`))}
         stop={stop}
         index={index}
         total={total}

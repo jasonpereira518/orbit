@@ -13,6 +13,7 @@ import { sweepOrphanedAccounts } from "@/lib/clerk-orphan-sweep";
 import { isClerkConfigured } from "@/lib/demo-account";
 import { sweepAbandonedMeetingSessions } from "@/lib/meeting-sessions";
 import { sweepAbandonedStaging } from "@/lib/chat-import-preview";
+import { clearFinishedChatTranscripts } from "@/lib/conversations/clear-finished";
 import { sweepExpiredHandoffs } from "@/lib/scan-handoff";
 import { clerkClient } from "@clerk/nextjs/server";
 import { kickCaptureJob, resumeStalledCaptureJobs } from "@/lib/capture-jobs";
@@ -20,9 +21,11 @@ import { pruneUnattachedCapturePhotos } from "@/lib/capture-photos";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { fillSharedAvatars, sweepOrphanedSharedAvatars } from "@/lib/shared-avatar-upkeep";
 import { isLinkedInPhotoQueueRunning, resumeLinkedInPhotoQueueIfDue } from "@/lib/linkedin-photo-queue";
+import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar-free-sweep";
 import { sweepPublicWorkHistory } from "@/lib/public-work-history";
 import { sweepEmailAttachments } from "@/lib/email/attachments";
 import { runRetentionSweeps } from "@/lib/retention";
+import { closePassedOffers } from "@/lib/stale-offers";
 import { backfillInterestListTokens } from "@/lib/interest-list-tokens";
 import {
   cronTrigger,
@@ -30,7 +33,7 @@ import {
   startCronRun,
   type CronRunStatus,
 } from "@/lib/cron-runs";
-import { recalibrateCloseness } from "@/lib/closeness-cohort";
+import { runLeasedRecalibration } from "@/lib/closeness-cohort";
 import { findStaleCohorts } from "@/lib/closeness-materialize";
 import { accountCanEmbed, kickEmbeddingBackfill, runEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { usersWithPendingMemoryWork } from "@/lib/memory-backfill";
@@ -158,6 +161,8 @@ export async function GET(request: Request) {
     handoffsSwept: 0,
     /** Chat uploads whose last chunk never arrived, deleted after 24 h in `staging`. */
     chatStagingSwept: 0,
+    /** Rows of finished chat imports whose transcripts were cleared (the import's own finish clears most). */
+    chatTranscriptsCleared: 0,
     creditHoldsSwept: 0,
     /** Background AI sent to a provider's Batch API: what came back this sweep. */
     aiBatchesApplied: 0,
@@ -170,6 +175,8 @@ export async function GET(request: Request) {
     sharedAvatarsSwept: 0,
     /** The admin LinkedIn photo queue was kicked: its pause ended or its chain was lost. */
     linkedinPhotoQueueResumed: false,
+    /** Users handed to the free Tier 0–2 avatar sweep backstop. */
+    freeAvatarSweepsKicked: 0,
     publicWorkHistorySwept: 0,
     cohortsRecalibrated: 0,
     embeddingsBackfilled: 0,
@@ -213,6 +220,7 @@ export async function GET(request: Request) {
     speechUsagePruned: 0,
     /** Pre-v206 interest-list rows moved to hashed + encrypted tokens (audit L-05). */
     interestTokensBackfilled: 0,
+    offersExpired: 0,
   };
   /** Wall-clock ms per stage (`ms.<stage>`) and the skipped ones (`skipped.<stage>`), for `cron_runs.stats`. */
   const stageStats: Record<string, number | boolean> = {};
@@ -310,6 +318,14 @@ export async function GET(request: Request) {
       reportError(err, { where: "job.process-stalled.retention" });
     }
 
+    if (stage("passed-offers")) try {
+      // Offers whose date has gone, so nothing goes on suggesting them (`@/lib/stale-offers`).
+      stats.offersExpired = await closePassedOffers(new Date());
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.passed-offers" });
+    }
+
     if (stage("interest-tokens")) try {
       // Waitlist tokens still in plaintext from before v206; bounded, a batch an hour.
       stats.interestTokensBackfilled = await backfillInterestListTokens();
@@ -326,6 +342,16 @@ export async function GET(request: Request) {
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.chat-staging" });
+    }
+
+    if (stage("chat-transcripts")) try {
+      // A finished chat import's rows stop holding the messages (they are on the contacts'
+      // timelines). The import's own finish does this; here catches one whose finish step
+      // failed, and every import that finished before the rule existed.
+      stats.chatTranscriptsCleared = await clearFinishedChatTranscripts();
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.chat-transcripts" });
     }
 
     if (stage("purges")) try {
@@ -383,10 +409,12 @@ export async function GET(request: Request) {
       const recalibrateDeadline = Date.now() + RECALIBRATE_BUDGET_MS;
       for (const staleUserId of await findStaleCohorts(RECALIBRATE_BATCH)) {
         if (Date.now() > recalibrateDeadline) break;
-        await recalibrateCloseness(staleUserId).catch(
+        // Leased: a user an import finalize or a deferred kick is already redrawing is skipped
+        // here rather than rebuilt twice at once.
+        const outcome = await runLeasedRecalibration(staleUserId).catch(
           reportAndContinue({ where: "job.process-stalled.recalibrate-user", userId: staleUserId }, null)
         );
-        stats.cohortsRecalibrated += 1;
+        if (outcome?.status === "ran") stats.cohortsRecalibrated += 1;
       }
     } catch (err) {
       status = "partial";
@@ -399,7 +427,12 @@ export async function GET(request: Request) {
       // request was served. Nothing needs it to be immediate — an uncopied row just misses
       // vector search until it is picked up here.
       const neonSql = neonClient();
-      if (neonSql) stats.embeddingsBackfilled = await backfillEmbeddingVectors(neonSql);
+      if (neonSql) {
+        stats.embeddingsBackfilled =
+          (await backfillEmbeddingVectors(neonSql)) +
+          // Note passages too: a re-chunk keeps the embedding but has to refill this column.
+          (await backfillEmbeddingVectors(neonSql, 200, "memory_chunks"));
+      }
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.pgvector-copy" });
@@ -489,9 +522,19 @@ export async function GET(request: Request) {
       reportError(err, { where: "job.process-stalled.linkedin-photo-queue" });
     }
 
+    if (stage("free-avatar-sweep-kicks")) try {
+      // Backstop for dropped post-import kicks (runs free Tier 0–2 sources only, zero quota).
+      for (const pendingUser of await usersWithFreeAvatarCandidates(10)) {
+        await kickFreeAvatarSweep(pendingUser);
+        stats.freeAvatarSweepsKicked += 1;
+      }
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.free-avatar-sweep-kicks" });
+    }
+
     if (stage("shared-avatar-fill")) try {
-      // A little of the shared photo pool each hour, most-shared slugs first. Last, with the
-      // orphan sweep: lookups are slow, and must never push the stages above past maxDuration.
+      // A little of the shared photo pool each hour, multi-account & round-robin first.
       // Skipped while the admin photo queue runs: it covers the same slugs and allowances.
       const fill = (await isLinkedInPhotoQueueRunning())
         ? { found: 0, missed: 0, deferred: false }
@@ -505,7 +548,11 @@ export async function GET(request: Request) {
     }
 
     if (stage("shared-avatar-sweep")) try {
-      stats.sharedAvatarsSwept = await sweepOrphanedSharedAvatars();
+      // Once daily (UTC hour 4) still meets the privacy policy's "within a day" guarantee
+      // while eliminating 23 of 24 full-table SHA-256 anti-join scans per day.
+      if (new Date().getUTCHours() === 4) {
+        stats.sharedAvatarsSwept = await sweepOrphanedSharedAvatars();
+      }
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.shared-avatar-sweep" });

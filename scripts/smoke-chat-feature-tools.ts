@@ -7,7 +7,7 @@
  */
 import "./smoke/_env";
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   contactOpportunities,
@@ -167,6 +167,41 @@ async function main() {
     );
     const one = await run<InteractionsResult>("query_interactions", { contactId: ramp0.id });
     check("one person's history", one.total === 1 && one.rows[0]?.type === "call");
+    // Calendar sync logs meetings up to 60 days ahead: one booked has not been had.
+    const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const before = await run<InteractionsResult>("query_interactions", { limit: 0 });
+    const neverBefore = await run<ContactsResult>("query_contacts", { never_interacted: true, limit: 50 });
+    const booked = neverBefore.rows[0];
+    await (await getDb()).insert(interactions).values({ userId: USER, contactId: booked.id, interactionType: "meeting", interactionDate: inDays(20), source: "calendar_sync" });
+    const after = await run<InteractionsResult>("query_interactions", { limit: 50 });
+    check("a booked meeting is not counted as one that happened", after.total === before.total && after.rows.every((r) => r.contactName !== booked.name), `${before.total} → ${after.total}`);
+    const months = await run<InteractionsResult>("query_interactions", { group_by: "month", limit: 0 });
+    check("  nor in a breakdown", months.groups?.reduce((n, g) => n + g.count, 0) === before.total, JSON.stringify(months.groups));
+    const coming = await run<InteractionsResult>("query_interactions", { after: day(inDays(2)) });
+    check("  but asking about days ahead still finds it", coming.total === 1 && coming.rows[0]?.contactName === booked.name, JSON.stringify(coming));
+    // "This week" opens today, so it asks about what is booked in it.
+    const fromToday = await run<InteractionsResult>("query_interactions", { after: day(new Date()), before: day(inDays(30)) });
+    check("  and so does a window that opens today", fromToday.total === 1, JSON.stringify(fromToday));
+    const seeing = await run<ContactsResult>("query_contacts", { interacted_after: day(new Date()), interacted_before: day(inDays(30)) });
+    check("  for people too", seeing.total === 1 && seeing.rows[0]?.name === booked.name, JSON.stringify(seeing.rows));
+
+    // More booked than a read returns must not push out what was said.
+    await (await getDb()).insert(interactions).values(
+      Array.from({ length: 12 }, (_, i) => ({ userId: USER, contactId: ramp0.id, interactionType: "meeting", interactionDate: inDays(3 + i), source: "calendar_sync", aiSummary: "Weekly sync" }))
+    );
+    const timeline = await run<{ total: number }>("get_timeline", { contactId: ramp0.id });
+    check("a timeline is what happened", timeline.total === 1 && !JSON.stringify(timeline).includes("Weekly sync"), JSON.stringify(timeline).slice(0, 200));
+    const next = await run<{ total: number }>("get_timeline", { contactId: ramp0.id, since: day(new Date()) });
+    check("  unless it is asked from today on", next.total === 12, JSON.stringify(next).slice(0, 200));
+    const person = JSON.stringify(await run<object>("get_contact", { contactId: ramp0.id }));
+    check("and a contact's recent interactions are the past ones", person.includes("Call about growth") && !person.includes("Weekly sync"), person.slice(0, 300));
+    await (await getDb()).delete(interactions).where(and(eq(interactions.contactId, ramp0.id), eq(interactions.source, "calendar_sync")));
+
+    const neverAfter = await run<ContactsResult>("query_contacts", { never_interacted: true, limit: 50 });
+    const same = neverAfter.rows.find((r) => r.id === booked.id);
+    check("someone only booked has still never been in touch", neverAfter.total === neverBefore.total && same?.lastInteraction === null, JSON.stringify(same));
+
     const theirs = await run<InteractionsResult>("query_interactions", { limit: 0 }, OTHER);
     check("another user sees none of these", theirs.total === 0);
   }

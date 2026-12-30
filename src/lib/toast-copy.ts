@@ -23,6 +23,7 @@
 export const TOAST_COPY = {
   saveFailed: "That didn’t save — try again?",
   sendFailed: "That didn’t send — try again?",
+  mayHaveSent: "May have sent — check your Sent folder",
   deleteFailed: "Couldn’t delete that — try again?",
   undoFailed: "Couldn’t undo that — try again?",
   mergeFailed: "Couldn’t merge those — try again?",
@@ -42,4 +43,5 @@ export const TOAST_COPY = {
   notesReadFailed: "Couldn’t read those notes — try again?",
   fileReadFailed: "Couldn’t read that file — try a different one?",
   reminderSet: "Reminder set",
+  contactAdded: "Added to your orbit",
 } as const;

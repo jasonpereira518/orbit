@@ -19,7 +19,11 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Entry JS, gzipped KB, for any non-admin route. Today's heaviest: /contacts/[id] at 382. */
+/**
+ * Entry JS, gzipped KB, for any non-admin route. Tightened back from 405 to 400 after
+ * trimming the shared app shell (heaviest route: /capture/[batchId] at 398 KB gz, down
+ * from 404). Keep lowering this as routes shrink toward 300 KB.
+ */
 const MAX_ROUTE_JS_GZ_KB = 400;
 /** The marketing pages ship no app shell. Today's heaviest: /pricing at 181. */
 const MAX_MARKETING_JS_GZ_KB = 200;

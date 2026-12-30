@@ -21,24 +21,9 @@ import {
   dismissMeetingNudge,
   setMeetingNudgeOn,
   skipMeetingSeries,
-  useMeetingNudgeOn,
-  useMeetingNudgeSnapshot,
   type NudgeSnapshot,
 } from "@/lib/meeting-nudge-store";
-import { preloadMeetingEngine, useMeetingFlow, useMeetingSession } from "@/components/capture/meeting-session";
-
-/**
- * The offer to render, or null. Null while a meeting is already being recorded or the full
- * panel is on screen (it has its own calendar card), when this device turned the nudge off,
- * and for accounts without meeting recording — which never start the poll.
- */
-export function useMeetingNudgeCard(): NudgeSnapshot | null {
-  const flow = useMeetingFlow();
-  const on = useMeetingNudgeOn();
-  const snap = useMeetingNudgeSnapshot(Boolean(flow?.canUseMeetings) && on);
-  if (!flow || !on || !snap.nudge || flow.busy || flow.panelOpen) return null;
-  return snap;
-}
+import { preloadMeetingEngine, useMeetingSession } from "@/components/capture/meeting-session";
 
 export function MeetingNudgeCard({ snap }: { snap: NudgeSnapshot }) {
   const session = useMeetingSession();
@@ -60,8 +45,9 @@ export function MeetingNudgeCard({ snap }: { snap: NudgeSnapshot }) {
     session.applyCalendarMeeting(nudge);
     dismissMeetingNudge(nudgeKey(nudge));
     // Synchronous from the click to `getDisplayMedia`. The form state set above lands before
-    // the share resolves, which is when the session is created from it.
-    session.startRecording(null, "display");
+    // the share resolves, which is when the session is created from it. No source: a share
+    // where this browser can, the microphone on a phone.
+    session.startRecording(null);
   };
 
   return (

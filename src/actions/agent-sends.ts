@@ -16,18 +16,22 @@ import { approveAgentSend } from "@/lib/agent-send-approve";
 import { rejectAgentSend } from "@/lib/agent-sends";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
 import { asActionResult, UserFacingError } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import { agentDraftEditsSchema } from "@/lib/email/action-input";
 export async function approveAgentDraft(
   draftId: string,
   edits?: { subject?: string; body?: string; confirmRecipient?: boolean }
 ) {
   return asActionResult(async () => {
+    // Only the three known keys cross from the client, typed and bounded; anything else is refused.
+    const parsed = parseInput(agentDraftEditsSchema, edits, "agent-sends.approveAgentDraft");
+    if (!parsed.ok) throw new UserFacingError(parsed.error);
     const userId = await requireUserId();
     const profile = await getCurrentUserProfile().catch(() => null);
-    // Only the three known keys cross from the client, typed; anything else is dropped.
     const result = await approveAgentSend(userId, draftId, {
-      subject: typeof edits?.subject === "string" ? edits.subject : undefined,
-      body: typeof edits?.body === "string" ? edits.body : undefined,
-      confirmRecipient: edits?.confirmRecipient === true,
+      subject: parsed.value?.subject,
+      body: parsed.value?.body,
+      confirmRecipient: parsed.value?.confirmRecipient === true,
       fromName: profile?.name?.trim() || null,
     });
     revalidatePath("/dashboard");

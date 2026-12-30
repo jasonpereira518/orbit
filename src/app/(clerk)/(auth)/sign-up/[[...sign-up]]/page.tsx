@@ -2,8 +2,10 @@ import { SignUp } from "@clerk/nextjs";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { isClerkConfigured, redirectIfAuthenticated } from "@/lib/auth";
 import { InviteSignedInNotice } from "@/components/auth/invite-signed-in-notice";
-import { clerkAppearance } from "@/lib/clerk-appearance";
-import { OrbitLogo } from "@/components/orbit-logo";
+import { SignUpsClosedNotice } from "@/components/auth/sign-ups-closed-notice";
+import { areSignUpsClosed } from "@/lib/signup-mode";
+import { clerkAuthAppearance } from "@/lib/clerk-appearance";
+import { AuthPageSkeleton } from "@/components/loading/page-skeletons";
 
 export const metadata = { title: "Sign up" };
 
@@ -16,8 +18,10 @@ export const metadata = { title: "Sign up" };
 const SIGN_UP_REDIRECT_WHITELIST = new Set(["/pricing"]);
 
 export default async function SignUpPage({
+  params: path,
   searchParams,
 }: {
+  params: Promise<{ "sign-up"?: string[] }>;
   searchParams: Promise<{ redirect_url?: string; __clerk_ticket?: string }>;
 }) {
   const params = await searchParams;
@@ -40,16 +44,17 @@ export default async function SignUpPage({
 
   if (!isClerkConfigured()) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6">
-        <OrbitLogo size="lg" />
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          Orbit
-        </h1>
-        <p className="max-w-md text-center text-muted-foreground">
-          Authentication is not configured for this environment.
-        </p>
-      </div>
+      <p className="w-full max-w-[25rem] rounded-xl border border-border bg-card p-8 text-center text-muted-foreground">
+        Authentication is not configured for this environment.
+      </p>
     );
+  }
+
+  // An invitation goes to the form, and so do its later steps (`/sign-up/verify-email-address`),
+  // whose URLs carry no ticket.
+  const { "sign-up": step } = await path;
+  if (!params.__clerk_ticket && !step && (await areSignUpsClosed())) {
+    return <SignUpsClosedNotice />;
   }
 
   const { redirect_url: requested } = params;
@@ -59,12 +64,11 @@ export default async function SignUpPage({
       : "/onboarding";
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background">
-      <SignUp
-        appearance={clerkAppearance}
-        forceRedirectUrl={redirectUrl}
-        signInForceRedirectUrl="/dashboard"
-      />
-    </div>
+    <SignUp
+      appearance={clerkAuthAppearance}
+      fallback={<AuthPageSkeleton />}
+      forceRedirectUrl={redirectUrl}
+      signInForceRedirectUrl="/dashboard"
+    />
   );
 }

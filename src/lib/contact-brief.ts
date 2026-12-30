@@ -1,11 +1,12 @@
 import { promptNow } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isAiAccessError } from "@/lib/ai-access";
 import { getDb } from "@/db";
 import { contactBriefs, contactOpportunities, contacts, interactions, relationshipDigests, reminders } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { completeJson } from "@/lib/ai";
 import { resolveAiAccess } from "@/lib/ai-access";
 import { chooseCompletionKey } from "@/lib/managed-ai-policy";
@@ -209,25 +210,23 @@ export function isBriefStale(
   return generated < last;
 }
 
+/** What a Refresh on a person with nothing on file says, in place of a model call. */
+export const NOTHING_TO_WRITE_FROM =
+  "Nothing to write from yet — add how you met or log a note first";
+
 /**
- * Whether a page open may start a brief refresh on its own. An explicit Refresh click is not
- * gated by this: it runs, and shows the refusal.
- *
- * With AI available, a stale brief or unjudged goals are worth a refresh. Without it, only a
- * template brief (or none) gains: the deterministic rebuild is free and clears the staleness.
- * A refused refresh keeps a model-written brief untouched and still stale, so starting one
- * would just be refused again on every open.
+ * The brief's goal fits, each with its goal's text, for goals that are still active, in the
+ * brief's order. A fit for a goal deleted since is dropped here, not by a regeneration.
  */
-export function shouldAutoRefreshBrief(input: {
-  stale: boolean;
-  goalsUnjudged: boolean;
-  /** `getAiAccessStatus(...).ready`, which counts Free's credits. */
-  aiReady: boolean;
-  /** The brief on file has `model` set. */
-  modelWritten: boolean;
-}): boolean {
-  if (input.aiReady) return input.stale || input.goalsUnjudged;
-  return input.stale && !input.modelWritten;
+export function resolveGoalFits(
+  goalFit: ContactBrief["goalFit"] | null | undefined,
+  goals: { id: string; text: string }[]
+): { goalId: string; goalText: string; why: string }[] {
+  const goalById = new Map(goals.map((g) => [g.id, g.text]));
+  return (goalFit?.items ?? []).flatMap((item) => {
+    const goalText = goalById.get(item.goalId);
+    return goalText ? [{ goalId: item.goalId, goalText, why: item.why }] : [];
+  });
 }
 
 export async function getContactBrief(
@@ -368,28 +367,40 @@ export async function generateAndStoreContactBrief(
     aiSummary: true,
     rawNotes: true,
   } as const;
-  // Unfiltered: drives the stored recent discussions and the basis interaction, as before.
-  const recent = await db.query.interactions.findMany({
-    where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)),
-    columns: recentColumns,
-    orderBy: [desc(interactions.interactionDate)],
-    limit: 20,
-  });
-  // The prompt's transcript only: with a digest, raw chat messages are left out. Excluded in
-  // SQL, not after the limit, so dozens of messages cannot push a meeting out of the newest
-  // 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
-  const promptInteractions = hasDigest
-    ? await db.query.interactions.findMany({
-        where: and(
-          eq(interactions.userId, userId),
-          eq(interactions.contactId, contactId),
-          sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
-        ),
-        columns: recentColumns,
-        orderBy: [desc(interactions.interactionDate)],
-        limit: 20,
-      })
-    : recent;
+  const readInteractions = async () => {
+    // Drives the stored recent discussions and the basis interaction. Only what has happened:
+    // calendar sync logs meetings up to 60 days ahead, and those would fill all 20.
+    const recent = await db.query.interactions.findMany({
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), hasHappened()),
+      columns: recentColumns,
+      orderBy: [desc(interactions.interactionDate)],
+      limit: 20,
+    });
+    // The prompt's transcript only: with a digest, raw chat messages are left out. Excluded in
+    // SQL, not after the limit, so dozens of messages cannot push a meeting out of the newest
+    // 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
+    const promptInteractions = hasDigest
+      ? await db.query.interactions.findMany({
+          where: and(
+            eq(interactions.userId, userId),
+            eq(interactions.contactId, contactId),
+            hasHappened(),
+            sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
+          ),
+          columns: recentColumns,
+          orderBy: [desc(interactions.interactionDate)],
+          limit: 20,
+        })
+      : recent;
+    // The next one on the calendar, told to the model as booked: it is often the next step.
+    const booked = await db.query.interactions.findFirst({
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), not(hasHappened())),
+      columns: recentColumns,
+      orderBy: [asc(interactions.interactionDate)],
+    });
+    return { recent, promptInteractions, booked };
+  };
+  const { recent, promptInteractions, booked } = await readInteractions();
 
   // What the brief could never see before: the things this relationship actually owes.
   // Loaded in parallel and each guarded, because a brief that fails because one side query
@@ -452,14 +463,15 @@ export async function generateAndStoreContactBrief(
     ...openItems.slice(0, OPEN_ITEM_LIMIT).map((i) => `- ${i.text}`),
   ];
 
-  const interactionSnippets = promptInteractions
+  const BOOKED = " · booked, has not happened yet";
+  const interactionSnippets = [...(booked ? [booked] : []), ...promptInteractions]
     .map((i) => {
       const text = (i.aiSummary || i.rawNotes || "").trim();
       if (!text) return null;
       const when = i.interactionDate
         ? new Date(i.interactionDate).toISOString().slice(0, 10)
         : "?";
-      return `[${when} · ${i.interactionType}] ${text.slice(0, 400)}`;
+      return `[${when} · ${i.interactionType}${i === booked ? BOOKED : ""}] ${text.slice(0, 400)}`;
     })
     .filter(Boolean) as string[];
 
@@ -468,11 +480,18 @@ export async function generateAndStoreContactBrief(
     Boolean(contact.metContext) ||
     Boolean(contact.notes?.trim()) ||
     Boolean(contact.title || contact.company || career) ||
+    Boolean(contact.keyFacts?.length) ||
     hasDigest ||
     interactionSnippets.length > 0;
 
-  if (!hasSignal && !options?.force) {
-    return { summary: contact.aiSummary, standing: null, aiError: null };
+  // A name and nothing else: the model could only restate the empty profile, so it is not
+  // asked, not even by a Refresh click (KNOW-10). The click is told what would help instead.
+  if (!hasSignal) {
+    return {
+      summary: contact.aiSummary,
+      standing: null,
+      aiError: options?.force ? NOTHING_TO_WRITE_FROM : null,
+    };
   }
 
   const profileBlock = [
@@ -632,7 +651,7 @@ export async function generateAndStoreContactBrief(
       dateMet: contact.dateMet,
       howMet: contact.howMet,
       notes: contact.notes,
-      interactionSnippets: interactionSnippets.map((s) =>
+      interactionSnippets: interactionSnippets.filter((s) => !s.includes(BOOKED)).map((s) =>
         clip(s.replace(/^\[[^\]]+\]\s*/, ""), 120)
       ),
     });
@@ -646,6 +665,16 @@ export async function generateAndStoreContactBrief(
   }
 
   if (!summary?.trim()) return { summary: contact.aiSummary, standing: null, aiError };
+
+  // A note logged and then undone (or edited) while the model was writing: this brief was
+  // written from notes that no longer stand, and the write that changed them queued its own
+  // refresh. Storing it anyway let whichever run finished last win, so an undone note could
+  // stay in the summary. The later run owns the brief; this one steps aside.
+  // ponytail: covers the interaction rows only; a tag or reminder changed mid-run still races,
+  // and the page's stale-hash check repairs those on the next open.
+  if (JSON.stringify(await readInteractions()) !== JSON.stringify({ recent, promptInteractions, booked })) {
+    return { summary: contact.aiSummary, standing: null, aiError };
+  }
 
   await db
     .update(contacts)

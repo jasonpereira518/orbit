@@ -171,9 +171,9 @@ async function main() {
       undoBulk.restored && (await Promise.all([late, early, undated].map((r) => reminderRow(r.id)))).every((r) => r?.completedAt === null && r.status === "pending"));
   }
 
-  // The touch path. `completeFollowUpWithTouch` logs an interaction through an action whose own
-  // revalidatePath needs a request, so the smoke drives the function it ends in
-  // (`clearContactFollowUpForUser`, which defaults to via "touch") and pins the action's wiring.
+  // The touch path. The smoke drives the function `completeFollowUpWithTouch` ends in
+  // (`clearContactFollowUpForUser`, which defaults to via "touch") and pins the wiring above it:
+  // the action, through `completeTouchForUser`, to that function with "touch".
   const [toucher] = await db.insert(contacts).values({ userId: DEMO, fullName: "Grace Hopper" }).returning();
   const scheduled = await actions.scheduleContactFollowUp(toucher.id, 7);
   const touchReminder = scheduled.reminder!;
@@ -187,8 +187,11 @@ async function main() {
   check("…a second touch (nothing left to complete) adds none", withReminder(await events(DEMO, "followup_completed"), touchReminder.id).length === 1);
   const { readFileSync } = await import("node:fs");
   const actionSource = readFileSync("src/actions/reminders.ts", "utf8");
+  const touchSource = readFileSync("src/lib/follow-up-touch.ts", "utf8");
   check("completeFollowUpWithTouch completes through via 'touch'; the plain Clear button through 'list'",
-    /clearFollowUpAs\(userId, contactId, "touch"\)/.test(actionSource) && /clearFollowUpAs\(userId, contactId, "list"\)/.test(actionSource));
+    /await completeTouchForUser\(userId, /.test(actionSource) &&
+      /clearContactFollowUpForUser\(userId, contactId, "touch"\)/.test(touchSource) &&
+      /clearContactFollowUpForUser\(userId, contactId, "list"\)/.test(actionSource));
   const [listClear] = await db.insert(contacts).values({ userId: DEMO, fullName: "List Clear" }).returning();
   const listScheduled = await actions.scheduleContactFollowUp(listClear.id, 7);
   await actions.clearContactFollowUp(listClear.id);

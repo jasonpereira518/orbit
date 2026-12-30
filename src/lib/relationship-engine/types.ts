@@ -76,6 +76,8 @@ export type ValidatedDigest = {
   undated: ValidatedUndated[];
   closedKeys: string[];
   jobChange: { company: string; title: string | null; messageAt: Date } | null;
+  needs?: string[];
+  offers?: string[];
   /** Deep read only (null / empty otherwise). Each one quoted from a message of the window. */
   origin?: ValidatedOrigin | null;
   relationship?: { kind: RelationshipKind; excerpt: string; interactionId: string } | null;

@@ -1,5 +1,7 @@
 "use client";
 
+import { PriorityChip } from "@/components/reminders/priority-chip";
+import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
@@ -135,16 +137,7 @@ export function ReminderCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="font-medium">{title}</p>
-            {priority === "critical" && (
-              <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-300">
-                Critical
-              </span>
-            )}
-            {priority === "high" && (
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-3xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                High
-              </span>
-            )}
+            <PriorityChip priority={priority} />
             {category === "waiting_on" && (
               <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-3xs font-medium text-sky-700 dark:text-sky-300">
                 Waiting on them
@@ -179,7 +172,9 @@ export function ReminderCard({
           {contactId && contactName && (
             <IntentLink
               href={`/contacts/${contactId}`}
-              className="mt-0.5 block text-xs text-primary hover:underline"
+              // 6px under the chips: the "From notes" chip above is a link too, and two small
+              // tap targets need 24px between their centres (WCAG 2.5.8, axe target-size).
+              className="mt-1.5 block text-xs text-primary hover:underline"
             >
               {contactName}
             </IntentLink>
@@ -196,7 +191,7 @@ export function ReminderCard({
               className={cn(
                 "mt-1 text-xs",
                 due.overdue
-                  ? "font-medium text-amber-700 dark:text-warning"
+                  ? "font-medium text-warning"
                   : "text-muted-foreground"
               )}
             >
@@ -225,7 +220,7 @@ export function ReminderCard({
                 ) : (
                   <NotebookPen className="mr-1.5 h-3.5 w-3.5" />
                 )}
-                {actionKind === "meet" ? "Log meeting" : "Log"}
+                {actionKind === "meet" ? "Log meeting" : "Log a note"}
               </Link>
             )}
             {actionKind === "call" && contactPhone && (
@@ -264,16 +259,12 @@ export function ReminderCard({
 
           {showListMove && lists && lists.length > 1 && (
             <div className="mt-2">
-              <label className="sr-only" htmlFor={`move-${id}`}>
-                Move to list
-              </label>
-              <select
-                id={`move-${id}`}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-xs"
+              <SimpleSelect
+                aria-label="Move to list"
+                className="w-auto text-xs"
                 disabled={moving}
                 value={listId ?? ""}
-                onChange={(e) => {
-                  const next = e.target.value;
+                onValueChange={(next) => {
                   if (!next || next === listId) return;
                   const previous = listId;
                   const nextName = lists.find((l) => l.id === next)?.name;
@@ -290,13 +281,8 @@ export function ReminderCard({
                     }).then(() => undefined)
                   );
                 }}
-              >
-                {lists.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                options={lists.map((l) => ({ value: l.id, label: l.name }))}
+              />
             </div>
           )}
         </div>

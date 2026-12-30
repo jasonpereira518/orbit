@@ -34,6 +34,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { saveAboutYou } from "@/actions/about-you";
+import { aboutDraftKey, clearAboutDraft, readAboutDraft, writeAboutDraft } from "@/lib/about-you-draft";
 import {
   CARD,
   ChoiceRow,
@@ -58,6 +59,7 @@ import {
   asksForMajors,
   composeGoalSentence,
   composeSelfIntro,
+  looksLikeSchool,
   parseOwnLinkedInUrl,
   type AimKind,
   type Field as FieldKind,
@@ -98,10 +100,26 @@ type LookupState = null | "pending" | AboutLookup;
 type Row = "headline" | "majors" | "schools" | "goal" | "intro";
 
 const splitList = (text: string) => text.split(",").map((s) => s.trim()).filter(Boolean);
+const isSchool = (o: PickedOrg) => (o.kind ? o.kind === "school" : looksLikeSchool(o.name));
+/** Placeholders read as examples, never as something Orbit guessed (ONBOARD-5). */
+const EXAMPLE_INPUT = "h-10 placeholder:text-muted-foreground/60";
+
+/** The self-lookup. A route rather than a server action: see `submitUrl`. Never rejects. */
+function lookUpSelf(linkedinUrl: string): Promise<AboutLookup> {
+  return fetch("/api/onboarding/self-lookup", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-orbit-research": "1" },
+    body: JSON.stringify({ linkedinUrl }),
+  })
+    .then((r) => (r.ok ? (r.json() as Promise<AboutLookup | { status: "invalid" }>) : null))
+    .then((res): AboutLookup => (!res || res.status === "invalid" ? { status: "unavailable" } : res))
+    .catch((): AboutLookup => ({ status: "unavailable" }));
+}
 
 /**
- * "About you": a LinkedIn URL, three tap groups, then one card of what Orbit understood. The
- * three screens are local state, not stored steps: a refresh resumes at the step's start.
+ * "About you": a LinkedIn URL, three tap groups, then one card to check. The three screens are
+ * local state, not stored steps; a local draft (`about-you-draft.ts`) keeps the screen and the
+ * answers until Save or Skip, so a reload or a return resumes where the person left (ONBOARD-2).
  *
  * The self-lookup is fired on screen 1 and never awaited (a web search can take 20 seconds).
  * Screen 3 reads it whenever it lands; a row the person already edited keeps their text, and
@@ -109,32 +127,46 @@ const splitList = (text: string) => text.split(",").map((s) => s.trim()).filter(
  * lookup, "I don't use LinkedIn" or Confirm bumps `lookupSeq`, so a stale answer is dropped.
  */
 export function AboutStep({
+  userId,
   initialUrl,
   pending,
   onNext,
   onSkip,
   onBack,
 }: {
+  userId: string;
   initialUrl: string | null;
   pending: boolean;
   onNext: () => void;
   onSkip: () => void;
   onBack: () => void;
 }) {
-  const [screen, setScreen] = useState<Screen>("link");
-  const [url, setUrl] = useState(initialUrl ?? "");
+  const draftKey = aboutDraftKey(userId);
+  // The flow is client-only (`ssr: false`), so storage can be read while state is set up.
+  const [draft] = useState(() => (typeof window === "undefined" ? null : readAboutDraft(window.localStorage, draftKey)));
+  // A resumed step past the first screen looks the person up again (a cached answer, usually).
+  const [resumeLookup] = useState(() => {
+    const parsed = draft?.lookedUp && draft.screen !== "link" ? parseOwnLinkedInUrl(draft.url) : null;
+    return parsed?.ok ? parsed.url : null;
+  });
+  const [screen, setScreen] = useState<Screen>(draft?.screen ?? "link");
+  const [url, setUrl] = useState(draft?.url || initialUrl || "");
   const [urlError, setUrlError] = useState<string | null>(null);
-  const [lookup, setLookup] = useState<LookupState>(null);
+  const [lookedUp, setLookedUp] = useState(resumeLookup !== null);
+  const [lookup, setLookup] = useState<LookupState>(resumeLookup ? "pending" : null);
   const lookupSeq = useRef(0);
 
-  const [aim, setAim] = useState<AimKind | null>(null);
-  const [field, setField] = useState<FieldKind | null>(null);
-  const [timeline, setTimeline] = useState<Timeline | null>(null);
-  const [orgs, setOrgs] = useState<PickedOrg[]>([]);
+  const [aim, setAim] = useState<AimKind | null>(draft?.aim ?? null);
+  const [field, setField] = useState<FieldKind | null>(draft?.field ?? null);
+  const [timeline, setTimeline] = useState<Timeline | null>(draft?.timeline ?? null);
+  const [orgs, setOrgs] = useState<PickedOrg[]>(draft?.orgs ?? []);
+  // Every pick stays a target; a school also gets its own goal clause and fills School.
   const companies = orgs.map((o) => o.name);
+  const dreamSchools = orgs.filter(isSchool).map((o) => o.name);
+  const dreamCompanies = orgs.filter((o) => !isSchool(o)).map((o) => o.name);
 
   // A row's own text once the person types in it; until then it follows the lookup and taps.
-  const [edits, setEdits] = useState<Partial<Record<Row, string>>>({});
+  const [edits, setEdits] = useState<Partial<Record<Row, string>>>(draft?.edits ?? {});
   const [saving, startSaving] = useTransition();
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = pending || saving;
@@ -150,6 +182,26 @@ export function AboutStep({
     rootRef.current?.focus({ preventScroll: true });
   }, [screen]);
 
+  useEffect(() => {
+    if (!resumeLookup) return;
+    const seq = ++lookupSeq.current;
+    void lookUpSelf(resumeLookup).then((res) => {
+      if (seq === lookupSeq.current) setLookup(res);
+    });
+  }, [resumeLookup]);
+
+  // Keep the draft in step with every answer, until a save or a skip has cleared it.
+  const finished = useRef(false);
+  useEffect(() => {
+    if (finished.current) return;
+    writeAboutDraft(window.localStorage, draftKey, { screen, url, lookedUp, aim, field, timeline, orgs, edits });
+  }, [draftKey, screen, url, lookedUp, aim, field, timeline, orgs, edits]);
+
+  function forgetDraft() {
+    finished.current = true;
+    clearAboutDraft(window.localStorage, draftKey);
+  }
+
   const prefill = lookup && lookup !== "pending" && lookup.status === "confident" ? lookup.prefill : null;
   // The first row is "Your major(s)" for students and "What you do now" for people already
   // working. Only the row on screen is sent; the hidden one's lookup value still fills an
@@ -157,7 +209,7 @@ export function AboutStep({
   const majorsRow = asksForMajors(aim);
   const headline = edits.headline ?? prefill?.headline ?? "";
   const majorsText = edits.majors ?? prefill?.majors.join(", ") ?? "";
-  const schools = edits.schools ?? prefill?.schools.join(", ") ?? "";
+  const schools = edits.schools ?? (prefill?.schools.length ? prefill.schools.join(", ") : dreamSchools.join(", "));
   const answers = {
     aim,
     timeline,
@@ -167,8 +219,9 @@ export function AboutStep({
     majors: majorsRow ? splitList(majorsText) : [],
     headline: majorsRow ? (prefill?.headline ?? null) : headline.trim() || null,
   };
-  const goal = edits.goal ?? composeGoalSentence(answers) ?? "";
+  const goal = edits.goal ?? composeGoalSentence({ ...answers, companies: dreamCompanies }, dreamSchools) ?? "";
   const intro = edits.intro ?? composeSelfIntro(answers) ?? "";
+  const allEmpty = ![majorsRow ? majorsText : headline, schools, goal, intro].some((v) => v.trim());
 
   function submitUrl() {
     const parsed = parseOwnLinkedInUrl(url);
@@ -178,25 +231,19 @@ export function AboutStep({
     }
     const seq = ++lookupSeq.current;
     setLookup("pending");
+    setLookedUp(true);
     // Not awaited, and a route rather than a server action: Next runs a client's actions one at a
     // time, so an action here would hold "Looks right" behind the web search.
-    void fetch("/api/onboarding/self-lookup", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-orbit-research": "1" },
-      body: JSON.stringify({ linkedinUrl: parsed.url }),
-    })
-      .then((r) => (r.ok ? (r.json() as Promise<AboutLookup | { status: "invalid" }>) : null))
-      .then((res): AboutLookup => (!res || res.status === "invalid" ? { status: "unavailable" } : res))
-      .catch((): AboutLookup => ({ status: "unavailable" }))
-      .then((res) => {
-        if (seq === lookupSeq.current) setLookup(res);
-      });
+    void lookUpSelf(parsed.url).then((res) => {
+      if (seq === lookupSeq.current) setLookup(res);
+    });
     setScreen("taps");
   }
 
   function noLinkedIn() {
     lookupSeq.current++;
     setLookup(null);
+    setLookedUp(false);
     setScreen("taps");
   }
 
@@ -225,15 +272,23 @@ export function AboutStep({
       }
       // Saved: a lookup still in flight must not change anything now.
       lookupSeq.current++;
+      forgetDraft();
       onNext();
     });
   }
 
+  function skip() {
+    lookupSeq.current++;
+    forgetDraft();
+    onSkip();
+  }
+
+  // Not on the LinkedIn screen, where "I don't use LinkedIn" is the way past it (ONBOARD-4).
   const footer = (primary: ReactNode) => (
     <StepFooter
       left={
-        <Button type="button" variant="ghost" className="h-10 text-muted-foreground" disabled={busy} onClick={onSkip}>
-          Skip for now
+        <Button type="button" variant="ghost" className="h-10 text-muted-foreground" disabled={busy} onClick={skip}>
+          Skip About you
         </Button>
       }
       right={primary}
@@ -250,7 +305,7 @@ export function AboutStep({
           eyebrow="About you · 1 of 3"
           title="Where can Orbit find you?"
           description="Paste your LinkedIn profile. Orbit looks you up in the background while you answer the next questions."
-          footer={footer(null)}
+          footer={null}
         >
           <StaggerItem className={cn(CARD, "p-4 sm:p-5")}>
             <form
@@ -401,11 +456,11 @@ export function AboutStep({
           onBack={() => setScreen("taps")}
           backDisabled={busy}
           eyebrow="About you · 3 of 3"
-          title="Here’s what Orbit understood"
+          title={prefill ? "Here’s what Orbit understood" : "Check your details"}
           description="Change anything that’s off. Orbit only fills what’s empty in your profile."
           footer={footer(
             <Button type="button" size="lg" className="h-10 px-4" disabled={busy} onClick={confirm}>
-              {saving ? "Saving…" : "Looks right"}
+              {saving ? "Saving…" : allEmpty ? "Save" : "Looks right"}
               <Check className="size-4" aria-hidden />
             </Button>,
           )}
@@ -419,8 +474,8 @@ export function AboutStep({
                 <Field label={<RowLabel icon={BookOpen}>Your major(s)</RowLabel>}>
                   <Input
                     value={majorsText}
-                    placeholder="Computer Science, Economics"
-                    className="h-10"
+                    placeholder="e.g. Computer Science, Economics"
+                    className={EXAMPLE_INPUT}
                     onChange={(e) => setEdits({ ...edits, majors: e.target.value })}
                   />
                 </Field>
@@ -428,8 +483,8 @@ export function AboutStep({
                 <Field label={<RowLabel icon={Briefcase}>What you do now</RowLabel>}>
                   <Input
                     value={headline}
-                    placeholder="Product manager at Stripe"
-                    className="h-10"
+                    placeholder="e.g. Product manager at Stripe"
+                    className={EXAMPLE_INPUT}
                     onChange={(e) => setEdits({ ...edits, headline: e.target.value })}
                   />
                 </Field>
@@ -437,8 +492,8 @@ export function AboutStep({
               <Field label={<RowLabel icon={Landmark}>School</RowLabel>}>
                 <Input
                   value={schools}
-                  placeholder="University of North Carolina"
-                  className="h-10"
+                  placeholder="e.g. University of North Carolina"
+                  className={EXAMPLE_INPUT}
                   onChange={(e) => setEdits({ ...edits, schools: e.target.value })}
                 />
               </Field>
@@ -446,8 +501,8 @@ export function AboutStep({
             <Field label={<RowLabel icon={Target}>Your goal</RowLabel>}>
               <Input
                 value={goal}
-                placeholder="Land a product internship in the next year."
-                className="h-10"
+                placeholder="e.g. Land a product internship in the next year."
+                className={EXAMPLE_INPUT}
                 onChange={(e) => setEdits({ ...edits, goal: e.target.value })}
               />
             </Field>
@@ -457,8 +512,8 @@ export function AboutStep({
             >
               <Input
                 value={intro}
-                placeholder="Computer Science student at UNC, aiming for product internships."
-                className="h-10"
+                placeholder="e.g. Computer Science student at UNC, aiming for product internships."
+                className={EXAMPLE_INPUT}
                 onChange={(e) => setEdits({ ...edits, intro: e.target.value })}
               />
             </Field>

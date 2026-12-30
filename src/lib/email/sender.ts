@@ -23,8 +23,8 @@ export function setOutlookSendOverride(v: boolean | null) {
 
 /**
  * Whether Outlook may send for this user: Microsoft OAuth is configured on this deployment and
- * `feature.outlook-send` is released to them (coming-soon until the privacy page discloses
- * Mail.Send — direct-email P3).
+ * `feature.outlook-send` is released to them (it is, by default; an operator can hide it or put
+ * it back behind coming soon from /admin/product).
  */
 async function outlookAvailable(userId: string): Promise<boolean> {
   if (outlookSendOverride !== null) return outlookSendOverride;

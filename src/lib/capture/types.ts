@@ -278,6 +278,13 @@ export type CaptureDecision = {
   decidedAt: string;
 };
 
+/**
+ * A card with no verdict that still holds what the person did to it: one reopened by Back,
+ * or edited before Keep was pressed. Pending in every count, never saved — it exists so the
+ * card comes back as it was left, on this visit and after a reload.
+ */
+export type CapturePendingCard = Omit<CaptureDecision, "decision"> & { decision: null };
+
 /** The summary's choices about the dated commitments the parse found. */
 export type CaptureReminderChoices = {
   /** Keys of `result.suggestedReminders` that stay ticked. */
@@ -290,7 +297,8 @@ export type CaptureReminderChoices = {
  * key happened to be "meeting" could never collide with the meeting ticks.
  */
 export type CaptureDecisions = {
-  people?: Record<string, CaptureDecision>;
+  /** Read through `peopleDecisions` (decided cards only); a `CapturePendingCard` is not a decision. */
+  people?: Record<string, CaptureDecision | CapturePendingCard>;
   /** Which meeting digest items become reminders; absent = the defaults. Titles may be edited. */
   meeting?: { extraReminderKeys: string[]; titles?: Record<string, string> };
   reminders?: CaptureReminderChoices;

@@ -12,6 +12,7 @@ import {
 import {
   getGraphScopeState,
   requestGraphScope,
+  scopeToggleLabel,
   subscribeGraphScope,
 } from "@/lib/graph/scope-signal";
 import { cn } from "@/lib/utils";
@@ -67,12 +68,7 @@ export function ConstellationScopeToggle({ className }: { className?: string }) 
   if (!state.available) return null;
 
   const showingAll = state.scope === "all";
-  const total = state.total.toLocaleString();
-  const label = state.loading
-    ? `Loading all ${total} connections…`
-    : showingAll
-      ? `Showing all ${total} connections. Show only the people you have engaged with.`
-      : `Showing ${state.shown.toLocaleString()} of ${total} — the people you have engaged with. Show all ${total} connections.`;
+  const label = scopeToggleLabel(state);
 
   return (
     <TooltipProvider>

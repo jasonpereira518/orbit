@@ -40,7 +40,8 @@ import { loadMeetingSelf } from "@/lib/meeting-sessions";
 import { CHAT_IMPORTS_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive } from "@/lib/surface-visibility";
 import { ensureUserSettings } from "@/lib/user-settings";
-import { MAX_APPEND_ROWS, SESSION_MAX_CHARS } from "@/lib/conversations/types";
+import { MAX_APPEND_ROWS } from "@/lib/conversations/types";
+import { chatPreviewSchema, chatRowSchema } from "@/lib/chat-import-input";
 import { conversationKey } from "@/lib/conversations/sessions";
 import type { ChatConversationRow } from "@/lib/conversations/to-rows";
 import { auditUntrustedWrite } from "@/lib/ai-security";
@@ -86,6 +87,12 @@ export type ChatPreviewResult = {
     }>;
   }>;
   estimate: { micros: number; model: string } | null;
+  /**
+   * Whether Orbit's AI will read these once imported (Settings → AI, "Read imported messages";
+   * `relationship_engine_enabled`). False: no estimate, and the screen says the messages are
+   * saved and not read.
+   */
+  aiReading: boolean;
 };
 /** Test seam: the smoke passes the gate's answer. The actions never pass it. */
 type Gate = { surfaceLive?: boolean };
@@ -122,76 +129,14 @@ async function requireLive(userId: string, gate?: Gate) {
 // ── Input validation ─────────────────────────────────────────────────────────────────
 // Everything below arrives from the browser and is checked here, not trusted.
 
-const isoDate = z
-  .string()
-  .max(40)
-  .refine((s) => !Number.isNaN(Date.parse(s)), "not a date");
-
-/** Generous: preview labels are raw export text; `conversationToRows` trims them for staging. */
-const previewSchema = z
-  .array(
-    z.object({
-      key: z.string().max(300),
-      source: z.enum(["whatsapp", "imessage"]),
-      title: z.string().max(1_000),
-      titleFromFile: z.boolean().optional(),
-      isGroup: z.boolean(),
-      participants: z
-        .array(
-          z.object({
-            key: z.string().max(1_000),
-            displayName: z.string().max(1_000),
-            phoneE164: z.string().max(20).nullable(),
-            email: z.string().max(254).nullable(),
-          }),
-        )
-        .max(1_100),
-      messageCount: z.number().int().nonnegative(),
-      chars: z.number().int().nonnegative(),
-      firstAt: z.string().max(40),
-      lastAt: z.string().max(40),
-    }),
-  )
-  .max(5_000);
+// `isoDate`, the preview schema and the staged-row schema live in `@/lib/chat-import-input`,
+// shared with the action boundary (`src/actions/chat-imports.ts`).
 
 const beginSchema = z.object({
   source: z.enum(["whatsapp", "imessage"]),
   fileName: z.string().trim().min(1).max(255),
   selfNames: z.array(z.string().max(200)).max(20),
 });
-
-/**
- * Rule: mirrors `ChatConversationRowPayload`. Strict, so nothing beyond the payload's own
- * fields is stored in the job row's jsonb.
- */
-function rowSchema(source: ChatSource) {
-  return z.strictObject({
-    kind: z.literal("chat_conversation"),
-    source: z.literal(source),
-    conversationKey: z.string().min(1).max(300),
-    isGroup: z.boolean(),
-    title: z.string().max(200),
-    participant: z.strictObject({
-      key: z.string().min(1).max(300),
-      displayName: z.string().max(200),
-      phoneE164: z.string().regex(/^\+\d{7,15}$/).nullable(),
-      email: z.string().max(254).nullable(),
-    }),
-    resolvedContactId: z.uuid().nullable().optional(),
-    createIfUnmatched: z.boolean(),
-    sessions: z
-      .array(
-        z.strictObject({
-          startAt: isoDate,
-          endAt: isoDate,
-          messageCount: z.number().int().nonnegative(),
-          direction: z.enum(["in", "out"]).nullable(),
-          transcript: z.string().max(SESSION_MAX_CHARS),
-        }),
-      )
-      .max(5_000),
-  });
-}
 
 // ── Preview ──────────────────────────────────────────────────────────────────────────
 
@@ -244,7 +189,7 @@ export async function buildChatPreview(
   gate?: Gate,
 ): Promise<ChatPreviewResult> {
   await requireLive(userId, gate);
-  const parsed = previewSchema.safeParse(convs);
+  const parsed = chatPreviewSchema.safeParse(convs);
   if (!parsed.success) throw new UserFacingError("Couldn’t read those chats — try exporting them again");
   const list = parsed.data;
 
@@ -252,7 +197,7 @@ export async function buildChatPreview(
   const [settings, meetingSelf, existing] = await Promise.all([
     db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
-      columns: { chatSelfNames: true },
+      columns: { chatSelfNames: true, relationshipEngineEnabled: true },
     }),
     loadMeetingSelf(userId),
     db.query.contacts.findMany({
@@ -434,7 +379,8 @@ export async function buildChatPreview(
     return { key: c.key, suggestedSelfKey: ownerKeys[0] ?? null, ownerKeys, participants };
   });
 
-  return { conversations, estimate: await estimateFor(userId, nonOwnerShares) };
+  const aiReading = (settings?.relationshipEngineEnabled ?? 1) !== 0;
+  return { conversations, aiReading, estimate: aiReading ? await estimateFor(userId, nonOwnerShares) : null };
 }
 
 /**
@@ -571,7 +517,7 @@ export async function appendStagedRows(
   if (!Number.isInteger(startIndex) || startIndex !== (job.totalRows ?? 0)) {
     throw new UserFacingError("That upload got out of step — start the import again");
   }
-  const schema = rowSchema(job.source);
+  const schema = chatRowSchema(job.source);
   const payloads: ChatConversationRowPayload[] = [];
   for (const r of rows) {
     const parsed = schema.safeParse(r);

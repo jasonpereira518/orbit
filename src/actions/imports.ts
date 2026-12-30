@@ -1,11 +1,11 @@
 "use server";
 
+import { ownIdentity } from "@/lib/own-identity";
 import { requirePageUser } from "@/lib/plan-guards";
 import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { consumeDailyCap } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import Papa from "papaparse";
 import { getDb, rowsOf } from "@/db";
 import { stageImportRows } from "@/lib/import-job-rows";
 import { importRowProblemLine } from "@/lib/import-errors";
@@ -35,7 +35,6 @@ import {
   importJobRows,
   outlookConnections,
   userSettings,
-  type CalendarEventRowPayload,
   type ImportStats,
 } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
@@ -43,6 +42,15 @@ import { patchYou, previewYou } from "@/lib/career-profile";
 import { clearCareerProfile, loadYouCurrent, saveCareerPatch } from "@/lib/career-profile-server";
 import { deepReadOn } from "@/lib/deep-read";
 import { isYouTarget, type YouTarget } from "@/lib/linkedin-you-shape";
+import { parseInput } from "@/lib/action";
+import {
+  MAX_IMPORT_TEXT_CHARS,
+  MAX_YOU_FILE_CHARS,
+  applyLinkedInYouInputSchema,
+  confirmCalendarImportInputSchema,
+  listImportsInputSchema,
+  previewCalendarImportInputSchema,
+} from "@/lib/imports/action-input";
 import { REVERT_REFUSAL_MESSAGE, describeRevert } from "@/lib/import-revert-policy";
 import { revertImport } from "@/lib/import-revert";
 import {
@@ -80,13 +88,9 @@ import {
   nameFromLinkedInSlug,
   type ParsedLinkedInMessage,
 } from "@/lib/linkedin-messages";
-import {
-  mapCalendarCsvRow,
-  parseIcsEvents,
-  peopleFromEvent,
-  windowCalendarEvents,
-  type ParsedCalendarEvent,
-} from "@/lib/calendar-import";
+import { peopleFromEvent } from "@/lib/calendar-import";
+import { calendarUploadRows, uploadedCalendarEvents } from "@/lib/imports/calendar-upload";
+import { seriesUidOf } from "@/lib/recurrence";
 import {
   fetchGooglePeopleContacts,
   getValidAccessToken,
@@ -163,13 +167,6 @@ function refusal(message: string): PreviewRefusal {
 
 // ------------------------------------------------------------ import limits
 
-/**
- * Import actions parse the whole file in memory and then explode it into job rows, so the
- * only thing standing between a signed-in account and a function OOM is this ceiling. A
- * LinkedIn export is ~15 MB at the 30,000-connection maximum; 5M characters is a wide margin
- * over that and far below what would threaten the instance.
- */
-const MAX_IMPORT_TEXT_CHARS = 5_000_000;
 
 /**
  * Rows one import will stage. Well above LinkedIn's 30,000-connection maximum and the size
@@ -235,8 +232,8 @@ async function chargePreviewOrRefuse(
 
 // ------------------------------------------------------------ the files about the user
 
-/** Far above any real Profile/Positions/Skills/alerts file; stops a pasted multi-megabyte blob. */
-const MAX_YOU_FILE_CHARS = 2_000_000;
+// MAX_IMPORT_TEXT_CHARS and MAX_YOU_FILE_CHARS live in `@/lib/imports/action-input`, next to
+// the input schemas that sit above them (a "use server" file can export only functions).
 
 /**
  * What a Profile / Positions / Skills / SavedJobAlerts file would change, field by field, next
@@ -261,7 +258,10 @@ export async function previewLinkedInYou(target: YouTarget, text: string) {
  * says which keys. Merges into `career_profile` one top-level key at a time, so importing
  * Skills never disturbs the headline, and writes `sender_bio` only when the patch carries one.
  */
-export async function applyLinkedInYou(input: { target: YouTarget; text: string; keys: string[] }) {
+export async function applyLinkedInYou(rawInput: { target: YouTarget; text: string; keys: string[] }) {
+  const parsed = parseInput(applyLinkedInYouInputSchema, rawInput, "imports.applyLinkedInYou");
+  if (!parsed.ok) return refusal(parsed.error);
+  const input = parsed.value;
   const userId = await requirePageUser("page.imports");
   if (!isYouTarget(input.target) || input.text.length > MAX_YOU_FILE_CHARS) {
     return refusal("That file isn’t one Orbit can read for your profile.");
@@ -1096,8 +1096,11 @@ const IMPORT_HISTORY_PAGE = 25;
  * a page that never reads them. The `(user_id, created_at)` index already backs the ordering.
  */
 export async function listImports(
-  options: { limit?: number; offset?: number; importTypes?: string[] } = {},
+  rawOptions: { limit?: number; offset?: number; importTypes?: string[] } = {},
 ): Promise<ImportHistoryItem[]> {
+  const parsed = parseInput(listImportsInputSchema, rawOptions, "imports.listImports");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const options = parsed.value ?? {};
   const userId = await requireUserId();
   const db = await getDb();
   // One source's history (the LinkedIn integration page). Bounded like `limit`: it is a client
@@ -1166,10 +1169,13 @@ export async function getLastLinkedInImportAt(): Promise<Date | null> {
   return lastCompletedImportAt(userId, LINKEDIN_UPLOAD_IMPORT_TYPES);
 }
 
-export async function previewCalendarImport(payload: {
+export async function previewCalendarImport(rawPayload: {
   kind: "ics" | "csv";
   text: string;
 }) {
+  const parsedPayload = parseInput(previewCalendarImportInputSchema, rawPayload, "imports.previewCalendarImport");
+  if (!parsedPayload.ok) throw new UserFacingError(parsedPayload.error);
+  const payload = parsedPayload.value;
   const userId = await requirePageUser("page.imports");
   await consumeBucket("importPreview", userId, RATE_LIMITS.importPreview);
   assertImportTextFits(payload.text);
@@ -1187,47 +1193,25 @@ export async function previewCalendarImport(payload: {
     },
   });
 
-  let events: ParsedCalendarEvent[] = [];
+  const { total, events: windowed } = uploadedCalendarEvents({
+    kind: payload.kind,
+    text: payload.text,
+    selfEmails: (await ownIdentity(userId)).emails,
+  });
+  assertImportRowsFit(total);
 
-  if (payload.kind === "ics") {
-    events = parseIcsEvents(payload.text);
-  } else {
-    const parsed = Papa.parse<Record<string, string>>(payload.text, {
-      header: true,
-      skipEmptyLines: true,
-    });
-    events = parsed.data.map((row, i) => {
-      const mapped = mapCalendarCsvRow(row);
-      const attendees = mapped.attendees
-        .split(/[,;]/)
-        .map((part) => {
-          const emailMatch = part.match(/([\w.+-]+@[\w.-]+)/);
-          return {
-            name: part.replace(/<[^>]+>/, "").trim(),
-            email: (emailMatch?.[1] || "").toLowerCase(),
-          };
-        })
-        .filter((p) => p.email || p.name);
-      return {
-        uid: `csv-${i}-${mapped.summary}`,
-        summary: mapped.summary,
-        description: mapped.description,
-        location: mapped.location,
-        start: mapped.start,
-        end: mapped.end,
-        attendees,
-        organizer: null,
-      } satisfies ParsedCalendarEvent;
-    });
-  }
-
-  // One-time calendar upload: reach back CALENDAR_BACKFILL_DAYS.
-  const windowed = windowCalendarEvents(events);
-  assertImportRowsFit(events.length);
+  // One line per series: forty weeks of one 1:1 would be the whole list.
+  const listed = new Set<string>();
+  const shown = windowed.filter((e) => {
+    const series = seriesUidOf(e.uid);
+    if (listed.has(series)) return false;
+    listed.add(series);
+    return true;
+  });
 
   const duplicateIndex = buildDuplicateIndex(existing);
 
-  const preview = windowed.slice(0, 40).map((event) => {
+  const preview = shown.slice(0, 40).map((event) => {
     const people = peopleFromEvent(event);
     const matches = people
       .map((person) => {
@@ -1257,7 +1241,7 @@ export async function previewCalendarImport(payload: {
   });
 
   return {
-    totalEvents: events.length,
+    totalEvents: total,
     windowedEvents: windowed.length,
     matchedEventCount: preview.filter((p) => p.matchedContacts > 0).length,
     preview,
@@ -1279,12 +1263,15 @@ export async function previewCalendarImport(payload: {
  * `bulkMergeContactsForUser`-based widening (see that adapter's comments) replace both of
  * those, the same shape as `confirmGoogleContactsImport` and `startLinkedInMessagesImport`.
  */
-export async function confirmCalendarImport(payload: {
+export async function confirmCalendarImport(rawPayload: {
   kind: "ics" | "csv";
   text: string;
   fileName: string;
   createFollowUps?: boolean;
 }): Promise<{ importId: string; totalRows: number }> {
+  const parsedPayload = parseInput(confirmCalendarImportInputSchema, rawPayload, "imports.confirmCalendarImport");
+  if (!parsedPayload.ok) throw new UserFacingError(parsedPayload.error);
+  const payload = parsedPayload.value;
   const userId = await requirePageUser("page.imports");
   assertImportTextFits(payload.text);
   await consumeBucket("importStart", userId, RATE_LIMITS.importStart);
@@ -1292,63 +1279,12 @@ export async function confirmCalendarImport(payload: {
   const db = await getDb();
   const createFollowUps = payload.createFollowUps !== false;
 
-  let events: ParsedCalendarEvent[] = [];
-  if (payload.kind === "ics") {
-    events = parseIcsEvents(payload.text);
-  } else {
-    const parsed = Papa.parse<Record<string, string>>(payload.text, {
-      header: true,
-      skipEmptyLines: true,
-    });
-    events = parsed.data.map((row, i) => {
-      const mapped = mapCalendarCsvRow(row);
-      const attendees = mapped.attendees
-        .split(/[,;]/)
-        .map((part) => {
-          const emailMatch = part.match(/([\w.+-]+@[\w.-]+)/);
-          return {
-            name: part.replace(/<[^>]+>/, "").trim(),
-            email: (emailMatch?.[1] || "").toLowerCase(),
-          };
-        })
-        .filter((p) => p.email || p.name);
-      return {
-        uid: `csv-${i}-${mapped.summary}`,
-        summary: mapped.summary,
-        description: mapped.description,
-        location: mapped.location,
-        start: mapped.start,
-        end: mapped.end,
-        attendees,
-        organizer: null,
-      } satisfies ParsedCalendarEvent;
-    });
-  }
-
-  // Same one-time-upload backfill window as previewCalendarImport, so a confirm always
-  // processes exactly what the preview showed.
-  const windowed = windowCalendarEvents(events);
-
-  // One row per (event, attendee) pair — see `CalendarEventRowPayload`'s doc comment. An
-  // event with no attendees and no organizer contributes no rows at all, same as it
-  // contributed nothing for the old importer's per-event `people.length === 0` skip.
-  const rowPayloads: CalendarEventRowPayload[] = [];
-  for (const event of windowed) {
-    for (const person of peopleFromEvent(event)) {
-      rowPayloads.push({
-        kind: "calendar_event",
-        eventUid: event.uid,
-        summary: event.summary,
-        description: event.description,
-        location: event.location,
-        start: event.start ? event.start.toISOString() : null,
-        end: event.end ? event.end.toISOString() : null,
-        attendeeName: person.name,
-        attendeeEmail: person.email,
-        createFollowUps,
-      });
-    }
-  }
+  const { events } = uploadedCalendarEvents({
+    kind: payload.kind,
+    text: payload.text,
+    selfEmails: (await ownIdentity(userId)).emails,
+  });
+  const rowPayloads = calendarUploadRows(events, createFollowUps);
 
   assertImportRowsFit(rowPayloads.length);
   await assertNoImportInFlight(userId);
