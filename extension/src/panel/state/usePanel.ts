@@ -246,11 +246,15 @@ export function usePanel() {
     }
 
     try {
-      const [me, resolved] = await Promise.all([
+      const [me, answer] = await Promise.all([
         loadMe(controller.signal),
         api.resolve(page, controller.signal),
       ]);
       if (controller.signal.aborted) return;
+      // A write that finished meanwhile asked again (see `refresh`), and that
+      // answer knows about it. This one may not.
+      const newer = lastResolvedRef.current;
+      const resolved = newer && newer !== last ? newer.resolved : answer;
       lastResolvedRef.current = { url: page.url, resolved };
 
       setState((s) => ({
@@ -425,9 +429,13 @@ export function usePanel() {
    * typed the body stays exactly as it is: skeletons would take the text with them.
    */
   const refresh = useCallback(async (options?: { quiet?: boolean }) => {
-    const page = state.page;
+    const page = shownRef.current;
     // A write can finish after the panel has moved on: nothing here to update.
-    if (!page || page !== shownRef.current) return;
+    // The same page read again meanwhile still needs it.
+    if (!page || page.url !== state.page?.url) return;
+    // Read again while someone was being added, the add form is a new one, and
+    // may already hold something typed.
+    if (options?.quiet && dirtyRef.current) return;
     const flag = options?.quiet ? "settling" : dirtyRef.current ? null : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));

@@ -56,6 +56,9 @@ export function CaptureView({
   );
   const [hovered, setHovered] = useState<RecordField | null>(null);
   const [busy, setBusy] = useState(false);
+  // From the click until the person is on screen. What is sent is the form as it
+  // was at the click, so anything typed after it would be lost.
+  const saving = busy || state.settling;
   const [error, setError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<MatchCandidate[] | null>(null);
 
@@ -123,7 +126,7 @@ export function CaptureView({
   return (
     <>
       {/* From the first keystroke: a row hands its value over only once the cursor leaves it. */}
-      <div className="scroll-area flex-1" onInput={() => onDirtyChange?.(true)}>
+      <div className="scroll-area flex-1" inert={saving} onInput={() => onDirtyChange?.(true)}>
         <Section title="Orbit will save" hairline={false}>
           <div
             className="mt-0.5"
@@ -264,14 +267,14 @@ export function CaptureView({
         <Button
           size="lg"
           onClick={() => void save(false)}
-          disabled={busy}
+          disabled={saving}
         >
-          {busy ? (
+          {saving ? (
             <Loader2 size={15} className="animate-spin" />
           ) : (
             <Plus size={15} />
           )}
-          {busy
+          {saving
             ? `Adding${firstName ? ` ${firstName}` : ""}…`
             : firstName
               ? `Add ${firstName} to your orbit`

@@ -116,7 +116,8 @@ export async function mountPanel({
   const browser = createFakeBrowser({
     granted,
     activeTab: async () => ({ id: tab.id, url: tab.url, status: tab.status ?? "complete" }),
-    runExtractor: async () => ({ page: tab.page }),
+    // Every read hands over a new object, even for the same page.
+    runExtractor: async () => ({ page: structuredClone(tab.page) }),
     onTabChange: chromeBrowser.onTabChange,
     onIntent: (listener) => {
       iconClicked = listener;
@@ -142,6 +143,11 @@ export async function mountPanel({
     if (!found) throw new Error(`No ${kind} "${name}" in: ${container.textContent}`);
     return found;
   };
+  /** Nobody can click or type in an `inert` part of the screen; scripted events would get through. */
+  const reachable = <T extends Element>(element: T, name: string) => {
+    if (element.closest("[inert]")) throw new Error(`"${name}" can't be reached: that part of the screen is inert`);
+    return element;
+  };
 
   const panel: TestPanel = {
     text: () => container.textContent ?? "",
@@ -149,10 +155,10 @@ export async function mountPanel({
       find<HTMLInputElement | HTMLTextAreaElement>("input, textarea", placeholder, (f) => f.placeholder === placeholder),
     button: (label) =>
       find<HTMLButtonElement>("button", label, (b) => b.textContent?.trim() === label || b.title === label),
-    click: (label) => after(() => panel.button(label).click()),
+    click: (label) => after(() => reachable(panel.button(label), label).click()),
     type: (placeholder, value) =>
       after(() => {
-        const field = panel.field(placeholder);
+        const field = reachable(panel.field(placeholder), placeholder);
         // React ignores a value set on the element itself; this is how a keystroke reaches it.
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")!.set!.call(field, value);
         field.dispatchEvent(new Event("input", { bubbles: true }));

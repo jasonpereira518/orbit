@@ -7,6 +7,7 @@ import { AMARA, AMARA_ID, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, t
 
 const NOTE = "What happened?";
 const DESCRIPTION = "Who is this, and what should you remember about them?";
+const HOW_MET = "Where does this person fit?";
 
 const asked = (p: TestPanel, route: string) => p.requests.filter((request) => request.route === route).length;
 const press = (p: TestPanel, placeholder: string, key: string) =>
@@ -16,8 +17,8 @@ const offline = () => {
 };
 /** The body fades while it is re-read after a save. */
 const dimmed = (p: TestPanel) => p.button("Note").closest<HTMLElement>("[style]")!.style.opacity !== "1";
-/** The same server, except that Amara isn't in Orbit until she is added. */
-const beforeAdding = (): TestApi => {
+/** The same server, except that Amara isn't in Orbit until she is added and that save has `landed`. */
+const beforeAdding = (landed?: Promise<void>): TestApi => {
   const known = SERVER["POST /resolve"];
   const amara = (known({ page: AMARA.page }) as ResolveResponse).contact!;
   let added = false;
@@ -27,11 +28,19 @@ const beforeAdding = (): TestApi => {
       const answer = known(body) as ResolveResponse;
       return added || answer.contact?.id !== AMARA_ID ? answer : { ...answer, status: "none", contact: null };
     },
-    "POST /contacts": (): SaveContactResponse => {
+    "POST /contacts": async (): Promise<SaveContactResponse> => {
+      await landed;
       added = true;
       return { contact: amara, created: true, warnings: [] };
     },
   };
+};
+/** Amara has just been added, and the server is still at it until `land()`. */
+const adding = async (tab = AMARA) => {
+  let landed = () => {};
+  const p = await mountPanel({ tab, api: beforeAdding(new Promise((resolve) => (landed = resolve))) });
+  await p.click("Add Amara to your orbit");
+  return { p, land: () => act(async () => landed()) };
 };
 
 it("a half-typed note survives a page change", async () => {
@@ -124,9 +133,108 @@ it("nor is it lost when the page that was clicked finishes loading", async () =>
   expect(p.text()).not.toContain("isn't saved yet");
 });
 
+it("nothing can be typed on the add screen from the click until she is on screen", async () => {
+  const { p, land } = await adding();
+  await expect(p.type(HOW_MET, "Met at a conference")).rejects.toThrow("inert");
+  const answer = p.hold("POST /resolve"); // saved, and being read again
+  await land();
+  await expect(p.type(HOW_MET, "Met at a conference")).rejects.toThrow("inert");
+  expect(p.button("Adding Amara…").disabled).toBe(true);
+  await answer();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+});
+
+it("a save that fails leaves the form as it was, ready to edit", async () => {
+  const p = await mountPanel({ tab: AMARA, api: { ...beforeAdding(), "POST /contacts": offline } });
+  await p.type(HOW_MET, "Met at a conference");
+  await p.click("Add Amara to your orbit");
+  expect(p.text()).toContain("Orbit is unreachable.");
+  expect(p.field(HOW_MET).value).toBe("Met at a conference");
+  await p.type(HOW_MET, "Met at a conference in May");
+  expect(p.field(HOW_MET).value).toBe("Met at a conference in May");
+  expect(p.button("Add Amara to your orbit").disabled).toBe(false);
+});
+
+it("someone added while their page finishes loading is not offered again", async () => {
+  const { p, land } = await adding({ ...AMARA, status: "loading" });
+  await p.moveTo(AMARA);
+  expect(asked(p, "POST /resolve")).toBe(2); // read again before the save landed
+  await land();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("New to your orbit");
+});
+
+it("nor when the icon is clicked meanwhile", async () => {
+  const { p, land } = await adding();
+  await p.clickIcon();
+  await land();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("New to your orbit");
+});
+
+it("nor when that click's older answer arrives last", async () => {
+  const { p, land } = await adding();
+  const older = p.hold("POST /resolve"); // asked before she was saved
+  await p.clickIcon();
+  await land();
+  await older();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("New to your orbit");
+});
+
+it("but a form read again meanwhile and typed in stays", async () => {
+  const { p, land } = await adding();
+  const answer = p.hold("POST /resolve");
+  await p.clickIcon();
+  await answer(); // a new form, while she is still being saved
+  await p.type(HOW_MET, "Met at a conference");
+  await land();
+  expect(p.field(HOW_MET).value).toBe("Met at a conference");
+  await p.moveTo(BEN);
+  expect(p.field(HOW_MET).value).toBe("Met at a conference");
+  expect(p.text()).toContain("isn't saved yet");
+});
+
+it("a save that finishes after moving on leaves the next person alone", async () => {
+  const { p, land } = await adding();
+  await p.moveTo(BEN);
+  const before = asked(p, "POST /resolve");
+  await land();
+  expect(asked(p, "POST /resolve")).toBe(before);
+  expect(p.text()).toContain("Ben runs a data team.");
+});
+
+it("a follow-up saved while the page is read again still shows", async () => {
+  const resolve = SERVER["POST /resolve"];
+  let landed = () => {};
+  const landing = new Promise<void>((done) => (landed = done));
+  let overdue = true;
+  const p = await mountPanel({
+    tab: AMARA,
+    api: {
+      ...SERVER,
+      "POST /resolve": (body) => {
+        const answer = resolve(body) as ResolveResponse;
+        return { ...answer, contact: { ...answer.contact!, isFollowUpOverdue: overdue } };
+      },
+      "POST /follow-ups": async (body) => {
+        await landing;
+        overdue = false;
+        return SERVER["POST /follow-ups"](body);
+      },
+    },
+  });
+  await p.click("Snooze");
+  await p.clickIcon();
+  expect(p.text()).toContain("Follow-up was due");
+  await act(async () => landed());
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toContain("Follow-up was due");
+});
+
 it("saving someone new and then moving shows no warning", async () => {
   const p = await mountPanel({ tab: AMARA, api: beforeAdding() });
-  await p.type("Where does this person fit?", "Met at a conference");
+  await p.type(HOW_MET, "Met at a conference");
   const release = p.hold("POST /resolve"); // the re-read after the save waits
   await p.click("Add Amara to your orbit");
   await p.moveTo(BEN);
