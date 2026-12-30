@@ -712,7 +712,7 @@ async function drawing() {
 async function scanningFromThePhone() {
   console.log("pages the phone couldn’t send");
   reset();
-  let poll: () => Promise<void> = async () => {};
+  let poll: (() => Promise<void>) | undefined;
   Object.assign(page.window, {
     matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     setInterval: (fn: () => Promise<void>, ms: number) => { if (ms === 1500) poll = fn; return 1; },
@@ -734,8 +734,10 @@ async function scanningFromThePhone() {
   const host = page.document.createElement("div");
   const root = createRoot(host as unknown as Element);
   root.render(createElement(ScanQrHandoff, { onTranscript() {}, onCancel() {} }));
-  await wait(50);
-  const polls = async (n: number) => { for (let i = 0; i < n; i++) await poll(); };
+  // Until it asks, however long that takes: on a busy machine a fixed wait ends too soon.
+  for (let i = 0; i < 400 && !poll; i++) await wait(25);
+  check("the pop-up asks about the phone", poll !== undefined);
+  const polls = async (n: number) => { for (let i = 0; i < n; i++) await poll!(); };
 
   phone = { error: "Couldn’t read those pages", ref: "a1b2c3d4" };
   await polls(3);
