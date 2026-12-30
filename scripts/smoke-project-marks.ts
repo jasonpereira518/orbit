@@ -18,9 +18,6 @@
  * Run: npx tsx scripts/smoke-project-marks.ts
  */
 import "./smoke/_env";
-delete process.env.GEMINI_API_KEY;
-delete process.env.OPENAI_API_KEY;
-delete process.env.ANTHROPIC_API_KEY;
 
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
