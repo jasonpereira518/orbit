@@ -332,6 +332,32 @@ for (const strict of [false, true]) {
       });
     }
 
+    // Waiting is for a retry that will be made or is running. These two are known to be the same
+    // failure again, so none is, though the minute is over.
+    it("doesn't wait when Try again fails the same way after a very slow quiet retry", async () => {
+      await draw(server());
+      await pass(1_000);
+      await pass(65_000);
+      await draw(server(), { instance: 2 });
+      await pass(5_000);
+      await draw(server(), { instance: 3 });
+      assert.deepEqual(seen, { waiting: false, tried: true });
+      await pass(20_000);
+      assert.equal(retries, 1);
+    });
+
+    it("…nor after one that never answered, behind a loading skeleton", async () => {
+      await draw(server());
+      await pass(1_000);
+      await pass(370_000);
+      await leave();
+      await pass(3_000);
+      await draw(server(), { instance: 2 });
+      assert.deepEqual(seen, { waiting: false, tried: true });
+      await pass(20_000);
+      assert.equal(retries, 1);
+    });
+
     // A page may take five minutes to answer (`maxDuration`), long after the turn is over.
     for (const slow of [61_000, 299_000]) {
       it(`an answer after ${slow / 1_000} seconds doesn't start another retry`, async () => {

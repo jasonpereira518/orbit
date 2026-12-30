@@ -128,7 +128,8 @@ function decide(key: string, error: Failure, skip: boolean) {
   const failedLoad = Boolean(error?.digest) || errorKindOf(error) === "chunk_load";
   return {
     error,
-    waiting: !skip && !unanswered && !answers && failedLoad && quietRetryDue(key),
+    // Not once this failure has been tried: no retry would be made, and the page would stay empty.
+    waiting: !skip && !unanswered && !answers && !tried && failedLoad && quietRetryDue(key),
     tried,
     answers,
     repeat: isRepeatFailure(key, error),
