@@ -104,7 +104,8 @@ export function parseTitle(
     const idx = text.toLowerCase().lastIndexOf(suffix.toLowerCase());
     if (idx > 0) text = text.slice(0, idx).trim();
   }
-  text = text.replace(/[|·–—-]\s*$/, "").trim();
+  // Signed in, a site puts its count of unread things first: "(3) Name", "(20+) Name".
+  text = text.replace(/^\(\d+\+?\)/, "").replace(/[|·–—-]\s*$/, "").trim();
   if (!text) return { name: null, rest: null };
 
   const match = text.match(/^(.+?)\s+[-–—|]\s+(.+)$/);

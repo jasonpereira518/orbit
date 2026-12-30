@@ -10,6 +10,7 @@ import type {
   StartersResponse,
 } from "@contract";
 import { ApiError } from "@/lib/api";
+import { xAdapter } from "@/inject/adapters/x";
 import type { ExtractorBundle } from "@/lib/browser";
 import { AMARA, AMARA_ID, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel } from "./helpers/panel";
 
@@ -766,30 +767,39 @@ it("a page that names no one is still about whoever it was, when it is read agai
 });
 
 it("so is one whose name is only written another way", async () => {
-  for (const name of ["(3) Amara Osei", "Amara  Osei"]) {
-    const { p, api, land } = await adding(AMARA, nameOnly);
-    await land();
-    await p.moveTo(renamed(name));
-    await p.clickIcon();
-    expectAmara(p);
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  await land();
+  await p.moveTo(renamed("Amara  Osei"));
+  await p.clickIcon();
+  expectAmara(p);
 
-    api["POST /resolve"] = offline;
-    await p.moveTo(AMARA);
-    await p.clickIcon();
-    expect(p.text()).toContain("Offline — showing what Orbit had");
-    expect(p.text()).toContain(SUMMARY);
-  }
+  api["POST /resolve"] = offline;
+  await p.moveTo(AMARA);
+  await p.clickIcon();
+  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain(SUMMARY);
 });
 
 it("and a save that lands after such a read shows them, even if they can't be looked up", async () => {
   const { p, api, land } = await adding(AMARA, nameOnly);
-  await p.moveTo(renamed("(3) Amara Osei"));
+  await p.moveTo(renamed("Amara  Osei"));
   await p.clickIcon();
   const fail = failing(api);
   await land();
-  expect(p.button("Adding (3)…").disabled).toBe(true);
+  expect(p.button("Adding Amara…").disabled).toBe(true);
   await fail();
   expectAmara(p);
+});
+
+it("someone added from X is saved without the count of unread things in the tab's title", async () => {
+  document.title = "(3) Amara Osei (@amara) / X";
+  const url = "https://x.com/amara";
+  const { p, land } = await adding({ id: 1, url, page: xAdapter.extract(new URL(url)) });
+  await land();
+  expect(p.requests.find((r) => r.route === "POST /contacts")?.body).toMatchObject({
+    page: { identity: { name: { value: "Amara Osei" } } },
+    fields: { fullName: "Amara Osei" },
+  });
 });
 
 it("a save that lands after signing out leaves no one behind for the next account", async () => {
