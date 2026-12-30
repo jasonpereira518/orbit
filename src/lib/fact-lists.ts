@@ -34,6 +34,9 @@ function clean(value: unknown): string | null {
   return trimmed ? trimmed : null;
 }
 
+/** What makes two spellings one fact. */
+export const factKey = (value: string) => value.toLowerCase().replace(/\s+/g, " ");
+
 /**
  * Existing entries first, then whatever the extraction added that is genuinely new.
  *
@@ -55,7 +58,7 @@ export function mergeFactList(
     for (const raw of source) {
       const value = clean(raw);
       if (!value) continue;
-      const key = value.toLowerCase().replace(/\s+/g, " ");
+      const key = factKey(value);
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(value);

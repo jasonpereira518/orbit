@@ -173,8 +173,15 @@ export async function logChatMeetingNotes(eventId: string, notes: string): Promi
   if (!event) return { interactionIds: [] };
   const people = [...new Set(event.attendees.map((a) => a.contactId).filter((c): c is string => Boolean(c)))].slice(0, MAX_NOTE_GUESTS);
   const interactionIds: string[] = [];
-  for (const contactId of (await facesOf(userId, people)).keys()) {
-    const row = await logInteractionForUser(userId, { contactId, rawNotes: text, interactionType: "meeting", interactionDate: event.startAt });
+  const guests = [...(await facesOf(userId, people)).keys()];
+  for (const contactId of guests) {
+    const row = await logInteractionForUser(userId, {
+      contactId,
+      rawNotes: text,
+      interactionType: "meeting",
+      interactionDate: event.startAt,
+      forSeveralPeople: guests.length > 1,
+    });
     interactionIds.push(row.id);
   }
   return { interactionIds };

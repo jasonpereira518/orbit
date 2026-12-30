@@ -7,6 +7,7 @@ import { sleep } from "@/lib/async";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
+import { TOAST_COPY } from "@/lib/toast-copy";
 
 /** Once the window has passed: how often, and how many times, to ask whether it has gone. */
 const CONFIRM_EVERY_MS = 1200;
@@ -53,7 +54,7 @@ export function showUndoSendToast(opts: {
             toast.success("Send canceled — nothing went out", { id });
             opts.onUndone?.();
           } else {
-            toast.message("Already sent", { id });
+            toast.message(result === "maybe_sent" ? TOAST_COPY.mayHaveSent : "Already sent", { id });
           }
         } catch (err) {
           toast.error(friendlyError(err, "Couldn’t undo that — it may already be on its way"), { id, keep: false });

@@ -192,6 +192,7 @@
       ]
     ]
   },
+  "endedOffers": null,
   "eventIds": {
     "<map>": []
   },
@@ -222,7 +223,8 @@
         {
           "date": "2026-09-12",
           "id": "<id:5>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -248,7 +250,8 @@
         {
           "date": "2026-09-05",
           "id": "<id:6>",
-          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+          "textAt": 26
         }
       ],
       "title": "Founder"
@@ -271,7 +274,8 @@
         {
           "date": "2026-09-08",
           "id": "<id:7>",
-          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+          "textAt": 26
         }
       ],
       "title": "Staff"
@@ -451,7 +455,8 @@
             {
               "date": "2026-09-12",
               "id": "<id:5>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "textAt": 23
             }
           ]
         }
@@ -463,7 +468,8 @@
             {
               "date": "2026-09-05",
               "id": "<id:6>",
-              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+              "textAt": 26
             }
           ]
         }
@@ -475,7 +481,8 @@
             {
               "date": "2026-09-08",
               "id": "<id:7>",
-              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+              "textAt": 26
             }
           ]
         }

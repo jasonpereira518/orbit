@@ -54,7 +54,7 @@ import { createEventForUser, deleteEventForUser, getEventForUser, setSpokeToForU
 import { addCalendarMeeting, removeCalendarMeeting } from "@/lib/calendar-write";
 import { reportError } from "@/lib/report-error";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
-import { addDaysYmd, dueDayOf, wallTimeToUtc, ymdInZone } from "@/lib/reminder-due-bucket";
+import { addDaysYmd, dueDayOf, shortDayLabel, wallTimeToUtc, ymdInZone } from "@/lib/reminder-due-bucket";
 import { createReminderForUser, scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
 import {
   completeReminder,
@@ -173,13 +173,21 @@ const CORE_WRITES: readonly ChatWrite[] = [
     description:
       "Propose logging a dated note on a contact's timeline — something that happened or was " +
       "said. The user confirms it before it is written.",
-    inputSchema: { contactId: uuid, text: z.string().min(1).max(2000) },
+    inputSchema: {
+      contactId: uuid,
+      text: z.string().min(1).max(2000),
+      occurred_on: isoDay.optional().describe("The day it happened (YYYY-MM-DD) when the user said it was not today: “last Friday”, “on the 12th”. Never a day still to come."),
+    },
     tier: "auto",
     refs: (i) => ({ contacts: [s(i.contactId)] }),
     contactOf: (i) => s(i.contactId),
-    preview: (i, sc) => `Log a note on ${name(sc.contacts, i.contactId, "this contact")}: “${text(i.text, 500)}”`,
+    preview: (i, sc) =>
+      `Log a note on ${name(sc.contacts, i.contactId, "this contact")}${i.occurred_on ? `, ${shortDayLabel(s(i.occurred_on).slice(0, 10))}` : ""}: “${text(i.text, 500)}”`,
     async commit(userId, i, ref) {
       const contactId = s(i.contactId);
+      const day = s(i.occurred_on).slice(0, 10);
+      const today = ymdInZone(new Date(), await viewerTimeZone(userId));
+      if (day > today) throw new UserFacingError("That day hasn’t come yet — a note is for something that happened");
       const { row } = await logNoteInteractionForUser(
         userId,
         {
@@ -187,7 +195,7 @@ const CORE_WRITES: readonly ChatWrite[] = [
           rawNotes: text(i.text, 2000),
           source: "chat_proposed",
           externalId: `chat:${ref.messageId}:${ref.actionId}`,
-          direction: "out",
+          interactionDate: day && day < today ? day : undefined,
         },
         { skipRevalidate: true }
       );

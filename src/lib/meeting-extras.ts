@@ -5,7 +5,7 @@
  */
 import type { MeetingDigest } from "@/db/schema";
 import type { CaptureMeetingExtra } from "@/lib/capture/types";
-import { titlesCollide } from "@/lib/note-batches";
+import { sameName, titlesCollide } from "@/lib/note-batches";
 
 export function meetingExtrasFromDigest(digest: MeetingDigest): CaptureMeetingExtra[] {
   return [
@@ -36,13 +36,6 @@ export function meetingExtrasFromDigest(digest: MeetingDigest): CaptureMeetingEx
       checkedByDefault: false,
     })),
   ];
-}
-
-/** "Priya" names "Priya Raman", and the other way round; case and spacing don't matter. */
-function sameName(a: string, b: string): boolean {
-  const x = a.trim().toLowerCase().replace(/\s+/g, " ");
-  const y = b.trim().toLowerCase().replace(/\s+/g, " ");
-  return Boolean(x && y) && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
 }
 
 /**
