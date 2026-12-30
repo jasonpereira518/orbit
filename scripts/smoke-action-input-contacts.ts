@@ -28,8 +28,10 @@ process.env.ORBIT_DEMO_DATA = "off";
 import { createRequire } from "node:module";
 import { and, count, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, interactions } from "../src/db/schema";
+import { contactChanges, contacts, interactions } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
+import { generateAndStoreContactBrief } from "../src/lib/contact-brief";
+import { TOAST_COPY } from "../src/lib/toast-copy";
 import {
   backfillContactAvatars,
   createContact,
@@ -39,6 +41,7 @@ import {
   logInteraction,
   lookupLinkedInProfile,
   rateContacts,
+  regenerateContactSummary,
   reviewContactName,
   updateContact,
   updateInteraction,
@@ -283,6 +286,35 @@ async function main() {
   await refused("backfillContactAvatars(skipIds: string)", "throws", () => backfillContactAvatars({ skipIds: "all" } as never));
   await refused("backfillContactAvatars(limit: string)", "throws", () => backfillContactAvatars({ limit: "5" } as never));
   await refused("backfillContactAvatars(userId)", "throws", () => backfillContactAvatars({ userId: "x" } as never));
+
+  // --- regenerateContactSummary: the check for email can't be made ---------------------------
+  await settle();
+  await db.update(contacts).set({ aiSummary: "What was written before" }).where(eq(contacts.id, contactId));
+  const proto = Object.getPrototypeOf(db) as Record<string, (...args: unknown[]) => { from: (table: unknown) => unknown }>;
+  const { selectDistinct } = proto;
+  proto.selectDistinct = function (this: unknown, ...args) {
+    const builder = selectDistinct.apply(this, args);
+    const from = builder.from;
+    builder.from = function (this: unknown, table) {
+      if (table === contactChanges) throw new Error("the database is away");
+      return from.call(this, table);
+    };
+    return builder;
+  };
+  faults = [];
+  let told: Awaited<ReturnType<typeof regenerateContactSummary>> | string;
+  let others: string;
+  try {
+    told = await regenerateContactSummary(contactId).catch(String);
+    others = await generateAndStoreContactBrief(USER, contactId, { force: true }).then(() => "written", String);
+  } finally {
+    proto.selectDistinct = selectDistinct;
+  }
+  check("regenerateContactSummary: a check for email that fails is told in Orbit's own words",
+    typeof told !== "string" && Boolean(told.aiError?.startsWith(TOAST_COPY.summaryFailed)) && !told.aiError?.includes("database"), told);
+  check("  and is reported", faults.filter((f) => f.startsWith("[orbit:action.contacts.regenerate-summary]")).length === 1, faults);
+  check("  the old description stays", (await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) }))?.aiSummary === "What was written before");
+  check("  and any other caller is still thrown to", others.includes("the database is away"), others);
 
   console.error = realError;
   console.warn = realWarn;
