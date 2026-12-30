@@ -11,21 +11,26 @@
  * lives here where it can be tested without a browser.
  */
 
+import type { PageContext } from "@contract";
+
+/** Which page this is, and about whom: a site can put someone else at the same address. */
+export const pageKey = (page: PageContext) => `${page.url} ${page.identity.name?.value ?? ""}`;
+
 export type PageScope = {
-  /** The page these decisions were taken on. */
-  url: string | null;
+  /** The page these decisions were taken on (see `pageKey`). */
+  key: string | null;
   /** The user chose "no — add as new" over a known or ambiguous match. */
   forceCreate: boolean;
   /** The seal ring has been drawn for a save on this page. */
   sealed: boolean;
 };
 
-export function emptyScope(url: string | null): PageScope {
-  return { url, forceCreate: false, sealed: false };
+export function emptyScope(key: string | null): PageScope {
+  return { key, forceCreate: false, sealed: false };
 }
 
 /**
- * The scope that applies to `url`: the one we are holding if it was taken on
+ * The scope that applies to `key`: the one we are holding if it was taken on
  * this same page, otherwise a fresh one.
  *
  * Note this is a *read*, not a write — a stale scope is never carried forward
@@ -33,6 +38,6 @@ export function emptyScope(url: string | null): PageScope {
  * rendering one frame with the previous person's decisions applied to the new
  * person, which is exactly the bug.
  */
-export function scopeFor(held: PageScope, url: string | null): PageScope {
-  return held.url === url ? held : emptyScope(url);
+export function scopeFor(held: PageScope, key: string | null): PageScope {
+  return held.key === key ? held : emptyScope(key);
 }

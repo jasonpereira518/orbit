@@ -135,6 +135,7 @@ export const pageContextSchema = z.object({
 
 export const resolveRequestSchema = z.object({
   page: pageContextSchema,
+  contactId: z.uuid().optional(),
 });
 
 export const parseRequestSchema = z.object({

@@ -5,6 +5,7 @@ import type {
   MeResponse,
   PageContext,
   ResolveResponse,
+  SaveContactResponse,
   StartersDegradedReason,
 } from "@contract";
 import { ApiError, createApi, type Asked } from "@/lib/api";
@@ -12,6 +13,7 @@ import { browser } from "@/lib/browser";
 import { shouldAccept, targetKey } from "@/lib/intents";
 import { readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
 import { decideFollow } from "./follow";
+import { pageKey } from "./page-scope";
 import { useSession } from "./useSession";
 
 export type PanelPhase =
@@ -101,7 +103,7 @@ export function usePanel() {
   // showing what Orbit had" promise) without ever showing it under a
   // *different* page's identity zone.
   const lastResolvedRef = useRef<{
-    url: string;
+    key: string;
     resolved: Asked<ResolveResponse>;
   } | null>(null);
   // Counts `refresh`es, so that only the answer to the latest one is shown.
@@ -111,9 +113,9 @@ export function usePanel() {
   // directly made `api` -> `run` -> the mount effect all unstable, so the effect
   // re-ran on every render, called setState, and looped forever — which renders
   // as a blank panel. Read it through a ref so the api object is created once.
-  const getTokenRef = useRef(session.getToken);
-  getTokenRef.current = session.getToken;
-  const api = useMemo(() => createApi(() => getTokenRef.current()), []);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+  const api = useMemo(() => createApi(() => sessionRef.current.getToken()), []);
 
   const meCacheRef = useRef<{ at: number; value: MeResponse } | null>(null);
   const loadMe = useCallback(
@@ -217,14 +219,15 @@ export function usePanel() {
     shownRef.current = page;
     // Same page as the last successful resolve → put that record back, even if
     // a tab Orbit can't read came between (so a failed re-resolve still has it
-    // to fall back on). A genuinely different page → clear it, so a resolve
-    // failure there can't surface a *previous* person's record under the new
-    // identity zone.
+    // to fall back on). A genuinely different page, or someone else at the same
+    // address → clear it, so a resolve failure there can't surface a *previous*
+    // person's record under the new identity zone.
     const last = lastResolvedRef.current;
+    const same = last?.key === pageKey(page) ? last.resolved : null;
     setState((s) => ({
       ...s,
       page,
-      resolved: last?.url === page.url ? last.resolved : null,
+      resolved: same,
       // The tab has just been read, so stop asking for a click now rather than
       // when the server answers.
       phase: s.phase === "needs-permission" || s.phase === "unsupported" ? "loading" : s.phase,
@@ -264,14 +267,18 @@ export function usePanel() {
     try {
       const [me, answer] = await Promise.all([
         loadMe(controller.signal),
-        api.resolve(page, controller.signal),
+        api.resolve(page, {
+          // A page that names no one may be about someone else by now.
+          contactId: page.identity.name ? same?.contact?.id : undefined,
+          signal: controller.signal,
+        }),
       ]);
       if (controller.signal.aborted) return;
       // A write that finished meanwhile asked again (see `refresh`), and that
       // answer knows about it. This one may not.
       const newer = lastResolvedRef.current;
       const resolved = newer && newer !== last ? newer.resolved : answer;
-      lastResolvedRef.current = { url: page.url, resolved };
+      lastResolvedRef.current = { key: pageKey(page), resolved };
 
       setState((s) => ({
         ...s,
@@ -443,40 +450,61 @@ export function usePanel() {
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
    * keeps the body on screen, dimmed, rather than dropping it to skeletons. While something is
    * typed, or when asked for `inPlace`, the body stays exactly as it is: skeletons would take
-   * the text, or the message just shown there, with them.
+   * the text, or the message just shown there, with them. `saved` is whoever was just added.
    */
-  const refresh = useCallback(async (options?: { quiet?: boolean; inPlace?: boolean }) => {
+  const refresh = useCallback(async (options?: {
+    quiet?: boolean;
+    inPlace?: boolean;
+    saved?: Asked<SaveContactResponse>;
+  }) => {
     const page = shownRef.current;
-    // A write can finish after the panel has moved on: nothing here to update.
-    // The same page read again meanwhile still needs it.
-    if (!page || page.url !== state.page?.url) return;
     // Read again while someone was being added, the add form is a new one, and
     // may already hold something typed.
     if (options?.quiet && dirtyRef.current) return;
-    const flag = options?.quiet ? "settling" : dirtyRef.current || options?.inPlace ? null : "resolving";
+    const key = state.page && pageKey(state.page);
+    const samePerson = !page || pageKey(page) === key;
+    // From here on this page is about whoever was just added, even if it is only now being read
+    // again. Orbit is told so when it is asked, and if it can't answer, they are shown as saved.
+    // (A save can also land after a sign-out, which must leave no one behind: `forgetAccount`.)
+    if (options?.saved && key && samePerson && state.resolved && sessionRef.current.isSignedIn) {
+      const { contact, askedAt } = options.saved;
+      const resolved = { ...state.resolved, status: "confident" as const, contact, candidates: [], changes: [], askedAt };
+      lastResolvedRef.current = { key, resolved };
+    }
+    // A write can finish after the panel has moved on: nothing here to update.
+    // The same page read again meanwhile still needs it.
+    if (!page || page.url !== state.page?.url) return;
+    /** What Orbit last said about this page. */
+    const known = () => {
+      const last = lastResolvedRef.current;
+      return last?.key === pageKey(page) ? last.resolved : null;
+    };
+    // Someone else is at that address by now, and the write wasn't about them: nothing shows.
+    const inPlace = dirtyRef.current || options?.inPlace || !samePerson;
+    const flag = inPlace ? null : options?.quiet ? "settling" : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));
     const asked = ++askedRef.current;
     try {
-      const resolved = await api.resolve(page);
+      const resolved = await api.resolve(page, { contactId: known()?.contact?.id });
       if (page !== shownRef.current) return;
       // Asked again since, after another write: this answer may not know about it.
       if (asked !== askedRef.current) return setState((s) => ({ ...s, ...done }));
       const answered = { ...done, phase: "ready" as const, error: null, errorCode: null };
       // Who the typed text is about was removed, merged or matched in Orbit, which is another
       // screen. This one stays until the text is dealt with.
-      const last = lastResolvedRef.current?.resolved;
+      const last = known();
       if (dirtyRef.current && (resolved.contact?.id !== last?.contact?.id || resolved.status !== last?.status)) {
         readOwedRef.current = true;
         // After a sign-out there is nothing left to compare with, so nothing to say.
         return setState((s) => ({ ...s, ...answered, changedInOrbit: Boolean(last) }));
       }
-      lastResolvedRef.current = { url: page.url, resolved };
+      lastResolvedRef.current = { key: pageKey(page), resolved };
       setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false }));
     } catch {
-      if (page === shownRef.current) setState((s) => ({ ...s, ...done }));
+      if (page === shownRef.current) setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
     }
-  }, [api, state.page]);
+  }, [api, state.page, state.resolved]);
 
   /** Read the page again: "Try again", or "I've signed in". */
   const reload = useCallback(async () => {

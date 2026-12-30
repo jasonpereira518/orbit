@@ -163,8 +163,9 @@ export function createApi(getToken: TokenGetter) {
       return me;
     },
 
-    resolve: (page: PageContext, signal?: AbortSignal) =>
-      stamped(() => post<ResolveResponse>("/resolve", { page }, signal)),
+    /** `contactId` is who the panel already knows this page to be about, if it does. */
+    resolve: (page: PageContext, { contactId, signal }: { contactId?: string; signal?: AbortSignal } = {}) =>
+      stamped(() => post<ResolveResponse>("/resolve", { page, contactId }, signal)),
 
     parseProfile: (page: PageContext, signal?: AbortSignal) =>
       post<ParseResponse>("/parse", { page }, signal),
@@ -182,7 +183,7 @@ export function createApi(getToken: TokenGetter) {
       post<StartersResponse>("/starters", body, signal),
 
     saveContact: (body: SaveContactRequest, signal?: AbortSignal) =>
-      post<SaveContactResponse>("/contacts", body, signal),
+      stamped(() => post<SaveContactResponse>("/contacts", body, signal)),
 
     logInteraction: (body: LogInteractionRequest, signal?: AbortSignal) =>
       post<LogInteractionResponse>("/interactions", body, signal),

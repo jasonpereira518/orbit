@@ -11,8 +11,8 @@
  */
 import { useState } from "react";
 import { Loader2, Plus, UserCheck, Zap } from "lucide-react";
-import type { MatchCandidate, PageContext } from "@contract";
-import type { OrbitApi } from "@/lib/api";
+import type { MatchCandidate, PageContext, SaveContactResponse } from "@contract";
+import type { Asked, OrbitApi } from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
@@ -46,7 +46,7 @@ export function CaptureView({
   page: PageContext;
   state: PanelState;
   api: OrbitApi;
-  onSaved: (contactId: string) => void;
+  onSaved: (saved: Asked<SaveContactResponse>) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const draft = useRecordDraft(
@@ -107,7 +107,7 @@ export function CaptureView({
             ? { inDays: draft.followUpDays }
             : undefined,
       });
-      onSaved(result.contact.id);
+      onSaved(result);
     } catch (err) {
       const apiError = err as ApiError;
       // A duplicate is a discovery, not a failure — surface the match(es) the

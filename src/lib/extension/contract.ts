@@ -270,6 +270,11 @@ export type FieldChange = {
 
 export type ResolveRequest = {
   page: PageContext;
+  /**
+   * The contact the panel already shows for this page, or has just added from it. One that
+   * isn't this user's, or is gone, counts for nothing: the page is looked up as without it.
+   */
+  contactId?: string;
 };
 
 export type ResolveResponse = {

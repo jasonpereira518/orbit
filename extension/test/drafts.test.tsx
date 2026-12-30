@@ -1,7 +1,15 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { expect, it } from "vitest";
-import type { MeResponse, ResolveResponse, SaveContactResponse, StartersRequest, StartersResponse } from "@contract";
+import type {
+  MeResponse,
+  ResolveRequest,
+  ResolveResponse,
+  SaveContactResponse,
+  StartersRequest,
+  StartersResponse,
+} from "@contract";
+import { ApiError } from "@/lib/api";
 import type { ExtractorBundle } from "@/lib/browser";
 import { AMARA, AMARA_ID, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel } from "./helpers/panel";
 
@@ -36,11 +44,12 @@ const beforeAdding = (landed?: Promise<void>): TestApi => {
   };
 };
 /** Amara has just been added, and the server is still at it until `land()`. */
-const adding = async (tab = AMARA) => {
+const adding = async (tab = AMARA, server = beforeAdding) => {
   let landed = () => {};
-  const p = await mountPanel({ tab, api: beforeAdding(new Promise((resolve) => (landed = resolve))) });
+  const api = server(new Promise((resolve) => (landed = resolve)));
+  const p = await mountPanel({ tab, api });
   await p.click("Add Amara to your orbit");
-  return { p, land: () => act(async () => landed()) };
+  return { p, api, land: () => act(async () => landed()) };
 };
 
 it("a half-typed note survives a page change", async () => {
@@ -483,4 +492,253 @@ it("nor late suggestions", async () => {
   await release();
   expect(p.text()).toContain("Ask about the data team");
   expect(p.text()).not.toContain("Ask about the RFC");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Someone added from a page that shows only a name                           */
+/* -------------------------------------------------------------------------- */
+
+const SUMMARY = "Amara rebuilds billing systems.";
+
+/** The same server, for a page like that: it only guesses at Amara unless told who she is. */
+const nameOnly = (landed?: Promise<void>): TestApi => {
+  const api = beforeAdding(landed);
+  const resolve = api["POST /resolve"];
+  const guess = { id: AMARA_ID, fullName: "Amara Osei", company: null, title: null, reason: "Same name", confidence: 0.6 };
+  return {
+    ...api,
+    "POST /resolve": (body) => {
+      const { page, contactId } = body as ResolveRequest;
+      const amara = resolve({ page: AMARA.page }) as ResolveResponse;
+      if (!amara.contact || contactId === AMARA_ID) return amara;
+      const sameName = page.identity.name?.value === "Amara Osei";
+      return { ...amara, status: sameName ? "ambiguous" : "none", contact: null, candidates: sameName ? [guess] : [] };
+    },
+  };
+};
+/** Another person where Amara was: a site that swaps them without changing the address. */
+const BEN_THERE = { ...AMARA, page: { ...BEN.page!, url: AMARA.url, sourceUrl: AMARA.url } };
+
+/** Who each lookup said the page is about. */
+const named = (p: TestPanel) =>
+  p.requests.filter((r) => r.route === "POST /resolve").map((r) => (r.body as ResolveRequest).contactId);
+const sealed = () => document.querySelector("circle[stroke-dashoffset]")!.getAttribute("stroke-dashoffset") === "0";
+const rising = () => document.querySelector(".reveal-stagger") !== null;
+
+/** The next lookup is on its way until `fail()`, as a real one is before the network gives up. */
+const failing = (api: TestApi) => {
+  let fail = () => {};
+  api["POST /resolve"] = () => new Promise((_, reject) => (fail = () => reject(new TypeError("Failed to fetch"))));
+  return () => act(async () => fail());
+};
+
+const expectAmara = (p: TestPanel) => {
+  expect(p.text()).toContain(SUMMARY);
+  expect(p.text()).not.toContain("Might be someone you know");
+  expect(p.text()).not.toContain("to your orbit"); // "New to", or a live "Add Amara to"
+};
+const expectBen = (p: TestPanel) => {
+  expect(p.button("Add Ben to your orbit").disabled).toBe(false);
+  expect(p.text()).not.toContain("Amara");
+};
+
+it("someone added from a page with only a name is shown, not guessed at", async () => {
+  const { p, land } = await adding(AMARA, nameOnly);
+  await land();
+  expectAmara(p);
+  expect(named(p)).toEqual([undefined, AMARA_ID]);
+});
+
+it("and they are still shown after Refresh, after logging a note, and after a click on the icon", async () => {
+  const { p, land } = await adding(AMARA, nameOnly);
+  await land();
+  await p.click("Refresh");
+  expectAmara(p);
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  await p.click("Save note");
+  expectAmara(p);
+  await p.clickIcon();
+  expectAmara(p);
+  expect(named(p)).toEqual([undefined, AMARA_ID, AMARA_ID, AMARA_ID, AMARA_ID]);
+});
+
+it("they arrive as before: dimmed, the seal closing, then rising in", async () => {
+  const { p, land } = await adding(AMARA, nameOnly);
+  expect(sealed()).toBe(false);
+  const answer = p.hold("POST /resolve");
+  await land();
+  expect(sealed()).toBe(true);
+  expect(p.button("Adding Amara…").closest<HTMLElement>("[style]")!.style.opacity).toBe("0.6");
+  expect(p.text()).not.toContain(SUMMARY);
+  await answer();
+  expectAmara(p);
+  expect(dimmed(p)).toBe(false);
+  expect(rising()).toBe(true);
+});
+
+it("if the re-read after adding fails, the person just saved is shown", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  const back = api["POST /resolve"];
+  const fail = failing(api);
+  await land();
+  expect(p.button("Adding Amara…").disabled).toBe(true);
+  await fail();
+  expectAmara(p);
+  expect(dimmed(p)).toBe(false);
+  expect(sealed() && rising()).toBe(true);
+  // And from there on they are like anyone else on screen.
+  api["POST /resolve"] = back;
+  await p.click("Refresh");
+  expectAmara(p);
+  expect(named(p).at(-1)).toBe(AMARA_ID);
+});
+
+it("a reminder finished on someone shown that way stays gone", async () => {
+  const DUE = "2026-12-20T09:00:00.000Z";
+  const { p, api, land } = await adding(AMARA, (landed) => {
+    const server = nameOnly(landed);
+    return {
+      ...server,
+      "POST /contacts": async (body) => {
+        const saved = (await server["POST /contacts"](body)) as SaveContactResponse;
+        const openReminders = [{ id: "reminder-1", title: "Follow up with Amara", dueDate: DUE }];
+        return { ...saved, contact: { ...saved.contact, nextFollowUpAt: DUE, isFollowUpOverdue: true, openReminders } };
+      },
+    };
+  });
+  api["POST /resolve"] = offline;
+  await land();
+  expect(p.text()).toContain("Follow-up was due");
+  await p.click("Done");
+  expect(p.text()).toContain("Marked done");
+  expect(p.text()).not.toContain("Follow-up was due");
+});
+
+it("clicking the icon while they are looked up shows them too, even if Orbit is then out of reach", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  const answer = p.hold("POST /resolve");
+  await land();
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  await answer();
+  expect(p.text()).toContain(SUMMARY);
+  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).not.toContain("to your orbit");
+});
+
+it("so does a save that lands while the page is being read again", async () => {
+  const { p, land } = await adding(AMARA, nameOnly);
+  let finish = (_: ExtractorBundle) => {};
+  p.browser.runExtractor = () => new Promise((resolve) => (finish = resolve));
+  await p.clickIcon();
+  await land();
+  await act(async () => finish({ page: structuredClone(AMARA.page) }));
+  expectAmara(p);
+});
+
+it("but nothing typed on a form read again meanwhile is lost by asking again", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  const back = api["POST /resolve"];
+  const fail = failing(api);
+  await p.clickIcon();
+  await fail(); // the form is a new one now, while she is still being saved
+  await p.type(HOW_MET, "Met at a conference");
+  await land();
+  api["POST /resolve"] = back;
+  await p.click("Try again");
+  expect(p.field(HOW_MET).value).toBe("Met at a conference");
+});
+
+it("a different person at the same address is looked up afresh", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  await land();
+  await p.moveTo(BEN_THERE);
+  await p.clickIcon();
+  expectBen(p);
+  expect(named(p).at(-1)).toBeUndefined();
+  expect(sealed()).toBe(false); // that was drawn for Amara
+
+  api["POST /resolve"] = offline;
+  await p.moveTo(AMARA);
+  await p.clickIcon();
+  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).not.toContain("Ben");
+});
+
+it("and a save that lands beside them changes nothing", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  await p.moveTo(BEN_THERE);
+  await p.clickIcon();
+  const answer = p.hold("POST /resolve");
+  await land();
+  expectBen(p); // the button would be disabled if the form were dimmed
+  expect(sealed()).toBe(false);
+  await answer();
+  expectBen(p);
+  expect(named(p)).not.toContain(AMARA_ID);
+
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  expect(p.text()).not.toContain("Amara");
+});
+
+it("nor while they are still being looked up, there or at an address of their own", async () => {
+  for (const next of [BEN_THERE, BEN]) {
+    const { p, land } = await adding(AMARA, nameOnly);
+    await p.moveTo(next);
+    const answer = p.hold("POST /resolve");
+    await p.clickIcon();
+    await land();
+    await answer();
+    expectBen(p);
+    expect(named(p)).not.toContain(AMARA_ID);
+  }
+});
+
+it("nor does a follow-up saved about Amara then", async () => {
+  const { p, land } = await adding(AMARA, nameOnly);
+  await land();
+  await p.click("Follow up");
+  const release = p.hold("POST /follow-ups");
+  await p.click("1 week");
+  await p.moveTo(BEN_THERE);
+  const answer = p.hold("POST /resolve");
+  await p.clickIcon();
+  await release();
+  await answer();
+  expectBen(p);
+  expect(named(p).slice(2)).toEqual([undefined, undefined]);
+});
+
+it("nor when the panel can't look that person up", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  await p.moveTo(BEN_THERE);
+  await p.clickIcon();
+  api["POST /resolve"] = offline;
+  await land();
+  expectBen(p);
+});
+
+it("a page that names no one is looked up by itself when it is read again, but not by Refresh", async () => {
+  const nameless = { ...AMARA, page: { ...AMARA.page!, identity: { ...AMARA.page!.identity, name: null } } };
+  const p = await mountPanel({ tab: nameless, api: SERVER });
+  await p.click("Refresh");
+  await p.clickIcon();
+  expect(named(p)).toEqual([undefined, AMARA_ID, undefined]);
+});
+
+it("a save that lands after signing out leaves no one behind for the next account", async () => {
+  const { p, api, land } = await adding(AMARA, nameOnly);
+  api["POST /resolve"] = () => {
+    throw new ApiError(401, "unauthorized", "Sign in to Orbit.");
+  };
+  await p.setSignedIn(false);
+  await land();
+  expect(p.text()).toContain("Orbit isn't signed in");
+  api["POST /resolve"] = offline;
+  await p.setSignedIn(true);
+  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).not.toContain(SUMMARY);
+  expect(named(p)).not.toContain(AMARA_ID);
 });

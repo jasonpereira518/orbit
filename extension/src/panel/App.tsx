@@ -21,7 +21,7 @@ import { HomeView } from "./views/HomeView";
 import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
-import { emptyScope, scopeFor, type PageScope } from "./state/page-scope";
+import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind } from "./state/route";
 import { useDone } from "./state/useDone";
 import { usePanel } from "./state/usePanel";
@@ -44,26 +44,26 @@ export function App() {
     setRetrying(true);
     void reload().finally(() => setRetrying(false));
   };
-  const pageUrl = state.page?.url ?? null;
-  const [scope, setScope] = useState(() => emptyScope(pageUrl));
-  const { forceCreate, sealed } = scopeFor(scope, pageUrl);
+  const key = state.page && pageKey(state.page);
+  const [scope, setScope] = useState(() => emptyScope(key));
+  const { forceCreate, sealed } = scopeFor(scope, key);
   /** Decide something about this page. A slow save can finish on the next one, where it has no say. */
   const decide = (choice: Partial<PageScope>) =>
-    setScope((now) => (now.url === pageUrl ? { ...now, ...choice } : now));
+    setScope((now) => (now.key === key ? { ...now, ...choice } : now));
   // "Add to Orbit" ends in the known-contact view rising in under the closed seal (`arrived`).
   // A new page resets both; any ordinary resolve ends the rise, so it plays once.
   const [arrived, setArrived] = useState(false);
-  const [seen, setSeen] = useState({ url: pageUrl, settling: state.settling, resolving: state.resolving });
-  if (seen.url !== pageUrl || seen.settling !== state.settling || seen.resolving !== state.resolving) {
-    if (seen.url !== pageUrl) {
-      setScope(emptyScope(pageUrl));
+  const [seen, setSeen] = useState({ key, settling: state.settling, resolving: state.resolving });
+  if (seen.key !== key || seen.settling !== state.settling || seen.resolving !== state.resolving) {
+    if (seen.key !== key) {
+      setScope(emptyScope(key));
       setArrived(false);
     } else if (state.resolving) {
       setArrived(false);
     } else if (seen.settling && !state.settling) {
       setArrived(true);
     }
-    setSeen({ url: pageUrl, settling: state.settling, resolving: state.resolving });
+    setSeen({ key, settling: state.settling, resolving: state.resolving });
   }
 
   const contact = state.resolved?.contact ?? null;
@@ -287,14 +287,14 @@ export function App() {
         state={state}
         api={api}
         onDirtyChange={setDirty}
-        onSaved={() => {
+        onSaved={(saved) => {
           // The Seal: the ring closes around the avatar while the panel stays
           // put, dimmed, and re-reads the person; then the known-contact view
           // rises in under it. The user should feel they've arrived at knowing
           // this person, not that they received a receipt.
           decide({ sealed: true, forceCreate: false });
           setDirty(false);
-          void refresh({ quiet: true });
+          void refresh({ quiet: true, saved });
         }}
       />
     );

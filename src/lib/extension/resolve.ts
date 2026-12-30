@@ -457,9 +457,14 @@ export async function matchesForPage(userId: string, page: PageContext) {
 
 export { toCandidate };
 
+/**
+ * `contactId` is who the panel says this is. `buildSnapshot` finds only this user's contacts, so
+ * anyone else's id, like one that doesn't exist, leaves the page to speak for itself.
+ */
 export async function resolveContactFromPage(
   userId: string,
-  page: PageContext
+  page: PageContext,
+  contactId?: string
 ): Promise<ResolveResponse> {
   const [{ probe, matches, status }, goals] = await Promise.all([
     matchesForPage(userId, page),
@@ -467,26 +472,27 @@ export async function resolveContactFromPage(
   ]);
   const suggested = suggestionFromProbe(probe, page);
 
-  if (status === "confident") {
-    const bundle = await buildSnapshot(userId, matches[0].contact.id, goals);
-    if (bundle) {
-      const changes = diffPageAgainstContact(probe, matches[0].contact);
-      const starterContext: StarterContext = {
-        ...bundle.starterContext,
-        mode: "warm",
-        page,
-        networkOverlap: { companies: [], schools: [] },
-        changes,
-      };
-      return {
-        status,
-        contact: bundle.snapshot,
-        candidates: [],
-        suggested,
-        changes,
-        startersSeed: heuristicStarters(starterContext),
-      };
-    }
+  let bundle = contactId ? await buildSnapshot(userId, contactId, goals) : null;
+  if (!bundle && status === "confident") {
+    bundle = await buildSnapshot(userId, matches[0].contact.id, goals);
+  }
+  if (bundle) {
+    const changes = diffPageAgainstContact(probe, bundle.snapshot);
+    const starterContext: StarterContext = {
+      ...bundle.starterContext,
+      mode: "warm",
+      page,
+      networkOverlap: { companies: [], schools: [] },
+      changes,
+    };
+    return {
+      status: "confident",
+      contact: bundle.snapshot,
+      candidates: [],
+      suggested,
+      changes,
+      startersSeed: heuristicStarters(starterContext),
+    };
   }
 
   // Cold and ambiguous both render a page-derived panel, so both want the

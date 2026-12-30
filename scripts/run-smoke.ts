@@ -724,6 +724,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-extension-follow-ups": "pglite",
   "smoke-extension-home": "pglite",
   "smoke-extension-log-connections": "pglite",
+  "smoke-extension-resolve": "pglite",
   "smoke-extension-telemetry": "pglite",
   "smoke-tool-registry": "pglite",
   "smoke-memory-search": "pglite",
