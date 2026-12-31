@@ -944,11 +944,12 @@ run(async () => {
     {
       name: "a change of a stopped answer that couldn't be undone",
       away: ["reminders"],
-      call: () =>
-        rollBackApplied(USER, [
+      call: async () => ({
+        undone: await rollBackApplied(USER, [
           { id: "x", kind: "write", status: "done", preview: "x", autoApplied: true, args: { tool: "create_meeting", input: {} }, undo: { tool: "remove_created_meeting", input: { reminderId: meeting!.id } } },
         ] as never),
-      words: "0",
+      }),
+      has: { undone: 0 },
       place: "chat.roll-back",
       reportedOnly: true,
       level: "error",
