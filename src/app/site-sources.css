@@ -252,6 +252,7 @@
 @source "../lib/identity/email.ts";
 @source "../lib/identity/linkedin.ts";
 @source "../lib/idle-gate.ts";
+@source "../lib/image-encoder.ts";
 @source "../lib/imports/export-upload.ts";
 @source "../lib/imports/linkedin-export-files.ts";
 @source "../lib/input/ids.ts";
