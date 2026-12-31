@@ -96,9 +96,11 @@ run(async () => {
       return { statusCode: target.endpoint.endsWith("/gone") ? 410 : 201 };
     };
     const mails: MailMessage[] = [];
+    /** Addresses Resend says no to for now. */
+    const refusing = new Set<string>();
     const deliver = async (m: MailMessage) => {
       mails.push(m);
-      return m.to.startsWith(FAIL) ? { ok: false as const, error: "refused", refused: true } : { ok: true as const, id: null };
+      return m.to.startsWith(FAIL) || refusing.has(m.to) ? { ok: false as const, error: "refused", refused: true } : { ok: true as const, id: null };
     };
     const reports: string[] = [];
     const report: MailReport = async (f) => void reports.push(f.userId);
@@ -211,6 +213,66 @@ run(async () => {
     t.check("Monday's email is that day's email", mailsTo(both).length === 1 && mailsTo(both)[0]!.subject.endsWith("this week"), mailsTo(both).map((m) => m.subject).join());
     t.check("the push still goes", pushesTo(both).length === 1);
     t.check("and the day is not marked as emailed by Radar's same-day email", (await lastDay(both)) === null);
+
+    // The digest runs on the hour in UTC and Radar half past it, so where the zone is not a whole
+    // number of hours from UTC a same-day run comes before the last Monday run.
+    console.log("\nMonday's email keeps its place");
+    const at = (utc: string) => new Date(`2031-03-03T${utc}:00Z`);
+    const mondayPerson = async (name: string, tz: string, set: Partial<typeof userSettings.$inferInsert> = {}) => {
+      const u = await fresh(name, { radarDigestTz: tz, radarDigestEnabled: 1, lastActiveAt: new Date(at("00:00").getTime() - DAY), ...set });
+      await card(u, 1, "follow_up", "today", 50);
+      await db.insert(radarRuns).values({ userId: u, trigger: "schedule", status: "ok", startedAt: new Date(Date.now() - 3600_000), stats: { mode: "weekly" } });
+      await db.insert(pushSubscriptions).values({ userId: u, endpoint: `https://push.example.com/${u}/w`, p256dh: "BW", auth: "aW" });
+      return u;
+    };
+    // Each run's mail to one person, as "monday" or "same-day", with their pushes beside it.
+    const got = (u: string) => ({
+      mails: mailsTo(u).map((m) => (m.subject.endsWith("this week") ? "monday" : "same-day")).join(),
+      pushes: pushesTo(u).length,
+    });
+    const is = (u: string, sent: string, pushes: number) => got(u).mails === sent && got(u).pushes === pushes;
+    const claimed = async (u: string) => (await db.select().from(rateLimitBuckets).where(like(rateLimitBuckets.bucket, `%${u}%`))).length;
+    const digestsAt = (utc: string) => sendRadarDigests(at(utc), { mailer: mailerAt(at(utc)) });
+    const sameDayAt = (utc: string) => momentsAt(at(utc));
+    // What Resend refused is taken out of `mails` again, so that only what arrived is counted.
+    const refusedRuns = async (u: string, ...hours: string[]) => {
+      refusing.add(`${u}@example.com`);
+      const before = mails.length;
+      for (const utc of hours) await digestsAt(utc);
+      for (let i = mails.length - 1; i >= before; i--) if (mails[i]!.to === `${u}@example.com`) mails.splice(i, 1);
+      refusing.delete(`${u}@example.com`);
+    };
+
+    // Kolkata: Monday's runs at 6:30, 7:30 and 8:30, same-day runs at 8:00 and 9:00.
+    const back = await mondayPerson("ist-back", "Asia/Kolkata");
+    await refusedRuns(back, "01:00", "02:00");
+    await sameDayAt("02:30");
+    t.check("India, 8:00: with Monday's last run still to come, nothing goes and no card is claimed", is(back, "", 0) && (await claimed(back)) === 0, JSON.stringify(got(back)));
+    await digestsAt("03:00");
+    t.check("  8:30: Monday's email arrives", is(back, "monday", 0), JSON.stringify(got(back)));
+    await sameDayAt("03:30");
+    t.check("  9:00: the push goes, and no second email", is(back, "monday", 1), JSON.stringify(got(back)));
+
+    const down = await mondayPerson("ist-down", "Asia/Kolkata");
+    await refusedRuns(down, "01:00", "02:00");
+    await sameDayAt("02:30");
+    await refusedRuns(down, "03:00");
+    await sameDayAt("03:30");
+    t.check("India, Monday refused all morning: the 9:00 run sends the push and the same-day email", is(down, "same-day", 1), JSON.stringify(got(down)));
+
+    const noMonday = await mondayPerson("ist-off", "Asia/Kolkata", { radarDigestEnabled: 0 });
+    await sameDayAt("02:30");
+    t.check("India, Monday's email off: both go at 8:00", is(noMonday, "same-day", 1), JSON.stringify(got(noMonday)));
+
+    const whole = await mondayPerson("whole-hour", "UTC");
+    await refusedRuns(whole, "06:00", "07:00", "08:00");
+    await sameDayAt("08:30");
+    t.check("a whole-hour zone at 8:30 waits for nothing", is(whole, "same-day", 1), JSON.stringify(got(whole)));
+
+    // Kathmandu is 45 minutes off: 8:15 there, with a Monday run at 8:45.
+    const npt = await mondayPerson("npt", "Asia/Kathmandu");
+    await sameDayAt("02:30");
+    t.check("Nepal, 8:15: the same wait", is(npt, "", 0) && (await claimed(npt)) === 0, JSON.stringify(got(npt)));
 
     // Shaped like a browser's PushSubscription.toJSON() (an 87-char P-256 key, a 22-char auth
     // secret, both base64url) but built here, so no secret-shaped literal sits in the repo.

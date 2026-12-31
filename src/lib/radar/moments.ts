@@ -13,8 +13,10 @@
  *   - The email: at most one a local day, only with the person's switch on. The engine
  *     (`orbit-mail/send.ts`) claims it in `orbit_emails` before sending, gives way to any other
  *     email that brings people back that day (Monday's among them), and reads the cards again
- *     before writing it. `radar_moment_last_day` is marked once it has gone. The push never
- *     waits on the email.
+ *     before writing it. `radar_moment_last_day` is marked once it has gone. A push never
+ *     depends on the email going out.
+ *   - While Monday's email still has a try to come, someone who has both emails on waits for
+ *     the next run, push included.
  *   - Nothing names anyone where a lock screen could show it: the push says what kind of
  *     moment it is; the email subject only counts.
  *
@@ -27,7 +29,7 @@ import { bucketCount, consumeBucket } from "@/lib/rate-limit";
 import { sendPushToUser, type PushPayload, type PushTransport } from "@/lib/push";
 import { mailConfigured } from "@/lib/orbit-mail/resend";
 import { createMailer, type Mailer } from "@/lib/orbit-mail/send";
-import { localClock, radarMomentUnsubscribeUrl } from "@/lib/radar/digest";
+import { inDigestWindow, isoWeekOf, localClock, radarMomentUnsubscribeUrl } from "@/lib/radar/digest";
 import { buildRadarMomentEmail } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
 import { liveFindSql } from "@/lib/radar/opportunity-score";
@@ -130,14 +132,23 @@ async function loadTodayCards(userId: string, now: Date): Promise<MomentCard[]> 
     .map(({ score: _score, ...rest }) => rest);
 }
 
-type Candidate = { user_id: string; email: string | null; tz: string; email_on: number; last_day: string | null };
+type Candidate = {
+  user_id: string;
+  email: string | null;
+  tz: string;
+  email_on: number;
+  last_day: string | null;
+  monday_on: number;
+  last_week: string | null;
+};
 
 async function candidates(after: string, now: Date): Promise<Candidate[]> {
   const db = await getDb();
   return rowsOf<Candidate>(
     await db.execute(sql`
       SELECT s.user_id, s.email, coalesce(s.radar_digest_tz, 'UTC') AS tz,
-             s.radar_moment_email_enabled AS email_on, s.radar_moment_last_day AS last_day
+             s.radar_moment_email_enabled AS email_on, s.radar_moment_last_day AS last_day,
+             s.radar_digest_enabled AS monday_on, s.radar_digest_last_week AS last_week
         FROM user_settings s
        WHERE s.radar_enabled_at IS NOT NULL
          AND s.radar_paused = 0
@@ -158,6 +169,18 @@ async function candidates(after: string, now: Date): Promise<Candidate[]> {
        LIMIT ${BATCH}
     `)
   );
+}
+
+/**
+ * Whether Monday's email still has a run to come that it could lose to this one. The digest runs
+ * on the hour in UTC and this half past it, so in a zone that is not a whole number of hours from
+ * UTC a same-day run comes before Monday's last try.
+ */
+function mondayStillToCome(person: Candidate, now: Date): boolean {
+  if (person.email_on !== 1 || person.monday_on !== 1) return false;
+  const hourMs = 3_600_000;
+  const nextDigest = new Date((Math.floor(now.getTime() / hourMs) + 1) * hourMs);
+  return inDigestWindow(nextDigest, person.tz) && person.last_week !== isoWeekOf(localClock(nextDigest, person.tz).ymd);
 }
 
 /**
@@ -219,6 +242,9 @@ export async function sendRadarMoments(
       }
       const clock = localClock(now, person.tz);
       if (clock.hour < RADAR_MOMENT_WINDOW.fromHour || clock.hour >= RADAR_MOMENT_WINDOW.toHour) continue;
+      // Only one of the two emails goes in a day, and Monday's comes first. The whole pass waits,
+      // because a card claimed now would have spent its alert with no email to follow.
+      if (mailer && mondayStillToCome(person, now)) continue;
       const cards = await claimMomentCards(person.user_id, clock.ymd, await loadTodayCards(person.user_id, now));
       if (cards.length === 0) continue;
       stats.people++;
