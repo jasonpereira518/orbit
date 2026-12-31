@@ -115,7 +115,7 @@ const STATE_AND_CITY = "US.NY";
  * (300,000 people or so) is the one people mean: Manchester is also a parish of Jamaica. Below
  * that they mean the region: Goa is not the Goa in the Philippines.
  */
-const BIG_CITY = 2_000;
+export const BIG_CITY = 2_000;
 /** How many times further down the list a namesake has to be before nobody means it: Paris, Texas. */
 const FAR_SMALLER = 10;
 /** Close enough to be a part of, or next to. */
@@ -195,6 +195,17 @@ function fits(city: City, where: Where): number {
   return where.country === city.country ? 1 : 0;
 }
 const regionOf = (city: City) => `${city.country}.${city.region}`;
+/** What people call a city that isn't its name: "NYC". */
+export const isNickname = (key: string) => NICKNAMES.has(key);
+/** Whether this only says where a city is, and isn't one: "Texas", "India". */
+export const isWide = (index: CityIndex, key: string) => whereOf(index, key) !== null;
+/** Whether a city is in the state or country these letters are, or begin: "tx", "te", "texas uni". */
+export function inPlace(index: CityIndex, city: City, begun: string): boolean {
+  const where = whereOf(index, begun);
+  if (where && fits(city, where) > 0) return true;
+  const country = normalizePlace(index.countryName(city.country));
+  return country.startsWith(begun) || `${normalizePlace(index.regionName(city) ?? "")} ${country}`.startsWith(begun);
+}
 /** The countries a hint could mean: "IN" is India, or Indiana. */
 const countriesOf = (where: Where) => new Set([...(where.country ? [where.country] : []), ...[...where.regions].map((r) => r.slice(0, 2))]);
 const overlap = (a: Set<string>, b: Set<string>) => [...a].some((x) => b.has(x));

@@ -4,9 +4,9 @@ Every idea listed since December 22, 2026, and where each one stands. The first 
 then what later lists added. **Numbers stay the same for good:** a new idea takes the next number,
 and an idea that is built or dropped keeps its own.
 
-Sizes are estimates: S small, M medium, L large. Last checked against the code December 30, 2026.
+Sizes are estimates: S small, M medium, L large. Last checked against the code December 31, 2026.
 
-**So far:** 6 built, 2 waiting to merge, 15 open, 3 held for a page redesign, 1 dropped.
+**So far:** 6 built, 2 waiting to merge, 17 open, 3 held for a page redesign, 1 dropped.
 
 ## Pick from these
 
@@ -27,6 +27,8 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 | 24 | Earth: add a missing city from the "no city yet" list | S |
 | 25 | Earth: save it as a picture | S |
 | 26 | Earth: upcoming events in a second color | M |
+| 28 | Contact page: tap their city to see it on the Earth | S |
+| 29 | Talking again with someone who had gone quiet: their star lights up | M |
 
 ## The first list: December 22
 
@@ -93,6 +95,25 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 | # | Where | Before | The idea | Size | Status |
 |---|---|---|---|---|---|
 | 27 | Sky to Earth | One faded into the other, with a dark half second the first time | Everyone's star flies to their city and becomes its light, and flies back | M | **Built, waiting to merge**, #942 |
+
+### December 31
+
+| # | Where | Before | The idea | Size | Status |
+|---|---|---|---|---|---|
+| 28 | Contact page, their city | Plain text | Tap it, and the Earth opens turned to that city | S | Open, needs #942 merged |
+| 29 | Logging a conversation with someone who had gone quiet | A small "Logged" message, the same as for anyone | Their dim star lights up again | M | Open |
+
+## Built outside this list
+
+Earlier or separate work, so nobody proposes it twice.
+
+| What | Where |
+|---|---|
+| The planet mark, a 3D gas giant | #804 |
+| 24 small animation moments, from finishing setup to an offer coming in | #757, #765, #803, #823, #824 |
+| Nine space objects for empty pages, errors and the welcome step | #830, #831, #832 |
+| The solar system on the empty Constellation page | #890 |
+| The landing page's comet, constellation, Earth story and closing | #899 |
 
 ## Left out on purpose
 

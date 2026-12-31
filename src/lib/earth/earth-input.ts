@@ -3,6 +3,7 @@
  * these hold the shape and the size before anything runs. Pure (zod only), for the smoke tests.
  */
 import { z } from "zod";
+import { FIELD_SOURCE_TIER, type FieldSource } from "@/lib/contact-fields";
 import { MOST_FLYERS } from "@/lib/earth/flight";
 
 /** The people whose stars fly to their cities. */
@@ -13,3 +14,17 @@ export const earthPeopleInputSchema = z.strictObject({
   page: z.number().int().min(0).max(5_000),
 });
 export const earthSearchInputSchema = z.string().max(120);
+/** What is typed, or picked, as someone's city. */
+const city = z.string().max(120);
+export const earthCityInputSchema = z.strictObject({ contactId: z.uuid(), text: city });
+export const earthCityUndoInputSchema = z.strictObject({
+  contactId: z.uuid(),
+  text: city,
+  before: z.strictObject({
+    // As long as a profile's own field may be.
+    location: z.string().max(200).nullable(),
+    stamp: z
+      .strictObject({ s: z.enum(Object.keys(FIELD_SOURCE_TIER) as [FieldSource, ...FieldSource[]]), at: z.iso.datetime() })
+      .nullable(),
+  }),
+});

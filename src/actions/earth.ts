@@ -1,10 +1,18 @@
 "use server";
 
 import { parseInput } from "@/lib/action";
+import { loadCityOffers, saveCityFor, undoCityFor } from "@/lib/earth/earth-city";
 import { loadEarth, loadEarthPeople, searchEarth } from "@/lib/earth/earth-data";
-import { earthFlyersInputSchema, earthPeopleInputSchema, earthSearchInputSchema } from "@/lib/earth/earth-input";
+import {
+  earthCityInputSchema,
+  earthCityUndoInputSchema,
+  earthFlyersInputSchema,
+  earthPeopleInputSchema,
+  earthSearchInputSchema,
+} from "@/lib/earth/earth-input";
+import type { CityBefore } from "@/lib/earth/earth-types";
 import { UserFacingError } from "@/lib/errors";
-import { requireUserForSurface } from "@/lib/plan-guards";
+import { requirePageUser, requireUserForSurface } from "@/lib/plan-guards";
 import { traced } from "@/lib/perf-trace";
 
 /**
@@ -32,4 +40,30 @@ export async function findOnEarth(text: string) {
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const userId = await requireUserForSurface("page.graph");
   return traced("earth.find", () => searchEarth(userId, parsed.value), { userId });
+}
+
+/** Cities to pick for someone: what `text` could become, or the caller's four fullest when it is empty. */
+export async function findCities(text: string) {
+  const parsed = parseInput(earthSearchInputSchema, text, "earth.findCities");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  const userId = await requireUserForSurface("page.graph");
+  return traced("earth.cities", () => loadCityOffers(userId, parsed.value), { userId });
+}
+
+/** Saves where one of the caller's people lives. A state, a country or a word that isn't a city saves nothing. */
+export async function saveCity(contactId: string, text: string) {
+  const parsed = parseInput(earthCityInputSchema, { contactId, text }, "earth.saveCity");
+  if (!parsed.ok) return parsed;
+  const userId = await requireUserForSurface("page.graph");
+  // Editing a profile, so it answers to the same plan rule as the profile's own page.
+  await requirePageUser("page.contacts");
+  return traced("earth.saveCity", () => saveCityFor(userId, parsed.value.contactId, parsed.value.text), { userId });
+}
+
+/** Takes back `saveCity`: `text` is what it saved and `before` what it said was there. */
+export async function undoCity(contactId: string, text: string, before: CityBefore) {
+  const parsed = parseInput(earthCityUndoInputSchema, { contactId, text, before }, "earth.undoCity");
+  if (!parsed.ok) return parsed;
+  const userId = await requireUserForSurface("page.graph");
+  return traced("earth.undoCity", () => undoCityFor(userId, parsed.value.contactId, parsed.value.text, parsed.value.before), { userId });
 }

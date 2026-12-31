@@ -19,12 +19,13 @@ import { TOUR_EXAMPLE_SOURCE } from "@/lib/onboarding-examples/marker";
 
 let list: Promise<CityIndex> | null = null;
 /** 3 MB that only the Earth needs, so it is read the first time someone opens one. */
-function cityIndex(): Promise<CityIndex> {
+export function cityIndex(): Promise<CityIndex> {
   list ??= import("@/lib/earth/cities.json").then((m) => buildCityIndex(m.default));
   return list;
 }
 
-const yours = (userId: string) =>
+/** An account's own people, without the tour's examples. */
+export const yours = (userId: string) =>
   and(eq(contacts.userId, userId), sql`${contacts.source} is distinct from ${TOUR_EXAMPLE_SOURCE}`);
 
 const person = {
@@ -36,7 +37,7 @@ const person = {
   avatarUrl: clientAvatarUrlSql,
 };
 
-async function grouped(userId: string, index: CityIndex): Promise<Grouped> {
+export async function grouped(userId: string, index: CityIndex): Promise<Grouped> {
   const db = await getDb();
   const rows = await db
     .select({ text: contacts.location, count: sql<number>`count(*)::int` })

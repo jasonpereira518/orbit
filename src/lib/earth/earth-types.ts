@@ -1,4 +1,5 @@
 /** What crosses from the server to the Earth. Plain, so both sides can import it. */
+import type { FieldStamp } from "@/lib/contact-fields";
 
 /** People listed under a light at a time. */
 export const EARTH_PAGE = 30;
@@ -52,3 +53,27 @@ export type EarthFound = {
   /** The light for what was typed, when it reads as a city: "NYC", "Bombay", "Austin TX". */
   place: number | null;
 };
+
+/** A city to pick for someone. */
+export type CityOffer = {
+  name: string;
+  /** "Texas, United States" */
+  where: string;
+  /** What is saved on their profile, and how it is asked for: "Austin, Texas". */
+  text: string;
+  /** How many of your people are there already. */
+  here: number;
+};
+export type CityOffers = {
+  cities: CityOffer[];
+  /** What was typed is a state or a country, so none of these is chosen for you. */
+  wide: boolean;
+};
+
+/** What a profile said before a city was picked, and who had said it: what Undo puts back. */
+export type CityBefore = { location: string | null; stamp: FieldStamp | null };
+type Refused = { ok: false; error: string };
+/** `earth` is the Earth with the change in it, and its `homes` is that one person's light. */
+export type CitySaved = { ok: true; text: string; before: CityBefore; earth: EarthData };
+export type CitySave = CitySaved | Refused;
+export type CityUndo = { ok: true; earth: EarthData } | Refused;
