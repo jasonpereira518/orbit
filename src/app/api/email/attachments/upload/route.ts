@@ -7,7 +7,7 @@ import { attachmentPrefixFor, isBlockedFilename } from "@/lib/email/attachment-p
 import { MAX_ATTACHMENT_BYTES_GMAIL } from "@/lib/email/config";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
-import { reportError } from "@/lib/report-error";
+import { reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 
 export const runtime = "nodejs";
@@ -27,7 +27,8 @@ export async function POST(request: Request) {
   let userId: string;
   try {
     userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
-  } catch {
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "route.email-attachment-upload.gate", words: "Didn’t upload" });
     return new NextResponse(null, { status: 401 });
   }
   // The browser's `upload()` posts JSON from the compose dialog. Vercel Blob's own

@@ -540,6 +540,43 @@ run(async () => {
       by: null,
     },
     {
+      name: "downloading everything while the account can't be read",
+      away: ["user_settings"],
+      call: () => route("export", "GET"),
+      words: "Couldn’t build your export — try again?",
+      place: "route.export.gate",
+      by: null,
+    },
+    {
+      name: "attaching a file while the account can't be read",
+      away: ["user_settings"],
+      broken: () => {
+        process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_smoke";
+        return () => void delete process.env.BLOB_READ_WRITE_TOKEN;
+      },
+      call: () => route("email/attachments/upload", "POST", { body: {} }),
+      words: "null",
+      read: "Didn’t upload",
+      place: "route.email-attachment-upload.gate",
+      by: null,
+      noCode: true,
+    },
+    ...(
+      [
+        ["looking yourself up", "onboarding/self-lookup", "POST", "Sign in to continue", "route.self-lookup.gate"],
+        ["a meeting's live transcript", "capture/meetings/[id]/stream-token", "POST", "Sign in to record a meeting", "route.meeting-stream-token.gate"],
+        ["dictating", "speech/token", "POST", "Sign in to dictate", "route.speech-token.gate"],
+        ["downloading an imported file", "imports/files/[fileId]", "GET", "null", "route.import-file.gate"],
+      ] as const
+    ).map(([name, path, method, words, place]): Case => ({
+      name: `${name} while the account can't be read`,
+      away: ["user_settings"],
+      call: () => route(path, method, { params: { id: "00000000-0000-4000-8000-00000000abcd", fileId: "00000000-0000-4000-8000-00000000abcd" } }),
+      words,
+      place,
+      reportedOnly: true,
+    })),
+    {
       name: "...and a poll that meets the same",
       away: ["user_settings"],
       call: () => route("speech/usage", "POST", { body: {} }),

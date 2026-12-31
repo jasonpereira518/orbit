@@ -30,6 +30,8 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserId();
   } catch (err) {
+    // Not saved, as below: the step shows none of these words.
+    reportUnlessQuiet(err, { where: "route.self-lookup.gate" });
     return NextResponse.json({ error: friendlyError(err, "Sign in to continue") }, { status: 401 });
   }
   const refused = sameOriginGuard(request);

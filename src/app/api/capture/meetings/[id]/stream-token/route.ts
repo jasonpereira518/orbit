@@ -9,7 +9,7 @@ import { loadNetworkVocabulary } from "@/lib/transcription-vocabulary";
 import { ACCEPTS_CHUNKS, getMeetingSession } from "@/lib/meeting-sessions";
 import { speechAllowance } from "@/lib/speech-quota";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
-import { reportedFailure } from "@/lib/report-error";
+import { reportUnlessQuiet, reportedFailure } from "@/lib/report-error";
 import { recordGateRefusal } from "@/lib/gate-refusal";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,9 @@ export async function POST(request: Request, ctx: Params) {
   try {
     userId = await requireMeetingsUser();
   } catch (err) {
-    return authErrorResponse(err, "Sign in to record a meeting", "route.meeting-stream-token.gate");
+    // Not saved: the recorder shows none of these words, and dials again.
+    reportUnlessQuiet(err, { where: "route.meeting-stream-token.gate" });
+    return authErrorResponse(err, "Sign in to record a meeting");
   }
 
   const refused = sameOriginGuard(request, { message: "Cross-origin request refused" });

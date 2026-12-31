@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { importFiles } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { gunzipExportFile } from "@/lib/linkedin-export-store";
-import { reportError } from "@/lib/report-error";
+import { reportError, reportUnlessQuiet } from "@/lib/report-error";
 
 type Params = { params: Promise<{ fileId: string }> };
 
@@ -20,7 +20,9 @@ async function serve(_req: Request, { params }: Params) {
   let userId: string;
   try {
     userId = await requireUserId();
-  } catch {
+  } catch (err) {
+    // A link somebody pressed, and all it can say is an empty page.
+    reportUnlessQuiet(err, { where: "route.import-file.gate" });
     return new NextResponse(null, { status: 401 });
   }
 
