@@ -36,7 +36,7 @@ const SAVE_LABEL = { event: "Save to Events", person: "Save person", program: "R
 const KIND_BADGE: Record<RadarOpportunityKind, { label: string; className: string }> = {
   event: { label: "Event", className: "bg-destructive/10 text-destructive" },
   person: { label: "Not in your network", className: "bg-muted text-muted-foreground" },
-  program: { label: "Program", className: "bg-amber-500/15 text-amber-800 dark:text-amber-200" },
+  program: { label: "Program", className: "bg-warning/15 text-warning" },
   opening: { label: "Opening", className: "bg-primary/10 text-primary" },
 };
 
@@ -158,7 +158,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                   </div>
                 ) : find.kind === "program" ? (
                   <div
-                    className="flex size-10.5 shrink-0 items-center justify-center rounded-xl bg-amber-500/12 text-amber-800 sm:size-11 dark:text-amber-200"
+                    className="flex size-10.5 shrink-0 items-center justify-center rounded-xl bg-warning/15 text-warning sm:size-11"
                     aria-hidden
                   >
                     <Trophy className="size-5" />
@@ -220,7 +220,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                 {starts ? (
                   <div className="flex items-center gap-2.5" suppressHydrationWarning>
                     <div className="w-10 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-card text-center shadow-xs tabular-nums">
-                      <div className="bg-destructive py-0.5 text-[10px] leading-tight font-semibold text-white uppercase">
+                      <div className="bg-destructive py-0.5 text-3xs leading-tight font-semibold text-white uppercase">
                         {format(starts, "MMM")}
                       </div>
                       <div className="py-0.5 text-sm leading-none font-semibold text-ink">{format(starts, "d")}</div>

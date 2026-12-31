@@ -98,15 +98,14 @@ export function InboxPeople({ people, onAdd, onDismiss, onChanged }: InboxPeople
 
   return (
     <section
-      id="radar-inbox"
-      aria-labelledby="radar-inbox-heading"
+      aria-labelledby="radar-inbox"
       className="scroll-mt-28 rounded-xl border border-border/60 bg-card px-3.5 py-3 sm:px-4"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2
-            id="radar-inbox-heading"
-            className="flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+            id="radar-inbox"
+            className="flex scroll-mt-28 items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
           >
             <Mail className="size-3.5 text-primary" aria-hidden />
             From your inbox

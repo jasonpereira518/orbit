@@ -4712,7 +4712,6 @@ html[data-motion="reduce"] input:is(.fill-wash, .fill-wash-alt) {
   .radar-briefing-bar {
     background-color: var(--background);
     backdrop-filter: none;
-    -webkit-backdrop-filter: none;
   }
 }
 

@@ -758,7 +758,7 @@ function MomentumStrip({ momentum }: { momentum: RadarMomentumStats }) {
       {cells.map((cell) => (
         <div key={cell.label} className="min-w-0">
           <p className="truncate text-2xs font-medium text-muted-foreground uppercase">{cell.label}</p>
-          <p className="font-[family-name:var(--font-display)] text-lg font-semibold text-ink tabular-nums">{cell.value}</p>
+          <p className="font-heading text-lg font-semibold text-ink tabular-nums">{cell.value}</p>
         </div>
       ))}
     </div>
@@ -929,7 +929,7 @@ function EmptyState({
     return (
       <div className="rounded-2xl bg-muted/40 px-6 py-10 text-center">
         <OrbitArt name="dish" size={64} className="mx-auto mb-3 block" />
-        <p className="font-[family-name:var(--font-display)] text-xl text-ink">Radar needs people to look at</p>
+        <p className="font-heading text-xl text-ink">Radar needs people to look at</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
           Add a few contacts or import your LinkedIn connections, and Radar will start suggesting who to reach out to.
         </p>
@@ -946,7 +946,7 @@ function EmptyState({
         <OrbitArt name="dish" size={64} />
         {justCleared && <SuccessCheck className="absolute -right-1 -bottom-1 size-5" delayMs={1250} />}
       </span>
-      <p className="font-[family-name:var(--font-display)] text-xl text-ink">{ranOnce ? "All clear" : "Nothing yet"}</p>
+      <p className="font-heading text-xl text-ink">{ranOnce ? "All clear" : "Nothing yet"}</p>
       <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground" suppressHydrationWarning>
         {ranOnce
           ? `Nobody needs you right now. Radar checks again ${next ? formatDistanceToNow(next, { addSuffix: true }) : "tonight"}, and anything new will show up here.`
@@ -982,7 +982,7 @@ function BuildingFirstPlan() {
           <Radar className="size-5" />
         </span>
       </div>
-      <p className="font-[family-name:var(--font-display)] text-2xl tracking-[-0.02em] text-ink">Building your first plan</p>
+      <p className="font-heading text-2xl tracking-[-0.02em] text-ink">Building your first plan</p>
       <p key={step} className="reveal-mount mt-1.5 text-sm text-muted-foreground">
         {BUILD_STEPS[step]}…
       </p>

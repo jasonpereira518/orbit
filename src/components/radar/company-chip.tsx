@@ -52,7 +52,7 @@ export function CompanyMonogramBadge({
       style={style}
       className={cn(
         "pointer-events-none inline-flex size-4 items-center justify-center rounded-[5px] text-[0.5625rem] leading-none font-bold text-white ring-2 ring-card",
-        !brand && "bg-zinc-700 text-zinc-100 dark:bg-zinc-600",
+        !brand && "bg-foreground text-background",
         className
       )}
     >

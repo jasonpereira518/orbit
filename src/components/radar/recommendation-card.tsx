@@ -140,7 +140,7 @@ function CalendarInviteBody({
             <div
               style={brandColor ? { backgroundColor: brandColor } : undefined}
               className={cn(
-                "py-0.5 text-[10px] leading-tight font-semibold tracking-wide uppercase",
+                "py-0.5 text-3xs leading-tight font-semibold tracking-wide uppercase",
                 brandColor ? "text-white" : "bg-primary text-primary-foreground"
               )}
             >
@@ -218,7 +218,7 @@ function MeetingPrepBody({
         <div
           style={brandColor ? { backgroundColor: brandColor } : undefined}
           className={cn(
-            "py-0.5 text-[10px] leading-tight font-semibold uppercase",
+            "py-0.5 text-3xs leading-tight font-semibold uppercase",
             brandColor ? "text-white" : "bg-info text-white"
           )}
         >
