@@ -56,7 +56,7 @@ export const DATA_CATEGORY_META: readonly DataCategoryMeta[] = [
     id: "notes",
     label: "Interactions and notes",
     description:
-      "Every logged conversation, meeting and note — the raw pasted text, captured photos, meeting recordings and transcripts, and any capture still mid-review — plus the action items and mentions it produced.",
+      "Every logged conversation, meeting and note — the raw pasted text, captured photos, meeting recordings and transcripts, and any capture still mid-review — plus the action items, mentions and summaries it produced.",
   },
   {
     id: "reminders",

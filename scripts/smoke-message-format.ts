@@ -37,6 +37,16 @@ async function main() {
   eq("an unspaced em dash too", scrubPunctuation("I build Orbit—a CRM."), "I build Orbit, a CRM.");
   eq("an en dash between words too", scrubPunctuation("next week – Tuesday works"), "next week, Tuesday works");
   eq("a digit range keeps a hyphen", scrubPunctuation("9–5, pages 10 — 12"), "9-5, pages 10-12");
+  eq("so does a range of times", scrubPunctuation("2pm–4pm, 2 pm – 4 pm, 10:30am–noon"), "2pm-4pm, 2 pm-4 pm, 10:30am-noon");
+  eq("…of days", scrubPunctuation("Mon–Wed or Thursday – Friday"), "Mon-Wed or Thursday-Friday");
+  eq("…of dates", scrubPunctuation("Jan 5 – Jan 7, Jan 30 – Feb 2, 5 Jan – 7 Jan, June–August"), "Jan 5-Jan 7, Jan 30-Feb 2, 5 Jan-7 Jan, June-August");
+  eq("…of days with times", scrubPunctuation("Mon 2pm – Tue 4pm"), "Mon 2pm-Tue 4pm");
+  eq("…of amounts", scrubPunctuation("$5k–$10k, 10%–20%, 5th–7th"), "$5k-$10k, 10%-20%, 5th-7th");
+  eq("a spaced em dash after a time or day is an aside", scrubPunctuation("Free at 2pm — 4 of us are. I can do Monday — Tuesday is full."), "Free at 2pm, 4 of us are. I can do Monday, Tuesday is full.");
+  eq("…so is an unspaced one before a day that is doing something", scrubPunctuation("I can do Monday—Tuesday is full. Friday – Monday is a holiday."), "I can do Monday, Tuesday is full. Friday, Monday is a holiday.");
+  eq("…and any dash between unlike amounts", scrubPunctuation("Free at 2pm – 4 of us are. We hit $5M—3 years in. Up 40%—10 points over."), "Free at 2pm, 4 of us are. We hit $5M, 3 years in. Up 40%, 10 points over.");
+  eq("…but days that work are a range", scrubPunctuation("Mon–Wed works, 2–4pm, $5–$10"), "Mon-Wed works, 2-4pm, $5-$10");
+  eq("a word that starts like a month is not one", scrubPunctuation("Marketing – Mayor Lee, Sunny – Monique"), "Marketing, Mayor Lee, Sunny, Monique");
   eq("a dash opening a line is dropped", scrubPunctuation("Thanks,\n— Jason"), "Thanks,\nJason");
   eq("a dash ending a line becomes a period", scrubPunctuation("One more thing —\nNext"), "One more thing.\nNext");
   eq("dash before punctuation leaves no stray comma", scrubPunctuation("It works — ."), "It works.");
