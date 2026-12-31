@@ -1370,7 +1370,7 @@ export async function snoozeReminderTo(
   const db = await getDb();
   const reminder = await db.query.reminders.findFirst({
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
-    columns: { id: true, contactId: true, dueDate: true, status: true, completedAt: true },
+    columns: { id: true, contactId: true, title: true, dueDate: true, status: true, completedAt: true },
   });
   if (!reminder) return null;
 
@@ -1379,7 +1379,7 @@ export async function snoozeReminderTo(
   const contact = reminder.contactId
     ? await db.query.contacts.findFirst({
         where: and(eq(contacts.id, reminder.contactId), eq(contacts.userId, userId)),
-        columns: { nextFollowUpAt: true, followUpStatus: true },
+        columns: { nextFollowUpAt: true, followUpStatus: true, fullName: true, preferredName: true },
       })
     : null;
 
@@ -1393,8 +1393,16 @@ export async function snoozeReminderTo(
     )
     .where(and(eq(reminders.id, reminderId), eq(reminders.userId, userId)));
 
-  // Keep contact due clock aligned with reminder snooze.
-  if (reminder.contactId) {
+  // The contact's clock moves only with the follow-up itself: the reminder due at that instant
+  // (`clearFollowUpOf`'s rule), Orbit's own "Follow up with <name>", or a finished one when there
+  // is no date, since finishing the follow-up is what clears it. "Send Ada the deck" and "Follow
+  // up after Design sync" have a day of their own.
+  const isFollowUp =
+    contact &&
+    ((reminder.dueDate !== null && contact.nextFollowUpAt?.getTime() === reminder.dueDate.getTime()) ||
+      [contact.preferredName, contact.fullName].some((name) => name && reminder.title === `Follow up with ${name}`) ||
+      (reminder.status === "done" && !contact.nextFollowUpAt));
+  if (reminder.contactId && isFollowUp) {
     await db
       .update(contacts)
       .set({
