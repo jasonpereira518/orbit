@@ -1,0 +1,83 @@
+{
+  "label": "recovery-42-blind-baseline-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:33:38.553Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [],
+      "metrics": {
+        "mentionRecall": 0,
+        "retrievalRecall": null,
+        "firstTokenP50Ms": null,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0
+      },
+      "misses": [
+        "field-42-career"
+      ],
+      "p50LatencyMs": 5702,
+      "costMicros": 242,
+      "costPerCaseMicros": 242,
+      "usage": [
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4001
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 2,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 2527
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 32,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 327
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 865
+        }
+      ]
+    }
+  }
+}

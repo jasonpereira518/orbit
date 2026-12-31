@@ -18,7 +18,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, isPgvectorAvailable, runAtomicWrite, type AtomicStatement } from "@/db";
-import { memoryChunks } from "@/db/schema";
+import { memoryChunks, strategySignals } from "@/db/schema";
+import { discoveryEnabled, signals } from "@/lib/strategy";
+
+export const SIGNAL_VERSION = "2:";
+export function indexSignal(row: {id: string; content: string; contentHash: string; userId: string; occurredAt: Date | null}) {
+  // The generated date, interaction type and name are not shared interests.
+  const body = row.content.replace(/^[^\n]* · [^\n]*\n/, "");
+  return {chunkId: row.id, userId: row.userId, occurredAt: row.occurredAt,
+    revision: SIGNAL_VERSION + row.contentHash, ...signals(body)};
+}
 import { reportAndContinue } from "@/lib/report-error";
 import { computeContentHash, persistEmbeddingVectors } from "@/lib/search";
 
@@ -303,7 +312,11 @@ export async function syncMemoryChunks(
           )
         ),
     ];
-    if (values.length) statements.push(tx.insert(memoryChunks).values(values));
+    if (values.length) {
+      statements.push(tx.insert(memoryChunks).values(values));
+      if (input.sourceKind === "interaction" && discoveryEnabled(userId))
+        statements.push(tx.insert(strategySignals).values(values.map(indexSignal)));
+    }
     return statements;
   });
   await persistCarriedVectors(values);
@@ -426,7 +439,11 @@ export async function syncMemoryChunksMany(
           )
         ),
     ];
-    if (values.length) statements.push(tx.insert(memoryChunks).values(values));
+    if (values.length) {
+      statements.push(tx.insert(memoryChunks).values(values));
+      if (sourceKind === "interaction" && discoveryEnabled(userId))
+        statements.push(tx.insert(strategySignals).values(values.map(indexSignal)));
+    }
     return statements;
   });
   await persistCarriedVectors(values);

@@ -53,6 +53,9 @@ import {
   emailSends,
   contactEmbeddings,
   memoryChunks,
+  strategySignals,
+  strategyDecisions,
+  knowledgeHistory,
   contactExperiences,
   contactCareerMoves,
   contactChanges,
@@ -540,12 +543,15 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   chat: {
-    exports: [own(chatThreads), own(chatMessages), own(chatMemories), own(orbitVoiceSessions)],
+    exports: [own(chatThreads), own(chatMessages), own(chatMemories), own(orbitVoiceSessions), own(strategyDecisions, "subject"), own(strategySignals, "chunk_id"), own(knowledgeHistory)],
     counts: [chatThreads],
     run: async (db, userId) => {
       await db.delete(orbitVoiceSessions).where(eq(orbitVoiceSessions.userId, userId));
       await db.delete(chatThreads).where(eq(chatThreads.userId, userId));
       await db.delete(chatMemories).where(eq(chatMemories.userId, userId));
+      await db.delete(strategyDecisions).where(eq(strategyDecisions.userId, userId));
+      await db.delete(knowledgeHistory).where(eq(knowledgeHistory.userId, userId));
+      await db.delete(strategySignals).where(eq(strategySignals.userId, userId));
     },
   },
   recruiters: {

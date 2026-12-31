@@ -37,7 +37,7 @@
  * Run: npx tsx scripts/smoke-toast-copy.ts
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, posix } from "node:path";
 import ts from "typescript";
 import { finishCopy, type FinishSummary } from "../src/lib/imports/import-finish";
 import { unfinishedLine, type QueuedImport } from "../src/lib/imports/import-queue";
@@ -47,7 +47,7 @@ const TOAST_CALL = /\btoast\.(error|failure|success|message|warning|info)\(/g;
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
+    const path = posix.join(dir, name);
     if (statSync(path).isDirectory()) return walk(path);
     return /\.(ts|tsx)$/.test(name) ? [path] : [];
   });
@@ -394,7 +394,7 @@ for (const file of walk(ROOT)) {
   const line = (at: number) => src.slice(0, at).split("\n").length;
 
   for (const m of src.matchAll(SONNER_IMPORT)) {
-    if (file !== join(ROOT, "lib", "toast.tsx") && /\btoast\b|\*/.test(m[1])) {
+    if (file !== posix.join(ROOT, "lib", "toast.tsx") && /\btoast\b|\*/.test(m[1])) {
       problems.add(`${file}:${line(m.index!)}  [toast from sonner — import it from "@/lib/toast"]`);
     }
   }

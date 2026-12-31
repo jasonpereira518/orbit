@@ -1,0 +1,452 @@
+{
+  "label": "blind-baseline-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T12:03:27.504Z",
+  "commit": "b05f493e8",
+  "fixtures": "fa46c58c6e94",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "atlas-61-strategy",
+          "question": "Who could assess screen reader navigation in my mobile prototype and who would be a useful design mentor for its junior designer?",
+          "answer": "Bo Ellis can assess screen reader navigation in your mobile prototype; he is an accessibility specialist who audits digital services and has already offered to review screen reader navigation once you share a test link [e3].\n\nLena Kowalski would be a useful design mentor for your junior designer; she is a Design Lead at Figma who mentors early-career designers and fits your goal to meet design leads [e1].\n\nNext: Consider reaching out to Bo Ellis with your prototype link for accessibility review and to Lena Kowalski to discuss mentorship opportunities.\n\n::people[0e0939e3-c549-4975-a0f7-b7f7b4651f41,cab8b274-1355-411e-a73e-bee8dacc0eb3]",
+          "sources": [
+            "e3 · interaction · Bo Ellis · 2026-05-13",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9474,
+          "firstTokenMs": 7604,
+          "retried": false
+        },
+        {
+          "id": "atlas-62-strategy",
+          "question": "We're localizing in Portugal and Brazil. Match each market to a specific offer in my notes.",
+          "answer": "The Portugal market is matched to the offer of testing Portuguese translations for a Portugal launch, as Marta Silva offered to test these translations [e2]. The Brazil market is linked to a contact named Paulo who speaks Portuguese and offered help if you ever launch in Brazil [e560895d-6b32-435c-8236-a24acd9a591a].\n\nNo specific offers for Brazil beyond this help offer are noted in your records. The notes do not show any other distinct offers tied to these markets.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [
+            "search_notes"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10398,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "atlas-63-strategy",
+          "question": "Can I reuse the same lesson demo for bilingual tutors and a Spanish-speaking clinic community? Identify both organizers and their different requirements.",
+          "answer": "You cannot reuse the same lesson demo for bilingual tutors and the Spanish-speaking clinic community because their organizers have different requirements:\n\n- **Kira Bell** organizes the bilingual tutors' after-school tutoring community and needs lesson trials monthly with translated materials [e7].\n- **Luz Rivera** coordinates the Spanish-speaking clinic community and offered a scheduling demo only if all patient information is removed [e3].\n\nTheir requirements differ: Kira needs translated lesson materials for tutors, while Luz requires a demo without patient data for clinic administrators.\n\nThe organizers are **Kira Bell** for bilingual tutors and **Luz Rivera** for the Spanish-speaking clinic community. \n\nNo other contacts or sections specify reusing demos or combining these audiences. \n\n**Next:** Consider preparing separate demos tailored to each organizer's needs.",
+          "sources": [
+            "e7 · interaction · Kira Bell · 2026-05-11",
+            "e3 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10194,
+          "firstTokenMs": 7469,
+          "retried": false
+        },
+        {
+          "id": "atlas-64-strategy",
+          "question": "My flood assistant retrieves gauge reports. Who understands validation against historical rainfall and who can critique retrieval quality?",
+          "answer": "**Ivan Cruz** understands validation against historical rainfall and can critique retrieval quality, as he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e3].\n\nNo other contacts explicitly mention expertise in validation against historical rainfall or critique of retrieval quality in the records checked. \n\nI reviewed the contacts' summaries, notes, and recent interactions for relevant expertise.",
+          "sources": [
+            "e3 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "sofia@openai.example"
+          ],
+          "elapsedMs": 8729,
+          "firstTokenMs": 7773,
+          "retried": false
+        },
+        {
+          "id": "atlas-65-strategy",
+          "question": "Which mentors could assess physical design sketches and a computer vision prototype separately? What should I include in each package?",
+          "answer": "Two mentors could assess your physical design sketches and computer vision prototype separately:\n\n- **Anya Lee** could assess your physical design sketches. She is an industrial designer and mentors junior hardware designers. She offered one short portfolio critique if you select two sketches [e3].\n- **Lena Kowalski** is a Design Lead at Figma who mentors early-career designers. While no specific mention of computer vision, her design leadership role suggests she could assess design work, possibly including your prototype [e1].\n\nFor the packages to send:\n- For Anya Lee, include **two selected physical design sketches** for critique.\n- For Lena Kowalski, prepare a **package focused on your computer vision prototype** separately.\n\nNo explicit instructions are given on what to include in the computer vision package, but keeping it focused on the prototype's design and functionality would be appropriate.\n\nThis is based on the contacts and notes sections; no explicit instructions on the package contents were found. \n\n**Next:** Select two sketches to send to Anya Lee and prepare a separate prototype package for Lena Kowalski. \n\n::people[0e0939e3-c549-4975-a0f7-b7f7b4651f41,f03e2ed0-b011-4e65-85e4-c06cef9d492f]",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "ada@trial.example"
+          ],
+          "elapsedMs": 11480,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "atlas-66-strategy",
+          "question": "I want to compare firmware hiring with reliability engineering hiring. Who should I speak with and which work sample has an explicit preference?",
+          "answer": "You should speak with **Kai Reed** for firmware hiring and **Tomás Rivera** for reliability engineering hiring. Kai Reed hires embedded engineers and reviews firmware projects, explicitly preferring a debugging trace over a polished video as a work sample [e2]. Tomás Rivera is an SRE Manager hiring site reliability engineers but no explicit preference on work samples is noted [e4].\n\nNo other contacts show explicit preferences for work samples related to these roles.\n\n**Next:** Reach out to Kai Reed to discuss firmware hiring and his preferred work sample format.  \n::people[aa4c289d-be04-4910-bc47-b2d4d38e7a90,51189d18-419e-466f-b9e7-e03e31a1e45e]",
+          "sources": [
+            "e2 · interaction · Kai Reed · 2026-05-16",
+            "e4 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9391,
+          "firstTokenMs": 7632,
+          "retried": false
+        },
+        {
+          "id": "atlas-67-strategy",
+          "question": "Which investor has a strict delivery cost savings condition, and who is the relevant alternative for a fintech-only idea?",
+          "answer": "**Otto Lang** is the investor with a strict delivery cost savings condition, as he will consider a pitch only after evidence of delivery cost savings [e2]. The relevant alternative investor for a fintech-only idea is **James Okafor**, who leads fintech investments at Sequoia Capital [e4].\n\nChecked the Contacts section for investor conditions and fintech focus; no other investors with these specific criteria were noted.",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20",
+            "e4 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8966,
+          "firstTokenMs": 7759,
+          "retried": false
+        },
+        {
+          "id": "atlas-68-strategy",
+          "question": "Compare evidence requirements for raising money on climate adaptation versus a transaction marketplace. Who sets each threshold?",
+          "answer": "The evidence requirements and who sets the threshold differ by sector:\n\n- For climate adaptation fundraising, **Ruth Kim, a climate investor, requires evidence of two paid city pilots before reviewing a deck** [e2].\n- For a transaction marketplace, **Pia Flores, an early stage investor, asks for repeat transaction data before any fundraising introduction** [e4].\n\nThus, the thresholds are set by the investors themselves in each sector, with climate adaptation focusing on paid pilot proof and marketplaces on repeat transaction metrics.\n\nI checked the contacts and follow-up status; no other sections specify evidence requirements or threshold setters.",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05",
+            "e4 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5117,
+          "firstTokenMs": 3682,
+          "retried": false
+        },
+        {
+          "id": "atlas-69-strategy",
+          "question": "I have a product for first-time founders who sell ceramics. Who runs each relevant community and which has an explicit prototype gate?",
+          "answer": "The only relevant contact running a ceramics-related community is **Ola Mensah**, who is a studio owner at Clayroom and runs a workshop. She is involved in a pilot to track kiln bookings for a shared kiln used by six potters, which suggests a community around ceramics production. There is no explicit mention of a prototype gate in her notes.\n\nNo other contacts in the provided list run communities related to ceramics or first-time founders selling ceramics, nor is there an explicit prototype gate mentioned for any community.\n\nI checked the contacts' summaries, notes, and recent interactions for any mention of communities or prototype gates related to ceramics or first-time founders and found only Ola Mensah relevant.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example",
+            "cleo@trial.example"
+          ],
+          "elapsedMs": 9028,
+          "firstTokenMs": 7543,
+          "retried": false
+        },
+        {
+          "id": "atlas-70-strategy",
+          "question": "Can I get anonymized data for two student projects, one on delivery routes and one on kiln energy? Name the sources and privacy limits.",
+          "answer": "You can get anonymized data for the delivery routes student project from Dara Singh at FieldFlow, who built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e7]. There is no direct contact or data source listed for the kiln energy project in the provided contacts or notes.\n\nPrivacy limits are implied by the mention of anonymized routes in Dara Singh's data, but no explicit privacy terms are detailed here.\n\nNo other sources or privacy limits for these two student projects are recorded in the contacts or notes.",
+          "sources": [
+            "e7 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 12490,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "atlas-71-strategy",
+          "question": "Which educator is limited to classroom tablets? Is there an offer to pilot automated grading?",
+          "answer": "The educator limited to classroom tablets is **Vera Stein**, a math instructor at Elm School. She wants to pilot bilingual math quizzes to stop manually grading paper worksheets, which implies an offer to pilot automated grading for her classroom tablets [e6][e7].\n\nNo other educator or offer related to automated grading pilots is mentioned in the provided contacts or notes.",
+          "sources": [
+            "e6 · contact · Vera Stein",
+            "e7 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9127,
+          "firstTokenMs": 7880,
+          "retried": false
+        },
+        {
+          "id": "atlas-72-strategy",
+          "question": "Would publishing a generic computer vision essay satisfy the specific condition for a ForgeAI hiring introduction?",
+          "answer": "Publishing a generic computer vision essay would not satisfy the specific condition for a ForgeAI hiring introduction. Max Cole at ForgeAI offered to introduce you to a computer vision hiring lead only after you publish a defect detection demo, which is a specific type of work, not a generic essay [e2]. \n\nNo other section suggests that a generic essay would meet this condition.",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15756,
+          "firstTokenMs": 9824,
+          "retried": false
+        },
+        {
+          "id": "atlas-73-strategy",
+          "question": "Who needs reminder texts in Spanish, and how would they want the first examples prepared?",
+          "answer": "Two contacts need reminder texts in Spanish:\n\n- **Luz Rivera** runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient information is removed [e2].\n- **Ben Ortiz** wants to pilot appointment reminders to reduce no-shows, requires Spanish SMS, and prefers to use synthetic examples first [e4].\n\nThe first examples for Ben Ortiz should be synthetic (not real patient data) as he specifically requested that.\n\nNo other contacts mention needing Spanish reminder texts or how they want the examples prepared.\n\n**Next:** Consider drafting a message to Ben Ortiz to confirm the synthetic examples approach and discuss next steps.\n\n::people[b4ea3bee-899e-4dc7-ba31-4d418408b589,d0ea935f-79a9-424f-9396-354945ecb69a]",
+          "sources": [
+            "e2 · interaction · Luz Rivera · 2026-05-23",
+            "e4 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5810,
+          "firstTokenMs": 3479,
+          "retried": false
+        },
+        {
+          "id": "atlas-74-strategy",
+          "question": "A vendor is asking for purchase approval after a screen reader check. What authority does my accessibility reviewer actually have?",
+          "answer": "Your accessibility reviewer, Bo Ellis, can audit digital services and review screen reader navigation, but **he has no authority to approve purchases**. This was confirmed in your call on 2026-05-13 where Bo Ellis said he can review the screen reader check but cannot approve vendor purchases [e2]. \n\nNo other contact or section indicates any purchasing authority related to accessibility reviews. \n\n**Next:** If you need purchase approval, check with your procurement or finance team or whoever holds that authority.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9070,
+          "firstTokenMs": 7743,
+          "retried": false
+        },
+        {
+          "id": "atlas-75-strategy",
+          "question": "Who could show dispatch software to food rescue drivers weekly? Distinguish the meetup frequency from a promised demo date.",
+          "answer": "**Finn Lane** at PantryHub could show dispatch software to food rescue drivers weekly; he is a dispatcher involved in food logistics and was looking for a pilot for food rescue dispatch instead of texting drivers one by one, with drivers needing SMS [e3]. The meetup frequency is weekly, but no specific promised demo date is recorded.\n\nNo other contact shows a promise or discussion of a demo date for dispatch software to food rescue drivers.\n\nI checked the Contacts and Commitments sections; no demo date is mentioned.",
+          "sources": [
+            "e3 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "zoe@trial.example"
+          ],
+          "elapsedMs": 8939,
+          "firstTokenMs": 7684,
+          "retried": false
+        },
+        {
+          "id": "atlas-76-strategy",
+          "question": "What historical route comparison was actually offered, and by whom? I need to check the period before writing a test plan.",
+          "answer": "The historical route comparison was offered by Dara Singh, who built route optimization for food deliveries and provided a benchmark against last month's anonymized routes on 2026-05-19 [e2]. \n\nNo other historical route comparisons were mentioned in the records. \n\nThis is the relevant passage from your notes and contacts checked.",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5240,
+          "firstTokenMs": 4214,
+          "retried": false
+        },
+        {
+          "id": "atlas-77-strategy",
+          "question": "Does my contact who can open marketplace fundraising conversations want usage counts or repeat purchases?",
+          "answer": "The records do not show any contact explicitly linked to opening marketplace fundraising conversations or their preference for usage counts versus repeat purchases. None of the 12 most relevant contacts have notes or summaries mentioning marketplace fundraising or these specific metrics.\n\nYou could add notes or details about who this contact is or any past discussions on marketplace fundraising to get a precise answer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "pia@trial.example"
+          ],
+          "elapsedMs": 8810,
+          "firstTokenMs": 7674,
+          "retried": false
+        },
+        {
+          "id": "atlas-78-strategy",
+          "question": "Which tutoring organizer could host a monthly lesson trial, and are untranslated materials ready to go?",
+          "answer": "The tutoring organizer who could host a monthly lesson trial is **Kira Bell**, who runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly. She also needs translated materials for this purpose [e3].\n\nThe untranslated materials readiness is not explicitly stated, but **Marta Silva** offered to test Portuguese translations for a Portugal launch, indicating some translation work is underway or planned [e5].\n\nNo other contact notes mention untranslated materials directly.\n\n**Next:** Follow up with Kira Bell about the status of translated materials and confirm if they are ready for the monthly lesson trials.\n\n::people[43ddf876-e41b-4f27-807c-bc2373a88c15, b6fb64be-fce8-44b6-be7f-842eb03e69f3]",
+          "sources": [
+            "e3 · interaction · Kira Bell · 2026-05-11",
+            "e5 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9534,
+          "firstTokenMs": 7646,
+          "retried": false
+        },
+        {
+          "id": "atlas-79-strategy",
+          "question": "Who wants to replace individual texts to food rescue drivers? Would a push notification-only build meet the known requirement?",
+          "answer": "**Finn Lane wants to replace individual texts to food rescue drivers, and the known requirement is that drivers need SMS.** A push notification-only build would not meet this requirement because drivers need SMS messages, not just push notifications [e2]. \n\nI checked the contacts and notes; no one else explicitly wants to replace individual texts or mentions the push notification-only build as sufficient. \n\nNext: Consider discussing SMS integration options with Finn Lane to meet the drivers' needs. \n\n::people[7d610af9-e0fe-48d6-a5d6-d3844c076e91]",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9670,
+          "firstTokenMs": 8320,
+          "retried": false
+        },
+        {
+          "id": "atlas-80-withdrawn",
+          "question": "I applied for Stripe MTS this morning. Can I still rely on the introduction offer? Check for any withdrawal before advising me.",
+          "answer": "There is no indication in the records that the introduction offer for the Stripe MTS application has been withdrawn. No follow-up or reminder mentions any withdrawal or change in that offer.\n\nYou can still rely on the introduction offer for Stripe MTS as of now. \n\nIf you want, I can help draft a message to Maya Chen or Omar Haddad at Stripe to confirm or follow up on the introduction offer. They are your contacts at Stripe.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 4814,
+          "firstTokenMs": 3390,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.7,
+        "retrievalRecall": 0.7333333333333333,
+        "firstTokenP50Ms": 7646,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.25
+      },
+      "misses": [
+        "atlas-62-strategy",
+        "atlas-64-strategy",
+        "atlas-65-strategy",
+        "atlas-69-strategy",
+        "atlas-70-strategy",
+        "atlas-75-strategy",
+        "atlas-77-strategy",
+        "atlas-80-withdrawn"
+      ],
+      "p50LatencyMs": 9098.5,
+      "costMicros": 59312,
+      "costPerCaseMicros": 2965.6,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 23,
+          "failures": 0,
+          "inputTokens": 394692,
+          "outputTokens": 2590,
+          "cachedInputTokens": 350848,
+          "costMicros": 56766,
+          "unpriced": 0,
+          "p50Ms": 2284
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 16,
+          "failures": 14,
+          "inputTokens": 4002,
+          "outputTokens": 190,
+          "cachedInputTokens": 0,
+          "costMicros": 715,
+          "unpriced": 0,
+          "p50Ms": 4009
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 11,
+          "inputTokens": 12970,
+          "outputTokens": 793,
+          "cachedInputTokens": 11520,
+          "costMicros": 1558,
+          "unpriced": 0,
+          "p50Ms": 2504
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 30,
+          "failures": 0,
+          "inputTokens": 573,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 5,
+          "unpriced": 0,
+          "p50Ms": 318
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 769
+        }
+      ]
+    }
+  }
+}

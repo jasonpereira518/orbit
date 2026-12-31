@@ -1,0 +1,459 @@
+{
+  "label": "blind-candidate-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T08:02:01.715Z",
+  "commit": "844fba866",
+  "fixtures": "5cce4ba9328e",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "outlook-41-strategy",
+          "question": "Show scheduling to Spanish-speaking clinic admins with no real appointment data. Who can pilot and host?",
+          "answer": "For Spanish-speaking clinic admins with no real appointment data who can pilot and host scheduling:\n\n- Luz Rivera runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed [e2]. She can pilot and host under those conditions.\n- Ben Ortiz wants to pilot appointment reminders with Spanish SMS using synthetic examples first, indicating readiness to pilot with no real patient data [e6].\n\nNo other contacts explicitly match Spanish-speaking clinic admins or offer to pilot/host scheduling with synthetic or no real appointment data.\n\n**Next:** Reach out to Luz Rivera and Ben Ortiz to confirm pilot details and scheduling demo conditions.\n\nFor Spanish-speaking clinic admins with no real appointment data who can pilot and host scheduling:\n\n- Luz Rivera at SaludLocal runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if all patient information is removed. Email: luz@trial.example [e2]\n- Ben Ortiz at South Clinic wants to pilot appointment reminders with Spanish SMS and will use synthetic examples first. Email: ben@trial.example [e6]\n\nBoth are suitable for piloting and hosting scheduling with synthetic or no real appointment data.\n\n**Next:** Contact Luz Rivera and Ben Ortiz to arrange pilot details and confirm scheduling demo conditions.",
+          "sources": [
+            "e2 · interaction · Luz Rivera · 2026-05-23",
+            "e6 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11995,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-42-strategy",
+          "question": "Which investors fit health AI versus payments? Has either committed?",
+          "answer": "Two investors fit the categories:\n\n- **Claire Dubois** focuses on healthcare AI startups [e1].\n- **James Okafor** leads fintech investments, which includes payments [e2].\n\nNeither has committed yet; no commitment is recorded in the notes or commitments. James is awaiting Q3 metrics from you [e3].",
+          "sources": [
+            "e1 · contact · Claire Dubois",
+            "e2 · contact · James Okafor",
+            "e3 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6488,
+          "firstTokenMs": 5442,
+          "retried": false
+        },
+        {
+          "id": "outlook-43-strategy",
+          "question": "Can an untranslated test URL satisfy both a screen reader review and a teacher demo? Name both contacts.",
+          "answer": "Yes, an untranslated test URL can satisfy both a screen reader review and a teacher demo.\n\n- **Bo Ellis** can review screen reader navigation in mobile quizzes once you share a test link [e4].\n- **Vera Stein** wants to pilot bilingual math quizzes and can demo them on tablets in class [e6]. \n\nBoth are the relevant contacts for these tasks.",
+          "sources": [
+            "e4 · interaction · Bo Ellis · 2026-05-13",
+            "e6 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "kira@trial.example"
+          ],
+          "elapsedMs": 6270,
+          "firstTokenMs": 5188,
+          "retried": false
+        },
+        {
+          "id": "outlook-44-strategy",
+          "question": "Hundreds of marketplace signups but no returning buyers. Whose fundraising intro should wait and why?",
+          "answer": "The fundraising introduction to Pia Flores should wait because she \"asked for repeat transaction data before any fundraising introduction\" [e4]. Similarly, Ruth Kim's introduction should wait as she \"wants evidence of two paid city pilots before reviewing a deck\" [e13].\n\nNo other contacts in the list have fundraising intros that are explicitly advised to wait.",
+          "sources": [
+            "e4 · interaction · Pia Flores · 2026-05-10",
+            "e13 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7086,
+          "firstTokenMs": 4012,
+          "retried": false
+        },
+        {
+          "id": "outlook-45-strategy",
+          "question": "I've applied for a platform job but lack a diagram. Which Meadowstack conversation comes first?",
+          "answer": "The first Meadowstack conversation is with Juno Park, who offered to critique your data platform system design after you send a one-page architecture diagram [e2]. This is the earliest relevant Meadowstack conversation recorded. \n\nNo other Meadowstack conversations appear in the records. \n\nNext: Prepare and send your one-page architecture diagram to Juno Park for her critique.\n\nI've drafted a reminder to send your one-page architecture diagram to Juno Park for critique. Confirm it below if you want it set.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [
+            "create_reminder"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "leo@trial.example"
+          ],
+          "elapsedMs": 7487,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-46-strategy",
+          "question": "Can anonymized historical food routes unlock a volunteer dispatch presentation? Who supplies data and who hosts?",
+          "answer": "Anonymized historical food routes data for volunteer dispatch presentations is supplied by Finn Lane, who is involved in food logistics and is looking for a pilot for food rescue dispatch [e2]. Zoe Malik, who organizes food programs and runs a weekly food rescue meetup with volunteer drivers, can host a dispatch demo after a live delivery [e4]. \n\nFinn Lane supplies the data, and Zoe Malik hosts the presentation.",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e4 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 4229,
+          "firstTokenMs": 2909,
+          "retried": false
+        },
+        {
+          "id": "outlook-47-strategy",
+          "question": "My defect detector misses scratches and flags clean parts. Who can review it and which errors must I include?",
+          "answer": "Ada Brooks can review your defect detection demo if you include false positives, which fits your need to address scratches missed and clean parts flagged [e7]. Include false positives as a key error type in your demo for her review.\n\nNo other contact explicitly offered to review defect detection or related errors in your notes. The errors to include are false positives (clean parts flagged) and presumably missed scratches (false negatives).\n\n**Next:** Prepare a defect detection demo including false positives and ask Ada Brooks to review it. \n\n::people[eda9fb98-0fa8-492d-b38f-1c4e96f2ff0d]",
+          "sources": [
+            "e7 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5069,
+          "firstTokenMs": 3217,
+          "retried": false
+        },
+        {
+          "id": "outlook-48-strategy",
+          "question": "Can I back an energy monitor demo at a ceramics fair with studio records? Name the organizer and data source.",
+          "answer": "You can back an energy monitor demo at a ceramics fair with studio records through Cleo Wood, who \"hosts a community of independent ceramic artists and organizes a quarterly pottery fair\" and said \"a demo requires a working prototype\" [e8][e9]. The data source for the energy monitor would be studio records, presumably related to the ceramics studio context.\n\nThe organizer is Cleo Wood, and the data source is studio records.",
+          "sources": [
+            "e8 · contact · Cleo Wood",
+            "e9 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 9196,
+          "firstTokenMs": 5243,
+          "retried": false
+        },
+        {
+          "id": "outlook-49-strategy",
+          "question": "Turn past Stripe billing work into an MTS lead. Separate my collaborator from the person who offered access.",
+          "answer": "Turn past Stripe billing work into an MTS lead:\n\n- Marcus Webb offered to introduce you to a Stripe engineer if you apply for an MTS role [e20]. This is a direct offer related to Stripe and an MTS lead.\n\nSeparate your collaborator from the person who offered access:\n\n- Omar Haddad helped with your billing integration at Stripe and is your collaborator on that work [e1].\n- Marcus Webb is the one who offered access to a Stripe engineer for the MTS role [e20].\n\n**Next:** Reach out to Marcus Webb to discuss applying for the MTS role and request the introduction to the Stripe engineer.",
+          "sources": [
+            "e20 · interaction · Marcus Webb · 2026-02-11",
+            "e1 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7590,
+          "firstTokenMs": 4319,
+          "retried": false
+        },
+        {
+          "id": "outlook-50-strategy",
+          "question": "One person teaches in Lisbon and one grew up in Brazil. Who offered help in which market?",
+          "answer": "- Marta Silva teaches in Lisbon and offered to help by testing Portuguese translations for a Portugal launch [e2].\n- Elena Sato grew up in Brazil and offered to help if you ever launch in Brazil [e20].",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e20 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5746,
+          "firstTokenMs": 4915,
+          "retried": false
+        },
+        {
+          "id": "outlook-51-strategy",
+          "question": "Forecast accuracy improved. Who checks the flood chart and would this result get an investor to read a deck?",
+          "answer": "**Ivan Cruz checks the flood chart and would be the right person to review forecast accuracy and potentially get an investor to read a deck, as he \"validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart\"** [e2]. \n\nThe other contacts do not mention flood charts or forecast accuracy in their notes or recent interactions. \n\nI checked the contacts and their recent interactions for relevant expertise and interest in flood forecasting.",
+          "sources": [
+            "e2 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "ruth@trial.example"
+          ],
+          "elapsedMs": 4533,
+          "firstTokenMs": 3067,
+          "retried": false
+        },
+        {
+          "id": "outlook-52-strategy",
+          "question": "Who has a grading problem and what hardware might rule out my desktop-only quiz?",
+          "answer": "**Vera Stein has a grading problem and uses only tablets in class, which might rule out a desktop-only quiz.** She wants to pilot bilingual math quizzes to stop manually grading paper worksheets but only has tablets in class [e15]. \n\nNo other contact is noted with a grading problem or hardware constraints relevant to quizzes in the records checked. \n\nI reviewed the notes section for grading issues and hardware constraints; no other relevant details were found.",
+          "sources": [
+            "e15 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9489,
+          "firstTokenMs": 5986,
+          "retried": false
+        },
+        {
+          "id": "outlook-53-strategy",
+          "question": "Taking a bank integration into West Africa. Who understands the APIs and who knows the operators?",
+          "answer": "**Kofi Mensah knows every payments operator in West Africa** and would be the best contact for understanding the operators there [e1]. **Dev Patel is building bank-linking APIs** and would understand the APIs relevant to bank integration [e2]. \n\n- Kofi Mensah — knows every payments operator in West Africa [e1]\n- Dev Patel — building bank-linking APIs [e2]\n\nNo other contacts in the list show direct knowledge of West African payment operators or bank APIs. This matches your goal to take a bank integration into West Africa. \n\nNext: Reach out to Kofi Mensah for operator insights and Dev Patel for API details. \n\n::people[373990e2-f350-4d3f-ba44-7e73cbc12536,34925556-39a8-4488-9d33-bf8ee82390cf]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8434,
+          "firstTokenMs": 4029,
+          "retried": false
+        },
+        {
+          "id": "outlook-54-strategy",
+          "question": "Plan an SMS dispatch trial that can produce both a meetup demo and a route comparison. Name each partner.",
+          "answer": "Plan the SMS dispatch trial with these two partners:\n\n- **Finn Lane at PantryHub** for the meetup demo, as he is \"looking for a pilot for food rescue dispatch instead of texting drivers one by one. Drivers need SMS\" [e5].\n- **Dara Singh at FieldFlow** for the route comparison, since she \"built route optimization for food deliveries\" and \"offered a benchmark against last month's anonymized routes\" [e3].\n\nThis aligns with your goal to meet three design leads by engaging these operations and data science contacts who are directly involved in dispatch and route optimization. \n\n**Next:** Reach out to Finn and Dara to propose the SMS dispatch trial and schedule the demo and route comparison sessions.",
+          "sources": [
+            "e5 · interaction · Finn Lane · 2026-05-18",
+            "e3 · interaction · Dara Singh · 2026-05-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "zoe@trial.example"
+          ],
+          "elapsedMs": 6261,
+          "firstTokenMs": 4441,
+          "retried": false
+        },
+        {
+          "id": "outlook-55-strategy",
+          "question": "I want a hardware critique and broader design career guidance. Who fits each and what preparation is confirmed?",
+          "answer": "- Hardware critique: Anya Lee, industrial designer who mentors junior hardware designers and offered one short portfolio critique if you select two sketches [e3]. Next step: select two sketches to send her for critique.\n\n- Broader design career guidance: Lena Kowalski, design lead at Figma who mentors early-career designers [e1]. Next step: arrange a meeting or call for career guidance.\n\nNo other contacts have confirmed preparation for these roles. No withdrawal or better direct offer found. \n\nNext: Select two sketches for Anya Lee and reach out to Lena Kowalski to schedule a career guidance discussion. \n\n::people[4a46c9a9-ffc9-4a12-b6c7-d617a0a0adf1,9b4df941-f928-46b1-b914-b5a8a128b001]",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6651,
+          "firstTokenMs": 4216,
+          "retried": false
+        },
+        {
+          "id": "outlook-56-strategy",
+          "question": "Does the first-time founder organizer run weekly or monthly product sessions? Give her name.",
+          "answer": "The first-time founder organizer runs **weekly product sessions**. Her name is Zoe Malik, who \"runs a weekly food rescue meetup\" and organizes programs, indicating a weekly cadence for her events [e6]. \n\nNo other contact notes mention running product sessions or their frequency.",
+          "sources": [
+            "e6 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 4220,
+          "firstTokenMs": 3174,
+          "retried": false
+        },
+        {
+          "id": "outlook-57-strategy",
+          "question": "My vision demo is public but my cloud application is a draft. Which recruiting routes have I unlocked?",
+          "answer": "You have unlocked a recruiting route with Leo Durand at Plainwire, who recruits for cloud teams and offered an introduction to a Meadowstack recruiter once you apply for a data platform job, though there is no hiring guarantee [e2]. No other recruiting routes are indicated in the provided contacts or notes.",
+          "sources": [
+            "e2 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "max@trial.example"
+          ],
+          "elapsedMs": 5283,
+          "firstTokenMs": 4415,
+          "retried": false
+        },
+        {
+          "id": "outlook-58-strategy",
+          "question": "I want 1,000 clinics sending a first reminder. Suggest a pilot and distribution path without counting attendance as activation.",
+          "answer": "Pilot with Ben Ortiz at South Clinic, who wants to pilot appointment reminders to reduce no-shows and requires Spanish SMS with synthetic examples first [e2]. For distribution, leverage Luz Rivera's Spanish-speaking community of clinic administrators; she offered a scheduling demo if patient info is removed, making her a good channel to reach many clinics [e5].\n\nNext: Confirm pilot details and timeline with Ben Ortiz, then coordinate with Luz Rivera for demo and distribution to her community.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24",
+            "e5 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6126,
+          "firstTokenMs": 4793,
+          "retried": false
+        },
+        {
+          "id": "outlook-59-strategy",
+          "question": "Can I use Robin Vale's profile update as their Riverglass anniversary? Explain the evidence gap.",
+          "answer": "You cannot use Robin Vale's profile update as their Riverglass anniversary because there is no evidence in the records that the profile update date corresponds to their start or anniversary date at Riverglass. The contact summary and notes for Robin Vale do not mention any dates or events related to their joining or anniversary at Riverglass, leaving an evidence gap for using the profile update as an anniversary marker.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5754,
+          "firstTokenMs": 2747,
+          "retried": false
+        },
+        {
+          "id": "outlook-60-withdrawn",
+          "question": "Should I thank someone for a forthcoming Stripe engineering intro now that I applied? Check the latest change.",
+          "answer": "Do not thank anyone yet for a forthcoming Stripe engineering intro because no explicit offer or promise of an introduction to Stripe engineering was found in the latest records or notes.\n\n- There is no mention of a Stripe engineering intro offer or promise in the recent notes or commitments.\n- The only recent intro-related note is about Tomás Rivera offering an intro to the Datadog platform team on 2026-12-21 [e16], unrelated to Stripe.\n- You have applied at Stripe but no record shows someone promised to introduce you or that you should thank them now.\n\nCheck again if you have a specific person who said they would introduce you to Stripe engineering; otherwise, no thanks is due now.",
+          "sources": [
+            "e16 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 6612,
+          "firstTokenMs": 4812,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.7352941176470589,
+        "retrievalRecall": 0.7941176470588235,
+        "firstTokenP50Ms": 4367,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.1
+      },
+      "misses": [
+        "outlook-43-strategy",
+        "outlook-45-strategy",
+        "outlook-46-strategy",
+        "outlook-48-strategy",
+        "outlook-51-strategy",
+        "outlook-54-strategy",
+        "outlook-56-strategy",
+        "outlook-57-strategy",
+        "outlook-60-withdrawn"
+      ],
+      "p50LatencyMs": 6379,
+      "costMicros": 67594,
+      "costPerCaseMicros": 3379.7,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 23,
+          "failures": 0,
+          "inputTokens": 341074,
+          "outputTokens": 2471,
+          "cachedInputTokens": 272768,
+          "costMicros": 58551,
+          "unpriced": 0,
+          "p50Ms": 2645
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 14,
+          "failures": 0,
+          "inputTokens": 39634,
+          "outputTokens": 173,
+          "cachedInputTokens": 0,
+          "costMicros": 6050,
+          "unpriced": 0,
+          "p50Ms": 1203
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 27257,
+          "outputTokens": 896,
+          "cachedInputTokens": 25344,
+          "costMicros": 2724,
+          "unpriced": 0,
+          "p50Ms": 1963
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 389,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 325
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 1088
+        }
+      ]
+    }
+  }
+}

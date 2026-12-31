@@ -45,6 +45,23 @@ async function main() {
   const db = await getDb();
   await db.delete(chatThreads).where(eq(chatThreads.userId, USER));
 
+  {
+    const id = await newThread("Evidence");
+    const answer = "Former company [e1].\nNew company [e1].";
+    const saved = await persistAssistantTurn(USER,id,"Evidence",QUESTION,{
+      ...turn, answer, evidence: {
+        e1: {kind:"history",sourceId:"second",previousId:"first",contactId:"contact",date:"2026-01-01",field:"company"},
+        e2: {kind:"contact",contactId:"uncited"},
+      },
+    });
+    const row = await db.query.chatMessages.findFirst({where:eq(chatMessages.id,saved.messageId!)});
+    const evidence = row?.evidence;
+    check("only cited records persist", !!evidence?.e1 && !evidence.e2);
+    check("both versions and statement positions survive reload",
+      evidence?.e1.kind === "history" && evidence.e1.previousId === "first" &&
+      evidence.e1.uses?.[1]?.start === answer.indexOf("New company"));
+  }
+
   console.log("A new conversation is named from its summary");
   {
     const id = await newThread();

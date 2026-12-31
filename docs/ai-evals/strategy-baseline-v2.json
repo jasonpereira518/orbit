@@ -1,0 +1,152 @@
+{
+  "label": "strategy-baseline-v2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-21T11:18:17.921Z",
+  "commit": "7862429aa",
+  "fixtures": "453f40bd8e49",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 4,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about getting MTS opportunities at Stripe, as they are your contacts currently working there: Omar is a Solutions Architect and Maya is a Payments Engineer at Stripe [r1].\n\nNeither contact has a specific note about MTS opportunities, but they are your direct connections at Stripe.\n\nNext: Reach out to Omar or Maya to inquire about MTS opportunities at Stripe. \n\n::people[64d50d4f-6a40-4519-a401-5dee7ded6beb,65da130b-2e40-40ad-94c5-149ae559bf8e]",
+          "sources": [],
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11470
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your mentoring project to its first 1,000 users, focus on leveraging your network for introductions and partnerships, especially with design leads and potential seed investors, as your goals include meeting three design leads and raising a seed round by March.\n\nKey opportunities and next steps:\n\n- **Talk to design leads in your network or through introductions** to get feedback and early adopters. None of the top 12 contacts are design leads, so consider searching your broader network or asking contacts for referrals to design leads.\n- **Leverage your contacts at companies with strong alumni networks or mentoring cultures** such as Juniper Systems (Wren Carver, Isaac Nolan, Owen Grady, Aaron Carver) and Kestrel Games (Lucy Nolan, Jade Nolan). They may help spread the word or connect you to mentors and mentees.\n- **Follow up on your open commitments**: Send James Okafor the Q3 metrics and get the intro to the Datadog platform team from Tomás Rivera. These may unlock further support or partnerships.\n- **Use your network’s geographic and industry diversity** (Austin, Atlanta, Phoenix, Denver, Seattle; energy, insurance, biotech, gaming, software) to pilot the mentoring program in different sectors and locations.\n- **Prepare a clear growth plan to share with Prisha Narayanan by Dec 26** (reminder due) to align on scaling and fundraising strategies.\n- **Renew your AWS Summit ticket (overdue reminder)** to stay connected with tech and startup communities for networking and visibility.\n- **Consider reaching out to people with recent roadmap discussions** (e.g., Wren Carver, Lucy Nolan, Jade Nolan, Eli Osborne) for potential collaboration or user acquisition partnerships.\n\nNo overdue follow-ups currently block progress, so prioritize these outreach and commitment completions.\n\n**Next:** Draft outreach to a few key contacts for introductions to design leads and to Prisha Narayanan with your growth plan.",
+          "sources": [],
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 15466
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Omar Haddad** and **Maya Chen** about getting MTS opportunities at Stripe, as they are your contacts currently working there: Omar is a Solutions Architect and Maya is a Payments Engineer at Stripe [r1].\n\nNeither has explicit notes about MTS opportunities, but they are your direct contacts at Stripe, making them the best starting points.\n\nNo one else in your contacts or roster is listed at Stripe.\n\nNext: Reach out to Omar or Maya to inquire about MTS opportunities at Stripe.\n\nI've drafted an email to Omar Haddad at Stripe to ask about MTS opportunities. You can review and send it when ready.",
+          "sources": [],
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 13719
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users and support your goals of meeting three design leads and raising a seed round by March, focus on leveraging your network's existing contacts with relevant roles and industries, and pursue concrete next steps:\n\n- **Reach out to design leads or people close to design leads**: None of the top contacts are explicitly design leads, but several are project managers in industries like gaming (Lucy Nolan, Zoe Osborne, Isaac Lowry) and manufacturing (Jade Quigley), who might connect you to design leads. Prioritize conversations with:\n  - **Lucy Nolan** (Project Manager @ Kestrel Games, Austin) — recent quick calls about roadmaps, good for introductions in gaming and design.\n  - **Zoe Osborne** (Project Manager @ Meridian Hotels, Seattle) — recent catch-up, could help with introductions.\n  - **Isaac Lowry** (Software Engineer @ Granite Telecom, Austin) — connected to gaming, might know design leads.\n- **Leverage sales and director contacts for growth and introductions**:\n  - **Bianca Grady** (Sales Director @ Corvid Labs, Nashville) — sales director role could help with user acquisition and introductions.\n- **Follow up on your open commitments** to maintain momentum and credibility:\n  - Get the intro to the Datadog platform team from Tomás Rivera.\n  - Send Q3 metrics to James Okafor.\n- **Address your overdue reminder** to renew the AWS Summit ticket, which could be a valuable event for networking and user acquisition.\n- **Plan outreach to people in your network who can open doors to seed investors or design leads**, possibly through referrals from project managers you already know.\n\nNo urgent follow-ups are overdue beyond the AWS Summit ticket renewal, so your outreach queue is clear.\n\n**Next:** Renew the AWS Summit ticket immediately and draft outreach emails to Lucy Nolan and Bianca Grady to explore introductions to design leads and potential users.\n\n::people[3f5a7936-9856-4693-a877-e1b816eb6670,2663c648-a966-4542-86ad-caef010d908f]",
+          "sources": [],
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 15238
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.2,
+        "retrievalRecall": 0.2,
+        "firstTokenP50Ms": 9397,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "strategy-first-thousand",
+        "large-stripe-strategy",
+        "large-growth-strategy"
+      ],
+      "p50LatencyMs": 14478.5,
+      "costMicros": 18540,
+      "costPerCaseMicros": 4635,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 5,
+          "failures": 0,
+          "inputTokens": 83798,
+          "outputTokens": 1196,
+          "cachedInputTokens": 59008,
+          "costMicros": 17730,
+          "unpriced": 0,
+          "p50Ms": 4360
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 4,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 1,
+          "inputTokens": 4425,
+          "outputTokens": 301,
+          "cachedInputTokens": 3712,
+          "costMicros": 567,
+          "unpriced": 0,
+          "p50Ms": 2413
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 5,
+          "failures": 0,
+          "inputTokens": 108,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 484
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 2737
+        }
+      ]
+    }
+  }
+}

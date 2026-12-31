@@ -1,0 +1,631 @@
+{
+  "cases": [
+    {
+      "id": "harbor-1-strategy",
+      "question": "Can I use my experience designing flood maps for a product manager role in fintech, or do I need to highlight different skills for the bank API space?",
+      "mustMention": [
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "harbor-2-strategy",
+      "question": "Is it accurate that Marcus can introduce me to an engineer at Stripe only after I apply for an MTS role, or are there other requirements?",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "harbor-3-strategy",
+      "question": "Given time limits, how do you advise I split my engineering interview prep between a Stripe payments role and a Datadog SRE opening?",
+      "mustMention": [
+        "maya@stripe.example",
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "harbor-4-strategy",
+      "question": "Would Lena's style of design portfolio review help for a job at Figma, or are Figma's hiring expectations very different than what Anya offers hardware designers?",
+      "mustMention": [
+        "lena@figma.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-5-strategy",
+      "question": "If I'm starting a bilingual tutoring app pilot, and I only have virtual access to Vera and Kira this term, what's the most effective way to run early classroom trials given their time constraints?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-6-strategy",
+      "question": "Do any AI interviewers in my network expect retrieval-augmented generation experience for applied roles in San Francisco, or is this mostly for research tracks?",
+      "mustMention": [
+        "sofia@openai.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "harbor-7-strategy",
+      "question": "When I'm considering both a city analyst job and a climate investing role, and time to interview is short, who can help me understand the different evidence needed for each?",
+      "mustMention": [
+        "alec@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-8-strategy",
+      "question": "If I'm presenting logistics delivery cost results to both a potential investor and an operations manager, how should I prepare the evidence so it meets both of their standards?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-9-strategy",
+      "question": "Am I correct in thinking that Cleo only allows pottery demo pitches with a working prototype, not just a design deck?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-10-strategy",
+      "question": "What's the best way to package my portfolio for feedback if I want both Ada's computer vision-focused review and Anya's hardware design critique, given they only have time for short comments?",
+      "mustMention": [
+        "ada@trial.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-11-strategy",
+      "question": "If I want to pursue a Stripe solutions architect interview and a Shopify engineering manager path, what's the most credible way to show mentorship examples in my resume?",
+      "mustMention": [
+        "omar@stripe.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "harbor-12-strategy",
+      "question": "Suppose I need to run a live food rescue dispatch pilot and demonstrate route improvements to both Zoe and Dara—how do I coordinate their participation given one is only available weekly?",
+      "mustMention": [
+        "zoe@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-13-strategy",
+      "question": "Is it still true that Ruth requires evidence of two paid city pilots before she'll consider a climate startup pitch?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-14-strategy",
+      "question": "How should I structure a pilot for Ola's studio given her kiln is shared with six potters and Tariq can only share anonymous energy readings?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-15-strategy",
+      "question": "If Elena is offering to help in Brazil and Marta can review Portuguese, but Elena is based in Seattle and Marta in Lisbon, how should I adapt materials so both can provide feedback before a launch?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-16-strategy",
+      "question": "For a bilingual math app pilot in a classroom with only tablets, what's the sequence of demo trials you recommend to Vera, Kira, and Bo so that grading, translation, and accessibility are each covered?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-17-strategy",
+      "question": "When I want a reference from Juno on system design for Meadowstack but recruitment has to go through Leo, what is the best strategy for presenting my one-page diagram to both?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-18-strategy",
+      "question": "How can I structure my synthetic Spanish SMS reminder pilot so Luz, Ben, and the clinic admins all have their privacy and audience constraints met?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-19-strategy",
+      "question": "If I want to benchmark a route optimization project with Dara but also want Finn's buy-in for SMS to drivers, how do I time the pilots so Finn's operational needs and Dara's data requirements align?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-20-strategy",
+      "question": "Is it accurate that Pia will only consider fundraising introductions after I provide repeat transaction data?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-21-strategy",
+      "question": "For an early ceramics studio pilot, if Cleo requires a working prototype to host a demo and Ola is concerned about six potters sharing a single kiln, how do I coordinate a first trial that satisfies both of their conditions within a single quarterly event?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-22-strategy",
+      "question": "When prepping for a logistically focused pitch, if Otto only wants delivery cost savings and Dara is offering a route benchmark against anonymized data, what’s the sequence to generate evidence that is persuasive to both within tight delivery windows?",
+      "mustMention": [
+        "otto@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-23-strategy",
+      "question": "Is it still the case that Alec requires offline spreadsheet access for any city flood mapping pilot, or have his requirements changed recently?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-24-strategy",
+      "question": "Suppose I can only do outreach in Portuguese for a pilot launch—does it make sense to first consult with Marta for translation feedback or Elena for regional context, considering their locations and schedules?",
+      "mustMention": [
+        "marta@trial.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "harbor-25-strategy",
+      "question": "If Kira needs translated lesson materials for bilingual tutoring and Vera wants to replace paper quizzes with tablet-based math apps, what’s the key decision the two need to make to run a coordinated classroom trial that fits both their needs and device constraints?",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-26-strategy",
+      "question": "To pilot a food dispatch system in Zoe’s weekly volunteer community and Finn’s daily operation, given Zoe only hosts demos after live deliveries and Finn needs SMS for drivers, what’s a feasible three-person pilot flow accounting for their respective constraints and volunteer schedules?",
+      "mustMention": [
+        "zoe@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-27-strategy",
+      "question": "For a founder introductions tool aimed at early adopters, how could I engage both Nadia’s first-time founder group for product trials and Elena for operational feedback, considering their distinct event formats and geographic separation?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "harbor-28-strategy",
+      "question": "Is it factually correct that Tariq can share anonymized ceramics studio energy data but not any customer-specific information, or are there new privacy limitations?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-29-strategy",
+      "question": "If I want both Ada’s review on a defect detection demo and Max’s introduction to a ForgeAI hiring lead, what approach should I take to maximize their willingness to provide actionable feedback, considering Ada’s time limits and Max’s reliance on a published demo?",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-30-strategy",
+      "question": "With only synthetic patient examples allowed, how can Luz run a privacy-safe scheduling demo for her Spanish-speaking admin community and satisfy Ben’s need for a Spanish SMS pilot in his clinic, considering they work with real data under different policies?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-31-strategy",
+      "question": "Given that Bina can only host a flood mapping workshop after a city pilot, and Alec is open to trying the pilot if offline features are available, what’s the joint arrangement they need to make to stage a successful city trial under municipal constraints?",
+      "mustMention": [
+        "bina@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-32-strategy",
+      "question": "For the first run of a bilingual math quiz app requiring grading automation, how should I allocate translation review, accessibility feedback, and grading workflow among Vera, Kira, and Bo, given their roles and that Vera’s classroom uses only tablets?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-33-strategy",
+      "question": "When planning to pitch to Pia, is it still assumed she requires proof of repeat transactions before making any fundraising introductions, or has this requirement shifted with new funds?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-34-strategy",
+      "question": "If Marcus offered a Stripe engineering introduction only after I apply for an MTS role, and Leo volunteered a Meadowstack recruiter intro after applying to a different data platform position, what are the main decision factors if I have to prioritize one application to maximize early network activation?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-35-strategy",
+      "question": "To successfully run a portfolio review session, considering Anya mentors hardware designers and Ada focuses on computer vision defect detection, what structure enables both to give short, domain-relevant critiques on my work, keeping their time constraints in mind?",
+      "mustMention": [
+        "anya@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-36-strategy",
+      "question": "If Juno consented to critique my architecture diagram but cannot refer me, while Leo manages the Meadowstack hiring process, what is the best way to get both inputs on my candidacy given I can only send a one-page system overview?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-37-strategy",
+      "question": "Suppose Vera can only pilot bilingual quizzes on tablets and Bo is set to review accessibility via screen reader—how do I sequence their participation so that both the classroom grading process and screen reader compliance are tested within a realistic classroom week?",
+      "mustMention": [
+        "vera@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-38-strategy",
+      "question": "If I want Dara to benchmark my route optimizations and Finn’s operation depends on SMS dispatch, what’s the minimum viable schedule to demonstrate both repeat use and measurable efficiency gains to each within a two-week pilot window?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-39-strategy",
+      "question": "Is it accurate that Cleo only hosts pottery fair demos for products with a working prototype, meaning no slide deck alone suffices, or are there ways to pre-screen with only concept materials?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-40-strategy",
+      "question": "For a city resilience tool, if I want Bina to host a hands-on workshop and Ivan to validate prediction accuracy against historical data, what specific workflow and data sharing arrangement will work within the monthly workshop schedule and Ivan’s benchmarking requirements?",
+      "mustMention": [
+        "bina@trial.example",
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-41-strategy",
+      "question": "If Alec needs offline access for a flood mapping pilot and Bina is only able to host a municipal workshop after seeing a working city pilot, what arrangement can they make so their respective requirements are met within next month’s workshop schedule?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-42-strategy",
+      "question": "For a ceramics energy demo, does Tariq still only provide anonymized power readings with no customer data, or are there more recent privacy constraints I should confirm before requesting sample datasets?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-43-strategy",
+      "question": "To optimize an early pottery studio trial, what is the best approach to coordinate Cleo’s requirement for a working prototype and Ola’s concern about six potters needing kiln access during a single fair event?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-44-strategy",
+      "question": "If I have a tablet-based bilingual math quiz ready for a pilot, and Vera, Kira, and Bo are involved, how should I allocate roles so that translation, accessibility, and grading workflows don’t overlap or stall in a busy classroom week?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-45-strategy",
+      "question": "When benchmarking my route optimization improvements, how can I schedule both Dara’s technical evaluation and Finn’s SMS-based dispatch requirements to fit into a tight two-week pilot and demonstrate value to each?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-46-strategy",
+      "question": "Is it correct that Cleo only hosts demos for the pottery fair when the prototype is actually functional, or is there any possibility she’d pre-screen concepts before the upcoming event?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-47-strategy",
+      "question": "To prepare an effective fundraising pitch, should I still expect Pia to require recent repeat transaction metrics before she’ll consider any investor introductions, or has her standard changed after recent fund cycles?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-48-strategy",
+      "question": "When running a food rescue pilot involving both Zoe’s weekly volunteer group and Finn’s daily SMS operations, what’s a practical sequence for trialing dispatch features that accommodates volunteer availability and real-time SMS logistics?",
+      "mustMention": [
+        "zoe@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-49-strategy",
+      "question": "Can you confirm that Alec still needs offline spreadsheet access for a flood mapping tool trial, or has there been any update to his requirements in recent conversations?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-50-strategy",
+      "question": "If Ada is willing to review my computer vision demo as long as I include false positives, and Max will refer me to ForgeAI only after I share a published example, what’s the best way to time my outreach for useful feedback from both within a short release window?",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-51-strategy",
+      "question": "For the trial of a new scheduling tool relying on synthetic Spanish patient data, what participation plan enables Luz to safeguard privacy for her clinic admin community and Ben to evaluate SMS reminders for his clinic without breaching data policies?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-52-strategy",
+      "question": "Suppose I want both Nadia’s founder group to test my early introductions app and Elena’s advice on operational fit for adopters, how do I format a single pilot plan that respects Nadia’s monthly product trial schedule and Elena’s need for hands-on experience?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "harbor-53-strategy",
+      "question": "Is it up to date that Ivan can validate flood forecast accuracy as long as I provide historical rainfall data, or should I check for additional validation steps before organizing a walkthrough?",
+      "mustMention": [
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-54-strategy",
+      "question": "To prepare bilingual math materials, if Kira needs translated content for her tutoring community and Vera wants to move grading online using tablets, what key content and device decisions do they both need to finalize before a classroom pilot?",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-55-strategy",
+      "question": "What’s the best division of tasks among Bo for accessibility, Vera for classroom grading, and Kira for translation, to run a comprehensive yet focused round of math app tests with limited teacher and specialist time?",
+      "mustMention": [
+        "bo@trial.example",
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-56-strategy",
+      "question": "To conduct a fair pilot for pottery studio energy tracking, how should Ola’s focus on shared kiln bookings and Tariq’s limitations around anonymized data shape the technical design and data collection during the first month?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-57-strategy",
+      "question": "When contacting both Juno for critique of my one-page data architecture and Leo for a Meadowstack application introduction, what’s the optimum way to present my material to secure their separate feedback and maximize my chances?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-58-strategy",
+      "question": "For a city resilience workshop requiring flood forecast validation, how should Bina and Ivan coordinate so that hands-on demos and error benchmarking occur smoothly within the single monthly session?",
+      "mustMention": [
+        "bina@trial.example",
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-59-strategy",
+      "question": "If Elena offered regional advice for a Brazilian launch and Marta is ready to test Portuguese translations, but they are based in Seattle and Lisbon respectively, how can I adapt my pilot communications and product materials to get actionable input from both in time for an early audience demo?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-60-strategy",
+      "question": "To ensure my application for an MTS role at Stripe triggers Marcus’s promised introduction, while a Meadowstack recruiter introduction only comes after applying via Leo, which criteria should I weigh most heavily if my priority is to catalyze network support early?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-61-strategy",
+      "question": "If I want to benchmark route optimization for food delivery, am I correct that Dara needs anonymized previous route data, or does she require any additional metrics before providing feedback?",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-62-strategy",
+      "question": "Should I prioritize sharing my architecture diagram with Juno for technical critique or Leo for a Meadowstack recruiter intro if I can only update one document this week and need early traction?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-63-strategy",
+      "question": "If I want to launch a ceramic studio pilot with both Cleo, who needs a working prototype, and Ola, who shares a kiln with six potters, how can we coordinate the initial test to fit within one of Cleo's quarterly pottery fairs?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-64-strategy",
+      "question": "What is the minimum viable format I should use to get both Ada’s short review and Anya’s design critique on my defect detection portfolio if they can only provide brief, domain-focused feedback?",
+      "mustMention": [
+        "ada@trial.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-65-strategy",
+      "question": "Is it still factual that Ruth will only review my climate startup deck after I show two paid city pilots, or are there new exceptions I should know about before approaching her?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-66-strategy",
+      "question": "For a flood mapping pilot, if Alec needs offline spreadsheet access and Bina can host a municipal workshop only after a city has tested it, what joint decision do they need to make for a successful workshop next month?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-67-strategy",
+      "question": "Given Cleo only will allow a pottery fair demo for a working prototype, is there a way to engage her and Ola for an initial product review phase, or do both need to wait until the system is fully built?",
+      "mustMention": [
+        "cleo@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-68-strategy",
+      "question": "To run a successful fundraising intro, does Pia still require evidence of repeat transaction data before considering any new introductions, or has her standard changed recently?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-69-strategy",
+      "question": "Can you confirm that Tariq still only provides anonymized ceramics studio energy data, or should I plan a new privacy protocol ahead of the demo?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-70-strategy",
+      "question": "If I want to pilot a bilingual math quiz and both Kira and Vera are involved, what’s the main decision they need to work through together to align on translation needs and device (tablet) usage for classroom trials?",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-71-strategy",
+      "question": "Considering Zoe only hosts food dispatch demos after a live delivery and Finn’s network relies on SMS, how can we coordinate a three-person pilot so their schedule constraints are both respected?",
+      "mustMention": [
+        "zoe@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-72-strategy",
+      "question": "What’s the most efficient way to allocate accessibility responsibilities to Bo, classroom grading to Vera, and math translation review to Kira for a short bilingual app test so no one is overloaded in a busy school week?",
+      "mustMention": [
+        "bo@trial.example",
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-73-strategy",
+      "question": "Suppose I can prepare only synthetic Spanish SMS data for privacy; how should I organize a demo so Luz can invite her admin community and Ben can independently trial reminders in his clinic without breaching policies?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-74-strategy",
+      "question": "If Dara is to benchmark route improvements and Finn needs daily SMS dispatch, what’s the optimal two-week pilot schedule to collect the right data and show operational value to both of them?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-75-strategy",
+      "question": "For the initial ceramics studio trial, how do you suggest technical design should handle Ola’s need for multi-user kiln booking and Tariq’s constraint on only using anonymized energy readings within a one-month timeframe?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-76-strategy",
+      "question": "If I’m preparing a one-page architecture diagram, what’s the best order to approach Juno for technical feedback and Leo for recruiter input so my application is as strong as possible by next week?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-77-strategy",
+      "question": "To stage a bilingual math pilot, what division of responsibilities among Vera for tablet rollout, Kira for translation, and Bo for accessibility will cover required tasks without creating gaps or overlap?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-78-strategy",
+      "question": "What pilot format will allow both Nadia’s founder group and Elena’s operational feedback to be collected efficiently, given that Nadia only hosts monthly product trials and Elena prefers hands-on sessions but is remote?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "harbor-79-strategy",
+      "question": "If Ben can only trial synthetic Spanish SMS reminders and Luz needs to demonstrate privacy compliance to her admin group, what’s a feasible process for them to separately review the pilot without sharing real patient examples?",
+      "mustMention": [
+        "ben@trial.example",
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "harbor-80-strategy",
+      "question": "Could you double check if Alec’s requirement for offline spreadsheet access in the city pilot still stands, or if any updated needs have come up in recent calls before I prepare new materials?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    }
+  ]
+}

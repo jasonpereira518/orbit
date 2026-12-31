@@ -16,14 +16,14 @@ const t = checker();
 
 /** One exported action's source, comments dropped (they name the call they forbid). */
 function action(file: string, name: string) {
-  const src = readFileSync(file, "utf8");
+  const src = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
   const start = src.indexOf(`export async function ${name}(`);
   const end = src.indexOf("\n}\n", start);
   if (start < 0 || end < 0) return null;
   return src.slice(start, end).replace(/\/\/.*$/gm, "");
 }
 
-const page = readFileSync("src/app/(clerk)/(app)/onboarding/page.tsx", "utf8");
+const page = readFileSync("src/app/(clerk)/(app)/onboarding/page.tsx", "utf8").replaceAll("\r\n", "\n");
 t.check(
   "the premise: /onboarding redirects to the dashboard once the stage is behind the person",
   /onboardingCompletedAt && !settings\.onboardingStep\) \{\s*redirect\("\/dashboard"\)/.test(page) &&
@@ -39,7 +39,7 @@ for (const [file, name] of [
   t.check(`${name} does not revalidate (its caller leaves with a full page load)`, body !== null && !/revalidate\w*\(|refresh\(/.test(body));
 }
 
-const scene = readFileSync("src/components/onboarding/orbit-scene.tsx", "utf8");
+const scene = readFileSync("src/components/onboarding/orbit-scene.tsx", "utf8").replaceAll("\r\n", "\n");
 t.check("Enter orbit lands with a full page load", /window\.location\.replace\(to\)/.test(scene));
 t.check(
   "Enter orbit starts loading the destination before it waits out the scene",

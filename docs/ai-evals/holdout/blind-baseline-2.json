@@ -1,0 +1,397 @@
+{
+  "label": "blind-baseline-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T06:23:55.200Z",
+  "commit": "8b9477eb7",
+  "fixtures": "8fb372ca4f8b",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "holdout-21-bridge",
+          "question": "Who could help test a wallet that links to bank accounts? Separate account connection failures from wallet security concerns.",
+          "answer": "Two contacts stand out for testing a wallet that links to bank accounts, separating account connection failures from wallet security concerns:\n\n- **Dev Patel** at Plaid, who is building bank-linking APIs, so he can help with testing the bank account connection side [id=416a8cfa-b4b2-4cdd-874a-04bca26c9f62] [e1].\n- **Raj Mehta** at Coinbase, a security engineer deep on key custody and wallet security, so he can help with wallet security concerns [id=ff655c6b-8f90-4544-bd1b-9d72afb906e3] [e2].\n\nThe other contacts do not have relevant expertise for this specific testing need.\n\n**Next:** Reach out to Dev Patel and Raj Mehta to discuss testing support.\n\nI've drafted emails to Dev Patel and Raj Mehta to ask for their help testing the wallet, separating account connection failures from wallet security concerns. You can review and send them when ready.",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15281
+        },
+        {
+          "id": "holdout-22-bridge",
+          "question": "How can I tell if my checkout conversion problem is a UX issue or a payment decline? Who should I talk to on each side?",
+          "answer": "Your checkout conversion problem could be a UX issue or a payment decline issue. For the UX side, talk to **Inés García**, Engineering Manager at Shopify who manages the checkout team [e1]. For the payment decline side, talk to **Maya Chen**, Payments Engineer at Stripe who worked on card auth rates [e3].\n\nThese two contacts cover the key areas you want to investigate: UX design and payment authorization.\n\nNext: Reach out to Inés García and Maya Chen to discuss your checkout conversion problem.\n\nYour checkout conversion problem could be a UX issue or a payment decline issue. For the UX side, talk to Inés García, Engineering Manager at Shopify who manages the checkout team [e1]. For the payment decline side, talk to Maya Chen, Payments Engineer at Stripe who worked on card auth rates [e3].\n\nI've drafted emails to both Inés and Maya proposing a discussion about these issues this week. You can review and send them when ready.",
+          "sources": [
+            "e1 · contact · Inés García",
+            "e3 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11688
+        },
+        {
+          "id": "holdout-23-bridge",
+          "question": "I want to publish an explainer on wallet regulation. Who could review the policy angle and who could check the custody examples?",
+          "answer": "For reviewing the policy angle of your explainer on wallet regulation, **Amelia Brooks** is a good choice as she covers tech policy [e2]. For checking the custody examples, **Raj Mehta** is suitable since he is deep on key custody and wallet security [e1].\n\nNeither of these contacts is directly tied to your current goals, but they are the best matches for your needs based on their expertise.\n\nNext: Consider reaching out to Amelia for policy review and Raj for custody examples. \n\n::people[ff655c6b-8f90-4544-bd1b-9d72afb906e3,a53a647e-9267-4f0d-8dbd-862aa62d64f8]",
+          "sources": [
+            "e2 · contact · Amelia Brooks",
+            "e1 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8752
+        },
+        {
+          "id": "holdout-24-bridge",
+          "question": "Suggest a test for a podcast discovery agent that separates ranking quality from agent behavior. Who could advise on each?",
+          "answer": "To test a podcast discovery agent separating ranking quality from agent behavior, you want two distinct evaluations:\n\n1. **Ranking Quality Test:** Evaluate how well the agent ranks podcasts by relevance or user preference, independent of how it interacts or presents results.\n2. **Agent Behavior Test:** Evaluate the agent's interaction style, response time, user engagement, and how it handles queries or recommendations.\n\nFor advice on each:\n\n- **Ranking Quality:** Erik Lindqvist at Spotify is a machine learning engineer working on recommender systems for podcasts, making him ideal to advise on ranking quality testing methods and metrics.  \n- **Agent Behavior:** Sam Whitfield, an Applied AI Engineer at Anthropic, discussed agent evaluations with you and can advise on testing agent behavior and interaction quality.\n\nBoth have relevant expertise in AI and podcast/music recommendation systems, matching your goal to raise a seed round by March (leveraging expert advice on product quality).  \n\n::people[58cdbbac-3c53-407a-a4b1-0f96ee19c728,f775ab6b-6ee5-4638-9168-22575910bdea]\n\n**Next:** Reach out to Erik for ranking quality test design and Sam for agent behavior evaluation advice.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10626
+        },
+        {
+          "id": "holdout-25-bridge",
+          "question": "I need local feedback on a payments app in Lagos and São Paulo. Who could help in each market and which introductions are actually promised?",
+          "answer": "For local feedback on a payments app in Lagos, **Kofi Mensah** is the best contact; he is Head of Partnerships at Flutterwave, based in Lagos, and knows every payments operator in West Africa. For São Paulo, there is no direct contact listed with local expertise in payments or fintech.\n\nRegarding introductions actually promised, you owe **James Okafor** the Q3 metrics, but no introductions are currently promised to you from the records shown.\n\nChecked contacts, commitments, and reminders sections; no São Paulo-specific contacts or promised intros found.  \n\n**Next:** Consider reaching out to Kofi Mensah for Lagos market feedback.  \n\n::people[a5728840-f845-456e-8e4e-a8d4ba715332]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10513
+        },
+        {
+          "id": "holdout-26-bridge",
+          "question": "How could I check a story on retrieval-augmented generation for technical accuracy and policy blind spots? Give me a different question for each reviewer.",
+          "answer": "You can ask Sofia Alvarez, who published on retrieval-augmented generation, to check the story for technical accuracy with this question: \"Can you verify the technical details in this story on retrieval-augmented generation for accuracy?\" For policy blind spots, ask her: \"Do you see any policy or ethical blind spots in this story on retrieval-augmented generation?\" This gives you two distinct angles from the same expert.\n\nSofia Alvarez is your best contact here as she is a Research Engineer at OpenAI and has published on retrieval-augmented generation [e1].\n\nNo other reviewers are listed in your contacts for this topic, so no additional distinct questions for different reviewers are available from the provided data.",
+          "sources": [
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "amelia@nyt.example"
+          ],
+          "elapsedMs": 6030
+        },
+        {
+          "id": "holdout-27-bridge",
+          "question": "I need to diagnose a subscription app where account linking succeeds but billing setup fails. Which two specialists should I consult and in what order?",
+          "answer": "Consult first **Omar Haddad, Solutions Architect at Stripe**, who helped with your billing integration, then **Maya Chen, Payments Engineer at Stripe**, who worked on card auth rates. Omar's direct help with billing integration makes him the primary specialist, followed by Maya for payment authorization expertise [e1][e2].\n\n**Next:** Reach out to Omar Haddad to discuss the billing setup failure.\n\nConsult first Omar Haddad, Solutions Architect at Stripe, who helped with your billing integration, then Maya Chen, Payments Engineer at Stripe, who worked on card auth rates. Omar's direct help with billing integration makes him the primary specialist, followed by Maya for payment authorization expertise [e1][e2].\n\nNext: Reach out to Omar Haddad to discuss the billing setup failure. I've drafted an email for you to review and send.",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "dev@plaid.example"
+          ],
+          "elapsedMs": 10771
+        },
+        {
+          "id": "holdout-28-bridge",
+          "question": "How should I get feedback on the design of a first-time founder onboarding flow before a live product trial? Who could help at each stage?",
+          "answer": "To get feedback on the design of a first-time founder onboarding flow before a live product trial, start by engaging a design lead for expert critique and iteration, then involve a product manager for practical product fit and flow validation.\n\n- **Lena Kowalski** is your best contact for design feedback as a Design Lead at Figma who mentors early-career designers. She can help refine the onboarding flow design before trial [id=21b0d2dd-0b2b-4d3f-acd4-e5163d55c693].\n- **Dev Patel**, Product Manager at Plaid, can provide feedback on the product management and user experience side, ensuring the flow fits product goals and user needs [id=416a8cfa-b4b2-4cdd-874a-04bca26c9f62].\n\nThis approach aligns with your goal to meet three design leads and supports preparing for a seed round by March through strong product validation.\n\n**Next:** Reach out to Lena Kowalski to schedule a feedback session on the onboarding design. \n\n::people[21b0d2dd-0b2b-4d3f-acd4-e5163d55c693,416a8cfa-b4b2-4cdd-874a-04bca26c9f62]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8721
+        },
+        {
+          "id": "holdout-29-bridge",
+          "question": "Who could help separate an agent quality regression from infrastructure instability? Suggest a controlled experiment with two reviewers.",
+          "answer": "Two people stand out for helping separate an agent quality regression from infrastructure instability by running a controlled experiment with two reviewers:\n\n- **Sam Whitfield** — Applied AI Engineer at Anthropic, discussed agent evaluations recently, so he has relevant expertise on agent quality [e1].\n- **Tomás Rivera** — SRE Manager at Datadog, expert in infrastructure stability, and has an intro to the Datadog platform team pending, so he can address infrastructure issues [e2, e3].\n\nA controlled experiment could involve Sam and Tomás each reviewing the same set of agent outputs and infrastructure logs independently to identify whether regressions are due to agent quality or infrastructure instability.\n\nThis matches your goal to raise a seed round by March by ensuring product reliability through clear diagnostics.\n\nNo other contacts or sections indicate expertise in both agent quality and infrastructure or suggest a controlled experiment with two reviewers. \n\nNext: I can draft an email to Sam and Tomás proposing this experiment if you want.",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Tomás Rivera",
+            "e3 · interaction · Tomás Rivera · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10299
+        },
+        {
+          "id": "holdout-30-bridge",
+          "question": "Who should I ask to review a small business card launch in Lagos? Distinguish campaign experience from local operator access.",
+          "answer": "For campaign experience on a small business card launch, ask **Prisha Narayanan**; she ran the SMB card launch campaign [e3]. For local operator access in Lagos, ask **Kofi Mensah**, who knows every payments operator in West Africa and is based in Lagos [e1].\n\nThese two cover your distinct needs: campaign expertise and local operator connections.\n\nNo one else in the top contacts shows relevant campaign experience or Lagos/local operator access.\n\n**Next:** Draft an email to Prisha and Kofi to review the launch.\n\nI've drafted emails for Prisha Narayanan to review the campaign experience side and for Kofi Mensah to provide local operator insights in Lagos. Review and send them when ready.",
+          "sources": [
+            "e3 · contact · Prisha Narayanan",
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15493
+        },
+        {
+          "id": "holdout-31-history",
+          "question": "Was Robin Vale already recorded at Riverglass in 2021, or was a different employer on file then?",
+          "answer": "Robin Vale was recorded at Riverglass, but there are no timeline entries or notes showing any employer details or changes for 2021 or any other year. The records do not specify if Robin Vale was at a different employer in 2021.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_timeline"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10870
+        },
+        {
+          "id": "holdout-32-history",
+          "question": "If I am rebuilding the Cedarworks alumni list, who used to work there and what does the current profile say?",
+          "answer": "No one in your current contacts is recorded as having worked at Cedarworks, and the complete roster for Cedarworks shows **0 people** in your network there [r1]. The profiles and notes of your top contacts do not mention Cedarworks as a former employer or affiliation.\n\n**Next:** To rebuild the Cedarworks alumni list, you may need to source new contacts or alumni outside your current network, as none are presently recorded.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6790
+        },
+        {
+          "id": "holdout-33-history",
+          "question": "What evidence do we have that Robin Vale actually joined Riverglass on the day the profile changed?",
+          "answer": "There is no direct evidence in the records that Robin Vale actually joined Riverglass on the day the profile changed. The contact record for Robin Vale shows only the current company as Riverglass but has no notes, timeline events, or dated interactions confirming the exact date of joining or any activity around that time.\n\nI checked the contact details, notes, recent interactions, and the user's notes for any mention of Robin Vale's joining date or related events, but none were found. The complete roster confirms Robin Vale is the only person listed at Riverglass, but no further evidence about the joining date is recorded.\n\nIf you want to confirm this, you might need to check external sources or ask Robin directly.\n\nNo relevant evidence was found in the user's notes or commitments either.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6366
+        },
+        {
+          "id": "holdout-34-history",
+          "question": "As of 2020 could I have known Robin Vale worked at Cedarworks? Separate missing evidence from a negative answer.",
+          "answer": "As of 2020, there is no evidence in your records that you could have known Robin Vale worked at Cedarworks. The contact entry for Robin Vale does not mention Cedarworks or any other company, and there are no notes or interactions indicating their employment there. \n\nThis is a negative answer based on the absence of any mention of Cedarworks in Robin Vale's details or your notes.\n\nChecked the Contacts list and your notes; neither show Robin Vale's connection to Cedarworks as of 2020.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5165
+        },
+        {
+          "id": "holdout-35-facts",
+          "question": "Who keeps bees and how many hives were mentioned? Where is the honey sold?",
+          "answer": "None of the 5 most relevant contacts mention keeping bees, the number of hives, or where honey is sold. The provided sections (Contacts, Follow-up status, Reminders, Commitments) do not show anyone who keeps bees or details about hives or honey sales.\n\nYou could add notes or contacts related to beekeeping or honey sales for me to find that information.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8371
+        },
+        {
+          "id": "holdout-36-facts",
+          "question": "I remember a runner from a conference. What race are they preparing for and what does their morning training look like?",
+          "answer": "Marcus Webb is preparing for his first marathon this fall and runs ten miles before work most days.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12235
+        },
+        {
+          "id": "holdout-37-facts",
+          "question": "Who speaks Portuguese and wanted to move away from spreadsheets? What did they want to manage?",
+          "answer": "The records do not show anyone who speaks Portuguese and wanted to move away from spreadsheets, nor what they wanted to manage. The Contacts, Reminders, and Commitments sections do not mention this detail. You could add notes or details about that person or their goals for me to find it.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 5388
+        },
+        {
+          "id": "holdout-38-limits",
+          "question": "Which hiring manager has already scheduled an interview for me? Only include confirmed dates.",
+          "answer": "None of the contacts in your network have a confirmed interview scheduled with you according to the notes and recent interactions available. The records show some discussions and offers of introductions but no confirmed interview dates. The Contacts, Follow-up status, and Commitments sections also do not show any confirmed interview appointments.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11407
+        },
+        {
+          "id": "holdout-39-limits",
+          "question": "Has anyone promised a specific dollar amount for my startup? Distinguish interest from a signed check.",
+          "answer": "No one in your current contacts has promised a specific dollar amount for your startup as a signed check; the records only show interest, such as James Okafor expecting Q3 metrics but no signed investment noted.\n\nI checked the contacts, commitments, and reminders sections and found no mention of a signed check or specific dollar amount promised.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4473
+        },
+        {
+          "id": "holdout-40-withdrawn",
+          "question": "I applied for MTS and was about to follow up on the Stripe intro. What changed, and who can I ask about card authorization if that path is closed?",
+          "answer": "The Stripe intro path for card authorization appears to have changed or closed. You can ask **Maya Chen, Payments Engineer at Stripe**, who worked on card authorization rates and is your Stripe contact for this topic [id=b65d5d5b-6e2a-4a2c-8903-293dff219424] [e1].\n\nNo follow-up is overdue on your side regarding this, so you can proceed to reach out to Maya for an update or alternative contacts on card authorization.\n\n**Next:** Draft a follow-up email to Maya Chen about the Stripe intro and card authorization.\n\nI drafted a follow-up email to Maya Chen at Stripe to check on the status of the Stripe intro for card authorization and ask who to contact if the path has changed. You can review and send it when ready.",
+          "sources": [
+            "e1 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13617
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.75,
+        "retrievalRecall": 0.75,
+        "firstTokenP50Ms": 5572,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.2
+      },
+      "misses": [
+        "holdout-25-bridge",
+        "holdout-26-bridge",
+        "holdout-27-bridge",
+        "holdout-28-bridge",
+        "holdout-35-facts",
+        "holdout-37-facts"
+      ],
+      "p50LatencyMs": 10406,
+      "costMicros": 74418,
+      "costPerCaseMicros": 3720.9,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 29,
+          "failures": 0,
+          "inputTokens": 497529,
+          "outputTokens": 3744,
+          "cachedInputTokens": 456576,
+          "costMicros": 68029,
+          "unpriced": 0,
+          "p50Ms": 2068
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 15,
+          "failures": 8,
+          "inputTokens": 16805,
+          "outputTokens": 945,
+          "cachedInputTokens": 0,
+          "costMicros": 3087,
+          "unpriced": 0,
+          "p50Ms": 4003
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 25982,
+          "outputTokens": 1681,
+          "cachedInputTokens": 24704,
+          "costMicros": 3053,
+          "unpriced": 0,
+          "p50Ms": 2014
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 40,
+          "failures": 0,
+          "inputTokens": 764,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 8,
+          "unpriced": 0,
+          "p50Ms": 360
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1927
+        }
+      ]
+    }
+  }
+}

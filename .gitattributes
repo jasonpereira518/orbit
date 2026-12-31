@@ -1,0 +1,2 @@
+src/**/golden/*.json text eol=lf
+scripts/smoke/source-readers.json text eol=lf

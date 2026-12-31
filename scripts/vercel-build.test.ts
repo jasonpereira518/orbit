@@ -15,14 +15,18 @@ const SCRIPT = resolve("scripts/vercel-build.sh");
 const CONFIG = ["next.config.ts", "package-lock.json", "tsconfig.json", "postcss.config.mjs"];
 const ALL = ["check:env", "typecheck:fast", "db:migrate", "build"];
 
+// Git Bash prepends its own coreutils at startup. Put the fixture directory
+// first inside the shell so both npm and timeout are always the test doubles.
+const shellArgs = ["-c", 'export PATH="$PWD:$PATH"; source "$1"', "bash", SCRIPT];
+
 function build(env: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), "vercel-build-"));
   writeFileSync(join(dir, "npm"), `#!/bin/bash\necho "$2" >> steps.log\n[ "$2" != "$FAIL_AT" ] || exit 3\n`);
   chmodSync(join(dir, "npm"), 0o755);
   for (const file of CONFIG) writeFileSync(join(dir, file), "one");
-  const run = spawnSync("bash", [SCRIPT], {
+  const run = spawnSync("bash", shellArgs, {
     cwd: dir,
-    env: { PATH: `${dir}:${process.env.PATH}`, ...env } as unknown as NodeJS.ProcessEnv,
+    env: { PATH: process.env.PATH, ...env } as unknown as NodeJS.ProcessEnv,
     encoding: "utf8",
   });
   const log = join(dir, "steps.log");
@@ -83,9 +87,9 @@ exit "\${BUILD_EXIT:-0}"`);
       },
       run(env: Record<string, string>) {
         writeFileSync(join(dir, "builds.log"), "");
-        const { status } = spawnSync("bash", [SCRIPT], {
+        const { status } = spawnSync("bash", shellArgs, {
           cwd: dir,
-          env: { PATH: `${dir}:${process.env.PATH}`, ...env } as unknown as NodeJS.ProcessEnv,
+          env: { PATH: process.env.PATH, ...env } as unknown as NodeJS.ProcessEnv,
           encoding: "utf8",
         });
         return { status, builds: readFileSync(join(dir, "builds.log"), "utf8").trim().split("\n") };

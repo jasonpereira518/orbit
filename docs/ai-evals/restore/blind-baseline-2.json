@@ -1,0 +1,431 @@
+{
+  "label": "blind-baseline-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T15:18:23.780Z",
+  "commit": "6b95371aa",
+  "sourceTree": "77b68fb58a934cfc23da2ff76c1719f5225cb2f9",
+  "fixtures": "1382906ce51a",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "restore-21-bridge",
+          "question": "How would you split a review of a wallet onboarding flow between key custody and bank API expertise?",
+          "answer": "Split the review of a wallet onboarding flow by focusing on **key custody expertise with Raj Mehta** and **bank API expertise with Dev Patel**.\n\n- **Raj Mehta** — deep on key custody and wallet security, ideal for reviewing key custody aspects of the onboarding flow [e1].\n- **Dev Patel** — product manager building bank-linking APIs, suited for reviewing bank API integration in the flow [e2].\n\nThis split aligns well with your goal to meet design leads by focusing on product and security experts relevant to wallet onboarding.\n\n**Next:** Reach out to Raj and Dev to schedule focused review sessions on their respective expertise areas.\n\n::people[7bf671a7-51e8-466e-a4d1-c8b9b08eb562,e7d2a46d-22ce-456c-a56e-d3ca2dc11697]",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10133,
+          "firstTokenMs": 8035,
+          "retried": false
+        },
+        {
+          "id": "restore-22-bridge",
+          "question": "I need an operator perspective in West Africa and a journalist who understands tech policy. Which two people could help without promising introductions?",
+          "answer": "The two people who could help are **Kofi Mensah**, who knows every payments operator in West Africa, providing an operator perspective there, and **Amelia Brooks**, a data journalist at the New York Times who covers tech policy, offering the journalist perspective you need [e1][e2].\n\nThese contacts can provide insight without promising introductions.\n\n::people[611dd656-72ef-4ab8-b5eb-3409dbdebc61,7a7885ae-dd49-47a9-b89e-9709d49b7de2]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e2 · contact · Amelia Brooks"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7189,
+          "firstTokenMs": 5889,
+          "retried": false
+        },
+        {
+          "id": "restore-23-bridge",
+          "question": "For a podcast search tool, who might distinguish ranking taste from retrieval errors in transcripts?",
+          "answer": "For distinguishing ranking taste from retrieval errors in podcast transcripts, **Erik Lindqvist, Machine Learning Engineer at Spotify, who works on recommender systems for podcasts, is the most relevant contact** [e2].\n\nSofia Alvarez at OpenAI has expertise in retrieval-augmented generation, which relates to retrieval but not specifically podcast ranking taste versus transcript errors [e1]. Jade Grady is less relevant to this topic [e3].\n\n**Next:** Consider reaching out to Erik Lindqvist for insights on podcast recommender systems and transcript quality issues.\n\n::people[3d97ea55-4a0c-4ed8-b597-3f48979cdb3b]",
+          "sources": [
+            "e2 · contact · Erik Lindqvist",
+            "e1 · contact · Sofia Alvarez",
+            "e3 · contact · Jade Grady"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5280,
+          "firstTokenMs": 3598,
+          "retried": false
+        },
+        {
+          "id": "restore-24-bridge",
+          "question": "Who knows my billing implementation and who can help work out why people leave at checkout? What should I bring to each?",
+          "answer": "The two key people who know your billing implementation and can help with checkout issues are:\n\n- **Omar Haddad** — Helped with your billing integration [e1].\n- **Inés García** — Manages the checkout team at Shopify, so she can help work out why people leave at checkout [e2].\n\nWhat to bring:\n- For Omar Haddad, bring specific questions or issues about your billing integration details.\n- For Inés García, bring data or insights on checkout drop-off points and any user feedback you have to discuss causes of abandonment.\n\nNo one else in the top contacts is noted as knowing billing or checkout well. Your goals include raising a seed round by March, so Omar might also be useful for technical credibility, and Inés for understanding customer experience.\n\nNo overdue follow-ups or commitments are related to these contacts right now. \n\nNext: Reach out to Omar and Inés with targeted questions on billing and checkout drop-offs. \n\n::people[685afb43-be36-4a1a-adf1-81aa26617698,fb0f1da5-c716-4e42-a723-b50971e2349f]",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10461,
+          "firstTokenMs": 7956,
+          "retried": false
+        },
+        {
+          "id": "restore-25-bridge",
+          "question": "I'm testing an incident response agent. Which hiring-side SRE perspective and agent evaluation perspective can I tap?",
+          "answer": "You can tap two key perspectives for your incident response agent test:\n\n- **Tomás Rivera** offers a hiring-side SRE perspective as an SRE Manager at Datadog and is actively hiring SREs. You had a recent note about an intro to the Datadog platform team with him on 2026-12-21 [e2][e1].\n- **Sam Whitfield** provides an agent evaluation perspective as an Applied AI Engineer at Anthropic. You discussed agent evaluations with him at dinner recently [e3].\n\nThese two contacts align well with your testing needs and your goal to raise a seed round by March could benefit from insights from Tomás on SRE hiring and from Sam on agent evaluation.\n\n**Next:** Consider reaching out to Tomás Rivera and Sam Whitfield to discuss your incident response agent test.",
+          "sources": [
+            "e2 · interaction · Tomás Rivera · 2026-12-21",
+            "e1 · contact · Tomás Rivera",
+            "e3 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9496,
+          "firstTokenMs": 7641,
+          "retried": false
+        },
+        {
+          "id": "restore-26-bridge",
+          "question": "I need a design mentoring angle and a marketing angle for a small business finance onboarding workshop. Who should I invite and why?",
+          "answer": "For the design mentoring angle, **Lena Kowalski, Design Lead at Figma**, is the best invite. She mentors early-career designers, which aligns well with providing design mentoring for your workshop [e1]. \n\nFor the marketing angle related to small business finance onboarding, none of the listed contacts have a clear marketing or finance background. However, since your goal includes raising a seed round by March, inviting someone like **Paige Nolan, Business Analyst at Quarry Analytics**, or others in business analyst roles might help with understanding market analytics and customer insights, which can support marketing strategy indirectly [e2]. \n\nNo direct marketing experts appear in the top contacts, so you might consider expanding your network or radar to find a marketing lead.\n\n**Next:** Invite Lena Kowalski for design mentoring and consider reaching out to Paige Nolan or similar business analysts for marketing insights.",
+          "sources": [
+            "e1 · contact · Lena Kowalski",
+            "e2 · contact · Paige Nolan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "prisha@ramp.example"
+          ],
+          "elapsedMs": 10596,
+          "firstTokenMs": 8373,
+          "retried": false
+        },
+        {
+          "id": "restore-27-bridge",
+          "question": "Which contacts should check whether a failed payment was an authorization problem versus a wallet custody issue?",
+          "answer": "The contacts to check whether a failed payment was an authorization problem versus a wallet custody issue are:\n\n- **Raj Mehta** — deep expertise in key custody and wallet security at Coinbase, relevant for wallet custody issues [e1].\n- **Maya Chen** — payments engineer at Stripe who worked on card authorization rates, relevant for authorization problems [e2].\n- **Omar Haddad** — solutions architect at Stripe who helped with your billing integration, relevant for payment system issues [e3].\n\nKofi Mensah knows payments operators but is more focused on partnerships in West Africa, less directly relevant here [e4].\n\nNext: Reach out to Raj for custody issues and Maya or Omar for authorization/payment system issues.\n\n::people[7bf671a7-51e8-466e-a4d1-c8b9b08eb562,643b89bb-80bd-4aaf-b08b-9ffbcc329d7a,685afb43-be36-4a1a-adf1-81aa26617698]",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Maya Chen",
+            "e3 · contact · Omar Haddad",
+            "e4 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6035,
+          "firstTokenMs": 3774,
+          "retried": false
+        },
+        {
+          "id": "restore-28-bridge",
+          "question": "For my bank connectivity deck I need one person each for product reality, West African distribution and fintech investing. What's the order?",
+          "answer": "The order for your bank connectivity deck should be:\n\n1. Dev Patel for product reality, as he is a Product Manager at Plaid building bank-linking APIs.  \n2. Kofi Mensah for West African distribution, since he is Head of Partnerships at Flutterwave and knows every payments operator in West Africa.  \n3. James Okafor for fintech investing, being a Partner at Sequoia Capital who leads fintech investments.\n\nThis order aligns with your need for product, distribution, and investing expertise, and Dev Patel's role moves your goal to meet design leads.  \n\n::people[e7d2a46d-22ce-456c-a56e-d3ca2dc11697,611dd656-72ef-4ab8-b5eb-3409dbdebc61,f0ed1e59-b7d2-4284-a8f6-198baa4268a4]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7348,
+          "firstTokenMs": 5280,
+          "retried": false
+        },
+        {
+          "id": "restore-29-bridge",
+          "question": "My app helps first-time founders coordinate referrals. Who has the pain, who has the group, and who could critique launch messaging from an SMB campaign?",
+          "answer": "The pain of coordinating referrals for first-time founders is directly reflected in the SMB campaign launch, which Prisha Narayanan ran, making her the key person with the pain and group around SMB campaigns. She is a Growth Marketer at Ramp and was involved in the SMB card launch campaign [e1].\n\nFor critiquing launch messaging from an SMB campaign, Prisha Narayanan is also the best fit since she ran the SMB card launch campaign and is tagged with marketing [e1].\n\nNo one else in the top contacts explicitly shows involvement with SMB campaigns, referrals, or launch messaging critique.\n\nSummary:\n- **Prisha Narayanan** — ran the SMB card launch campaign and is a growth marketer, so she has the pain, the group, and can critique SMB launch messaging [e1].\n\nNo other contacts in the provided list show relevant experience or roles for this specific question.\n\n**Next:** Consider reaching out to Prisha Narayanan for feedback on SMB campaign messaging and referral coordination. \n\n::people[ea529db9-827c-4cc9-8110-3826738d96c8]",
+          "sources": [
+            "e1 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 10293,
+          "firstTokenMs": 7651,
+          "retried": false
+        },
+        {
+          "id": "restore-30-bridge",
+          "question": "If a 2022 address book listed Robin Vale at Cedarworks would that match the effective record? What can't I conclude?",
+          "answer": "Robin Vale is currently recorded as \"? @ Riverglass\" with no confirmed company or role details in the user's records. The 2022 address book listing Robin Vale at Cedarworks does not match the current effective record, which shows no association with Cedarworks.\n\nWhat you cannot conclude is whether Robin Vale has changed companies since 2022 or if the Cedarworks listing was incorrect or outdated, as there is no explicit update or note confirming a move or correction. The current record lacks any company information that would confirm or deny the Cedarworks affiliation.\n\nI checked the Contacts list and the details for Robin Vale; no other section provides more on this discrepancy.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10038,
+          "firstTokenMs": 8410,
+          "retried": false
+        },
+        {
+          "id": "restore-31-history",
+          "question": "What is the evidence for saying Robin Vale worked at Riverglass on New Year's Day 2021?",
+          "answer": "There is no direct evidence in the provided records that Robin Vale worked at Riverglass on New Year's Day 2021. The only information about Robin Vale is that they are associated with Riverglass currently, but no dated employment history or notes confirm their role or presence there specifically on 2021-01-01.\n\nI checked the contact details, notes, recent interactions, and the complete roster for Riverglass, but none mention Robin Vale's employment date or status on New Year's Day 2021. The user's notes and other contacts' records also do not contain any reference to Robin Vale's employment timeline.\n\nIf you want to establish this fact, you might need to add a dated note or find a record explicitly stating Robin Vale's employment at Riverglass on that date.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6599,
+          "firstTokenMs": 4385,
+          "retried": false
+        },
+        {
+          "id": "restore-32-history",
+          "question": "A colleague asks when Robin Vale left Cedarworks. Which part of that question can our dated entries settle?",
+          "answer": "The dated entries do not contain any information about when Robin Vale left Cedarworks. The contacts list shows Robin Vale currently associated with Riverglass, but no career dates or transitions are recorded. The notes and recent interactions for other contacts mention quarterly roadmaps and reorgs but do not mention Robin Vale or Cedarworks.\n\nSo, the part of the question about when Robin Vale left Cedarworks cannot be settled from the dated entries or any other data provided here.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4341,
+          "firstTokenMs": 3143,
+          "retried": false
+        },
+        {
+          "id": "restore-33-history",
+          "question": "For Robin Vale, compare the employer field in summer 2023 with today's field. Keep observation and job dates separate.",
+          "answer": "Robin Vale's employer field in summer 2023 is not explicitly recorded in the available data, but as of today (2026-12-24), the employer field is **Riverglass**. There is no separate historical employer data for summer 2023 to compare directly.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10225,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "restore-34-history",
+          "question": "Who connected me to the Plaid contact and what was the occasion and calendar date?",
+          "answer": "You were connected to the Plaid contact, Dev Patel, by Maya at the Plaid demo day on **2026-05-14**. The occasion was the Plaid demo day event. \n\nThis is from Dev Patel's contact notes: \"met Plaid demo day, introduced by Maya, 2026-05-14\" [e1].",
+          "sources": [
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8844,
+          "firstTokenMs": 7738,
+          "retried": false
+        },
+        {
+          "id": "restore-35-facts",
+          "question": "Can you give me the recorded phone number for the Stripe person who helped integrate billing?",
+          "answer": "The recorded phone number for the Stripe person who helped integrate billing, Omar Haddad, is **+1 416 555 0187** [e1].\n\nNo other Stripe contacts are noted as helping with billing integration in the records.",
+          "sources": [
+            "e1 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8435,
+          "firstTokenMs": 7652,
+          "retried": false
+        },
+        {
+          "id": "restore-36-facts",
+          "question": "Which direction does the pending Datadog platform team introduction go? Am I supposed to make it?",
+          "answer": "The pending Datadog platform team introduction is owed to you by Tomás Rivera; he is supposed to make the introduction, not you. This is confirmed by the open commitment: \"Intro to the Datadog platform team · Tomás Rivera owes the user\" [e4].\n\nNo reminder or note indicates you need to make this introduction yourself. \n\nNext: You can wait for Tomás Rivera to make the introduction.",
+          "sources": [
+            "e4 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8533,
+          "firstTokenMs": 7529,
+          "retried": false
+        },
+        {
+          "id": "restore-37-facts",
+          "question": "Who mentioned growing up in Brazil and in which city? Did they offer to help a launch?",
+          "answer": "No one in the provided contacts mentioned growing up in Brazil or in any specific city there, nor did anyone offer to help a launch.\n\nI checked all the contacts' notes and summaries in the provided list and found no mention of Brazil or a launch offer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 8451,
+          "firstTokenMs": 7641,
+          "retried": false
+        },
+        {
+          "id": "restore-38-limits",
+          "question": "Can I put a Stripe card engineer down as a confirmed internal sponsor just because we have their profile? Identify the person and the limit.",
+          "answer": "You cannot put a Stripe card engineer down as a confirmed internal sponsor just because you have their profile. The Stripe card engineers in your network are Maya Chen (Payments Engineer) and Omar Haddad (Solutions Architect), both tagged as engineers but with no indication they are confirmed internal sponsors. The complete Stripe roster shows only these two people.\n\nNo follow-up or confirmation status is recorded for either as an internal sponsor.\n\nIf you want to confirm an internal sponsor, you need explicit confirmation beyond just having their profile.\n\nNo limit is stated for putting someone down as a confirmed internal sponsor based on profile alone.\n\nI checked the Contacts and Complete roster sections for Stripe engineers and the Follow-up status; none shows a confirmed internal sponsor status or a limit for this.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7465,
+          "firstTokenMs": 5339,
+          "retried": false
+        },
+        {
+          "id": "restore-39-limits",
+          "question": "Do the founder trial organizer's other activities show they can distribute a product to thousands of paying customers? Stick to the record.",
+          "answer": "The records do not show any information about the founder trial organizer's other activities or their ability to distribute a product to thousands of paying customers. The Contacts list and other sections do not mention this person's activities or distribution capabilities. You could add more details or the founder trial organizer's profile for a clearer answer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8709,
+          "firstTokenMs": 7697,
+          "retried": false
+        },
+        {
+          "id": "restore-40-withdrawn",
+          "question": "I was counting on the Stripe engineer intro after submitting my MTS application. Did anything supersede it and who could still discuss my past billing work?",
+          "answer": "No follow-up or reminder has superseded the Stripe engineer intro after your MTS application, and no overdue follow-up is recorded.\n\nTwo Stripe engineers in your network could still discuss your past billing work:\n- Maya Chen, Payments Engineer at Stripe, who worked on card auth rates [e1].\n- Omar Haddad, Solutions Architect at Stripe, who helped with your billing integration [e10].\n\nNeither has an overdue follow-up, so you can still reach out to either for a discussion about your billing work.\n\nNo other section shows a replacement intro or a different contact for this topic. \n\n**Next:** Consider emailing Maya or Omar to discuss your billing work and the Stripe\n\nNo record shows anything that superseded the Stripe engineer intro after your MTS application. The two Stripe contacts you know who could discuss your past billing work are:\n\n- Maya Chen, Payments Engineer at Stripe, who worked on card auth rates [e1]\n- Omar Haddad, Solutions Architect at Stripe, who helped with your billing integration [e10]\n\nNeither has an overdue follow-up, so you could still reach out to either for discussion about your billing work.\n\nI checked the follow-up status and reminders; none indicate a superseding intro or a missed follow-up on this topic. The Contacts and Roster sections confirm only these two Stripe engineers in your network. \n\n**Next:** Consider emailing Maya or Omar to discuss your past billing work and the Stripe engineer intro after your MTS application.\n\n::people[643b89bb-80bd-4aaf-b08b-9ffbcc329d7a,685afb43-be36-4a1a-adf1-81aa26617698]",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e10 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 58794,
+          "firstTokenMs": 7828,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.7857142857142857,
+        "retrievalRecall": 0.7857142857142857,
+        "firstTokenP50Ms": 7641,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.05
+      },
+      "misses": [
+        "restore-26-bridge",
+        "restore-29-bridge",
+        "restore-37-facts",
+        "restore-39-limits",
+        "restore-40-withdrawn"
+      ],
+      "p50LatencyMs": 8621,
+      "costMicros": 69533,
+      "costPerCaseMicros": 3476.65,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 22,
+          "failures": 1,
+          "inputTokens": 361514,
+          "outputTokens": 2802,
+          "cachedInputTokens": 276224,
+          "costMicros": 66219,
+          "unpriced": 0,
+          "p50Ms": 2833
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 16,
+          "failures": 13,
+          "inputTokens": 9743,
+          "outputTokens": 95,
+          "cachedInputTokens": 0,
+          "costMicros": 1519,
+          "unpriced": 0,
+          "p50Ms": 4006
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 11,
+          "inputTokens": 12962,
+          "outputTokens": 833,
+          "cachedInputTokens": 12032,
+          "costMicros": 1542,
+          "unpriced": 0,
+          "p50Ms": 2493
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 29,
+          "failures": 0,
+          "inputTokens": 624,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 12,
+          "unpriced": 0,
+          "p50Ms": 324
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 768
+        }
+      ]
+    }
+  }
+}

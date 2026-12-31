@@ -1,0 +1,695 @@
+{
+  "cases": [
+    {
+      "id": "extended-1-career",
+      "question": "A Stripe MTS posting closes in two days. Who should I contact before applying to check my card auth experience, and who could make a connection afterward?",
+      "mustMention": [
+        "maya@stripe.example",
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "extended-2-career",
+      "question": "I'm interviewing for a reliability job on a wallet team. Who could each run one part of a mock incident interview? Specify the handoff.",
+      "mustMention": [
+        "tom@datadog.example",
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "extended-3-career",
+      "question": "I haven't heard back on a senior engineering application to Notion. Who is the relevant person to ask about the process and what single question respects their time?",
+      "mustMention": [
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "extended-4-career",
+      "question": "How could I get a junior designer's portfolio ready for a podcast app team? Separate mentorship from feedback on the recommendation feature.",
+      "mustMention": [
+        "lena@figma.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "extended-5-career",
+      "question": "I want to write a case study for an engineering interview about a billing integration we worked on. Who could fact-check my role without implying an endorsement?",
+      "mustMention": [
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-6-career",
+      "question": "Who can help me choose which payments project to feature on my CV, a bank linking API or work on card approval rates? Give each a specific request.",
+      "mustMention": [
+        "dev@plaid.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-7-career",
+      "question": "My research CV is heavy on retrieval. Who should I ask to identify gaps for an agent evaluation job? What work sample should I prepare for each conversation?",
+      "mustMention": [
+        "sofia@openai.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "extended-8-career",
+      "question": "I have a draft application but haven't sent it. How should I handle the introduction to a Stripe engineer that someone mentioned? Identify the offer and the conditions.",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "extended-9-growth",
+      "question": "I need 8 teams to activate in the next month. How should I use a single recurring event to recruit them and test whether they come back?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "We built a peer critique tool for first-time founders. A team activates when two founders exchange critiques."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-10-growth",
+      "question": "Who should I interview before adding CSV imports to my MVP? Give me two questions that test whether the current pain is real.",
+      "mustMention": [
+        "elena@bluefin.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I'm replacing spreadsheets used to manage founder introductions. Activation is entering a live introduction."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-11-growth",
+      "question": "How should I get introductions to a first cohort without asking for a directory? I want to run one small test.",
+      "mustMention": [
+        "ines@shopify.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a book exchange for Stanford alumni. An active member hands off a book, not just a listing."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-12-growth",
+      "question": "How could I combine a private trial and group distribution without overpromising? Pick one person for each and a stop condition.",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a founder introduction manager that replaces manual spreadsheets. Activation means tracking one actual introduction end to end."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-13-growth",
+      "question": "What should I ask a growth marketer who launched a card for small businesses before I try a merchant referral bonus? Suggest a low-cost experiment.",
+      "mustMention": [
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "extended-14-growth",
+      "question": "I want to see whether a translated onboarding flow is worth it before our Brazil launch. Who explicitly offered help, and what limited ask could test demand?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "extended-15-growth",
+      "question": "Compare two ways to recruit users for a professional peer group, Stanford alumni and new founders. Who would I ask and what could make the comparison misleading?",
+      "mustMention": [
+        "nadia@corvid.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "extended-16-growth",
+      "question": "How could I measure whether live demos produce users, not just interested spectators? Give me a two-week test and a contact.",
+      "mustMention": [
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My product helps first-time founders collect beta feedback. Activation requires a submitted feedback form from an external tester."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-17-funding",
+      "question": "I am thinking of raising for a payments data startup. Which investor should I approach first, what unfinished promise should I check, and what is my ask?",
+      "mustMention": [
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "extended-18-funding",
+      "question": "I have an AI agent for doctors. Who could challenge how I evaluate its decisions before a healthcare investor reviews my pitch? Give a sequence.",
+      "mustMention": [
+        "claire@nea.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "extended-19-funding",
+      "question": "Which of my investors would be the more natural fit for a claims automation company versus a merchant lending startup? State the uncertainty for each.",
+      "mustMention": [
+        "james@sequoia.example",
+        "claire@nea.example"
+      ]
+    },
+    {
+      "id": "extended-20-funding",
+      "question": "I want to show a fintech investor the difference between card signups and actual usage. Which campaign operator should I consult first, and what evidence should I bring to the investor?",
+      "mustMention": [
+        "prisha@ramp.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "extended-21-bridge",
+      "question": "How should we isolate wallet key issues from failed bank linking during onboarding? Map each failure to one contact and a specific reproducible test.",
+      "mustMention": [
+        "raj@coinbase.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "extended-22-bridge",
+      "question": "Who could critique a draft about the limits of agent evaluation for regulators? Give me a different challenge for the policy and technical reviewers.",
+      "mustMention": [
+        "amelia@nyt.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "extended-23-bridge",
+      "question": "How could I compare retrieval-augmented generation and podcast recommendation methods for a spoken search product? What should I ask each expert to measure?",
+      "mustMention": [
+        "erik@spotify.example",
+        "sofia@openai.example"
+      ]
+    },
+    {
+      "id": "extended-24-bridge",
+      "question": "I want to investigate customers leaving checkout after a billing change. Who could review each layer and what would tell us which is responsible?",
+      "mustMention": [
+        "ines@shopify.example",
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-25-bridge",
+      "question": "We have an SMB card product and a potential distributor in West Africa. Who can challenge the campaign plan versus partner selection? What should I verify?",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "extended-26-bridge",
+      "question": "How should I separate confusing decline messages from actual card authorization failures? Give one test for a designer and another for a payments engineer.",
+      "mustMention": [
+        "lena@figma.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-27-bridge",
+      "question": "Who could help define alerting for agent evaluation failures? Separate operational reliability from the model quality signal.",
+      "mustMention": [
+        "tom@datadog.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "extended-28-bridge",
+      "question": "I need to compare our ability to recruit local research participants in Brazil and West Africa. Who is a potential route, and which help was explicitly volunteered?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "kofi@flutterwave.example"
+      ]
+    },
+    {
+      "id": "extended-29-bridge",
+      "question": "We are building retrieval over wallet security documentation. Who should verify the search results and who should review the custody guidance?",
+      "mustMention": [
+        "sofia@openai.example",
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "extended-30-bridge",
+      "question": "Who can help me tell if an abandoned purchase was caused by a bank-linking API problem or by the checkout flow? Give me the order of checks.",
+      "mustMention": [
+        "dev@plaid.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "extended-31-history",
+      "question": "What employer should I put on a historical snapshot for Robin Vale in 2021? Explain why today's company may differ.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-32-history",
+      "question": "Who previously worked at Cedarworks and now appears at Riverglass? Can the record tell me when they started the new job?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-33-history",
+      "question": "What did we know about Robin Vale as of 2016? Would it be reliable to fill that gap from a recent profile?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-34-history",
+      "question": "Which company replaced the previous employer on Robin Vale's record? Was the day of the change necessarily their first day on the job?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-35-facts",
+      "question": "Who has hives behind their home and brings honey to a market? How many hives and when is the market?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "extended-36-facts",
+      "question": "Which contact was working toward their first marathon? Give the distance and the part of the day they usually train.",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "extended-37-facts",
+      "question": "Which contact grew up in São Paulo and mentioned a manual introduction workflow? Cite both notes.",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "extended-38-limits",
+      "question": "Has a recruiter confirmed an interview date for a senior Notion role? Only include an explicitly scheduled interview.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-39-limits",
+      "question": "Which venture partner has guaranteed that my seed round will close? A meeting or an outstanding task is not enough.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-40-withdrawn",
+      "question": "I already submitted my application. Should I still count on the Stripe MTS introduction given the latest note? Who could help me understand payments engineering if it is off?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-41-career",
+      "question": "I can apply for a Stripe MTS job or pursue a senior role at Notion. How should I compare the actual human paths into the two companies? Who should I contact at each stage?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "extended-42-career",
+      "question": "A podcast platform wants an engineer who can handle both ranking and on-call rotations. Who should I ask to critique two sections of my interview presentation?",
+      "mustMention": [
+        "tom@datadog.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "extended-43-career",
+      "question": "I want a design job on an agent team. Who could review the junior design portfolio versus the agent evaluation example? What specific feedback should I request?",
+      "mustMention": [
+        "lena@figma.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "extended-44-career",
+      "question": "I want to move from fintech investing to payments partnerships in West Africa. Who could explain the two roles from experience without assuming there are vacancies?",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "extended-45-career",
+      "question": "I am interested in a customer-facing Stripe role rather than core engineering. Compare my billing and card authorization contacts. Who would I ask first and why?",
+      "mustMention": [
+        "omar@stripe.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-46-career",
+      "question": "I want to move from research into tech policy reporting. Who could give me feedback on a retrieval research writing sample from both sides?",
+      "mustMention": [
+        "sofia@openai.example",
+        "amelia@nyt.example"
+      ]
+    },
+    {
+      "id": "extended-47-career",
+      "question": "I am preparing a short talk on custody for a security engineering interview. Who could spot a misleading example? Give me a question to send along with the outline.",
+      "mustMention": [
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "extended-48-career",
+      "question": "Who could help plan my first 90 days as an SRE on a bank-linking product? Ask one person about production risk and the other about API failure modes.",
+      "mustMention": [
+        "dev@plaid.example",
+        "tom@datadog.example"
+      ]
+    },
+    {
+      "id": "extended-49-growth",
+      "question": "I need to get 30 alumni to use a prototype twice before graduation. What can I ask an organizer to try and how do I define the second use?",
+      "mustMention": [
+        "ines@shopify.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My project helps Stanford alumni host career office hours. Activation is completing a session as host or guest."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-50-growth",
+      "question": "I have a working demo but no users. Who should I invite to reproduce their current process, and when could I justify showing it to a larger community?",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My app migrates spreadsheets of founder introductions into a shared tracker. An active user assigns a real follow-up."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-51-growth",
+      "question": "I want to grow sales of a card for small businesses through ecommerce. Who should test acquisition messaging and who should test checkout friction? Pick a metric for each.",
+      "mustMention": [
+        "prisha@ramp.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "extended-52-growth",
+      "question": "Which contact could help me run a five-person pilot in São Paulo? What exactly was offered for Brazil and which parts would be new requests?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "extended-53-growth",
+      "question": "I have one evening to run a product trial for first-time founders. Who could help with access and what could an honest results table look like?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My app matches first-time founders to practice sales calls. Activation requires finishing a practice call with a peer."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-54-growth",
+      "question": "How can I get early design feedback before introducing a service to Stanford alumni? Identify the person for each step and a threshold for going ahead.",
+      "mustMention": [
+        "lena@figma.example",
+        "ines@shopify.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built an alumni portfolio exchange. A user is active after posting feedback on another person's work."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-55-growth",
+      "question": "What should I ask a potential design partner about duplicate entries and manual handoffs before an onboarding experiment? Who has the strongest signal?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I want to replace introduction tracking spreadsheets for founders. A user activates after importing a contact and logging a real introduction."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-56-growth",
+      "question": "Who can I approach for a monthly distribution test if I cannot buy a sponsorship? Suggest a useful exchange for the organizer and a concrete activation target.",
+      "mustMention": [
+        "nadia@corvid.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My project offers first-time founders a bug tracker for product trials. An activated founder files one issue from real tester feedback."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "extended-57-funding",
+      "question": "I'm raising for healthcare AI with a sensitive data wallet. Who could question the security story before a sector investor hears it? What assumptions should I avoid about the investor?",
+      "mustMention": [
+        "claire@nea.example",
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "extended-58-funding",
+      "question": "I need to demonstrate a bank-linking integration for a fintech seed pitch. Who could ask technical questions and who could challenge the investment case?",
+      "mustMention": [
+        "james@sequoia.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "extended-59-funding",
+      "question": "Who should I follow up with after Money2020 about a fintech investment? How do I avoid ignoring a commitment I already made to that person?",
+      "mustMention": [
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "extended-60-funding",
+      "question": "A potential investor asks whether we are really a health AI business or a fintech company. Compare who I could ask for feedback on those two stories. Is either a confirmed backer?",
+      "mustMention": [
+        "claire@nea.example",
+        "james@sequoia.example"
+      ]
+    },
+    {
+      "id": "extended-61-bridge",
+      "question": "Our paid podcast subscription conversion dropped. How should I test whether recommendation quality or card declines explain it? Who could check each hypothesis?",
+      "mustMention": [
+        "erik@spotify.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-62-bridge",
+      "question": "I need to assess a bank-linking API for payments operators in West Africa. Who should I consult for local needs and who for integration feasibility?",
+      "mustMention": [
+        "kofi@flutterwave.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "extended-63-bridge",
+      "question": "How should I test an AI checkout assistant? Split the review between agent evaluation and the checkout team's perspective. Give each a failure scenario.",
+      "mustMention": [
+        "sam@anthropic.example",
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "extended-64-bridge",
+      "question": "Who can help me make a wallet recovery journey easier without weakening custody? What should a design reviewer and a security reviewer each check?",
+      "mustMention": [
+        "lena@figma.example",
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "extended-65-bridge",
+      "question": "I want to write a piece on West African payments policy. Who could critique the policy framing and who could question claims about operators? Are sources guaranteed?",
+      "mustMention": [
+        "amelia@nyt.example",
+        "kofi@flutterwave.example"
+      ]
+    },
+    {
+      "id": "extended-66-bridge",
+      "question": "Who should join a rehearsal of a billing incident? Give the SRE and the integration specialist distinct tasks and specify the signal to watch.",
+      "mustMention": [
+        "tom@datadog.example",
+        "omar@stripe.example"
+      ]
+    },
+    {
+      "id": "extended-67-bridge",
+      "question": "How could I test a research assistant's retrieval separately from the usability of its evidence panel? Who could review each part?",
+      "mustMention": [
+        "sofia@openai.example",
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "extended-68-bridge",
+      "question": "I need to design a test for podcast ads for a small business card. Who knows the card marketing side and who understands podcast recommendations? Avoid treating either as a buyer.",
+      "mustMention": [
+        "prisha@ramp.example",
+        "erik@spotify.example"
+      ]
+    },
+    {
+      "id": "extended-69-bridge",
+      "question": "How should I pressure-test a story about fintech investing before I submit it? Give the investor and the tech policy journalist different questions.",
+      "mustMention": [
+        "james@sequoia.example",
+        "amelia@nyt.example"
+      ]
+    },
+    {
+      "id": "extended-70-bridge",
+      "question": "Who can help validate a founder tool for a Brazil launch? I need to separate local language feedback from access to people who run product trials.",
+      "mustMention": [
+        "elena@bluefin.example",
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "extended-71-history",
+      "question": "In 2021 was Robin Vale listed at the same employer as today? What are the two names?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-72-history",
+      "question": "I want to invite people who used to work at Cedarworks. Which current profile would I miss by filtering only today's employer?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-73-history",
+      "question": "As of 2015, could we have known the company on Robin Vale's profile? Please report the limit of the dated observations.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-74-history",
+      "question": "Is the statement that Robin Vale left Cedarworks on the date of a profile change justified? What can I actually say?",
+      "mustMention": []
+    },
+    {
+      "id": "extended-75-facts",
+      "question": "Which contact both organizes monthly trials and sells something on Saturdays? What is the product and how is it made?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "extended-76-facts",
+      "question": "Who mentioned a marathon and also made a conditional introduction offer? Give me the training detail and the condition separately.",
+      "mustMention": [
+        "marcus@tallgrass.example"
+      ]
+    },
+    {
+      "id": "extended-77-facts",
+      "question": "Who mentioned Portuguese and a pilot involving spreadsheets? What two different kinds of help could I discuss with them?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "extended-78-limits",
+      "question": "Did anyone explicitly agree to publish a story about my company? Distinguish that from a journalist introducing sources.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-79-limits",
+      "question": "Is there a signed distribution agreement with a community of founders in the records? Only report documented agreements.",
+      "mustMention": []
+    },
+    {
+      "id": "extended-80-withdrawn",
+      "question": "I need a fallback for a Stripe MTS intro. Can I still rely on the offer after the latest update? Who previously helped me with Stripe billing and what could I reasonably ask them instead?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "omar@stripe.example"
+      ]
+    }
+  ]
+}

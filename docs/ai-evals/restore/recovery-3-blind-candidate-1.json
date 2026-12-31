@@ -1,0 +1,113 @@
+{
+  "label": "recovery-3-blind-candidate-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T15:17:51.927Z",
+  "commit": "6b95371aa",
+  "sourceTree": "77b68fb58a934cfc23da2ff76c1719f5225cb2f9",
+  "fixtures": "1382906ce51a",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "restore-3-career",
+          "question": "I am choosing between recruiting for senior software roles and building a design portfolio. Which two people could tell me what each track demands?",
+          "answer": "For recruiting senior software roles, **Hana Suzuki** is the best person to ask because she is a recruiter at Notion who specifically recruits senior engineers and is very responsive [e1]. You could ask her what key skills and experience profiles are most in demand for senior software roles currently, bringing your own hiring criteria to refine your approach.\n\nFor building a design portfolio, **Lena Kowalski** is the best contact as a Design Lead at Figma who mentors early-career designers [e2]. You could ask her what design portfolio elements and projects stand out in the industry, bringing examples of your current work to get feedback that will inform your portfolio development.\n\nThis pair covers the distinct demands of recruiting senior engineers versus building a design portfolio, aligned with your goal to meet design leads and understand senior software hiring. Their expertise is directly relevant and recent.  \n\n**Next:** Reach out to Hana Suzuki for recruiting insights and Lena Kowalski for design portfolio guidance. \n\n::people[0a8f4086-631e-4ac4-af30-4c7b89fbbdc4,9c4c8611-9243-4c5b-a4eb-730269250c11]",
+          "sources": [
+            "e1 · contact · Hana Suzuki",
+            "e2 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10673,
+          "firstTokenMs": 7999,
+          "retried": true
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 7999,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 10673,
+      "costMicros": 3662,
+      "costPerCaseMicros": 3662,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 10707,
+          "outputTokens": 249,
+          "cachedInputTokens": 7936,
+          "costMicros": 2300,
+          "unpriced": 0,
+          "p50Ms": 3379
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 6237,
+          "outputTokens": 20,
+          "cachedInputTokens": 0,
+          "costMicros": 948,
+          "unpriced": 0,
+          "p50Ms": 1174
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 2,
+          "failures": 1,
+          "inputTokens": 1446,
+          "outputTokens": 101,
+          "cachedInputTokens": 1408,
+          "costMicros": 172,
+          "unpriced": 0,
+          "p50Ms": 2472
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 45,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 385
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 738
+        }
+      ]
+    }
+  }
+}

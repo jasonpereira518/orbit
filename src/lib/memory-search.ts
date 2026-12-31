@@ -28,6 +28,7 @@ import { contentTokens } from "@/lib/search-tokens";
 export type MemoryArmName = "lexical" | "semantic";
 
 export type RankedMemory = {
+  location?: import("./chat-evidence").PassageLocation;
   chunkId: string;
   sourceKind: string;
   sourceId: string;
@@ -42,6 +43,8 @@ export type RankedMemory = {
 };
 
 export type MemorySearchOptions = {
+  /** Chat retains V7 word boundaries independently of People and Radar. */
+  tokenize?: typeof contentTokens;
   query: string;
   embedding?: number[] | null;
   /** Only passages naming at least one of these people. */
@@ -104,7 +107,7 @@ async function lexicalArm(
   armLimit: number
 ): Promise<Array<{ id: string; snippet: string }>> {
   const db = await getDb();
-  const tokens = contentTokens(options.query);
+  const tokens = (options.tokenize ?? contentTokens)(options.query);
   // `websearch_to_tsquery` handles the phrase as written; the OR-expansion is what rescues a
   // question whose exact phrasing appears nowhere ("payments infrastructure" vs "payments").
   const tsquery = tokens.length
@@ -233,6 +236,8 @@ export async function searchMemories(
       contactIds: true,
       occurredAt: true,
       content: true,
+      contentHash: true,
+      sourceHash: true,
     },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -244,9 +249,14 @@ export async function searchMemories(
     const row = byId.get(id);
     if (!row) return [];
     const headline = headlines.get(id);
+    const start = headline ? Math.max(0,row.content.indexOf(headline.split(" ... ")[0].trim())) : 0;
     return [
       {
         chunkId: row.id,
+        ...(row.sourceHash ? {location: {
+          revision:row.sourceHash, chunkHash:row.contentHash, chunkIndex:row.chunkIndex,
+          start, length:Math.min(600,row.content.length-start),
+        }} : {}),
         sourceKind: row.sourceKind,
         sourceId: row.sourceId,
         chunkIndex: row.chunkIndex,

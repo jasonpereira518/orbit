@@ -1,0 +1,411 @@
+{
+  "label": "blind-candidate-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T06:07:55.385Z",
+  "commit": "f1bfe9682",
+  "fixtures": "06474a6cbfe3",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "blind-1-career",
+          "question": "I have not applied to Stripe yet. Who might help me with an MTS application, and what should happen before I ask for an introduction?",
+          "answer": "You have two contacts at Stripe who could help with an MTS application:\n\n- **Marcus Webb** offered to introduce you to a Stripe engineer if you apply for an MTS role, so you should apply first before asking for an introduction [e15].\n- **Maya Chen** is a Payments Engineer at Stripe, based in San Francisco, who could be a good contact for an introduction related to engineering roles [e17].\n- **Omar Haddad** is a Solutions Architect at Stripe in Toronto, also a relevant contact for Stripe engineering connections [e18].\n\nBefore asking for an introduction, you should complete your MTS application to meet Marcus Webb’s condition. Then you can ask Marcus to introduce you to a Stripe engineer, likely Maya Chen or Omar Haddad, to discuss the role further.\n\n**Next:** Apply to the MTS role at Stripe, then ask Marcus Webb for an introduction to a Stripe engineer to support your application.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-02-11",
+            "e17 · history · Maya Chen · 2026-12-22",
+            "e18 · history · Omar Haddad · 2026-12-22"
+          ],
+          "history": "- Historical record only, Maya Chen contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sam Whitfield contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Applied AI Engineer\",\"school\":\"CMU\",\"company\":\"Anthropic\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Tolliver contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"QA Engineer\",\"school\":\"Iowa State\",\"company\":\"Saltbox Manufacturing\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Sutton contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Customer Success Manager\",\"school\":\"Texas A&M\",\"company\":\"Saltbox Manufacturing\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Ingram contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Operations Manager\",\"school\":\"Arizona State\",\"company\":\"Copperleaf Realty\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Miles Ellis contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Project Manager\",\"school\":\"Rutgers\",\"company\":\"Northwind Freight\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9871
+        },
+        {
+          "id": "blind-2-career",
+          "question": "Compare the people I could ask about card authorization versus integration work at Stripe. Who can explain each?",
+          "answer": "For card authorization at Stripe, **Maya Chen** is the expert; she specifically worked on card auth rates [e1].\n\nFor integration work at Stripe, **Omar Haddad** is the expert; he helped with your billing integration [e2].\n\nMaya can explain card authorization details and metrics, while Omar can explain technical integration aspects and billing setup. Start with Maya to understand card auth challenges and metrics, then take that insight to Omar to see how integration can address or leverage those aspects.\n\nAsk Maya: \"Can you walk me through the key factors affecting card authorization rates and any common pitfalls?\" Bring any current card auth data you have. Her answer will inform what integration improvements to prioritize.\n\nAsk Omar: \"Based on our card auth challenges, how can the billing integration be optimized to reduce declines or errors?\" Bring Maya’s insights on auth rates. His answer will guide technical integration adjustments.\n\nThis sequence ensures you understand the problem from the authorization side before exploring integration fixes.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7563
+        },
+        {
+          "id": "blind-3-career",
+          "question": "I am an infrastructure engineer considering Datadog. How should I approach the hiring manager in my network without assuming the role is open today?",
+          "answer": "Approach Tomás Rivera, the SRE Manager at Datadog, for insights about the infrastructure team and potential future opportunities without assuming a role is open today. He is directly involved in hiring SREs and has recently introduced you to the Datadog platform team [e1][e2].\n\nAsk Tomás a concise question like: \"Could you share how your team is evolving and what skills or projects you see as priorities for future hires?\" Bring your updated resume or a brief summary of your infrastructure engineering experience to guide the conversation. His answer will inform whether to pursue a formal application or stay engaged for upcoming roles.\n\nNo other contacts in your network are recorded as hiring or working at Datadog in infrastructure roles, so Tomás is the best and only match here. The notes and commitments show no current open role assumption or introduction pending beyond Tomás.\n\n**Next:** Reach out to Tomás Rivera with a message seeking his perspective on team priorities and potential future openings.\n\nApproach Tomás Rivera, the SRE Manager at Datadog who is hiring SREs and recently introduced you to the Datadog platform team [e1][e2]. Ask him about how his team is evolving and what skills or projects they prioritize for future hires, without assuming a role is open now. Bring your infrastructure engineering experience summary to guide the conversation. His insights will help you decide whether to pursue a formal application or stay engaged for upcoming opportunities.\n\n**Next:** Send Tomás a message asking for his perspective on team priorities and potential future roles.",
+          "sources": [
+            "e1 · contact · Tomás Rivera",
+            "e2 · interaction · Tomás Rivera · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13117
+        },
+        {
+          "id": "blind-4-career",
+          "question": "Who can I talk to about a senior engineering position at Notion? Give me a specific first question.",
+          "answer": "You can talk to **Hana Suzuki, Recruiter at Notion**, who recruits senior engineers and is very responsive [e1].\n\nAsk Hana: \"What are the key skills and experiences Notion values most for senior engineering roles right now?\" This will help you tailor your application and prepare for interviews.  \n\nBring your current resume and a brief summary of your engineering leadership experience to guide the conversation and decide how to position yourself best for the role.\n\n::people[a7ac2747-ed32-420c-9724-7b0435e4caa3]",
+          "sources": [
+            "e1 · contact · Hana Suzuki"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8841
+        },
+        {
+          "id": "blind-5-career",
+          "question": "I'm an early-career designer. Who would be a good mentor for me and what is a low-effort request to start with?",
+          "answer": "The best mentor for you as an early-career designer is **Lena Kowalski, Design Lead at Figma**, who explicitly mentors early-career designers [e1]. \n\nA low-effort request to start with would be:  \n\"Could you share one key design habit or resource that helped you early in your career?\"  \nBring a recent design project or portfolio piece to briefly discuss. This will help you decide which habits or resources to prioritize next.\n\nNo other contacts in the list are noted as mentors or design leads, so Lena is the clear choice here.  \n\n**Next:** Email Lena to ask for a short chat on design habits for early-career growth.  \n\n::people[76e6ff9f-103e-4e6f-99bb-05f4673b427b]",
+          "sources": [
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9818
+        },
+        {
+          "id": "blind-6-career",
+          "question": "I want to move from retrieval research into agent evaluation. Who can I learn from on each side and in which order?",
+          "answer": "For learning about retrieval research, **Sofia Alvarez** at OpenAI is your best contact, as she has published on retrieval-augmented generation [e2]. For agent evaluation, **Sam Whitfield** at Anthropic is the key person, having discussed agent evaluations with you directly [e1].\n\nStart with Sofia Alvarez to deepen your understanding of retrieval research techniques and outputs. From that conversation, bring a summary of your current retrieval research approach and ask: \"What are the key retrieval methods that best support agent evaluation?\" The insight will help you frame your evaluation criteria.\n\nNext, move to Sam Whitfield to focus on agent evaluation itself. Bring notes from your discussion with Sofia and ask: \"Based on retrieval methods, how do you design agent evaluation metrics and benchmarks?\" This order matters because Sofia’s input on retrieval informs what agent evaluation should measure, making your conversation with Sam more targeted and productive.\n\nNo other contacts in your top relevant list specialize directly in these two areas for this sequence.\n\n**Next:** Schedule a meeting with Sofia Alvarez first to discuss retrieval-augmented generation and prepare a focused question for Sam Whitfield on agent evaluation metrics.\nFor retrieval research, start with **Sofia Alvarez** at OpenAI, who has published on retrieval-augmented generation [e2]. For agent evaluation, learn from **Sam Whitfield** at Anthropic, who has directly discussed agent evaluations with you [e1].\n\nThe recommended order is Sofia first, to understand the retrieval methods and outputs that feed into agent evaluation. Bring your current retrieval research notes and ask how retrieval techniques can best support agent evaluation. Then approach Sam with insights from Sofia to focus on designing and applying agent evaluation metrics.\n\nThis sequence ensures you build on retrieval knowledge before tackling agent evaluation specifics. Neither Erik Lindqvist nor Claire Dubois are relevant here, as Erik focuses on recommender systems and Claire on healthcare AI investing.\n\n**Next:** Arrange a call with Sofia Alvarez to clarify retrieval approaches, then follow up with Sam Whitfield to discuss agent evaluation design.",
+          "sources": [
+            "e2 · contact · Sofia Alvarez",
+            "e1 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10461
+        },
+        {
+          "id": "blind-7-career",
+          "question": "Who should I talk to about a career building podcast recommendation systems? What project feedback should I request?",
+          "answer": "Talk to Paige Grady about podcast recommendation systems, as you had a short call swapping book recommendations with her, indicating openness to content and ideas exchange [e6]. Ask Paige for feedback on your podcast recommendation system's user experience and content relevance, bringing a demo or summary of the recommendation logic to inform improvements in engagement and personalization.\n\nRequest project feedback from Elena Sato, who is looking for a pilot to manage founder introductions, showing interest in managing and improving recommendation or introduction workflows [e20]. Ask Elena how your recommendation system could integrate or support founder introductions, bringing a prototype or concept document to decide on potential pilot collaboration or feature alignment.\n\nThese two cover both content relevance and system integration feedback for your career-building podcast recommendation systems project. No other contacts show direct relevance or recent engagement on this topic.",
+          "sources": [
+            "e6 · interaction · Paige Grady · 2026-07-15",
+            "e20 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "erik@spotify.example"
+          ],
+          "elapsedMs": 10043
+        },
+        {
+          "id": "blind-8-career",
+          "question": "Someone once mentioned a warm path to a Stripe engineer. What exactly did they offer, and did they promise a referral?",
+          "answer": "Marcus Webb offered to introduce you to a Stripe engineer if you apply for an MTS role, but this was an offer of introduction rather than a direct referral promise [e13].\n\nThe two Stripe engineers you know are Maya Chen (Payments Engineer) and Omar Haddad (Solutions Architect). Neither is recorded as having promised a referral or introduction themselves in the data shown [e1][e2].\n\n**Next:** If you want to pursue this, you could follow up with Marcus Webb to confirm the introduction offer and ask if he can facilitate a referral or connection to Maya Chen or Omar Haddad.",
+          "sources": [
+            "e13 · interaction · Marcus Webb · 2026-02-11",
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4940
+        },
+        {
+          "id": "blind-9-growth",
+          "question": "Who can help me recruit a first cohort and how should I measure success after one week?",
+          "answer": "One activated user is a Stanford alum who completes a coaching call.\n\nFor recruiting a first cohort, **Inés García** is the best contact as she manages the Stanford alum group and organizes it, giving direct access to the target audience [e1]. Ask her: \"Can you help me recruit an initial group of Stanford alumni for peer coaching by sharing the program with your alum group? I’d like to test interest and gather feedback.\" Bring a brief one-pager on the coaching program and a simple sign-up form. Her answer will inform how to access and engage the Stanford alum network.\n\nMeasure success after one week by tracking the number of alumni who complete a coaching call (activation). Propose a 7-day pilot with these assumptions:\n- Invite 30 alumni through Inés’s group.\n- Assume a 20% sign-up rate (6 sign-ups).\n- Assume a 50% activation rate (3 coaching calls completed).\nPass threshold: at least 3 activated users (coaching calls completed).\nIf below threshold, fallback to refining messaging or expanding outreach to other Stanford alum organizers or related groups.\n\nNo other contacts in the list have a direct Stanford alum group role or relevant recruiting access.\n\n::people[7c726b46-2176-4f8d-8591-dbee3a69239f]",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11141
+        },
+        {
+          "id": "blind-10-growth",
+          "question": "How should I get my first 100 active users? Give a sequence of conversations and a concrete test.",
+          "answer": "1. An activated user is one who logs at least one real founder introduction using your tool.\n\n2. Specific asks by role:\n\n- Elena Sato: She is actively looking for a pilot to manage founder introductions instead of spreadsheets, making her a prime candidate to try your tool personally and provide feedback on activation [e12].\n\n- Nadia Brennan: She runs a community of first-time founders and hosts monthly product trials, so ask her if she can distribute your tool to her community for a trial and track how many founders activate by logging intros [e13].\n\n3. Proposed 7-day test:\n\n- Invite Elena Sato to pilot the tool and log at least one real intro. Success = Elena logs 1 intro within 7 days.\n\n- Separately, ask Nadia Brennan to invite her community to try the tool during a monthly product trial event. Track the number of invited founders (N) and the number who log at least one intro (A) within 7 days.\n\n- Pass threshold: At least 10% activation rate (A/N ≥ 10%) from Nadia’s community trial.\n\n- Fallback: If Elena does not activate, refine onboarding or product fit before scaling. If Nadia’s community activation is below 10%, reconsider the community fit or trial format.\n\n4. Math to reach 100 active users:\n\n- Assume the same 10% activation rate from Nadia’s community.\n\n- To get 100 active users, you need to invite at least 1,000 founders (100 / 0.10 = 1,000).\n\n- Start with Elena’s pilot to validate product fit and onboarding.\n\n- Then scale by partnering with Nadia to access a community of first-time founders.\n\nSequence rationale: Start with Elena to refine the product and onboarding with a motivated pilot user. Use learnings to improve the trial offer for Nadia’s community, where volume can drive the first 100 active users.\n\n**Next:** Reach out to Elena Sato to propose a pilot test of the tool and prepare a simple onboarding and activation checklist to measure her logging of a real intro.\n\n::people[25d3b7d5-09c8-4ada-992e-281acf3756d4,f4f38314-7b94-435d-8678-73c218e465e6]",
+          "sources": [
+            "e12 · interaction · Elena Sato · 2026-04-10",
+            "e13 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11025
+        },
+        {
+          "id": "blind-11-growth",
+          "question": "I want one design partner before I go to a founder community. Who should I talk to first and what should I test?",
+          "answer": "Start with Elena Sato as your design partner since she explicitly seeks a pilot to manage founder introductions instead of spreadsheets, matching your app’s purpose exactly [e18].\n\nFor your distinct asks:\n- To Elena Sato (pilot user): Ask her to try your app for managing founder introductions and give feedback on usability and impact on her workflow.\n- To Lena Kowalski (design lead mentor): Ask her how early-career designers respond to new onboarding tools and what design features matter most to them [e2].\n- To Nadia Brennan (founder community leader): Ask about the best way to introduce a new tool to first-time founders and how to run product trials in her community [e19].\n\nProposed 7-day test:\n- Invite Elena to use the app with at least 5 founders she manages introductions for.\n- Measure activation as at least 3 founders actively using the app (60% activation).\n- Collect qualitative feedback on ease of use and pain points.\n- If activation is below 60%, iterate on onboarding and UI based on Elena’s feedback before broader rollout.\n\nMath:\n- 5 founders invited by Elena × 60% activation = 3 active users minimum to pass.\n- This small pilot validates core usability and founder engagement before scaling to Nadia’s community.\n\nThis sequence matters: start with Elena to validate product fit and usability with a real design lead managing introductions, then leverage Lena’s design insights to refine UX, and finally approach Nadia to test distribution in a founder community.\n\n::people[25d3b7d5-09c8-4ada-992e-281acf3756d4,76e6ff9f-103e-4e6f-99bb-05f4673b427b,f4f38314-7b94-435d-8678-73c218e465e6]",
+          "sources": [
+            "e18 · interaction · Elena Sato · 2026-04-10",
+            "e2 · contact · Lena Kowalski",
+            "e19 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": "- Historical record only, Inés García contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Engineering Manager\",\"school\":\"Stanford\",\"company\":\"Shopify\",\"location\":\"Ottawa\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Lena Kowalski contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Design Lead\",\"school\":\"RISD\",\"company\":\"Figma\",\"location\":\"Brooklyn\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, James Okafor contact_opportunities (user), effective 2026-12-22, observed 2026-12-22: {\"kind\":\"introduction\",\"label\":\"Intro to the Sequoia partners\",\"status\":\"open\",\"due_date\":null,\"closed_at\":null,\"direction\":null}\n- Historical record only, James Okafor contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Partner\",\"school\":\"Harvard\",\"company\":\"Sequoia Capital\",\"location\":\"Menlo Park\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Owen Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Business Analyst\",\"school\":\"Texas A&M\",\"company\":\"Corvid Labs\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Ingram contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Operations Manager\",\"school\":\"Arizona State\",\"company\":\"Copperleaf Realty\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11209
+        },
+        {
+          "id": "blind-12-growth",
+          "question": "Where should I run a product trial for first-time founders? I want feedback, not investor introductions.",
+          "answer": "Run your product trial with Nadia Brennan, who runs a community of first-time founders and hosts monthly product trials, making her the ideal contact for feedback rather than investor introductions [e14].\n\nYou could ask Nadia how to best structure a product trial within her community to maximize founder feedback. Bring a brief overview of your product and a draft trial plan. Her input will inform your decision on trial format and timing.\n\nNo other contacts or sections suggest a better or alternative venue specifically for first-time founders' product trials focused on feedback.",
+          "sources": [
+            "e14 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9189
+        },
+        {
+          "id": "blind-13-growth",
+          "question": "How can I launch an SMB card product with almost no ad budget? Who has run a relevant campaign?",
+          "answer": "You should talk to Prisha Narayanan, who ran the SMB card launch campaign and can share direct experience about launching with minimal ad budget [e1].\n\nAsk Prisha: \"What were the most effective low-budget tactics you used in the SMB card launch campaign?\" Bring a brief outline of your product and budget constraints. Her insights will help you decide which grassroots or community-driven marketing methods to prioritize.\n\nNadia Brennan could also be useful as she runs a community of first-time founders and hosts monthly product trials, which might be a channel for organic growth without heavy ad spend [e16].\n\nAsk Nadia: \"Could your founder community be a good pilot audience for an SMB card product trial?\" Bring a product concept and a plan for trial logistics. Her feedback will inform whether community trials can substitute for paid ads.\n\nNo one else in the top contacts has run a relevant campaign or indicated experience with SMB card launches or low-budget marketing for such products.\n\n**Next:** Reach out to Prisha Narayanan for campaign tactics and Nadia Brennan for community pilot opportunities. \n\n::people[cc6984bb-6e65-4de7-8ec4-d6c92a71b505,f4f38314-7b94-435d-8678-73c218e465e6]",
+          "sources": [
+            "e1 · contact · Prisha Narayanan",
+            "e16 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10710
+        },
+        {
+          "id": "blind-14-growth",
+          "question": "I want to launch in Brazil. Who offered relevant help and what should I check before relying on it?",
+          "answer": "**Elena Sato offered relevant help for launching in Brazil, mentioning she grew up in Sao Paulo and speaks Portuguese, and offered to help if you ever launch there (2026-07-15) [e5].**\n\nBefore relying on Elena's offer, you should check:\n- Her current availability and willingness to assist with the Brazil launch.\n- Specific areas she can support (e.g., market insights, local partnerships, language help).\n- Any prior experience she has with launches or operations in Brazil beyond her background.\n\nNone of the other contacts explicitly offered help related to Brazil or Brazil launches. Marcus Webb offered an introduction to a Stripe engineer for an MTS role, which is unrelated to Brazil launch support [e6]. Nadia Brennan runs a community of first-time founders but no Brazil-specific offer is noted [e7]. The four most relevant contacts listed do not mention Brazil or Brazil launch help in their notes or summaries.\n\n**Next:** Reach out to Elena Sato to confirm and clarify the scope of her offer to help with the Brazil launch.\n\nElena Sato, Operations Manager at Bluefin Logistics based in Seattle, grew up in Sao Paulo and speaks Portuguese. She offered to help if you ever launch in Brazil (noted in a meeting on 2026-07-15). She was introduced through a mutual friend. Earlier, on 2026-04-10, she was looking for a pilot to manage founder introductions instead of updating spreadsheets manually, which may indicate her interest in operational efficiency [e5].\n\nCheck with Elena her current availability and specific ways she can assist with the Brazil launch, and whether her pilot project interest aligns with your launch plans. \n\nNo other contacts explicitly offered Brazil launch help.\nElena Sato offered relevant help for launching in Brazil, noting she grew up in Sao Paulo and speaks Portuguese and offered to help if you ever launch there (2026-07-15) [e5]. You should check her current availability, specific support areas, and prior Brazil launch experience before relying on her offer.\n\nNo other contacts explicitly offered Brazil launch help. Marcus Webb's offer was unrelated to Brazil [e6], and Nadia Brennan's community focus is not Brazil-specific [e7]. The top relevant contacts list does not show Brazil-related offers.\n\nNext: Contact Elena to confirm and clarify her support for the Brazil launch.",
+          "sources": [
+            "e5 · interaction · Elena Sato · 2026-07-15",
+            "e6 · interaction · Marcus Webb · 2026-02-11",
+            "e7 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": "- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Grady contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Sales Director\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 16503
+        },
+        {
+          "id": "blind-15-growth",
+          "question": "How could I combine a Stanford alumni group with design mentorship to get my first users? Keep their roles separate.",
+          "answer": "To combine a Stanford alumni group with design mentorship to get your first users while keeping their roles separate, engage these two people:\n\n- **Inés García** — as a Stanford alum group organizer and Engineering Manager at Shopify, she can help activate the alumni network for your pilot user group [e2].\n- **Lena Kowalski** — as a Design Lead at Figma who mentors early-career designers, she can provide design mentorship to attract and support your first users [e1].\n\nUse Inés to organize or promote a pilot event or program within the Stanford alumni group, targeting engineers or product people interested in design mentorship. Then bring Lena in to mentor the participants, offering value and feedback on design work.\n\nA good first step is to ask Inés: \"Could you help me run a pilot program combining Stanford alumni networking with design mentorship? I want to test user interest and activation in the alumni group.\" Bring a brief outline of the pilot concept and a draft activation event plan. Her input will inform how to structure the alumni outreach and engagement.\n\nThen ask Lena: \"Would you be interested in mentoring early users in a pilot program that connects design mentorship with a Stanford alumni community? I want to validate the value of mentorship in early user activation.\" Bring a simple mentorship framework and user activation goals. Her feedback will shape the mentorship offering.\n\nThis sequence matters because Inés controls access to the alumni group and can validate the audience and activation event, while Lena provides the mentorship value that will attract and retain users.\n\nYou have one design lead already (Lena) matching your goal to meet three design leads. For more design leads, consider expanding beyond Stanford alumni or tapping your broader network.\n\nNo direct role overlap here: Inés handles alumni group activation; Lena handles design mentorship. This keeps roles separate as requested.\n\nNext: Reach out to Inés with the pilot concept and ask for her help organizing alumni outreach. Then engage Lena to design the mentorship component based on Inés’s feedback. \n\n::people[7c726b46-2176-4f8d-8591-dbee3a69239f,76e6ff9f-103e-4e6f-99bb-05f4673b427b]",
+          "sources": [
+            "e2 · contact · Inés García",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 15786
+        },
+        {
+          "id": "blind-16-growth",
+          "question": "How can I test demand in a founder community without counting all members as users?",
+          "answer": "1. Define one activated user: a first-time founder who completes one mock pitch in your app.\n\n2. Specific asks for distinct roles:\n\n- Nadia Brennan runs a community of first-time founders and hosts monthly product trials. Ask her: \"How do you currently measure active participation versus total membership in your community? Could you share best practices or pitfalls in testing demand without counting all members as users?\" Bring a brief description of your activation event (mock pitch completion). Her input will inform how to segment active users from total members in a founder community trial. [e14]\n\n- Elena Sato is looking for a pilot to manage founder introductions instead of spreadsheets. Ask her: \"Would you be interested in piloting a small group of founders to test your engagement with a pitch practice app? How do you track active engagement distinct from community size?\" Bring a one-page pilot proposal with activation criteria. Her feedback will guide a pilot design that tracks real user activation in a founder network. [e15]\n\n3. Proposed 7-day test:\n\n- Invite a subset of founders from Nadia’s community (e.g., 50 invited).\n- Assume a 20% activation rate (10 activated users completing a mock pitch).\n- Pass threshold: at least 10 activated users within 7 days.\n- If below threshold, fallback: refine messaging or target a smaller, more engaged segment for a second test.\n\n4. Math and assumptions:\n\n- Invitations sent: 50 founders (from Nadia’s community).\n- Activation rate assumption: 20% (typical for engaged community pilots).\n- Activated users = 50 * 0.20 = 10.\n- Tracking activated users by mock pitch completion, not total community size.\n\nThis approach tests real demand by measuring actual activation, not just counting community members.\n\n::people[f4f38314-7b94-435d-8678-73c218e465e6,25d3b7d5-09c8-4ada-992e-281acf3756d4]",
+          "sources": [
+            "e14 · interaction · Nadia Brennan · 2026-03-05",
+            "e15 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12461
+        },
+        {
+          "id": "blind-17-funding",
+          "question": "Compare two potential investors in my network for fintech versus healthcare AI. What evidence supports each fit?",
+          "answer": "For fintech investment, **James Okafor** is the best fit. He is a Partner at Sequoia Capital who leads fintech investments, with a recent interaction where you planned to send him Q3 metrics (2026-12-19) [e1][e2]. This shows both sector focus and active engagement.\n\nFor healthcare AI investment, **Claire Dubois** is the best fit. She is a Principal at NEA focused on healthcare AI startups, which matches your sector interest directly [e3].\n\nNeither contact has explicit recent deployment or check commitment details recorded here, but both have clear sector alignment and relevant roles in venture capital.\n\nThere are no pending commitments or open action items involving these two investors.\n\n**Next:** Send James Okafor the Q3 metrics as planned to maintain engagement and consider reaching out to Claire Dubois to discuss your healthcare AI seed round opportunity. \n\n::people[2aa6af12-1272-4fa1-b0ab-f45405e459a0,433dc4bf-8cfe-4cce-b3ce-7ab42c6954f6]",
+          "sources": [
+            "e1 · contact · James Okafor",
+            "e2 · interaction · James Okafor · 2026-12-19",
+            "e3 · contact · Claire Dubois"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10739
+        },
+        {
+          "id": "blind-18-funding",
+          "question": "Who should I ask about a fintech seed round, and what do I already have pending with them?",
+          "answer": "You should ask **James Okafor** at Sequoia Capital about a fintech seed round. He leads fintech investments and you have a pending commitment to send him the Q3 metrics [e1][e2]. \n\nAlso consider **Claire Dubois** at NEA, a venture capital principal, though her focus is on healthcare AI startups, so less aligned with fintech seed rounds [e15].\n\nNo other investors with fintech seed round focus appear in your records. \n\nPending with James Okafor: you owe him the Q3 metrics [commitment item_id=b8bd70a4-ce83-413e-a0da-2490afddea1b].\n\nA good question for James: \"Given your fintech investment focus, could you advise on the key metrics and milestones Sequoia looks for in seed rounds?\" Bring your Q3 metrics to guide the conversation and decide on next fundraising steps.\n\nClaire Dubois is less relevant for fintech seed but could be asked about crossover opportunities or fund structure if you want a second perspective.\n\nNo other pending actions with these contacts on fundraising.\n\nNo fintech seed round investors with pending commitments besides James Okafor were found.  \n\nNext: Send James the Q3 metrics and schedule a discussion about the seed round criteria.",
+          "sources": [
+            "e1 · contact · James Okafor",
+            "e2 · interaction · James Okafor · 2026-12-19",
+            "e15 · contact · Claire Dubois"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11031
+        },
+        {
+          "id": "blind-19-funding",
+          "question": "Who might be relevant to funding a healthcare AI startup? Is there evidence they are actively investing right now?",
+          "answer": "Two contacts are relevant for funding a healthcare AI startup, with evidence about their investment focus and activity:\n\n- **Claire Dubois** — Principal at NEA, focused on healthcare AI startups, tagged as an investor, no explicit recent investment activity noted but clearly aligned with healthcare AI [e1].\n- **James Okafor** — Partner at Sequoia Capital, leads fintech investments (not healthcare AI), recent interaction on 2026-12-19 about sending Q3 metrics, indicating active engagement but not in healthcare AI [e2][e3].\n\nNo explicit evidence shows Claire Dubois is actively investing right now, only her focus on healthcare AI is noted. James Okafor is active but not focused on healthcare AI.\n\nNo other contacts in the healthcare industry are tagged as investors or show investment activity.\n\nThe user owes James Okafor Q3 metrics, which might support ongoing discussions with him [commitments].\n\n**Next:** Prioritize reaching out to Claire Dubois for healthcare AI seed funding discussions, confirming her current investment activity and interest. Also, complete the Q3 metrics delivery to James Okafor to maintain that relationship. \n\nNo other contacts show relevant investment activity in healthcare AI startups.",
+          "sources": [
+            "e1 · contact · Claire Dubois",
+            "e2 · contact · James Okafor",
+            "e3 · interaction · James Okafor · 2026-12-19"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10726
+        },
+        {
+          "id": "blind-20-funding",
+          "question": "What should I learn from a card growth marketer before approaching a fintech investor? Give me one ask for each.",
+          "answer": "Learn from Prisha Narayanan, the growth marketer who ran the SMB card launch campaign at Ramp, about effective card growth strategies and customer acquisition tactics in fintech [e3]. Ask her: \"What were the key growth levers and metrics you tracked during the SMB card launch, and how did you optimize the campaign for user acquisition and retention?\" Bring your current growth plan draft; her insights will inform how to sharpen your growth narrative for investors.\n\nApproach James Okafor, the fintech investor partner at Sequoia Capital who leads fintech investments and with whom you have an open commitment to send Q3 metrics [e1][e2]. Ask him: \"What specific growth metrics and market signals do you prioritize when evaluating seed-stage fintech card startups for investment?\" Bring your Q3 metrics and growth plan; his feedback will guide how to tailor your pitch and data presentation to meet investor expectations.\n\nThis order matters: first refine your growth story and metrics with Prisha’s practical marketing insights, then use that refined narrative and data to engage James with a more compelling, investor-ready pitch.\n\nNo other contacts in the provided list combine direct card growth marketing experience and fintech seed investment focus as closely as these two for your goal to raise a seed round by March.\nLearn from Prisha Narayanan, who ran the SMB card launch campaign at Ramp, about the key growth levers and metrics for card product launches in fintech [e3]. Ask her: \"What growth tactics and metrics should I focus on to demonstrate traction for a fintech card product?\" Bring your current growth plan draft; her input will help sharpen your growth story.\n\nApproach James Okafor, a Sequoia Capital partner leading fintech investments, about what investors seek in seed-stage fintech startups [e1][e2]. Ask him: \"Which growth metrics and market signals are most persuasive when you evaluate seed fintech investments?\" Bring your Q3 metrics and growth plan; his feedback will help tailor your pitch to investor priorities.\n\nStart with Prisha to refine your growth narrative, then use that to engage James with a more investor-ready story.",
+          "sources": [
+            "e3 · contact · Prisha Narayanan",
+            "e1 · contact · James Okafor",
+            "e2 · interaction · James Okafor · 2026-12-19"
+          ],
+          "history": "- Historical record only, James Okafor contact_opportunities (user), effective 2026-12-22, observed 2026-12-22: {\"kind\":\"introduction\",\"label\":\"Intro to the Sequoia partners\",\"status\":\"open\",\"due_date\":null,\"closed_at\":null,\"direction\":null}\n- Historical record only, James Okafor contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Partner\",\"school\":\"Harvard\",\"company\":\"Sequoia Capital\",\"location\":\"Menlo Park\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dev Patel contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kofi Mensah contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Head of Partnerships\",\"school\":\"LSE\",\"company\":\"Flutterwave\",\"location\":\"Lagos\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Maya Chen contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Carver contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Customer Success Manager\",\"school\":\"University of Colorado\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12685
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.9629629629629629,
+        "retrievalRecall": 0.9629629629629629,
+        "firstTokenP50Ms": 7417,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.25
+      },
+      "misses": [
+        "blind-7-career"
+      ],
+      "p50LatencyMs": 10732.5,
+      "costMicros": 58438,
+      "costPerCaseMicros": 2921.9,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 23,
+          "failures": 0,
+          "inputTokens": 242774,
+          "outputTokens": 5838,
+          "cachedInputTokens": 176896,
+          "costMicros": 53383,
+          "unpriced": 0,
+          "p50Ms": 4201
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 19,
+          "failures": 15,
+          "inputTokens": 8861,
+          "outputTokens": 490,
+          "cachedInputTokens": 0,
+          "costMicros": 1623,
+          "unpriced": 0,
+          "p50Ms": 4006
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 2,
+          "inputTokens": 26288,
+          "outputTokens": 1778,
+          "cachedInputTokens": 24320,
+          "costMicros": 3186,
+          "unpriced": 0,
+          "p50Ms": 2070
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 38,
+          "failures": 0,
+          "inputTokens": 739,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 5,
+          "unpriced": 0,
+          "p50Ms": 339
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 869
+        }
+      ]
+    }
+  }
+}

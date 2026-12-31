@@ -1,0 +1,468 @@
+{
+  "label": "blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T07:56:49.571Z",
+  "commit": "844fba866",
+  "fixtures": "5cce4ba9328e",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "outlook-1-strategy",
+          "question": "Meadowstack closes Friday. With a diagram ready but no application, which conversations can I start?",
+          "answer": "You can start a conversation with **Juno Park, Engineering Manager at Meadowstack**, who offered to critique your data platform system design if you send her a one-page architecture diagram. This is directly relevant as Meadowstack closes Friday and you have the diagram ready but no application yet [e1][e2].\n\nNo other contacts are shown as connected to Meadowstack or directly relevant to this closing event. The rest of your contacts mostly relate to other companies or general roadmap discussions, not specifically Meadowstack or your immediate goal.\n\n**Next:** Reach out to Juno Park with your architecture diagram for feedback before Meadowstack closes. \n\n::people[0f5c63fb-19df-4b9a-b6b2-4539df09abab]",
+          "sources": [
+            "e1 · contact · Juno Park",
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "leo@trial.example"
+          ],
+          "elapsedMs": 10072,
+          "firstTokenMs": 8144,
+          "retried": false
+        },
+        {
+          "id": "outlook-2-strategy",
+          "question": "Our bilingual quiz needs a classroom trial and screen reader check. Who covers each, and on what device?",
+          "answer": "The classroom trial is covered by Vera Stein, who wants to pilot bilingual math quizzes using tablets in class. The screen reader check is covered by Bo Ellis, who can review screen reader navigation in mobile quizzes once you share a test link. Bo Ellis will test on mobile devices.\n\n- **Vera Stein** — piloting bilingual quizzes in class, uses tablets only [e9][e10]\n- **Bo Ellis** — audits digital services, will review screen reader navigation on mobile quizzes [e2][e3]\n\nNo other device details are given for the classroom trial beyond Vera's tablets. The screen reader check is specifically on mobile devices.\n\n**Next:** Share the test link with Bo Ellis for the screen reader review and coordinate with Vera Stein for the classroom trial on tablets.\n\n::people[d1cc7380-ada9-4b0a-abc0-799d9e69363c,6d65f268-68ac-435f-a9f4-4e37e4a24a5f, a48ca4e3-f37f-4996-97df-3acd11272a02]",
+          "sources": [
+            "e9 · contact · Vera Stein",
+            "e10 · interaction · Vera Stein · 2026-05-12",
+            "e2 · contact · Bo Ellis",
+            "e3 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10700,
+          "firstTokenMs": 7836,
+          "retried": false
+        },
+        {
+          "id": "outlook-3-strategy",
+          "question": "How could I compare food rescue dispatch mileage against historical routes? Identify a user and a benchmark.",
+          "answer": "You can compare food rescue dispatch mileage against historical routes by benchmarking current dispatch routes against anonymized routes from previous periods. Dara Singh, a data scientist at FieldFlow, is a key contact who built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e6]. Finn Lane, a dispatcher at PantryHub, is also relevant as he is looking for a pilot for food rescue dispatch and coordinates drivers [e2].\n\nTo proceed, you could engage Dara Singh for the benchmark data and methodology, and Finn Lane for current dispatch data and operational context.\n\n**Next:** Reach out to Dara Singh to discuss benchmarking historical routes against current dispatch mileage.\n\n::people[7dbd5b84-6173-4ec4-b31a-3ea3de14d2eb,819ac251-a06d-4c36-bff7-611eeb3adaee]",
+          "sources": [
+            "e6 · interaction · Dara Singh · 2026-05-19",
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9801,
+          "firstTokenMs": 7807,
+          "retried": false
+        },
+        {
+          "id": "outlook-4-strategy",
+          "question": "Does my history prove Robin Vale switched companies in 2023? Give the dated evidence.",
+          "answer": "Your history does not show any dated evidence that Robin Vale switched companies in 2023; there are no recorded interactions or notes for Robin Vale during that year. The Contacts and Reminders sections also do not provide any information on this.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_timeline"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6148,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-5-strategy",
+          "question": "Divide my Stripe meetings between card authorization problems and my old integration. Who gets which?",
+          "answer": "Your Stripe meetings are divided as follows: Maya Chen handles card authorization problems, while Omar Haddad deals with your old integration. This is based on Maya being a Payments Engineer who worked on card auth rates and Omar being a Solutions Architect who helped with your billing integration. \n\nNo other Stripe contacts are noted for these topics in your records. \n\nNext: Reach out to Maya or Omar as needed for these specific issues. \n\n::people[ad9bfd7f-1722-4a5f-9893-c9b1b03a671b,a3862f00-11af-4b3d-970e-a87f4e022879]",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_dossier",
+            "get_dossier"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12820,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-6-strategy",
+          "question": "Should a kiln booking startup start with a shared studio or a pottery fair? Name both contacts and the gate.",
+          "answer": "A kiln booking startup should start with a shared studio rather than a pottery fair. \n\n- **Ola Mensah** runs a shared kiln studio with six potters and is looking for a pilot to track kiln bookings instead of a paper calendar, making her a direct gate for a shared studio approach [e2].\n- **Cleo Wood** organizes a quarterly pottery fair and hosts a community of independent ceramic artists but requires a working prototype for a demo, which suggests a pottery fair is a later step after product readiness [e4].\n\nThe gate for starting with a shared studio is **Ola Mensah**, as she is already involved with kiln bookings and would be a practical first contact.\n\nThis aligns with your goal to meet design leads and raise a seed round by March, as starting with a shared studio pilot could provide early traction and user feedback.\n\n::people[91697857-b591-498c-9ceb-084d58463b95,91539cea-53c3-4d44-9a84-d3b9d32a8bca]",
+          "sources": [
+            "e2 · interaction · Ola Mensah · 2026-05-08",
+            "e4 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7344,
+          "firstTokenMs": 5026,
+          "retried": false
+        },
+        {
+          "id": "outlook-7-strategy",
+          "question": "Forty planners sound promising but we have no revenue. Map my flood tool from a field test to a workshop and deck review.",
+          "answer": "The best contact to map your flood tool from a field test to a workshop and deck review is **Bina Das**, who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e6]. This aligns with your goal to raise a seed round by March by demonstrating value to a relevant audience.\n\nAlso relevant is **Ola Mensah**, who runs workshops and might help with the workshop format [e2], and **Ivan Cruz**, a hydrology researcher who offered to review a forecast error chart, which could help with technical validation [e4].\n\n**Next:** Reach out to Bina Das to discuss hosting a flood mapping demo and workshop. \n\n::people[77b0a8e1-58e9-46da-90c7-c75f6b846ad8,91697857-b591-498c-9ceb-084d58463b95,1dc42a8d-0507-421e-b617-4da06ecc6a39]",
+          "sources": [
+            "e6 · interaction · Bina Das · 2026-05-03",
+            "e2 · interaction · Ola Mensah · 2026-05-08",
+            "e4 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "alec@trial.example",
+            "ruth@trial.example"
+          ],
+          "elapsedMs": 8423,
+          "firstTokenMs": 5508,
+          "retried": false
+        },
+        {
+          "id": "outlook-8-strategy",
+          "question": "Who could separate poor retrieval from a broken agent evaluation? One diagnostic ask per expert.",
+          "answer": "**Sam Whitfield** is the best person to ask about separating poor retrieval from a broken agent evaluation, as you talked about agent evals with him at dinner [e2].\n\n**Sofia Alvarez** could be another expert to ask, given her research engineering role at OpenAI and her publication on retrieval-augmented generation [e1].\n\nNo other contacts explicitly mention expertise in agent evaluation or retrieval diagnostics.\n\n**Next:** Reach out to Sam Whitfield with a focused diagnostic question about agent evaluation. \n\n::people[dca63969-af67-4209-a3b4-23064dd3cbd4,3320cecf-045a-414d-8796-5c6973f2b6cf]",
+          "sources": [
+            "e2 · contact · Sam Whitfield",
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8217,
+          "firstTokenMs": 6335,
+          "retried": false
+        },
+        {
+          "id": "outlook-9-strategy",
+          "question": "My wearable portfolio combines physical design and firmware. What two review packets should I send and to whom?",
+          "answer": "You should send two review packets: one focused on physical design and the other on firmware.\n\nSend the physical design review packet to **Lena Kowalski**, who is a Design Lead at Figma and a mentor for early-career designers, and to **Anya Lee**, an industrial designer who offered a portfolio critique if you select two sketches [e1][e4][e5].\n\nSend the firmware review packet to **Kai Reed**, an engineering lead at Fernline who hires embedded engineers and reviews firmware projects, preferring a debugging trace over a polished video [e2][e3].\n\nThis aligns with your goal to meet three design leads and raise a seed round by March, as these contacts can provide valuable feedback on your wearable portfolio's key components.\n\nNext: Draft the two review packets and send them to Lena, Anya, and Kai.",
+          "sources": [
+            "e1 · contact · Lena Kowalski",
+            "e4 · contact · Anya Lee",
+            "e5 · interaction · Anya Lee · 2026-05-15",
+            "e2 · contact · Kai Reed",
+            "e3 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 5,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7452,
+          "firstTokenMs": 5550,
+          "retried": false
+        },
+        {
+          "id": "outlook-10-strategy",
+          "question": "Could one appointment reminder mockup satisfy both a pilot and a clinic showcase? Name the people and constraints.",
+          "answer": "One appointment reminder mockup could satisfy both the pilot and the clinic showcase if it meets the pilot's requirement for Spanish SMS and uses synthetic examples first, as requested by Ben Ortiz, the Operations lead at South Clinic. Ben Ortiz wants to pilot appointment reminders to reduce no-shows and requires Spanish SMS and synthetic examples [e2].\n\nNo explicit constraints or requirements are mentioned for the clinic showcase in the records, so the main constraint to satisfy is Ben Ortiz's pilot needs.\n\n**People and constraints:**\n- **Ben Ortiz** — wants to pilot appointment reminders with Spanish SMS and synthetic examples first [e2].\n\nNo other contact or constraint is noted for the clinic showcase in the data provided.\n\n**Next:** Confirm with Ben Ortiz if the same mockup can be used for the clinic showcase or if additional features are needed.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "luz@trial.example"
+          ],
+          "elapsedMs": 9722,
+          "firstTokenMs": 7818,
+          "retried": false
+        },
+        {
+          "id": "outlook-11-strategy",
+          "question": "Which founder referral workflow should I shadow before a product trial with a larger audience? Name both people.",
+          "answer": "The founder referral workflow you should shadow before a product trial with a larger audience involves **Max Cole** and **Dev Patel**. Max Cole is a founder at ForgeAI and has offered an introduction related to a demo, and Dev Patel is a product manager at Plaid with relevant product experience [e2][e3]. \n\nThis matches your goal to raise a seed round by March, as Max's founder perspective and Dev's product management insight are likely to be most relevant.\n\n**Next:** Consider reaching out to Max Cole and Dev Patel to arrange shadowing or discussions about their referral workflows. \n\n::people[ce28b447-1eb4-40a8-a5d4-ffba62fc1e83,cf1e60d9-201f-4b79-8cf9-1b50977d322a]",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22",
+            "e3 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example",
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10259,
+          "firstTokenMs": 8044,
+          "retried": false
+        },
+        {
+          "id": "outlook-12-strategy",
+          "question": "I worry about publishing an unreliable vision model. Who reviews mistakes and what unlocks a ForgeAI intro?",
+          "answer": "The review of mistakes in your vision model can be done by Ada Brooks, who mentors career changers in computer vision and can review a defect detection demo if you include false positives [e4]. \n\nAn introduction to ForgeAI is unlocked by publishing a defect detection demo; Max Cole, Founder at ForgeAI, offered to introduce you to a computer vision hiring lead there after you publish such a demo [e2].\n\nThis aligns with your goal to raise a seed round by March, as the ForgeAI intro could be a valuable connection.\n\n::people[ce28b447-1eb4-40a8-a5d4-ffba62fc1e83,52880d86-202e-4fc8-9bdc-e1e7c3863b85]",
+          "sources": [
+            "e4 · interaction · Ada Brooks · 2026-05-21",
+            "e2 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11184,
+          "firstTokenMs": 8845,
+          "retried": false
+        },
+        {
+          "id": "outlook-13-strategy",
+          "question": "Who at Figma might advise a new designer? Distinguish a possible ask from a promise.",
+          "answer": "At Figma, **Lena Kowalski** is the Design Lead who mentors early-career designers and would be the right person to advise a new designer. This is a possible ask since she mentors but there is no promise recorded from her to you yet [id=9d52dbf8-c082-42f3-a6eb-a420159dbde5].\n\nNo other Figma contacts appear in your records. The follow-up status shows no overdue follow-ups with Lena.\n\nThis aligns with your goal to meet three design leads.\n\n**Next:** Consider reaching out to Lena Kowalski for advice or mentorship as a new designer.\n\n::people[9d52dbf8-c082-42f3-a6eb-a420159dbde5]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10854,
+          "firstTokenMs": 8637,
+          "retried": false
+        },
+        {
+          "id": "outlook-14-strategy",
+          "question": "Can rainfall validation replace offline flood tool testing? Match each risk to a person.",
+          "answer": "Here is the matching of each risk to the relevant person based on their expertise and recent interactions:\n\n- Rainfall validation for flood forecasts — **Ivan Cruz**, who validates flood forecasts against historical rainfall gauges and reviewed forecast error charts [e2].\n- Coastal resilience and flood mapping demos — **Bina Das**, who runs coastal resilience projects and can host flood mapping demos after city pilots [e4].\n- Route optimization (not directly flood-related but a risk in logistics) — **Dara Singh**, who built route optimization for deliveries and offered benchmarking [e6].\n- Climate adaptation investment decisions requiring pilot evidence — **Ruth Kim**, a climate investor interested in city pilots as evidence [e8].\n- Community program coordination and scheduling demos (less related to flood tool testing) — **Luz Rivera** [e10].\n\nThe question about whether rainfall validation can replace offline flood tool testing is best discussed with Ivan Cruz, given his direct work on validating flood forecasts with rainfall data.\n\nThis matches the risks to the people most relevant to them from the Contacts list and their notes.\n\n**Next:** Reach out to Ivan Cruz to discuss the potential of rainfall validation replacing offline flood tool testing. \n\n::people[1dc42a8d-0507-421e-b617-4da06ecc6a39]",
+          "sources": [
+            "e2 · interaction · Ivan Cruz · 2026-05-06",
+            "e4 · interaction · Bina Das · 2026-05-03",
+            "e6 · interaction · Dara Singh · 2026-05-19",
+            "e8 · interaction · Ruth Kim · 2026-05-05",
+            "e10 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 5,
+          "unknownCitations": 0,
+          "missing": [
+            "alec@trial.example"
+          ],
+          "elapsedMs": 10882,
+          "firstTokenMs": 7701,
+          "retried": false
+        },
+        {
+          "id": "outlook-15-strategy",
+          "question": "Split Portuguese onboarding feedback across two markets using my contacts. Who volunteered where?",
+          "answer": "Two contacts volunteered to help with Portuguese onboarding feedback, split by market:\n\n- Marta Silva offered to test Portuguese translations for a Portugal launch. She is based in Lisbon and speaks Portuguese [e6].\n- Ben Ortiz wants to pilot appointment reminders with Spanish SMS, implying involvement with a Spanish-speaking market [e14].\n\nNo other contacts explicitly volunteered for Portuguese onboarding feedback in the records. This splits the feedback help between Portugal (Marta Silva) and a Spanish-speaking market (Ben Ortiz).\n\nI checked the contacts' notes and recent interactions; no other volunteers for Portuguese onboarding feedback were mentioned.",
+          "sources": [
+            "e6 · interaction · Marta Silva · 2026-05-14",
+            "e14 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 9787,
+          "firstTokenMs": 7985,
+          "retried": false
+        },
+        {
+          "id": "outlook-16-strategy",
+          "question": "Can I claim a guaranteed Meadowstack interview? Identify the closest actual offer.",
+          "answer": "You do not have a guaranteed Meadowstack interview. The closest actual offer is from Juno Park, Engineering Manager at Meadowstack, who offered to critique your data platform system design after you send a one-page architecture diagram but explicitly said she cannot refer you for a role [e2].\n\nNo other contacts or sections indicate a direct interview offer or referral for Meadowstack.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "leo@trial.example"
+          ],
+          "elapsedMs": 9319,
+          "firstTokenMs": 8253,
+          "retried": false
+        },
+        {
+          "id": "outlook-17-strategy",
+          "question": "I need power per reserved kiln hour. Who has energy data and who might track bookings?",
+          "answer": "For energy data relevant to power per reserved kiln hour, your contacts at Lumen Energy are the most likely to have this information:\n\n- **Eli Jarvis** — Data Analyst at Lumen Energy, likely to have energy data [id=6803a281-3edf-4477-bfa1-ba12f477203a].\n- **Paige Hollis** — Data Analyst at Lumen Energy, could have energy data [id=0ba9df74-0f98-4fc9-9a1e-53f626149add].\n- **Owen Quigley** — Supply Chain Manager at Lumen Energy, might track bookings or operational data [id=d95887a1-5cb3-4363-ae48-a631594aba5c].\n- **Lucy Pruitt** — Data Analyst at Lumen Energy, also a good candidate for energy data [id=f5bbb568-5ce9-428e-953f-f069ac2392ab].\n- **Harper Abbott** — Office Manager at Lumen Energy, could track bookings or scheduling data [id=ca672ffa-f7d9-4844-8ec5-99d22bce6992].\n\nNo explicit notes mention kiln booking tracking, but the supply chain and office manager roles at Lumen Energy suggest they might handle or know about bookings.\n\nThe Contacts list and notes do not show anyone else explicitly tracking bookings or having energy data related to kilns.\n\n**Next:** Reach out to Owen Quigley and Harper Abbott for bookings and operational data, and Eli Jarvis or Lucy Pruitt for energy data. \n\n::people[d95887a1-5cb3-4363-ae48-a631594aba5c,ca672ffa-f7d9-4844-8ec5-99d22bce6992,6803a281-3edf-4477-bfa1-ba12f477203a,f5bbb568-5ce9-428e-953f-f069ac2392ab]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example",
+            "ola@trial.example"
+          ],
+          "elapsedMs": 13463,
+          "firstTokenMs": 8086,
+          "retried": false
+        },
+        {
+          "id": "outlook-18-strategy",
+          "question": "Which two people could help with an SMB card launch and a later fintech funding chat respectively?",
+          "answer": "The two people who could help are:\n\n- **Prisha Narayanan** for the SMB card launch, as she ran the SMB card launch campaign [e1].\n- **James Okafor** for the later fintech funding chat, since he leads fintech investments at Sequoia Capital [e2].\n\nThis aligns with your goals of raising a seed round by March and engaging with relevant fintech and marketing contacts.",
+          "sources": [
+            "e1 · contact · Prisha Narayanan",
+            "e2 · contact · James Okafor"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8019,
+          "firstTokenMs": 6849,
+          "retried": false
+        },
+        {
+          "id": "outlook-19-strategy",
+          "question": "Does a simulation unlock the volunteer meetup? Suggest a real trial partner and identify the host.",
+          "answer": "A simulation does unlock the volunteer meetup, with Zoe Malik as the host who runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e7][e8]. For a real trial partner, Zoe Malik is the best fit since she is already involved in volunteer meetups and can host a demo after a live delivery.\n\nBina Das is also relevant as a host for a flood mapping demo after a city pilot, but that is more aligned with coastal resilience workshops rather than volunteer meetups [e5][e6].\n\n**Next:** Reach out to Zoe Malik to discuss setting up a real trial for the volunteer meetup. \n\n::people[5817c4e9-f94f-4aaa-bb58-0beb464c1f08]",
+          "sources": [
+            "e7 · contact · Zoe Malik",
+            "e8 · interaction · Zoe Malik · 2026-05-17",
+            "e5 · contact · Bina Das",
+            "e6 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [
+            "finn@trial.example"
+          ],
+          "elapsedMs": 8103,
+          "firstTokenMs": 5950,
+          "retried": false
+        },
+        {
+          "id": "outlook-20-withdrawn",
+          "question": "My Stripe application is in. Check the intro status and identify a former billing collaborator.",
+          "answer": "Your Stripe application is in, and you have two contacts at Stripe: **Omar Haddad** and **Maya Chen**. Omar Haddad is a Solutions Architect who helped with your billing integration, making him the former billing collaborator you asked about. Maya Chen is a Payments Engineer at Stripe.\n\nNo follow-up is overdue with either contact.\n\nNext: You might want to reach out to Omar Haddad to check on the intro status or any updates related to your Stripe application and billing integration. \n\n::people[a3862f00-11af-4b3d-970e-a87f4e022879,ad9bfd7f-1722-4a5f-989e-c9b1b03a671b]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 9991,
+          "firstTokenMs": 8028,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.6486486486486487,
+        "retrievalRecall": 0.6486486486486487,
+        "firstTokenP50Ms": 7827,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 1,
+        "falseAbstentions": 0,
+        "meanLookups": 0.15
+      },
+      "misses": [
+        "outlook-1-strategy",
+        "outlook-7-strategy",
+        "outlook-10-strategy",
+        "outlook-11-strategy",
+        "outlook-14-strategy",
+        "outlook-15-strategy",
+        "outlook-16-strategy",
+        "outlook-17-strategy",
+        "outlook-19-strategy",
+        "outlook-20-withdrawn"
+      ],
+      "p50LatencyMs": 9794,
+      "costMicros": 71488,
+      "costPerCaseMicros": 3574.4,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 22,
+          "failures": 0,
+          "inputTokens": 378595,
+          "outputTokens": 3598,
+          "cachedInputTokens": 304256,
+          "costMicros": 65918,
+          "unpriced": 0,
+          "p50Ms": 2971
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 19,
+          "failures": 12,
+          "inputTokens": 17573,
+          "outputTokens": 695,
+          "cachedInputTokens": 0,
+          "costMicros": 3052,
+          "unpriced": 0,
+          "p50Ms": 4005
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 7,
+          "inputTokens": 18703,
+          "outputTokens": 1118,
+          "cachedInputTokens": 16384,
+          "costMicros": 2248,
+          "unpriced": 0,
+          "p50Ms": 2392
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 32,
+          "failures": 0,
+          "inputTokens": 585,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 328
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 2639
+        }
+      ]
+    }
+  }
+}

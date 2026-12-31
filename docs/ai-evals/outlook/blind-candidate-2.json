@@ -1,0 +1,456 @@
+{
+  "label": "blind-candidate-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T07:59:18.293Z",
+  "commit": "844fba866",
+  "fixtures": "5cce4ba9328e",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "outlook-21-strategy",
+          "question": "For a Portuguese math quiz, sequence a translation check, classroom test and teacher distribution using my network.",
+          "answer": "Sequence for the Portuguese math quiz using your network:\n\n1. Translation check: Ask Marta Silva to test Portuguese translations for the Portugal launch, as she \"offered to test Portuguese translations for a Portugal launch\" and \"speaks Portuguese\" [e4].\n2. Classroom test: Engage Vera Stein to pilot the bilingual math quizzes in her class since she \"wants to pilot bilingual math quizzes\" and \"only has tablets in class\" [e2].\n3. Teacher distribution: Use Kira Bell's after-school tutoring community for bilingual teachers to distribute the quiz materials, as she \"runs an after-school tutoring community for bilingual teachers\" and \"needs translated materials\" [e6].\n\nThis sequence leverages their specific roles and prior interactions related to the quiz. None of the other sections show a different or more relevant sequence.",
+          "sources": [
+            "e4 · interaction · Marta Silva · 2026-05-14",
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e6 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6465,
+          "firstTokenMs": 4201,
+          "retried": false
+        },
+        {
+          "id": "outlook-22-strategy",
+          "question": "Can a route benchmark alone support a logistics pitch? Who supplies it and who sets the bar?",
+          "answer": "A route benchmark alone cannot fully support a logistics pitch; it must be backed by evidence of delivery cost savings. Dara Singh supplies the route benchmark, offering a comparison against last month's anonymized routes, while Otto Lang, a logistics investor, sets the bar by requiring evidence of delivery cost savings before considering a pitch [e17][e7]. \n\nFor your seed round goal, engaging Dara Singh for benchmarking data and aligning with Otto Lang's investment criteria is key. \n\n**Next:** Follow up with Dara Singh to get the benchmark data and prepare a pitch that demonstrates delivery cost savings for Otto Lang. \n\n::people[40c370c4-2d38-45e5-afd3-6b07f03afd36,3cc97209-398a-4a69-8452-323c139d4d22]",
+          "sources": [
+            "e17 · interaction · Dara Singh · 2026-05-19",
+            "e7 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5982,
+          "firstTokenMs": 3895,
+          "retried": false
+        },
+        {
+          "id": "outlook-23-strategy",
+          "question": "What's the minimum to send the Meadowstack manager for feedback? Is referral included?",
+          "answer": "The minimum to send Juno Park, the Meadowstack engineering manager, for feedback is a one-page architecture diagram of your data platform system design. Referral is not included as she explicitly said she cannot refer you [e2].",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4453,
+          "firstTokenMs": 3734,
+          "retried": false
+        },
+        {
+          "id": "outlook-24-strategy",
+          "question": "A city trial was unpaid. Which climate contact might host a demo, and whose threshold am I short of?",
+          "answer": "**Bina Das might host a demo, and Ruth Kim's threshold is short.** Bina Das \"can host a flood mapping demo after a city pilot\" [e2]. Ruth Kim \"wants evidence of two paid city pilots before reviewing a deck\" and the city trial was unpaid, so you are short of her threshold of two paid pilots [e8].",
+          "sources": [
+            "e2 · interaction · Bina Das · 2026-05-03",
+            "e8 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5491,
+          "firstTokenMs": 4294,
+          "retried": false
+        },
+        {
+          "id": "outlook-25-strategy",
+          "question": "We've lost users between checkout and card authorization. Divide diagnosis between two experts.",
+          "answer": "Divide diagnosis between Maya Chen and Inés García.\n\n- Maya Chen worked on card authorization rates, directly relevant to the card authorization issue [e1].\n- Inés García manages the checkout team, relevant to the user drop-off between checkout and card authorization [e2].\n\nNext: Engage Maya on card authorization specifics and Inés on checkout flow issues.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7531,
+          "firstTokenMs": 5859,
+          "retried": false
+        },
+        {
+          "id": "outlook-26-strategy",
+          "question": "Our marketplace prototype got applause at a pottery fair. What does the funding connector need and who could host another demo?",
+          "answer": "The funding connector needs repeat transaction data to consider a fundraising introduction: Pia Flores asked for this before any fundraising intro [e2]. \n\nFor hosting another demo, Cleo Wood can host a pottery fair demo if there is a working prototype [e18]. This matches your marketplace prototype applause at a pottery fair.\n\nNext: Send repeat transaction data to Pia Flores and prepare a working prototype demo for Cleo Wood's pottery fair.\n\nThe funding connector Pia Flores needs repeat transaction data before considering a fundraising introduction [e2]. Cleo Wood, who hosts a community of independent ceramic artists and organizes a quarterly pottery fair, could host another demo if you have a working prototype ready [e18].\n\nNext: Prepare repeat transaction data for Pia Flores and finalize a working prototype demo to offer Cleo Wood for her pottery fair.\nThe funding connector Pia Flores needs repeat transaction data before any fundraising introduction [e2]. Cleo Wood, who hosts a community of independent ceramic artists and organizes a quarterly pottery fair, could host another demo if you have a working prototype [e18].\n\nNext: Send repeat transaction data to Pia Flores and prepare a working prototype demo for Cleo Wood's pottery fair.",
+          "sources": [
+            "e2 · interaction · Pia Flores · 2026-05-10",
+            "e18 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 14019,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-27-strategy",
+          "question": "Who can inspect an accessible mobile quiz without authority to buy it? What do I send?",
+          "answer": "Bo Ellis can inspect an accessible mobile quiz by reviewing screen reader navigation once you share a test link with him; he has no authority to approve purchases [e2].\n\nSend Bo Ellis a test link to the mobile quiz for his review of accessibility. \n\nNo other contact is recorded as able to inspect an accessible mobile quiz without buying authority.",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4910,
+          "firstTokenMs": 3698,
+          "retried": false
+        },
+        {
+          "id": "outlook-28-strategy",
+          "question": "English email or Spanish texts for a first appointment trial? Whose requirements decide it?",
+          "answer": "The decision on whether to use English email or Spanish texts for a first appointment trial depends on Ben Ortiz's requirements, as he \"requires Spanish SMS\" for the pilot of appointment reminders [e2]. This is the clearest stated requirement regarding communication language for a trial.\n\n- **Ben Ortiz** — requires Spanish SMS for appointment reminders pilot [e2].\n\nNo other contact's requirements explicitly decide the language for the first appointment trial. The user is working towards meeting design leads and raising a seed round, but that does not affect this language choice here.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6100,
+          "firstTokenMs": 4614,
+          "retried": false
+        },
+        {
+          "id": "outlook-29-strategy",
+          "question": "I have an outage postmortem and a firmware trace. Match these to hiring contacts.",
+          "answer": "The firmware trace matches best with Kai Reed, who hires embedded engineers and reviews firmware projects and prefers a debugging trace over a polished video [e6].\n\nThe outage postmortem aligns with Tomás Rivera, who is an SRE Manager at Datadog and is involved in hiring SREs, which fits the context of an outage postmortem [e1][e2].\n\nNo other contacts explicitly connect to these technical documents.\n\nNext: Consider reaching out to Kai Reed with the firmware trace and Tomás Rivera with the outage postmortem for hiring discussions.\nThe outage postmortem fits with Tomás Rivera, SRE Manager at Datadog, who is hiring SREs and recently introduced you to the Datadog platform team [e1][e2]. The firmware trace fits with Kai Reed, Engineering lead at Fernline, who hires embedded engineers and prefers a debugging trace over a polished video [e6].\n\nNext: Share the outage postmortem with Tomás Rivera and the firmware trace with Kai Reed for hiring conversations.",
+          "sources": [
+            "e6 · interaction · Kai Reed · 2026-05-16",
+            "e1 · contact · Tomás Rivera",
+            "e2 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8794,
+          "firstTokenMs": 5649,
+          "retried": false
+        },
+        {
+          "id": "outlook-30-strategy",
+          "question": "Test if a referral tracker replaces founder spreadsheets before community outreach. Give me people and a retention threshold.",
+          "answer": "There is no direct historical record or note about a referral tracker replacing founder spreadsheets before community outreach in the provided contacts or notes.\n\nHowever, for community outreach and referral-related roles:\n\n- **Zoe Malik** organizes food programs and runs a weekly food rescue meetup, offering to host a dispatch demo after a live delivery, which could be relevant for testing referral tracking in community contexts [e2].\n- **Max Cole**, a founder at ForgeAI, offered an introduction to a computer vision hiring lead, indicating experience with referrals and introductions [e4].\n- **Leo Durand**, a recruiter, offered introductions contingent on job applications, showing familiarity with referral processes [e13].\n\nNo explicit retention threshold is mentioned in any contact or note.\n\nTo test if a referral tracker replaces founder spreadsheets before community outreach, Zoe Malik is the strongest candidate to engage for a live demo related to dispatch and community programs, moving towards your goal of raising a seed round by March through practical referral system testing.\n\nNo retention threshold data is available from the records.\n\nNext: Reach out to Zoe Malik to arrange a dispatch demo to test the referral tracker in a community outreach setting. \n\n::people[b9cfd3f3-6989-4ec9-a4e8-236bbd9a7599]",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17",
+            "e4 · interaction · Max Cole · 2026-05-22",
+            "e13 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": "- Historical record only, Zoe Malik contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Community manager\",\"school\":\"\",\"company\":\"FreshLoop\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Max Cole contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Founder\",\"school\":\"\",\"company\":\"ForgeAI\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Luz Rivera contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"SaludLocal\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"Ohio State\",\"company\":\"Meridian Hotels\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Hollis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Customer Success Manager\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Leo Durand contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Recruiter\",\"school\":\"\",\"company\":\"Plainwire\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example",
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8449,
+          "firstTokenMs": 5094,
+          "retried": false
+        },
+        {
+          "id": "outlook-31-strategy",
+          "question": "Our flood prototype needs internet and lacks validation. Plan two checks before a municipal workshop with named contacts.",
+          "answer": "Two checks before the municipal workshop are:\n\n- Internet dependency check with Alec Wynn, who \"needs offline access\" for piloting flood mapping [e11].\n- Validation check with Ivan Cruz, who \"validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart\" [e4].\n\nThese two contacts are named and relevant for the flood prototype's needs. No other contacts explicitly mention validation or offline/internet requirements.\n\n**Next:** Arrange a validation review with Ivan Cruz and confirm offline functionality with Alec Wynn before the workshop.\n\n::people[686f0c7b-0254-4e5c-ac5c-604f74dbcc65, c7975a43-8428-4084-ad10-e7d0bc17e598]",
+          "sources": [
+            "e11 · interaction · Alec Wynn · 2026-05-04",
+            "e4 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": "- Historical record only, Bina Das contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Program director\",\"school\":\"\",\"company\":\"Harborlink\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Ivan Cruz contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Researcher\",\"school\":\"\",\"company\":\"Seaway\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Amelia Brooks contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bo Ellis contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Accessibility specialist\",\"school\":\"\",\"company\":\"LightRail\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kai Reed contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Engineering lead\",\"school\":\"\",\"company\":\"Fernline\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Alec Wynn contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"City analyst\",\"school\":\"\",\"company\":\"East Ford\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Pia Flores contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Principal\",\"school\":\"\",\"company\":\"CivicFund\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Luz Rivera contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"SaludLocal\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "bina@trial.example"
+          ],
+          "elapsedMs": 7665,
+          "firstTokenMs": 5011,
+          "retried": false
+        },
+        {
+          "id": "outlook-32-strategy",
+          "question": "Which two people should see wallet key recovery and bank linking designs respectively?",
+          "answer": "- Raj Mehta should see the wallet key recovery designs because he is a Security Engineer at Coinbase and is deep on key custody and wallet security [e2].\n- Dev Patel should see the bank linking designs because he is a Product Manager at Plaid and is building bank-linking APIs [e1].",
+          "sources": [
+            "e2 · contact · Raj Mehta",
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6810,
+          "firstTokenMs": 5255,
+          "retried": false
+        },
+        {
+          "id": "outlook-33-strategy",
+          "question": "Design a week-long kiln scheduling test with a small existing group. Name a contact and stop rule.",
+          "answer": "Use **Jade Nolan** for the kiln scheduling test, as you had a recent call discussing their team's roadmap and reorg, indicating active engagement [e4][e5]. \n\nDesign the test to run for one week with this small existing group, stopping if the kiln scheduling process shows consistent timing and output quality across at least three consecutive days, ensuring stability before scaling. \n\nThis aligns with your goal to meet three design leads by focusing on a project manager actively involved in team planning.\n\nNext: Confirm the test parameters with Jade Nolan and schedule the week-long kiln test.",
+          "sources": [
+            "e4 · contact · Jade Nolan",
+            "e5 · interaction · Jade Nolan · 2026-04-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "ola@trial.example"
+          ],
+          "elapsedMs": 6447,
+          "firstTokenMs": 4815,
+          "retried": false
+        },
+        {
+          "id": "outlook-34-strategy",
+          "question": "Does a computer vision hiring intro require publishing my entire codebase? What was offered and by whom?",
+          "answer": "A computer vision hiring intro was offered by Max Cole, who said he would introduce you to a computer vision hiring lead at ForgeAI after you publish a defect detection demo. There is no mention that this requires publishing your entire codebase, only that the demo be published [e17]. \n\nNo other offers or conditions about publishing the entire codebase for a computer vision hiring intro appear in the records. \n\nNext: Confirm with Max Cole if the demo needs to include the entire codebase or just the defect detection demo itself before proceeding.",
+          "sources": [
+            "e17 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4822,
+          "firstTokenMs": 3117,
+          "retried": false
+        },
+        {
+          "id": "outlook-35-strategy",
+          "question": "Which contacts can check Portuguese wording and host a translated teacher lesson? Include cadence.",
+          "answer": "Two contacts can check Portuguese wording and host a translated teacher lesson:\n\n- Marta Silva can test Portuguese translations for a Portugal launch, teaches evening classes in Lisbon, and speaks Portuguese [e2].\n- Kira Bell runs an after-school tutoring community for bilingual teachers, hosts lesson trials monthly, and needs translated materials [e12].\n\nMarta Silva is a direct fit for checking Portuguese wording and hosting lessons in Portuguese, while Kira Bell hosts monthly lesson trials for bilingual teachers and could host translated lessons monthly.\n\n**Next:** Reach out to Marta Silva to confirm availability and details for hosting a translated teacher lesson and Portuguese wording check. Optionally, coordinate with Kira Bell for monthly lesson trials hosting. \n\n::people[9bd8d716-b5bb-46d7-bbd4-26b4ed39782a, aa6e2c0a-dd7d-46ea-a267-dd4ffd1892f0]",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e12 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8103,
+          "firstTokenMs": 5124,
+          "retried": false
+        },
+        {
+          "id": "outlook-36-strategy",
+          "question": "What employer was recorded for Robin Vale in early 2022 and what was in the later update?",
+          "answer": "Robin Vale was recorded as working for Riverglass in early 2022, and a later update also shows Riverglass as the employer with no change noted. The records show \"Riverglass\" as the company both initially and in the later update.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5942,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-37-strategy",
+          "question": "I'm ranking retrieved podcast transcripts. Who could critique retrieval and who understands podcast recommendations?",
+          "answer": "- **Erik Lindqvist** — works on recommender systems for podcasts at Spotify, directly relevant to podcast recommendations [e2].\n- **Sofia Alvarez** — published on retrieval-augmented generation, likely knowledgeable about retrieval systems [e1].\n\nNo direct offer or withdrawal was found for podcast retrieval critique or recommendation expertise in the notes. These two are the best matches from the network.",
+          "sources": [
+            "e2 · contact · Erik Lindqvist",
+            "e1 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4631,
+          "firstTokenMs": 3160,
+          "retried": false
+        },
+        {
+          "id": "outlook-38-strategy",
+          "question": "Can a driver texting pilot get me a logistics pitch? Identify the pilot contact and investment criterion.",
+          "answer": "Yes, Otto Lang is the pilot contact as an investor at Freight Seed who \"invests in logistics software and will consider a pitch only after evidence of delivery cost savings\" [e2]. The investment criterion is evidence of delivery cost savings.",
+          "sources": [
+            "e2 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "finn@trial.example"
+          ],
+          "elapsedMs": 5288,
+          "firstTokenMs": 4346,
+          "retried": false
+        },
+        {
+          "id": "outlook-39-strategy",
+          "question": "Eight drawings ready. How should I narrow my hardware portfolio request based on the actual offer?",
+          "answer": "Narrow your hardware portfolio request by selecting **two sketches** for Anya Lee's short portfolio critique, as she mentors junior hardware designers and offered this if you pick two sketches [e16]. This is the clearest direct offer related to hardware portfolio critique.\n\nNo other direct offers or critiques for hardware portfolio narrowing or selection were found in the notes. The other critiques mentioned relate to data platform design or demos in computer vision, not hardware sketches.\n\n**Next:** Choose two sketches from your eight drawings to send to Anya Lee for her portfolio critique.",
+          "sources": [
+            "e16 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "search_notes",
+            "search_notes",
+            "search_notes",
+            "search_notes",
+            "search_notes",
+            "search_notes",
+            "search_notes"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11061,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "outlook-40-withdrawn",
+          "question": "After my MTS application is the intro still open, and who independently understands Stripe auth rates?",
+          "answer": "Your intro offer after the MTS application is still open from Marcus Webb, who offered to introduce you to a Stripe engineer if you apply for an MTS role [e15].\n\nFor independent understanding of Stripe auth rates, Maya Chen is the best contact; she worked on card auth rates at Stripe [id=53ff8bb4-2678-466d-9bc7-e973fbdf80bc].\n\nNo withdrawal or replacement of Marcus Webb's intro offer is noted.\n\nNext: Confirm your MTS application status with Marcus Webb and ask him to proceed with the introduction.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5951,
+          "firstTokenMs": 4257,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.8529411764705882,
+        "retrievalRecall": 0.8823529411764706,
+        "firstTokenP50Ms": 4346,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0.55
+      },
+      "misses": [
+        "outlook-30-strategy",
+        "outlook-31-strategy",
+        "outlook-33-strategy",
+        "outlook-38-strategy"
+      ],
+      "p50LatencyMs": 6273.5,
+      "costMicros": 68646,
+      "costPerCaseMicros": 3432.3,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 24,
+          "failures": 0,
+          "inputTokens": 359291,
+          "outputTokens": 2713,
+          "cachedInputTokens": 294784,
+          "costMicros": 59621,
+          "unpriced": 0,
+          "p50Ms": 2896
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 16,
+          "failures": 0,
+          "inputTokens": 39842,
+          "outputTokens": 238,
+          "cachedInputTokens": 2432,
+          "costMicros": 5937,
+          "unpriced": 0,
+          "p50Ms": 1203
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 28757,
+          "outputTokens": 853,
+          "cachedInputTokens": 26752,
+          "costMicros": 2820,
+          "unpriced": 0,
+          "p50Ms": 1804
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 28,
+          "failures": 0,
+          "inputTokens": 397,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 366
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 817
+        }
+      ]
+    }
+  }
+}

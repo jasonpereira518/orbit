@@ -287,7 +287,7 @@ async function main() {
   check("…and ends long before the 5-minute cap", DEEPGRAM_IDLE_STOP_MS <= MAX_SESSION_MS / 10);
   {
     // The hook needs a DOM to render, so its wiring is pinned in source, like smoke-speech-quota.
-    const hook = readFileSync("src/lib/use-dictation.ts", "utf8");
+    const hook = readFileSync("src/lib/use-dictation.ts", "utf8").replaceAll("\r\n", "\n");
     check("only a result with words re-arms it", /if \(result\.text\.trim\(\)\) armIdleStop\(\);/.test(hook));
     check("…it is armed once the socket is open", /armSegmentPause\(\);\n\s*armIdleStop\(\);/.test(hook));
     check("…it stops only a Deepgram session", /if \(engineRef\.current !== "deepgram"\) return;/.test(hook));

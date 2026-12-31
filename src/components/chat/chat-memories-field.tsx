@@ -1,4 +1,5 @@
 "use client";
+import { StrategyProjects } from "./strategy-projects";
 
 import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { Loader2, X } from "lucide-react";
@@ -89,6 +90,7 @@ export function ChatMemoriesField({ active }: { active: boolean }) {
   const full = (memories?.length ?? 0) >= MEMORIES_MAX;
 
   return (
+    <>
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-2 border-t border-border/60 p-4">
       <div>
         <h3 id={`${id}-title`} className="text-sm font-medium text-foreground">
@@ -145,5 +147,7 @@ export function ChatMemoriesField({ active }: { active: boolean }) {
         </Button>
       </form>
     </section>
+    <StrategyProjects active={active} />
+    </>
   );
 }

@@ -549,7 +549,7 @@ async function seed() {
 
   // A passage of the user's own note. Derived data, but derived from the most personal text
   // in the product — a deletion that left these behind would leave the notes behind.
-  await db.insert(schema.memoryChunks).values({
+  const [chunk] = await db.insert(schema.memoryChunks).values({
     userId: USER,
     sourceKind: "interaction",
     sourceId: interaction.id,
@@ -559,6 +559,12 @@ async function seed() {
     chunkIndex: 0,
     content: "2026-03-12 · Note · Ada Lovelace\nShe is raising a Series A.",
     contentHash: "smoke-purge-memory-chunk-hash",
+  }).returning();
+  await db.insert(schema.strategySignals).values({
+    userId: USER, chunkId: chunk.id, revision: chunk.contentHash, roles: [], topics: [],
+  });
+  await db.insert(schema.strategyDecisions).values({
+    userId: USER, subject: "test", decision: "hidden", detail: "purge test",
   });
 
   await db.insert(schema.embeddingFailures).values({

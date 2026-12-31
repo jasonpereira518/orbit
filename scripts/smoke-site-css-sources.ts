@@ -14,7 +14,7 @@ function check(label: string, ok: boolean, detail?: string) {
   if (!ok) failures++;
 }
 
-const current = readFileSync(SITE_SOURCES_FILE, "utf8");
+const current = readFileSync(SITE_SOURCES_FILE, "utf8").replaceAll("\r\n", "\n");
 const expected = siteCssSourcesText();
 const missing = expected.split("\n").filter((l) => l.startsWith("@source") && !current.includes(l));
 check(
@@ -26,7 +26,7 @@ check(
 // Each tree loads exactly one sheet: the root layout loads none, so a marketing page never
 // pays for the app's utilities and an app page never lacks them.
 const has = (file: string, css: string) =>
-  new RegExp(`import (?:\\w+ from )?["'][./]*${css}["']`).test(readFileSync(file, "utf8"));
+  new RegExp(`import (?:\\w+ from )?["'][./]*${css}["']`).test(readFileSync(file, "utf8").replaceAll("\r\n", "\n"));
 check("the root layout loads no stylesheet", !has("src/app/layout.tsx", "globals\\.css") && !has("src/app/layout.tsx", "site\\.css"));
 check("(site) loads site.css", has("src/app/(site)/layout.tsx", "site\\.css"));
 check("(clerk) loads globals.css", has("src/app/(clerk)/layout.tsx", "globals\\.css"));

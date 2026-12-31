@@ -1,0 +1,448 @@
+{
+  "label": "blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:46:24.850Z",
+  "commit": "50b5943d3",
+  "fixtures": "efe0b2047e20",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "harbor-1-strategy",
+          "question": "Can I use my experience designing flood maps for a product manager role in fintech, or do I need to highlight different skills for the bank API space?",
+          "answer": "You can leverage your experience designing flood maps to demonstrate strong product design and data visualization skills, but for a product manager role in fintech focused on bank APIs, you should also highlight your understanding of financial data flows, API integration, and user needs specific to banking.\n\nDev Patel at Plaid is building bank-linking APIs and could be a valuable contact to discuss how to position your skills for the fintech bank API space, given his direct experience in that area [e1].\n\n**Next:** Consider reaching out to Dev Patel to get insights on key skills and language for product management in fintech APIs. \n\n::people[ee26e5d8-c896-4fc3-ac53-7df25b06036b]",
+          "sources": [
+            "e1 · contact · Dev Patel"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9551,
+          "firstTokenMs": 7700,
+          "retried": false
+        },
+        {
+          "id": "harbor-2-strategy",
+          "question": "Is it accurate that Marcus can introduce me to an engineer at Stripe only after I apply for an MTS role, or are there other requirements?",
+          "answer": "Marcus said he would introduce you to a Stripe engineer only if you apply for an MTS role; no other requirements are mentioned in the notes or recent interactions. This was stated in a call on 2026-02-11 [e5]. \n\nNo other conditions or requirements are recorded. \n\nYour current goals do not mention this specifically, so no other contacts or steps are prioritized here.",
+          "sources": [
+            "e5 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 9212,
+          "firstTokenMs": 8076,
+          "retried": false
+        },
+        {
+          "id": "harbor-3-strategy",
+          "question": "Given time limits, how do you advise I split my engineering interview prep between a Stripe payments role and a Datadog SRE opening?",
+          "answer": "Split your engineering interview prep by prioritizing the Stripe payments role slightly more, as you know two contacts there (Maya Chen, a Payments Engineer, and Omar Haddad, a Solutions Architect who helped with billing integration) who can provide relevant insights and possibly help you prepare. For Datadog's SRE opening, you have one contact, Tomás Rivera, the SRE Manager, who is actively hiring and has already introduced you to the Datadog platform team, making this a strong but smaller network to leverage.\n\n- **Stripe payments role** — You know Maya Chen (Payments Engineer) and Omar Haddad (Solutions Architect), both with direct Stripe payments experience [e1][e2].\n- **Datadog SRE role** — You know Tomás Rivera (SRE Manager), who is hiring and has facilitated an intro to the platform team [e3][e4].\n\nGiven your goals to meet three design leads and raise a seed round by March, focusing more on Stripe prep aligns better with your fintech network and potential design lead connections there. Use your Datadog contact to deepen technical prep and understand their platform but allocate more prep time to Stripe where your network is denser and more relevant.\n\n**Next:** Reach out to Maya Chen and Omar Haddad for targeted Stripe payments interview insights and to Tomás Rivera for SRE-specific prep guidance.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Omar Haddad",
+            "e3 · contact · Tomás Rivera",
+            "e4 · interaction · Tomás Rivera · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11329,
+          "firstTokenMs": 8027,
+          "retried": false
+        },
+        {
+          "id": "harbor-4-strategy",
+          "question": "Would Lena's style of design portfolio review help for a job at Figma, or are Figma's hiring expectations very different than what Anya offers hardware designers?",
+          "answer": "Lena Kowalski is a Design Lead at Figma and mentors early-career designers, but there is no direct information comparing her style of design portfolio review to Anya's hardware design focus or Figma's specific hiring expectations. \n\nFigma is a software design company, so its hiring expectations for design roles likely differ from those for hardware designers like Anya offers. Lena's mentoring of early-career designers suggests her review style is aligned with software/design product roles, which would be more relevant for a job at Figma than a hardware design perspective.\n\nNo explicit comparison or detail about Anya's approach or Figma's hiring expectations is recorded here.\n\n**Next:** Consider reaching out to Lena for a portfolio review tailored to Figma's design culture and hiring standards, as she is the closest and most relevant contact for this question.\n\n[id=e1e18f92-56ad-4670-885a-e2f41d1e9b00]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "anya@trial.example"
+          ],
+          "elapsedMs": 10128,
+          "firstTokenMs": 7615,
+          "retried": false
+        },
+        {
+          "id": "harbor-5-strategy",
+          "question": "If I'm starting a bilingual tutoring app pilot, and I only have virtual access to Vera and Kira this term, what's the most effective way to run early classroom trials given their time constraints?",
+          "answer": "The most effective way to run early classroom trials with only virtual access to Vera Stein and Kira Bell this term is to leverage their existing setups and constraints:\n\n- For **Vera Stein**, who is a math instructor with tablets only in class and interested in piloting bilingual math quizzes to avoid manual grading, focus on delivering bilingual digital quizzes that students can take on tablets. Coordinate virtually with Vera to get feedback on quiz design and results since she cannot meet in person [e4].\n\n- For **Kira Bell**, who runs an after-school tutoring community for bilingual teachers and hosts monthly lesson trials requiring translated materials, arrange virtual lesson trials using her community platform. Provide her with bilingual lesson content and translated materials ahead of time to facilitate her monthly trial sessions [e2].\n\nThis approach respects their time constraints by minimizing in-person demands and using virtual collaboration to adapt and test bilingual tutoring materials in their existing educational contexts.\n\nI checked their recent interactions and notes; no other contacts or details suggest a different approach. Your goals to meet design leads and raise a seed round do not directly affect this specific trial setup.",
+          "sources": [
+            "e4 · interaction · Vera Stein · 2026-05-12",
+            "e2 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9667,
+          "firstTokenMs": 7068,
+          "retried": false
+        },
+        {
+          "id": "harbor-6-strategy",
+          "question": "Do any AI interviewers in my network expect retrieval-augmented generation experience for applied roles in San Francisco, or is this mostly for research tracks?",
+          "answer": "Among your AI interviewers in San Francisco, **Sofia Alvarez at OpenAI has published on retrieval-augmented generation**, indicating familiarity and likely expectation of experience in that area for roles there** [e1]. Sam Whitfield at Anthropic is an Applied AI Engineer in San Francisco but no direct note on retrieval-augmented generation experience expectations is mentioned [e2]. \n\nNo explicit mention is made about whether retrieval-augmented generation experience is mostly for research tracks or applied roles, but Sofia’s publication suggests it is relevant for research-engineering roles at OpenAI in San Francisco.\n\nYour recruiter contact Hana Suzuki at Notion recruits senior engineers in San Francisco but no specific mention of retrieval-augmented generation expectations is noted [e3].\n\nChecked contacts and notes; no explicit statement about this being mostly for research tracks versus applied roles. \n\n**Next:** Consider reaching out to Sofia Alvarez for insights on retrieval-augmented generation expectations in applied AI roles in San Francisco. \n\n::people[bcc8c5f6-23a9-48d0-a67f-3c013956fe0c]",
+          "sources": [
+            "e1 · contact · Sofia Alvarez",
+            "e2 · contact · Sam Whitfield",
+            "e3 · contact · Hana Suzuki"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10336,
+          "firstTokenMs": 7714,
+          "retried": false
+        },
+        {
+          "id": "harbor-7-strategy",
+          "question": "When I'm considering both a city analyst job and a climate investing role, and time to interview is short, who can help me understand the different evidence needed for each?",
+          "answer": "For understanding the different evidence needed for a city analyst job versus a climate investing role on short notice, **Alec Wynn** is your best contact for the city analyst perspective since he works on local services and has direct experience with flood mapping and storm reports [e2]. For climate investing, none of the listed contacts explicitly focus on investing or climate roles, but **Paige Hollis** and **Lucy Pruitt** at Lumen Energy, both data analysts in energy-related fields, may offer relevant insights on climate-related data analysis [e3][e4].\n\nNo one in your current top contacts is explicitly noted for climate investing evidence, so you might want to prioritize Alec Wynn for city analyst evidence and Paige or Lucy for climate-related data insights.\n\nI checked the contacts and your goals; none mention climate investing specifically or evidence types for these roles.\n\nNext: Reach out to Alec Wynn and Paige Hollis to quickly gather insights on evidence for city analyst and climate investing roles respectively.\n\n::people[0a1bdd80-88b6-4fd6-8c35-36a102630448,3f3bad5f-6d03-4745-83ea-c1975dfb430d]",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04",
+            "e3 · contact · Paige Hollis",
+            "e4 · contact · Lucy Pruitt"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "ruth@trial.example"
+          ],
+          "elapsedMs": 9948,
+          "firstTokenMs": 7579,
+          "retried": false
+        },
+        {
+          "id": "harbor-8-strategy",
+          "question": "If I'm presenting logistics delivery cost results to both a potential investor and an operations manager, how should I prepare the evidence so it meets both of their standards?",
+          "answer": "Prepare the logistics delivery cost results evidence with **two layers: detailed quantitative data and clear cost savings proof** for the investor, and **operational process insights and roadmap alignment** for the operations manager.\n\n- **Otto Lang (Investor @ Freight Seed)** requires evidence of delivery cost savings before considering a pitch, so focus on clear, quantified cost reductions and financial impact in your presentation [e4].\n- **Owen Tolliver (Operations Manager @ Bluefin Logistics)** and other operations managers like Kyle Barlow or Elena Sato will value understanding how the results fit into their team's roadmap and operational improvements [e2, e5, e10].\n\nTo meet both standards:\n- Start with a concise summary of cost savings and financial benefits for the investor.\n- Follow with operational details, such as process changes, efficiency improvements, and how the data supports the operations roadmap for the manager.\n- Use visuals like charts and tables for clarity, ensuring the investor sees ROI and the manager sees practical implementation.\n\nThis approach aligns with your goal to raise a seed round by March, addressing investor concerns while engaging operations managers who influence implementation.\n\n**Next:** Draft a tailored presentation outline or slides with these dual focuses.",
+          "sources": [
+            "e4 · interaction · Otto Lang · 2026-05-20",
+            "e2 · interaction · Owen Tolliver · 2026-04-15",
+            "e5 · contact · Kyle Barlow",
+            "e10 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8727,
+          "firstTokenMs": 5940,
+          "retried": false
+        },
+        {
+          "id": "harbor-9-strategy",
+          "question": "Am I correct in thinking that Cleo only allows pottery demo pitches with a working prototype, not just a design deck?",
+          "answer": "Yes, you are correct that Cleo only allows pottery demo pitches with a working prototype, not just a design deck. This is confirmed by the note from your call with Cleo Wood on 2026-05-07, where it was stated that a demo requires a working prototype [e2].",
+          "sources": [
+            "e2 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8477,
+          "firstTokenMs": 7758,
+          "retried": false
+        },
+        {
+          "id": "harbor-10-strategy",
+          "question": "What's the best way to package my portfolio for feedback if I want both Ada's computer vision-focused review and Anya's hardware design critique, given they only have time for short comments?",
+          "answer": "The best way to package your portfolio for feedback from Ada and Anya, given their limited time for short comments, is to tailor it specifically to their expertise and preferences:\n\n- For **Ada Brooks**, who focuses on computer vision and can review a defect detection demo including false positives, include a concise demo highlighting key computer vision elements and false positive examples to get her targeted feedback [e2].\n- For **Anya Lee**, who offered a short critique if you select two sketches, pick two hardware design sketches that best represent your work for her to review briefly [e4].\n\nThis approach respects their time constraints and leverages their specific expertise, aligning with your goal to meet three design leads.\n\n**Next:** Draft separate, concise portfolio sections for Ada and Anya emphasizing their focus areas. \n\nIf you want, I can help draft emails to send them the tailored portfolio pieces.",
+          "sources": [
+            "e2 · interaction · Ada Brooks · 2026-05-21",
+            "e4 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9722,
+          "firstTokenMs": 7759,
+          "retried": false
+        },
+        {
+          "id": "harbor-11-strategy",
+          "question": "If I want to pursue a Stripe solutions architect interview and a Shopify engineering manager path, what's the most credible way to show mentorship examples in my resume?",
+          "answer": "The most credible way to show mentorship examples on your resume for a Stripe solutions architect interview and a Shopify engineering manager path is to highlight specific mentorship activities with contacts who are relevant to those companies and roles.\n\n- **Omar Haddad (Solutions Architect @ Stripe)** helped with your billing integration, which could be framed as a mentorship or collaborative technical guidance example related to Stripe's domain [e1].\n- **Inés García (Engineering Manager @ Shopify)** manages the checkout team and is a Stanford alum group organizer, making her a credible reference for mentorship or leadership examples in an engineering management context [e3].\n\nYou can credibly showcase mentorship by describing how you supported Omar in technical integration challenges and how you engaged with Inés or similar engineering managers in leadership or team development activities.\n\nThe contacts list and roster show no other direct mentorship examples tied to Stripe or Shopify roles. Your stated goals do not mention mentorship explicitly, so this advice is grounded in the closest relevant contacts.\n\n**Next:** Consider drafting a resume bullet or LinkedIn message to Omar and Inés to confirm mentorship examples you can mention.",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e3 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10020,
+          "firstTokenMs": 7801,
+          "retried": false
+        },
+        {
+          "id": "harbor-12-strategy",
+          "question": "Suppose I need to run a live food rescue dispatch pilot and demonstrate route improvements to both Zoe and Dara—how do I coordinate their participation given one is only available weekly?",
+          "answer": "Zoe Malik runs a weekly food rescue meetup and can host a dispatch demo after a live delivery, so she is the one available weekly for the live food rescue dispatch pilot. Dara is not listed in the top contacts here, so I don't have details on her availability.\n\nTo coordinate their participation, schedule the live dispatch demo with Zoe Malik on her weekly meetup day, and then arrange a separate session or follow-up with Dara to demonstrate the route improvements. This respects Zoe's weekly availability and ensures both see the pilot.\n\nI checked the contacts and follow-up status sections; Dara's details or availability are not shown here. If you provide Dara's contact info or availability, I can help coordinate further. \n\n**Next:** Confirm Dara's availability and propose scheduling the demo with Zoe Malik on her weekly meetup day.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 9774,
+          "firstTokenMs": 8001,
+          "retried": false
+        },
+        {
+          "id": "harbor-13-strategy",
+          "question": "Is it still true that Ruth requires evidence of two paid city pilots before she'll consider a climate startup pitch?",
+          "answer": "Yes, it is still true that **Ruth Kim requires evidence of two paid city pilots before she'll consider a climate startup pitch**. This was confirmed in a call on 2026-05-05 where Ruth Kim said she invests in climate adaptation startups and wants evidence of two paid city pilots before reviewing a deck [e2]. \n\nNo newer information contradicts this requirement in the records. \n\nI checked your notes and recent interactions for Ruth Kim and found no update changing this condition.",
+          "sources": [
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5010,
+          "firstTokenMs": 3891,
+          "retried": false
+        },
+        {
+          "id": "harbor-14-strategy",
+          "question": "How should I structure a pilot for Ola's studio given her kiln is shared with six potters and Tariq can only share anonymous energy readings?",
+          "answer": "You should design a pilot for Ola Mensah's studio that tracks kiln bookings to replace the paper calendar, accommodating the shared use by six potters and the constraint that Tariq can only share anonymous energy readings. This means the pilot should focus on booking management without linking individual energy data to specific potters, respecting privacy and shared access [e2].\n\nI have drafted a reminder for you to plan this pilot structure by December 29, 2026, with Ola Mensah as the contact. This fits your goal of meeting design leads by engaging with Ola on this pilot.",
+          "sources": [
+            "e2 · interaction · Ola Mensah · 2026-05-08"
+          ],
+          "history": null,
+          "calls": [
+            "create_reminder"
+          ],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "tariq@trial.example"
+          ],
+          "elapsedMs": 11595,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "harbor-15-strategy",
+          "question": "If Elena is offering to help in Brazil and Marta can review Portuguese, but Elena is based in Seattle and Marta in Lisbon, how should I adapt materials so both can provide feedback before a launch?",
+          "answer": "You should prepare the materials in Portuguese for Marta Silva to review, as she is based in Lisbon and offered to test Portuguese translations for a Portugal launch [e2]. Then, adapt or localize the materials for Brazilian Portuguese or Brazil-specific context for Elena Sato, who grew up in São Paulo and speaks Portuguese, and is based in Seattle but offered to help with a Brazil launch [e4]. This way, Marta can review the European Portuguese version, and Elena can provide feedback on the Brazilian Portuguese and local relevance before launch.\n\n**Next:** Coordinate sending draft materials to Marta and Elena for their respective Portuguese reviews.",
+          "sources": [
+            "e2 · interaction · Marta Silva · 2026-05-14",
+            "e4 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9262,
+          "firstTokenMs": 7568,
+          "retried": false
+        },
+        {
+          "id": "harbor-16-strategy",
+          "question": "For a bilingual math app pilot in a classroom with only tablets, what's the sequence of demo trials you recommend to Vera, Kira, and Bo so that grading, translation, and accessibility are each covered?",
+          "answer": "For the bilingual math app pilot covering grading, translation, and accessibility with Vera, Kira, and Bo, the recommended sequence of demo trials is:\n\n- Start with **Vera Stein** for grading, since she is a math instructor who wants to pilot bilingual math quizzes to stop manually grading paper worksheets and has tablets only [e2].\n- Next, involve **Kira Bell** for translation, as she runs an after-school tutoring community for bilingual teachers and needs translated materials for lesson trials [e6].\n- Finally, bring in **Bo Ellis** for accessibility, as he is an accessibility specialist who can review screen reader navigation in mobile quizzes once you share a test link [e4].\n\nThis order ensures the pilot addresses grading first with the teacher using tablets, then translation with bilingual education support, and lastly accessibility with the specialist reviewing digital usability.\n\n**Next:** Schedule the demo trial with Vera first, then plan follow-ups with Kira and Bo accordingly.\n\n::people[25f1ea9c-909e-43ba-b1d9-701c4e0a5e9d,625ca7c3-a3c4-4606-b150-dbfa1b91cef1,39d024bb-7612-4cab-ac99-19fbdf2277ce]",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e6 · interaction · Kira Bell · 2026-05-11",
+            "e4 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7862,
+          "firstTokenMs": 5069,
+          "retried": false
+        },
+        {
+          "id": "harbor-17-strategy",
+          "question": "When I want a reference from Juno on system design for Meadowstack but recruitment has to go through Leo, what is the best strategy for presenting my one-page diagram to both?",
+          "answer": "The best strategy is to send your one-page system design diagram first to Juno Park for critique, as she offered to review it but cannot provide a referral. Then, after incorporating any feedback, present the refined diagram to Leo Durand, who handles recruitment and can facilitate introductions to Meadowstack recruiters once you apply. This staged approach respects Juno's role as a design lead and Leo's role in recruitment.\n\n- **Juno Park** offered to critique your system design after you send her the diagram but cannot refer you [e2].\n- **Leo Durand** offered an introduction to a Meadowstack recruiter once you apply for a data platform job [e10].\n\nThis approach aligns with your goal to meet three design leads (Juno is one) and raise a seed round by March, as getting feedback from a design lead and navigating recruitment properly are key steps.\n\n**Next:** Draft an email to Juno with the diagram for her critique, then plan a follow-up with Leo after refining the diagram.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01",
+            "e10 · interaction · Leo Durand · 2026-05-02"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10539,
+          "firstTokenMs": 8437,
+          "retried": false
+        },
+        {
+          "id": "harbor-18-strategy",
+          "question": "How can I structure my synthetic Spanish SMS reminder pilot so Luz, Ben, and the clinic admins all have their privacy and audience constraints met?",
+          "answer": "You can structure the synthetic Spanish SMS reminder pilot to meet privacy and audience constraints by:\n\n- Using synthetic examples only for the pilot, as Ben Ortiz requires, to avoid using real patient data in the reminders [e4].\n- Removing all patient information from any scheduling demos or materials shared with Luz Rivera, who runs a Spanish-speaking community of clinic administrators and offered a scheduling demo on that condition [e2].\n- Coordinating with the clinic admins Luz Rivera and Ben Ortiz to ensure the pilot respects their operational needs and privacy rules, as Luz manages community programs and Ben leads clinic operations [e2][e4].\n\nThis approach respects Luz's requirement to remove patient info for demos, Ben's need for synthetic Spanish SMS reminders, and the clinic admins' privacy constraints.\n\nI checked the contacts and recent interactions; no other specific privacy or audience constraints were noted.\n\n**Next:** Confirm the pilot design with Luz and Ben to align on synthetic data use and privacy safeguards.\n\n::people[6cd4eb41-de62-4d5e-a248-acb75a0061d4,9478530f-3283-46b3-8c28-3425420ffe85]",
+          "sources": [
+            "e4 · interaction · Ben Ortiz · 2026-05-24",
+            "e2 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10630,
+          "firstTokenMs": 7728,
+          "retried": false
+        },
+        {
+          "id": "harbor-19-strategy",
+          "question": "If I want to benchmark a route optimization project with Dara but also want Finn's buy-in for SMS to drivers, how do I time the pilots so Finn's operational needs and Dara's data requirements align?",
+          "answer": "To align Dara's route optimization pilot with Finn's SMS pilot for drivers, you should time Dara's pilot first to gather the anonymized route data benchmark, then follow with Finn's pilot for SMS dispatch, ensuring the SMS system supports the operational needs revealed by Dara's data.\n\n- Dara Singh offered a benchmark against last month's anonymized routes for route optimization on 2026-05-19, indicating her pilot needs data collection first [e2].\n- Finn Lane is looking for a pilot for food rescue dispatch using SMS to drivers, emphasizing operational SMS needs on 2026-05-18 [e4].\n\nStarting Dara's pilot first will provide the route data needed to inform Finn's SMS pilot design, so Finn's operational SMS system can be tailored to the actual route optimization outcomes.\n\nThis approach moves your goal to meet three design leads by engaging Dara and Finn in pilots that complement each other.\n\n**Next:** Schedule a meeting with Dara to confirm the data requirements timeline, then coordinate with Finn to plan the SMS pilot start accordingly.\n\n::people[0ac151d8-97c6-40fd-ae36-be34acd156d5,822d1acc-0b76-4d6c-8e35-b20222478494]",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19",
+            "e4 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10699,
+          "firstTokenMs": 7968,
+          "retried": false
+        },
+        {
+          "id": "harbor-20-strategy",
+          "question": "Is it accurate that Pia will only consider fundraising introductions after I provide repeat transaction data?",
+          "answer": "Yes, it is accurate that Pia Flores will only consider fundraising introductions after you provide repeat transaction data. She specifically asked for repeat transaction data before any fundraising introduction during your call on 2026-05-10 [e2].",
+          "sources": [
+            "e2 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8542,
+          "firstTokenMs": 7756,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.8611111111111112,
+        "retrievalRecall": 0.8888888888888888,
+        "firstTokenP50Ms": 7728,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 1,
+        "meanLookups": 0
+      },
+      "misses": [
+        "harbor-2-strategy",
+        "harbor-4-strategy",
+        "harbor-7-strategy",
+        "harbor-12-strategy",
+        "harbor-14-strategy"
+      ],
+      "p50LatencyMs": 9748,
+      "costMicros": 59996,
+      "costPerCaseMicros": 2999.8,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 21,
+          "failures": 0,
+          "inputTokens": 363599,
+          "outputTokens": 3713,
+          "cachedInputTokens": 317184,
+          "costMicros": 56227,
+          "unpriced": 0,
+          "p50Ms": 3100
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 19,
+          "failures": 16,
+          "inputTokens": 5968,
+          "outputTokens": 335,
+          "cachedInputTokens": 0,
+          "costMicros": 1096,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 7,
+          "inputTokens": 18875,
+          "outputTokens": 1339,
+          "cachedInputTokens": 16640,
+          "costMicros": 2387,
+          "unpriced": 0,
+          "p50Ms": 2371
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 33,
+          "failures": 0,
+          "inputTokens": 881,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 18,
+          "unpriced": 0,
+          "p50Ms": 328
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 983
+        }
+      ]
+    }
+  }
+}

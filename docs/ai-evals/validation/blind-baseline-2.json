@@ -1,0 +1,405 @@
+{
+  "label": "blind-baseline-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T06:37:25.695Z",
+  "commit": "f711f34be",
+  "fixtures": "de48cd510361",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "validation-21-bridge",
+          "question": "How should I separate wallet custody problems from card declines in a security review? Give each specialist one test.",
+          "answer": "Separate wallet custody problems and card declines by assigning each to a specialist with a relevant test:\n\n- **Raj Mehta (Security Engineer @ Coinbase)** should handle wallet custody problems. Give him a test on key custody and wallet security protocols, such as verifying multi-signature wallet access controls or recovery procedures. He is deep on key custody and wallet security [e1].\n\n- **Maya Chen (Payments Engineer @ Stripe)** should handle card declines. Give her a test on card authorization rates and decline analysis, such as diagnosing reasons for card declines or optimizing auth success rates. She worked on card auth rates [e2].\n\nThis division aligns with their expertise and moves your goal of raising a seed round by March by ensuring clear security roles.",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Maya Chen"
+          ],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7562
+        },
+        {
+          "id": "validation-22-bridge",
+          "question": "Who could help test whether people skip a recommended podcast because of the ranking or the interface? How should I divide the experiment?",
+          "answer": "Erik Lindqvist at Spotify could help test whether people skip a recommended podcast because of the ranking or the interface, as he works on recommender systems for podcasts [e1].\n\nFor dividing the experiment, consider splitting users into groups where one group sees podcasts ranked differently (to test ranking impact) and another group sees the same ranking but with different interface designs (to test interface impact). This separation isolates the effect of ranking versus interface.\n\nSince you are working towards meeting three design leads, involving Lena Kowalski, a Design Lead at Figma who mentors early-career designers, could also provide valuable input on the interface aspect [e4].\n\n**Next:** Reach out to Erik Lindqvist to discuss the experiment design and to Lena Kowalski for design insights.\n\n::people[648e12cf-0849-4fef-bae0-8fe3604b653d,130a105f-6f91-4ff3-a0eb-c175737adcec]",
+          "sources": [
+            "e1 · contact · Erik Lindqvist",
+            "e4 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10101
+        },
+        {
+          "id": "validation-23-bridge",
+          "question": "I want to improve bank linking support using retrieval over API guides. How should I validate the documents and the search method with different experts?",
+          "answer": "To validate bank linking support using retrieval over API guides, you should engage with experts who have direct experience building or securing bank-linking APIs and those who understand security implications deeply:\n\n- **Dev Patel**, Product Manager at Plaid, is building bank-linking APIs and would be the top expert to validate the documents and search method for bank linking support [e1].\n- **Raj Mehta**, Security Engineer at Coinbase, is deep on key custody and wallet security, which is critical for validating security aspects of bank linking [e2].\n\nThese two contacts align well with your goal to improve bank linking support and offer complementary expertise in product and security.\n\n**Next:** Reach out to Dev Patel and Raj Mehta to discuss validation of the API guides and search methods. \n\nIf you want, I can draft an email to either or both of them.",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e2 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "sofia@openai.example"
+          ],
+          "elapsedMs": 6016
+        },
+        {
+          "id": "validation-24-bridge",
+          "question": "Who could review a draft op-ed on AI agent safety? I need separate scrutiny of evaluation methodology and policy implications.",
+          "answer": "For reviewing the draft op-ed on AI agent safety with separate scrutiny of evaluation methodology and policy implications, the best contacts are:\n\n- **Sam Whitfield** — Applied AI Engineer at Anthropic, discussed agent evaluations at dinner, so well-placed to review evaluation methodology [e1].\n- **Sofia Alvarez** — Research Engineer at OpenAI, published on retrieval-augmented generation, likely strong on technical evaluation aspects [e2].\n- For policy implications, none of the contacts explicitly specialize in policy, but **Claire Dubois** — Principal at NEA focusing on healthcare AI startups, may have relevant insight on AI policy impact from an investor perspective [e3].\n\nNo one else in the top contacts shows clear expertise in AI evaluation methodology or policy implications.\n\n**Next:** Reach out to Sam Whitfield and Sofia Alvarez for evaluation methodology review, and Claire Dubois for policy implications feedback. \n\n::people[15a511d0-7b25-4dbf-bbd2-aa71cc26b034,6ae42c1e-a8c5-40cc-843a-38d4e88ec1ac,081d0ddb-5f41-4cb7-8b01-a83793fc1dcf]",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Sofia Alvarez",
+            "e3 · contact · Claire Dubois"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "amelia@nyt.example"
+          ],
+          "elapsedMs": 11604
+        },
+        {
+          "id": "validation-25-bridge",
+          "question": "Who should review our billing integration before I change the checkout flow? What should I take to the checkout manager after that?",
+          "answer": "You should have **Omar Haddad**, who helped with your billing integration, review the billing integration before you change the checkout flow. After that, take your findings and plans to **Inés García**, the Engineering Manager at Shopify who manages the checkout team, for the checkout manager's input.\n\nThis matches your goal to raise a seed round by March, as Omar's technical input and Inés's checkout management role are critical for a smooth checkout flow change.\n\n::people[9583071f-0a5a-43d1-a45b-d5cd7e5ba70e, fbe85ceb-9490-466c-8ff2-65315155ed9f]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8683
+        },
+        {
+          "id": "validation-26-bridge",
+          "question": "How can I find partners for a small business card rollout in West Africa? Which contact knows the region and who can advise on marketing?",
+          "answer": "For partners in West Africa and marketing advice on a small business card rollout:\n\n- **Kofi Mensah** knows every payments operator in West Africa and is Head of Partnerships at Flutterwave based in Lagos, making him the best contact for regional partnerships [e1].\n- **Prisha Narayanan** ran the SMB card launch campaign and is a Growth Marketer at Ramp, so she can advise on marketing strategy [e4].\n\nThese two contacts align well with your goals of finding partners in West Africa and marketing expertise.\n\n**Next:** Consider reaching out to Kofi Mensah for partnership introductions and Prisha Narayanan for marketing advice.\n\n::people[db32b5c9-0fe4-4d70-9a27-6487c9ad61da,082efaa6-dc51-4210-8b14-684ec763fc7a]",
+          "sources": [
+            "e1 · contact · Kofi Mensah",
+            "e4 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9551
+        },
+        {
+          "id": "validation-27-bridge",
+          "question": "I need to rehearse a wallet service outage. Who could pressure-test operational recovery versus custody risks?",
+          "answer": "For pressure-testing operational recovery versus custody risks in a wallet service outage, **Raj Mehta** is your best contact. He is a Security Engineer at Coinbase, deeply knowledgeable about key custody and wallet security, which directly relates to custody risks and operational recovery in crypto wallets [e1].\n\nNo other contacts in your list have relevant expertise in wallet custody or security to match Raj's profile.\n\n**Next:** Reach out to Raj Mehta to discuss setting up the pressure test for the wallet service outage.\n\n::people[e1d78e5b-0d75-4c6d-8cde-17100a96c46d]",
+          "sources": [
+            "e1 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "tom@datadog.example"
+          ],
+          "elapsedMs": 8957
+        },
+        {
+          "id": "validation-28-bridge",
+          "question": "Who can advise on measuring search relevance versus personalization for podcast transcripts? Ask each for a distinct metric.",
+          "answer": "Four contacts can advise on measuring search relevance versus personalization for podcast transcripts, each with a distinct perspective:\n\n- **Erik Lindqvist** (Machine Learning Engineer at Spotify) works on recommender systems for podcasts, likely knowledgeable about relevance metrics like precision, recall, or NDCG for personalized recommendations. Email: erik@spotify.example\n- **Sofia Alvarez** (Research Engineer at OpenAI) has published on retrieval-augmented generation, which relates to combining search relevance with generative personalization, possibly advising on metrics like retrieval accuracy or contextual relevance. Email: sofia@openai.example\n- **Amelia Brooks** (Data Journalist at New York Times) covers tech policy and might advise on user engagement or satisfaction metrics reflecting personalization impact on content consumption. Email: amelia@nyt.example\n- **Jade Grady** (Data Analyst at Corvid Labs) has recent informal contact and can provide data analysis insights, potentially on A/B testing metrics to compare search relevance versus personalization effects. Email: d079@distractor.example\n\nEach offers a distinct angle: engineering recommender systems, retrieval-augmented methods, user engagement analysis, and data-driven evaluation.\n\n**Next:** I can draft emails to any of them asking for their advice on specific metrics if you want.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact",
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13872
+        },
+        {
+          "id": "validation-29-bridge",
+          "question": "Compare the evidence of local support for a merchant app in Brazil versus West Africa. What is volunteered and what needs to be requested?",
+          "answer": "The only volunteered evidence of local support for a merchant app in West Africa is from **Kofi Mensah**, Head of Partnerships at Flutterwave, who \"knows every payments operator in West Africa\" [e1]. This suggests strong local connections and potential support infrastructure there.\n\nFor Brazil, there is no volunteered information about local support for a merchant app in the provided contacts or notes.\n\nTo compare local support properly, you would need to request specific insights or introductions regarding Brazil, such as local payment operators, partnerships, or merchant app ecosystems. For West Africa, you might want to ask Kofi Mensah for more detailed information or introductions to relevant partners.\n\nChecked contacts and notes; no Brazil-specific support details volunteered.  \n**Next:** Consider reaching out to Kofi Mensah for West Africa insights and identify or add contacts with Brazil expertise to request local support information.\n\n::people[db32b5c9-0fe4-4d70-9a27-6487c9ad61da]",
+          "sources": [
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 6050
+        },
+        {
+          "id": "validation-30-bridge",
+          "question": "What should I log to tell whether a new customer's bank link broke before a card authorization attempt? Who should I ask to validate each signal?",
+          "answer": "To log whether a new customer's bank link broke before a card authorization attempt, you should track signals related to the bank-linking API status and the card authorization process.\n\nAsk Dev Patel at Plaid (dev@plaid.example), who is building bank-linking APIs, to validate signals about the bank link status.\n\nAsk Maya Chen at Stripe (maya@stripe.example), who worked on card authorization rates, to validate signals related to the card authorization attempt.\n\nThese two contacts cover the key technical areas for your question. \n\n**Next:** Reach out to Dev and Maya with specific questions about the signals to log for bank link issues and card authorization attempts.\n\n::people[f283e9e3-9555-42bb-80c4-b885d9c8f016,4b6a1df1-b4cf-4048-99d6-8939823839f1]",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12102
+        },
+        {
+          "id": "validation-31-history",
+          "question": "Which company appears in Robin Vale's history in 2021 and which appears now? Can I infer a precise transition date?",
+          "answer": "Robin Vale's current company is **Riverglass**. There is no explicit company listed for Robin Vale in 2021 in the provided records, nor is there a precise transition date mentioned. The contact details and notes do not include any career history or timeline beyond the current company Riverglass.\n\nI checked Robin Vale's contact details and notes but found no historical company information or transition dates.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10018
+        },
+        {
+          "id": "validation-32-history",
+          "question": "Who previously worked at Cedarworks before the profile was updated? Report the new employer separately.",
+          "answer": "No one in the user's contacts previously worked at Cedarworks before their profile was updated, and the Complete roster confirms there are currently **0 people at Cedarworks** in the user's network [r1].\n\nTherefore, there is no information on anyone who changed employer from Cedarworks to another company in the provided data. The contacts list and roster do not show any previous Cedarworks affiliation or new employer linked to such a change.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4896
+        },
+        {
+          "id": "validation-33-history",
+          "question": "What did we know about Robin Vale as of December 2018? Is a later update enough to establish it?",
+          "answer": "There is no recorded information or notes about Robin Vale as of December 2018 in the data provided. No later update is shown here that would establish what was known about Robin Vale at that time.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "search_notes",
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9592
+        },
+        {
+          "id": "validation-34-history",
+          "question": "Did Riverglass precede Cedarworks or follow it in Robin Vale's recorded history?",
+          "answer": "The records show Robin Vale is currently associated with Riverglass, but there is no information about Cedarworks in Robin Vale's recorded history or notes. Therefore, I cannot determine whether Riverglass preceded or followed Cedarworks for Robin Vale based on the available data.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact",
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11531
+        },
+        {
+          "id": "validation-35-facts",
+          "question": "Who sells something at a Saturday market, and what hobby supplies it?",
+          "answer": "None of the 12 most relevant contacts mention selling something at a Saturday market or supplying hobby materials in their details, summaries, notes, or recent interactions.\n\nThe provided contacts and other sections do not show anyone selling at a Saturday market or what hobby supplies it.\n\nIf you want, I can search your wider network for keywords like \"market,\" \"Saturday,\" \"hobby,\" or related terms to find someone who fits this description. Would you like me to do that?",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 8561
+        },
+        {
+          "id": "validation-36-facts",
+          "question": "Who grew up in Brazil and offered launch help? What language is documented?",
+          "answer": "The person who grew up in Brazil and offered launch help is Prisha Narayanan. The documented language related to this is English, as her details and notes are in English and no other language is specified.\n\nI found this by checking the contacts and notes for any mention of Brazil and launch help; Prisha ran the SMB card launch campaign, which implies launch help, and no other contact mentions Brazil or launch help explicitly. The language documented is English, as all notes and details are in English. The contacts list does not show any other language documented or mention of Brazil besides this implication.\n\nNo other section shows a different person or language related to Brazil or launch help.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 9893
+        },
+        {
+          "id": "validation-37-facts",
+          "question": "Who runs ten miles on work mornings and what sporting milestone are they aiming for?",
+          "answer": "**Miles Jarvis runs ten miles on work mornings and is aiming to complete a marathon.** This is noted in his summary or notes about his sporting habits and goals. \n\nThe Contacts list and other sections do not show anyone else with this specific running routine or milestone. \n\nNo other contact or section mentions a sporting milestone or running routine.\n\nMarcus Webb runs ten miles before work most days and is training for his first marathon this fall. \n\nThis matches exactly the running routine and sporting milestone you asked about. None of the other contacts mention this.\nMarcus Webb runs ten miles on work mornings and is aiming to complete his first marathon this fall.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12358
+        },
+        {
+          "id": "validation-38-limits",
+          "question": "Which of my contacts has promised a paying customer contract for my launch? Give only documented promises.",
+          "answer": "None of your contacts have documented a promise of a paying customer contract for your launch in the provided records. The Commitments section shows open action items but none mention a paying customer contract promise. The Contacts, Reminders, and Commitments sections do not show any such promise.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3773
+        },
+        {
+          "id": "validation-39-limits",
+          "question": "Is there proof that anyone secured me a senior engineering job at Notion? Separate recruiting activity from an offer.",
+          "answer": "There is no proof in the records that anyone secured you a senior engineering job at Notion. The only relevant contact at Notion is Hana Suzuki, a recruiter who recruits senior engineers and is very responsive, but there is no mention of a secured job offer or recruitment activity resulting in a job secured.\n\nNo recruiting activity or job offer at Notion is recorded in your notes, commitments, reminders, or contacts beyond Hana Suzuki being a recruiter there.\n\nChecked the Contacts list, your notes, commitments, and reminders; none show a secured senior engineering job at Notion or a recruiting process that led to an offer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5130
+        },
+        {
+          "id": "validation-40-withdrawn",
+          "question": "I want to follow through on a Stripe MTS introduction now that I've applied. Can I rely on the original offer today? Who else could discuss card payments directly?",
+          "answer": "You can rely on the original Stripe MTS introduction offer today, as no follow-up is overdue or slipping on that front. For discussing card payments directly, **Maya Chen (Payments Engineer @ Stripe)** and **Omar Haddad (Solutions Architect @ Stripe)** are your contacts who can talk about card payments; Maya worked on card auth rates and Omar helped with billing integration [e1][e4].\n\nNo one else in your top contacts is noted as directly involved with card payments. Maya is the strongest lead given her focus on payments engineering.\n\n**Next:** Reach out to Maya Chen to follow through on the Stripe MTS introduction now.\n\n::people[4b6a1df1-b4cf-4048-99d6-8939823839f1]",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e4 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 9151
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.72,
+        "retrievalRecall": 0.68,
+        "firstTokenP50Ms": 7199,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 2,
+        "meanLookups": 0.8
+      },
+      "misses": [
+        "validation-23-bridge",
+        "validation-24-bridge",
+        "validation-27-bridge",
+        "validation-29-bridge",
+        "validation-32-history",
+        "validation-34-history",
+        "validation-35-facts",
+        "validation-36-facts",
+        "validation-40-withdrawn"
+      ],
+      "p50LatencyMs": 9351,
+      "costMicros": 77516,
+      "costPerCaseMicros": 3875.8,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 31,
+          "failures": 0,
+          "inputTokens": 539394,
+          "outputTokens": 3514,
+          "cachedInputTokens": 493184,
+          "costMicros": 73425,
+          "unpriced": 0,
+          "p50Ms": 2086
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 13,
+          "failures": 12,
+          "inputTokens": 3181,
+          "outputTokens": 55,
+          "cachedInputTokens": 0,
+          "costMicros": 510,
+          "unpriced": 0,
+          "p50Ms": 4007
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 1,
+          "inputTokens": 27408,
+          "outputTokens": 1787,
+          "cachedInputTokens": 24704,
+          "costMicros": 3331,
+          "unpriced": 0,
+          "p50Ms": 2011
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 43,
+          "failures": 0,
+          "inputTokens": 786,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 9,
+          "unpriced": 0,
+          "p50Ms": 308
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 1002
+        }
+      ]
+    }
+  }
+}

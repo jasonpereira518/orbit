@@ -1,0 +1,162 @@
+{
+  "label": "strategy-candidate-v2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-21T11:19:31.177Z",
+  "commit": "7862429aa",
+  "fixtures": "453f40bd8e49",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 4,
+      "strategyAnswers": [
+        {
+          "id": "strategy-stripe-mts",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb**, who offered to introduce you to a Stripe engineer if you apply for an MTS role [e14].\n\nWithin your contacts at Stripe, you know:\n- **Maya Chen**, Payments Engineer at Stripe\n- **Omar Haddad**, Solutions Architect at Stripe\n\nMarcus Webb is the only one explicitly linked to MTS opportunities at Stripe in your notes, offering an introduction to a Stripe engineer for MTS roles. Maya Chen and Omar Haddad work at Stripe but have no recorded connection to MTS opportunities.\n\n**Next:** Reach out to Marcus Webb to ask for the introduction to the Stripe engineer regarding MTS roles.\n\n::people[f44dbdc4-4fb7-4bc9-aec1-b52a8732bf65]",
+          "sources": [
+            "e14 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10930
+        },
+        {
+          "id": "strategy-first-thousand",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, focus on leveraging mentorship communities and design leadership connections. You should talk to **Lena Kowalski**, a Design Lead at Figma who mentors early-career designers, as she could help you connect with design leads and mentors relevant to your project.\n\nOpportunities you might be overlooking include:\n- Partnering with communities like Nadia Brennan's first-time founders group that hosts monthly product trials [e17].\n- Piloting founder introductions with Elena Sato, who is actively looking for a pilot to manage introductions [e16].\n\nNext steps:\n- Reach out to Lena Kowalski to explore collaboration or introductions to design leads.\n- Engage Nadia Brennan's community for product trials or user acquisition.\n- Follow up with Elena Sato about piloting your founder introductions process.\n\nNo seed investors were found in your network with the current search, so consider expanding that search or focusing on user growth before fundraising.\n\nYour reminders and commitments are clear of urgent follow-ups, so you can prioritize these outreach actions now. \n\nWould you like me to draft a message to Lena Kowalski or help schedule these next steps?",
+          "sources": [
+            "e17 · interaction · Nadia Brennan · 2026-03-05",
+            "e16 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "calls": [
+            "search_contacts",
+            "search_contacts",
+            "search_contacts"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "ines@shopify.example"
+          ],
+          "elapsedMs": 14577
+        },
+        {
+          "id": "large-stripe-strategy",
+          "question": "Who can I talk to about getting MTS opportunities at Stripe?",
+          "answer": "You can talk to **Marcus Webb** about getting MTS opportunities at Stripe; he offered to introduce you to a Stripe engineer if you apply for an MTS role (not in the current contacts list but mentioned in your notes from 2026-02-11) [e15].\n\nAmong your contacts at Stripe, **Maya Chen** (Payments Engineer) and **Omar Haddad** (Solutions Architect) are your direct connections there, but no specific MTS opportunity mention is recorded with them [r1].\n\n**Next:** Reach out to Marcus Webb to request the introduction he offered regarding MTS roles at Stripe.",
+          "sources": [
+            "e15 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9601
+        },
+        {
+          "id": "large-growth-strategy",
+          "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+          "answer": "To get your project to its first 1,000 users, focus on engaging design leads who can help refine your product and spread the word. You have one relevant contact, **Lena Kowalski at Figma**, a design lead who mentors early-career designers and could be a valuable connection for meeting your goal to meet three design leads.\n\nOpportunities you might be overlooking include:\n- Piloting your tool with communities of first-time founders who run product trials (e.g., Nadia Brennan's community).\n- Leveraging introductions to engineers or product teams at key companies like Stripe (Marcus Webb offered an intro if you apply for a role).\n- Using your network's project managers who have insight into team roadmaps and reorgs to identify early adopter companies.\n\nNext steps:\n- Reach out to Lena Kowalski to explore mentorship or introductions to other design leads.\n- Follow up with Nadia Brennan to propose running a pilot or product trial with her founder community.\n- Apply for the MTS role at Stripe to activate Marcus Webb's offer for an introduction to their engineer.\n\nThese steps align with your goals to meet design leads and raise a seed round by March. \n\nNo follow-ups are overdue, but you have a reminder to send Prisha Narayanan the growth plan by December 26, which could support your user growth efforts.\n\nWould you like me to draft messages to Lena, Nadia, or Marcus?",
+          "sources": [],
+          "calls": [
+            "search_contacts",
+            "search_contacts",
+            "search_contacts",
+            "get_goals"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 16001
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.6,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 8404,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 1.75
+      },
+      "misses": [
+        "strategy-first-thousand",
+        "large-growth-strategy"
+      ],
+      "p50LatencyMs": 12753.5,
+      "costMicros": 29480,
+      "costPerCaseMicros": 7370,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 6,
+          "failures": 0,
+          "inputTokens": 105642,
+          "outputTokens": 955,
+          "cachedInputTokens": 50304,
+          "costMicros": 28694,
+          "unpriced": 0,
+          "p50Ms": 3184
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 4,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4002
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 4,
+          "failures": 1,
+          "inputTokens": 4423,
+          "outputTokens": 296,
+          "cachedInputTokens": 3968,
+          "costMicros": 544,
+          "unpriced": 0,
+          "p50Ms": 2418
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 4,
+          "failures": 0,
+          "inputTokens": 94,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 467
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 982
+        }
+      ]
+    }
+  }
+}

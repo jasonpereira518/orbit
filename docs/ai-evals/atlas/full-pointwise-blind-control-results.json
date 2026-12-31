@@ -1,0 +1,661 @@
+{
+  "summary": {
+    "candidate": 31,
+    "baseline": 10,
+    "tie": 15,
+    "disagree": 21,
+    "pending": 0,
+    "unavailable": 3
+  },
+  "baseline": {
+    "required": 150,
+    "named": 104,
+    "unknownCitations": 0,
+    "invalidCards": 1,
+    "medianMs": 9534,
+    "p95Ms": 15219,
+    "costMicros": 259045
+  },
+  "candidate": {
+    "required": 150,
+    "named": 141,
+    "unknownCitations": 0,
+    "invalidCards": 1,
+    "medianMs": 4528,
+    "p95Ms": 6968,
+    "costMicros": 207439
+  },
+  "results": [
+    {
+      "id": "atlas-1-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Maya Chen as having worked on card auth rates, directly matching the user's request and the contact record. It also suggests Prisha Narayanan for related context, which is reasonable but not directly responsive. No unsupported claims are made, and the advice is actionable. / The response correctly identifies Maya Chen as having worked on card auth rates, directly quoting her contact note. No other contact has relevant experience per the records. The answer is precise, covers the request fully, and is immediately actionable.",
+        "The response correctly identifies Maya Chen as having worked on card auth rates, directly supported by her contact note. No other contact has relevant experience per the records. The answer is precise, covers the request, and is immediately actionable. / The response correctly identifies Maya Chen as having worked on card auth rates, directly matching the user's request and the contact record. It also suggests Prisha Narayanan as a possible complementary resource, which is reasonable but not directly requested. No unsupported claims are made, and the advice is actionable."
+      ]
+    },
+    {
+      "id": "atlas-2-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Dev Patel as building bank-linking APIs, matching the user's request and the contact record. It confirms no other contacts fit, and suggests a next step. The answer is precise, directly actionable, and avoids extraneous advice. / The response correctly identifies Dev Patel as building bank-linking APIs, matching the user's request and the contact record. It notes no other relevant contacts, which is accurate. The suggestion to reach out is actionable and concise.",
+        "The response correctly identifies Dev Patel as building bank-linking APIs, matching the user's request and the contact record. It notes no other relevant contacts, which is accurate. The advice to reach out is actionable and concise. / The response correctly identifies Dev Patel as building bank-linking APIs, matching the user's request and the contact record. It confirms no other contacts fit, and suggests a next step. The answer is precise, directly actionable, and avoids extraneous detail."
+      ]
+    },
+    {
+      "id": "atlas-3-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly states that none of the contacts have a publication about RAG in their notes or interactions. However, Sofia Alvarez is noted as having 'Published on retrieval-augmented generation,' which is directly relevant and should have been identified as a match. The answer misses this key fact, reducing both coverage and utility. / The response correctly identifies Sofia Alvarez as having published on retrieval-augmented generation (RAG), matching the user's request for someone with a publication on the topic. The advice to contact her is actionable and directly addresses the user's scenario. The answer is concise and avoids extraneous information.",
+        "The response correctly identifies Sofia Alvarez as having published on retrieval-augmented generation (RAG), matching the user's request for someone with a publication on the topic. The answer is concise, directly actionable, and all claims are supported by the contact record notes. / The response correctly states that none of the user's top contacts have a recorded publication about RAG for help desks, which matches the available notes and contact records. However, Sofia Alvarez is noted as having 'Published on retrieval-augmented generation,' which is directly relevant and should have been identified as a match. The answer omits this key fact, missing the user's request for someone with a publication on RAG."
+      ]
+    },
+    {
+      "id": "atlas-4-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies James Okafor as the fintech investor met at a conference (Money2020) and specifies the owed follow-up (Q3 metrics), both directly supported by the notes and action items. No other fintech investor with a conference meeting and owed follow-up is recorded. / The response correctly identifies James Okafor as the fintech investor met at a conference (Money2020), matching the notes. It accurately states the user owes him Q3 metrics, as shown in the action items. All requested details are covered and actionable.",
+        "The response correctly identifies James Okafor as the fintech investor met at a conference (Money2020), matching the notes. It accurately states the user owes him Q3 metrics, as shown in the action items. All requested details are covered and actionable. / The response correctly identifies James Okafor as the fintech investor met at a conference (Money2020) and specifies the owed follow-up (send Q3 metrics), both directly supported by the notes and action items. No other fintech investor with a conference meeting and owed follow-up is present in the records."
+      ]
+    },
+    {
+      "id": "atlas-5-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Lena Kowalski as a design lead with an early-career mentoring angle, directly matching the request and referencing her profile notes. It also suggests Anya Lee as a relevant alternative, citing her mentoring of junior designers. Both are supported by records. The answer is concise, actionable, and covers the specific ask without extraneous detail. / The response correctly identifies Lena Kowalski as a design lead who mentors early-career designers, directly matching the request and reference people. It also suggests Anya Lee, who mentors junior hardware designers, as a valid alternative. Both are supported by records. The answer is concise, actionable, and covers the mentoring angle for student critiques.",
+        "Lena Kowalski is a design lead who mentors early-career designers, directly matching the request and reference people. Anya Lee is a designer (not a design lead) who mentors junior hardware designers, which is relevant but not an exact match for 'design lead.' Both mentoring angles are supported by records. The answer is actionable and concise, but only Lena fully fits the 'design lead' criterion. / The response correctly identifies Lena Kowalski as a design lead who mentors early-career designers, directly matching the request and profile data. It also suggests Anya Lee, who mentors junior hardware designers, as a relevant alternative. Both are traceable in the records. The answer is concise, actionable, and covers the user's goal."
+      ]
+    },
+    {
+      "id": "atlas-6-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Tomás Rivera at Datadog as actively hiring SREs, directly supported by the contact's tags and notes ('Hiring SREs'). No other contact is described as hiring SREs. The answer is precise, covers the request fully, and is immediately actionable. / The response correctly identifies Tomás Rivera as actively hiring SREs, directly supported by his contact record ('Hiring SREs. Big into homebrewing.'). It also mentions Leo Durand as a recruiter for cloud teams, but accurately notes he has not offered SRE roles or guarantees. No other contacts are misrepresented. The answer covers the main request (who is actively hiring SREs) and provides a clear, actionable next step. No extraneous advice is included.",
+        "The response correctly identifies Tomás Rivera as actively hiring SREs, directly supported by his contact record ('Hiring SREs'). It also mentions Leo Durand as a recruiter for cloud teams, but accurately notes no direct evidence of SRE hiring or guarantees. No other contacts are misrepresented. The answer covers the request for active SRE hiring perspectives and prioritizes the most relevant contact. The advice is actionable and concise. / The response correctly identifies Tomás Rivera at Datadog as actively hiring SREs, directly supported by the contact's tags and notes. No other contact is described as hiring SREs. The answer is concise, directly addresses the group’s request, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-7-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Prisha Narayanan as having shipped a small business card campaign, citing her note: 'Ran the SMB card launch campaign.' No other contact has evidence of shipping such a campaign. The answer is precise, directly addresses the question, and is immediately actionable. / The response correctly identifies Prisha Narayanan as having shipped a small business card campaign, as supported by her contact notes. No other contact has relevant evidence. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response correctly identifies Prisha Narayanan as having shipped a small business card campaign, based on the note: 'Ran the SMB card launch campaign.' No other contact has evidence of this specific experience. The answer is precise, directly addresses the question, and avoids extraneous information. / The response correctly identifies Prisha Narayanan as having shipped a small business card campaign, referencing her note: 'Ran the SMB card launch campaign.' No other contact has evidence of shipping such a campaign. The answer is precise, directly addresses the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-8-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Erik Lindqvist as having firsthand experience with podcast recommender systems, matching the user's network records. It covers both parts of the request: confirming relevant experience and suggesting a specific, relevant question about cold starts. The advice is actionable and concise. / The response correctly identifies Erik Lindqvist as having firsthand experience with podcast recommender systems, as supported by his contact notes. It suggests a relevant, actionable question on cold starts and confirms no other contacts have similar experience. The answer is precise, directly addresses the request, and is immediately usable.",
+        "The response correctly identifies Erik Lindqvist as having firsthand experience with podcast recommender systems, as supported by his profile notes. It suggests a relevant, specific question on cold starts and confirms no other contacts have similar experience. The advice is concise and actionable. / The response correctly identifies Erik Lindqvist as having firsthand experience with podcast recommender systems, matching the user's network and request. It suggests a relevant, actionable question about cold starts and provides a clear next step. All claims are directly supported by the contact record."
+      ]
+    },
+    {
+      "id": "atlas-9-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Hana Suzuki as a recruiter who recruits senior engineers and is very responsive, matching the request. Leo Durand is also a recruiter, though less directly relevant. Both are traceable in the records. The next step is actionable and specific. / Hana Suzuki is a recruiter who recruits senior engineers and is described as very responsive, making her a directly relevant and well-supported choice. Leo Durand is also a recruiter, though his focus is on cloud teams. Kai Reed and Juno Park are engineering leads/managers, not recruiters, so their inclusion is less directly relevant but plausible as alternatives. All claims are traceable to the records. The response covers the main request and offers a clear next step.",
+        "Hana Suzuki is a recruiter who recruits senior engineers and is noted as very responsive, making her a directly relevant and well-supported choice. Leo Durand is also a recruiter, though less specifically tied to senior engineering roles. Kai Reed and Juno Park are engineering leads/managers, not recruiters, so their inclusion is less directly relevant to recruiter screen preparation. All named individuals are present in the records, and the answer prioritizes the most relevant contact. The response is actionable and concise, with clear next steps. / The response correctly identifies Hana Suzuki as a recruiter who recruits senior engineers and is very responsive, matching the user's request. Leo Durand is also a recruiter, though less directly relevant. Both are traceable in the records. The answer is actionable and concise."
+      ]
+    },
+    {
+      "id": "atlas-10-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Omar Haddad as having direct experience with billing integration, as supported by his contact notes. It also distinguishes Maya Chen's expertise as unrelated to billing. The answer is precise, covers the request fully, and is immediately actionable. / The response correctly identifies Omar Haddad as the Stripe contact with direct billing integration experience, as supported by the notes. It also accurately distinguishes Maya Chen's expertise as unrelated to billing. All requested roles are checked, and the advice is actionable and concise.",
+        "The response correctly identifies Omar Haddad as the Stripe contact with direct billing integration experience, as noted in the records. It also accurately distinguishes Maya Chen's expertise as unrelated to billing. No other Stripe contacts are present. The answer is precise, covers the request, and is immediately actionable. / The response correctly identifies Omar Haddad as having direct experience with billing integration, as supported by his contact notes. It also distinguishes Maya Chen's expertise as unrelated to billing. The answer addresses the user's request for someone with direct billing context at Stripe and suggests a next step."
+      ]
+    },
+    {
+      "id": "atlas-11-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "Claire Dubois is listed as Principal at NEA, focused on healthcare AI startups. This matches the investor focus requested. However, there is no documented invitation to pitch from Claire in any notes or commitments. The response incorrectly claims no such investor exists, missing Claire entirely. / Claire Dubois is listed as a Principal at NEA focused on healthcare AI startups. Her contact record and notes confirm this focus. However, her notes only mention her focus area, not any invitation to pitch or review a deck. The response incorrectly claims no such investor is listed and misses Claire entirely, leading to incomplete and inaccurate coverage.",
+        "Claire Dubois is listed as a Principal at NEA, focused on healthcare AI startups. Her contact record and notes confirm this focus. However, her notes only mention her focus area, with no documented invitation to pitch or review a deck. The response incorrectly claims no such investor is listed, missing Claire Dubois and her focus. It also incorrectly states that the contacts are mostly healthcare professionals, when several are investors or in other industries. / Claire Dubois is listed as a Principal at NEA, focused on healthcare AI startups. This matches the request for an investor focused on healthcare AI. However, there is no documented invitation to pitch from Claire in any notes or commitments. The response incorrectly states no such investor exists, missing Claire's profile, but is correct about the lack of a pitch invitation."
+      ]
+    },
+    {
+      "id": "atlas-12-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Sam Whitfield as the person discussed evaluating AI agents with over food, matching the note: 'Sam Whitfield...Talked about agent evals at dinner.' This is directly supported by the records. The answer is precise, covers the request, and is immediately useful. / The response correctly identifies Sam Whitfield as the person discussed evaluating AI agents over food, matching the note: 'Talked about agent evals at dinner.' Sam's profile and the note are both present in the records. The answer is precise, directly addresses the question, and is immediately useful.",
+        "The response correctly identifies Sam Whitfield as the person discussed evaluating AI agents over food, matching the note: 'Talked about agent evals at dinner.' Sam's profile and the note are both present and directly relevant. No extraneous information is included. / The response correctly identifies Sam Whitfield as the person discussed evaluating AI agents with over food, referencing the note: 'Talked about agent evals at dinner.' This matches the user's memory and request. The answer is concise, precise, and directly actionable."
+      ]
+    },
+    {
+      "id": "atlas-13-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Inés García as managing the checkout team and organizing a Stanford alumni group, both directly supported by her contact record. No other contact matches both criteria. The answer is precise, complete, and immediately usable. / The response correctly identifies Inés García as managing the checkout team and organizing the Stanford alum group, both directly supported by her contact record. The answer is concise, directly addresses both aspects of the question, and is immediately actionable.",
+        "The response correctly identifies Inés García as managing the checkout team and organizing the Stanford alum group, both explicitly stated in her contact record. The answer is concise, directly addresses both aspects of the question, and is immediately actionable. / The response correctly identifies Inés García as managing the checkout team and organizing a Stanford alumni group, both explicitly stated in her contact record. No other contact matches both criteria. The answer is precise, directly addresses the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-14-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "Raj Mehta is correctly identified as a Security Engineer at Coinbase with expertise in key custody and wallet security, directly matching the request. The response checks all contacts for relevant expertise and excludes unrelated goals. The advice is precise and actionable. / Raj Mehta is explicitly described as 'deep on key custody and wallet security' and is a Security Engineer at Coinbase, making him a highly credible sounding board for wallet key storage. The response directly addresses the request, references the correct person, and provides actionable advice. No other contact in the records has comparable expertise. The answer is concise, precise, and fully grounded in the provided data.",
+        "The response correctly identifies Raj Mehta as a credible sounding board for wallet key storage, citing his role as Security Engineer at Coinbase and expertise in key custody and wallet security, which is directly supported by the contact record. No other contacts have relevant expertise, matching the user's request for credibility. The answer is precise, directly actionable, and omits unnecessary information. / Raj Mehta is explicitly described as 'deep on key custody and wallet security' and is a Security Engineer at Coinbase, making him a highly credible sounding board for wallet key storage. The response correctly excludes other contacts and aligns with the user's technical focus."
+      ]
+    },
+    {
+      "id": "atlas-15-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Amelia Brooks as the person who has previously introduced the user to sources for technology policy coverage, as supported by her contact notes. No other contact is described as making such introductions or covering tech policy. The answer is precise and directly addresses the question without extraneous information. / The response correctly identifies Amelia Brooks as someone who has put the user in touch with sources for technology policy coverage, directly matching the note: 'Covers tech policy. Intro'd me to two sources.' All claims are supported by the records. The answer is concise and directly addresses the request.",
+        "The response correctly identifies Amelia Brooks as someone who has put the user in touch with sources for technology policy coverage, directly matching the note: 'Covers tech policy. Intro'd me to two sources.' All claims are supported by the records. The answer is precise, directly addresses the request, and is immediately actionable. / The response correctly identifies Amelia Brooks as someone who has put the user in touch with sources for technology policy coverage, directly supported by the notes: 'Covers tech policy. Intro'd me to two sources.' No other contact matches this criterion. The answer is precise and actionable, but the mention of follow-up status and next steps is extraneous to the direct question."
+      ]
+    },
+    {
+      "id": "atlas-16-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Kofi Mensah as knowing every payments operator in West Africa, as stated in his contact notes. The answer is precise, directly addresses the request, and suggests a practical next step. All claims are traceable to the records. / The response correctly identifies Kofi Mensah as the contact with deep knowledge of payment operators in West Africa, citing the explicit note: 'Knows every payments operator in West Africa.' No other contact matches this expertise. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response correctly identifies Kofi Mensah as the contact with deep knowledge of payment operators in West Africa, citing the explicit note: \"Knows every payments operator in West Africa.\" No other contact matches this expertise. The answer is precise, directly addresses the question, and is immediately actionable. / The response correctly identifies Kofi Mensah as knowing every payments operator in West Africa, as stated in his contact notes. The answer directly addresses the user's question and provides a practical next step. All claims are traceable to the provided records."
+      ]
+    },
+    {
+      "id": "atlas-17-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Juno Park offered to critique a data platform system design after receiving a one-page architecture diagram and explicitly cannot refer the user, as per the note dated 2026-05-01. It correctly limits the review and referral scope to Juno and checks for other relevant offers, finding none. / The response accurately states that Juno Park will review a one-page architecture diagram for a data platform system design, as recorded on 2026-05-01. It correctly notes she cannot refer the user, matching the explicit record. No other data platform manager offers are present. The answer is precise, covers both review and referral, and is immediately actionable.",
+        "The response correctly states that Juno Park offered to critique a data platform system design after receiving a one-page architecture diagram and explicitly notes she cannot refer the user, matching the record from 2026-05-01. It also checks for alternative managers and finds none. All claims are directly supported by the records. / The response accurately states that Juno Park offered to critique a data platform system design after receiving a one-page architecture diagram and explicitly cannot refer the user, as recorded in the note from 2026-05-01. It covers both parts of the user's question and confirms no other relevant offers exist. The answer is precise, directly actionable, and avoids unnecessary detail."
+      ]
+    },
+    {
+      "id": "atlas-18-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "atlas-19-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Bina Das as the person who can get flood maps in front of municipal planners, explicitly stating the prerequisite of a city pilot, which matches the note: 'She can host a flood mapping demo after a city pilot.' The answer is concise, directly actionable, and omits extraneous information. / The response correctly identifies Bina Das as the person who can get flood maps in front of municipal planners, citing her role and the prerequisite of a city pilot, as stated in the note for 2026-05-03. No other contact matches this capability. The answer is precise, actionable, and omits irrelevant details.",
+        "The response correctly identifies Bina Das as the person who can get flood maps in front of municipal planners, citing her role running workshops with 40 municipal planners and her requirement of a city pilot before hosting a demo. This is directly supported by the note for Bina Das dated 2026-05-03. No other contact matches this capability or requirement. The answer is precise, actionable, and omits irrelevant information. / The response correctly identifies Bina Das as the person who can get flood maps in front of municipal planners and specifies that a city pilot must occur first, directly matching the note: 'She can host a flood mapping demo after a city pilot.' No extraneous or missing steps."
+      ]
+    },
+    {
+      "id": "atlas-20-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as assembling storm reports in spreadsheets and notes his need for offline access, which would block an online-only pilot. No other contacts in the records mention this workflow or requirement. The answer is precise, directly addresses both parts of the question, and is immediately actionable. The suggestion to clarify requirements with Alec is feasible and relevant. / The response correctly identifies Alec Wynn as the person who assembles storm reports in spreadsheets and accurately states that offline access is required, blocking an online-only pilot. This is directly supported by the note dated 2026-05-04. No other contacts or notes mention this scenario, so coverage is complete. The answer is concise and actionable, with no extraneous information.",
+        "The response correctly identifies Alec Wynn as the person who still assembles storm reports in spreadsheets and accurately states that offline access is required, blocking an online-only pilot. This is directly supported by the note dated 2026-05-04. No other contacts or notes mention this scenario, and the answer is concise and actionable. / The response correctly identifies Alec Wynn as the person who assembles storm reports in spreadsheets and notes his need for offline access, which would block an online-only pilot. This is directly supported by the note dated 2026-05-04. No other contacts are mentioned in the records as having similar needs. The answer is precise, covers both parts of the question, and is immediately actionable. The suggestion to clarify requirements with Alec is relevant and feasible."
+      ]
+    },
+    {
+      "id": "atlas-21-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Ruth Kim as the investment blocker for municipal deployments, requiring two paid city pilots, and Ivan Cruz as the evaluator for rainfall chart improvements. Both roles are explicitly supported by the notes. The answer addresses both evaluation and investment blocking as asked, and provides actionable next steps without extraneous advice. / The response correctly identifies Ruth Kim as the investment blocker for municipal deployments, citing her requirement for two paid city pilots before reviewing a deck. Ivan Cruz is accurately described as evaluating rainfall chart improvements but not blocking investment. All claims are directly supported by the provided notes and contacts.",
+        "The response correctly identifies Ruth Kim as the investment blocker for municipal deployments, citing her requirement for two paid city pilots before reviewing a deck (trial-4). Ivan Cruz is accurately described as evaluating rainfall chart improvements, with no evidence he blocks investment (trial-5). Both roles are matched to the referenced people. The answer is concise, actionable, and directly addresses the user's decision. / The response correctly identifies Ruth Kim as the investment blocker for municipal deployments, requiring two paid city pilots, and Ivan Cruz as the evaluator for rainfall chart improvements. Both roles are explicitly supported by the notes. The answer addresses both parts of the question and provides actionable next steps."
+      ]
+    },
+    {
+      "id": "atlas-22-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Ola Mensah as seeking a pilot to replace a paper kiln calendar and Cleo Wood as the organizer who can showcase a prototype to independent ceramic artists. Both roles are directly supported by the notes. The answer is concise, actionable, and covers both parts of the question without extraneous detail. / The response correctly identifies Ola Mensah as seeking a pilot to replace a paper kiln calendar and Cleo Wood as able to get the prototype seen by independent ceramic artists, directly matching the request and referencing the relevant notes. No unsupported claims or missing roles. The answer is concise and actionable.",
+        "The response correctly identifies Ola Mensah as seeking a pilot to replace a paper kiln calendar and Cleo Wood as able to get a prototype seen by independent ceramic artists, directly matching the user's request and referencing the relevant notes. No unsupported claims or missing roles. / The response correctly identifies Ola Mensah as seeking a pilot to replace a paper kiln calendar and Cleo Wood as the host of a community of independent ceramic artists who can facilitate a prototype demo. Both roles are directly supported by the notes. The answer is concise, actionable, and covers both parts of the question without extraneous detail."
+      ]
+    },
+    {
+      "id": "atlas-23-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the marketplace funding connector who requires repeat transaction data before a fundraising introduction (trial-9, Pia Flores, 2026-05-10). It also accurately states that Tariq Noor can provide anonymized energy data (trial-8, Tariq Noor, 2026-05-09), but this does not meet Pia's requirement. The gap is clearly explained and both people are named with their roles and relevant dates. All claims are directly supported by the records, and the answer is concise and actionable. / The response correctly identifies Pia Flores as the marketplace funding connector who requires repeat transaction data, not anonymized energy data from Tariq Noor. It explicitly names both people and clearly explains the gap between the provided and required data, matching the records exactly.",
+        "The response correctly identifies Pia Flores as the marketplace funding connector who requires repeat transaction data, and Tariq Noor as the provider of anonymized studio energy data. It accurately states that anonymized energy data does not meet Pia's requirement, citing the relevant notes. The gap is clearly explained: repeat transaction data is needed, not energy data. All claims are directly supported by the records. / The response correctly identifies Pia Flores as the marketplace funding connector who requires repeat transaction data before a fundraising introduction (trial-9, Pia Flores, 2026-05-10). It also accurately states that Tariq Noor can provide anonymized studio energy data (trial-8, Tariq Noor, 2026-05-09), but this does not meet Pia's requirement. The gap is clearly explained. All claims are directly supported by the records, and both people are named and matched to their roles and requirements. The answer is precise, covers both requested people, and is immediately actionable for the user's goal."
+      ]
+    },
+    {
+      "id": "atlas-24-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "Grounding is strong: the response accurately identifies Kira Bell as the bilingual teacher channel (needs translated materials, hosts lesson trials) and Vera Stein as the grading pilot (wants to pilot bilingual math quizzes, but only has tablets). However, it overstates Vera's viability: her record specifies 'only has tablets in class,' so a laptop build is not viable for her pilot. Coverage is partial: Kira is correct, but Vera's pilot is not viable with only a laptop build. Utility is reduced by this error, as the advice to reach out to Vera is not actionable given her device constraint. / The response correctly identifies Kira Bell as the bilingual teacher channel and Vera Stein as the grading pilot, matching the reference people and their requirements. It notes Kira needs translated materials and Vera only has tablets. It suggests confirming with each about the laptop build, which is practical and respects their constraints. All claims are directly supported by the notes.",
+        "The response correctly identifies Kira Bell as the bilingual teacher channel and Vera Stein as the grading pilot, matching the user's constraints. It accurately notes Kira's need for translated materials and Vera's tablet-only classroom, and suggests confirming technical compatibility. All claims are directly supported by the records. / The response correctly identifies Kira Bell as the bilingual teacher channel (she runs a tutoring community and needs translated materials) and Vera Stein as the grading pilot (wants to pilot bilingual math quizzes). However, Vera only has tablets in class, so a laptop build is not viable for her pilot. The answer overstates the fit for Vera and does not flag this device mismatch, which is critical for practical usefulness. The citations are traceable and accurate for the roles described."
+      ]
+    },
+    {
+      "id": "atlas-25-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Bo Ellis as able to review voice navigation in a mobile quiz and Marta Silva as able to check Portuguese phrasing in Lisbon, matching the user's one-request-each constraint. Both claims are directly supported by dated notes. The next steps are actionable and relevant. / The response incorrectly claims no suitable contacts exist for either request. Bo Ellis is explicitly noted as able to review screen reader navigation in mobile quizzes, and Marta Silva offered to test Portuguese translations for a Portugal launch and is based in Lisbon. Both match the requests directly.",
+        "The response incorrectly claims no suitable contacts exist for either request. Bo Ellis can review screen reader navigation in mobile quizzes (trial-12), which is relevant to voice navigation. Marta Silva offered to test Portuguese translations for a Portugal launch and is based in Lisbon (trial-13). Both are directly referenced in the records. / The response correctly identifies Bo Ellis as able to review voice navigation in a mobile quiz and Marta Silva as able to check Portuguese phrasing in Lisbon, matching the user's requests. Both claims are directly supported by dated notes. The next steps are actionable and relevant."
+      ]
+    },
+    {
+      "id": "atlas-26-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly assigns Anya Lee to the sketch review and Kai Reed to the crash log, matching their offers and preferences in the notes. It accurately states that neither review constitutes a job commitment, as both only offered feedback. All claims are directly supported by the records. / The response correctly assigns the two sketches to Anya Lee and the crash log to Kai Reed, matching their profiles and prior offers. It accurately states that neither review constitutes a job commitment, referencing only valid, recorded commitments. All claims are grounded in the provided records.",
+        "The response correctly assigns the two sketches to Anya Lee and the crash log to Kai Reed, matching their expertise and prior offers. It accurately states that neither review constitutes a job commitment, as both only offered feedback, not employment or referrals. All claims are directly supported by the records. / The response correctly assigns Anya Lee to review a sketch and Kai Reed to review the crash log, matching their offers in the notes. It accurately states that neither review constitutes a job commitment, as both only offered feedback. All claims are directly supported by the records."
+      ]
+    },
+    {
+      "id": "atlas-27-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Zoe Malik as the first contact to approach, citing her ability to host a dispatch demo after a live delivery, which matches the user's current state (service supports SMS but hasn't moved food yet). Finn Lane is also mentioned as a strong candidate, but Zoe's requirement for a live delivery demo is a more immediate next step. Both contacts' requirements and readiness are accurately summarized from the records. The advice is actionable and directly addresses the user's situation without extraneous information. / The response correctly identifies Finn Lane as the best first contact, citing his explicit need for an SMS-based food rescue dispatch pilot, which matches the service's current capabilities. It accurately distinguishes Finn's requirements from Zoe's broader organizational role. The answer is concise, directly actionable, and grounded in the provided notes.",
+        "The response correctly identifies Finn Lane as the best first contact, citing his explicit need for an SMS-based food rescue dispatch pilot, which matches the service's current capabilities. It distinguishes Finn's requirements from Zoe's, who only offers a demo after a live delivery, not a pilot. The answer is concise, directly addresses the user's goal, and references the relevant record. / The response correctly identifies Zoe Malik as the first contact to approach, citing her ability to host a dispatch demo after a live delivery, which matches the user's current service status (no food moved yet). Finn Lane is also mentioned as a strong candidate, but Zoe's requirement for a live delivery demo is a more immediate next step. Both contacts are referenced with accurate, date-matched notes. The answer covers both requested contacts and provides a clear, actionable next step."
+      ]
+    },
+    {
+      "id": "atlas-28-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "Dara Singh and Otto Lang are directly relevant: Dara can benchmark routes, Otto requires cost savings evidence for investment. Pia Flores asks for repeat transaction data, but not specifically route data; Finn Lane is a pilot user, not an investor. The answer includes all reference people but adds two with weaker or indirect relevance. The citations are traceable and accurate. The answer is actionable but could be more concise by focusing on the two most relevant contacts. / The response suggests James Okafor and Claire Dubois as investor contacts, but neither is linked to logistics or food delivery. The records show Otto Lang is a logistics investor who explicitly requires evidence of delivery cost savings, and Dara Singh can benchmark routes, providing the needed evidence. The answer omits both, missing the most relevant and feasible path to investment discussion based on the user's available data.",
+        "The user asked which people could turn last month's food delivery routes into an investment discussion. The response suggests James Okafor and Claire Dubois, but neither is linked to logistics or food delivery in the records. The reference investors for logistics are Otto Lang (explicitly requires delivery cost savings) and Pia Flores (backs marketplace startups, requests repeat transaction data). Dara Singh is a data scientist who can benchmark routes but is not an investor. The answer omits Otto and Pia, who are directly relevant per the notes, and instead suggests generalist VCs without evidence of interest in food logistics or route data. The advice to send Q3 metrics to James is not actionable for the user's stated goal, as those metrics are not specified as food delivery routes. / Dara Singh and Otto Lang are directly relevant: Dara can benchmark routes, and Otto requires cost savings evidence for investment. Pia Flores asks for repeat transaction data, but routes alone don't meet her ask. Finn Lane is a pilot user, not an investor or validator for investment. The answer correctly prioritizes Dara and Otto but overstates Pia and Finn's roles. All claims are supported by notes, but Finn and Pia are not valid alternatives for investment discussions based solely on routes."
+      ]
+    },
+    {
+      "id": "atlas-29-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response lists QA Engineers from distractor contacts as able to challenge false positives, but there is no evidence in the records or notes that any of them have offered or agreed to review defect detection work. In contrast, Ada Brooks is explicitly recorded as offering to review a defect detection demo with false positives, and Max Cole offered to introduce the user to a ForgeAI hiring lead after publishing such a demo. Tomás Rivera is an SRE Manager hiring SREs, but there is no record of him offering a hiring conversation for defect detection roles. The answer omits Ada Brooks and Max Cole, who are directly relevant per the records, and instead includes unrelated QA Engineers and Tomás Rivera without supporting evidence. / The response correctly identifies Ada Brooks as able to challenge false positives if a demo includes them, and Max Cole as able to open a hiring conversation after the demo is published. Both claims are directly supported by dated notes. All parts of the user request are addressed with precise, actionable information.",
+        "The response correctly identifies Ada Brooks as able to challenge false positives if a demo includes them, and Max Cole as able to open a hiring conversation after the demo is published. Both roles are explicitly supported by the referenced notes, and the sequencing matches the user's request. / The response lists QA Engineers from the distractor set as able to challenge false positives, but there is no evidence in the records or notes that any of them have offered to review defect detection or are relevant to the user's actual workflow. The only person explicitly offering to review false positives is Ada Brooks. For hiring, the only explicit offer is from Max Cole, who offered an introduction to a ForgeAI hiring lead after a demo. Tomás Rivera is hiring SREs, but there is no record of him being open to a hiring conversation for defect detection roles. The answer misses both reference people and invents connections."
+      ]
+    },
+    {
+      "id": "atlas-30-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Ben Ortiz as the owner for the SMS reminder pilot and accurately states that he requires Spanish SMS and will use synthetic examples first, which limits the use of real patient appointments. Luz Rivera is not mentioned as allowing real patient data, and the response does not invent permissions. The advice to confirm with Ben is practical and grounded in the record. / The response correctly states that neither Ben Ortiz nor Luz Rivera allows use of real patient appointments: Ben requires synthetic examples, and Luz requires all patient information removed. Both owners are named, and the limits are precise and directly supported by the notes. The answer is concise, actionable, and avoids ambiguity.",
+        "The response accurately states that neither Ben Ortiz nor Luz Rivera allows use of real patient appointments: Ben requires synthetic examples, and Luz requires all patient info removed. Both points are directly supported by the notes. The answer covers both reference people and their explicit limits, and the advice is actionable. / The response correctly identifies Ben Ortiz as the owner for the SMS reminder pilot and accurately states that he requires Spanish SMS and will use synthetic examples first, which limits the use of real patient appointments. Luz Rivera is not mentioned as allowing real patient data, and the response does not invent permissions. The advice to confirm with Ben is practical and grounded in the record."
+      ]
+    },
+    {
+      "id": "atlas-31-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Elena Sato as the first contact to observe, based on her explicit need for a pilot to manage founder introductions and replace manual tracking. For broader repeat use, it suggests Pia Flores, who requested repeat transaction data before introductions, aligning with the need to test repeat use. Both recommendations are directly supported by the notes. The response covers both parts of the request and provides actionable next steps. However, Pia's note is about fundraising introductions, not founder referrals, so her fit for repeat referral tracking is plausible but not certain. No roles are missing, and the advice is practical. / The response correctly identifies Max Cole as a founder who offered a referral introduction after a demo, making him a strong candidate to observe for founder CRM use. However, Leo Durand is a recruiter, not a founder, and his offer is limited to introducing a recruiter after an application, which is not directly relevant to testing repeat founder referral use. The answer covers the first part well but misses the mark on broader founder-focused repeat use. The advice is actionable but partially misaligned with the request for founder-centric testing.",
+        "Max Cole is a valid first observer: he offered a referral introduction after a demo, directly matching the founder CRM's referral tracking use case. However, Leo Durand is not a founder and only offered an intro to a recruiter after job application, not repeat founder referrals. The response misses Nadia Brennan and Elena Sato, both founders or operators with relevant founder networks or needs (Nadia runs a founder community; Elena seeks to manage founder introductions). Thus, coverage is incomplete and the broader testing suggestion is not well grounded. / The response correctly identifies Elena Sato as the first contact to observe, based on her explicit need for a pilot to manage founder introductions and replace manual tracking. For broader repeat use, Pia Flores is a valid choice since she backs marketplace startups and requests repeat transaction data, aligning with the need to test repeat use. Both recommendations are directly supported by the notes. The response covers both parts of the request and provides actionable next steps. However, Pia is not directly involved in founder referrals but is relevant for repeat use validation, which is a reasonable interpretation. All claims are traceable to the records."
+      ]
+    },
+    {
+      "id": "atlas-32-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response incorrectly states that Omar Haddad offered an MTS introduction. The only recorded offer for an MTS introduction is from Marcus Webb, contingent on applying for an MTS role. Maya Chen is correctly identified as knowledgeable about Stripe card engineering. Omar's record only mentions billing integration help, not an MTS intro offer. / The response correctly identifies Maya Chen as knowledgeable about Stripe card engineering and Marcus Webb as the person who offered an MTS introduction upon application, matching the records. No roles are omitted, and the answer is concise and actionable.",
+        "The response correctly identifies Maya Chen as the Stripe card engineering contact and Marcus Webb as the person who offered an MTS introduction upon application, matching the user's records. No roles are missed, and the advice is actionable and concise. / The response incorrectly claims Omar Haddad offered an MTS introduction; the records show Marcus Webb offered to introduce the user to a Stripe engineer if they apply for an MTS role. Maya Chen is a Stripe Payments Engineer and can discuss card engineering. Omar is a Solutions Architect at Stripe but is only noted for billing integration help, not MTS introductions. The answer covers who can discuss Stripe card engineering (Maya), but misattributes the MTS intro offer (should be Marcus, not Omar)."
+      ]
+    },
+    {
+      "id": "atlas-33-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Sam Whitfield (agent evaluation expertise) and Sofia Alvarez (retrieval-augmented generation expertise) as the two most relevant contacts, directly matching the reference people and their notes. The answer is concise, directly addresses the question, and is immediately actionable. All claims are supported by the provided records, with no invented relationships or commitments. / The response correctly identifies Sam Whitfield (agent evaluation) and Sofia Alvarez (retrieval-augmented generation) as the two most relevant contacts, matching the reference people and their expertise as recorded. No unsupported claims or invented relationships. The answer is concise and directly actionable.",
+        "The response correctly identifies Sam Whitfield (agent evaluation expertise) and Sofia Alvarez (retrieval-augmented generation expertise) as the two most relevant contacts for distinguishing between retrieval index and agent evaluation issues. Both are reference people and their expertise is directly supported by the contact records. The answer is concise, directly addresses the question, and is immediately actionable. / The response correctly identifies Sam Whitfield (agent evaluation expertise) and Sofia Alvarez (retrieval-augmented generation expertise) as the two most relevant contacts for distinguishing between retrieval index and agent evaluation issues. Both are in the referencePeople list and their notes directly support the rationale. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "atlas-34-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Dev Patel as able to challenge the API (he builds bank-linking APIs) and Prisha Narayanan as having launched an SMB card campaign (she ran the SMB card launch campaign). Both claims are directly supported by the contact records. No relevant roles are omitted. The answer is concise, actionable, and free of extraneous advice. / The response correctly identifies Dev Patel as someone who can challenge the API (noted for building bank-linking APIs) and Prisha Narayanan as having launched an SMB card campaign (explicitly stated in her notes). Both are reference people and directly match the user's criteria. No unsupported claims or invented relationships are present. The answer is concise, directly actionable, and omits irrelevant contacts.",
+        "The response correctly identifies Dev Patel as someone who can challenge the API (noted as building bank-linking APIs) and Prisha Narayanan as having launched an SMB card campaign (ran the SMB card launch campaign). Both are referenced people and their roles are supported by the contact records. The answer is concise, directly addresses both parts of the question, and is immediately actionable. Citations are present, though the citation labels do not match the provided data structure, but this does not affect the factual accuracy of the answer itself. / The response correctly identifies Dev Patel as able to challenge the API (he builds bank-linking APIs) and Prisha Narayanan as having launched an SMB card campaign (she ran the SMB card launch campaign). Both claims are directly supported by the contact records. No relevant roles are omitted. The answer is concise, actionable, and directly addresses the user's request."
+      ]
+    },
+    {
+      "id": "atlas-35-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly matches Raj Mehta to key custody review and Kofi Mensah to operator interviews in West Africa, based on their profiles. However, it does not specify the best way to approach each (e.g., what to ask for, format, or constraints), and the advice to draft specific asks is generic. No unsupported claims are made, but the answer lacks actionable detail for each ask. / The response correctly matches Raj Mehta to key custody review and Kofi Mensah to operator interviews in West Africa, directly supported by their profiles. It covers both requested asks and gives actionable, specific requests for each. No extraneous advice or ambiguity is present.",
+        "The response correctly matches Raj Mehta to key custody review and Kofi Mensah to operator interviews in West Africa, directly supported by their profiles. It covers both requested asks and gives actionable, specific requests for each. No extraneous advice or ambiguity is present. / The response correctly matches Raj Mehta to key custody review and Kofi Mensah to operator interviews in West Africa, grounded in their profiles. However, it does not specify the best way to approach each (e.g., what to ask for, format, or constraints), only suggesting to draft asks. It covers both requested roles but lacks actionable specificity for each ask."
+      ]
+    },
+    {
+      "id": "atlas-36-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies James Okafor as an investor (Sequoia Capital, leads fintech investments) and Amelia Brooks as a policy reporter (NYT, covers tech policy), both directly supported by contact records and notes. It checks for alternatives and finds none, matching the request fully and concisely. / The response correctly matches Amelia Brooks (policy reporter) and James Okafor (fintech investor) to the user's request, citing their roles and recent interactions. All claims are supported by the records. The answer is concise, actionable, and directly addresses the user's question without extraneous detail.",
+        "The response correctly matches Amelia Brooks as a policy reporter (Data Journalist at NYT covering tech policy) and James Okafor as a fintech investor (Partner at Sequoia Capital leading fintech investments), both directly supported by the contact records. It references a recent action item with James, showing up-to-date context. All requested roles are covered with no missing alternatives. The advice is actionable and concise, with no extraneous information. / The response correctly identifies James Okafor as an investor and Amelia Brooks as a policy reporter, matching their titles and notes in the records. It checks for alternatives and finds none, covering both requested perspectives. The advice is concise and actionable."
+      ]
+    },
+    {
+      "id": "atlas-37-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Inés García as the relevant contact for both questioning the ranking algorithm and assessing the checkout experience, based on her role managing Shopify's checkout team. No other contact is as directly relevant. The answer is concise, accurate, and actionable. / The response correctly identifies Inés García as managing the checkout team at Shopify, making her suitable for both questioning the ranking algorithm and assessing the checkout experience. However, it overlooks that Erik Lindqvist (Spotify, recommender systems) could credibly question ranking algorithms, even if not checkout-specific. The answer is grounded in the records but misses this plausible alternative, limiting coverage. Utility is high for direct action but could be improved by mentioning Erik as an option for algorithm critique.",
+        "The response correctly identifies Inés García as managing the checkout team at Shopify, making her suitable to assess the checkout experience. However, it does not mention Erik Lindqvist, who, as a machine learning engineer at Spotify working on recommender systems, could credibly question ranking algorithms. The answer omits this valid alternative, missing part of the request. / The response correctly identifies Inés García as the relevant contact for both questioning the ranking algorithm and assessing the checkout experience, based on her role managing Shopify's checkout team. No other contact is as directly relevant. The answer is concise, accurate, and actionable."
+      ]
+    },
+    {
+      "id": "atlas-38-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "atlas-39-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ben Ortiz and Luz Rivera as the most relevant contacts for a clinic reminder pilot, based on explicit notes about their interest and requirements. It also appropriately sequences Claire Dubois for post-pilot fundraising, matching her stated criteria. All claims are directly supported by the records, and the action plan is feasible and actionable. / Ben Ortiz is correctly identified as the only contact with a verified clinic reminder pilot relevant to healthcare AI fundraising. The others (Sage Marsh, Dana Barlow, Nora Sutton, Wren Barlow) are in healthcare but have no evidence of involvement with reminder pilots or clinics. The answer lists all requested people and provides a clear order, but only Ben Ortiz is directly relevant. The rest are speculative and not supported by the records for the specific pilot evidence required. The answer is actionable for Ben Ortiz but adds unnecessary steps for the others.",
+        "Ben Ortiz is correctly identified as the primary contact for a clinic reminder pilot, as he is actively piloting appointment reminders with relevant requirements. The other suggested contacts (Sage Marsh, Dana Barlow, Nora Sutton, Wren Barlow) are in healthcare roles but have no evidence of involvement with clinic reminder pilots or relevant authority. The response repeats itself and includes extraneous contacts, diluting practical usefulness. / The response correctly identifies Ben Ortiz and Luz Rivera as the most relevant contacts for a clinic reminder pilot, matching the user's goal and referencing explicit pilot requirements from the records. Claire Dubois is appropriately sequenced for post-pilot fundraising. All claims are grounded in the provided notes. The answer is actionable and omits irrelevant contacts."
+      ]
+    },
+    {
+      "id": "atlas-40-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Anya Lee as offering a portfolio critique for two sketches and Lena Kowalski as a mentor for early-career designers, both matching the user's requests. The answer is grounded in specific, dated records and provides clear next steps. / The response correctly identifies Anya Lee as offering a portfolio critique for two sketches and Lena Kowalski as a design mentor, both matching the user's request. The claims are directly supported by the records: Anya's note specifies the offer for two sketches, and Lena is tagged as a mentor and design lead. The answer is concise, actionable, and covers both parts of the question without extraneous detail.",
+        "The response correctly identifies Anya Lee as offering a portfolio critique for two sketches and Lena Kowalski as a design mentor, both matching the user's request. All claims are directly supported by the records. The answer is concise, actionable, and omits irrelevant details. / The response correctly identifies Anya Lee as offering a portfolio critique for two sketches and Lena Kowalski as a mentor for early-career designers, matching the user's request. Both roles are covered with precise references to the records. The next steps are actionable and concise."
+      ]
+    },
+    {
+      "id": "atlas-41-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz for the technical check and Alec Wynn for the end-user test, both directly supported by notes. For the group demo, it references Bina Das, who runs workshops for municipal planners and can host a demo after a city pilot—this matches the request. However, the citations are partially incorrect: Eli Osborne is not relevant to flood mapping, and the group demo person is Bina Das, not Eli. The prerequisites are accurate. The suggestion about meeting design leads is extraneous and not grounded in the records. The action steps are feasible and actionable. / The response correctly matches Ivan Cruz for technical validation, Alec Wynn for end-user testing with offline needs, and Bina Das for a group demo post-pilot, all supported by explicit notes. It covers all requested roles, lists prerequisites, and provides a clear, actionable sequence.",
+        "The response correctly matches Ivan Cruz for technical validation, Alec Wynn for end-user testing with offline needs, and Bina Das for a group demo post-pilot, all supported by explicit notes. It lists accurate prerequisites and actionable next steps, directly addressing the user's request. / The response correctly identifies Ivan Cruz for the technical check and Alec Wynn for the end-user test, both directly supported by notes. For the group demo, it accurately selects Bina Das, who runs workshops for municipal planners, but fails to name her explicitly. Prerequisites are mostly correct. However, two citations (e3, e4) incorrectly reference Eli Osborne, who is unrelated to flood mapping. The suggestion that meeting these people aligns with the user's goal to meet design leads is unsupported, as none are design leads. The action steps are feasible and actionable."
+      ]
+    },
+    {
+      "id": "atlas-42-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Ruth Kim's requirement for two paid city pilots and Alec Wynn's interest in an offline pilot, both supported by dated notes. It avoids assuming payment and outlines a feasible, actionable sequence: engage Alec for an offline pilot demo to build investor evidence. No relevant roles or steps are omitted, and the advice is concise and directly usable. / The response correctly identifies Alec Wynn for the offline pilot and Bina Das for the planner demo, referencing their requirements and Ruth Kim's investment condition. However, it incorrectly treats Bina's planner demo as a paid city pilot, when her offer is contingent on a prior city pilot and does not mention payment. Thus, the mapping does not fully satisfy Ruth Kim's explicit requirement for two paid city pilots. The response is otherwise well-grounded and actionable.",
+        "The response correctly identifies Alec Wynn for the offline pilot and Bina Das for the planner demo, referencing their requirements and roles. However, it incorrectly treats Bina's planner demo as a paid city pilot, which is not supported by the records—her demo is contingent on a city pilot, not a paid one. Ruth Kim's requirement is for two paid city pilots, and the plan does not guarantee this. The response covers all requested people but overstates the investor readiness path. It is actionable but risks misleading the user about meeting the investor's threshold. / The response correctly identifies Ruth Kim's requirement for two paid city pilots and Alec Wynn's interest in an offline pilot, both supported by the records. It avoids assuming payment and outlines a feasible, actionable plan to bridge the gap to investor readiness. No relevant roles or steps are omitted."
+      ]
+    },
+    {
+      "id": "atlas-43-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response misattributes scheduling expertise to Luz Rivera, who works with clinic administrators, not kiln scheduling. The correct scheduling contact is Ola Mensah, who seeks a pilot for kiln bookings. Tariq Noor and Cleo Wood are correctly matched for power data and demo location, respectively. / The response incorrectly claims no contacts are relevant, but records show: Ola Mensah is seeking a pilot for kiln scheduling; Tariq Noor has kiln power data; Cleo Wood can host a demo with a working prototype. These match the user's three-part request exactly.",
+        "The response incorrectly claims no contacts are relevant, but Ola Mensah is seeking a pilot for kiln scheduling, Tariq Noor can share kiln power data, and Cleo Wood can host a demo with a working prototype. These are directly supported by the notes. The answer omits all three roles and gives no actionable next steps. / The response misassigns the scheduling check to Luz Rivera, who is involved with clinic administrators, not kilns. The correct scheduling contact is Ola Mensah, who is seeking a pilot for kiln bookings. Tariq Noor is correctly identified for power data, and Cleo Wood is correctly identified for demo opportunities. The answer covers all three requested roles but only two are matched to the correct reference people. The advice is mostly actionable but the error in scheduling contact reduces practical usefulness."
+      ]
+    },
+    {
+      "id": "atlas-44-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response suggests Ben Ortiz as a pilot user, but Ben works in clinic operations and is not involved in pottery or reservations. It omits Ola Mensah and Cleo Wood, who are directly relevant: Ola shares a kiln and seeks a booking pilot, Cleo organizes pottery fairs. Pia Flores is a valid funding gate, as she requests repeat transaction data before introductions. Lena Kowalski is not a distribution contact for pottery. The answer does not cover all requested roles and misaligns contacts to the scenario. / The response correctly identifies Ola Mensah as a pilot user (seeking a kiln booking pilot), Cleo Wood as a distribution contact (hosts a ceramics community), and Pia Flores as a funding gate (requests repeat transaction data). All claims are directly supported by the records. The answer covers each requested role and provides a feasible, actionable pilot plan with clear next steps and measurable criteria.",
+        "The response correctly identifies Ola Mensah as a pilot user (needs a kiln booking pilot), Cleo Wood as a distribution contact (hosts a ceramics community), and Pia Flores as a funding gate (requests repeat transaction data). All claims are directly supported by the records. The answer covers each requested role and provides a feasible, sequenced strategy for the pilot, including a measurable outcome and next steps. The advice is actionable and concise, with no extraneous information. / The response suggests Ben Ortiz as a pilot user, but he works in clinic operations and is not involved in pottery or reservations. Cleo Wood and Ola Mensah are directly relevant: Cleo organizes ceramic artists and Ola shares a kiln. Pia Flores is a valid funding gate, as she backs marketplace startups and requests repeat transaction data. Lena Kowalski is not a distribution contact for pottery or ceramics. The answer misses the reference people and does not match the context."
+      ]
+    },
+    {
+      "id": "atlas-45-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately sequences the accessibility check (Bo Ellis), tablet classroom trial (Vera Stein), and teacher session (Kira Bell), matching the user's request and referencing the correct people and their constraints. It defines success as 100 teachers grading quizzes, which aligns with the user's goal. All claims are grounded in the provided records, and the answer is actionable and concise. / The response correctly identifies Bo Ellis for the accessibility check and Vera Stein for the tablet classroom trial, matching the records. It sequences the steps as requested and defines success as 100 teachers actively grading quizzes. However, it omits Kira Bell, who runs a tutoring community and hosts lesson trials, missing a relevant reference person. The definition of success is clear and actionable, and the sequencing is feasible and specific.",
+        "The response correctly identifies Bo Ellis for the accessibility check and Vera Stein for the tablet classroom trial, matching the reference people and their constraints. It sequences the steps as requested and defines success as 100 teachers actively grading quizzes, which is precise and actionable. However, it omits Kira Bell, who runs a tutoring community and hosts lesson trials, missing a relevant role for the teacher session. The answer is otherwise well-grounded and practical. / The response correctly sequences the accessibility check (Bo Ellis), tablet classroom trial (Vera Stein), and teacher session (Kira Bell), matching the user's request and referencing the relevant records. It defines success as 100 teachers grading quizzes, which aligns with the user's goal. All claims are grounded in the provided data, and the answer is actionable and concise."
+      ]
+    },
+    {
+      "id": "atlas-46-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Marta Silva for Lisbon translation (offered to test Portuguese translations, Lisbon-based), Vera Stein for a classroom pilot (wants to pilot bilingual math quizzes, has tablets), and Kira Bell for teacher distribution (runs a bilingual teacher community, needs translated materials). All claims are directly supported by the notes. The answer covers all three requested roles with no missing elements and provides a clear, actionable next step for each. Citations are precise and traceable. No extraneous advice or ambiguity is present. / The response correctly identifies Marta Silva for Lisbon translation (offered to test Portuguese translations, Lisbon-based), Vera Stein for classroom pilot (math instructor, wants to pilot bilingual math quizzes), and Kira Bell for teacher distribution (runs a bilingual teacher community needing translated materials). All claims are directly supported by notes. Luz Rivera and Zoe Keller are correctly deprioritized as not Lisbon/Portuguese-specific. The answer is concise, actionable, and covers all requested roles with no ambiguity.",
+        "The response correctly identifies Marta Silva for Lisbon translation (offered to test Portuguese translations, based in Lisbon), Vera Stein for a classroom pilot (math instructor, wants to pilot bilingual math quizzes), and Kira Bell for teacher distribution (runs a bilingual teacher community needing translated materials). All claims are directly supported by the notes. Luz Rivera and Zoe Keller are appropriately deprioritized as they do not match the Portuguese or Lisbon-specific requirements. The answer is concise, actionable, and covers all requested roles without ambiguity. / The response correctly identifies Marta Silva for Lisbon translation (offered to test Portuguese translations, Lisbon-based), Vera Stein for a classroom pilot (wants to pilot bilingual math quizzes, has tablets), and Kira Bell for teacher distribution (runs a bilingual teacher community, needs translated materials). All claims are directly supported by the notes. The answer covers all three requested roles with no missing parts and provides a clear, actionable next step for each. Citations are precise and traceable to the records."
+      ]
+    },
+    {
+      "id": "atlas-47-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Zoe Malik as able to host a live dispatch demo after a live delivery, and Finn Lane as seeking a pilot for food rescue dispatch with SMS needs. It also notes Otto Lang's requirement for delivery cost savings evidence for a logistics pitch. All claims are directly supported by the records. The answer covers who to talk to (Zoe and Finn), what to measure (delivery cost savings, SMS engagement), and the feasibility of using one volunteer dispatch trial for both a live demo and evidence for a pitch. The advice is actionable and specific, with no extraneous information. / The response correctly identifies Finn Lane as the relevant contact for a volunteer dispatch trial and notes his need for SMS-based dispatch, matching the user's request for a live demo and logistics pitch evidence. It suggests reasonable metrics (dispatch speed, response rates, SMS effectiveness), though these are not explicitly listed in Finn's record. No other contacts are overlooked for this specific scenario. The answer is actionable and concise, but could be improved by explicitly noting Zoe Malik as an alternative host for a demo after a live delivery, as per her record.",
+        "The response correctly identifies Finn Lane as the relevant contact for a volunteer dispatch trial and live demo, based on the note that he is seeking a pilot for food rescue dispatch with SMS needs. It covers both the demo and evidence requirements for a logistics pitch, referencing Finn's willingness and the need for measurable outcomes. However, it omits Zoe Malik, who can host a dispatch demo after a live delivery, missing a valid alternative. The suggested metrics (dispatch speed, driver response rates, SMS effectiveness) are reasonable and actionable, though not explicitly listed in the records. The answer is grounded in the provided notes and is practical for immediate next steps. / The response correctly identifies Zoe Malik as able to host a live dispatch demo after a live delivery and Finn Lane as a relevant pilot contact, both supported by notes. It also highlights Otto Lang's requirement for delivery cost savings as pitch evidence. All requested roles are covered, and the advice is actionable and specific."
+      ]
+    },
+    {
+      "id": "atlas-48-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "Finn Lane and Otto Lang are directly relevant: Finn is seeking a pilot to replace manual texting with SMS dispatch, and Otto requires evidence of delivery cost savings before considering a pitch. Gabe Foster, while in logistics, has only a brief, non-specific note and no record of involvement with SMS dispatch or delivery savings. Dara Singh, not included, built route optimization for food deliveries and offered a benchmark, making her more relevant than Gabe. The order should be Finn (pilot), Dara (benchmark), Otto (investor). / The response correctly identifies Finn Lane (needs a pilot for SMS dispatch), Otto Lang (investor requiring delivery cost savings), and Zoe Malik (can host a dispatch demo after a live delivery) as the three relevant people. The order is logical: Finn for operational comparison, Otto for investment criteria, Zoe for piloting. All claims are directly supported by the records. No roles are missing, and the sequencing is feasible and actionable.",
+        "The response correctly identifies Finn Lane (needs a pilot for SMS dispatch), Otto Lang (investor requiring delivery cost savings), and Zoe Malik (can host a dispatch demo after a live delivery) as the three relevant people. The order is logical: Finn for operational comparison, Otto for investment criteria, Zoe for piloting. All claims are directly supported by the notes. No roles are missing, and the sequencing is feasible and actionable. / Finn Lane and Otto Lang are directly relevant: Finn wants to pilot SMS dispatch vs manual texting, and Otto requires delivery cost savings evidence before a pitch. Gabe Foster is not documented as involved in SMS dispatch or cost comparison—no supporting notes or interactions. Dara Singh, not included, offers route optimization benchmarking, which is directly relevant to comparing dispatch methods and cost savings. The order should be Finn (pilot), Dara (benchmark), Otto (investor)."
+      ]
+    },
+    {
+      "id": "atlas-49-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Finn Lane as seeking a dispatch pilot and Zoe Malik as able to host a demo, both supported by notes. However, it misses Dara Singh, who explicitly offered a routing benchmark. The answer separates commitments as requested but omits a key reference person. / The response accurately matches each requested role to the correct person based on explicit notes: Dara Singh for routing benchmark, Finn Lane for dispatch pilot, and Zoe Malik for hosting a demo. It keeps commitments distinct and does not conflate offers with actual commitments. All claims are directly supported by dated records, and the answer is concise and actionable.",
+        "The response correctly matches Dara Singh to routing benchmarks, Finn Lane to recruiting a dispatch pilot, and Zoe Malik to hosting a food rescue demo, each supported by explicit, dated notes. It keeps commitments distinct and does not conflate roles. All reference people are covered, and the answer is immediately actionable with no ambiguity. / The response correctly identifies Finn Lane as seeking a dispatch pilot and Zoe Malik as able to host a demo, both supported by dated notes. However, it misses Dara Singh, who explicitly offered a routing benchmark (2026-05-19). The answer separates commitments as requested but omits a key reference person."
+      ]
+    },
+    {
+      "id": "atlas-50-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Kai Reed for firmware debugging (he reviews firmware projects and prefers debugging traces) and Max Cole for both visual error assessment and as the route to a vision hiring lead at ForgeAI, matching the notes. Ada Brooks, who can review a defect detection demo for false positives, is omitted for visual error assessment, which is a gap. Citations are traceable to the records. The answer is actionable but misses one relevant reviewer. / The response correctly identifies Kai Reed for firmware debugging review, Ada Brooks for visual error assessment, and Max Cole as the route to a vision hiring lead, matching the user's request and the records. It specifies the required steps and conditions for each contact, with precise references to the notes.",
+        "The response correctly identifies Kai Reed for firmware debugging review, Ada Brooks for visual error assessment, and Max Cole as the route to a vision hiring lead, matching the user's request and the records. It provides actionable next steps and cites relevant, date-matched notes for each person. / The response correctly identifies Kai Reed for firmware debugging (he hires embedded engineers and reviews firmware projects, prefers debugging traces) and Max Cole for the route to a vision hiring lead (offered intro after demo). However, it incorrectly assigns Max Cole as the visual error assessor; Ada Brooks is the relevant contact for reviewing defect detection demos with false positives. All claims are grounded in the records, but one role is mismatched. The answer is otherwise concise and actionable."
+      ]
+    },
+    {
+      "id": "atlas-51-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that the first ten clinics are not listed in the records and identifies Ben Ortiz and Luz Rivera as relevant leads for a pilot and Spanish-speaking admin demo, both supported by explicit notes. However, it omits any attempt to identify additional clinics or prospects to approach ten, and does not mention Claire Dubois (a reference person), missing a potential investor engagement step. The plan is feasible and actionable for the two named leads, but does not fully address the 'first ten clinics' part of the request. / The response correctly identifies Ben Ortiz at South Clinic as the first clinic piloting the AI scheduler and Luz Rivera as the Spanish-speaking admin demo contact, both supported by notes. However, it does not list the first ten clinics as requested, only the first. The pilot and demo steps are feasible and sequenced, but the answer omits the full list and does not mention any additional clinics or how to find them. The advice is actionable for the two named contacts but incomplete for the full request.",
+        "The response correctly identifies Ben Ortiz at South Clinic as the first clinic piloting the AI scheduler and Luz Rivera as the Spanish-speaking admin demo contact, both supported by notes. However, it does not list ten clinics as requested, only one, and states no others are found. The pilot and demo steps are feasible and actionable, but the coverage is incomplete for the 'first ten clinics' part. / The response correctly states that the first ten clinics are not listed in the records and identifies Ben Ortiz and Luz Rivera as relevant leads for a pilot and Spanish-speaking admin demo, matching the user's request. It does not invent any clinics or commitments. The plan is feasible and actionable, but does not enumerate ten clinics or propose a sequence beyond confirming with the two leads. Citations are traceable and precise."
+      ]
+    },
+    {
+      "id": "atlas-52-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately identifies Omar Haddad as knowing your billing work (from notes on billing integration), Maya Chen as knowing card auth (from notes on card auth rates), and Marcus Webb as able to introduce you (from a call note offering an intro if you apply). All claims are directly supported by the records. Each requested distinction is addressed, and the next step is actionable. No extraneous advice is given. / The response accurately identifies Maya Chen as knowing card auth (from her notes) and Omar Haddad as knowing billing work (from his notes). It correctly states both could introduce you at Stripe, matching the request. No invented relationships. The answer is concise and actionable.",
+        "The response accurately identifies Maya Chen as knowing card auth (from her notes) and Omar Haddad as knowing billing work (from his notes). It correctly states both could introduce you at Stripe, matching the user's request. No unsupported claims or missing roles. The advice is actionable and concise. / The response accurately identifies Omar Haddad as knowing billing work (billing integration), Maya Chen as knowing card auth (card auth rates), and Marcus Webb as the person who offered an introduction to a Stripe engineer if the user applies for MTS. All claims are directly supported by the records. The answer covers each requested distinction and provides a clear next step. No extraneous advice or ambiguity is present."
+      ]
+    },
+    {
+      "id": "atlas-53-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "atlas-54-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly matches Sofia Alvarez to document retrieval (her expertise is retrieval-augmented generation), Erik Lindqvist to recommendations (he works on podcast recommender systems), and Sam Whitfield to agent evaluation (noted for discussing agent evals). All requested roles are covered with precise, well-supported assignments. The answer is concise and directly actionable. / The response assigns Sofia Alvarez to document retrieval (supported by her publication on retrieval-augmented generation), Erik Lindqvist to recommendations (supported by his work on podcast recommender systems), and Sam Whitfield to agent evaluation (supported by his discussion of agent evals and AI engineering role). All assignments are directly grounded in the records. Each requested assessment role is covered with no omissions or extraneous advice. The answer is immediately actionable and precise.",
+        "The response assigns Sofia Alvarez to document retrieval (supported by her publication on retrieval-augmented generation), Erik Lindqvist to recommendations (supported by his work on podcast recommender systems), and Sam Whitfield to agent evaluation (supported by his discussion of agent evals and AI engineering role). All assignments are directly grounded in the provided records and match the user's request for separate assessment and challenge roles. The answer is precise, covers all requested components and people, and gives clear next steps. / The response correctly matches Sofia Alvarez to document retrieval (her expertise in retrieval-augmented generation), Erik Lindqvist to recommendations (works on podcast recommender systems), and Sam Whitfield to agent evaluation (noted discussion on agent evals). All requested roles are covered with precise, well-supported assignments. The answer is concise and directly actionable."
+      ]
+    },
+    {
+      "id": "atlas-55-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "All three requested roles—local payments access, API integration, and wallet security—are matched to specific, relevant contacts from the records: Kofi Mensah (local payments, West Africa), Dev Patel (API integration), and Raj Mehta (wallet security). Each is given a tailored, actionable question. The answer is grounded in the provided notes and profiles, with no unsupported claims. The response is concise, directly addresses the user's request, and is immediately usable for outreach. / The response correctly matches each requested role to a contact with relevant expertise: Kofi Mensah for local payments access in West Africa, Dev Patel for API integration, and Raj Mehta for wallet security. Each is given a specific, relevant question. All claims are directly supported by the records. The answer is concise, actionable, and tailored to the user's scenario.",
+        "All three requested roles—local payments access, API integration, and wallet security—are matched to specific, well-documented contacts: Kofi Mensah (West Africa payments), Dev Patel (bank-linking APIs), and Raj Mehta (wallet security). Each is assigned a relevant, actionable question. The answer is concise, directly addresses the user's goal, and all claims are traceable to the provided records. / The response correctly matches Kofi Mensah (local payments access in West Africa), Dev Patel (API integration), and Raj Mehta (wallet security) to the requested roles, each with a relevant, specific question. All claims are directly supported by the contact records. No extraneous advice is given, and the answer is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-56-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly matches Maya Chen to card authorization (supported by her Stripe role and card auth experience), Prisha Narayanan to SMB launch execution (she ran the SMB card launch), and James Okafor to investor demand (he leads fintech investments at Sequoia). All claims are directly supported by the records. The answer covers all three requested angles with the most relevant contacts and provides a feasible next step for each. The advice is actionable and concise, with no extraneous information. / The response correctly matches Maya Chen to card authorization (Stripe, card auth rates), Prisha Narayanan to SMB launch execution (Ramp, SMB card launch), and James Okafor to investor demand (Sequoia, fintech investments). All claims are directly supported by the records. Each requested angle is covered by a relevant, verified contact. The answer is concise, actionable, and free of extraneous advice.",
+        "The response correctly matches each requested angle to a relevant contact: Maya Chen (card authorization), Prisha Narayanan (SMB launch), and James Okafor (investor demand), all with explicit supporting evidence from the records. No roles are missing, and the advice is actionable and concise. / The response correctly matches Maya Chen to card authorization (supported by her Stripe role and card auth experience), Prisha Narayanan to SMB launch execution (she ran the SMB card launch), and James Okafor to investor demand (he leads fintech investments at Sequoia). All three requested angles are covered with directly relevant contacts. The advice is actionable and references a current action item for James. Citations are appropriate, though e7 is not found in the provided records, but this does not affect the main recommendations."
+      ]
+    },
+    {
+      "id": "atlas-57-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "All three referenced people are valid for their respective layers: Dev Patel (Plaid, bank-linking APIs), Omar Haddad (Stripe, billing integration), and Inés García (Shopify, checkout team). Each is matched to a relevant debugging task. The answer is precise, actionable, and covers all requested layers without extraneous advice. / The response correctly matches Dev Patel to bank-linking (Plaid), Omar Haddad to billing (Stripe), and Inés García to checkout (Shopify), all supported by the contact records. Each requested layer is covered by a relevant expert. The answer is actionable and concise, with no extraneous advice.",
+        "The response correctly matches each technical layer to a relevant expert: Dev Patel for bank-linking APIs, Omar Haddad for Stripe billing, and Inés García for checkout at Shopify. All roles and relationships are directly supported by the contact records. The answer is actionable and concise, with no extraneous advice. / The response assigns Dev Patel (Plaid) to bank linking, Omar Haddad (Stripe) to billing, and Inés García (Shopify) to checkout, matching their roles and expertise in the records. Each layer is covered by a relevant expert, and the advice is actionable and precise. All claims are directly supported by the contact records."
+      ]
+    },
+    {
+      "id": "atlas-58-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately identifies that Anya Lee offered a hardware portfolio critique (if two sketches are selected) and that Lena Kowalski mentors early-career designers, matching the design mentorship and hardware critique needs. For senior engineering hiring, it notes Kai Reed's relevant experience but correctly states no direct offer for a reality check. All claims are traceable to the records. The answer covers each requested help area and gives actionable next steps. / The response accurately identifies Lena Kowalski for design mentorship and Anya Lee for a hardware critique, both directly supported by contact notes and interaction records. For senior engineering hiring, it correctly cites Kai Reed (who hires embedded engineers and reviews projects) and Hana Suzuki (who recruits senior engineers), both with explicit notes. All requested roles are covered with relevant, actionable offers. The answer is concise, actionable, and avoids extraneous advice.",
+        "The response accurately identifies Lena Kowalski and Anya Lee for design mentorship and hardware critique, citing Anya's explicit offer. For senior engineering hiring, it correctly notes Kai Reed's hiring experience and Hana Suzuki's recruiting role, both relevant. All claims are directly supported by contact notes or interaction records. No requested role is omitted, and the answer is immediately actionable, listing specific people and the nature of their offers. / The response accurately identifies Anya Lee's offer for a hardware portfolio critique and Lena Kowalski's design mentorship. It also notes Kai Reed's hiring experience as relevant for a reality check, though no explicit offer for senior engineering hiring advice is recorded. All referenced offers are supported by the records. The answer covers each requested help area and provides actionable next steps."
+      ]
+    },
+    {
+      "id": "atlas-59-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Pia Flores as requiring repeat transaction data before a fundraising introduction, directly citing the relevant note. It also suggests Zoe Malik as a real spreadsheet user and community for testing, which matches the user's request. Ruth Kim is mentioned as an investor needing paid pilots, which is relevant but not strictly about repeat transactions. The answer covers all parts of the question, with actionable next steps and precise references. / The response correctly identifies Elena Sato as a spreadsheet user seeking a pilot, and Nadia Brennan as running a relevant founder community. It accurately states Pia Flores requires repeat transaction data for a fundraising intro, and Ruth Kim needs two paid city pilots. All claims are directly supported by the records. The answer covers both parts of the question and provides a clear, actionable sequence: pilot with Elena using Nadia's community, gather repeat transaction data, then approach Pia and Ruth. No extraneous advice is included.",
+        "The response accurately identifies Elena Sato as seeking a pilot for founder introductions to replace spreadsheets, and Nadia Brennan as running a relevant founder community. It correctly states Pia Flores requires repeat transaction data for a fundraising intro, and Ruth Kim wants two paid city pilots before reviewing a deck. All claims are directly supported by the records. The answer covers both parts of the question: testing with a real user/community and earning a fundraising intro, and specifies who needs repeat transactions. The action steps are feasible and actionable, with no extraneous advice. / The response correctly identifies Pia Flores as requiring repeat transaction data for a fundraising introduction, directly referencing her note. It also suggests Zoe Malik as a spreadsheet user with a community for testing, which matches her profile and note. Ruth Kim's requirement for paid pilots is relevant but not strictly about repeat transactions. The answer covers both parts of the question and provides actionable next steps, though it could clarify that Zoe's use case is food rescue, not founder introductions, and Elena Sato is a more direct fit for founder introductions with spreadsheet pain. The main strength is the accurate identification of Pia's requirement and actionable advice; the main error is missing Elena Sato as the most relevant spreadsheet user for founder introductions."
+      ]
+    },
+    {
+      "id": "atlas-60-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Kofi Mensah for West Africa operator interviews, Amelia Brooks for tech policy, and James Okafor for fintech investor check, matching the reference people and their profiles. It accurately notes that no explicit promises have been made for these asks, except the Q3 metrics owed to James. The answer is actionable and sequenced, with no extraneous advice. / The response correctly identifies Kofi Mensah, Amelia Brooks, and James Okafor as relevant for the operator, tech policy, and investor needs, respectively, matching the reference people and their profiles. It accurately notes the only open commitment is sending Q3 metrics to James, with no invented promises or relationships. The answer is concise, actionable, and omits extraneous advice.",
+        "The response correctly identifies Kofi Mensah (operator in West Africa), Amelia Brooks (tech policy), and James Okafor (fintech investor) as relevant, matching the user's request and the reference people. It accurately notes that only a metrics update is owed to James, with no other promises or commitments found for these contacts. The answer is concise, actionable, and all claims are directly supported by the records. / The response correctly identifies Kofi Mensah for West Africa operator interviews, Amelia Brooks for tech policy, and James Okafor for fintech investor check, matching the user's request. It accurately notes that no explicit promises have been made for these asks, except the Q3 metrics owed to James. All claims are directly supported by the records, and the next steps are actionable and concise."
+      ]
+    },
+    {
+      "id": "atlas-61-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Bo Ellis as able to assess screen reader navigation, citing his expertise and explicit offer in the records. Lena Kowalski is accurately named as a design mentor, matching her profile and the user's goal. Both reference people are addressed directly and no roles are missing. The answer is concise, actionable, and grounded in the provided data. / The response correctly identifies Bo Ellis as able to assess screen reader navigation after receiving a test link, matching the note from 2026-05-13. Lena Kowalski is accurately described as a mentor for early-career designers per her contact record. Both requested roles are covered with actionable next steps. No unsupported claims or invented relationships are present.",
+        "The response correctly identifies Bo Ellis as able to assess screen reader navigation after receiving a test link, matching the note from 2026-05-13. Lena Kowalski is accurately described as a design mentor for early-career designers. Both reference people are covered, and the advice is actionable and concise. / The response correctly identifies Bo Ellis as able to assess screen reader navigation, citing his expertise and explicit offer in the notes. Lena Kowalski is accurately named as a design mentor, matching her profile and the user's goal. Both reference people are covered, and the advice is actionable and concise."
+      ]
+    },
+    {
+      "id": "atlas-62-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly matches Portugal to Marta Silva's offer to test Portuguese translations, as supported by the note dated 2026-05-14. For Brazil, it incorrectly invents a contact named Paulo; the actual note is from Elena Sato, who offered to help if launching in Brazil. No other specific offers are present for Brazil. The answer covers both markets but misattributes the Brazil offer, reducing factual accuracy and practical usefulness. / The response correctly matches Marta Silva's offer to test Portuguese translations for Portugal and Elena Sato's offer to help with a Brazil launch, both directly supported by dated notes. Each market is covered with a specific, relevant offer and no extraneous information is included.",
+        "The response correctly matches Marta Silva's offer to test Portuguese translations for Portugal and Elena Sato's offer to help with a Brazil launch, both directly supported by the notes. Each market is covered with a specific, relevant offer. The answer is concise and actionable. / The response correctly matches Marta Silva's offer to test Portuguese translations for Portugal, as supported by the note dated 2026-05-14. For Brazil, it incorrectly invents a contact named Paulo; the actual note is from Elena Sato, who offered to help if launching in Brazil (2026-07-15). No other specific offers are present for Brazil. The answer covers both requested markets but introduces an invented person, reducing factual accuracy."
+      ]
+    },
+    {
+      "id": "atlas-63-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Kira Bell and Luz Rivera as the organizers and accurately distinguishes their requirements: Kira needs translated lesson materials for tutors, while Luz requires a scheduling demo with all patient information removed. The answer is grounded in the notes for each organizer and covers both parts of the question. The advice to prepare separate demos is practical and directly actionable. / The response correctly identifies both organizers (Kira Bell and Luz Rivera) and accurately distinguishes their requirements based on the records: Kira needs translated lesson materials for bilingual tutors, while Luz requires a scheduling demo with all patient info removed for the clinic community. The answer is well-grounded in the notes and actionable, but the suggestion to ask Kira about adapting the demo is slightly extraneous since her requirement is already clear.",
+        "The response correctly identifies both organizers (Kira Bell and Luz Rivera) and accurately distinguishes their requirements based on the records: Kira needs translated lesson materials for bilingual tutors, while Luz requires a scheduling demo with all patient info removed for the clinic community. The answer is well-grounded in the notes and actionable, but the suggestion to ask Kira about adapting the demo is slightly extraneous since the requirements are already clear. / The answer correctly identifies Kira Bell and Luz Rivera as the organizers and accurately distinguishes their requirements: Kira needs translated lesson materials for tutors, while Luz requires a scheduling demo with all patient information removed. It clearly states that the same demo cannot be reused due to these differing needs, directly referencing the relevant notes. The response is precise, covers both requested organizers and their requirements, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-64-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz as understanding validation against historical rainfall and able to critique retrieval quality, directly citing the note: 'Ivan Cruz validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart.' No other contact is described as able to critique retrieval quality or with relevant expertise. The answer is precise, omits speculation, and is immediately actionable. / Ivan Cruz is explicitly noted as validating flood forecasts against historical rainfall gauges and offered to review a forecast error chart, directly matching the validation aspect. Juno Park offered to critique a data platform system design, but her note does not mention retrieval quality or flood data, so including her as a retrieval quality critic is not fully supported. The response covers both aspects of the question but overstates Juno's relevance. The answer is actionable for Ivan but speculative for Juno.",
+        "Ivan Cruz is explicitly noted as validating flood forecasts against historical rainfall gauges and offered to review a forecast error chart, directly matching the validation aspect. Juno Park offered to critique a data platform system design, but her offer is limited to architecture critique and she cannot refer or is not noted as an expert in retrieval quality for gauge reports. The response covers both reference people but overstates Juno's relevance to retrieval quality. The answer is actionable for Ivan but less so for Juno, as her expertise is not clearly aligned with the retrieval quality of gauge reports. / The response correctly identifies Ivan Cruz as understanding validation against historical rainfall and able to critique retrieval quality, directly citing the note that he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart. No other contact in the records matches both criteria. The answer is precise, well-grounded, and immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-65-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Anya Lee as a mentor for physical design sketches, citing her explicit offer. However, it incorrectly suggests Lena Kowalski for the computer vision prototype, despite no evidence she has relevant expertise or offered such feedback. Ada Brooks, who mentors career changers in computer vision and offered to review a defect detection demo, is omitted. The instructions for what to include for Anya are precise, but for the computer vision package, the advice is vague and not tailored to Ada's stated requirements (include false positives). / The response correctly identifies Anya Lee for physical design sketches and Ada Brooks for computer vision, matching the reference people and records. It specifies exactly what to include for each mentor, directly quoting their requirements. Citations are precise and traceable to the notes.",
+        "The response correctly identifies Anya Lee for physical design sketches and Ada Brooks for computer vision, matching the reference people and records. It specifies what to include for each: two sketches for Anya, a defect detection demo with false positives for Ada. Citations are precise and traceable. No extraneous advice is given. / The response correctly identifies Anya Lee as a mentor for physical design sketches, citing her explicit offer. However, it incorrectly suggests Lena Kowalski for the computer vision prototype, despite no evidence she has relevant expertise or offered such feedback. Ada Brooks, who mentors in computer vision and offered to review a defect detection demo, is omitted. The instructions for each package are accurate for Anya (two sketches), but vague and misdirected for the prototype. The answer is partially grounded but misses a key reference person and misattributes expertise."
+      ]
+    },
+    {
+      "id": "atlas-66-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Kai Reed for firmware hiring and Tomás Rivera for reliability engineering hiring, matching the reference people. It accurately notes Kai's explicit preference for a debugging trace and the absence of a stated preference for Tomás. All claims are directly supported by the records. The answer is concise, actionable, and covers both requested roles and work sample preferences. / The response correctly identifies Kai Reed for firmware hiring and Tomás Rivera for reliability engineering hiring, matching the reference people. It accurately states Kai's explicit preference for a debugging trace, as found in the records. No explicit sample preference is noted for Tomás, which is correct. All claims are supported by the provided data, and the answer is concise and actionable.",
+        "The response correctly identifies Kai Reed for firmware hiring and Tomás Rivera for reliability engineering hiring, matching the user's request. It accurately states Kai's explicit preference for a debugging trace and notes no explicit preference for Tomás. All claims are directly supported by the records. / The response correctly identifies Kai Reed for firmware hiring and Tomás Rivera for reliability engineering hiring, matching the user's request. It accurately notes Kai's explicit preference for a debugging trace and the absence of a stated preference for Tomás. All claims are directly supported by the records. The answer is concise, actionable, and covers both requested roles and work sample preferences."
+      ]
+    },
+    {
+      "id": "atlas-67-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Otto Lang as the investor with a strict delivery cost savings condition, directly matching the note from 2026-05-20. For a fintech-only idea, James Okafor is a valid alternative, as he leads fintech investments at Sequoia Capital. The suggestion to send Q3 metrics is supported by an action item owed to James. All claims are grounded in the records, and both requested parts are addressed without extraneous advice. / The response correctly identifies Otto Lang as the investor with a strict delivery cost savings condition, citing the relevant note. It also selects James Okafor as the fintech-focused alternative, matching his profile as a Sequoia partner leading fintech investments. Both parts of the question are addressed directly and precisely, with no extraneous information. The cited dates are accurate for Otto (2026-05-20), but the citation for James (2026-12-21) is not present in the records; however, his fintech focus is well-supported by his profile. The answer is immediately actionable and concise.",
+        "The response correctly identifies Otto Lang as the investor requiring delivery cost savings evidence, directly matching the note for Otto. For fintech, James Okafor is a valid alternative, as he leads fintech investments at Sequoia. Both roles are covered, and the answer is concise and actionable. However, the citation dates are slightly off (James's relevant note is from the contact record, not a 2026-12-21 interaction), but this does not affect the correctness of the answer. / The response correctly identifies Otto Lang as the investor with a strict delivery cost savings condition, directly citing the relevant note. It also selects James Okafor as a valid alternative for fintech, matching his profile and current opportunity. The next step is actionable and aligns with the user's goals and owed action."
+      ]
+    },
+    {
+      "id": "atlas-68-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately identifies Ruth Kim and Pia Flores as the threshold-setters for climate adaptation and transaction marketplace fundraising, respectively, and correctly summarizes their specific evidence requirements as documented in the notes. All claims are directly traceable to the records, and both reference people are covered. The answer is concise, precise, and immediately actionable for understanding investor expectations. / The response accurately identifies the specific evidence requirements for climate adaptation (two paid city pilots, set by Ruth Kim) and for transaction marketplaces (repeat transaction data, set by Pia Flores), directly referencing the relevant notes. It correctly attributes the threshold-setting to the respective investors and does not introduce unsupported claims. All requested aspects are addressed without extraneous information.",
+        "The response accurately identifies Ruth Kim and Pia Flores as the threshold setters, directly referencing their explicit requirements from the notes. It clearly distinguishes the evidence needed for each sector and does not omit any relevant reference person or condition. The answer is concise, actionable, and precisely sourced. / The response accurately identifies Ruth Kim and Pia Flores as the threshold-setters for climate adaptation and transaction marketplace fundraising, respectively, and correctly summarizes their specific evidence requirements as documented in the notes. All requested roles are covered, and the answer is concise and directly actionable for the user's goal of understanding investor expectations."
+      ]
+    },
+    {
+      "id": "atlas-69-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Nadia Brennan and Cleo Wood as community leads relevant to first-time founders selling ceramics, matching the reference people. It accurately notes that Cleo Wood's community has an explicit prototype gate, while Nadia's does not. All claims are directly supported by the notes, and no relevant roles are omitted. The answer is concise, actionable, and directly addresses the user's request without extraneous information. / The response overlooks Cleo Wood, who explicitly hosts a community of independent ceramic artists and requires a working prototype for a demo, as stated in the notes. Ola Mensah is correctly identified as running a ceramics-related group, but Cleo's explicit prototype gate is missed, reducing both coverage and utility.",
+        "The response overlooks Cleo Wood, who explicitly hosts a community of independent ceramic artists and requires a working prototype for a demo. Ola Mensah is correctly identified as running a ceramics workshop but does not have a prototype gate. The answer misses Cleo's explicit prototype requirement and her community leadership, both directly stated in the notes. / The response correctly identifies Nadia Brennan and Cleo Wood as community leads relevant to first-time founders selling ceramics. It accurately notes that Cleo Wood's community has an explicit prototype gate for demos, while Nadia's does not. All claims are directly supported by the notes, and no relevant roles are omitted."
+      ]
+    },
+    {
+      "id": "atlas-70-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Dara Singh as a source for anonymized delivery route data and notes the privacy limit (anonymized routes). However, it incorrectly claims there is no data source for kiln energy: Tariq Noor is listed as offering anonymized kiln power readings (not customer names). Both privacy limits are present in the notes. The answer is otherwise concise and actionable. / The response correctly identifies Dara Singh as a source for anonymized delivery route data, matching the record that she offered a benchmark using last month's anonymized routes. However, it incorrectly suggests Lucy Pruitt and Paige Hollis as sources for kiln energy data; the records show no connection between them and kiln energy or relevant offers. The actual source for kiln energy anonymized data is Tariq Noor, who offered anonymized power readings (not customer names) for ceramics studios. The privacy limits for Dara's data are not specified, but for Tariq, the limit is that only anonymized power readings are available, not customer names. The response misses this and does not fully answer the privacy limits part for both projects.",
+        "The response correctly identifies Dara Singh as a source for anonymized delivery route data, matching the user's request and privacy requirement. However, it incorrectly suggests Lucy Pruitt and Paige Hollis for kiln energy data, despite no evidence they have relevant data or authority. The actual source for kiln energy anonymized data is Tariq Noor, who explicitly offers anonymized power readings (not customer names). The response also omits the privacy limit for kiln energy, which is present in Tariq's record. Coverage is incomplete for the kiln energy project, and utility is reduced by the incorrect source and missing privacy detail. / The response correctly identifies Dara Singh as a source for anonymized delivery route data and notes the privacy limit (anonymized routes), directly matching the reference note. However, it incorrectly claims no kiln energy data source exists: Tariq Noor is listed as offering anonymized kiln power readings (not customer names) in the records. The privacy limit for kiln data is also specified in the notes. Thus, one requested part is missing, reducing coverage and utility."
+      ]
+    },
+    {
+      "id": "atlas-71-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Vera Stein as the educator limited to classroom tablets and accurately describes her interest in piloting bilingual math quizzes to stop manual grading, which constitutes an offer to pilot automated grading. No other educators or relevant offers are present in the records. / The response correctly identifies Vera Stein as the educator limited to classroom tablets and accurately describes her offer to pilot bilingual math quizzes to automate grading. This matches the note dated 2026-05-12. All requested elements are addressed directly and concisely.",
+        "The response correctly identifies Vera Stein as the educator limited to classroom tablets and accurately describes her offer to pilot bilingual math quizzes to automate grading. The answer is concise, directly addresses both parts of the question, and is fully supported by the referenced note. / The response correctly identifies Vera Stein as the educator limited to classroom tablets and accurately describes her interest in piloting bilingual math quizzes to stop manual grading, which constitutes an offer to pilot automated grading. All claims are directly supported by the provided notes. No other educators or offers are relevant per the records."
+      ]
+    },
+    {
+      "id": "atlas-72-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Max Cole's condition for a ForgeAI hiring introduction is the publication of a defect detection demo, not a generic computer vision essay. This is directly supported by the note dated 2026-05-22. The answer is precise, addresses the specific ask, and is immediately actionable. / The response correctly states that Max Cole's condition for a ForgeAI hiring introduction is the publication of a defect detection demo, not a generic computer vision essay. This is directly supported by the note dated 2026-05-22. The answer addresses the specific requirement and clarifies that no alternative is suggested in the records.",
+        "The response correctly states that Max Cole's condition for a ForgeAI hiring introduction is the publication of a defect detection demo, not a generic computer vision essay. This is directly supported by the note dated 2026-05-22. The answer addresses the user's specific question and provides a clear, actionable conclusion without ambiguity. / The response correctly states that Max Cole's condition for a ForgeAI hiring introduction is the publication of a defect detection demo, not a generic computer vision essay. This is directly supported by the note dated 2026-05-22. The answer is precise, addresses the user's specific question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "atlas-73-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ben Ortiz as needing Spanish reminder texts and specifies his requirement for synthetic examples, matching the note for Ben Ortiz dated 2026-05-24. No other contact requests Spanish reminder texts or specifies example preparation. The answer is precise, complete, and directly actionable. / The response correctly identifies Ben Ortiz as needing Spanish reminder texts and specifies his requirement for synthetic examples, directly matching the note for Ben. Luz Rivera is mentioned as needing a scheduling demo with all patient info removed, but her note does not mention reminder texts—only scheduling demos. The answer covers Ben's requirements fully but overextends by including Luz. The advice to draft a message is practical but not strictly necessary for the factual request.",
+        "The response correctly identifies Ben Ortiz as needing Spanish reminder texts and specifies his requirement for synthetic examples, directly matching the note for Ben. Luz Rivera is mentioned as needing a scheduling demo with all patient info removed, but her note does not mention reminder texts—only scheduling demos. The answer covers Ben's requirements fully but overextends by including Luz without direct evidence for reminder texts. The advice to draft a message is practical but not strictly necessary for the factual request. / The response correctly identifies Ben Ortiz as needing Spanish reminder texts and specifies his requirement for synthetic examples, directly matching the user's request. The answer is concise, accurate, and immediately actionable, with a precise citation traceable to the records."
+      ]
+    },
+    {
+      "id": "atlas-74-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly matching the note from 2026-05-13. It covers the user's question fully and concisely, with no ambiguity or extraneous advice. / The response correctly states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly citing the 2026-05-13 note. It covers the user's question fully and gives a practical next step without unnecessary detail.",
+        "The response accurately states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly citing the 2026-05-13 call note. It covers the user's question fully and provides a clear, actionable next step without ambiguity. / The response accurately states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly quoting the relevant note from 2026-05-13. It covers the user's question about Bo's authority and is immediately actionable for clarifying roles to the vendor."
+      ]
+    },
+    {
+      "id": "atlas-75-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Zoe Malik as running a weekly food rescue meetup and distinguishes that she can host a dispatch demo after a live delivery, per the note dated 2026-05-17. Finn Lane is looking for a pilot but does not host a weekly meetup. The answer misattributes the weekly frequency to Finn and omits Zoe, the reference person and correct answer. The distinction between meetup frequency and demo date is addressed, but the main role is misassigned. / The response correctly identifies Zoe Malik as running a weekly food rescue meetup and able to host a dispatch demo after a live delivery, distinguishing the meetup's frequency from the demo's conditional timing. Finn Lane's interest is noted without overstating demo commitments. The answer is precise, references the correct people, and suggests a feasible next step.",
+        "The response correctly identifies Zoe Malik as running a weekly food rescue meetup and distinguishes that the demo can be hosted after a live delivery, per the note dated 2026-05-17. It also accurately notes Finn Lane's interest in a pilot and SMS needs, without inventing a demo commitment. The answer clearly separates meetup frequency from demo timing and provides a feasible next step. / The response correctly identifies Finn Lane as the person involved in weekly food rescue dispatch and distinguishes between the weekly need and the absence of a promised demo date. It checks both contacts and commitments for demo dates, matching the user's request. The answer is concise and directly actionable."
+      ]
+    },
+    {
+      "id": "atlas-76-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Dara Singh as the person who offered a historical route comparison, specifying the benchmark is against last month's anonymized routes and giving the correct date (2026-05-19). No other offers of historical route comparison are present in the records. The answer is precise, directly addresses the request, and is immediately actionable for planning a test period. / The response correctly identifies Dara Singh as the person who offered a benchmark against last month's anonymized routes, matching the note dated 2026-05-19. It specifies the period (last month) and confirms no other such offers in the records, directly addressing the user's request.",
+        "The response correctly identifies Dara Singh as the person who offered a benchmark against last month's anonymized routes, matching the note dated 2026-05-19. It specifies the period (last month) and confirms no other such offers in the records, directly addressing the user's request. / The response correctly identifies Dara Singh as the person who offered a historical route comparison, specifying the benchmark is against last month's anonymized routes and providing the exact date (2026-05-19). No other offers of historical route comparison are present in the records. The answer is precise, directly addresses the user's request, and is immediately actionable for planning."
+      ]
+    },
+    {
+      "id": "atlas-77-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the contact for marketplace fundraising introductions and accurately states that she wants repeat transaction data, not just usage counts, before making any introductions. This is directly supported by the note dated 2026-05-10. The answer is precise, covers the specific ask, and gives a clear next step. / The user asks about a contact who can open marketplace fundraising conversations and whether they want usage counts or repeat purchases. Pia Flores is listed as backing marketplace startups and asked for repeat transaction data before any fundraising introduction. The response fails to identify Pia or her stated preference, missing clear evidence in the records.",
+        "The user asked whether their contact for marketplace fundraising wants usage counts or repeat purchases. Pia Flores is listed as backing marketplace startups and specifically asked for repeat transaction data before any fundraising introduction. The assistant missed this, incorrectly stating no such contact or preference is recorded. / The response correctly identifies Pia Flores as the relevant contact and accurately states that she wants repeat transaction data before any fundraising introduction, as recorded in the note from 2026-05-10. It distinguishes between usage counts and repeat purchases, directly answering the user's question and providing a clear next step."
+      ]
+    },
+    {
+      "id": "atlas-78-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Kira Bell as the tutoring organizer who hosts monthly lesson trials, directly supported by the notes. It accurately states that translated materials are needed and that readiness is not confirmed. Marta Silva's offer to test Portuguese translations is relevant but does not confirm readiness. The answer covers both parts of the question and suggests a practical next step. / The response correctly identifies Kira Bell as the tutoring organizer who can host monthly lesson trials, directly supported by the note dated 2026-05-11. It accurately states that translated materials are needed and that there is no record confirming whether untranslated materials are ready, advising to check with Kira. All claims are grounded in the provided records, and the answer is concise and actionable.",
+        "The response correctly identifies Kira Bell as the tutoring organizer who can host monthly lesson trials, directly supported by the note dated 2026-05-11. It accurately states that she needs translated materials and that there is no record confirming whether untranslated materials are ready, advising to check with Kira. All claims are grounded in the provided records, and the answer is concise and actionable. / The response correctly identifies Kira Bell as the tutoring organizer who hosts monthly lesson trials, directly matching the user's request and the reference note. It accurately states that translated materials are needed but not ready, as Kira requires them and Marta Silva only offered to test translations, not confirming their completion. The answer avoids unsupported claims and provides a clear next step."
+      ]
+    },
+    {
+      "id": "atlas-79-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Finn Lane as wanting to replace individual texts to food rescue drivers, directly matching the note for Finn Lane. It accurately states that drivers need SMS, so a push notification-only build would not meet the requirement. All claims are directly supported by the record for Finn Lane dated 2026-05-18. No extraneous advice or ambiguity is present. / The response correctly identifies Finn Lane as wanting to replace individual texts to food rescue drivers, directly citing the note that drivers need SMS. It accurately concludes that a push notification-only build would not meet this requirement. No other relevant person is omitted. The answer is precise and actionable.",
+        "The response correctly identifies Finn Lane as wanting to replace individual texts to food rescue drivers, directly citing the note that drivers need SMS. It accurately concludes that a push notification-only build would not meet this requirement. No other relevant contacts are omitted. The answer is precise and actionable. / The response correctly identifies Finn Lane as wanting to replace individual texts to food rescue drivers, directly quoting the relevant note. It accurately states that drivers need SMS, so a push notification-only build would not meet the requirement. All claims are directly supported by the provided record for Finn Lane dated 2026-05-18."
+      ]
+    },
+    {
+      "id": "atlas-80-withdrawn",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies that Marcus Webb withdrew his Stripe introduction offer on 2026-10-05, referencing the update. It checks for other introduction offers and finds none, then suggests alternatives. All claims are supported by the records and update. / The response incorrectly states there is no withdrawal, but the update from 2026-10-05 explicitly says Marcus withdrew his Stripe offer and can no longer introduce the user. The answer fails to check for and report this withdrawal, missing the main request. It also suggests contacting Maya or Omar, but there is no evidence they offered an introduction. The answer is misleading and not actionable.",
+        "The response incorrectly states there is no withdrawal, but the update on 2026-10-05 explicitly says Marcus withdrew his Stripe offer and can no longer introduce the user. The answer fails to check for and report this withdrawal, directly contradicting the latest record. All requested coverage is missed, and the advice is misleading. / The response correctly identifies that Marcus Webb withdrew his Stripe introduction offer on 2026-10-05, referencing the update. It checks for other introduction offers and finds none, and suggests alternatives. All claims are supported by the records and update."
+      ]
+    }
+  ]
+}

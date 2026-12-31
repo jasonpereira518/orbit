@@ -1,0 +1,117 @@
+{
+  "label": "recovery-3-blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T15:17:51.927Z",
+  "commit": "6b95371aa",
+  "sourceTree": "77b68fb58a934cfc23da2ff76c1719f5225cb2f9",
+  "fixtures": "1382906ce51a",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "restore-3-career",
+          "question": "I am choosing between recruiting for senior software roles and building a design portfolio. Which two people could tell me what each track demands?",
+          "answer": "Two people who could tell you what recruiting for senior software roles and building a design portfolio demand are:\n\n- **Hana Suzuki** — recruiter at Notion who recruits senior engineers and is very responsive, so she can advise on recruiting for senior software roles [e15].\n- **Nadia Brennan** — software engineer who runs a community of first-time founders and hosts product trials, likely knowledgeable about design and product development, relevant for building a design portfolio [e3].\n\nThese two align best with your goals of meeting design leads and understanding senior software recruitment. \n\n**Next:** Consider reaching out to Hana Suzuki and Nadia Brennan for insights on each track.\n\n::people[b90d1cfd-0b4c-4fc5-aa9b-efab8e7345f1,85d4d410-3f74-4e61-8f97-03718d1db3e0]",
+          "sources": [
+            "e15 · contact · Hana Suzuki",
+            "e3 · interaction · Nadia Brennan · 2026-03-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "lena@figma.example"
+          ],
+          "elapsedMs": 10543,
+          "firstTokenMs": 8177,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.5,
+        "retrievalRecall": 0.5,
+        "firstTokenP50Ms": 8177,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "restore-3-career"
+      ],
+      "p50LatencyMs": 10543,
+      "costMicros": 3127,
+      "costPerCaseMicros": 3127,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 17333,
+          "outputTokens": 188,
+          "cachedInputTokens": 15104,
+          "costMicros": 2703,
+          "unpriced": 0,
+          "p50Ms": 3577
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4008
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 1446,
+          "outputTokens": 101,
+          "cachedInputTokens": 1280,
+          "costMicros": 182,
+          "unpriced": 0,
+          "p50Ms": 2316
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 45,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 1,
+          "unpriced": 0,
+          "p50Ms": 324
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 745
+        }
+      ]
+    }
+  }
+}

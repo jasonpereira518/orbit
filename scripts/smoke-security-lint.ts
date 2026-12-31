@@ -192,7 +192,7 @@ function isRelativeUrl(arg: ts.Expression | undefined, sf: ts.SourceFile): boole
 }
 
 for (const file of files) {
-  const rel = file.slice(ROOT.length + 1);
+  const rel = file.slice(ROOT.length + 1).replaceAll("\\", "/");
   const text = readFileSync(file, "utf8");
   const browser = /^\s*["']use client["']/.test(text);
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);

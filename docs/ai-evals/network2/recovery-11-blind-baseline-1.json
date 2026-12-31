@@ -1,0 +1,112 @@
+{
+  "label": "recovery-11-blind-baseline-1",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T16:24:19.377Z",
+  "commit": "849e339a9",
+  "fixtures": "d4bd7cbf19c7",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 1,
+      "strategyAnswers": [
+        {
+          "id": "network2-11-growth",
+          "question": "Who should I recruit for a classroom pilot before approaching a teacher group? What might block adoption?",
+          "answer": "You should recruit **Vera Stein**, a math teacher at Elm School who is already interested in piloting bilingual math quizzes and has tablets in class, making her a practical choice for a classroom pilot [e2]. Also consider **Kira Bell**, who runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly, so she could help with adoption and feedback [e10].\n\nPotential blockers for adoption include:\n- Device availability, as Vera only has tablets, so the product must work well on tablets [e2].\n- Need for translated materials, as Kira mentioned a need for translated lesson materials for bilingual teachers [e10].\n- Teacher workload or resistance to new tools, though no explicit notes mention this, it is a common adoption challenge.\n\nNo other contacts specifically mention classroom pilots or bilingual education adoption challenges in their notes.\n\n**Next:** Reach out to Vera Stein to set up the pilot and discuss tablet compatibility and to Kira Bell about translated materials and community support.\n\n::people[e6f23637-683c-40dc-af9a-2296c1aec476,b278333b-3a4f-4ee6-9042-535301ec8254]",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e10 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 12485,
+          "firstTokenMs": 7392,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 1,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 7392,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [],
+      "p50LatencyMs": 12485,
+      "costMicros": 3258,
+      "costPerCaseMicros": 3258,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 17343,
+          "outputTokens": 244,
+          "cachedInputTokens": 15104,
+          "costMicros": 2796,
+          "unpriced": 0,
+          "p50Ms": 5886
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 1,
+          "inputTokens": 0,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 4015
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 1,
+          "failures": 0,
+          "inputTokens": 1522,
+          "outputTokens": 102,
+          "cachedInputTokens": 1280,
+          "costMicros": 194,
+          "unpriced": 0,
+          "p50Ms": 2101
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 39,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 0,
+          "unpriced": 0,
+          "p50Ms": 275
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 877
+        }
+      ]
+    }
+  }
+}

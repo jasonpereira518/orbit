@@ -131,7 +131,7 @@ const KINDS = ["palette", "hex", "font", "dashed", "h1"] as const;
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
-    const path = join(dir, name);
+    const path = join(dir, name).replaceAll("\\", "/");
     if (statSync(path).isDirectory()) walk(path, out);
     else if (/\.tsx?$/.test(name)) out.push(path);
   }

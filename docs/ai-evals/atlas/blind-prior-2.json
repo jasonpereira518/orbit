@@ -1,0 +1,436 @@
+{
+  "label": "blind-prior-2",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T11:59:07.708Z",
+  "commit": "b05f493e8",
+  "fixtures": "fa46c58c6e94",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "atlas-21-strategy",
+          "question": "I have cash for either a paid municipal deployment or improving my rainfall chart. Who evaluates each and which is the investment blocker?",
+          "answer": "The investment blocker for the paid municipal deployment is evidence of two paid city pilots, which Ruth Kim requires before reviewing your deck [e7]. Ivan Cruz evaluates the rainfall chart by validating flood forecasts against historical rainfall gauges and offered to review a forecast error chart, so he is the evaluator for improving the rainfall chart [e2].\n\n- Ruth Kim — climate investor who wants evidence of two paid city pilots before reviewing a deck [e7]. Ask: What specific evidence or pilot results would satisfy your requirement to proceed with investment consideration?\n- Ivan Cruz — hydrology researcher who validates flood forecasts and offered to review a forecast error chart [e2]. Ask: Can you review the improved rainfall chart and provide feedback on its accuracy and usability?\n\nNext: Clarify with Ruth Kim what pilot evidence is needed to unblock investment for the municipal deployment, and send the improved rainfall chart to Ivan Cruz for evaluation.",
+          "sources": [
+            "e7 · interaction · Ruth Kim · 2026-05-05",
+            "e2 · interaction · Ivan Cruz · 2026-05-06"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6323,
+          "firstTokenMs": 4329,
+          "retried": false
+        },
+        {
+          "id": "atlas-22-strategy",
+          "question": "Who might let me replace a paper kiln calendar, and who can later get the prototype seen by independent ceramic artists?",
+          "answer": "You can replace a paper kiln calendar with a pilot project at **Ola Mensah**, who is looking for a pilot to track kiln bookings instead of a paper calendar and shares a kiln with six potters [e3]. For getting the prototype seen by independent ceramic artists later, **Cleo Wood** is the best contact, as she hosts a community of independent ceramic artists and organizes a quarterly pottery fair where a demo requires a working prototype [e5].\n\nNext: Ask Ola Mensah if she is ready to pilot the kiln booking system and confirm the requirements. Then prepare a working prototype to demo to Cleo Wood’s community at the next pottery fair.",
+          "sources": [
+            "e3 · interaction · Ola Mensah · 2026-05-08",
+            "e5 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4241,
+          "firstTokenMs": 2669,
+          "retried": false
+        },
+        {
+          "id": "atlas-23-strategy",
+          "question": "Does anonymized studio energy data count as the proof a marketplace funding connector asked for? Identify both people and the gap.",
+          "answer": "Anonymized studio energy data does not count as the proof the marketplace funding connector Pia Flores asked for; she specifically requested repeat transaction data before any fundraising introduction [e20].\n\n- Pia Flores — asked for repeat transaction data before fundraising introduction, so anonymized power readings from Tariq Noor are not sufficient [e20].\n- Tariq Noor — can share anonymized kiln energy data but not customer names, which does not meet Pia's requirement [e19].\n\n**Gap:** You need to provide repeat transaction data (not anonymized energy data) to satisfy Pia Flores's request for marketplace funding introduction.",
+          "sources": [
+            "e20 · interaction · Pia Flores · 2026-05-10",
+            "e19 · interaction · Tariq Noor · 2026-05-09"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5667,
+          "firstTokenMs": 2441,
+          "retried": false
+        },
+        {
+          "id": "atlas-24-strategy",
+          "question": "If I bring a translated lesson but only a laptop build, which bilingual teacher channel and which grading pilot are viable?",
+          "answer": "The viable bilingual teacher channel is **Kira Bell**, who runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly, needing translated materials [e7]. The viable grading pilot is **Vera Stein**, who wants to pilot bilingual math quizzes to stop manually grading paper worksheets but only has tablets in class [e2].\n\nAsk Kira Bell if she can run a lesson trial with just a laptop build and translated lesson materials to confirm fit. Ask Vera Stein if a laptop build for bilingual math quizzes is compatible with her tablet-only setup or if she can accommodate a laptop-based pilot.",
+          "sources": [
+            "e7 · interaction · Kira Bell · 2026-05-11",
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4041,
+          "firstTokenMs": 2702,
+          "retried": false
+        },
+        {
+          "id": "atlas-25-strategy",
+          "question": "Who could review voice navigation in a mobile quiz and who might check Portuguese phrasing in Lisbon? One request each.",
+          "answer": "- Bo Ellis can review voice navigation in a mobile quiz once you share a test link [e18].\n- Marta Silva offered to test Portuguese translations for a Portugal launch and is based in Lisbon [e3].\n\n**Next:** Send Bo Ellis the test link for voice navigation review and ask Marta Silva to check Portuguese phrasing.",
+          "sources": [
+            "e18 · interaction · Bo Ellis · 2026-05-13",
+            "e3 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4528,
+          "firstTokenMs": 3593,
+          "retried": false
+        },
+        {
+          "id": "atlas-26-strategy",
+          "question": "I've got two sketches and a crash log for a wearable. Who takes each review and is either a job commitment?",
+          "answer": "- Anya Lee should review one of the sketches, as she mentors junior hardware designers and offered one short portfolio critique if you select two sketches [e3]. Ask her which sketch she prefers to review.\n- Kai Reed should review the crash log, since he hires embedded engineers and reviews firmware projects, preferring debugging traces over polished videos [e19]. Confirm he can take the crash log review and if he needs any additional details.\n\nNo job commitments are recorded for these reviews.  \nNo other contacts in the notes offered to review sketches or crash logs for wearable hardware.",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15",
+            "e19 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4233,
+          "firstTokenMs": 2948,
+          "retried": false
+        },
+        {
+          "id": "atlas-27-strategy",
+          "question": "My dispatch service supports SMS but hasn't moved any food yet. Which volunteer contact should go first and why?",
+          "answer": "Start with **Zoe Malik** because she runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery, which fits well for piloting your SMS dispatch service for food [e4].\n\nAlso consider **Finn Lane**, who explicitly wants a pilot for food rescue dispatch that replaces texting drivers one by one and requires SMS for drivers, matching your service's capability [e2].\n\n**Next:** Ask Zoe if she can schedule a live delivery demo soon to test the dispatch SMS, and confirm with Finn if his drivers are ready to try the pilot.",
+          "sources": [
+            "e4 · interaction · Zoe Malik · 2026-05-17",
+            "e2 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4222,
+          "firstTokenMs": 2850,
+          "retried": false
+        },
+        {
+          "id": "atlas-28-strategy",
+          "question": "I have last month's food delivery routes but no dollar figures. Which people could turn that into an investment discussion?",
+          "answer": "For turning last month's food delivery routes into an investment discussion, the best contacts are:\n\n- Dara Singh, who built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e16]. Ask her to help quantify cost savings or efficiency gains from the routes.\n- Otto Lang, an investor in logistics software who will consider a pitch only after seeing evidence of delivery cost savings [e18]. Present the optimized routes with cost-saving analysis to him.\n- Pia Flores, who backs marketplace startups and requested repeat transaction data before any fundraising introduction [e19]. Provide her with transaction data derived from the routes.\n- Finn Lane, who is involved in food logistics and is looking for a pilot for food rescue dispatch [e8]. Use him to validate the operational side and gather pilot data that supports investment discussions.\n\nThese four have direct relevance to food delivery logistics and investment interest, fitting your seed round goal by March.",
+          "sources": [
+            "e16 · interaction · Dara Singh · 2026-05-19",
+            "e18 · interaction · Otto Lang · 2026-05-20",
+            "e19 · interaction · Pia Flores · 2026-05-10",
+            "e8 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5085,
+          "firstTokenMs": 2970,
+          "retried": false
+        },
+        {
+          "id": "atlas-29-strategy",
+          "question": "Who can challenge false positives before I put my defect detector online and who can open a hiring conversation afterward?",
+          "answer": "Ada Brooks can challenge false positives by reviewing a defect detection demo including false positives [e15]. Max Cole can open a hiring conversation afterward by introducing you to a computer vision hiring lead at ForgeAI after you publish the defect detection demo [e16].",
+          "sources": [
+            "e15 · interaction · Ada Brooks · 2026-05-21",
+            "e16 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": "- Historical record only, Tomás Rivera contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"SRE Manager\",\"school\":\"Georgia Tech\",\"company\":\"Datadog\",\"location\":\"Boston\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Leo Durand contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Recruiter\",\"school\":\"\",\"company\":\"Plainwire\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Aaron Pruitt contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Abbott contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Nolan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Customer Success Manager\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Jade Quigley contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Project Manager\",\"school\":\"Purdue\",\"company\":\"Corvid Labs\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3388,
+          "firstTokenMs": 2660,
+          "retried": false
+        },
+        {
+          "id": "atlas-30-strategy",
+          "question": "Can I use a real patient appointment for either my SMS reminder pilot or clinic admin showcase? Name the owners and limits.",
+          "answer": "You cannot use a real patient appointment for the SMS reminder pilot or clinic admin showcase with Ben Ortiz or Luz Rivera.\n\n- Ben Ortiz wants to pilot appointment reminders but requires Spanish SMS and will use synthetic examples first, not real patient data [e2].\n- Luz Rivera offered a scheduling demo only if all patient information is removed, so no real patient data can be used [e19].\n\n**Next:** Confirm with Ben Ortiz if synthetic examples meet your pilot needs or explore anonymized/demo data options with Luz Rivera for the clinic admin showcase.",
+          "sources": [
+            "e2 · interaction · Ben Ortiz · 2026-05-24",
+            "e19 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4409,
+          "firstTokenMs": 3021,
+          "retried": false
+        },
+        {
+          "id": "atlas-31-strategy",
+          "question": "I want a founder CRM to replace manual referral tracking. Which contact should I observe first and who can help me test repeat use more broadly?",
+          "answer": "Observe first: Elena Sato, who is actively looking for a pilot to manage founder introductions instead of updating spreadsheets manually [e19]. She is directly interested in replacing manual referral tracking.\n\nFor broader repeat use testing: Pia Flores, who backs marketplace startups and requested repeat transaction data before any fundraising introduction [e18]. She can provide valuable feedback on repeat use and data needs.\n\nNext: Reach out to Elena Sato to confirm her interest and availability for a pilot, then prepare repeat transaction data for Pia Flores to evaluate.\nObserve first: Elena Sato, who is looking for a pilot to manage founder introductions instead of updating spreadsheets manually [e19]. She can help test the CRM's initial use.\n\nFor broader repeat use testing: Pia Flores, who backs marketplace startups and asked for repeat transaction data before fundraising introductions [e18]. She can help validate the CRM's value for repeat referral tracking.\n\nNext: Contact Elena to set up the pilot and prepare repeat transaction data for Pia to review.",
+          "sources": [
+            "e19 · interaction · Elena Sato · 2026-04-10",
+            "e18 · interaction · Pia Flores · 2026-05-10"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 5210,
+          "firstTokenMs": 2880,
+          "retried": false
+        },
+        {
+          "id": "atlas-32-strategy",
+          "question": "I haven't applied yet. Who could tell me about Stripe card engineering and who offered an MTS introduction once I do?",
+          "answer": "For learning about Stripe card engineering, **Maya Chen** is your best contact; she is a Payments Engineer at Stripe and worked on card auth rates [e1].\n\nFor an MTS introduction at Stripe once you apply, **Marcus Webb** offered to introduce you to a Stripe engineer if you apply for an MTS role [e17].\n\nNo one else explicitly offered an MTS introduction at Stripe in your records. \n\nNext: Reach out to Marcus Webb to confirm the introduction process and ask Maya Chen for insights on Stripe card engineering. \n\n::people[80ce594d-3c57-4db5-a0a7-44c18e113385,719b505a-a6f7-4365-9fc1-155f2bb22412]",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e17 · interaction · Marcus Webb · 2026-02-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5548,
+          "firstTokenMs": 3546,
+          "retried": false
+        },
+        {
+          "id": "atlas-33-strategy",
+          "question": "Which two conversations would help separate a bad retrieval index from bad agent evaluation criteria?",
+          "answer": "The two conversations that would help separate a bad retrieval index from bad agent evaluation criteria are with **Sam Whitfield**, who discussed agent evaluations at dinner, and **Sofia Alvarez**, who published on retrieval-augmented generation [e1][e2].\n\n- Sam Whitfield — talked about agent evals at dinner [e1], so he can clarify evaluation criteria issues.\n- Sofia Alvarez — published on retrieval-augmented generation [e2], so she can address retrieval index problems.\n\nThese two cover the distinct aspects of retrieval indexing and agent evaluation criteria directly.",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Sofia Alvarez"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4570,
+          "firstTokenMs": 3080,
+          "retried": false
+        },
+        {
+          "id": "atlas-34-strategy",
+          "question": "Before marketing my bank connection product to SMBs, who can challenge the API and who has launched a card campaign?",
+          "answer": "Before marketing your bank connection product to SMBs, the contacts who can challenge the API and who have launched a card campaign are:\n\n- Dev Patel, Product Manager at Plaid, builds bank-linking APIs and can challenge the API [e1][e23].\n- Prisha Narayanan, Growth Marketer at Ramp, ran the SMB card launch campaign [e2][e24].\n\nNo other contacts in the top relevance list have direct evidence of challenging APIs or launching card campaigns.",
+          "sources": [
+            "e1 · contact · Dev Patel",
+            "e23 · history · Dev Patel · 2026-12-24",
+            "e2 · contact · Prisha Narayanan",
+            "e24 · history · Prisha Narayanan · 2026-12-24"
+          ],
+          "history": "- Historical record only, Dev Patel contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Product Manager\",\"school\":\"Berkeley\",\"company\":\"Plaid\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Prisha Narayanan contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Growth Marketer\",\"school\":\"NYU\",\"company\":\"Ramp\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kofi Mensah contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Head of Partnerships\",\"school\":\"LSE\",\"company\":\"Flutterwave\",\"location\":\"Lagos\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Maya Chen contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Payments Engineer\",\"school\":\"Stanford\",\"company\":\"Stripe\",\"location\":\"San Francisco\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Osborne contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Account Executive\",\"school\":\"Purdue\",\"company\":\"Meridian Hotels\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Omar Haddad contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Solutions Architect\",\"school\":\"Waterloo\",\"company\":\"Stripe\",\"location\":\"Toronto\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Carver contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Customer Success Manager\",\"school\":\"University of Colorado\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Grady contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Sales Director\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 4,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4287,
+          "firstTokenMs": 3138,
+          "retried": false
+        },
+        {
+          "id": "atlas-35-strategy",
+          "question": "My payments wallet needs both a key custody review and operator interviews in West Africa. What's the best ask for each person?",
+          "answer": "For the key custody review, **Raj Mehta** is the best ask because he is deep on key custody and wallet security [e1]. Ask him to review the current key custody setup and provide security feedback.\n\nFor operator interviews in West Africa, **Kofi Mensah** is the best ask as he knows every payments operator in West Africa [e2]. Ask him to help identify and connect you with relevant payments operators for interviews.\n\nNo other contacts have relevant expertise or regional knowledge for these specific asks in your records.",
+          "sources": [
+            "e1 · contact · Raj Mehta",
+            "e2 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5030,
+          "firstTokenMs": 3360,
+          "retried": false
+        },
+        {
+          "id": "atlas-36-strategy",
+          "question": "I need to understand how a fintech idea might look to a policy reporter versus an investor. Who fits each conversation?",
+          "answer": "For a fintech idea conversation with a policy reporter, **Amelia Brooks** is the best fit; she is a Data Journalist at New York Times covering tech policy and has introduced you to relevant sources [e3].\n\nFor an investor conversation focused on fintech, **James Okafor** is the prime contact; he is a Partner at Sequoia Capital leading fintech investments and you have a recent commitment to send him Q3 metrics [e1][e2].\n\nNext: Send James the Q3 metrics to advance the investor conversation and reach out to Amelia for policy insights.",
+          "sources": [
+            "e3 · contact · Amelia Brooks",
+            "e1 · contact · James Okafor",
+            "e2 · interaction · James Okafor · 2026-12-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4673,
+          "firstTokenMs": 3038,
+          "retried": false
+        },
+        {
+          "id": "atlas-37-strategy",
+          "question": "For personalized checkout suggestions, who can question the ranking algorithm and who can assess the checkout experience?",
+          "answer": "For questioning the ranking algorithm for personalized checkout suggestions, **Inés García** is the best fit as she manages the checkout team at Shopify, directly relevant to checkout processes [e1].\n\nFor assessing the checkout experience, **Inés García** again is the top contact since she manages the checkout team and can provide insights on the user experience side [e1].\n\nNo other contacts explicitly relate to checkout or ranking algorithms in the provided data. \n\n**Next:** Ask Inés García specific questions about how the ranking algorithm is validated and how checkout experience feedback is gathered and acted on.",
+          "sources": [
+            "e1 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "erik@spotify.example"
+          ],
+          "elapsedMs": 4071,
+          "firstTokenMs": 2520,
+          "retried": false
+        },
+        {
+          "id": "atlas-38-strategy",
+          "question": "Looking for senior SRE roles. Who has a concrete hiring signal and who could give a broader recruiting perspective?",
+          "answer": "For senior SRE roles with a concrete hiring signal, **Tomás Rivera** at Datadog is actively hiring SREs and has already offered an intro to the Datadog platform team [e2][e3]. \n\nFor a broader recruiting perspective, **Hana Suzuki** at Notion recruits senior engineers and is very responsive, making her a good contact for insights on senior engineering hiring [e1].\n\n---  \n**Next:** Ask Tomás Rivera for the status of the platform team intro and if there are specific senior SRE roles open now. Ask Hana Suzuki about senior SRE hiring trends at Notion and if she can share advice on positioning for such roles.",
+          "sources": [
+            "e2 · contact · Tomás Rivera",
+            "e3 · interaction · Tomás Rivera · 2026-12-21",
+            "e1 · contact · Hana Suzuki"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4984,
+          "firstTokenMs": 3052,
+          "retried": false
+        },
+        {
+          "id": "atlas-39-strategy",
+          "question": "Before a healthcare AI fundraising conversation I want evidence from a clinic reminder pilot. Which people should I approach in what order?",
+          "answer": "Start with Ben Ortiz at South Clinic, who explicitly wants to pilot appointment reminders to reduce no-shows and requires Spanish SMS with synthetic examples first [e3]. Next, approach Luz Rivera, who runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient information is removed [e24]. These two are directly connected to clinic reminder pilots and the relevant audience.\n\nClaire Dubois at NEA is focused on healthcare AI startups and could be approached after you have pilot evidence to support fundraising [e25].\n\nNo other contacts show direct involvement with clinic reminder pilots or relevant healthcare AI pilot evidence in your records.\n\n**Next:** Confirm with Ben Ortiz the current status of the pilot and whether you can use his data as evidence, then engage Luz Rivera for broader community validation and demo access. After that, prepare to update Claire Dubois with pilot results for fundraising discussions.",
+          "sources": [
+            "e3 · interaction · Ben Ortiz · 2026-05-24",
+            "e24 · interaction · Luz Rivera · 2026-05-23",
+            "e25 · history · Claire Dubois · 2026-12-24"
+          ],
+          "history": "- Historical record only, Claire Dubois contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Principal\",\"school\":\"Wharton\",\"company\":\"NEA\",\"location\":\"Washington DC\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Ben Ortiz contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations lead\",\"school\":\"\",\"company\":\"South Clinic\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Sage Marsh contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Customer Success Manager\",\"school\":\"Penn State\",\"company\":\"Ridgeline Biotech\",\"location\":\"Austin\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Account Executive\",\"school\":\"Penn State\",\"company\":\"Ridgeline Biotech\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Quinn Ingram contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Software Engineer\",\"school\":\"Penn State\",\"company\":\"Harborview Health\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Zoe Dalton contacts (record), effective 2026-12-24, observed 2026-12-24: {\"title\":\"Backend Engineer\",\"school\":\"Arizona State\",\"company\":\"Ridgeline Biotech\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5657,
+          "firstTokenMs": 3507,
+          "retried": false
+        },
+        {
+          "id": "atlas-40-strategy",
+          "question": "I'm moving from hardware to software design. Who could critique two physical product sketches and who might mentor me on a design career?",
+          "answer": "For critique on two physical product sketches, **Anya Lee** mentors junior hardware designers and offered one short portfolio critique if you select two sketches [e19]. For mentoring on a design career, **Lena Kowalski** mentors early-career designers and is a design lead at Figma [e1].\n\nNext: Send your two sketches to Anya Lee for critique and reach out to Lena Kowalski to discuss mentorship.",
+          "sources": [
+            "e19 · interaction · Anya Lee · 2026-05-15",
+            "e1 · contact · Lena Kowalski"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4312,
+          "firstTokenMs": 3281,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.95,
+        "retrievalRecall": 0.975,
+        "firstTokenP50Ms": 3029.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "atlas-31-strategy",
+        "atlas-37-strategy"
+      ],
+      "p50LatencyMs": 4549,
+      "costMicros": 53206,
+      "costPerCaseMicros": 2660.3,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 224808,
+          "outputTokens": 2507,
+          "cachedInputTokens": 146688,
+          "costMicros": 49928,
+          "unpriced": 0,
+          "p50Ms": 2258
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 30357,
+          "outputTokens": 938,
+          "cachedInputTokens": 28160,
+          "costMicros": 3005,
+          "unpriced": 0,
+          "p50Ms": 1547
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 465,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 5,
+          "unpriced": 0,
+          "p50Ms": 316
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 1296
+        }
+      ]
+    }
+  }
+}

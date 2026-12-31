@@ -18,11 +18,24 @@
     { "email": "elena@bluefin.example", "fullName": "Elena Sato", "company": "Bluefin Logistics", "title": "Operations Manager", "school": "University of Utah", "industry": "logistics", "location": "Seattle", "notes": "Introduced through a mutual friend.", "tags": [] }
   ],
   "notes": [
+    { "id": "large-stripe-offer", "email": "marcus@tallgrass.example", "date": "2026-02-11", "type": "call", "text": "Marcus offered to introduce me to a Stripe engineer if I apply for an MTS role." },
+    { "id": "large-founders", "email": "nadia@corvid.example", "date": "2026-03-05", "type": "coffee", "text": "Nadia runs a community of first-time founders and hosts monthly product trials." },
+    { "id": "large-adopter", "email": "elena@bluefin.example", "date": "2026-04-10", "type": "meeting", "text": "Elena is looking for a pilot to manage founder introductions instead of updating spreadsheets manually." },
     { "id": "large-bees", "email": "nadia@corvid.example", "date": "2026-08-20", "type": "coffee", "text": "Coffee with Nadia. She keeps bees now, two hives behind her house, and sells the honey at the Saturday farmers market." },
     { "id": "large-marathon", "email": "marcus@tallgrass.example", "date": "2026-09-03", "type": "call", "text": "Marcus is training for his first marathon this fall and runs ten miles before work most days." },
     { "id": "large-brazil", "email": "elena@bluefin.example", "date": "2026-07-15", "type": "meeting", "text": "Elena grew up in Sao Paulo and speaks Portuguese. She offered to help if we ever launch in Brazil." }
   ],
   "cases": [
+    { "id": "large-stripe-strategy", "question": "Who can I talk to about getting MTS opportunities at Stripe?", "mustMention": ["marcus@tallgrass.example"] },
+    {
+      "id": "large-growth-strategy",
+      "priorTurns": [
+        { "role": "user", "content": "I built a tool for founders to manage introductions. We count a user when they track a real introduction." },
+        { "role": "assistant", "content": "Got it. What would you like help with?" }
+      ],
+      "question": "Given everything you know about me and my network, how can I get my project to its first 1,000 users? What opportunities am I overlooking, who should I talk to and what should my next steps be?",
+      "mustMention": ["elena@bluefin.example", "nadia@corvid.example"]
+    },
     { "id": "large-notes-bees", "question": "Do I know anyone who keeps bees?", "mustMention": ["nadia@corvid.example"] },
     { "id": "large-notes-marathon", "question": "Which of my contacts is training for a marathon?", "mustMention": ["marcus@tallgrass.example"] },
     { "id": "large-notes-brazil", "question": "Who could help us launch in Brazil?", "mustMention": ["elena@bluefin.example"] },

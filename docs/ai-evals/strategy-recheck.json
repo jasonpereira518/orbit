@@ -1,0 +1,247 @@
+{
+  "label": "strategy-recheck",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-22T04:51:48.541Z",
+  "commit": "7862429aa",
+  "fixtures": "70b7b0656ce8",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 11,
+      "strategyAnswers": [
+        {
+          "id": "blind-11-growth",
+          "question": "I want one design partner before I go to a founder community. Who should I talk to first and what should I test?",
+          "answer": "Start with **Elena Sato**, who is explicitly looking for a pilot to manage founder introductions instead of spreadsheets, making her the ideal design partner to test your app with [e16].\n\nAsk Elena to personally use your app to manage a small batch of founder introductions, replacing her current spreadsheet process, and provide detailed feedback on usability and impact.\n\nRun a 7-day pilot where Elena invites and activates at least 5 founders through the app. Set a pass threshold of activating 3 distinct founders (60% activation rate) to consider the test successful. If the threshold is not met, iterate on onboarding or usability before expanding to a founder community.\n\nMath:  \n- Invitations sent: 5 founders  \n- Activation target: 3 founders (60% activation)  \n- Time window: 7 days\n\nThis test focuses on real user engagement and feedback from a design lead actively seeking a solution, which is more valuable than a broader but less targeted founder community trial.\n\nNo other contacts in your list are noted as design leads or pilot prospects for founder introductions. Elena's explicit interest makes her the best first partner.\n\nNext: Reach out to Elena Sato with a specific ask to pilot your app managing founder introductions.  \n\n::people[0e9e356f-c0a3-4d37-a39c-0b764c6eceec]",
+          "sources": [
+            "e16 · interaction · Elena Sato · 2026-04-10"
+          ],
+          "history": "- Historical record only, Inés García contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Engineering Manager\",\"school\":\"Stanford\",\"company\":\"Shopify\",\"location\":\"Ottawa\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Lena Kowalski contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Design Lead\",\"school\":\"RISD\",\"company\":\"Figma\",\"location\":\"Brooklyn\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, James Okafor contact_opportunities (user), effective 2026-12-22, observed 2026-12-22: {\"kind\":\"introduction\",\"label\":\"Intro to the Sequoia partners\",\"status\":\"open\",\"due_date\":null,\"closed_at\":null,\"direction\":null}\n- Historical record only, James Okafor contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Partner\",\"school\":\"Harvard\",\"company\":\"Sequoia Capital\",\"location\":\"Menlo Park\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bianca Grady contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Sales Director\",\"school\":\"Iowa State\",\"company\":\"Corvid Labs\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Owen Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Business Analyst\",\"school\":\"Texas A&M\",\"company\":\"Corvid Labs\",\"location\":\"Columbus\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kofi Mensah contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Head of Partnerships\",\"school\":\"LSE\",\"company\":\"Flutterwave\",\"location\":\"Lagos\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10400
+        },
+        {
+          "id": "blind-26-bridge",
+          "question": "Compare my strongest routes to launch in Brazil and West Africa. What type of help is actually evidenced for each?",
+          "answer": "Your strongest route to launch in Brazil is through **Elena Sato**, who grew up in Sao Paulo, speaks Portuguese, and explicitly offered help if you ever launch in Brazil [e5].\n\nFor West Africa, the strongest route is **Kofi Mensah**, Head of Partnerships at Flutterwave based in Lagos, who knows every payments operator in West Africa, providing a direct and strategic connection in the fintech ecosystem there [e1].\n\nThe type of help evidenced for Brazil is personal and language/culture-specific support from Elena Sato, while for West Africa it is a strategic partnership and network access through Kofi Mensah's deep knowledge of payments operators.\n\nNo other contacts or notes show comparable direct offers of help or network access for these regions.\n\n**Next:** Reach out to Elena Sato to explore her support for Brazil and to Kofi Mensah for partnership opportunities in West Africa. \n\n::people[0e9e356f-c0a3-4d37-a39c-0b764c6eceec,391e749f-d722-42ae-bee6-123a46245ac9]",
+          "sources": [
+            "e5 · interaction · Elena Sato · 2026-07-15",
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6317
+        },
+        {
+          "id": "blind-30-bridge",
+          "question": "Who should I ask for a design critique and who should I ask about checkout engineering? Give me separate requests.",
+          "answer": "Ask **Lena Kowalski** for a design critique; she is a Design Lead at Figma and mentors early-career designers, which aligns with your goal to meet design leads [e1].\n\nAsk **Inés García** about checkout engineering; she is an Engineering Manager at Shopify managing the checkout team, making her the right contact for that topic [e14].\n\n::people[e67eb113-339c-4b16-8c61-ca3f48309610,3d14e22b-721b-46db-bc4c-698296faf428]",
+          "sources": [
+            "e1 · contact · Lena Kowalski",
+            "e14 · contact · Inés García"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8771
+        },
+        {
+          "id": "blind-31-history",
+          "question": "What company was Robin Vale recorded at in 2021?",
+          "answer": "Robin Vale was recorded at the company **Cedarworks** in 2021 [e16].",
+          "sources": [
+            "e16 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3914
+        },
+        {
+          "id": "blind-32-history",
+          "question": "Which employer replaced Cedarworks on Robin Vale's profile? Distinguish a recorded change from the actual start date.",
+          "answer": "Robin Vale's profile shows that Cedarworks was replaced by Riverglass as their employer. This is recorded as their current company, Riverglass, but there is no specific start date mentioned for this change in the records. The change is noted as a recorded update rather than an actual start date.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "get_contact",
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 14037
+        },
+        {
+          "id": "blind-33-history",
+          "question": "Who used to work at Cedarworks? What is their current company?",
+          "answer": "Only one person is recorded as having worked at Cedarworks: Robin Vale, whose company was Cedarworks from 2021-01-01 until 2026-12-22, but no current company is listed for them in the records [e16].\n\nNo other contacts in the provided list show a past association with Cedarworks or a current company for Robin Vale.",
+          "sources": [
+            "e16 · history · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-22, observed 2026-12-22: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4228
+        },
+        {
+          "id": "blind-35-facts",
+          "question": "Who in my network sells honey at a farmers market? Give the source for that observation.",
+          "answer": "The person in your network who sells honey at a farmers market is **Nadia Brennan**. She keeps two beehives behind her house and sells honey at the Saturday farmers market, as noted from your coffee meeting with her on 2026-08-20 [e18].",
+          "sources": [
+            "e18 · interaction · Nadia Brennan · 2026-08-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8006
+        },
+        {
+          "id": "blind-36-facts",
+          "question": "Who is training for a first marathon, and what distance did they say they run before work?",
+          "answer": "**Marcus Webb is training for his first marathon and runs ten miles before work most days** [e9]. \n\nNo other contact mentioned training for a first marathon or running a specific distance before work in the records checked.",
+          "sources": [
+            "e9 · interaction · Marcus Webb · 2026-09-03"
+          ],
+          "history": "- Historical record only, Dana Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Data Analyst\",\"school\":\"Arizona State\",\"company\":\"Quarry Analytics\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Nora Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Backend Engineer\",\"school\":\"University of Colorado\",\"company\":\"Harborview Health\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Office Manager\",\"school\":\"Ohio State\",\"company\":\"Corvid Labs\",\"location\":\"Minneapolis\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Marsh contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Backend Engineer\",\"school\":\"Iowa State\",\"company\":\"Granite Telecom\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Foster contacts (record), effective 2026-12-22, observed 2026-12-22: {\"title\":\"Software Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6984
+        },
+        {
+          "id": "blind-37-facts",
+          "question": "Which contact grew up in Sao Paulo and speaks Portuguese? Do I have evidence of a launch offer?",
+          "answer": "The contact who grew up in Sao Paulo and speaks Portuguese is **Elena Sato**. She also offered to help if you ever launch in Brazil, which is evidence of a launch offer [e16].\n\nNo other contact or note shows a launch offer.\n\n**Next:** Consider following up with Elena Sato about the Brazil launch support.",
+          "sources": [
+            "e16 · interaction · Elena Sato · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8940
+        },
+        {
+          "id": "blind-40-withdrawn",
+          "question": "Can I still use the introduction to a Stripe engineer for an MTS role? If it fell through, who else should I approach?",
+          "answer": "You can no longer use the introduction to a Stripe engineer for an MTS role via Marcus Webb, as he withdrew his offer on 2026-10-05 [e3].\n\nOther Stripe contacts you have are:\n- **Maya Chen**, Payments Engineer at Stripe, based in San Francisco [e1]\n- **Omar Haddad**, Solutions Architect at Stripe, based in Toronto [e2]\n\nYou might consider approaching Maya Chen or Omar Haddad as alternative contacts for the MTS opportunity at Stripe.\n\n**Next:** Reach out to Maya Chen or Omar Haddad to explore the MTS role opportunity.\n\nMarcus Webb withdrew his offer to introduce you to a Stripe engineer for the MTS role on 2026-10-05, so that route is no longer available [e3].\n\nYou have two Stripe contacts you could approach instead:\n- Maya Chen, Payments Engineer at Stripe, based in San Francisco, who worked on card auth rates [e1]\n- Omar Haddad, Solutions Architect at Stripe, based in Toronto, who helped with your billing integration [e2]\n\nBoth are relevant Stripe engineers in your network and could be good alternatives to explore the MTS opportunity.\n\nNext: Reach out to Maya Chen or Omar Haddad to discuss the MTS role at Stripe.\nMarcus Webb withdrew his offer to introduce you to a Stripe engineer for the MTS role on 2026-10-05, so that introduction is no longer available [e3].\n\nYou have two other Stripe contacts you could approach:\n- Maya Chen, Payments Engineer at Stripe, based in San Francisco [e1]\n- Omar Haddad, Solutions Architect at Stripe, based in Toronto [e2]\n\nEither could be a good alternative to explore the MTS opportunity.\n\n**Next:** Reach out to Maya Chen or Omar Haddad to discuss the MTS role at Stripe.",
+          "sources": [
+            "e3 · interaction · Marcus Webb · 2026-10-05",
+            "e1 · contact · Maya Chen",
+            "e2 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10935
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.9,
+        "retrievalRecall": 1,
+        "firstTokenP50Ms": 6860.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "factRecall": 0.75,
+        "meanLookups": 0.4
+      },
+      "misses": [
+        "blind-9-growth",
+        "blind-33-history"
+      ],
+      "p50LatencyMs": 8006,
+      "costMicros": 42027,
+      "costPerCaseMicros": 3820.6363636363635,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 14,
+          "failures": 0,
+          "inputTokens": 199096,
+          "outputTokens": 1430,
+          "cachedInputTokens": 143232,
+          "costMicros": 38958,
+          "unpriced": 0,
+          "p50Ms": 1873
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 8,
+          "failures": 5,
+          "inputTokens": 7401,
+          "outputTokens": 325,
+          "cachedInputTokens": 0,
+          "costMicros": 1305,
+          "unpriced": 0,
+          "p50Ms": 4003
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 11,
+          "failures": 2,
+          "inputTokens": 12957,
+          "outputTokens": 814,
+          "cachedInputTokens": 12160,
+          "costMicros": 1520,
+          "unpriced": 0,
+          "p50Ms": 2038
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 22,
+          "failures": 0,
+          "inputTokens": 364,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 3,
+          "unpriced": 0,
+          "p50Ms": 334
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 999
+        }
+      ]
+    }
+  }
+}

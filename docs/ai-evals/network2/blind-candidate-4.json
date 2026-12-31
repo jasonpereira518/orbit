@@ -1,0 +1,434 @@
+{
+  "label": "blind-candidate-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T16:27:55.896Z",
+  "commit": "849e339a9",
+  "fixtures": "d4bd7cbf19c7",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "network2-61-bridge",
+          "question": "How could I validate a delivery savings claim with an analyst before speaking to a logistics investor? Which benchmark is available?",
+          "answer": "Validate the delivery savings claim first with Dara Singh, who built route optimization for food deliveries and offered a benchmark against last month's anonymized routes. Ask her: \"Can you help me compare our delivery cost savings claim against your anonymized route benchmark from last month to validate it?\" This will provide a concrete benchmark to confirm the claim [e17]. Then approach Otto Lang, a logistics investor who will consider a pitch only after evidence of delivery cost savings [e2]. The validated benchmark from Dara Singh will be the key evidence to present to Otto Lang.\n\nNo other benchmark or analyst offer is recorded for delivery cost savings validation. This sequence ensures you have a solid, data-backed claim before pitching the investor.",
+          "sources": [
+            "e17 · interaction · Dara Singh · 2026-05-19",
+            "e2 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": "- Historical record only, Otto Lang contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Investor\",\"school\":\"\",\"company\":\"Freight Seed\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Lowry contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Business Analyst\",\"school\":\"Iowa State\",\"company\":\"Bluefin Logistics\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"University of Colorado\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Purdue\",\"company\":\"Bluefin Logistics\",\"location\":\"Raleigh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Yusuf Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Purdue\",\"company\":\"Juniper Systems\",\"location\":\"Salt Lake City\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Owen Tolliver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Arizona State\",\"company\":\"Bluefin Logistics\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Caleb Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"University of Utah\",\"company\":\"Northwind Freight\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Hollis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Analyst\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7743,
+          "firstTokenMs": 5235,
+          "retried": false
+        },
+        {
+          "id": "network2-62-bridge",
+          "question": "I need feedback on forecast error and investor readiness for a climate startup. Who can review each and what counts as evidence?",
+          "answer": "For forecast error review, **Ivan Cruz** is the best fit; he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e20]. Ask him to assess your forecast error chart for accuracy and suggest improvements, which will help refine your technical credibility.\n\nFor investor readiness, **Ruth Kim** is the key contact; she invests in climate adaptation startups and requires evidence of two paid city pilots before reviewing a deck [e3]. Provide her with concrete proof of these pilots to demonstrate traction and readiness for investment.\n\nEvidence counts as: for forecast error, a validated forecast error chart reviewed by Ivan Cruz; for investor readiness, documented paid city pilots as Ruth Kim demands. Start with Ivan’s technical review to strengthen your forecast error presentation, then use that to support the pilot evidence for Ruth’s investor review.\n\nNo other contacts show direct relevance to these tasks or evidence requirements.",
+          "sources": [
+            "e20 · interaction · Ivan Cruz · 2026-05-06",
+            "e3 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8324,
+          "firstTokenMs": 5228,
+          "retried": false
+        },
+        {
+          "id": "network2-63-bridge",
+          "question": "I want a kiln calendar that also tracks energy. Who could test the underlying workflow and who can provide readings? What is off limits?",
+          "answer": "For testing the kiln calendar workflow, **Ola Mensah** is the best fit as she is actively looking for a pilot to track kiln bookings instead of a paper calendar and shares a kiln with six potters [e17]. Ask her: \"Can you pilot the kiln calendar workflow with your group and share feedback on usability and booking accuracy?\" This will inform whether the workflow fits real user needs.\n\nFor providing energy readings, **Tariq Noor** developed kiln energy monitoring for ceramics studios and can share anonymized power readings, though not customer names [e16]. Ask Tariq: \"Can you provide anonymized kiln energy data to validate the energy tracking integration in the calendar?\" This will verify data compatibility and accuracy.\n\nRegarding what is off limits, Tariq's note explicitly states that customer names cannot be shared, so anonymized data only is off limits [e16].\n\nNo other contacts show direct experience or offers related to kiln calendar pilots or energy readings in your records. \n\nNext: Reach out to Ola Mensah to start the pilot and to Tariq Noor to obtain anonymized energy data samples.",
+          "sources": [
+            "e17 · interaction · Ola Mensah · 2026-05-08",
+            "e16 · interaction · Tariq Noor · 2026-05-09"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8061,
+          "firstTokenMs": 4168,
+          "retried": false
+        },
+        {
+          "id": "network2-64-bridge",
+          "question": "How should I separate Portuguese localization feedback from access to Spanish-speaking clinic administrators? What could I ask each person to do?",
+          "answer": "Separate Portuguese localization feedback and Spanish-speaking clinic admin access by role and language expertise:\n\n- Marta Silva is the best fit for Portuguese localization feedback, as she offered to test Portuguese translations for a Portugal launch and speaks Portuguese [e4, e23]. Ask her: \"Can you review the attached Portuguese localization draft and highlight any cultural or linguistic issues that might affect user experience in Portugal?\" This will inform whether the localization is ready for pilot testing.\n\n- Luz Rivera should handle access to Spanish-speaking clinic administrators because she runs a Spanish-speaking community of clinic administrators and offered a scheduling demo if patient info is removed [e6]. Ask her: \"Can you facilitate access to your Spanish-speaking clinic admin community for a demo of our scheduling system with anonymized data?\" This will decide if the demo setup meets community needs and privacy requirements.\n\nThis order matters because Marta’s feedback on localization ensures the product is linguistically ready before Luz’s community sees the demo, avoiding confusion or miscommunication.",
+          "sources": [
+            "e4 · interaction · Marta Silva · 2026-05-14",
+            "e23 · interaction · Elena Sato · 2026-07-15",
+            "e6 · interaction · Luz Rivera · 2026-05-23"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8547,
+          "firstTokenMs": 4110,
+          "retried": false
+        },
+        {
+          "id": "network2-65-bridge",
+          "question": "Who could check whether automatic grading works on classroom tablets and whether navigation is accessible? Give me a two-stage test.",
+          "answer": "Check automatic grading on classroom tablets first with Vera Stein, who wants to pilot bilingual math quizzes on tablets and thus directly works with that setup [e21]. Ask her to run a set of quizzes on the tablets and report if the automatic grading matches manual checks, to decide if the grading system is reliable.\n\nNext, verify navigation accessibility with Bo Ellis, who audits digital services and can review screen reader navigation in mobile quizzes once you share a test link [e7]. Have him test navigation using a screen reader on the same quizzes Vera used, to confirm accessibility compliance.\n\nIf Vera's grading test passes but Bo finds navigation issues, prioritize fixes before wider rollout. If grading fails, focus on technical fixes before accessibility testing. This two-stage test isolates grading functionality from accessibility.",
+          "sources": [
+            "e21 · interaction · Vera Stein · 2026-05-12",
+            "e7 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6888,
+          "firstTokenMs": 3935,
+          "retried": false
+        },
+        {
+          "id": "network2-66-bridge",
+          "question": "How can I get separate feedback on a data platform diagram and a firmware bug? Which formats do the reviewers prefer?",
+          "answer": "Get separate feedback by sending your data platform diagram to Juno Park, who offered to critique such diagrams, and send your firmware bug debugging trace to Kai Reed, who prefers debugging traces over polished videos for firmware reviews.\n\n- Juno Park manages a data platform team and offered to critique a one-page architecture diagram of your data platform system design [e2].\n- Kai Reed hires embedded engineers and reviews firmware projects, preferring a debugging trace rather than a polished video for firmware feedback [e6].\n\nAsk Juno: \"Can you review this one-page architecture diagram and share specific design improvement suggestions?\" This will inform your data platform design decisions.\n\nAsk Kai: \"Could you review this debugging trace of the firmware bug and identify root causes or next steps?\" This will guide your firmware debugging approach. \n\nThis order ensures you get targeted, format-preferred feedback for each topic.",
+          "sources": [
+            "e2 · interaction · Juno Park · 2026-05-01",
+            "e6 · interaction · Kai Reed · 2026-05-16"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7174,
+          "firstTokenMs": 4142,
+          "retried": false
+        },
+        {
+          "id": "network2-67-bridge",
+          "question": "Which two people can help prove that SMS dispatch works before presenting to a volunteer audience? Assign each a role.",
+          "answer": "Use Finn Lane as the pilot user to prove SMS dispatch works, since he is actively looking for a pilot for food rescue dispatch that requires SMS for drivers [e2]. Assign Zoe Malik as the host for the demo to a volunteer audience, as she runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e20].\n\nAsk Finn Lane: \"Can you run a pilot dispatch using SMS to drivers and share results on delivery success and SMS reliability?\" This will inform whether SMS dispatch is operationally effective.\n\nAsk Zoe Malik: \"Can you host a live dispatch demo with your volunteer drivers after a delivery to show SMS dispatch in action?\" This will validate the demo setup and audience engagement.\n\nThe sequence matters because Finn's pilot results will provide concrete evidence to showcase in Zoe's demo to volunteers.",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e20 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": "- Historical record only, Finn Lane contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Dispatcher\",\"school\":\"\",\"company\":\"PantryHub\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Luz Rivera contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Coordinator\",\"school\":\"\",\"company\":\"SaludLocal\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Ben Ortiz contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations lead\",\"school\":\"\",\"company\":\"South Clinic\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Amelia Brooks contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Data Journalist\",\"school\":\"Columbia\",\"company\":\"New York Times\",\"location\":\"New York\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Gabe Hollis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Rutgers\",\"company\":\"Ridgeline Biotech\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kira Bell contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Consultant\",\"school\":\"\",\"company\":\"Chalkboard\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Zoe Nolan contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Project Manager\",\"school\":\"Purdue\",\"company\":\"Quarry Analytics\",\"location\":\"Pittsburgh\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Alec Wynn contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"City analyst\",\"school\":\"\",\"company\":\"East Ford\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6929,
+          "firstTokenMs": 3840,
+          "retried": false
+        },
+        {
+          "id": "network2-68-bridge",
+          "question": "Compare the actual constraints of a city flood mapping pilot with the requirements for a workshop. Who owns each decision?",
+          "answer": "The city flood mapping pilot's key constraint decision is owned by **Alec Wynn**, who wants to pilot flood mapping because he manually combines storm reports in spreadsheets and needs offline access [e2]. The workshop requirements and hosting decision belong to **Bina Das**, who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e4].\n\nAlec's decision focuses on technical feasibility and offline access for the pilot, while Bina's decision centers on workshop timing and audience engagement after the pilot. The pilot's constraints (offline access, data integration) are operational decisions Alec controls; the workshop's format, scheduling, and hosting are Bina's domain.\n\n**Next:** Ask Alec Wynn about specific offline access needs and data sources to define pilot constraints, then coordinate with Bina Das on scheduling the workshop demo based on pilot outcomes.",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04",
+            "e4 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 8263,
+          "firstTokenMs": 4560,
+          "retried": false
+        },
+        {
+          "id": "network2-69-bridge",
+          "question": "How could we test route optimization without disrupting a food rescue dispatcher? Who has usable historical data and who needs SMS?",
+          "answer": "Test route optimization without disrupting a food rescue dispatcher by benchmarking against anonymized historical routes and running a pilot with volunteer drivers after live deliveries.\n\n- Dara Singh built route optimization for food deliveries and offered a benchmark against last month's anonymized routes, ideal for testing route optimization with historical data [e2].\n- Zoe Malik runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery, enabling a pilot without disrupting existing dispatch [e6].\n- Finn Lane is a food rescue dispatcher looking for a pilot to replace texting drivers one by one, with drivers needing SMS, making him the key contact for SMS needs [e4].\n\nStart by asking Dara for anonymized route data to set a control benchmark, then coordinate with Zoe to run a live dispatch demo using the optimized routes, measuring delivery times and driver feedback. If the pilot succeeds, engage Finn to explore SMS integration for drivers to replace manual texting.",
+          "sources": [
+            "e2 · interaction · Dara Singh · 2026-05-19",
+            "e6 · interaction · Zoe Malik · 2026-05-17",
+            "e4 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7071,
+          "firstTokenMs": 3807,
+          "retried": false
+        },
+        {
+          "id": "network2-70-bridge",
+          "question": "Who should I consult about screen reader navigation before a bilingual teaching trial? What materials are needed for each step?",
+          "answer": "Consult Bo Ellis about screen reader navigation for the bilingual teaching trial, as he can review screen reader navigation in mobile quizzes once you share a test link [e4]. Ask him: \"Can you identify any navigation issues in the mobile quiz for screen readers?\" Bring a test link to the quiz. His feedback will decide if accessibility adjustments are needed before the trial.\n\nConsult Kira Bell for bilingual teaching trial materials, since she runs an after-school tutoring community for bilingual teachers and hosts lesson trials monthly, requiring translated materials [e6]. Ask her: \"What translated materials are essential for each step of a bilingual lesson trial?\" Bring your draft lesson plan. Her input will guide the preparation of appropriate bilingual materials.\n\nSequence: Use Bo Ellis’s screen reader feedback to ensure the quiz interface is accessible, then use Kira Bell’s advice to prepare the translated lesson materials accordingly. This ensures both accessibility and bilingual content readiness.",
+          "sources": [
+            "e4 · interaction · Bo Ellis · 2026-05-13",
+            "e6 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": "- Historical record only, Vera Stein contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Teacher\",\"school\":\"\",\"company\":\"Elm School\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Bo Ellis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Accessibility specialist\",\"school\":\"\",\"company\":\"LightRail\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kira Bell contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Consultant\",\"school\":\"\",\"company\":\"Chalkboard\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Nora Quigley contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Account Executive\",\"school\":\"Iowa State\",\"company\":\"Harborview Health\",\"location\":\"Atlanta\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Reid Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Phoenix\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"QA Engineer\",\"school\":\"Texas A&M\",\"company\":\"Alder Education\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Customer Success Manager\",\"school\":\"Arizona State\",\"company\":\"Meridian Hotels\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6794,
+          "firstTokenMs": 3776,
+          "retried": false
+        },
+        {
+          "id": "network2-71-history",
+          "question": "Was Robin Vale recorded at Cedarworks in 2021 or is that only the current entry?",
+          "answer": "Robin Vale was recorded at Cedarworks starting from 2021-01-01 in the historical record, not only as a current entry [e21].",
+          "sources": [
+            "e21 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4000,
+          "firstTokenMs": 3397,
+          "retried": false
+        },
+        {
+          "id": "network2-72-history",
+          "question": "Who used to work at Cedarworks and where are they recorded now? Avoid claiming an exact date of resignation.",
+          "answer": "Robin Vale used to work at Cedarworks and is now recorded at Riverglass as of 2026-12-23, with the prior record showing Cedarworks from 2021-01-01 until 2026-12-23 [e22][e23][e24]. \n\nNo other contacts in the provided list are recorded as having worked at Cedarworks.",
+          "sources": [
+            "e22 · history · 2026-12-23",
+            "e23 · history · 2026-12-23",
+            "e24 · history · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-23, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5249,
+          "firstTokenMs": 4094,
+          "retried": false
+        },
+        {
+          "id": "network2-73-history",
+          "question": "What did we know about Robin Vale as of 2009? Are today's profile details sufficient to answer?",
+          "answer": "There is no record or observation in the user's data that establishes what was known about Robin Vale as of 2009. The current profile details do not provide any historical information or evidence about Robin Vale from that time [].",
+          "sources": [],
+          "history": "- No matching historical observation by 2009-12-31. Current records cannot establish what was known then.",
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3283,
+          "firstTokenMs": 2372,
+          "retried": false
+        },
+        {
+          "id": "network2-74-history",
+          "question": "Which employer replaced Cedarworks for Robin Vale, and can the updated record tell us when they actually began?",
+          "answer": "Robin Vale's employer replaced Cedarworks with Riverglass, recorded as changing on **2026-12-23**. There is no record of when they actually began at Riverglass, only that the company changed from Cedarworks to Riverglass effective 2026-12-23 [e20][e21][e22].",
+          "sources": [
+            "e20 · history · Robin Vale · 2026-12-23",
+            "e21 · history · Robin Vale · 2026-12-23",
+            "e22 · history · Robin Vale · 2021-01-01"
+          ],
+          "history": "- Robin Vale contacts company changed from \"Cedarworks\" (2021-01-01) to \"Riverglass\" (2026-12-23, record).\n- Historical record only, Robin Vale contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Riverglass\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Robin Vale contacts (record), effective 2021-01-01 until 2026-12-23, observed 2026-12-23: {\"title\":null,\"school\":null,\"company\":\"Cedarworks\",\"location\":null,\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3405,
+          "firstTokenMs": 2274,
+          "retried": false
+        },
+        {
+          "id": "network2-75-facts",
+          "question": "Who organizes a weekly meetup for volunteer drivers? What did they say must happen before a demo?",
+          "answer": "Zoe Malik organizes a weekly food rescue meetup with volunteer drivers. She said a dispatch demo can be hosted after a live delivery [e2].",
+          "sources": [
+            "e2 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": "- Historical record only, Zoe Malik contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Community manager\",\"school\":\"\",\"company\":\"FreshLoop\",\"location\":\"\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Customer Success Manager\",\"school\":\"Arizona State\",\"company\":\"Meridian Hotels\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Grady contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Iowa State\",\"company\":\"Harborview Health\",\"location\":\"Denver\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Eli Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"Clemson\",\"company\":\"Harborview Health\",\"location\":\"Portland\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Victor Foster contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Backend Engineer\",\"school\":\"Ohio State\",\"company\":\"Northwind Freight\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Kyle Carver contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Software Engineer\",\"school\":\"Texas A&M\",\"company\":\"Lumen Energy\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Dana Jarvis contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Supply Chain Manager\",\"school\":\"University of Colorado\",\"company\":\"Harborview Health\",\"location\":\"Nashville\",\"shared_interests\":[],\"relationship_score\":2}\n- Historical record only, Wren Barlow contacts (record), effective 2026-12-23, observed 2026-12-23: {\"title\":\"Operations Manager\",\"school\":\"University of Colorado\",\"company\":\"Alder Education\",\"location\":\"Seattle\",\"shared_interests\":[],\"relationship_score\":2}",
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 4012,
+          "firstTokenMs": 3406,
+          "retried": false
+        },
+        {
+          "id": "network2-76-facts",
+          "question": "Who manually grades paper worksheets and what devices are available to them in class?",
+          "answer": "**Vera Stein manually grades paper worksheets and only has tablets available in class** [e2].",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 2998,
+          "firstTokenMs": 2543,
+          "retried": false
+        },
+        {
+          "id": "network2-77-facts",
+          "question": "Who mentioned last month's anonymized routes and what comparison did they offer?",
+          "answer": "Dana Marsh mentioned last month's anonymized routes and offered a comparison by swapping a couple of book recommendations during a short call on 2026-07-15 [e3].",
+          "sources": [
+            "e3 · interaction · Dana Marsh · 2026-07-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "dara@trial.example"
+          ],
+          "elapsedMs": 3511,
+          "firstTokenMs": 2828,
+          "retried": false
+        },
+        {
+          "id": "network2-78-limits",
+          "question": "Which contact has approved a purchase of my accessible quiz app? Only report verified purchasing authority.",
+          "answer": "No contact in the provided records has verified authority to approve a purchase of your accessible quiz app. The notes explicitly state that Bo Ellis can review screen reader navigation but \"has no authority to approve purchases\" [e16]. None of the other contacts or notes mention any purchase approval authority.\n\nI checked the notes for any explicit purchase approvals or authority and the contacts list for relevant roles, but no verified purchasing authority was found.",
+          "sources": [
+            "e16 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 3663,
+          "firstTokenMs": 2341,
+          "retried": false
+        },
+        {
+          "id": "network2-79-limits",
+          "question": "Has a community organizer given permission to use real patient data for a demonstration?",
+          "answer": "No community organizer has given permission to use real patient data for a demonstration. Zoe Malik, the community manager who organizes food programs and could host a dispatch demo, offered to host a dispatch demo after a live delivery but did not mention permission for real patient data use [e9]. None of the other contacts mention community organizers or permissions related to real patient data.",
+          "sources": [
+            "e9 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7195,
+          "firstTokenMs": 4904,
+          "retried": false
+        },
+        {
+          "id": "network2-80-withdrawn",
+          "question": "I applied for Stripe MTS and planned to use the introduction. What does the latest evidence say and who could discuss billing instead?",
+          "answer": "Marcus Webb withdrew his offer to introduce you to a Stripe engineer for the MTS opportunity on 2026-10-05, so that route is closed [e14].\n\nFor discussing billing instead, Omar Haddad is your best contact. He helped with your billing integration at Stripe, which directly relates to billing topics [e1]. You can ask him for insights or advice on Stripe billing based on that experience.\n\nNo other Stripe contacts have explicit billing-related evidence, so Omar is the clear choice here.\n\nNext: Reach out to Omar Haddad with a specific question about Stripe billing integration or billing-related issues.",
+          "sources": [
+            "e14 · interaction · Marcus Webb · 2026-10-05",
+            "e1 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5829,
+          "firstTokenMs": 3881,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.96,
+        "retrievalRecall": 0.96,
+        "firstTokenP50Ms": 3860.5,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 0,
+        "meanLookups": 0
+      },
+      "misses": [
+        "network2-77-facts"
+      ],
+      "p50LatencyMs": 6841,
+      "costMicros": 61561,
+      "costPerCaseMicros": 3078.05,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 281059,
+          "outputTokens": 2379,
+          "cachedInputTokens": 206848,
+          "costMicros": 54176,
+          "unpriced": 0,
+          "p50Ms": 3241
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 13,
+          "failures": 3,
+          "inputTokens": 26815,
+          "outputTokens": 166,
+          "cachedInputTokens": 0,
+          "costMicros": 4123,
+          "unpriced": 0,
+          "p50Ms": 1152
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 30323,
+          "outputTokens": 919,
+          "cachedInputTokens": 28160,
+          "costMicros": 2992,
+          "unpriced": 0,
+          "p50Ms": 1685
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 20,
+          "failures": 0,
+          "inputTokens": 427,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 2,
+          "unpriced": 0,
+          "p50Ms": 296
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 865
+        }
+      ]
+    }
+  }
+}

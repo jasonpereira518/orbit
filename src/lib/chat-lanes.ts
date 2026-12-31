@@ -4,9 +4,13 @@ import { contacts } from "@/db/schema";
 import type { ParsedQuery } from "@/lib/chat-retrieval";
 import type { OrgRoster } from "@/lib/chat-roster";
 import { filterWords, plural, toRefs, type StepEmitter } from "@/lib/chat-steps";
-import { hybridSearchContacts, listContactsMatching } from "@/lib/hybrid-search";
+import { hybridSearchContacts } from "@/lib/v7/hybrid-search";
+import { listContactsMatching } from "@/lib/hybrid-search";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
+import { contentTokens as chatTokens } from "@/lib/v7/search-tokens";
 import { searchMemories } from "@/lib/memory-search";
+import { strategyEnabled, strategyPlan } from "./strategy";
+import { anecdoteEvidence, strategicEvidence, type strategyContext } from "./strategy-store";
 import { foldAccents } from "@/lib/names/key";
 
 /**
@@ -15,6 +19,7 @@ import { foldAccents } from "@/lib/names/key";
  * event to cite and no page to deep-link to.
  */
 export type NotePassage = {
+  location?: import("./chat-evidence").PassageLocation;
   sourceId: string;
   contactId: string | null;
   date: string | null;
@@ -125,8 +130,7 @@ export async function matchContactsByName(
   userId: string,
   name: string
 ): Promise<{ strong: NameHit[]; weak: NameHit[] }> {
-  // One particular person, whom the user's goals and closeness say nothing about.
-  const candidates = await hybridSearchContacts(userId, { query: name, limit: 5, withProse: false, context: false });
+  const candidates = await hybridSearchContacts(userId, { query: name, limit: 5, withProse: false });
   const needle = foldAccents(name.trim());
   const needleWords = new Set(words(name));
   const strong: NameHit[] = [];
@@ -190,11 +194,15 @@ export async function factLane(
   userId: string,
   question: string,
   parsed: ParsedQuery,
-  options: { embedding: number[] | null; person: Named | null },
+  options: { embedding: number[] | null; person: Named | null; projects?: ReturnType<typeof strategyContext>; original?: string },
   steps: StepEmitter
 ): Promise<{ passages: NotePassage[]; people: Named[] }> {
   const person = parsed.shape === "person" ? options.person : null;
-  if (parsed.shape !== "fact" && !person) return { passages: [], people: [] };
+  const plan = person ? null : strategyPlan(question, userId);
+  const original = options.original ?? question;
+  const anecdote = !person && !plan && strategyEnabled(userId) &&
+    /^\s*(?:who\b|which (?:of my |of our )?(?:contacts?|friends?|people)\b)/i.test(original);
+  if (!plan && !anecdote && parsed.shape !== "fact" && !person) return { passages: [], people: [] };
 
   const query = [question, ...parsed.expansionTerms].join(" ");
   const window = parsed.time?.mode === "interacted" ? parsed.time : null;
@@ -202,8 +210,14 @@ export async function factLane(
   const before = dayBound(window?.before, true);
   steps.start("notes", person ? `Reading your notes on ${person.name}` : "Searching your notes");
 
-  const [memories, meetings] = await Promise.all([
+  if (anecdote && parsed.shape !== "fact" && parsed.shape !== "open") {
+    // Do not widen a complete roster with a fuzzy semantic search.
+    const hits = await anecdoteEvidence(userId, original, after, before);
+    return finishPassages(userId, hits, 0, steps);
+  }
+  const [memories, meetings, direct] = await Promise.all([
     searchMemories(userId, {
+      tokenize: chatTokens,
       query,
       embedding: options.embedding,
       contactIds: person ? [person.id] : null,
@@ -211,20 +225,25 @@ export async function factLane(
       before,
       limit: NOTE_PASSAGES,
     }).catch(() => []),
-    // Meetings carry no per-person link, so they answer fact questions only.
-    parsed.shape === "fact"
+    // Unattributed meetings can establish context but never prove who offered help.
+    parsed.shape === "fact" || plan
       ? searchMeetingPassagesFor(userId, { query, after, before, limit: MEETING_PASSAGES }).catch(() => [])
       : Promise.resolve([]),
+    anecdote ? anecdoteEvidence(userId, original, after, before).catch(() => []) : Promise.resolve([]),
   ]);
 
+  const strategic = plan ? await strategicEvidence(userId, plan, memories.map(m=>m.chunkId), after, before, options.projects) : [];
   const passages: NotePassage[] = [
-    ...memories
-      .filter((m) => m.sourceKind === "interaction" || m.sourceKind === "email_event")
+    ...direct,
+    ...strategic,
+    ...(plan ? memories.filter(m => m.sourceKind === "email_event") : memories)
+      .filter((m) => (m.sourceKind === "interaction" || m.sourceKind === "email_event") && !direct.some(d=>d.sourceId===m.sourceId))
       .map((m) => ({
         // Omitted for a note, as before; set only for mail so the prompt and the chip can tell.
         ...(m.sourceKind === "email_event" ? { kind: "email_event" as const } : {}),
         sourceId: m.sourceId,
-        contactId: m.contactIds[0] ?? m.contactId ?? null,
+        contactId: m.contactId ?? m.contactIds[0] ?? null,
+        ...(m.location ? {location:m.location} : {}),
         date: m.occurredAt ? new Date(m.occurredAt).toISOString().slice(0, 10) : null,
         snippet: m.snippet,
       })),
@@ -235,10 +254,15 @@ export async function factLane(
       date: m.date.slice(0, 10),
       snippet: m.snippet,
       startMs: m.startMs,
+      location: m.location,
       title: m.title,
     })),
   ];
 
+  return finishPassages(userId, passages, meetings.length, steps);
+}
+
+async function finishPassages(userId: string, passages: NotePassage[], meetingCount: number, steps: StepEmitter) {
   // One user-scoped read for the names, so a passage line can say who it is about.
   const ids = [...new Set(passages.map((p) => p.contactId).filter((id): id is string => Boolean(id)))];
   const people: Named[] = ids.length
@@ -263,7 +287,7 @@ export async function factLane(
 
   steps.done("notes", {
     label: passages.length
-      ? `Found ${plural(passages.length, "passage")} in your ${meetings.length ? "notes and meetings" : "notes"}`
+      ? `Found ${plural(passages.length, "passage")} in your ${meetingCount ? "notes and meetings" : "notes"}`
       : "Nothing in your notes on this",
     refs: people.length ? toRefs(people, "contact") : undefined,
   });

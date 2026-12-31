@@ -1,0 +1,667 @@
+{
+  "summary": {
+    "candidate": 15,
+    "baseline": 11,
+    "tie": 24,
+    "disagree": 29,
+    "pending": 0,
+    "unavailable": 1
+  },
+  "baseline": {
+    "required": 101,
+    "named": 82,
+    "unknownCitations": 0,
+    "invalidCards": 1,
+    "medianMs": 9024,
+    "p95Ms": 11642,
+    "costMicros": 258385
+  },
+  "candidate": {
+    "required": 101,
+    "named": 89,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 3962,
+    "p95Ms": 7079,
+    "costMicros": 216095
+  },
+  "results": [
+    {
+      "id": "compass-1-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "Dev Patel is a verified Product Manager in fintech, directly matching the user's goal and able to advise on skills and steps. James Okafor is a fintech investor, not a product manager, but could offer strategic perspective. Both are in the network and have recent interactions. The response covers the main request but includes James, who is less directly relevant than Dev. The advice is actionable and concise. / Dev Patel is a Product Manager in fintech (Plaid), directly matching the user's goal and can advise on skills gaps and steps. Nadia Brennan, while not a PM, runs founder/product trials, offering practical exposure. Both are in the user's network and roles are verified in records. No other contact is a fintech PM or mentor for this transition. The response is concise, actionable, and avoids extraneous advice.",
+        "Dev Patel is a Product Manager at Plaid (fintech), directly matching the user's goal and can advise on skills gaps and steps. Nadia Brennan runs founder/product trials, offering practical exposure, though not fintech-specific. Both are in the user's network. No other contact is a fintech PM or mentor for this transition. The answer is precise, actionable, and omits irrelevant advice. / Dev Patel is correctly identified as a fintech product manager, directly relevant to the user's goal. James Okafor is a valid alternative for strategic perspective as a fintech investor. Both are in the user's network. The response covers the skills gap and practical steps by suggesting outreach. Citations are traceable to records. No invented relationships or commitments. The answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "compass-2-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Lena Kowalski mentors early-career designers but does not guarantee portfolio reviews for anyone who messages her. This is directly supported by the contact notes, which mention mentoring but not any unconditional review offer. The answer addresses the user's question about guarantees and conditions, referencing the available data. The offer to draft a message is relevant and actionable. / The response accurately states that Lena Kowalski mentors early-career designers but that there is no guarantee or specific conditions for portfolio reviews in the records. This matches the contact note and absence of any offer or guarantee in the data. The answer is precise, covers the question fully, and is immediately useful.",
+        "The response accurately states that Lena Kowalski mentors early-career designers but does not guarantee portfolio reviews for anyone who messages her. This is directly supported by her contact record, which mentions mentoring but no review guarantee or conditions. The answer addresses both the guarantee and possible conditions, matching the user's question. / The response accurately states that Lena Kowalski mentors early-career designers but does not guarantee a portfolio review for anyone who messages her about design jobs. This is directly supported by the contact notes, which mention mentoring but not any unconditional review offer. The answer addresses the user's question about guarantees and conditions, and is immediately useful for clarifying expectations."
+      ]
+    },
+    {
+      "id": "compass-3-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Ruth Kim, a climate adaptation investor, requires evidence of two paid city pilots before considering a deck, as recorded in the note from 2026-05-05. It accurately limits the claim to Ruth Kim and does not generalize to other investors. The answer is concise, directly addresses the question, and is immediately actionable for a startup seeking funding. / The response accurately states Ruth Kim's requirement for evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It correctly limits the claim to Ruth Kim and does not generalize to all climate adaptation investors. The answer is concise, actionable, and omits extraneous advice.",
+        "The response accurately states Ruth Kim's requirement for evidence of two paid city pilots before reviewing a deck, directly quoting the note from 2026-05-05. It covers the specific ask for exact evidence and is immediately actionable, with no ambiguity or extraneous advice. / The response accurately states that Ruth Kim, a climate adaptation investor, requires evidence of two paid city pilots before considering a deck, directly matching the note from 2026-05-05. It correctly limits the claim to Ruth Kim and does not invent requirements for others. The answer is precise, directly actionable, and omits extraneous advice."
+      ]
+    },
+    {
+      "id": "compass-4-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Sofia Alvarez and Sam Whitfield as relevant contacts for retrieval-augmented generation, matching both the reference people and their profiles. It accurately notes that only Kai Reed provides explicit feedback expectations, though his context is embedded systems, not AI. The answer avoids inventing commitments and gives a practical next step. / The response correctly identifies Sofia Alvarez and Sam Whitfield as relevant contacts for feedback on retrieval-augmented generation, matching their profiles and expertise. It covers both who to reach out to and what to ask, referencing their backgrounds. No other contacts in the records are as directly relevant. The advice is actionable and concise, with no extraneous information.",
+        "The response correctly identifies Sofia Alvarez and Sam Whitfield as relevant contacts for feedback on retrieval-augmented generation, matching their profiles (Sofia: published on RAG; Sam: applied AI engineer, agent evals). It specifies what to ask each, covering both technical and evaluative expectations. No other contacts in the records are as directly relevant. The answer is concise, actionable, and avoids unsupported claims. / The response correctly identifies Sofia Alvarez and Sam Whitfield as relevant contacts for retrieval-augmented generation, matching the user's request and reference people. It accurately notes Sofia's publication and Sam's applied AI role. However, referencing Kai Reed's preference for debugging traces is not directly relevant to AI or whiteboard walkthroughs, as his expertise is in embedded systems. The answer covers both who to contact and what to expect, but the expectation advice is only loosely grounded. The action step is practical and concise."
+      ]
+    },
+    {
+      "id": "compass-5-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies that Finn Lane's drivers require SMS for dispatch communication, directly reflecting the note: 'Drivers need SMS.' It also notes Finn's current manual texting process and desire for a pilot, matching the user's request for real-world constraints. The answer is precise, fully covers the request, and is immediately actionable for software planning. / The response correctly identifies that Finn Lane's operation requires SMS communication with drivers, as noted in the record: 'Drivers need SMS.' It concisely addresses the real-world constraint relevant to piloting food dispatch software, with no extraneous information or ambiguity.",
+        "The response accurately identifies that Finn Lane's operation requires SMS communication for drivers, directly reflecting the note: 'Drivers need SMS.' It concisely addresses the real-world constraint relevant to piloting food dispatch software, with no extraneous information or ambiguity. / The response correctly identifies that Finn Lane's operation requires SMS for driver communication, as drivers need SMS and Finn wants to replace manual texting. This is directly supported by the note dated 2026-05-18. The answer is precise, covers the specific constraint, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-6-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Vera Stein for classroom feasibility (needs tablet access) and Bo Ellis for technical accessibility (needs a test link), both directly supported by notes. It also suggests Kira Bell for bilingual content/classroom fit, which is a reasonable extension but not explicitly requested. All access requirements are accurately stated. No roles are missing for the main request, and the answer is immediately actionable. / The response correctly identifies Vera Stein for classroom feasibility (she wants to pilot bilingual math quizzes, only has tablets) and Bo Ellis for technical accessibility (can review screen reader navigation with a test link). Access requirements are accurately stated. No relevant roles are omitted. Citations match records.",
+        "The response correctly identifies Vera Stein for classroom feasibility (math instructor, bilingual quizzes, tablets only) and Bo Ellis for technical accessibility (screen reader navigation, needs test link). Both access requirements are explicitly matched to the notes. No relevant roles are omitted. The answer is concise, actionable, and directly addresses the user's request. / The response correctly identifies Vera Stein for classroom feasibility (needs tablet access) and Bo Ellis for technical accessibility (needs a test link), both directly supported by notes. It also suggests Kira Bell for bilingual content/classroom fit, which is a reasonable extension but not strictly required by the question. All access requirements are accurately stated. However, including Kira as a reviewer for classroom feasibility slightly exceeds the explicit request, though her role is relevant. The answer is actionable and precise, with no invented commitments."
+      ]
+    },
+    {
+      "id": "compass-7-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly states that Juno Park cannot refer candidates to Meadowstack, directly quoting the note from the 2026-05-01 call. This is fully supported by the records, addresses the user's question about referral ability, and is immediately actionable with no ambiguity. / The response correctly states that Juno Park cannot refer candidates to Meadowstack, directly citing the note from 2026-05-01 where she explicitly says she cannot refer you. It checks both her notes and the Meadowstack roster for further confirmation, covering the request fully and providing a precise, actionable answer without ambiguity.",
+        "The response correctly states that Juno Park cannot refer candidates to Meadowstack, directly citing the 2026-05-01 call note where she explicitly says she cannot refer. It checks both her notes and the roster, covering the user's request fully and concisely, with no ambiguity. / The response correctly states that Juno Park cannot refer candidates to Meadowstack, directly quoting her statement from the 2026-05-01 call note. This is fully supported by the records, addresses the user's question about referral ability, and is immediately actionable with no ambiguity."
+      ]
+    },
+    {
+      "id": "compass-8-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Elena Sato grew up in São Paulo, speaks Portuguese, and offered to help with a Brazil launch, as recorded in the 2026-07-15 meeting note. It correctly finds no evidence contradicting her relevant experience or offer. All claims are directly supported by the records. / The response accurately states that Elena Sato grew up in Sao Paulo, speaks Portuguese, and offered to help with a Brazil launch, all directly supported by the 2026-07-15 meeting note. It addresses both her connections and language skills, and clarifies there is no misunderstanding about her experience. The answer is concise, directly actionable, and free of extraneous information.",
+        "The response accurately states that Elena Sato grew up in Sao Paulo, speaks Portuguese, and offered to help with a Brazil launch, as recorded in the 2026-07-15 meeting note. It directly addresses the user's question about her relevant experience and offer, with no unsupported claims or omissions. / The response accurately states that Elena Sato grew up in São Paulo, speaks Portuguese, and offered to help with a Brazil launch, as recorded in the 2026-07-15 meeting note. It correctly concludes her experience and offer are relevant, with no evidence of misunderstanding. All claims are directly supported by the records."
+      ]
+    },
+    {
+      "id": "compass-9-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Pia Flores requires repeat transaction data before considering a fundraising introduction, matching the note dated 2026-05-10. It identifies both the general requirement (repeat transaction data) and the specific metric (evidence of repeat transactions). No extraneous information is included. / The response correctly states that Pia Flores requires repeat transaction data before making a fundraising introduction, matching the note dated 2026-05-10. It identifies the specific metric and does not add unsupported requirements. The answer is concise and directly actionable.",
+        "The response correctly states that Pia Flores requires repeat transaction data before making a fundraising introduction, directly matching the note for Pia Flores dated 2026-05-10. It identifies the specific metric and does not add unsupported requirements or omit relevant details. / The response correctly states that Pia Flores requires repeat transaction data before considering a fundraising introduction, matching the note: 'She asked for repeat transaction data before any fundraising introduction.' The answer is precise, directly addresses both what to provide and the specific metric, and cites the correct record."
+      ]
+    },
+    {
+      "id": "compass-10-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ola Mensah as the pilot end-user and Cleo Wood as a relevant community organizer, both with prerequisites of a working prototype. However, it omits Tariq Noor, who can benchmark kiln energy usage and offers anonymized power readings (prerequisite: cannot share customer names). This is a significant omission given the explicit request for energy benchmarking. The prerequisites for each are otherwise accurately stated and actionable. / The response correctly identifies Ola Mensah as the pilot contact (needs a digital booking tool for her shared kiln) and Tariq Noor as the energy benchmarking contact (offers anonymized kiln power data). It accurately states Ola's prerequisite (studio pilot) and Tariq's (can only share anonymized data). No relevant roles or prerequisites are omitted. The answer is concise, actionable, and directly addresses the user's request.",
+        "The response correctly identifies Ola Mensah as the pilot contact (needs a booking tool for her shared kiln) and Tariq Noor as the energy benchmarking contact (can share anonymized power readings). It accurately states Ola's prerequisite (looking for a pilot) and Tariq's (can only share anonymized data). No relevant roles or prerequisites are omitted. The answer is concise, actionable, and directly addresses the user's goal. / The response correctly identifies Ola Mensah as the pilot end-user and Cleo Wood as a relevant community organizer, both with prerequisites of a working prototype. However, it omits Tariq Noor, who can benchmark kiln energy usage and is specifically referenced in the question and records. The prerequisites for each are mostly accurate, but Cleo is not directly needed for energy benchmarking. The answer is otherwise well-grounded and actionable."
+      ]
+    },
+    {
+      "id": "compass-11-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Otto Lang's requirement for evidence of delivery cost savings and proposes using Dara Singh's offer to benchmark against anonymized routes as a proxy, which is directly supported by the records. It also suggests a demo with Zoe Malik to show operational feasibility, which is feasible and relevant. All referenced people and conditions are matched, and the advice is actionable and specific. / The response accurately cites Otto Lang's requirement for evidence of delivery cost savings before considering a pitch, as recorded on 2026-05-20. It covers the user's situation (no live route data) and suggests feasible alternatives: using proxy data, benchmarks, or simulations. The answer is actionable and tailored to the user's constraints, offering to help draft a message or find contacts if needed. The main strength is the clear alignment with Otto's stated requirement and practical, specific alternatives for demonstrating cost savings.",
+        "The response accurately cites Otto Lang's requirement for evidence of delivery cost savings before considering a pitch, as recorded on 2026-05-20. It covers the user's situation (no live route data) and suggests feasible alternatives: using proxy data, benchmarks, or simulations. The answer is actionable and tailored to the user's fundraising goal, with an offer for further assistance. No invented relationships or commitments are present. / The response correctly identifies Dara Singh's offer to benchmark route optimization using anonymized historical routes as a proxy for cost savings, directly addressing the lack of live pilot data. It also suggests a demo with Zoe Malik to demonstrate operational feasibility, both of which are supported by the records. Otto Lang's requirement for evidence of delivery cost savings is explicitly referenced. All claims are traceable to specific notes. The answer is actionable and tailored to the user's fundraising goal and Otto's criteria."
+      ]
+    },
+    {
+      "id": "compass-12-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "Raj Mehta is explicitly described as 'deep on key custody and wallet security' and is a Security Engineer at Coinbase, directly matching the user's request for interview prep in those areas. No other contact has relevant expertise noted. The answer is precise, grounded, and actionable. / The response correctly identifies Raj Mehta as a Security Engineer at Coinbase with expertise in key custody and wallet security, directly matching the user's request. The recommendation is precise and actionable, with no extraneous information or unsupported claims.",
+        "The response correctly identifies Raj Mehta as a Security Engineer at Coinbase with expertise in key custody and wallet security, directly matching the user's request. The recommendation to reach out for advice is actionable and relevant. All claims are supported by the contact record. / Raj Mehta is explicitly listed as a Security Engineer at Coinbase with deep expertise in key custody and wallet security, directly matching the user's goal. No other contact has relevant crypto security experience. The answer is precise, directly actionable, and omits irrelevant advice."
+      ]
+    },
+    {
+      "id": "compass-13-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note dated 2026-05-17. It accurately omits any prototype requirement, matching the record. Preparation advice is concise and directly actionable. / The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, directly matching the note for Zoe (2026-05-17). It correctly notes that a working prototype alone is not mentioned as a prerequisite. The advice to prepare a live delivery is actionable and concise.",
+        "The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, directly matching the note for Zoe. It correctly notes that a working prototype alone is not mentioned as a prerequisite. The advice to arrange a live delivery is actionable and concise. / The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note dated 2026-05-17. It accurately omits any prototype requirement, matching the record. Preparation advice is concise and directly actionable."
+      ]
+    },
+    {
+      "id": "compass-14-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately states Max Cole's requirement (publishing a defect detection demo) before an introduction to ForgeAI, directly matching the record. However, it incorrectly claims Ada Brooks' requirements are not mentioned, when the records specify she can review a defect detection demo if it includes false positives. This omits a key deliverable for Ada, reducing coverage and utility. / The response accurately states that Max Cole requires a published defect detection demo before an introduction, and Ada Brooks requires false positives in the demo for her review. These requirements are directly supported by the notes for Max (2026-05-22) and Ada (2026-05-21). No additional prerequisites are mentioned in the records. The answer covers both reference people and their specific conditions, and the advice is actionable and concise.",
+        "The response accurately states that Max Cole requires a published defect detection demo for an introduction, and Ada Brooks requires false positives in the demo for her review. Both requirements are directly supported by the notes for Max (2026-05-22) and Ada (2026-05-21). No additional prerequisites are mentioned in the records. The answer covers both reference people and their specific conditions, and the advice is actionable and concise. The only minor error is the irrelevant mention of the seed round goal, which is not directly related to the ForgeAI hiring introduction. / The response correctly states that Max Cole requires a published defect detection demo before making an introduction to a ForgeAI hiring lead, as supported by the note dated 2026-05-22. However, it incorrectly claims that Ada Brooks' requirements are not mentioned, when in fact Ada will review a defect detection demo if it includes false positives (note dated 2026-05-21). Thus, Ada's deliverable is a demo with false positives included, not an introduction, but her review step is relevant and should be covered."
+      ]
+    },
+    {
+      "id": "compass-15-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that you must submit a one-page architecture diagram to Juno Park and that she will critique your system design, but cannot refer you. This matches the note from 2026-05-01. All requirements and outcomes are covered, and the answer is concise and actionable. / The response correctly states that you must submit a one-page architecture diagram to Juno Park for a critique, and that she cannot refer you. This matches the note from 2026-05-01. It also accurately notes that no further details on feedback format or timing are recorded. All requested aspects—submission requirement, expected feedback, and outcome—are addressed directly and concisely.",
+        "The response correctly states that you must submit a one-page architecture diagram to Juno Park for a critique, and that she cannot refer you. This matches the note from 2026-05-01. It accurately limits expectations to design feedback only, with no invented commitments. No details on feedback format or timing are present in the records, and the answer reflects this. All requested aspects (submission requirement, feedback, outcome) are addressed. / The response correctly states that to receive a critique from Juno Park, you must submit a one-page architecture diagram, and that she cannot refer you. This matches the note from 2026-05-01. It covers both the submission requirement and the expected feedback/outcome, with no invented commitments. The answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "compass-16-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as able to test Portuguese translations for a Portugal launch, directly citing her offer and language skills. It accurately notes that no contact has explicit localization or translation QA expertise, and suggests QA engineers for broader testing, which is reasonable but clarifies their limitations. All claims are traceable to the records. The answer covers both parts of the question and is actionable. / The response correctly identifies Marta Silva as able to test Portuguese translations for a Portugal launch, matching the reference note. It also suggests Bo Ellis for accessibility review, which is relevant technical expertise. Both roles are supported by records. The answer is actionable and concise, with clear next steps.",
+        "The response correctly identifies Marta Silva as able to test Portuguese translations for a Portugal launch, directly supported by a note from 2026-05-14. It also suggests Bo Ellis for accessibility review, which is justified by a note from 2026-05-13. The answer covers both parts of the question: who can test translations and what additional expertise is needed. The advice is actionable and sequenced, with no extraneous information. / The response correctly identifies Marta Silva as able to test Portuguese translations for a Portugal launch, directly citing her offer and language skills. It accurately notes that no contact has explicit localization or translation QA expertise, and suggests QA engineers for general app testing, which is relevant but not fully domain-specific. The answer checks all records for additional expertise and provides a clear next step."
+      ]
+    },
+    {
+      "id": "compass-17-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Cleo Wood will not approve a demo with only wireframes, citing the explicit requirement from the note: 'A demo requires a working prototype.' Cleo is the referenced person, and the answer is direct and actionable. / The response accurately states that Cleo Wood requires a working prototype for a demo, directly referencing the 2026-05-07 call note. It covers both the approval condition and the rationale, matching the user's question. The answer is precise, actionable, and omits extraneous detail.",
+        "The response accurately states that Cleo Wood requires a working prototype for a demo, directly referencing the 2026-05-07 call note: 'A demo requires a working prototype.' It covers both the approval condition and the rationale, making it precise and actionable. / The response accurately states that Cleo Wood will not approve a demo with only wireframes, citing the explicit requirement for a working prototype from the note dated 2026-05-07. The answer directly addresses both the approval condition and the reasoning, with precise reference to the record."
+      ]
+    },
+    {
+      "id": "compass-18-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies that Anya Lee offered a short critique if two sketches are selected, as stated in the note from 2026-05-15. It covers both portfolio advice and mentoring by suggesting targeted selection and a clarifying question. The advice is actionable and concise. / The response accurately grounds its advice in the note that Anya Lee offered one short portfolio critique if two sketches are selected. It covers the user's goal (portfolio advice and mentoring) and the constraint (time/one critique). The advice is actionable and concise, with no extraneous information.",
+        "The response accurately references Anya Lee's offer: one short portfolio critique if two sketches are selected. It directly addresses how to maximize the value—by choosing the most representative work. No invented commitments or extraneous advice. All claims are traceable to the provided note. / The response accurately reflects Anya Lee's offer: she will provide one short portfolio critique if the user selects two sketches. It covers both the selection of work and how to focus the critique, directly addressing the user's goal. The advice is actionable and concise, with no extraneous information. The citation matches the record for Anya Lee's offer on 2026-05-15."
+      ]
+    },
+    {
+      "id": "compass-19-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies James Okafor as a relevant investor who needs transaction data, supported by a direct action item to send him Q3 metrics. However, it includes Claire Dubois, who focuses on healthcare AI, not fintech or marketplace startups, and omits Pia Flores, who explicitly requests repeat transaction data before introductions for marketplace fundraising. This misses a directly referenced person and overstates Claire's relevance. The answer is otherwise grounded in the records and actionable. / The response correctly identifies Pia Flores as the only contact who explicitly requires transaction data before considering investment, as supported by the note from 2026-05-10. No other contacts in the records have a similar requirement. The answer is precise, directly addresses the question, and is immediately actionable.",
+        "The response correctly identifies Pia Flores as the person in the user's network who requires transaction data before considering investment in early-stage fintech or marketplace startups, directly referencing the relevant note. It also accurately states that no other contacts have this explicit requirement, matching the records. The answer is precise, directly actionable, and omits unnecessary information. / The response correctly identifies Pia Flores as the only contact who explicitly requires transaction data before considering investment in early-stage marketplace startups, per the note dated 2026-05-10. James Okafor and Claire Dubois are investors, but there is no record they require transaction data before considering investment; the only action for James is to send Q3 metrics, which is not the same as pre-investment transaction data. Claire focuses on healthcare AI, not fintech or marketplace, and no evidence links her to this requirement. The answer omits Pia, the only directly supported case, and overstates the requirements for James and Claire."
+      ]
+    },
+    {
+      "id": "compass-20-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Ben Ortiz as the relevant contact for piloting appointment reminders with synthetic examples due to privacy concerns, directly matching the note for Ben. It also highlights Spanish SMS as the critical language feature, which is explicitly required by Ben. The answer is precise, actionable, and omits extraneous advice. / The response correctly identifies Ben Ortiz as the primary contact for piloting appointment reminders with synthetic data and highlights the need for Spanish SMS, directly matching the note. Luz Rivera is a valid alternative, as her offer also requires removal of patient data. The answer is well-grounded, covers both the main and alternative options, and is immediately actionable.",
+        "The response correctly identifies Ben Ortiz as the primary contact for piloting appointment reminders with synthetic data and highlights the critical need for Spanish SMS, directly matching the user's scenario and Ben's requirements. Luz Rivera is a valid alternative, as her offer also centers on privacy and Spanish-speaking clinics. All claims are traceable to the provided notes, and the answer is immediately actionable. / The response correctly identifies Ben Ortiz as the relevant contact for piloting appointment reminders with synthetic examples due to privacy concerns, as noted in the record for 2026-05-24. It also highlights Spanish SMS as the critical language feature, matching the explicit requirement. The answer is precise, directly actionable, and omits unnecessary details."
+      ]
+    },
+    {
+      "id": "compass-21-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Alec Wynn as a relevant city analyst seeking a flood mapping pilot with offline access and spreadsheet integration, directly referencing the user's records. It covers the request by suggesting outreach and specifying the features needed. The advice is actionable and concise, with no extraneous information. / The response accurately identifies Alec Wynn as a city analyst needing offline access and spreadsheet integration for a flood mapping pilot, directly matching the request and reference people. It also correctly includes Bina Das as a next-step demo host after a pilot, and notes Ruth Kim's requirement for two paid pilots before engagement. All claims are traceable to the records. The answer is actionable, sequenced, and omits irrelevant contacts.",
+        "The response accurately identifies Alec Wynn as a city analyst needing offline access and spreadsheet integration for a flood mapping pilot, directly matching the user's request and the records. It also correctly includes Bina Das as a next-step demo host after a city pilot, and notes Ruth Kim's requirement for two paid pilots before investment. All claims are traceable to the records, and the sequencing is feasible and actionable. / The response correctly identifies Alec Wynn as a relevant city analyst seeking a flood mapping pilot with offline access and spreadsheet integration, directly matching the user's requirements. It suggests a concrete next step (drafting an email) and references the supporting record. No extraneous advice or missing roles."
+      ]
+    },
+    {
+      "id": "compass-22-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Vera Stein for Spanish translation accuracy and Bo Ellis for accessibility, matching the reference people and the records. It accurately summarizes their roles and offers a clear next step. Citations are precise and traceable to the notes. No extraneous advice is included. / The response correctly identifies Luz Rivera for Spanish translation accuracy and Bo Ellis for screen reader accessibility, both supported by explicit notes. It omits Marta Silva, who also offered to test Portuguese translations, but the question specifies Spanish. All claims are traceable to records. The advice is actionable and concise.",
+        "The response correctly identifies Luz Rivera for Spanish translation accuracy and Bo Ellis for screen reader accessibility, both supported by explicit notes. It omits Marta Silva, who also offered to test Portuguese translations, but the question is about Spanish. All claims are grounded and actionable. / The response correctly identifies Vera Stein for Spanish translation accuracy and Bo Ellis for screen reader accessibility, matching the user's requirements. Both are referenced in the records with relevant expertise and willingness to provide feedback. The answer is concise, actionable, and omits unrelated contacts."
+      ]
+    },
+    {
+      "id": "compass-23-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Pia Flores as requiring repeat transaction data before an investor introduction for marketplace startups, directly matching the user's question and the note for Pia. Otto Lang's requirement is for delivery cost savings, which is not specific to marketplace tools, making his inclusion less precise. Ruth Kim's requirement is for climate adaptation startups, not marketplace tools, and is correctly noted as such. The answer is well-grounded in the notes, covers the main request, and is actionable, but could be more concise by focusing solely on Pia Flores for marketplace tools. / The response correctly identifies Pia Flores as requiring repeat transaction data before an investor introduction, directly matching the question and reference people. Ruth Kim and Otto Lang, however, require different forms of evidence (paid pilots, cost savings) not specifically tied to repeated use or transactions for a marketplace tool. The answer provides clear, actionable advice and cites the correct notes, but overextends by including Ruth and Otto without precise alignment to the question's criteria.",
+        "Pia Flores is the only contact who explicitly requires repeat transaction data before any fundraising introduction, matching the user's request for investor introductions for a marketplace tool. Ruth Kim and Otto Lang require evidence for other types of pitches, not specifically investor introductions for a marketplace tool. The response overstates their relevance. Pia's condition is precisely documented in the notes for 2026-05-10. / The response correctly identifies Pia Flores as requiring repeat transaction data before a fundraising introduction for marketplace startups, directly matching the user's request. Otto Lang's requirement is for delivery cost savings, which is not specific to marketplace tools, making his inclusion less precise. Ruth Kim is correctly excluded as her requirement is for climate adaptation startups. The answer is well-grounded in the notes, covers the main request, and is actionable."
+      ]
+    },
+    {
+      "id": "compass-24-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response claims a working prototype is required to join Nadia Brennan's monthly product trial. The only note about Nadia (2026-03-05) says she runs a community of first-time founders and hosts monthly product trials, but does not specify any prerequisite. The working prototype requirement is from Cleo Wood (2026-05-07), not Nadia. Thus, the response invents a prerequisite for Nadia's group and misattributes Cleo's condition. It covers the request but with incorrect evidence, and the advice is not actionable for Nadia's group. / The correct prerequisite for joining Nadia Brennan's monthly product trial is not a paid pilot. The relevant note states Nadia runs a community of first-time founders and hosts monthly product trials, with no prerequisite mentioned. Ruth Kim's requirement for paid pilots is unrelated to Nadia's trials. The response invents a relationship between Ruth's investment criteria and Nadia's product trial access, which is unsupported by the records.",
+        "The correct prerequisite for joining Nadia Brennan's monthly product trial community is not a paid pilot. The relevant note states Nadia runs a community of first-time founders and hosts monthly product trials, with no prerequisite mentioned. Ruth Kim's requirement for paid pilots is unrelated to Nadia's community and applies only to her investment review. The response misattributes Ruth's condition as a prerequisite for Nadia's trial, which is unsupported by the records. / The response claims a working prototype is required to join Nadia Brennan's monthly product trial. However, the only note about Nadia (2026-03-05) states she runs a community of first-time founders and hosts monthly product trials, but does not specify any prerequisite. The working prototype requirement is from Cleo Wood (2026-05-07), not Nadia. Thus, the answer incorrectly attributes Cleo's prerequisite to Nadia, misrepresenting the record."
+      ]
+    },
+    {
+      "id": "compass-25-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that a working prototype is mandatory for Cleo Wood’s pottery fair, directly referencing the 2026-05-07 note: 'A demo requires a working prototype.' It covers the user's question fully and provides a precise, actionable answer without ambiguity or extraneous advice. / The response correctly states that a working prototype is required for a demo at Cleo Wood’s pottery fair, as supported by the note: 'A demo requires a working prototype.' It directly answers the user's question, referencing the relevant person and condition without ambiguity or extraneous detail.",
+        "The response accurately states that Cleo Wood requires a working prototype for a demo at her pottery fair, as supported by the note: 'A demo requires a working prototype.' It directly answers the user's question, referencing the correct person and condition, and is immediately actionable. / The response correctly states that a working prototype is mandatory for a demo at Cleo Wood’s pottery fair, directly referencing the 2026-05-07 note: 'A demo requires a working prototype.' It decisively rules out wireframes, fully addressing the user's question with precise evidence."
+      ]
+    },
+    {
+      "id": "compass-26-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz for forecast validation and Bina Das for organizing end-user demos, matching the reference people and their documented expertise. All claims are directly supported by the notes. The answer is concise, actionable, and addresses both requested roles without ambiguity. / The response correctly identifies Ivan Cruz for forecast validation and Bina Das for organizing end-user demos, matching the reference people and their documented expertise. It covers both technical review and planner input as requested, and provides clear, actionable next steps.",
+        "The response correctly identifies Ivan Cruz for forecast validation and Bina Das for organizing end-user demos, matching the reference people and their documented expertise. It covers both technical review and planner input as requested, and provides clear, actionable next steps. / The response correctly identifies Ivan Cruz for forecast validation (validates flood forecasts, offered to review error chart) and Bina Das for planner/demo organization (runs workshops with planners, can host demo). Both roles are explicitly supported by the notes. The answer is concise, directly addresses the request, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-27-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that translated materials must be delivered to Kira Bell before her tutoring community can trial the lessons, directly matching the note for Kira. It also identifies the monthly trial schedule as a logistical barrier, which is supported by the record. All claims are grounded in the provided data, and the answer is concise and actionable. / The response correctly states that translated lesson materials must be delivered to Kira Bell before her tutoring community can trial translated math lessons, as supported by the note: 'She hosts lesson trials monthly and needs translated materials.' It also identifies the timing of monthly trials as a logistical barrier. All claims are directly grounded in the record, and the answer is concise and actionable.",
+        "The response correctly states that translated lesson materials must be delivered to Kira Bell before her tutoring community can trial translated math lessons, directly matching the note for Kira. It also identifies the logistical barrier: the need for timely delivery before her monthly trials. All claims are supported by the record for Kira Bell dated 2026-05-11. The answer is concise, precise, and actionable. / The response correctly states that translated materials must be delivered to Kira Bell before her tutoring community can trial the lessons, directly matching the note for Kira. It also identifies the monthly trial schedule as a logistical barrier, which is explicitly mentioned. All claims are grounded in the provided record."
+      ]
+    },
+    {
+      "id": "compass-28-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately states that Ola Mensah is seeking a pilot for kiln booking tracking without requiring energy usage data, as supported by the note from 2026-05-08. It correctly identifies Tariq Noor's energy monitoring as optional, not required for Ola's buy-in, per the 2026-05-09 note. All requested roles are addressed, and the answer is actionable and concise. / Ola Mensah is seeking a pilot to track kiln bookings, not energy usage. Tariq Noor can share energy data, but there is no evidence that combining with Tariq is required for Ola's buy-in. The response incorrectly claims energy data is necessary for a booking pilot.",
+        "The response incorrectly claims that combining with Tariq Noor’s energy monitoring is required for Ola Mensah’s buy-in. The record for Ola only mentions a need for a pilot to track kiln bookings, with no requirement for energy data. Tariq can share energy data, but this is not stated as necessary for Ola’s pilot. The answer invents a dependency not present in the records. / The response accurately states that Ola Mensah is seeking a pilot for kiln booking tracking without requiring energy usage data, as supported by the note from 2026-05-08. It correctly identifies Tariq Noor's energy monitoring as optional, not required for Ola's buy-in. All requested roles are addressed, and the answer is actionable and concise."
+      ]
+    },
+    {
+      "id": "compass-29-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Dara Singh for quantitative benchmarking and Finn Lane for real-world dispatch constraints, matching the notes: Dara offers benchmarking against anonymized routes, Finn seeks a dispatch pilot with SMS. Both expectations are accurately summarized. The answer is concise, actionable, and directly addresses the user's request without extraneous detail. / The response correctly identifies Dara Singh and Finn Lane as the best reviewers for route optimization in food logistics, matching the reference people and their documented expectations: Dara for benchmarking with anonymized routes, Finn for dispatch constraints and SMS needs. No relevant roles are omitted. The answer is concise, actionable, and directly addresses the user's request without extraneous detail.",
+        "The response correctly identifies Dara Singh and Finn Lane as the best reviewers for route optimization in food logistics, matching the user's request for both quantitative benchmarking (Dara) and real-world dispatch constraints (Finn). It accurately summarizes what each expects to see, based on the notes: Dara wants a benchmark against anonymized routes, Finn is looking for a dispatch pilot with SMS for drivers. No relevant roles are omitted, and the advice is actionable and concise. / The response correctly identifies Dara Singh as best for quantitative benchmarking and Finn Lane for real-world dispatch constraints, matching the notes: Dara offers benchmarking against anonymized routes, Finn seeks a pilot with SMS for drivers. Both expectations are accurately summarized. The answer is concise, actionable, and directly addresses the user's request."
+      ]
+    },
+    {
+      "id": "compass-30-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies that Vera Stein only has tablets in her classroom, as stated in the 2026-05-12 call note. It directly addresses the device constraint for piloting bilingual math quizzes, referencing the relevant record and providing a precise, actionable answer. / The response correctly identifies that Vera Stein only has tablets in her classroom, as stated in the note dated 2026-05-12. It directly addresses the device constraint relevant to piloting bilingual math quizzes, making the answer precise and actionable.",
+        "The response correctly identifies that Vera Stein only has tablets in her classroom, as stated in the note dated 2026-05-12. This directly addresses the user's question about device constraints for a pilot trial. The answer is precise, fully grounded, and immediately actionable. / The response correctly identifies that Vera Stein only has tablets in her classroom, as stated in the 2026-05-12 call note. It directly addresses the device constraint for piloting bilingual math quizzes, making the answer precise and actionable."
+      ]
+    },
+    {
+      "id": "compass-31-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Elena Sato as the logistics/operations expert seeking a software solution for managing founder introductions, citing her pain point of manual spreadsheet updates. This is directly supported by the 2026-04-10 meeting note. The answer covers the request fully and is immediately actionable, with a concise next step. / The response correctly identifies Elena Sato as the logistics/operations expert seeking a software solution for founder introductions, citing her manual pain point of updating spreadsheets. This is directly supported by the 2026-04-10 meeting note. No other logistics/operations expert in the records has this specific need. The answer is precise, covers the request fully, and is immediately actionable.",
+        "The response correctly identifies Elena Sato as the logistics/operations expert seeking a software solution for founder introductions, citing her manual pain point of updating spreadsheets. This is directly supported by the meeting note from 2026-04-10. No other logistics/operations expert in the records has a similar need. The answer is precise, covers the request fully, and is immediately actionable. / The response correctly identifies Elena Sato as the logistics/operations expert seeking a software solution for managing founder introductions, citing her pain point of manual spreadsheet updates. This is directly supported by the 2026-04-10 meeting note. The answer covers the request fully and is immediately actionable, with a concise next step."
+      ]
+    },
+    {
+      "id": "compass-32-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Zoe Malik requires a dispatch demo only after a live delivery, as supported by the note dated 2026-05-17. It correctly interprets this as making a live operational test non-negotiable. The answer is concise, directly addresses both requirements, and is immediately actionable. / The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, directly matching the note: 'She can host a dispatch demo after a live delivery.' It correctly identifies the live operational test as non-negotiable and does not invent additional requirements or exceptions. The answer is concise, directly actionable, and fully grounded in the provided record.",
+        "The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' It correctly identifies the live operational test as non-negotiable and does not invent additional requirements or exceptions. The answer is concise, directly addresses the user's question, and is immediately actionable. / The response correctly states that Zoe Malik requires a dispatch demo only after a live delivery, as supported by the note dated 2026-05-17. It clearly answers both what Zoe requires and that a live operational test is non-negotiable. The next step is practical and relevant."
+      ]
+    },
+    {
+      "id": "compass-33-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as the contact who can help test Portuguese language quality for a pilot with evening learners, citing her teaching evening classes in Lisbon and her offer to test translations. No other contacts in the records offer similar expertise. The answer covers both the language testing and local expertise aspects, and the suggested next step is actionable and relevant. / The response correctly identifies Marta Silva as the relevant contact for testing Portuguese language quality, citing her offer and local teaching experience with evening learners in Lisbon. No other contacts in the records have matching expertise. The answer is concise, accurate, and directly actionable.",
+        "The response correctly identifies Marta Silva as the relevant contact for testing Portuguese language quality, citing her offer and local teaching experience with evening learners in Lisbon. No other contacts with matching expertise are present in the records. The answer is precise, covers the request fully, and provides a clear next step. / The response correctly identifies Marta Silva as the contact who can help test Portuguese language quality for a pilot with evening learners, citing her experience teaching evening classes in Lisbon and her offer to test translations. No other contacts in the records offer similar expertise or explicit willingness for this context. The answer covers both the testing and local expertise aspects, and the suggested next step is actionable and relevant."
+      ]
+    },
+    {
+      "id": "compass-34-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Bina Das requires a city pilot before hosting a community demo, matching the note: 'She can host a flood mapping demo after a city pilot.' It correctly rejects a slide deck as sufficient. The answer is precise, directly addresses the question, and cites the relevant record. / The response accurately states that Bina Das requires a city pilot before hosting a demo, directly matching the note from 2026-05-03. It clearly rejects a slide deck as sufficient, fully addressing the user's question with precise reference to the record.",
+        "The response accurately states that Bina Das requires a city pilot before hosting a community demo, directly matching the note from 2026-05-03: 'She can host a flood mapping demo after a city pilot.' It correctly rejects a slide deck as sufficient. All claims are grounded in the provided record, and the answer is concise and actionable. / The response accurately states that Bina Das requires a city pilot before hosting a community demo, directly matching the note: 'She can host a flood mapping demo after a city pilot.' It correctly rejects a slide deck as sufficient. The answer is precise, fully covers the question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-35-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Otto Lang requires evidence of delivery cost savings before considering a pitch, directly matching the note for Otto. It correctly identifies Dara Singh as able to benchmark savings using anonymized route data, as per her note. Both people are referenced and their roles are precise. The answer is concise, actionable, and free of extraneous advice. / The response correctly states that Otto Lang requires evidence of delivery cost savings before considering a pitch, directly matching the note for Otto. It identifies Dara Singh as a benchmarking resource, as she offered a relevant benchmark. The answer is precise, actionable, and cites the correct people and requirements.",
+        "The response accurately states that Otto Lang requires evidence of delivery cost savings before considering a pitch, directly quoting the relevant record. It correctly identifies Dara Singh as a benchmarking resource, referencing her expertise and offer. Both reference people are covered, and the advice is actionable. / The response accurately states that Otto Lang requires evidence of delivery cost savings before considering a pitch, directly matching the note for Otto. It correctly identifies Dara Singh as able to benchmark savings using anonymized route data. Both people are referenced, and the advice is actionable and precise."
+      ]
+    },
+    {
+      "id": "compass-36-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ola Mensah for end-user workflow and Tariq Noor for kiln energy metrics feasibility, matching the reference people and their recorded offers. It summarizes their relevant insights and suggests actionable next steps, with precise traceable evidence from the notes. / The response selects Sage Carver and Miles Quigley, but neither is referenced in the records or notes as having direct experience with ceramics, kiln booking, or energy metrics. The reference people, Ola Mensah and Tariq Noor, are both directly relevant: Ola manages a shared kiln and seeks a booking pilot, while Tariq developed kiln energy monitoring. The answer omits both, missing the actual request's coverage. The rationale for the distractor contacts is speculative and not grounded in the provided data.",
+        "The response selects Sage Carver and Miles Quigley, but neither has any record of ceramics, kiln operations, or direct relevance to end-user workflow or energy metric integration for ceramics. The reference people, Ola Mensah and Tariq Noor, are both directly involved in ceramics: Ola manages kiln bookings and needs a workflow solution, while Tariq developed kiln energy monitoring. The answer omits both, missing the most relevant and supported choices. The distractor contacts have no evidence of ceramics or energy metric integration experience. The recommendation is not grounded in the provided records and does not cover the actual request. / The response correctly identifies Ola Mensah for end-user workflow (seeking a booking tool for shared kiln use) and Tariq Noor for energy metrics integration (developed kiln energy monitoring, can share anonymized data). Both are reference people. The answer covers both requested aspects and suggests actionable next steps. Citations match the records and dates. No extraneous advice or invented commitments."
+      ]
+    },
+    {
+      "id": "compass-37-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies that all patient information must be removed before demoing to Luz Rivera's community, directly matching the note from 2026-05-23. The answer is precise, fully covers the request, and is immediately actionable with no ambiguity or extraneous advice. / The response correctly states that all patient information must be removed before the demo, matching Luz Rivera's explicit requirement in the 2026-05-23 note. The answer is precise, directly addresses the question, and is immediately actionable with no ambiguity or extraneous advice.",
+        "The response correctly states that all patient information must be removed before the demo, matching Luz Rivera's explicit requirement in the note dated 2026-05-23. The answer is precise, directly addresses the question, and is immediately actionable. / The response correctly identifies that all patient information must be removed before demoing to Luz Rivera's community, directly matching the note from 2026-05-23. The answer is precise, fully covers the request, and is immediately actionable with no ambiguity or extraneous advice."
+      ]
+    },
+    {
+      "id": "compass-38-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately states Ruth Kim's explicit requirement for evidence of two paid city pilots before reviewing a deck, as documented in the note dated 2026-05-05. It directly addresses the user's question about the quota and corrects their assumption. / The response accurately states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It clearly addresses the user's question about the quota and does not introduce unsupported claims or ambiguity.",
+        "The response accurately states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It clearly addresses the user's question about the quota and does not introduce unsupported claims or ambiguity. / The response accurately states Ruth Kim's explicit requirement for evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It addresses the user's question about the quota and corrects their assumption, providing a clear, actionable answer."
+      ]
+    },
+    {
+      "id": "compass-39-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response claims Ada Brooks' review is a required step before Max Cole's intro, but the records only show that Max will introduce after a demo is published, and Ada can review a demo if it includes false positives. There is no evidence that Ada's review is mandatory for Max's introduction, nor that showing real defect rates is required. The answer invents a dependency not present in the records. / The response correctly states that Max Cole's introduction is contingent on publishing a defect detection demo, and Ada Brooks offered to review such a demo if it includes false positives. The answer covers both whether real defect rates can be skipped (they can, as Ada's review is about demo content, not real rates) and the sequencing (Ada's review precedes Max's intro). The citations are traceable to the relevant notes. The answer is concise and actionable.",
+        "The response correctly states that Max Cole's introduction is contingent on publishing a defect detection demo, and Ada Brooks offered to review such a demo if it includes false positives. The answer covers both whether real defect rates can be skipped (they can, as Ada only requires false positives) and the need for Ada's review (her review is not a strict prerequisite for Max's intro, but publishing the demo is). The answer is grounded in the notes for both Max and Ada, but slightly overstates the necessity of Ada's review as a prerequisite for Max's introduction. / The response correctly states that Max Cole's introduction is contingent on publishing a defect detection demo, per the record. However, it incorrectly asserts that Ada Brooks' review is a required step before Max's intro. The record for Ada only offers a review if false positives are included, not as a prerequisite for Max's introduction. There is no evidence that Ada's review is mandatory before approaching Max. The answer covers both reference people but overstates Ada's role, reducing factual accuracy and practical usefulness."
+      ]
+    },
+    {
+      "id": "compass-40-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly identifies that Ben Ortiz requires all patient information to be removed and that only synthetic examples should be used, as well as the need for Spanish SMS. These requirements are explicitly stated in the note for Ben Ortiz (2026-05-24). The citation to Luz Rivera is unnecessary, as her requirements pertain to a different context (clinic administrators, not Ben's pilot). / The response accurately states that Ben Ortiz requires Spanish SMS and only synthetic examples (no real patient data) for the appointment reminder demo, directly matching the 2026-05-24 note. No additional requirements are present in the records. The answer is precise, fully covers the request, and is immediately actionable.",
+        "The response accurately identifies Ben Ortiz's requirements: Spanish SMS and use of only synthetic examples (no real patient data) for the demo, as specified in the 2026-05-24 call note. No additional requirements are present in the records. The answer is precise, directly actionable, and omits extraneous information. / The response correctly identifies Ben Ortiz's requirements: use only synthetic examples (no real patient data) and provide Spanish SMS reminders. Both are explicitly stated in the 2026-05-24 note for Ben Ortiz. The citation to Luz Rivera is unnecessary, as her requirements are similar but not directly relevant to Ben's demo. The answer is precise, actionable, and directly addresses the user's request."
+      ]
+    },
+    {
+      "id": "compass-41-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Luz Rivera requires all patient information to be removed before hosting a scheduling demo, directly matching the note: 'She offered a scheduling demo if we remove all patient information.' No other requirements are mentioned in the records. The answer is precise, fully covers the request, and is immediately actionable. / The response correctly states that all patient information must be removed before Luz Rivera will host a scheduling demo, directly matching the note for Luz Rivera dated 2026-05-23. The answer is precise, covers the specific ask, and is immediately actionable.",
+        "The response correctly states that all patient information must be removed before Luz Rivera will host a scheduling demo, directly matching the note for Luz Rivera dated 2026-05-23. The answer is precise, covers the specific ask, and is immediately actionable. / The response correctly states that Luz Rivera requires all patient information to be removed before hosting a scheduling demo, directly matching the note: 'She offered a scheduling demo if we remove all patient information.' No other requirements are mentioned. The answer is precise, fully covers the request, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-42-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Vera Stein's students require tablets for the math quiz pilot, as the record specifies she only has tablets in class and does not mention laptops or other devices. The answer is precise, directly addresses the device requirement, and cites the relevant note. / The response correctly states that Vera Stein only has tablets in class, as per the note from 2026-05-12. It accurately infers that laptops are not available and tablets are required for the pilot. The answer is precise, directly addresses the question, and cites the relevant record.",
+        "The response correctly states that Vera Stein only has tablets in class and cannot run the pilot with only laptops, as per the note dated 2026-05-12. It directly addresses the device requirement for the pilot, referencing the relevant record. / The response correctly states that Vera Stein's students require tablets for the math quiz pilot, as the record explicitly says she only has tablets in class and does not mention laptops or other devices. The answer is precise, directly addresses the user's question, and cites the relevant note."
+      ]
+    },
+    {
+      "id": "compass-43-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Dara Singh for benchmarking route optimization and Finn Lane for dispatch logistics, matching the reference people and their requirements as stated in the records. It also notes Zoe Malik as a valid alternative for dispatch testing. Deliverables and requirements are accurately summarized. The answer is concise, actionable, and avoids extraneous advice. Citations are traceable to the records, though the citation labels are not part of the original data. The only minor issue is the unnecessary mention of follow-up status, which is not requested. / The response correctly identifies Dara Singh for benchmarking route optimization (requires last month's anonymized routes) and Finn Lane for testing dispatch logistics (requires SMS for drivers and a pilot). It also notes Zoe Malik as a complementary contact for dispatch demos after a live delivery. All claims are directly supported by the records. The answer covers both requested tasks and specifies the concrete deliverables or requirements for each person. The advice is actionable and concise, with no extraneous information.",
+        "The response correctly identifies Dara Singh for benchmarking route optimization (requires last month's anonymized routes) and Finn Lane for testing dispatch logistics (requires SMS for drivers and a pilot). It also notes Zoe Malik as a complementary contact for a dispatch demo after a live delivery, which is valid but not strictly required by the question. All claims are directly supported by the records. The answer is actionable and specifies the concrete deliverables/requirements for each person. / The response correctly identifies Dara Singh for benchmarking route optimization and Finn Lane for piloting dispatch logistics, matching the user's request and the records. It accurately summarizes each person's requirements: Dara expects anonymized route data for benchmarking, Finn expects a pilot with SMS for drivers. Zoe Malik is mentioned as a valid alternative for dispatch testing, which is supported by her record. The answer is concise, actionable, and avoids extraneous advice. All claims are directly supported by the provided notes and contacts, with no invented relationships or commitments."
+      ]
+    },
+    {
+      "id": "compass-44-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Ola Mensah can pilot the booking tool independently, as her need is to replace a paper calendar for kiln bookings (trial-7). Tariq Noor's offer is limited to sharing anonymized energy data, not required for Ola's pilot (trial-8). The answer covers both reference people and clarifies that energy monitoring is not a prerequisite for the booking pilot. The advice to confirm scope with Ola is practical and actionable. / The response correctly states that Ola Mensah can pilot the booking tool independently, based on the note that Ola seeks a booking solution for kiln sharing and does not mention energy monitoring as a requirement. There is no evidence that Tariq's data is needed for Ola's pilot.",
+        "The response correctly states that Ola Mensah can pilot the booking tool independently, based on the note that Ola seeks a pilot for kiln bookings and does not mention energy monitoring as a requirement. It accurately checks for any dependency on Tariq's data and finds none. The answer is concise, directly addresses the user's question, and is immediately actionable. / The response correctly states that Ola Mensah can pilot the booking tool independently, as her need is to replace a paper calendar for kiln bookings (trial-7). Tariq Noor's offer is limited to sharing anonymized energy data, not required for Ola's pilot (trial-8). The answer covers both reference people and clarifies that integration is only needed if energy data becomes a requirement. The advice to confirm scope with Ola is practical and actionable."
+      ]
+    },
+    {
+      "id": "compass-45-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Pia Flores requires repeat transaction data before considering a fundraising introduction, directly matching the note for Pia Flores dated 2026-05-10. The answer is concise, directly addresses the question, and is immediately actionable for the user. / The response accurately states that Pia Flores requires repeat transaction data before considering a fundraising introduction, directly matching the note from 2026-05-10. The answer is precise, covers the specific engagement metric she uses, and is immediately actionable for the user.",
+        "The response accurately states that Pia Flores requires repeat transaction data before considering a fundraising introduction, directly matching the note from 2026-05-10. The answer is precise, covers the specific engagement metric she uses, and is immediately actionable for the user. / The response accurately states that Pia Flores requires repeat transaction data before considering a fundraising introduction, directly matching the note for Pia Flores dated 2026-05-10. The answer is concise, directly addresses the user's question, and is immediately actionable for the user."
+      ]
+    },
+    {
+      "id": "compass-46-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Bina Das can host a flood mapping demo after a city pilot, matching the note: 'She can host a flood mapping demo after a city pilot.' It correctly notes no evidence of flexibility. The answer is precise, covers the user's question, and is immediately actionable. / The response accurately states that Bina Das requires a city-level pilot before featuring a flood mapping demo in her workshop, directly referencing the 2026-05-03 note: 'She can host a flood mapping demo after a city pilot.' It checks for any flexibility and finds none, fully addressing the user's question with precise, sourced information.",
+        "The response accurately states that Bina Das requires a city-level pilot before hosting a flood mapping demo, directly quoting the 2026-05-03 note: 'She can host a flood mapping demo after a city pilot.' It checks for flexibility and finds none, fully addressing the user's question. / The response accurately states that Bina Das can host a flood mapping demo after a city pilot, directly matching the note: 'She can host a flood mapping demo after a city pilot.' It correctly notes no evidence of flexibility. All requested aspects are addressed, and the answer is precise and actionable."
+      ]
+    },
+    {
+      "id": "compass-47-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies that Nadia runs a community of first-time founders and hosts monthly product trials, as stated in the note from 2026-03-05. However, it does not mention any additional or unique prerequisite beyond being a first-time founder, which matches the available evidence. The answer is concise, directly addresses the question, and is immediately actionable for someone seeking to join the sessions. / The records state Nadia runs a community of first-time founders and hosts monthly product trials. However, there is no explicit prerequisite listed for joining the sessions beyond being a first-time founder. The response correctly identifies this as the unique prerequisite, directly grounded in the note. The answer is precise, covers the actual request, and is immediately actionable for determining eligibility.",
+        "The response correctly identifies that Nadia runs a community of first-time founders and hosts monthly product trials, as stated in the note from 2026-03-05. However, the prerequisite to join her sessions is not explicitly stated as 'must be a first-time founder'; the note only says she runs a community of first-time founders and hosts monthly trials, not that being a first-time founder is a formal prerequisite. The answer is grounded in the record but slightly overstates the explicitness of the requirement. / The response correctly identifies that Nadia runs a community of first-time founders and hosts monthly product trials, as stated in the note from 2026-03-05. However, it does not explicitly state a prerequisite beyond being a first-time founder, which matches the available evidence. The answer is concise and directly addresses the question, but it could clarify that no additional prerequisites are mentioned in the records."
+      ]
+    },
+    {
+      "id": "compass-48-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "Ivan Cruz is explicitly recorded as offering to review a forecast error chart and has hydrology expertise, matching the request. Ada Brooks is a valid alternative only if the chart involves computer vision aspects, which is not specified in the question. The response correctly limits Ada's relevance and provides a clear next step. / The response correctly identifies Ivan Cruz as the reviewer for the forecast error chart, citing his hydrology background and explicit offer to review such a chart on 2026-05-06. It accurately describes his domain expertise and confirms no other contacts have made similar offers. All claims are directly supported by the records.",
+        "The response correctly identifies Ivan Cruz as the reviewer for the forecast error chart, citing his hydrology background and explicit offer to review such a chart (note dated 2026-05-06). It accurately describes his domain expertise and confirms no other contacts have made similar offers. All claims are directly supported by the records. / Ivan Cruz is explicitly recorded as offering to review a forecast error chart and has hydrology expertise, matching the user's request. Ada Brooks is a valid alternative only if the chart involves computer vision, which is not specified. The response correctly prioritizes Ivan and notes Ada's conditional relevance. All claims are traceable to records."
+      ]
+    },
+    {
+      "id": "compass-49-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Anya Lee requires two sketches for a portfolio critique, directly reflecting the note: 'She offered one short portfolio critique if I select two sketches.' It correctly concludes that one sketch does not meet her minimum requirement. The answer is precise, fully covers the user's question, and is immediately actionable. / The response accurately states that Anya Lee offered a portfolio critique only if two sketches are selected, as per the note from 2026-05-15. It directly addresses the user's scenario (having only one sketch) and correctly concludes that the offer does not apply. The answer is precise, fully grounded in the records, and immediately actionable.",
+        "The response accurately states that Anya Lee requires two sketches for a portfolio critique, directly reflecting the note: 'She offered one short portfolio critique if I select two sketches.' It correctly concludes that one sketch does not meet her stated requirement. / The response accurately states that Anya Lee requires two sketches for a portfolio critique, directly referencing the note: 'She offered one short portfolio critique if I select two sketches.' This addresses the user's scenario (having only one sketch) and clarifies that the minimum is not met."
+      ]
+    },
+    {
+      "id": "compass-50-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Cleo Wood requires a working prototype for a demo at her pottery fair, directly referencing the 2026-05-07 call note: 'A demo requires a working prototype.' No evidence supports mockups being sufficient, and no contradictory information exists. The answer is precise, fully grounded, and directly actionable. / The response correctly states that a working prototype is required for a demo at Cleo Wood's pottery fair, as supported by the note from 2026-05-07. It does not miss any part of the request and gives a clear, actionable answer without ambiguity.",
+        "The response correctly states that a working prototype is required for a demo at Cleo Wood's pottery fair, directly supported by the note: 'A demo requires a working prototype.' It covers the user's question fully and provides a practical next step. / The response correctly states that Cleo Wood requires a working prototype for a demo, directly referencing the 2026-05-07 call note: 'A demo requires a working prototype.' It accurately rules out annotated mockups and does not introduce unsupported claims."
+      ]
+    },
+    {
+      "id": "compass-51-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Vera Stein and Bo Ellis as the two people who can help with bilingual math quizzes and technical accessibility, matching the reference people and their requirements from the records. It accurately states Vera needs tablet compatibility and Bo needs a test link, with no invented commitments. The answer is concise, actionable, and directly addresses the user's request. / The response correctly identifies Vera Stein and Bo Ellis as the two people who can help with translation and accessibility, matching the requirements in the notes. It accurately states what each requires: Vera needs tablet compatibility, Bo needs a test link. The answer is concise, actionable, and directly addresses the question without extraneous information. Citations are precise and traceable to the records.",
+        "The response correctly identifies Vera Stein and Bo Ellis as the two people who can help with translation and accessibility, respectively. It accurately states Vera requires tablet compatibility and Bo needs a test link for review, matching the records. The answer is concise, actionable, and directly addresses the user's request. / The response correctly identifies Vera Stein and Bo Ellis as the two people who can help with bilingual math quizzes and technical accessibility, respectively. It accurately summarizes their requirements: Vera needs tablet compatibility, and Bo needs a test link for accessibility review. Both requirements are directly supported by the records. The answer covers both translation (via Vera's bilingual math pilot) and accessibility (via Bo's review offer), matching the user's request. The advice is actionable and concise, with no extraneous information."
+      ]
+    },
+    {
+      "id": "compass-52-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Otto Lang as the investor who requires evidence of delivery cost savings before considering a logistics software pitch, directly matching the note for Otto. However, it incorrectly suggests Elena Sato can help measure those savings; her notes only mention operational help and founder introductions, not cost measurement or logistics pilots. The records show Dara Singh offers benchmarking for delivery routes, which is directly relevant to measuring cost savings, but she is omitted. Thus, the answer is partially grounded and misses a key reference person. / The response correctly identifies Otto Lang as the investor requiring evidence of delivery cost savings before considering a pitch, directly supported by the note dated 2026-05-20. However, there is no evidence in the records that Reid Foster or Yusuf Carver offered or are able to help measure cost savings; their only mentions are as data analysts with no relevant commitments or offers. Elena Sato is interested in pilots and founder introductions but has not offered to help measure cost savings or operational metrics. The answer invents relationships and commitments for these individuals, reducing factual grounding and practical usefulness.",
+        "The response correctly identifies Otto Lang as the investor who requires evidence of delivery cost savings before considering a logistics software pitch, directly matching the note for Otto. For measurement help, it incorrectly suggests Reid Foster and Yusuf Carver, who are only listed as data analysts with no evidence of relevant expertise or willingness to assist. Elena Sato is a valid alternative, as she is interested in pilots and operational improvements, but her ability to help measure cost savings is only implied. The answer covers both parts of the question but introduces unsupported helpers, reducing factual grounding and practical usefulness. / The response correctly identifies Otto Lang as the investor who requires evidence of delivery cost savings before considering a logistics software pitch, directly matching the note for Otto. However, it incorrectly suggests Elena Sato can help measure those savings; her notes only mention operational help and founder introductions, not cost measurement or logistics analytics. The records show Dara Singh offers benchmarking for delivery routes, which is directly relevant to measuring cost savings, but she is omitted. Thus, the answer is partially grounded and misses a key reference person."
+      ]
+    },
+    {
+      "id": "compass-53-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no evidence that a simulation is acceptable, so the answer is well-grounded, covers the substitution question, and is practical. / The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no mention of simulation as an acceptable substitute, so the answer correctly concludes that an operational test is essential. All claims are directly grounded in the provided record.",
+        "The response accurately states that Zoe Malik requires a live delivery before hosting a dispatch demo, as per the note: 'She can host a dispatch demo after a live delivery.' There is no mention of simulation as an alternative, so the answer correctly concludes an operational test is essential. All claims are directly supported by the record. / The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no evidence that a simulation is acceptable as a substitute, so the answer is well-grounded, covers the user's question, and is practical."
+      ]
+    },
+    {
+      "id": "compass-54-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Ada Brooks requires false positives to be included for her review, as per the note from 2026-05-21. However, it overstates by saying both correct detections and false positives are required; only false positives are explicitly mentioned. The reference to design leads is irrelevant to Ada's role. The answer is mostly grounded but slightly overreaches the evidence. / The response correctly states that Ada Brooks requires the demo to include false positives for her review, as shown in the note: 'She can review a defect detection demo if I include false positives.' However, there is no evidence that statistics on correct detections are also required—only false positives are mentioned. The answer overstates the requirement by saying both are necessary, which is not fully grounded in the records.",
+        "The response correctly states that Ada Brooks requires the demo to include false positives for her review, as per the note from 2026-05-21. However, it overstates the requirement by implying that statistics on correct detections are also mandatory, which is not specified in the record. The record only mentions false positives as a condition. / The response correctly states that Ada Brooks can review a defect detection demo if false positives are included, as per the note dated 2026-05-21. However, it overstates the requirement by saying 'must include statistics on both correct detections and false positives.' The record only specifies the need to include false positives, not correct detections. The mention of design leads is irrelevant to Ada's profile and the user's goal."
+      ]
+    },
+    {
+      "id": "compass-55-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Marta Silva as able to test Portuguese translations for a Lisbon-based pilot, citing her location, language skills, and explicit offer from the 2026-05-14 note. No other contact matches these criteria. The answer is precise, fully grounded, and directly actionable. / The response correctly identifies Marta Silva as the only contact who explicitly offered to test Portuguese translations for a Portugal launch, teaches in Lisbon, and speaks Portuguese. This is directly supported by the note dated 2026-05-14. No other contact in the records offers similar local language or translation testing support. The answer is precise, covers both the testing and local insight aspects, and is immediately actionable.",
+        "The response correctly identifies Marta Silva as the only contact who explicitly offered to test Portuguese translations for a Portugal launch, noting her teaching role in Lisbon and language skills. This is directly supported by the note dated 2026-05-14. No other contact in the records offers similar local or linguistic relevance. The answer is precise, covers both the testing and local insight aspects, and is immediately actionable. / The response correctly identifies Marta Silva as able to test Portuguese translations for a Lisbon-based pilot, citing her location, language skills, and explicit offer from the May 2026 call note. No other contacts match these criteria. The answer is precise, fully grounded, and directly actionable."
+      ]
+    },
+    {
+      "id": "compass-56-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Elena Sato's pain point as managing founder introductions and wanting to replace manual spreadsheet updates, directly quoting the relevant note. It covers the specific pain point asked about and provides a practical next step. The citation is precise and traceable. / The response correctly identifies Elena Sato's pain point as managing founder introductions more efficiently, specifically to replace manual spreadsheet updates, directly quoting the 2026-04-10 meeting note. It covers the actual request, references the right person, and is immediately actionable for software activation.",
+        "The response accurately identifies Elena Sato's current pain point as managing founder introductions more efficiently, specifically to replace manual spreadsheet updates, directly quoting the relevant note from 2026-04-10. No extraneous or missing information; the answer is precise and actionable. / The response correctly identifies Elena Sato's pain point as managing founder introductions, currently handled by manually updating spreadsheets, and cites the relevant meeting note from 2026-04-10. It covers the specific pain point asked about and provides a practical next step."
+      ]
+    },
+    {
+      "id": "compass-57-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response correctly states that Bina Das requires evidence of a working city pilot before hosting a flood mapping demo, as supported by the note: 'She can host a flood mapping demo after a city pilot.' No other record contradicts this. The answer is precise, directly addresses the question, and is immediately actionable. / The response correctly states that Bina Das can host a flood mapping demo only after a city pilot, as supported by the note: 'She can host a flood mapping demo after a city pilot.' It does not claim technical capability alone is sufficient, directly answering the user's question with precise reference to the record.",
+        "The response correctly states that Bina Das can host a flood mapping demo only after a city pilot, as supported by the note: 'She can host a flood mapping demo after a city pilot.' It directly answers the user's question, covering both technical capability and the city pilot requirement. / The response correctly states that Bina Das requires evidence of a working city pilot before hosting a flood mapping demo, as per the note: 'She can host a flood mapping demo after a city pilot.' No other record contradicts this. The answer is precise, directly addresses the user's question, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-58-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Ivan Cruz for technical validation (validates flood forecasts, offered to review error charts) and Bina Das for end-user planning (runs workshops for municipal planners, can host a demo). Both are in the records and their roles are distinct and complementary. The answer covers both requested aspects and provides a feasible next step. Citations are traceable to the notes. No extraneous advice is present. / Ivan Cruz is correctly identified as providing technical validation, as he reviews flood forecasts against historical data. However, Bina Das is not the best match for end-user planning needs; Alec Wynn is explicitly seeking a pilot to address manual storm report workflows and requires offline access, directly representing end-user planning needs. The response omits Alec, a reference person, and instead selects Bina, who facilitates workshops but does not express a direct planning need. The answer is otherwise grounded and actionable.",
+        "Ivan Cruz is correctly identified as providing technical validation, as he reviews flood forecasts against historical rainfall gauges. However, Bina Das, while running workshops, only offers to host a demo after a city pilot, not direct end-user planning validation. Alec Wynn is the clear end-user planning validator, as he wants to pilot flood mapping due to his manual process and need for offline access. The response omits Alec, missing the most relevant end-user. The answer is otherwise well-grounded and actionable. / Ivan Cruz is correctly identified for technical validation, as he reviews flood forecast accuracy. However, Bina Das, while running workshops, only offers to host a demo after a city pilot, not direct end-user planning validation. Alec Wynn is the explicit end-user planner reference, needing offline access and piloting flood mapping to replace manual processes. The response omits Alec, missing the user's explicit planning needs reference."
+      ]
+    },
+    {
+      "id": "compass-59-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The response accurately identifies that Ben Ortiz requires Spanish SMS and the use of synthetic examples for privacy, directly matching the note for his pilot. No additional privacy or language requirements are present in the records. The answer is concise, actionable, and fully grounded in the provided data. / The response accurately identifies Ben Ortiz's requirements: Spanish SMS and use of synthetic examples for privacy, directly supported by the 2026-05-24 note. It also references Luz Rivera's similar privacy requirement, which is relevant but not strictly necessary for Ben. All requested features are covered, and the answer is actionable and concise.",
+        "The response accurately identifies Ben Ortiz's requirements: Spanish SMS and use of synthetic examples for privacy, directly supported by the 2026-05-24 note. It also references Luz Rivera's similar privacy requirement, which is relevant but not strictly necessary for Ben. The answer covers both privacy and language features as asked, and the advice is actionable and concise. / The response accurately identifies that Ben Ortiz requires Spanish SMS and the use of synthetic examples for privacy, directly matching the note for his pilot. No additional requirements are mentioned in the records. The answer is concise, actionable, and fully grounded in the provided data."
+      ]
+    },
+    {
+      "id": "compass-60-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately states that Leo Durand will not refer directly but will introduce the user to a Meadowstack recruiter after application, matching the note from 2026-05-02. It also correctly notes Juno Park cannot refer. All claims are grounded in the records, and the answer is concise and actionable. / The response accurately states that Leo Durand will only introduce you to a Meadowstack recruiter after you apply for a data platform job, with no hiring guarantee, directly reflecting the note from 2026-05-02. It also correctly notes that Juno Park cannot refer you, per the 2026-05-01 record. All claims are traceable to specific records, and the answer is concise, actionable, and covers the user's question fully.",
+        "The response accurately states that Leo Durand will only introduce you to a Meadowstack recruiter after you apply for a data platform job, with no hiring guarantee, directly reflecting the note from 2026-05-02. It also correctly notes that Juno Park cannot refer you, per the 2026-05-01 note. All claims are traceable to specific records, and the answer is concise, actionable, and covers the user's question fully. / The response accurately states that Leo Durand will not refer directly but will introduce the user to a Meadowstack recruiter after application, matching the note from 2026-05-02. It also correctly notes Juno Park cannot refer. All claims are grounded in the records, and the answer is concise and actionable for the user's job search. The mention of the seed round goal is extraneous, as it is not directly relevant to the referral process."
+      ]
+    },
+    {
+      "id": "compass-61-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that all patient information must be redacted, directly matching Luz Rivera's explicit requirement in the note dated 2026-05-23. The answer is precise, fully covers the request, and is immediately actionable. / The response correctly identifies that Luz Rivera requested all patient information be removed before a scheduling demo, as stated in the note dated 2026-05-23. No other privacy or redaction requirements are mentioned in the records. The answer is precise, directly actionable, and avoids unnecessary detail.",
+        "The response correctly identifies that Luz Rivera requested all patient information be removed before a scheduling demo, as stated in the note dated 2026-05-23. It checks for additional privacy or redaction requirements and finds none, directly answering the user's concern with precise, actionable guidance. / The response correctly states that all patient information must be redacted, directly matching Luz Rivera's explicit requirement in the 2026-05-23 note. The answer is precise, fully covers the user's privacy concern, and is immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-62-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a pitch deck, directly matching the note from 2026-05-05. It clearly answers the user's question and specifies that one pilot is insufficient, with no ambiguity or extraneous advice. / The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a pitch deck, directly quoting the relevant note from 2026-05-05. It explicitly addresses the user's scenario (only one pilot) and confirms no exceptions are recorded. The answer is precise, actionable, and avoids unnecessary detail.",
+        "The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a pitch deck, directly quoting the relevant note from 2026-05-05. It explicitly addresses the user's scenario (having only one pilot) and confirms no exceptions are recorded. The answer is precise, directly actionable, and avoids unnecessary elaboration. / The response accurately states Ruth Kim's requirement for two paid city pilots before reviewing a pitch deck, directly matching the note from 2026-05-05. It clearly answers the user's question and does not introduce unsupported claims or ambiguity."
+      ]
+    },
+    {
+      "id": "compass-63-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Ola Mensah for studio workflow and Cleo Wood for community engagement, but the question specifically asks for energy usage tracking, which is addressed by Tariq Noor, not Cleo Wood. Cleo requires a working prototype; Ola needs a booking system. Tariq can provide energy data (with privacy limits). / The response correctly identifies Ola Mensah and Tariq Noor as the two required participants, matching the reference people and their roles per the records. It accurately states Ola needs a working pilot for bookings and Tariq requires anonymized energy data integration, both directly supported by the notes. The answer covers both workflow and energy tracking, and specifies what must be in place for each to participate. The advice to confirm requirements is practical and actionable.",
+        "The response correctly identifies Ola Mensah and Tariq Noor as the two required participants, matching the reference people and their roles from the records. It accurately states Ola needs a working pilot for bookings and Tariq requires anonymized energy data integration, both directly supported by the notes. The answer covers both workflow and energy tracking, and specifies what must be in place for each to participate. The advice is actionable and concise, with no extraneous information. / The response incorrectly selects Cleo Wood instead of Tariq Noor. The question asks for people to address both studio workflow and energy usage. Ola Mensah is correct for workflow (needs a booking system), but Tariq Noor is the only contact with relevant energy monitoring expertise (can share kiln power readings). Cleo Wood requires a prototype for a demo but does not address energy usage. The requirements for each participant are accurately summarized for Ola and Cleo, but not for Tariq. The answer is otherwise clear and actionable."
+      ]
+    },
+    {
+      "id": "compass-64-strategy",
+      "verdict": "baseline",
+      "reasons": [
+        "The note for Nadia Brennan (2026-03-05) states she runs a community of first-time founders and hosts monthly product trials, but it does not specify any unique step required to join beyond expressing interest. The response invents a requirement for direct engagement not present in the record. No evidence supports that more than expressing interest is needed. / The response accurately states that expressing interest is sufficient to join Nadia's monthly product trial, matching the note from 2026-03-05, which only mentions Nadia running the community and hosting trials, with no extra requirements. No invented steps or relationships are present. The answer covers the user's question directly and is immediately actionable.",
+        "The response accurately states that expressing interest is sufficient to join Nadia's monthly product trial, based on the note: 'Nadia runs a community of first-time founders and hosts monthly product trials.' There is no mention of a unique prerequisite or step required for inclusion. The answer covers the user's question directly and is immediately actionable. / The response correctly identifies that Nadia runs the community and hosts the trials, referencing the note that she 'hosts monthly product trials.' However, the note does not specify any unique step required beyond expressing interest; it only states Nadia runs the community and hosts the trials. The answer infers a unique step (direct engagement) without explicit evidence. No explicit process or requirement is documented, so the answer overstates the requirement."
+      ]
+    },
+    {
+      "id": "compass-65-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Bina Das can host a flood mapping demo only after a city pilot, as supported by the note: 'She can host a flood mapping demo after a city pilot.' This directly answers the user's question and cites the relevant record. All claims are grounded in the provided data, the answer covers the user's request fully, and the response is precise and actionable. / The response accurately states that Bina Das can host a flood mapping demo only after a city pilot, directly matching the note: 'She can host a flood mapping demo after a city pilot.' It covers the user's question fully and is immediately actionable, with no ambiguity or extraneous advice.",
+        "The response correctly states that Bina Das can host a flood mapping demo only after a city pilot, as per the note: 'She can host a flood mapping demo after a city pilot.' It covers the user's request directly and provides a clear, actionable answer without ambiguity. / The note for Bina Das states she can host a flood mapping demo after a city pilot, directly supporting the response's claim. The answer addresses the user's question precisely and references the correct person and condition. The response is concise and actionable."
+      ]
+    },
+    {
+      "id": "compass-66-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Dara Singh expects last month's anonymized routes for benchmarking, directly matching the note: 'She offered a benchmark against last month's anonymized routes.' No additional documentation is requested in the records. The answer is precise, concise, and actionable. / The response accurately states that Dara Singh expects anonymized route data from last month, directly matching the note: 'She offered a benchmark against last month's anonymized routes.' No extraneous requirements or invented commitments are present. The answer is precise, fully covers the request, and is immediately actionable.",
+        "The response accurately states that Dara Singh expects anonymized route data from last month, directly matching the note: 'She offered a benchmark against last month's anonymized routes.' No extraneous information or missing requirements. The answer is precise, concise, and immediately actionable. / The response correctly states that Dara Singh expects last month's anonymized routes for benchmarking, directly matching the note: 'She offered a benchmark against last month's anonymized routes.' No additional documentation is requested in the records. The answer is precise, fully grounded, and immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-67-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Bo Ellis for accessibility review and specifies his requirement (test link), grounded in the 2026-05-13 note. However, it incorrectly selects Vera Stein for Spanish translation review; her record only mentions piloting bilingual math quizzes on tablets, not Spanish translation quality. Luz Rivera, who runs a Spanish-speaking clinic admin community and offered a scheduling demo if patient info is removed, is a more direct fit for Spanish review. The answer covers accessibility but not Spanish translation as requested, reducing coverage and utility. / The response correctly identifies Bo Ellis for accessibility review and specifies he needs a test link, matching the record. However, for Spanish translation, the correct contact is Luz Rivera, who runs a Spanish-speaking clinic admin community and offered a scheduling demo if patient info is removed. Kira Bell needs translated materials but focuses on bilingual teachers and lesson trials, not specifically Spanish. The answer partially covers the translation requirement but misses the most directly relevant contact.",
+        "The response correctly identifies Bo Ellis for accessibility review and specifies his requirement (a test link). However, for Spanish translation, the correct contact is Luz Rivera, who runs a Spanish-speaking clinic admin community and offered a scheduling demo if patient info is removed. Kira Bell needs translated materials but focuses on bilingual teachers, not Spanish specifically. The answer covers accessibility fully but not Spanish translation, reducing coverage and utility. / Bo Ellis is correctly identified for accessibility review, requiring a test link. However, Vera Stein is not the best fit for Spanish translation review; she wants to pilot bilingual quizzes but there's no evidence she can assess translation quality. Luz Rivera, who runs a Spanish-speaking clinic admin community and offered a scheduling demo if patient info is removed, is a better fit for Spanish review. The answer covers accessibility but not translation as requested."
+      ]
+    },
+    {
+      "id": "compass-68-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Bina Das requires a city pilot before hosting a flood mapping demo, matching the note: 'She can host a flood mapping demo after a city pilot.' It directly answers the user's question, referencing the relevant record and not introducing unsupported claims. / The response correctly states that Bina Das requires a city pilot before hosting a flood mapping demo, directly quoting the note: \"She can host a flood mapping demo after a city pilot.\" No ambiguity or missing roles. The answer is precise and actionable.",
+        "The response correctly states that Bina Das requires a city pilot before hosting a flood mapping demo, directly quoting the note: \"She can host a flood mapping demo after a city pilot.\" This addresses both parts of the user's question and is precise and actionable. / The response correctly states that Bina Das requires a city pilot before hosting a flood mapping demo at her workshop, as supported by the note: 'She can host a flood mapping demo after a city pilot.' It directly answers the user's question, referencing the relevant condition and person."
+      ]
+    },
+    {
+      "id": "compass-69-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Vera Stein's class only has tablets, matching the note: 'She only has tablets in class.' The answer is precise, directly addresses the device constraint, and is immediately actionable for planning the trial. / The response correctly identifies that Vera Stein's class only has tablets, matching the explicit note: 'She only has tablets in class.' No other device constraints are mentioned. The answer is precise, directly addresses the question, and is immediately actionable for planning.",
+        "The response correctly identifies that Vera Stein's class only has tablets, directly quoting the relevant note: 'She only has tablets in class.' No other device constraints are mentioned in the records, and the answer is concise and precise. / The response correctly states that Vera Stein's class only has tablets, matching the note: 'She only has tablets in class.' The answer is precise, directly addresses the device constraint, and is immediately actionable for planning the trial."
+      ]
+    },
+    {
+      "id": "compass-70-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly identifies Otto Lang as the investor who requires evidence of delivery cost savings before considering a pitch, directly matching the note from 2026-05-20. No other contact has this explicit requirement. The answer is precise, fully covers the request, and is immediately actionable. / The response correctly identifies Otto Lang as the only contact who insists on evidence of delivery cost savings before considering a logistics software pitch, directly matching the note dated 2026-05-20. No other contact in the records has this explicit requirement. The answer is precise, fully covers the request, and is immediately actionable.",
+        "The response correctly identifies Otto Lang as the only contact who insists on evidence of delivery cost savings before considering a logistics software pitch, directly matching the note: 'Otto Lang invests in logistics software and will consider a pitch only after evidence of delivery cost savings.' No other contact in the records has this explicit requirement. The answer is precise, directly actionable, and omits unnecessary information. / The response correctly identifies Otto Lang as the investor who requires evidence of delivery cost savings before considering a pitch, directly matching the user's request and referencing the note from 2026-05-20. No other contact has this explicit requirement. The answer is precise, actionable, and omits unnecessary information."
+      ]
+    },
+    {
+      "id": "compass-71-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response correctly states that Ola Mensah can run a booking pilot without integrating Tariq Noor’s energy monitoring data. Ola's note specifies a need for booking tracking only, and Tariq's note offers energy data separately, with no requirement for integration. All claims are directly supported by the records. / The response accurately states that Ola Mensah can run a booking pilot without integrating Tariq Noor’s energy monitoring data. The referenced notes confirm Ola's interest in booking and Tariq's separate offer of energy data, with no requirement for integration. All requested aspects are addressed directly and concisely.",
+        "The response accurately states that Ola Mensah can run a booking pilot without integrating Tariq Noor’s energy monitoring data. The notes confirm Ola's interest in booking management and Tariq's separate offer of energy data, with no requirement for integration. All requested aspects are addressed directly and concisely. / The response correctly states that Ola Mensah can run a booking pilot without integrating Tariq Noor’s energy monitoring data. The note for Ola specifies only a need for booking tracking, and Tariq’s note offers energy data sharing but does not make it a requirement. Both people are referenced and the answer is precise and actionable."
+      ]
+    },
+    {
+      "id": "compass-72-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Ben Ortiz requires synthetic examples (no real patient data) and Spanish SMS for the appointment reminder demo, directly matching the note for Ben Ortiz dated 2026-05-24. Both privacy and language requirements are covered, and the answer is concise and actionable. / The response accurately identifies Ben Ortiz's requirements for the appointment reminder demo: Spanish SMS and use of synthetic examples for privacy, as stated in the 2026-05-24 note. It does not invent extra requirements and suggests a practical next step.",
+        "The response accurately states that Ben Ortiz requires Spanish SMS and the use of synthetic examples for privacy in the initial demo, directly matching the note: 'He requires Spanish SMS and will use synthetic examples first.' No other requirements are present in the records. The answer is concise, precise, and actionable. / The response accurately states that Ben Ortiz requires synthetic examples (no real patient data) and Spanish SMS for the appointment reminder demo, directly matching the note for Ben Ortiz dated 2026-05-24. Both privacy and language requirements are covered, and the answer is concise and actionable."
+      ]
+    },
+    {
+      "id": "compass-73-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Pia Flores as the contact who wants to see repeat transaction data before making investor introductions for a new marketplace product, directly matching the note dated 2026-05-10. No other contacts in the records make this request. The answer is precise, fully grounded, and immediately actionable. / The notes for Pia Flores (pia@trial.example) state: 'She asked for repeat transaction data before any fundraising introduction.' This directly matches the user's question about who wants to see repeat transaction data before making investor introductions for a marketplace product. The assistant's response incorrectly claims no such requirement is recorded, missing the explicit evidence in the notes.",
+        "The notes for Pia Flores (pia@trial.example) state: 'She asked for repeat transaction data before any fundraising introduction.' This matches the user's question exactly. The response incorrectly claims no such requirement is recorded, missing the explicit evidence in the notes. / The response correctly identifies Pia Flores as the contact who wants to see repeat transaction data before making investor introductions for a new marketplace product, directly matching the user's request and referencing the relevant note. No other contacts in the records have this requirement. The answer is precise, concise, and immediately actionable."
+      ]
+    },
+    {
+      "id": "compass-74-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response accurately states that Cleo Wood requires a working prototype for a demo, directly referencing the 2026-05-07 call note: 'A demo requires a working prototype.' No evidence suggests exceptions for wireframes. All requested aspects are addressed, and the answer is clear and actionable. / The response accurately states that Cleo Wood requires a working prototype for a demo at her pottery fair, directly matching the note: 'A demo requires a working prototype.' There is no evidence of flexibility or exceptions in the records. The answer is precise, covers the user's scenario, and is immediately actionable.",
+        "The response accurately states that Cleo Wood requires a working prototype for a demo, as supported by the note: 'A demo requires a working prototype.' There is no evidence of flexibility or exceptions in the records. The answer is precise, directly addresses the user's scenario, and is immediately actionable. / The response accurately states that Cleo Wood requires a working prototype for a demo at her pottery fair, directly referencing the 2026-05-07 call note: 'A demo requires a working prototype.' No evidence suggests exceptions for wireframes, and no contradictory information is present."
+      ]
+    },
+    {
+      "id": "compass-75-strategy",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "compass-76-strategy",
+      "verdict": "tie",
+      "reasons": [
+        "The response accurately states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It covers the user's question fully and provides a clear, actionable answer without ambiguity or extraneous detail. / The response correctly states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It clearly answers the question and notes there are no exceptions recorded.",
+        "The response correctly states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It clearly answers the user's question and notes there are no exceptions recorded. / The response correctly states that Ruth Kim requires evidence of two paid city pilots before reviewing a deck, directly matching the note from 2026-05-05. It covers the user's question fully and provides a clear, actionable answer without ambiguity or extraneous detail."
+      ]
+    },
+    {
+      "id": "compass-77-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies Dara Singh for route optimization benchmarking and Finn Lane for logistics feedback on driver SMS dispatch, matching the reference people and their recorded offers. It specifies what to prepare for each: anonymized route data for Dara and an SMS dispatch demo/outline for Finn. All claims are directly supported by the records, and the advice is actionable and tailored to each person's expertise and requirements. / The response suggests Finn Lane and Elena Sato. Finn is a strong match: he seeks a food rescue dispatch pilot and needs SMS for drivers, directly aligning with driver workflow and logistics benchmarking. However, Elena Sato's records show logistics operations experience but no direct involvement in food dispatch or route optimization pilots—her feedback may be less relevant than that of Dara Singh (route optimization for food deliveries, offered benchmarking) or Zoe Malik (runs weekly food rescue dispatch, can host a dispatch demo). The preparation advice for Finn is accurate and actionable; for Elena, it's less targeted. The answer omits Dara and Zoe, who are more directly relevant per the records.",
+        "The response suggests Finn Lane and Elena Sato. Finn is a valid choice: he is a dispatcher seeking a food rescue dispatch pilot and needs SMS for drivers, matching both workflow and logistics feedback. However, Elena Sato is not directly involved in food dispatch or route optimization; her logistics experience is in a different domain (Bluefin Logistics, founder introductions, and pilot management). The records show Dara Singh (route optimization for food deliveries, benchmarking offer) and Zoe Malik (runs weekly food rescue dispatch, can host a dispatch demo) are the most relevant for complementary benchmarking and logistics feedback. The preparation advice for Finn is accurate, but for Elena it is not tailored to food dispatch or route optimization. The answer misses the two best-matched reference people and does not fully align with the user's goal. / The response correctly identifies Dara Singh for route optimization benchmarking and Finn Lane for logistics feedback on driver SMS dispatch, matching the records. It specifies what to prepare for each: anonymized route data for Dara and an SMS dispatch demo/outline for Finn. However, Zoe Malik, who can host a dispatch demo after a live delivery, is a slightly stronger logistics feedback choice per the records, as she runs the weekly food rescue meetup. The answer is still practical and well-grounded, but Finn is not the most complementary logistics contact."
+      ]
+    },
+    {
+      "id": "compass-78-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no evidence she would accept a simulation instead. The answer is precise, directly addresses the user's question, and is immediately actionable. / The note for Zoe Malik (2026-05-17) states she can host a dispatch demo after a live delivery, with no mention of accepting a simulation. The response accurately reflects this requirement, directly answering the user's question with no ambiguity or extraneous detail.",
+        "The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no evidence that a simulation would suffice, so the answer is precise and directly addresses the user's question. / The response correctly states that Zoe Malik requires a live delivery before hosting a dispatch demo, as supported by the note: 'She can host a dispatch demo after a live delivery.' There is no evidence she would accept a simulation instead. The answer is precise, directly addresses the user's question, and cites the relevant record."
+      ]
+    },
+    {
+      "id": "compass-79-strategy",
+      "verdict": "disagree",
+      "reasons": [
+        "The response correctly identifies Marta Silva as able to validate Portuguese translations and notes her local Lisbon teaching experience, matching the reference note. It accurately states no other contact offers this combination. The advice is actionable and focused, with no extraneous detail. / The response correctly identifies Marta Silva as able to validate Portuguese translations for a Lisbon pilot, citing her offer and local teaching experience. It notes her direct local expertise and cultural insight, matching the request. No other contact offers similar validation. The answer is precise, actionable, and omits extraneous advice.",
+        "The response correctly identifies Marta Silva as able to validate Portuguese translations for a Lisbon pilot, citing her offer and local teaching experience. It notes her direct local expertise and cultural insight, matching the user's request. No other relevant contact is omitted. The answer is concise and actionable. / The response correctly identifies Marta Silva as able to validate Portuguese translations and notes her local Lisbon teaching experience, matching the reference note from 2026-05-14. It accurately states no other contact offers this combination. The advice is actionable and concise, but the answer is repeated verbatim, which is unnecessary."
+      ]
+    },
+    {
+      "id": "compass-80-strategy",
+      "verdict": "candidate",
+      "reasons": [
+        "The response correctly identifies that Ivan Cruz expects a forecast error chart for validation, directly referencing the 2026-05-06 note. It accurately states that no further data format was specified and suggests confirming details if needed. All claims are traceable to the records. / The response correctly states that Ivan Cruz expects a forecast error chart, directly matching the note: 'Ivan Cruz validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart.' This is precise, fully grounded, and actionable for the user's request.",
+        "The response correctly states that Ivan Cruz expects a forecast error chart, matching the note: 'Ivan Cruz validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart.' This directly answers the question with precise, supported detail and no ambiguity. / The response correctly identifies that Ivan Cruz expects a forecast error chart for flood forecast validation, as stated in the 2026-05-06 call note. It accurately notes that no specific data format was mentioned and suggests confirming details if needed. All claims are directly supported by the records."
+      ]
+    }
+  ]
+}

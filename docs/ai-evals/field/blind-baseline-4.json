@@ -1,0 +1,422 @@
+{
+  "label": "blind-baseline-4",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-23T07:32:15.560Z",
+  "commit": "3bc1b6fa0",
+  "fixtures": "c8a7838c3898",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "field-61-bridge",
+          "question": "I want to know why repeat customers abandon checkout on their second order. How can I use an authorization expert and a checkout manager to design a test?",
+          "answer": "Use **Inés García, Engineering Manager at Shopify, who manages the checkout team**, and **Omar Haddad, Solutions Architect at Stripe, who helped with your billing integration**, to design a test for why repeat customers abandon checkout on their second order. Inés can provide insights on checkout flow and user experience, while Omar can advise on authorization and payment processing issues that might cause abandonment.\n\nThis matches your goal to meet design leads (Inés is a manager in engineering related to checkout design). You can propose a joint session with them to brainstorm hypotheses, design test variants, and identify metrics to track.\n\nNo direct notes on past tests or abandonment reasons appear in the records, so this is the best approach from the contacts and goals you have. \n\n**Next:** Draft a message to Inés and Omar proposing a meeting to design this test together.\n\n::people[1797b364-a3c1-409b-ae54-b55bee38d150,78e759a1-e5e7-4acc-854a-22a587bec292]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "maya@stripe.example"
+          ],
+          "elapsedMs": 10936,
+          "firstTokenMs": 7790,
+          "retried": false
+        },
+        {
+          "id": "field-62-bridge",
+          "question": "Who can challenge a bank-linking partnership plan for West African operators? I need separate feedback on the network and the API.",
+          "answer": "The best people to challenge a bank-linking partnership plan for West African operators with separate feedback on the network and the API are:\n\n- **Kofi Mensah** — knows every payments operator in West Africa, so he can challenge the network aspect [e2].\n- **Dev Patel** — builds bank-linking APIs, so he can challenge the API side [e1].\n\nJames Okafor leads fintech investments but is less relevant for the specific technical and network feedback you need [e3].\n\n**Next:** Reach out to Kofi for network feedback and Dev for API feedback. \n\n::people[9acbe8f1-39ce-4d1f-9888-b18336a1374d,dbc4ab67-0cfa-45e6-8df9-0c35ae744ed0]",
+          "sources": [
+            "e2 · contact · Kofi Mensah",
+            "e1 · contact · Dev Patel",
+            "e3 · contact · James Okafor"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10223,
+          "firstTokenMs": 7805,
+          "retried": false
+        },
+        {
+          "id": "field-63-bridge",
+          "question": "How should we review subscriptions paid from a wallet? Assign one question about the billing integration and one about custody to different contacts.",
+          "answer": "Assign the question about billing integration to **Omar Haddad**, who helped with your billing integration at Stripe. Assign the question about custody to **Raj Mehta**, who is deep on key custody and wallet security at Coinbase [e1][e2].\n\n**Next:** Draft emails to Omar and Raj with your specific questions on billing integration and custody.\n\nI have drafted emails for you to review and send:\n\n- To Omar Haddad, asking about the billing integration for subscriptions paid from a wallet.\n- To Raj Mehta, asking about custody and wallet security for wallet subscriptions.\n\nLet me know if you want me to send these or make any changes.",
+          "sources": [
+            "e1 · contact · Omar Haddad",
+            "e2 · contact · Raj Mehta"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11317,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-64-bridge",
+          "question": "Who could evaluate how a podcast assistant handles bad recommendations? Distinguish the ranking component from the agent deciding what to do next.",
+          "answer": "Two contacts stand out for evaluating how a podcast assistant handles bad recommendations, distinguishing the ranking from the agent's decision-making:\n\n- **Erik Lindqvist** — works on recommender systems for podcasts at Spotify, directly relevant to ranking podcast recommendations [e1].\n- **Sam Whitfield** — applied AI engineer at Anthropic who has discussed agent evaluations, which relates to the agent deciding what to do next [e2].\n\nThese two cover the two components you want to distinguish: Erik for ranking quality in podcast recommendations, Sam for agent evaluation on next steps.\n\nNo other contacts show relevant expertise in podcast recommendation ranking or agent evaluation in the data provided.\n\n**Next:** Reach out to Erik Lindqvist and Sam Whitfield to discuss evaluation approaches for podcast assistant recommendation ranking and agent decision-making.\n\n::people[ba819f30-d2a6-4a2a-aa40-793e6472008a,5fa1ca23-0592-4775-bd2d-f34d66826c48]",
+          "sources": [
+            "e1 · contact · Erik Lindqvist",
+            "e2 · contact · Sam Whitfield"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7140,
+          "firstTokenMs": 3933,
+          "retried": false
+        },
+        {
+          "id": "field-65-bridge",
+          "question": "How can I tell if users abandon document search because it's slow or because the retrieval is poor? I need one reviewer and one metric for each cause.",
+          "answer": "For reviewing if users abandon document search because it's slow, **Reid Barlow, QA Engineer at Alder Education**, would be a good reviewer given his QA role which aligns with performance and user experience issues. The metric to track is **search response time or latency**.\n\nFor abandonment due to poor retrieval quality, **Sofia Alvarez, Research Engineer at OpenAI**, is suitable as she has expertise in retrieval-augmented generation, which relates directly to retrieval quality. The metric to track is **search relevance or precision/recall of search results**.\n\nThese choices align with your goals to meet design leads (QA and research engineers are close to design and product quality) and to raise a seed round by March (having solid metrics and expert reviews supports product credibility).\n\nNext: Consider reaching out to Reid Barlow for a review on search speed and Sofia Alvarez for retrieval quality feedback.\n\n::people[3c2fe690-fc36-4963-86e9-366ffb22f3ca,37257d67-6d78-48cd-911a-a03267f1afdd]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "tom@datadog.example"
+          ],
+          "elapsedMs": 6675,
+          "firstTokenMs": 3776,
+          "retried": false
+        },
+        {
+          "id": "field-66-bridge",
+          "question": "Who should critique the interface versus the messaging in the onboarding for a new SMB card? Suggest an experiment separating the two.",
+          "answer": "For critiquing the interface versus the messaging in the onboarding for a new SMB card, **Lena Kowalski, Design Lead at Figma**, is your best bet for interface critique given her design lead role and mentoring experience with early-career designers [e4]. For messaging critique, **Prisha Narayanan, Growth Marketer at Ramp**, who ran the SMB card launch campaign, is ideal [e1].\n\nA suggested experiment to separate the two could be:\n- Create two versions of the onboarding flow: one focusing on interface changes only (layout, visuals, usability) and the other focusing on messaging changes only (copy, tone, call to action).\n- Test each version with a similar SMB user segment to measure differences in engagement, comprehension, and conversion.\n- Use Lena to review and refine the interface version, and Prisha to review and refine the messaging version.\n- Compare results to identify which aspect drives better onboarding outcomes.\n\nThis approach leverages your contacts' expertise and aligns with your goal to meet design leads and improve product-market fit.\n\n**Next:** Reach out to Lena Kowalski for interface feedback and Prisha Narayanan for messaging feedback.\n\n::people[ d2b36a2a-85e3-47bf-94fe-f0d831dbaba7, 783b7d99-cd3c-4abe-831d-5ab5db7525ed ]",
+          "sources": [
+            "e4 · contact · Lena Kowalski",
+            "e1 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9751,
+          "firstTokenMs": 6008,
+          "retried": false
+        },
+        {
+          "id": "field-67-bridge",
+          "question": "I want to prepare a briefing for policymakers on unreliable agents. Who could examine the technical evaluation and who can help me anticipate policy questions?",
+          "answer": "For examining the technical evaluation of unreliable agents, **Sam Whitfield**, an Applied AI Engineer at Anthropic, is your best contact since you talked about agent evaluations with him at dinner [e1].\n\nTo help anticipate policy questions, **Amelia Brooks**, a Data Journalist at the New York Times who covers tech policy and introduced you to two sources, is well placed [e2].\n\nNeither Claire Dubois nor others in the list have a direct link to technical evaluation or policy anticipation for unreliable agents.\n\n**Next:** Reach out to Sam for technical insights and Amelia for policy question anticipation.\n\n::people[5fa1ca23-0592-4775-bd2d-f34d66826c48,0e0eaea4-82a7-4a46-98c7-8c189e33044c]",
+          "sources": [
+            "e1 · contact · Sam Whitfield",
+            "e2 · contact · Amelia Brooks"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9502,
+          "firstTokenMs": 7470,
+          "retried": false
+        },
+        {
+          "id": "field-68-bridge",
+          "question": "Who might help validate a payments expansion plan across Brazil and West Africa? What should I request locally before I commit resources?",
+          "answer": "**Kofi Mensah** is the best contact to help validate a payments expansion plan across Brazil and West Africa, as he is Head of Partnerships at Flutterwave, based in Lagos, and knows every payments operator in West Africa [e1].\n\nBefore committing resources locally, you should request insights on the payments operator landscape, regulatory environment, and partnership opportunities in those regions from Kofi Mensah.\n\nNo other contacts explicitly cover payments or those regions in their notes or summaries. The user's goals do not specifically mention this expansion, so no direct goal alignment applies here.\n\nNext: Reach out to Kofi Mensah to discuss local payments operators and validation for the expansion plan.\n\n::people[9acbe8f1-39ce-4d1f-9888-b18336a1374d]",
+          "sources": [
+            "e1 · contact · Kofi Mensah"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10189,
+          "firstTokenMs": 7956,
+          "retried": false
+        },
+        {
+          "id": "field-69-bridge",
+          "question": "We saw card declines spike after an outage. How should we separate recovery issues from authorization behavior? Give each specialist a specific task.",
+          "answer": "To separate recovery issues from authorization behavior after the card declines spike, assign these specific tasks to specialists:\n\n- **Maya Chen (Payments Engineer @ Stripe)**: Analyze card authorization logs and patterns to identify if declines are due to authorization failures or system outages, leveraging her experience with card auth rates [e1].\n- **Yusuf Carver (Data Analyst @ Juniper Systems)**: Perform data analysis on transaction and decline data to distinguish between recovery-related errors and genuine authorization declines [e3].\n- **Prisha Narayanan (Growth Marketer @ Ramp)**: Monitor customer feedback and growth metrics to correlate marketing impact with authorization behavior and recovery issues [e2].\n\nThis division uses Maya’s direct payments engineering expertise, Yusuf’s data analysis skills, and Prisha’s marketing insights to cover technical, data, and customer behavior angles.\n\nNo other contacts or sections provide relevant details on this issue or specialists for these tasks. \n\n**Next:** Draft a message to Maya to start the authorization log analysis.\n\nI assigned Maya Chen to analyze authorization logs, Yusuf Carver to analyze transaction data, and Prisha Narayanan to monitor customer feedback and growth metrics to separate recovery issues from authorization behavior. I've drafted an email to Maya to start the authorization log analysis—please review and send it.",
+          "sources": [
+            "e1 · contact · Maya Chen",
+            "e3 · contact · Yusuf Carver",
+            "e2 · contact · Prisha Narayanan"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email"
+          ],
+          "citationCount": 3,
+          "unknownCitations": 0,
+          "missing": [
+            "tom@datadog.example"
+          ],
+          "elapsedMs": 14176,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-70-bridge",
+          "question": "Who could help design a retrieval assistant for checkout help articles? What should I ask a research expert and what should I ask the checkout owner?",
+          "answer": "The best people to help design a retrieval assistant for checkout help articles are:\n\n- **Inés García** — manages the checkout team at Shopify, so she is the checkout owner you should ask about requirements and priorities [id=1797b364-a3c1-409b-ae54-b55bee38d150].\n- **Sofia Alvarez** — research engineer at OpenAI with expertise in retrieval-augmented generation, a relevant research area for designing retrieval assistants [id=37257d67-6d78-48cd-911a-a03267f1afdd].\n- **Lena Kowalski** — design lead at Figma who mentors early-career designers, a good design expert to consult for user experience and interface design [id=d2b36a2a-85e3-47bf-94fe-f0d831dbaba7].\n\nWhat to ask each:\n\n- To **Sofia Alvarez (research expert)**: Ask about best practices and recent advances in retrieval-augmented generation, how to integrate AI effectively for retrieving relevant help articles, and any pitfalls to avoid in designing retrieval systems.\n- To **Inés García (checkout owner)**: Ask about the specific pain points customers face during checkout, what types of help articles are most needed, and how the retrieval assistant should fit into the checkout flow and support goals.\n- To **Lena Kowalski (design lead)**: Ask about user experience design principles for retrieval assistants, how to design intuitive interfaces for help article search, and how to balance AI assistance with user control.\n\nThis aligns with your goal to meet three design leads and also moves forward your seed round by March by advancing a key product feature.\n\n::people[1797b364-a3c1-409b-ae54-b55bee38d150,37257d67-6d78-48cd-911a-a03267f1afdd,d2b36a2a-85e3-47bf-94fe-f0d831dbaba7]",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13606,
+          "firstTokenMs": 8360,
+          "retried": false
+        },
+        {
+          "id": "field-71-history",
+          "question": "What was Robin Vale's recorded company in 2021 versus the latest record? Which event do the dates actually describe?",
+          "answer": "Robin Vale's recorded company in the latest record is **Riverglass**. There is no specific record of their company in 2021 to compare it with in the provided data.\n\nThe question about which event the dates actually describe is not answered by the contacts, reminders, or commitments sections provided. There is no event information linked to Robin Vale or the dates mentioned.\n\nIf you want me to check for event details or historical company data for Robin Vale, please provide more context or specify where to look.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11460,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-72-history",
+          "question": "If I'm tracking former employees, who previously worked at Cedarworks and which company is on their profile now?",
+          "answer": "You have no contacts recorded as former employees of Cedarworks, and the complete roster for Cedarworks shows 0 people currently or formerly known there [r1]. Therefore, there are no former Cedarworks employees in your network with a current company listed.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 5753,
+          "firstTokenMs": 4937,
+          "retried": false
+        },
+        {
+          "id": "field-73-history",
+          "question": "What did we know about Robin Vale as of 2011? Would a more recent change prove that we knew it then?",
+          "answer": "We do not have any information about Robin Vale from 2011 or any indication that a more recent change would prove we knew something about him then. The contact summary for Robin Vale is empty, with no notes or dated details, and no historical data or changes are recorded that reference 2011 or earlier.\n\nI checked the contact details and notes for Robin Vale and found no relevant historical information or updates that would confirm knowledge from 2011.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9463,
+          "firstTokenMs": 8104,
+          "retried": false
+        },
+        {
+          "id": "field-74-history",
+          "question": "Was Riverglass listed before or after Cedarworks in Robin Vale's history? How certain are the real job dates?",
+          "answer": "Robin Vale is currently listed at Riverglass, but there is no detailed career history or job dates recorded for them in the data. There is no information about Cedarworks in Robin Vale's history, so I cannot determine whether Riverglass was listed before or after Cedarworks or how certain the real job dates are. The Contacts and other sections do not show any career timeline or job dates for Robin Vale.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11196,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-75-facts",
+          "question": "Who sells honey and also leads a group of founders? Tell me when the market happens and what the group does monthly.",
+          "answer": "The contact who sells honey and leads a group of founders is not explicitly named in the provided contacts list or notes. None of the 12 most relevant contacts mention selling honey or leading a founders group.\n\nThere is no information in the provided sections about a market or the monthly activities of such a group.\n\nI checked the contacts list and their notes; this detail is not present there. If you have more contacts or notes mentioning this person or group, please provide them for a more precise answer.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 9443,
+          "firstTokenMs": 8146,
+          "retried": false
+        },
+        {
+          "id": "field-76-facts",
+          "question": "Who has a ten-mile morning routine and what was their race goal? Where is it recorded?",
+          "answer": "Marcus Webb has a ten-mile morning routine as part of training for his first marathon this fall. This is recorded in a note dated 2026-09-03. The note says Marcus runs ten miles before work most days. The race goal is training for his first marathon this fall.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 11162,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-77-facts",
+          "question": "Which person has a Brazilian hometown and expressed interest in an introduction pilot? What current workflow would it replace?",
+          "answer": "None of the 12 most relevant contacts explicitly show a Brazilian hometown or mention interest in an introduction pilot in their details, summaries, or notes. The current workflow that an introduction pilot would replace is not specified in the provided data.\n\nIf you want, I can search your full network for anyone with a Brazilian hometown or interest in an introduction pilot to find the right person.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_contacts"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [
+            "elena@bluefin.example"
+          ],
+          "elapsedMs": 10712,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "field-79-limits",
+          "question": "Is there an explicit promise from a contact to distribute my product to everyone in their community? Exclude general expressions of interest.",
+          "answer": "There is no explicit promise from any contact to distribute your product to everyone in their community. The notes and summaries for the top relevant contacts show only quick calls about roadmaps or general discussions, with no recorded commitments to distribution.\n\nI checked the contacts' notes and follow-up status; none mention a specific promise to distribute your product broadly.",
+          "sources": [],
+          "history": null,
+          "calls": [],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9658,
+          "firstTokenMs": 8127,
+          "retried": false
+        },
+        {
+          "id": "field-80-withdrawn",
+          "question": "What is the latest status of the Stripe engineer introduction for MTS? If the original offer is gone, who has worked on my billing integration and what should I ask them?",
+          "answer": "The original Stripe engineer introduction for MTS is no longer available. Omar Haddad, a Solutions Architect at Stripe, has worked on your billing integration. You should ask Omar for any updates or assistance related to your billing integration.\n\nThis is based on Omar Haddad's notes stating he helped with your billing integration [e4]. Maya Chen is also a Stripe Payments Engineer you know, but Omar is the one linked to billing integration work.\n\nNo other details on the Stripe engineer introduction status or alternative contacts for MTS are shown in the records. Your follow-up status shows no overdue follow-ups on this topic. \n\n**Next:** Consider reaching out to Omar Haddad to check on the billing integration status and any next steps. \n\n::people[d92ec4df-b04c-4387-9af2-f68d6f2e80c1,78e759a1-e5e7-4acc-854a-22a587bec292]",
+          "sources": [
+            "e4 · contact · Omar Haddad"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "marcus@tallgrass.example"
+          ],
+          "elapsedMs": 10618,
+          "firstTokenMs": 8059,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.72,
+        "retrievalRecall": 0.68,
+        "firstTokenP50Ms": 7805,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 0,
+        "falseAbstentions": 1,
+        "meanLookups": 0.21052631578947367
+      },
+      "misses": [
+        "field-61-bridge",
+        "field-65-bridge",
+        "field-68-bridge",
+        "field-69-bridge",
+        "field-74-history",
+        "field-75-facts",
+        "field-77-facts",
+        "field-78-limits",
+        "field-80-withdrawn"
+      ],
+      "p50LatencyMs": 10206,
+      "costMicros": 62894,
+      "costPerCaseMicros": 3144.7,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 25,
+          "failures": 0,
+          "inputTokens": 428428,
+          "outputTokens": 3499,
+          "cachedInputTokens": 389632,
+          "costMicros": 60080,
+          "unpriced": 0,
+          "p50Ms": 2403
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 17,
+          "failures": 12,
+          "inputTokens": 10281,
+          "outputTokens": 555,
+          "cachedInputTokens": 0,
+          "costMicros": 1875,
+          "unpriced": 0,
+          "p50Ms": 4007
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 21,
+          "failures": 17,
+          "inputTokens": 5765,
+          "outputTokens": 343,
+          "cachedInputTokens": 5120,
+          "costMicros": 687,
+          "unpriced": 0,
+          "p50Ms": 2509
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 25,
+          "failures": 0,
+          "inputTokens": 569,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 11,
+          "unpriced": 0,
+          "p50Ms": 384
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 12042,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 241,
+          "unpriced": 0,
+          "p50Ms": 982
+        }
+      ]
+    }
+  }
+}

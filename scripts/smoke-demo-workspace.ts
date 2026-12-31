@@ -113,12 +113,12 @@ async function main() {
   check("no grant is ever stored", !gmailRows && !outlookRows);
 
   console.log("\nthe seed script only touches the demo workspace");
-  const refused = spawnSync("npx", ["tsx", "scripts/seed-demo-workspace.ts", "--email", "someone.else@example.com"], {
+  const refused = spawnSync(process.execPath, ["--import", "tsx", "scripts/seed-demo-workspace.ts", "--email", "someone.else@example.com"], {
     encoding: "utf8",
     env: { ...process.env, DATABASE_URL: "" },
   });
   check("another email is refused", refused.status === 1 && /not a demo-workspace account/.test(refused.stderr), refused.stderr.slice(0, 300));
-  const unconfirmed = spawnSync("npx", ["tsx", "scripts/seed-demo-workspace.ts", "--email", DEMO_EMAIL], {
+  const unconfirmed = spawnSync(process.execPath, ["--import", "tsx", "scripts/seed-demo-workspace.ts", "--email", DEMO_EMAIL], {
     encoding: "utf8",
     env: { ...process.env, DATABASE_URL: "postgres://nobody@localhost:1/none" },
   });

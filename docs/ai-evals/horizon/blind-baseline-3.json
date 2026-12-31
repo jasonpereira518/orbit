@@ -1,0 +1,420 @@
+{
+  "label": "blind-baseline-3",
+  "provider": "openai",
+  "model": "gpt-4.1-mini",
+  "date": "2026-12-24T08:15:51.525Z",
+  "commit": "8ded1219a",
+  "fixtures": "63d22f00fa92",
+  "runs": 1,
+  "decisions": null,
+  "network": "large",
+  "tasks": {
+    "chat": {
+      "cases": 20,
+      "strategyAnswers": [
+        {
+          "id": "horizon-41-strategy",
+          "question": "I'm launching a prototype for booking kiln time at ceramics studios. Which engineer can provide anonymized energy usage data, and who manages a shared kiln with multiple potters that might be open to piloting this booking software?",
+          "answer": "The engineer who can provide anonymized energy usage data is **Tariq Noor**, a Process Engineer at Ventline, who developed kiln energy monitoring for ceramics studios and can share anonymized power readings without customer names [e6].\n\nThe contact who manages a shared kiln with multiple potters and might be open to piloting your booking software is not explicitly identified in the provided contacts or notes.\n\nI checked the contacts and notes sections; no one else is specifically noted as managing a shared kiln or being involved with ceramics studios beyond Tariq Noor's energy monitoring role.\n\n**Next:** Reach out to Tariq Noor to discuss access to anonymized energy data and inquire if he knows or manages a shared kiln that could pilot your booking software.\n\n::people[d4328185-3ce9-4cd7-b5ad-f8ca1786e006]",
+          "sources": [
+            "e6 · interaction · Tariq Noor · 2026-05-09"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [
+            "ola@trial.example"
+          ],
+          "elapsedMs": 10067,
+          "firstTokenMs": 7707,
+          "retried": false
+        },
+        {
+          "id": "horizon-42-strategy",
+          "question": "We need to validate our flood forecast error chart before going to climate investors. Can you introduce someone who validates hydrology forecasts and another focused on climate startup investing that expects evidence of paid city pilots first?",
+          "answer": "You can introduce:\n\n- **Ivan Cruz** for validating hydrology forecasts; he validates flood forecasts against historical rainfall gauges and offered to review a forecast error chart [e4].\n- **Ruth Kim** as a climate investor who expects evidence of two paid city pilots before reviewing a deck [e2].\n\nThese two match your needs precisely.\n\nNext: I can draft intro emails to Ivan and Ruth if you want.\n\nI drafted emails to introduce you to Ivan Cruz for validating the flood forecast error chart and to Ruth Kim, the climate investor who expects evidence of paid city pilots first. You can review and send them when ready.",
+          "sources": [
+            "e4 · interaction · Ivan Cruz · 2026-05-06",
+            "e2 · interaction · Ruth Kim · 2026-05-05"
+          ],
+          "history": null,
+          "calls": [
+            "draft_email",
+            "draft_email"
+          ],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 13738,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "horizon-43-strategy",
+          "question": "I'm organizing usability studies for new founder-centric products. Who runs a community of first-time founders and could guide me on hosting monthly product trials before launch?",
+          "answer": "**Zoe Malik runs a weekly food rescue meetup and organizes community programs, making her the closest fit for running a community and potentially guiding on hosting monthly product trials.** She has experience organizing regular meetups and hosting demos after live events, which aligns with hosting product trials before launch [e10][e11].\n\nNo other contact explicitly runs a community of first-time founders or monthly product trials for founders.\n\n**Next:** Reach out to Zoe Malik to discuss hosting monthly product trials for founder-centric products.\n\n::people[e7c8d501fe-d45a-4dbc-9421-18fd5fe3eddb]",
+          "sources": [
+            "e10 · contact · Zoe Malik",
+            "e11 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "nadia@corvid.example"
+          ],
+          "elapsedMs": 9562,
+          "firstTokenMs": 7854,
+          "retried": false
+        },
+        {
+          "id": "horizon-44-strategy",
+          "question": "Which operations manager is actively seeking a way to automate founder introductions and would be interested in piloting software instead of using manual spreadsheets?",
+          "answer": "The operations manager actively seeking a way to automate founder introductions and interested in piloting software instead of using manual spreadsheets is **Elena Sato** at Bluefin Logistics. She mentioned looking for a pilot to manage founder introductions instead of updating spreadsheets manually in a meeting on 2026-04-10.",
+          "sources": [],
+          "history": null,
+          "calls": [
+            "search_notes",
+            "search_notes",
+            "get_contact"
+          ],
+          "citationCount": 0,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 17772,
+          "firstTokenMs": null,
+          "retried": false
+        },
+        {
+          "id": "horizon-45-strategy",
+          "question": "I'd like feedback on Portuguese educational content ahead of a Portugal launch. Who can test these translations and who specifically coordinates evening classes in Lisbon?",
+          "answer": "**Marta Silva** can test the Portuguese educational content translations and specifically coordinates evening classes in Lisbon, as she offered to test Portuguese translations for a Portugal launch and teaches evening classes in Lisbon [e3].\n\nNo one else in the top contacts is noted as coordinating evening classes in Lisbon or testing Portuguese translations.\n\n**Next:** Reach out to Marta Silva to arrange testing of the translations. \n\n::people[35ac2277-81ec-48b1-a3ec-2eb256ed8cf4]",
+          "sources": [
+            "e3 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9425,
+          "firstTokenMs": 7844,
+          "retried": false
+        },
+        {
+          "id": "horizon-46-strategy",
+          "question": "I'm aiming to benchmark my route optimization for food deliveries. Who can supply last month's anonymized delivery route data, and which community logistics manager could test a dispatch demo after a live delivery?",
+          "answer": "**Dara Singh can supply last month's anonymized delivery route data, and Finn Lane is the community logistics manager who could test a dispatch demo after a live delivery.**\n\n- **Dara Singh** built route optimization for food deliveries and offered a benchmark against last month's anonymized routes [e6].\n- **Finn Lane** is a dispatcher at PantryHub focused on food logistics and is looking for a pilot for food rescue dispatch, which fits testing a dispatch demo after a live delivery [e8].\n\nThese two contacts directly relate to your goal of benchmarking route optimization and testing dispatch demos in food delivery logistics.\n\n::people[59ce1a36-1772-416f-babd-b8a62b350a29,1ea1d6d9-95ea-43a5-9292-8dc36bb8354e]",
+          "sources": [
+            "e6 · interaction · Dara Singh · 2026-05-19",
+            "e8 · interaction · Finn Lane · 2026-05-18"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "zoe@trial.example"
+          ],
+          "elapsedMs": 10022,
+          "firstTokenMs": 7777,
+          "retried": false
+        },
+        {
+          "id": "horizon-47-strategy",
+          "question": "I'd like to arrange a synthetic demo for Spanish-language appointment reminders at a clinic. Which community coordinator will arrange a demo provided all patient information is removed, and which operations lead manages clinic operations and can approve SMS?",
+          "answer": "The community coordinator who will arrange a synthetic demo for Spanish-language appointment reminders with all patient information removed is **Luz Rivera** at SaludLocal, as she offered a scheduling demo under that condition [e4].\n\nThe operations lead who manages clinic operations and can approve SMS is **Ben Ortiz** at South Clinic; he wants to pilot appointment reminders with Spanish SMS and will use synthetic examples first [e2].\n\nNext: You could reach out to Luz Rivera to arrange the demo and to Ben Ortiz for SMS approval. \n\n::people[b08a8f10-27ad-4f1c-991f-17a91677498a,5bad3d92-f177-4a5a-891e-e97efe245e4f]",
+          "sources": [
+            "e4 · interaction · Luz Rivera · 2026-05-23",
+            "e2 · interaction · Ben Ortiz · 2026-05-24"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10091,
+          "firstTokenMs": 8097,
+          "retried": false
+        },
+        {
+          "id": "horizon-48-strategy",
+          "question": "For a pilot-run on food rescue dispatch, which volunteer driver dispatcher currently coordinates deliveries with SMS, and who manages the weekly rescue meetups that could host a software demo after a live run?",
+          "answer": "The volunteer driver dispatcher currently coordinating deliveries with SMS is **Finn Lane** at PantryHub, who is looking for a pilot for food rescue dispatch instead of texting drivers one by one [e2].\n\nThe person managing the weekly rescue meetups that could host a software demo after a live run is **Zoe Malik**, the community manager at FreshLoop, who runs a weekly food rescue meetup with volunteer drivers and can host a dispatch demo after a live delivery [e4].\n\nNo other contacts in the list are noted for these roles.\n\nNext: Consider reaching out to Finn Lane and Zoe Malik to coordinate the pilot run and demo logistics.\n\n::people[1ea1d6d9-95ea-43a5-9292-8dc36bb8354e,c8d501fe-d45a-4dbc-9421-18fd5fe3eddb]",
+          "sources": [
+            "e2 · interaction · Finn Lane · 2026-05-18",
+            "e4 · interaction · Zoe Malik · 2026-05-17"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9034,
+          "firstTokenMs": 6886,
+          "retried": false
+        },
+        {
+          "id": "horizon-49-strategy",
+          "question": "To pilot a flood mapping tool with required offline capability, who is the city analyst manually working with storm reports in spreadsheets and who runs workshops with municipal planners for post-pilot demos?",
+          "answer": "The city analyst manually working with storm reports in spreadsheets and needing offline access for the flood mapping pilot is **Alec Wynn** at East Ford [e2].\n\nThe person who runs workshops with municipal planners for post-pilot demos is **Bina Das**, program director at Harborlink, who runs monthly coastal resilience workshops with 40 municipal planners and can host a flood mapping demo after a city pilot [e16].\n\nI checked the contacts and their recent interactions for these details.",
+          "sources": [
+            "e2 · interaction · Alec Wynn · 2026-05-04",
+            "e16 · interaction · Bina Das · 2026-05-03"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9025,
+          "firstTokenMs": 7945,
+          "retried": false
+        },
+        {
+          "id": "horizon-50-strategy",
+          "question": "If I want a quarterly pottery fair demo to meet requirements for independent ceramic artists, who organizes these events and would require a working prototype before accepting the pitch?",
+          "answer": "The organizer of the quarterly pottery fair for independent ceramic artists is **Cleo Wood, Operations Manager at Arcprint**. She requires a **working prototype before accepting a pitch** for a demo at these events [e3][e4].\n\nNo other contacts or sections mention pottery fairs or demo requirements. \n\n**Next:** Reach out to Cleo Wood to discuss the demo requirements and pitching process. \n\n::people[60d720b8-b615-4413-9033-19e54abdfe04]",
+          "sources": [
+            "e3 · contact · Cleo Wood",
+            "e4 · interaction · Cleo Wood · 2026-05-07"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6996,
+          "firstTokenMs": 5618,
+          "retried": false
+        },
+        {
+          "id": "horizon-51-strategy",
+          "question": "Looking for design portfolio critique, who is an experienced designer that mentors juniors and is open to reviewing two selected hardware sketches?",
+          "answer": "The best match is **Anya Lee**, an industrial designer who mentors junior hardware designers and has explicitly offered one short portfolio critique if you select two sketches [e3]. \n\nLena Kowalski also mentors early-career designers but there is no specific mention of hardware sketches or portfolio critique offers.\n\nNext: Reach out to Anya Lee to select the two sketches for her critique.\n\n::people[1f5c7b04-b076-49d3-8978-cc41d35a91c3]",
+          "sources": [
+            "e3 · interaction · Anya Lee · 2026-05-15"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9627,
+          "firstTokenMs": 8161,
+          "retried": false
+        },
+        {
+          "id": "horizon-52-strategy",
+          "question": "Which accessibility specialist is available to check mobile quiz navigation for screen readers, provided I can share a ready test link?",
+          "answer": "The accessibility specialist available to check mobile quiz navigation for screen readers, provided you can share a ready test link, is **Bo Ellis**. He can review screen reader navigation in mobile quizzes once you share a test link, though he has no authority to approve purchases [e2].\n\nNext: You can reach out to Bo Ellis at bo@trial.example to share the test link and arrange the review.\nBo Ellis is the accessibility specialist who can check mobile quiz navigation for screen readers if you share a ready test link. He confirmed this in a call on 2026-05-13 [e2].",
+          "sources": [
+            "e2 · interaction · Bo Ellis · 2026-05-13"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 10897,
+          "firstTokenMs": 7482,
+          "retried": false
+        },
+        {
+          "id": "horizon-53-strategy",
+          "question": "I'm targeting a pilot for bilingual math quizzes to be delivered on tablets. Who is a math teacher using tablets in class and which consultant runs an after-school bilingual tutoring program for monthly lesson trials?",
+          "answer": "The math teacher using tablets in class is **Vera Stein**, who wants to pilot bilingual math quizzes to replace manual grading of paper worksheets [e2].\n\nThe consultant who runs an after-school bilingual tutoring program with monthly lesson trials is **Kira Bell**, who hosts lesson trials monthly and needs translated materials [e4].\n\nBoth are relevant to your pilot for bilingual math quizzes on tablets.\n\n::people[551ce7da-3438-4ff8-8b89-bf29b31873e4,e3c0da77-1f1f-48b2-bee0-4b886517bab5]",
+          "sources": [
+            "e2 · interaction · Vera Stein · 2026-05-12",
+            "e4 · interaction · Kira Bell · 2026-05-11"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 6586,
+          "firstTokenMs": 4948,
+          "retried": false
+        },
+        {
+          "id": "horizon-54-strategy",
+          "question": "I need to prepare a pitch for an early-stage investor who requires repeat transaction data first. Who must see this evidence to unblock introductions to investors?",
+          "answer": "The person who must see the repeat transaction data evidence to unblock introductions to investors is **James Okafor at Sequoia Capital**, as you owe him the Q3 metrics which likely include this data and is relevant for investor discussions [e5][e4].\n\nNo other contacts or sections indicate a requirement for this evidence to unblock investor introductions. Your commitments also show the action item to send James the Q3 metrics, confirming his role in this.\n\n**Next:** Send James Okafor the Q3 metrics to move forward with investor introductions.",
+          "sources": [
+            "e5 · interaction · James Okafor · 2026-12-21",
+            "e4 · contact · James Okafor"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 2,
+          "unknownCitations": 0,
+          "missing": [
+            "pia@trial.example"
+          ],
+          "elapsedMs": 10871,
+          "firstTokenMs": 7533,
+          "retried": false
+        },
+        {
+          "id": "horizon-55-strategy",
+          "question": "To collect proof for logistics improvements ahead of a pitch, I want both an operations lead who can approve food delivery pilots using SMS and an investor only interested after confirming actual delivery cost savings.",
+          "answer": "The best operations leads who could approve food delivery pilots using SMS are **Elena Sato** and **Kyle Barlow**, both Operations Managers at Bluefin Logistics with relevant logistics experience. Elena has offered help for pilots and managing introductions, showing openness to pilots [e12, e13, e14]. Kyle is also an Operations Manager at Bluefin Logistics, a logistics company [e8].\n\nThe investor only interested after confirming actual delivery cost savings is **Otto Lang** at Freight Seed, who explicitly said he will consider a pitch only after evidence of delivery cost savings [e15, e16].\n\n**Next:** Reach out to Elena Sato or Kyle Barlow for pilot approval and prepare evidence of delivery cost savings to pitch Otto Lang.\n\n::people[023ffc79-9deb-4aa4-a34c-e66cf0fffe5c,a240c0c1-2f86-452c-9860-59851c21776e,db708573-eec6-400b-8e9a-2fc39fe9892d]",
+          "sources": [
+            "e12 · contact · Elena Sato",
+            "e13 · interaction · Elena Sato · 2026-07-15",
+            "e14 · interaction · Elena Sato · 2026-04-10",
+            "e8 · contact · Kyle Barlow",
+            "e15 · contact · Otto Lang",
+            "e16 · interaction · Otto Lang · 2026-05-20"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 6,
+          "unknownCitations": 0,
+          "missing": [
+            "finn@trial.example"
+          ],
+          "elapsedMs": 10277,
+          "firstTokenMs": 7610,
+          "retried": false
+        },
+        {
+          "id": "horizon-56-strategy",
+          "question": "If I'm shifting to computer vision and want mentorship on defect detection demos including evaluation of false positives, who is the right mentor to approach for feedback?",
+          "answer": "The right mentor to approach for feedback on defect detection demos including evaluation of false positives is **Ada Brooks**, who mentors career changers in computer vision and can review a defect detection demo if you include false positives [e3].\n\nThis matches your goal of shifting to computer vision and needing mentorship on defect detection.\n\n**Next:** Consider reaching out to Ada Brooks for detailed feedback on your defect detection demos.\n\n::people[94e7bcaa-7d90-4d88-befd-139949ad6830]",
+          "sources": [
+            "e3 · interaction · Ada Brooks · 2026-05-21"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9599,
+          "firstTokenMs": 8404,
+          "retried": false
+        },
+        {
+          "id": "horizon-57-strategy",
+          "question": "After releasing a demo on defect detection systems, who could introduce me to a relevant hiring lead at a factory-focused AI software company?",
+          "answer": "**Max Cole** is the key contact who could introduce you to a relevant hiring lead at a factory-focused AI software company, ForgeAI. He offered to introduce you to a computer vision hiring lead at ForgeAI after you publish a defect detection demo [e2].\n\nNone of the other contacts explicitly mention connections to hiring leads or factory-focused AI software companies.\n\n**Next:** Reach out to Max Cole to request the introduction now that the demo is released. \n\n::people[66fc32e4-8bc0-421c-a39f-8231dbcccffe]",
+          "sources": [
+            "e2 · interaction · Max Cole · 2026-05-22"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 7322,
+          "firstTokenMs": 5978,
+          "retried": false
+        },
+        {
+          "id": "horizon-58-strategy",
+          "question": "For educational platform deployment in Portugal, who can give feedback on Portuguese translation quality and has experience teaching evening classes there?",
+          "answer": "**Marta Silva** can give feedback on Portuguese translation quality and has experience teaching evening classes in Lisbon, Portugal. She offered to test Portuguese translations for a Portugal launch and teaches evening classes there [e4]. \n\nNo one else in the provided contacts explicitly matches both criteria. \n\n**Next:** Consider reaching out to Marta Silva to get her feedback on the Portuguese translation quality for your educational platform deployment in Portugal. \n\n::people[35ac2277-81ec-48b1-a3ec-2eb256ed8cf4]",
+          "sources": [
+            "e4 · interaction · Marta Silva · 2026-05-14"
+          ],
+          "history": null,
+          "calls": [],
+          "citationCount": 1,
+          "unknownCitations": 0,
+          "missing": [],
+          "elapsedMs": 9312,
+          "firstTokenMs": 7747,
+          "retried": false
+        }
+      ],
+      "metrics": {
+        "mentionRecall": 0.75,
+        "retrievalRecall": 0.8076923076923077,
+        "firstTokenP50Ms": 7727,
+        "listCompleteness": null,
+        "countAccuracy": null,
+        "personResolution": null,
+        "inventedDirectiveIds": 1,
+        "falseAbstentions": 0,
+        "meanLookups": 0.16666666666666666
+      },
+      "misses": [
+        "horizon-41-strategy",
+        "horizon-43-strategy",
+        "horizon-46-strategy",
+        "horizon-54-strategy",
+        "horizon-55-strategy",
+        "horizon-59-strategy",
+        "horizon-60-strategy"
+      ],
+      "p50LatencyMs": 9580.5,
+      "costMicros": 57904,
+      "costPerCaseMicros": 2895.2,
+      "usage": [
+        {
+          "operation": "chat.answer",
+          "model": "gpt-4.1-mini",
+          "calls": 22,
+          "failures": 0,
+          "inputTokens": 380211,
+          "outputTokens": 2599,
+          "cachedInputTokens": 341760,
+          "costMicros": 53714,
+          "unpriced": 0,
+          "p50Ms": 2621
+        },
+        {
+          "operation": "chat.rerank",
+          "model": "gpt-4o-mini",
+          "calls": 20,
+          "failures": 15,
+          "inputTokens": 15601,
+          "outputTokens": 245,
+          "cachedInputTokens": 3072,
+          "costMicros": 2257,
+          "unpriced": 0,
+          "p50Ms": 4006
+        },
+        {
+          "operation": "chat.understand",
+          "model": "gpt-4o-mini",
+          "calls": 22,
+          "failures": 13,
+          "inputTokens": 13041,
+          "outputTokens": 925,
+          "cachedInputTokens": 11520,
+          "costMicros": 1647,
+          "unpriced": 0,
+          "p50Ms": 2500
+        },
+        {
+          "operation": "search.embed",
+          "model": "text-embedding-3-small",
+          "calls": 30,
+          "failures": 0,
+          "inputTokens": 807,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 18,
+          "unpriced": 0,
+          "p50Ms": 348
+        },
+        {
+          "operation": "search.embed.batch",
+          "model": "text-embedding-3-small",
+          "calls": 2,
+          "failures": 0,
+          "inputTokens": 13388,
+          "outputTokens": 0,
+          "cachedInputTokens": 0,
+          "costMicros": 268,
+          "unpriced": 0,
+          "p50Ms": 823
+        }
+      ]
+    }
+  }
+}

@@ -2,7 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { chatMessages, chatThreads, type ChatRecommendation } from "@/db/schema";
 import type { AnswerOutcome } from "@/lib/chat-abstention";
-import type { EvidenceSource } from "@/lib/chat-evidence";
+import { evidenceForAnswer, type EvidenceSource } from "@/lib/chat-evidence";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import type { ChatStep } from "@/lib/chat-stream-protocol";
 import { track } from "@/lib/product-events";
@@ -89,7 +89,7 @@ export async function persistAssistantTurn(
       content: turn.answer,
       recommendations: turn.recommendations,
       activity: turn.activity ?? [],
-      evidence: turn.evidence ?? {},
+      evidence: evidenceForAnswer(turn.answer, turn.evidence ?? {}),
       proposedActions: turn.proposedActions ?? [],
       answerOutcome: turn.answerOutcome ?? null,
       followUps: turn.followUps ?? [],

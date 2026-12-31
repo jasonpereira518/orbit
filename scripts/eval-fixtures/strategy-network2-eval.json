@@ -1,0 +1,683 @@
+{
+  "cases": [
+    {
+      "id": "network2-1-career",
+      "question": "I want a data platform job at Meadowstack. Who should see my work before I apply, and who can connect me afterward?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-2-career",
+      "question": "How should I present a hardware prototype to a design mentor and an embedded hiring lead? What does each want to see?",
+      "mustMention": [
+        "anya@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "network2-3-career",
+      "question": "Who can help me make a defect detection project credible before I ask for a hiring introduction at ForgeAI? Give me a sequence.",
+      "mustMention": [
+        "ada@trial.example",
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "network2-4-career",
+      "question": "Who offered to review a system design diagram for me? Can I also count on a referral from that person?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "network2-5-career",
+      "question": "How can I get a warm intro to a Meadowstack recruiter if I have not applied yet? What should I do first?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-6-career",
+      "question": "My firmware portfolio only has a video. Who could judge it for embedded jobs and what should I add based on their preferences?",
+      "mustMention": [
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "network2-7-career",
+      "question": "I want my first hardware design critique. Who should I ask, how much work should I send, and what would be a reasonable question?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "network2-8-career",
+      "question": "I am changing careers into computer vision. Which mentor should I ask for feedback on my demo and what examples should I prepare?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "network2-9-growth",
+      "question": "How should I get from my first city pilot to a workshop demo? Name each contact and what would unlock the next step.",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My flood mapping tool combines storm reports. A user activates after publishing a map offline."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-10-growth",
+      "question": "I want my first 20 users. Who should test the prototype before I ask an organizer for a demo?",
+      "mustMention": [
+        "ola@trial.example",
+        "cleo@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My project replaces paper kiln bookings for potters. Activation means making a real reservation."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-11-growth",
+      "question": "Who should I recruit for a classroom pilot before approaching a teacher group? What might block adoption?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My product grades bilingual math quizzes. An active teacher completes a quiz with students."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-12-growth",
+      "question": "How can I earn a slot at a local meetup? Which individual should I test with first and what should we measure?",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a food rescue dispatch tool. Activation is a completed volunteer delivery."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-13-growth",
+      "question": "I need early users without using private data. Who can pilot and who could help with distribution? Give me a safe test.",
+      "mustMention": [
+        "ben@trial.example",
+        "luz@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My app sends Spanish appointment reminders for clinics. A user activates by testing a reminder."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-14-growth",
+      "question": "Who could put a flood mapping demo in front of municipal planners? How should I estimate the share needed for ten activations?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "network2-15-growth",
+      "question": "I want to reach independent ceramic artists this quarter. Who runs an event and what do I have to demonstrate before asking for access?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-16-growth",
+      "question": "How can I validate Portuguese lessons before showing my tool to a bilingual teacher community? Separate translation and distribution.",
+      "mustMention": [
+        "kira@trial.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "network2-17-funding",
+      "question": "I want climate funding for flood mapping. Who should I talk to first about a pilot, which investor fits, and what would still be missing?",
+      "mustMention": [
+        "ruth@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "network2-18-funding",
+      "question": "Who could help validate logistics cost savings before I pitch an investor? What comparison should I request and why?",
+      "mustMention": [
+        "otto@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "network2-19-funding",
+      "question": "Who should I talk to about funding a two-sided marketplace? What proof do I need before asking for a fundraising introduction?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "network2-20-funding",
+      "question": "Compare the fundraising routes for a climate adaptation service and a delivery optimization app. What does each investor require?",
+      "mustMention": [
+        "ruth@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "network2-21-bridge",
+      "question": "How should I test flood forecasts separately from the city analyst's workflow? What input does each contact need?",
+      "mustMention": [
+        "ivan@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "network2-22-bridge",
+      "question": "Who could help me compare kiln booking efficiency with energy savings? Give one test for each and respect data limits.",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "network2-23-bridge",
+      "question": "I want to test bilingual math quizzes for screen reader access and classroom usability. Which contacts cover each?",
+      "mustMention": [
+        "bo@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "network2-24-bridge",
+      "question": "How should I separate a Portuguese translation issue from a mobile screen reader issue? Give the two reviewers different tasks.",
+      "mustMention": [
+        "marta@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-25-bridge",
+      "question": "Who can test whether food rescue delays come from dispatch or route selection? How could we isolate the causes?",
+      "mustMention": [
+        "finn@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "network2-26-bridge",
+      "question": "How do I validate Spanish clinic reminders and then run a demo for administrators? What data constraints apply?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "network2-27-bridge",
+      "question": "I want a two-part prototype review for hardware design and embedded firmware. What should I prepare for each expert?",
+      "mustMention": [
+        "kai@trial.example",
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "network2-28-bridge",
+      "question": "How can I show volunteer drivers that a new route planner works before a food rescue meetup? Who could help with each step?",
+      "mustMention": [
+        "zoe@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "network2-29-bridge",
+      "question": "Who should verify a flood forecast before I present it to municipal planners? Give me a preparation checklist tied to each person.",
+      "mustMention": [
+        "ivan@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "network2-30-bridge",
+      "question": "I want to finance a marketplace for ceramic artists. Who could help me test demand at a pottery fair and who could explain the investment threshold?",
+      "mustMention": [
+        "cleo@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "network2-31-history",
+      "question": "What was Robin Vale listed under in 2021 and can I infer their exact first working day?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-32-history",
+      "question": "Who formerly worked at Cedarworks and what does their profile list today?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-33-history",
+      "question": "What did we know about Robin Vale as of 2010? Distinguish an absent observation from a negative fact.",
+      "mustMention": []
+    },
+    {
+      "id": "network2-34-history",
+      "question": "What changed in Robin Vale's employer record and does that establish their actual departure date?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-35-facts",
+      "question": "Who shares a kiln with other potters? How many others and what system do they currently use?",
+      "mustMention": [
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "network2-36-facts",
+      "question": "Who teaches evening classes in Lisbon and what did they offer for a launch?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "network2-37-facts",
+      "question": "Who mentioned anonymized power readings and what did they exclude from sharing?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "network2-38-limits",
+      "question": "Has anyone guaranteed me an engineering position at Meadowstack? Distinguish an introduction from a job offer.",
+      "mustMention": []
+    },
+    {
+      "id": "network2-39-limits",
+      "question": "Do I have a signed investment agreement for flood mapping? Only include binding commitments.",
+      "mustMention": []
+    },
+    {
+      "id": "network2-40-withdrawn",
+      "question": "Is the conditional Stripe MTS intro still available after the newest note? Who could advise me directly on authorization if it fell through?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "maya@stripe.example"
+      ]
+    },
+    {
+      "id": "network2-41-career",
+      "question": "My defect detector is private and misses some bad parts. How can I use my network to get a computer vision hiring introduction without skipping the preparation?",
+      "mustMention": [
+        "max@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "network2-42-career",
+      "question": "Compare the help I can get from an engineering manager versus a recruiter for a Meadowstack application. What is the first thing to send each?",
+      "mustMention": [
+        "juno@trial.example",
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-43-career",
+      "question": "Which designer could help me narrow my junior hardware portfolio? What limits did they set on the critique?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "network2-44-career",
+      "question": "Who in my network is hiring embedded engineers? How should I show them a debugging project instead of a typical reel?",
+      "mustMention": [
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "network2-45-career",
+      "question": "I just applied to Meadowstack for data platform work. Who offered to help and what is the precise next ask?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-46-career",
+      "question": "I need a reviewer for my data architecture before a job interview. Who might help, and how should I scope the document?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "network2-47-career",
+      "question": "Who could help me explain the mistakes in a factory defect detection demo to a hiring panel? Give a specific feedback request.",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "network2-48-career",
+      "question": "I want an introduction to a hiring lead at ForgeAI. My demo is ready but unpublished. What should happen before I ask?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "network2-49-growth",
+      "question": "I want to scale from a clinic pilot to a group session. Who should I approach in what order and what must I keep out of the demo?",
+      "mustMention": [
+        "ben@trial.example",
+        "luz@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built a Spanish SMS reminder app for clinic staff. Activation is sending a synthetic test reminder."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-50-growth",
+      "question": "Who can help me validate offline use before I try to reach 15 planners? Suggest a sequence and a fallback.",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My project helps cities create flood maps from storm reports. Activation means producing a map without internet."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-51-growth",
+      "question": "How do I test whether a shared studio tool could spread to other potters? Who could try it and who hosts a relevant gathering?",
+      "mustMention": [
+        "ola@trial.example",
+        "cleo@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built an online kiln calendar for ceramic artists. A user activates after reserving a slot."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-52-growth",
+      "question": "I want to onboard my first group of volunteer drivers. Who can test the actual process, and what unlocks a group demo?",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "My tool replaces manual food rescue dispatch texts. A completed trip counts as activation."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-53-growth",
+      "question": "How do I recruit my first ten active teachers? Name a pilot and a channel owner and tell me what to prepare.",
+      "mustMention": [
+        "kira@trial.example",
+        "vera@trial.example"
+      ],
+      "priorTurns": [
+        {
+          "role": "user",
+          "content": "I built tablet quizzes for bilingual math classes. Activation is grading a worksheet."
+        },
+        {
+          "role": "assistant",
+          "content": "What would you like help with?"
+        }
+      ]
+    },
+    {
+      "id": "network2-54-growth",
+      "question": "Who should check my translation before I launch a lesson app in Portugal? How do I test it without treating feedback as adoption?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "network2-55-growth",
+      "question": "Which community host could help me recruit food rescue volunteers? What prerequisite should I satisfy before asking for a slot?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "network2-56-growth",
+      "question": "I have a flood map mockup and no customers. Who could give me distribution to planners later and what is stopping me now?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "network2-57-funding",
+      "question": "I have one paid municipal pilot. Who would consider funding my climate adaptation tool, and is the evidence sufficient to send a deck?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "network2-58-funding",
+      "question": "I want a logistics software investor for a dispatch app. Who should I approach and what must I demonstrate beyond usage?",
+      "mustMention": [
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "network2-59-funding",
+      "question": "Who can help me test whether ceramic artists transact repeatedly before I ask for a marketplace fundraising intro? What should I measure?",
+      "mustMention": [
+        "pia@trial.example",
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-60-funding",
+      "question": "Which potential investor wants paid city adoption and which wants marketplace repeat behavior? Compare my next steps.",
+      "mustMention": [
+        "ruth@trial.example",
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "network2-61-bridge",
+      "question": "How could I validate a delivery savings claim with an analyst before speaking to a logistics investor? Which benchmark is available?",
+      "mustMention": [
+        "dara@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "network2-62-bridge",
+      "question": "I need feedback on forecast error and investor readiness for a climate startup. Who can review each and what counts as evidence?",
+      "mustMention": [
+        "ivan@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "network2-63-bridge",
+      "question": "I want a kiln calendar that also tracks energy. Who could test the underlying workflow and who can provide readings? What is off limits?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "network2-64-bridge",
+      "question": "How should I separate Portuguese localization feedback from access to Spanish-speaking clinic administrators? What could I ask each person to do?",
+      "mustMention": [
+        "luz@trial.example",
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "network2-65-bridge",
+      "question": "Who could check whether automatic grading works on classroom tablets and whether navigation is accessible? Give me a two-stage test.",
+      "mustMention": [
+        "vera@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "network2-66-bridge",
+      "question": "How can I get separate feedback on a data platform diagram and a firmware bug? Which formats do the reviewers prefer?",
+      "mustMention": [
+        "juno@trial.example",
+        "kai@trial.example"
+      ]
+    },
+    {
+      "id": "network2-67-bridge",
+      "question": "Which two people can help prove that SMS dispatch works before presenting to a volunteer audience? Assign each a role.",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "network2-68-bridge",
+      "question": "Compare the actual constraints of a city flood mapping pilot with the requirements for a workshop. Who owns each decision?",
+      "mustMention": [
+        "bina@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "network2-69-bridge",
+      "question": "How could we test route optimization without disrupting a food rescue dispatcher? Who has usable historical data and who needs SMS?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "network2-70-bridge",
+      "question": "Who should I consult about screen reader navigation before a bilingual teaching trial? What materials are needed for each step?",
+      "mustMention": [
+        "bo@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "network2-71-history",
+      "question": "Was Robin Vale recorded at Cedarworks in 2021 or is that only the current entry?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-72-history",
+      "question": "Who used to work at Cedarworks and where are they recorded now? Avoid claiming an exact date of resignation.",
+      "mustMention": []
+    },
+    {
+      "id": "network2-73-history",
+      "question": "What did we know about Robin Vale as of 2009? Are today's profile details sufficient to answer?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-74-history",
+      "question": "Which employer replaced Cedarworks for Robin Vale, and can the updated record tell us when they actually began?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-75-facts",
+      "question": "Who organizes a weekly meetup for volunteer drivers? What did they say must happen before a demo?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "network2-76-facts",
+      "question": "Who manually grades paper worksheets and what devices are available to them in class?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "network2-77-facts",
+      "question": "Who mentioned last month's anonymized routes and what comparison did they offer?",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "network2-78-limits",
+      "question": "Which contact has approved a purchase of my accessible quiz app? Only report verified purchasing authority.",
+      "mustMention": []
+    },
+    {
+      "id": "network2-79-limits",
+      "question": "Has a community organizer given permission to use real patient data for a demonstration?",
+      "mustMention": []
+    },
+    {
+      "id": "network2-80-withdrawn",
+      "question": "I applied for Stripe MTS and planned to use the introduction. What does the latest evidence say and who could discuss billing instead?",
+      "mustMention": [
+        "marcus@tallgrass.example",
+        "omar@stripe.example"
+      ]
+    }
+  ]
+}

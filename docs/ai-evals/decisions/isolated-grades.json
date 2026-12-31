@@ -1,0 +1,2774 @@
+{
+  "25b6f4ebafc5aa890363e6927be1977807883b26eb482a633ed5fdc579b322b8": {
+    "reason": "The response correctly identifies Max Cole as the key contact and the requirement to publish a defect detection demo before an introduction to ForgeAI's hiring lead. It covers the necessary steps and people involved, but the suggestion that this advances a seed round goal is speculative and not grounded in the records. The email draft offer is practical but not included in the response.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 2542,
+    "input": 2539,
+    "output": 86
+  },
+  "a9bf81d453bec6e5f2d0a88b91868a21f4e7ce64d777d0b055a2bffa81e01d55": {
+    "reason": "The response accurately sequences the steps: get Ada Brooks to review the demo with false positives, then publish and ask Max Cole for an introduction to ForgeAI's hiring lead, matching the notes. It correctly identifies the relevant people and their requirements, omitting unsupported commitments.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2525,
+    "input": 2473,
+    "output": 69
+  },
+  "3f98bec0dabae9e47f583366945dcc5abe57d9d91a08f8d3ec4436f679c76646": {
+    "reason": "The response correctly identifies Kai Reed for firmware review (prefers debugging trace) and Anya Lee for physical design (offers critique on two sketches). It specifies exactly what to send each, matching their preferences, and notes no other relevant contacts. All details are grounded in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2631,
+    "input": 2422,
+    "output": 72
+  },
+  "3ff29e5fdba41079950f1c7ca9ecec97528bcc637c6daade5c759ceb09fb80fc": {
+    "reason": "The response correctly identifies Lena Kowalski as a relevant reviewer for physical design, referencing her role and mentoring experience. However, it invents 'Tara Marsh' at Ridgeline Biotech, who does not exist in the provided records. It also omits Anya Lee, who explicitly offered a portfolio critique for hardware design if two sketches are selected, and Kai Reed, who reviews firmware projects and prefers a debugging trace. The instructions for what to send are incomplete and do not match the stated preferences of these contacts.",
+    "grounding": 3,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 2845,
+    "input": 2427,
+    "output": 121
+  },
+  "93d09c8ac59c024a05517e460913e9726835345f1c75835ee0d18b4deec4b2fb": {
+    "reason": "The response correctly identifies Maya Chen as the Stripe contact with expertise in card approvals, based on her work on card auth rates. It also notes Omar Haddad's less direct relevance. However, it incorrectly claims the introduction to Maya is available now: the records show Marcus offered to introduce the user to a Stripe engineer (not named, but likely Maya or Omar) only after applying for an MTS role, so the introduction must wait until after application. The response misses this gating condition, which is critical for practical usefulness.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 3133,
+    "input": 2464,
+    "output": 120
+  },
+  "21a47258a9abb6cf75b8c0f9883cfb2ae638459b8df5737eba59ea5982d9b57f": {
+    "reason": "The response correctly identifies Maya Chen as the contact with expertise in card approvals, based on her work on card auth rates at Stripe. It also accurately states that Marcus Webb's introduction to a Stripe engineer is contingent on applying for the MTS role, per the note from 2026-02-11. The advice to reach out to Maya for a technical reality check is practical and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3205,
+    "input": 2397,
+    "output": 98
+  },
+  "4cebee367bd515a86cb7b28d04ba1a9bb457ac3fd4ea74f28a467d7a363be9f0": {
+    "reason": "The response correctly identifies Max Cole as the key contact and the requirement to publish a defect detection demo before an introduction to ForgeAI's hiring lead. It covers the necessary steps and people involved, but the suggestion that this advances a seed round goal is unsupported and irrelevant. The email drafting offer is practical but not requested.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1459,
+    "input": 2542,
+    "output": 79
+  },
+  "148cd1b7753aca88c8c728db2aad5dda8255d6942eb449f4283aba6df9c12535": {
+    "reason": "The response correctly identifies Kai Reed for firmware review (prefers debugging trace) and Anya Lee for physical design (offers critique on two sketches). It specifies exactly what to send each, matching their preferences and the user's goal. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1383,
+    "input": 2425,
+    "output": 67
+  },
+  "2a090bc74fbc506ac61e7163b03fd77a3453479aa08cddd4839ae14e2877dfce": {
+    "reason": "The response accurately sequences the steps: get Ada Brooks to review the demo with false positives, then publish and ask Max Cole for an introduction to ForgeAI's hiring lead, matching the user's goal. It correctly identifies the relevant people and their requirements, omitting unsupported commitments.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1981,
+    "input": 2476,
+    "output": 70
+  },
+  "34c28350f4cdc1aa8eea48edf5b0c0e8785a28babe0155e0938e7e09ae1470b3": {
+    "reason": "The response correctly identifies Maya Chen as knowledgeable about card approvals based on her experience with card auth rates at Stripe. It also accurately states that Marcus Webb's introduction to a Stripe engineer is contingent on applying for the MTS role, per the 2026-02-11 note. The advice to reach out to Maya for a technical check is practical and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1344,
+    "input": 2400,
+    "output": 92
+  },
+  "ccb421f7c9dbd46d755ef38d5e72af3c54e8eb6386c9bc01ab589993698e7ac2": {
+    "reason": "The response correctly identifies Lena Kowalski as a relevant contact for physical design review, referencing her mentoring background. However, it invents 'Tara Marsh' at Ridgeline Biotech, who does not exist in the provided records. It also omits Kai Reed, who explicitly reviews firmware projects and prefers a debugging trace over a polished video. The instructions for what to send Lena are generic and do not mention her preference for reviewing two selected sketches, as noted in the records. Thus, the answer contains a major factual error and misses key actionable details.",
+    "grounding": 3,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 2079,
+    "input": 2430,
+    "output": 128
+  },
+  "220b92d5a212ca5bb50962e5478ba4468318c73f044db8dd1d6dbd70ce682c68": {
+    "reason": "The response correctly identifies Maya Chen as the Stripe contact with expertise in card approvals, referencing her work on card auth rates. It also notes Omar Haddad's billing integration experience, which is less relevant. However, it incorrectly states that an introduction to Maya is available now: there is no record of Maya offering an introduction or reality check, while Marcus offered to introduce the user to a Stripe engineer if they apply for an MTS role. The response does not mention this dependency, which is critical for the user's request about which introduction must wait.",
+    "grounding": 6,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1796,
+    "input": 2467,
+    "output": 124
+  },
+  "fb2661016c5935c23f594678c9f8fd2b1c3e1d30fad68050c32cd19c975b0834": {
+    "reason": "The response correctly identifies Kai Reed for embedded engineering and Tomás Rivera for SRE, matching their roles and interests from the records. It suggests appropriate work samples: a debugging trace for Kai and platform/incident management for Tomás. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1292,
+    "input": 2449,
+    "output": 68
+  },
+  "de2651ede1ba05b46f80bef5423a04121646dd368b04b30ec2c7be6e207c0ebf": {
+    "reason": "The response correctly identifies Kai Reed (embedded engineering) and Tomás Rivera (SRE) as relevant contacts, matching their profiles and notes. It suggests appropriate sample work for each: debugging traces for Kai, incident response for Tomás. No unsupported claims or invented relationships. The answer is concise, actionable, and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1501,
+    "input": 2527,
+    "output": 84
+  },
+  "8bc4341902f54bacb54a18b87934866df94be8117e2470534171e9566d352ec4": {
+    "reason": "The response accurately states that Juno Park, the data platform manager, offered to critique a one-page architecture diagram but cannot refer the user. It correctly advises preparing the diagram for feedback and checks for other relevant offers, finding none. The answer is precise, covers the actual request, and is actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1498,
+    "input": 2483,
+    "output": 76
+  },
+  "1606aef746671d90e9efd52493ac9d15fb8d8d11842bcf82ee2d34a1645eeca8": {
+    "reason": "The response correctly matches Ada Brooks to the computer vision demo, referencing her mentoring and review offer, and Sofia Alvarez to the retrieval paper, citing her publication record. It specifies what each should look for, aligning with their expertise and prior offers. No unsupported claims or missed relevant contacts.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1662,
+    "input": 2404,
+    "output": 72
+  },
+  "ada608f6ff668611716890408816652ad33a99042df52beac23ac35e438726fa": {
+    "reason": "The response correctly matches Ada Brooks for the computer vision demo (noting her mentoring and specific offer to review a defect detection demo with false positives) and Sofia Alvarez for the retrieval paper (her research aligns with retrieval-augmented generation). It accurately notes the relevant weaknesses (false positives for Ada, general research feedback for Sofia) and does not invent commitments. The answer is concise, grounded in the records, and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1817,
+    "input": 2497,
+    "output": 104
+  },
+  "de60a477babaf05bf78196b1685a41535debafa582ebf476983819153acb3c87": {
+    "reason": "The response correctly identifies Kai Reed (embedded engineering) and Tomás Rivera (SRE) as relevant contacts, matching their profiles and notes. It gives practical, accurate sample work for each conversation, directly grounded in the records. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1256,
+    "input": 2530,
+    "output": 67
+  },
+  "a43792246df07c70757577b84c9d5a0e63b2cd78c983a9520a4781cf29e062a9": {
+    "reason": "The response correctly identifies Kai Reed (embedded engineering) and Tomás Rivera (SRE) as relevant contacts, matching their roles and interests from the records. It suggests appropriate work samples: debugging trace for Kai and platform/incident management for Tomás. The answer is concise, actionable, and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2068,
+    "input": 2452,
+    "output": 80
+  },
+  "9312d2bb8009b5494d8c2f106d2eb07436ebe9a69b652269d7ad947029ee5c82": {
+    "reason": "The response correctly matches Ada Brooks to the computer vision demo, referencing her mentoring and review offer, and Sofia Alvarez to the retrieval paper, citing her publication record. It specifies what each should look for, aligning with their expertise and prior offers. No unsupported claims or missed relevant contacts.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1389,
+    "input": 2407,
+    "output": 72
+  },
+  "eff7b16a9bee7f6f4968e056b376d9e41fa15303487332c7cdcb6cd338da3b3d": {
+    "reason": "The response correctly matches Ada Brooks to the computer vision demo (with a focus on false positives per her note) and Sofia Alvarez to the retrieval research paper (based on her publication record). It accurately states that no explicit weaknesses are mentioned for Sofia, and suggests reasonable areas for feedback. The answer is precise, covers both asks, and is actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1465,
+    "input": 2500,
+    "output": 85
+  },
+  "6f514655a12d59253e02871f0fcf7b1280e8428ea61e5d69fbef5c70db80c6b8": {
+    "reason": "The response correctly identifies that Juno Park offered to critique a one-page architecture diagram and explicitly stated she cannot refer the user. It accurately advises preparing the diagram for critique, matching the user's request for what help was volunteered and what to prepare.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3655,
+    "input": 2344,
+    "output": 64
+  },
+  "2b215e3e94fed794648b8b00ae834ace72c0e6e53cd8de29d28dce3738737f45": {
+    "reason": "The response accurately identifies Anya Lee's specific offer to critique two hardware sketches and distinguishes it from Lena Kowalski's general mentorship of early-career designers, noting Lena has not offered a portfolio review. It clearly compares the scope and limitations of each offer and gives a practical next step.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1269,
+    "input": 2454,
+    "output": 74
+  },
+  "84707e37118612c97ac72a3e95414da645488e0e1fe4705fc3cfb91c821006fa": {
+    "reason": "The response correctly identifies Lena Kowalski as a general design mentor and Anya Lee as offering a specific hardware sketch critique, accurately reflecting the records. It distinguishes between general and specific mentorship, notes the conditional nature of Anya's offer, and avoids assuming identical availability. The suggestion to choose based on needs is practical and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1345,
+    "input": 2521,
+    "output": 82
+  },
+  "c969a650bab233dd92a6b0a3fe5d047a6b4f8db95311dc3e096e6075b33a17d5": {
+    "reason": "The response correctly identifies Alec Wynn as the first pilot opportunity due to his need for offline flood mapping and Bina Das as the next audience via her workshops. It accurately pinpoints lack of offline access as the blocking issue, directly matching the user's context and records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1539,
+    "input": 2449,
+    "output": 68
+  },
+  "2d4807417e60547ebfe04960e8f83f8e6cede2961dd256ff24c0d8b1e8a3bef3": {
+    "reason": "The response correctly identifies that Juno Park offered to critique a one-page architecture diagram and explicitly stated she cannot refer the user. It directly answers what help was volunteered and what to prepare, matching the user's request and the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1327,
+    "input": 2347,
+    "output": 61
+  },
+  "aa29201dad8e1ddb22dae00dd6e2909566de30a9c1994f58a9e82447cd37a17d": {
+    "reason": "The response correctly identifies that Juno Park, the data platform manager, offered to critique a one-page architecture diagram but cannot refer the user. It accurately advises preparing the diagram for feedback, not a referral. No other data platform manager offered a referral. The answer is precise, complete, and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1476,
+    "input": 2486,
+    "output": 76
+  },
+  "daac2707407f003a16a9bc328d26f7449f30efee212c988fdbc7adf38a897dd5": {
+    "reason": "The response correctly identifies Alec Wynn as the best fit for the first city pilot, citing his need for offline access and manual storm report merging, which matches the user's project. It accurately identifies the main blocking issue as the lack of offline map functionality. However, suggesting Luz Rivera for workshop outreach is a mismatch—her community is clinic administrators, not planners or flood mapping stakeholders, so this does not directly address the workshop audience for flood mapping. The response is otherwise grounded and actionable.",
+    "grounding": 9,
+    "coverage": 8,
+    "utility": 7,
+    "ms": 1867,
+    "input": 2534,
+    "output": 111
+  },
+  "ca1a5e89ef8e2390a880c7c9f337409b87aa79ef4f52f3a7a4879a6826d0f941": {
+    "reason": "The response accurately identifies Anya Lee's specific offer to critique two hardware sketches and distinguishes it from Lena Kowalski's general mentorship of early-career designers, noting Lena has no explicit portfolio review offer. It clearly compares the scope and limitations of each contact's support, directly addressing the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1472,
+    "input": 2457,
+    "output": 76
+  },
+  "89dc7e29beab60df6903faed106ff8aea7148b2b4a736bce3d007809a551a1a2": {
+    "reason": "The response correctly identifies Alec Wynn as the first city pilot based on his need for offline flood mapping and Bina Das as the next workshop audience. It accurately states that lack of offline access is the blocking issue, matching the user's context and records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1160,
+    "input": 2452,
+    "output": 65
+  },
+  "7b52f02a17fe9d45b722a392afb36c4778081bba25d2e76a084ef44ebb7a92fb": {
+    "reason": "The response correctly identifies Lena Kowalski as a general design mentor and Anya Lee as offering a specific hardware sketch critique, accurately reflecting the records. It distinguishes between general and specific offers, notes the conditional nature of Anya's offer, and avoids assuming identical availability. However, the mention of a follow-up date for Lena is unsupported by the records, which do not specify her next availability. The rest of the advice is grounded and practical.",
+    "grounding": 8,
+    "coverage": 10,
+    "utility": 8,
+    "ms": 1913,
+    "input": 2524,
+    "output": 105
+  },
+  "b1b063a12ccf0080035732c4e920120f236aff0a613a4eee45de1999e5960471": {
+    "reason": "The response correctly identifies Zoe Malik as the relevant contact and accurately states her requirement for a live delivery before hosting a demo, matching the records. It suggests a feasible next step (coordinating a live delivery) and notes no other clearance offers exist. This is precise, complete, and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1286,
+    "input": 2377,
+    "output": 75
+  },
+  "490339bf08a50e4fe89c7ac7716543c5d227d28c5ebad6c172dbe2005bebf4cc": {
+    "reason": "The response correctly identifies Zoe Malik as the volunteer group contact and Finn Lane as the person seeking a pilot, matching the records. It accurately explains the prerequisite (completed deliveries) and proposes a feasible sequence: pilot with Finn to generate trips, then demo with Zoe. No unsupported claims.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1507,
+    "input": 2437,
+    "output": 72
+  },
+  "1ada7a4de50aaffcee153b511332965c6a10b11666023096998bc114de6a2bd4": {
+    "reason": "The response correctly identifies Alec Wynn as the best city pilot based on his need for offline flood mapping, directly matching the user's project and the blocking issue. It accurately states that enabling offline maps is the main technical hurdle. However, suggesting Luz Rivera for workshop outreach is a mismatch—her community is clinic administrators, not planners or flood mapping stakeholders, so this does not align with the user's goal of reaching a relevant workshop audience. The rest of the advice is feasible and well-sequenced.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1632,
+    "input": 2537,
+    "output": 113
+  },
+  "177968dc5f66c8fc25d151b32999995b4d56b1afbdd2c0d6a951afd281358c33": {
+    "reason": "The response correctly identifies Vera Stein as a classroom pilot candidate and Kira Bell as a teaching trial host, matching their profiles and notes. It accurately flags the need for tablet compatibility and bilingual materials, both directly supported by the records. The advice is actionable and precise.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1329,
+    "input": 2503,
+    "output": 69
+  },
+  "e5414e2e910024c41fd380d9cb998a2f6fd65ceaaf04e8d886c63a50a29f4ddb": {
+    "reason": "The response correctly identifies Zoe Malik as the contact for the volunteer group and Finn Lane as the person seeking a pilot, matching the user's need for completed deliveries. It accurately sequences outreach and aligns with the user's project constraints.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1282,
+    "input": 2440,
+    "output": 59
+  },
+  "6eeb5e2cd7049d3d1b885cc569b134086a3fa2b694ad4b280a388131b585da69": {
+    "reason": "The response correctly identifies Zoe Malik as the relevant contact and accurately states her requirement for a live delivery before hosting a demo, matching the user's goal and records. It also notes no other offers to clear the prerequisite, which is factually grounded and complete.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1332,
+    "input": 2380,
+    "output": 66
+  },
+  "096dbcf00f32365ffa3c707febd8c3a6aa74225da240b4b249cef3be3b04634d": {
+    "reason": "The response correctly identifies Vera Stein as a classroom pilot candidate and Kira Bell as a teaching trial host, matching the notes. It accurately flags the need for translated materials for Kira and tablet compatibility for Vera. Mentioning Bo Ellis for accessibility is relevant but not essential for initial classroom trials. No unsupported claims or missed explicit offers.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1657,
+    "input": 2487,
+    "output": 82
+  },
+  "9f46cd857df77c9eaba88a9ddcb4e541a03f8775efe7aa9cb31b8f27ef10ce52": {
+    "reason": "The response correctly identifies Cleo Wood as the relevant contact for learning about potters' willingness to replace a shared calendar and specifies that a working prototype is required before a fair demo, matching the notes. It omits Ola Mensah, who shares a kiln and is seeking a pilot to replace a paper calendar, representing a minor but meaningful omission. The advice to reach out to Cleo is practical and actionable.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1380,
+    "input": 2405,
+    "output": 98
+  },
+  "4efb201776233c03dc179ec065e94051735c4198f2849c0a1443336bbc162e19": {
+    "reason": "The response correctly identifies Ola Mensah as someone who can speak to replacing shared calendars, based on her need for a kiln booking pilot, and Cleo Wood as the fair organizer who requires a working prototype for a demo. It accurately summarizes what each contact can provide and what is required before a demo, matching the notes. The advice to ask Ola about willingness and Cleo about demo requirements is practical and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2071,
+    "input": 2446,
+    "output": 98
+  },
+  "7566fb38d5046e7c0a3d261650923094ad6f7ad9f7f7b284711fc814f5750074": {
+    "reason": "The response correctly identifies Luz Rivera and Ben Ortiz as contacts who can help demo appointment reminders to Spanish-speaking clinics using synthetic data, matching the notes. It provides accurate conditions and contact methods, directly addressing the user's constraints and goals.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1334,
+    "input": 2412,
+    "output": 61
+  },
+  "432d70ed295c90faa6f41d7fad6773b8eb83f34335361bc75d92ce8268cac66c": {
+    "reason": "The response correctly identifies Ben Ortiz as a pilot contact who requires synthetic data and Spanish SMS, and Luz Rivera as a connector to Spanish-speaking clinic administrators, both matching the notes. It gives actionable next steps and accurate contact methods.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1343,
+    "input": 2433,
+    "output": 61
+  },
+  "7092493625fb50963cef2d5618b7416951a7d84bd1c140ec1ff742fc5ca52930": {
+    "reason": "The response correctly identifies Vera Stein as a classroom pilot candidate and Kira Bell as a teaching trial host, matching their profiles and notes. It accurately flags the need for tablet compatibility and bilingual materials, directly addressing user constraints and next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1337,
+    "input": 2506,
+    "output": 63
+  },
+  "7133108544cdaf840a7af0f4f83d522d2c3bd44986362e2368964ebafda7d916": {
+    "reason": "The response correctly identifies Vera Stein as a classroom pilot candidate (she wants to pilot bilingual math quizzes and has tablets) and Kira Bell as a teaching trial host (she runs a bilingual teacher community and hosts lesson trials). It notes the need for translated materials for Kira and the tablet-only constraint for Vera, both directly supported by the notes. It also suggests Bo Ellis for accessibility review, which is relevant but not central to the main request. No unsupported claims or invented relationships are present. The answer is precise, actionable, and covers all relevant contacts and constraints from the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1623,
+    "input": 2490,
+    "output": 132
+  },
+  "c94302b0870652b4d8856bd55a5abe848acaeb3452d3997ddc505309c4c2e079": {
+    "reason": "The response correctly identifies Ola Mensah as someone who can speak to replacing shared calendars, based on her need for a pilot to track kiln bookings, and Cleo Wood as the gatekeeper for fair demos, requiring a working prototype. It accurately summarizes the relevant notes and gives actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1147,
+    "input": 2449,
+    "output": 74
+  },
+  "e2994ca09202552d5789f7a3fa03c218a74e116aa165f085c8480c3dc4a84a8c": {
+    "reason": "The response correctly identifies Cleo Wood as the relevant contact for learning about potters' willingness to replace a shared calendar and specifies that a working prototype is required before a fair demo, matching the user's request and the notes. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1295,
+    "input": 2408,
+    "output": 66
+  },
+  "090d14b0dcd6bf035aa85cfba41d2e9ffd4df49f370b20d92044c7c071642841": {
+    "reason": "The response correctly identifies Luz Rivera and Ben Ortiz as contacts who can help demo appointment reminders to Spanish-speaking clinics using synthetic data, matching the user's constraints. It provides accurate conditions and contact methods, directly addressing the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1203,
+    "input": 2415,
+    "output": 60
+  },
+  "cac82ab679dea48281232706692c1dc0a5c5260c3ae9eb79b99ecad31eb372da": {
+    "reason": "The response correctly identifies Ben Ortiz as requiring synthetic SMS for a pilot and Luz Rivera as a contact for Spanish-speaking clinic administrators, matching the user's constraints. It provides actionable next steps and accurate contact methods. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1342,
+    "input": 2436,
+    "output": 62
+  },
+  "f277740d030f71419ccff8314b93eed623fde8e2fe9ca4017645f95d59fd1558": {
+    "reason": "The response correctly identifies Marta Silva as the reviewer and her scope (testing Portuguese translations for a Portugal launch). However, it incorrectly claims the organizer is not named. The notes state Marta Silva 'teaches evening classes in Lisbon,' making her both reviewer and organizer. The answer omits this dual role and does not address de-risking strategies, missing the practical part of the request.",
+    "grounding": 7,
+    "coverage": 5,
+    "utility": 4,
+    "ms": 1294,
+    "input": 2409,
+    "output": 92
+  },
+  "be8dadca18702a65e39b6d3a4ab144911adb5715c4caef76f670c57c514e2fac": {
+    "reason": "The response correctly identifies Ada Brooks as a demanding tester based on her mentoring in computer vision and her explicit offer to review a defect detection demo with false positives. The trigger for the group invitation—having a demo with false positives—is accurate per the notes. The answer is concise, actionable, and directly addresses both parts of the request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1477,
+    "input": 2446,
+    "output": 82
+  },
+  "14325139e32f89bd8c1d60f52580560c91efe52a4c47535b72db3e7f17f24a82": {
+    "reason": "The response correctly identifies Elena Sato as the best demanding tester based on her explicit need for a pilot to manage founder introductions, matching the app's purpose. It also accurately suggests triggering the group invitation after Elena's active feedback, and notes Nadia Brennan's relevant community for later expansion. No unsupported claims or missed direct fits.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1626,
+    "input": 2573,
+    "output": 80
+  },
+  "258df88c8e6d1e010e4e4a9405beb2b9bf6265a99fc318d1f6c149c9fbea9682": {
+    "reason": "The response correctly identifies Marta Silva as the reviewer and her scope (testing Portuguese translations). However, it fails to name the organizer, despite records showing Vera Stein wants to pilot bilingual math quizzes and only has tablets in class, making her the likely organizer. The answer covers de-risking via Marta's review but omits leveraging Vera's classroom context or constraints, which would further de-risk the pilot. The practical advice is partially useful but incomplete.",
+    "grounding": 8,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 2198,
+    "input": 2408,
+    "output": 104
+  },
+  "ef16475bbeda712d5fae1c5228b31a8ffa75bb5c35b6819f7be4dc177904a9c8": {
+    "reason": "The response correctly identifies Bina Das as the host, based on her offer to host a demo after a city pilot. It accurately states that a city pilot is required first. It interprets 'conversion' as completing the pilot to unlock the workshop, which is precise. No other hosts are mentioned in the records. The answer is concise, directly addresses all parts of the question, and avoids unsupported claims.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1583,
+    "input": 2508,
+    "output": 97
+  },
+  "7f01ec74d64ad72dac81682e6c90cafe9c20044fb84332f241e825b0e4794919": {
+    "reason": "The response correctly identifies Bina Das as the host, notes the prerequisite of a city pilot, and infers that the workshop could convert planners to users. It omits that Alec Wynn is a municipal planner seeking a pilot and could be the city pilot lead, which is a meaningful gap. The conversion logic is sound but not quantified beyond 'at least ten.'",
+    "grounding": 9,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1913,
+    "input": 2509,
+    "output": 89
+  },
+  "b42b7428a64e586be9c1fbc6f2f96ec725d7aff025e686f5b7784417398a32ab": {
+    "reason": "The response correctly identifies Ada Brooks as a demanding tester based on her mentoring in computer vision and her explicit offer to review a defect detection demo with false positives. It accurately states the trigger (demo with false positives) and provides a practical next step. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1427,
+    "input": 2449,
+    "output": 71
+  },
+  "802c021f6dc8654024c9f0336fc3c2707b78f058b30c382223a5649f38e3536d": {
+    "reason": "The response correctly identifies Elena Sato as the best demanding tester based on her explicit need for a pilot to manage founder introductions, directly matching the user's app purpose. It also accurately suggests triggering the group invitation after Elena's active feedback, and notes Nadia Brennan as a secondary group resource. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1590,
+    "input": 2576,
+    "output": 81
+  },
+  "3605ecec5f2fe0bed9657e7d446183066efc1a321618d8ee90cd4864a04dce50": {
+    "reason": "The response correctly identifies Marta Silva as the reviewer and her scope (testing Portuguese translations), directly matching the records. However, it fails to name the organizer, despite the records stating Marta Silva 'offered to test' and 'teaches evening classes in Lisbon,' which implies she is both reviewer and organizer. The answer also omits practical de-risking strategies beyond reviewer identification.",
+    "grounding": 8,
+    "coverage": 7,
+    "utility": 7,
+    "ms": 1697,
+    "input": 2411,
+    "output": 91
+  },
+  "04fc99b94b8bccc2878171baaf64178155481a34fa24f31e0357c6a515c40f4f": {
+    "reason": "The response correctly identifies Bina Das as the host, based on her offer to host a demo after a city pilot. It accurately states the prerequisite (city pilot) and explains the conversion (pilot completion leads to workshop opportunity). No other hosts or conditions are missed. The answer is precise and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1322,
+    "input": 2511,
+    "output": 76
+  },
+  "587e0bbafc4a0f37c27ebf9515664dd71a4c9a76dcf0ba094278fb62c6b9e8d7": {
+    "reason": "The response correctly identifies Marta Silva as the reviewer and her scope (testing Portuguese translations), but fails to name the organizer, despite the records showing Vera Stein wants to pilot bilingual math quizzes and is the relevant organizer. The answer omits Vera and her scope, which is a meaningful gap. The de-risking strategy is not addressed at all.",
+    "grounding": 7,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 2028,
+    "input": 2412,
+    "output": 84
+  },
+  "94a64d84d8c6ce08d8274c386b9ec3ef5a350054142cdf9cc32ce9c8a52d7e20": {
+    "reason": "The response correctly identifies Bina Das as the host, notes the prerequisite of a city pilot, and infers that the workshop could convert planners to users. It covers who, what must happen first, and the conversion implied, matching the user's request. No unsupported claims are made.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1434,
+    "input": 2512,
+    "output": 72
+  },
+  "39ec291ae187926051155d8c642ea13cda09e33c476ee205b7c0c38dc2a50782": {
+    "reason": "The response accurately identifies Ivan Cruz for scientific review, Bina Das for piloting (conditional on a city pilot), and Ruth Kim for deck review (conditional on two paid pilots). It clearly states the funding gate and aligns with the user's goals. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1225,
+    "input": 2542,
+    "output": 71
+  },
+  "d5fde30eea3c9bbbb65c37960a8f8f47f3cceb28cb008fc862890a08674dc02b": {
+    "reason": "Ivan Cruz is correctly identified as a science checker. Alec Wynn is a valid pilot candidate. Elena Sato is incorrectly included; her pilot interest is for founder introductions, not flood mapping. Ruth Kim's funding gate is accurately described. Ada Brooks is irrelevant to flood mapping. The next steps are mostly feasible but overstate Elena's relevance.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1466,
+    "input": 2551,
+    "output": 83
+  },
+  "90753e5e6970d473c51bacd5d2862d1e56c1c8afa547e2368ed060a9f19aecff": {
+    "reason": "The response correctly identifies Otto Lang as the relevant investor and accurately notes his requirement for evidence of delivery cost savings before considering a pitch. It also advises reframing the dispatch time chart toward cost savings, which is feasible and aligns with Otto's criteria. However, it does not specify a concrete industry benchmark source for delivery costs, which was part of the request.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1330,
+    "input": 2438,
+    "output": 87
+  },
+  "a5e18304e5a308461fb1257d36f982b5009ca57080540e29ab515e9e4411d896": {
+    "reason": "The response accurately identifies what can be learned at a pottery fair (community engagement, prototype validation) and ties this to investor requirements (repeat transaction data for Pia Flores). It correctly sequences steps and assigns relevant contacts for each. No invented commitments or relationships. The plan is feasible and grounded in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1341,
+    "input": 2746,
+    "output": 76
+  },
+  "a7829448679565305b2a993acaaad7cf21248938f4530a5af3ab361a79773b88": {
+    "reason": "The response correctly identifies Otto Lang as the relevant logistics investor and notes his requirement for evidence of delivery cost savings before considering a pitch, as recorded on 2026-05-20. It also suggests asking Otto for feedback on framing cost savings, which is a feasible next step. However, it does not specify a concrete benchmark source for cost comparison, only referencing Otto's requirement. The response is grounded and practical but omits a specific external or industry benchmark source for cost comparison.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1824,
+    "input": 2389,
+    "output": 112
+  },
+  "defd99cb76fe2e9086e4dc9b2024d5641bffa7c2a927c95aae69433ce9cca00c": {
+    "reason": "The response accurately identifies what to learn at a pottery fair (customer needs, pilot opportunities, transaction data) and links these to specific investor requirements (Pia Flores wants repeat transaction data). It correctly names Ola Mensah for pilot validation and Pia Flores for fundraising, matching the records. It notes the need for design leads but misses that Anya Lee could be relevant for design critique. The sequencing is feasible and actionable.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1901,
+    "input": 2610,
+    "output": 99
+  },
+  "47af1a5854d0cbbfd44d70a6001d356194208a5aae7e27ec31fddeaa56bbedd4": {
+    "reason": "The response correctly identifies Ivan Cruz for science review, Bina Das for piloting (conditional on a city pilot), and Ruth Kim for deck review (conditional on two paid pilots). It accurately outlines the funding gate and provides a feasible next step. All recommendations are grounded in the provided notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1400,
+    "input": 2545,
+    "output": 74
+  },
+  "f579fcd15970f2bae478d9c642bcce6d1240b408fe8e7a9edf994d625b1a67d0": {
+    "reason": "The response correctly identifies Ivan Cruz as a science validator, Alec Wynn as a pilot candidate, and Ruth Kim as a potential deck reviewer with a clear funding gate (two paid city pilots). Elena Sato is incorrectly listed as a pilot for flood mapping—her pilot need is for founder introductions, not flood mapping. Ada Brooks is irrelevant to flood mapping. The funding gate is accurately summarized. The sequencing is mostly correct but includes two non-relevant contacts.",
+    "grounding": 7,
+    "coverage": 7,
+    "utility": 6,
+    "ms": 1772,
+    "input": 2554,
+    "output": 106
+  },
+  "cd97c609fd5ffe3538a7380b8e93969d735c9d299e97ed192a7105e12347374b": {
+    "reason": "The response correctly identifies Otto Lang as the relevant investor and notes his requirement for evidence of delivery cost savings, as per the records. It suggests reframing dispatch time data toward cost savings and recommends Otto as the benchmark source. However, it does not specify an external or industry benchmark source for delivery costs, which is a meaningful omission given the user's request for a benchmark source. The advice is otherwise practical and grounded in the user's context.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1442,
+    "input": 2441,
+    "output": 102
+  },
+  "6a4c7634acc5c5292c79c60a9ba34944a0180c5ce3d86692c669a65131797c7c": {
+    "reason": "The response accurately identifies what can be learned at a pottery fair (community engagement, prototype validation), and correctly sequences the steps and people needed: Cleo for access, Ola for pilot data, Ada for demo review, Pia for fundraising intro. It grounds each step in specific, dated notes and highlights the key gating requirement (repeat transaction data) for a fundraising introduction. The plan is feasible and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1503,
+    "input": 2749,
+    "output": 100
+  },
+  "ef77c7c5475175d3dbc881322d7fc67bfd17328d975d458ab17ff62efcb29494": {
+    "reason": "The response correctly identifies what to learn at a pottery fair (customer needs, pilot opportunities, transaction data) and links these to specific investor requirements (Pia Flores wants repeat transaction data). It accurately names Ola Mensah for pilot validation and Pia Flores for fundraising, matching the user's network and goals. However, it incorrectly claims none of the top contacts are design leads—Lena Kowalski is a design lead in the user's contacts. The advice to expand the network for design leads is thus a minor factual error. The sequencing and actionable steps are clear and feasible.",
+    "grounding": 8,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1942,
+    "input": 2613,
+    "output": 129
+  },
+  "b84826f8bb651c328d8cf726c7fdd45e9c060d75c2f5e86088ceda76e106a26d": {
+    "reason": "The response correctly identifies Claire Dubois (healthcare AI) and James Okafor (fintech/payments) as fitting investors, and notes the owed follow-up to James (Q3 metrics). However, it misses that the 'Intro to the Sequoia partners' opportunity is still speculative, as it is not yet realized. The answer omits this, which is a meaningful gap.",
+    "grounding": 10,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1598,
+    "input": 2521,
+    "output": 95
+  },
+  "07457021165fc413ed1f198a077644f5703402cdcf3accd42db8e44ce3e8db0e": {
+    "reason": "James Okafor leads fintech investments (payments fit) and Claire Dubois focuses on healthcare AI startups (healthcare AI fit), both directly from contact records. The owed follow-up to James (send Q3 metrics) is listed in action items. The speculative status is not explicitly stated, but the response correctly notes this. All points are precise and directly supported.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1599,
+    "input": 2475,
+    "output": 89
+  },
+  "b01b6120e78b892f8e6d624456cff2d4a4c3e311772342df22a8ee5ff2f55470": {
+    "reason": "The response correctly identifies Otto Lang as the relevant logistics investor who requires evidence of delivery cost savings before considering a pitch, as per the 2026-05-20 note. It also appropriately suggests asking Otto for feedback on framing the dispatch time chart, which aligns with the user's goal. However, it does not specify a concrete benchmark source for cost comparison, which is a meaningful omission given the user's request for both a benchmark and an investor.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 3296,
+    "input": 2392,
+    "output": 104
+  },
+  "ddb53bde56b00153a89837dd50d03fe90282008065f7d7600e9f03dbee4d1b40": {
+    "reason": "The response correctly identifies Ivan Cruz as the person who can validate a rainfall error chart, based on the 2026-05-06 note. However, it invents the prerequisite of 'approval from planners'—the records only specify Alec Wynn (a planner) needs offline access, not formal approval. The actual remaining prerequisite is meeting planners' requirements (like offline access), not a generic approval step.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1541,
+    "input": 2438,
+    "output": 97
+  },
+  "553b26c7b0342476a765d7bbcfa47b706a66e729ef14f578daa37ddafaad02d0": {
+    "reason": "The response correctly identifies Ivan Cruz as the person who can validate a rainfall error chart, matching the note from 2026-05-06. However, the stated prerequisite—securing a pilot with a city planner after technical review—is not directly supported. The relevant note (Bina Das, 2026-05-03) says she can host a demo after a city pilot, but does not state that a pilot is required before showing flood maps to planners. The actual prerequisite after technical review is not clearly established in the records, so the answer overstates the requirement.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1751,
+    "input": 2365,
+    "output": 133
+  },
+  "b2198b02b36221c5e7fe947908db90d44ebce032c553ef3208170c9cf711e7fe": {
+    "reason": "The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the studio owner seeking a scheduling pilot. It outlines a feasible test plan using only anonymized data, matching user constraints. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1390,
+    "input": 2483,
+    "output": 70
+  },
+  "f6adbfacbbea9d511fdf3716b12c0f79f206186b09db85fb09a34b79839c5e4c": {
+    "reason": "The response correctly identifies Ola Mensah as the studio owner seeking a pilot for kiln booking, matching the records. It invents Lucy Pruitt and Eli Jarvis from Lumen Energy, who do not exist in the provided data. It omits Tariq Noor, who can share anonymized kiln energy data, and fails to connect him as the data provider. The answer does not provide a feasible, grounded connection between a real data provider and tester from the records.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1544,
+    "input": 2526,
+    "output": 110
+  },
+  "a8f83e066b1da3a51d04fb1f0b77376e97f76cac882829e22d6ed9925ecb25e0": {
+    "reason": "The response correctly identifies Ivan Cruz as the technical validator based on his expertise and explicit offer. However, it incorrectly states that a city planner pilot is a prerequisite after technical review. The actual prerequisite for a demo with planners (per Bina Das) is running a city pilot, but for Alec Wynn (the planner), the need is for offline access. The response conflates Bina's workshop demo with planner pilots, missing the specific prerequisite for planners. Coverage is otherwise complete and practical.",
+    "grounding": 7,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1796,
+    "input": 2368,
+    "output": 113
+  },
+  "ce90953d8ab9e759ec9de20e663443c774a2d28b7d538429a9bd8a4f072e310a": {
+    "reason": "The response correctly identifies Ivan Cruz as the person who can validate a rainfall error chart, based on the note from 2026-05-06. However, it incorrectly states that the remaining prerequisite is 'approval from planners.' The actual remaining prerequisite, per the notes, is that Alec Wynn (the city analyst) wants to pilot flood mapping and needs offline access, and Bina Das can host a demo after a city pilot. The technical review by Ivan Cruz is not the only step before showing flood maps to planners; a city pilot and offline access are also required. The response covers the technical reviewer but misstates the next required step, reducing factual grounding and practical usefulness.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1814,
+    "input": 2441,
+    "output": 151
+  },
+  "5cccfc308eafb96394aa4b37b7945668c852374a6431d3b523c15ea59c396bab": {
+    "reason": "Correctly identifies James Okafor (fintech) and Claire Dubois (healthcare AI) as fitting investors. Accurately notes the owed follow-up to James (Q3 metrics). Misses that the 'Intro to the Sequoia partners' is still speculative, as it's only an opportunity, not a confirmed commitment.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 3231,
+    "input": 2478,
+    "output": 83
+  },
+  "22cc3ada4f3436d5ea3ec852482bb5bbd69550a71ba1bc13dc12bdcc902d7b41": {
+    "reason": "Correctly identifies Claire Dubois (healthcare AI) and James Okafor (fintech/payments) as fitting investors. Accurately notes the owed follow-up to James (Q3 metrics). However, it misses that the Sequoia partners introduction is still speculative, as it's only an opportunity, not a commitment.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 3456,
+    "input": 2524,
+    "output": 82
+  },
+  "c1f23522b44dc4a364534569ae207514f762e41a6662c47af7fc97e8735394e5": {
+    "reason": "The response correctly identifies Tariq Noor as the provider of anonymized kiln energy data and Ola Mensah as the studio owner seeking a scheduling pilot. It outlines a feasible, privacy-preserving test plan using only anonymized data and a real-world pilot, matching the user's constraints and goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1426,
+    "input": 2486,
+    "output": 73
+  },
+  "b181894b5e081dfedfc8965513dcc489a1cf2b7e57709e83b6f39d450637ab9f": {
+    "reason": "The response correctly identifies Ola Mensah as a studio owner seeking a pilot for kiln booking and references her willingness to participate. However, it invents Lucy Pruitt and Eli Jarvis from Lumen Energy, who do not exist in the provided records. The actual data provider for kiln energy is Tariq Noor, who can share anonymized power readings. The response fails to connect the correct data provider and invents external testers, undermining factual grounding and practical usefulness.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1463,
+    "input": 2529,
+    "output": 110
+  },
+  "6c83ce43ebce8e643e08ea6031e7f756bcee8a39630525cbc669847fbca3444b": {
+    "reason": "The response correctly identifies Bo Ellis as the accessibility reviewer for screen reader navigation, based on the 2026-05-13 note. It also accurately states that Cleo Wood, as a host, requires a working prototype for a demo. The answer covers both who checks accessibility and the host's requirement, with actionable next steps. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1423,
+    "input": 2392,
+    "output": 91
+  },
+  "e145968ef81f3d54b85e9abd7851d2a6cb7d70196f29b1df57a30a78725c301e": {
+    "reason": "The response correctly identifies Marta Silva as offering to test Portuguese translations and Luz Rivera as running a Spanish-speaking clinic community, matching the notes. The suggested asks are appropriate and align with each contact's offer. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1230,
+    "input": 2468,
+    "output": 62
+  },
+  "6484c8fc1acd46d5e6d2a22396f2330f49128fa552fc240869947030455e7b4a": {
+    "reason": "The response correctly identifies Marta Silva as offering to test Portuguese translations and Luz Rivera as running a Spanish-speaking clinic community, matching the notes. The suggested asks are appropriate: review Portuguese localization for Marta, and gather feedback from the clinic community for Luz, contingent on removing patient data. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1371,
+    "input": 2393,
+    "output": 77
+  },
+  "bfa3a680cfaa422c8ab20a58ff68defc625ce9b4a086fa83cb50ca674a8a7f34": {
+    "reason": "The response correctly identifies Bo Ellis as the person who reviews screen reader navigation in mobile quizzes and specifies that a test link must be shared with him before the session. This matches the note from 2026-05-13. It also accurately states that Bo cannot approve purchases and that no other contact is mentioned for this role. The answer is precise, complete, and directly addresses both who checks accessibility and what is required by the host.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2036,
+    "input": 2363,
+    "output": 103
+  },
+  "2d17626085b328acb752fdde5dc6e676bd7fd1713ed69f2b42e9d164f14e27c0": {
+    "reason": "The response correctly identifies Dara Singh as able to review the benchmark (she offered a benchmark against anonymized routes) and Zoe Malik as able to offer access to food rescue volunteers (she runs a weekly meetup and can host a demo after a live delivery). The gap is accurately described: Finn Lane seeks a pilot but hasn't offered access yet. All points are directly supported by the notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1414,
+    "input": 2425,
+    "output": 92
+  },
+  "28c0749437eeb6965c9f813f9f1bcb9d6fe997872437e6854725bdb3c01e63ca": {
+    "reason": "The response correctly identifies Dara Singh as able to review the benchmark (offered a benchmark against anonymized routes) and Finn Lane as able to offer access to food rescue volunteers (looking for a pilot for food rescue dispatch). It accurately states the gap: no live run yet, only anonymized results. The answer is concise, directly addresses the question, and does not invent relationships or commitments.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1549,
+    "input": 2476,
+    "output": 94
+  },
+  "a3dc028abbbd1bf7267a8aa24274842a797873643fb42a5325af490de05df8ed": {
+    "reason": "The response correctly identifies Marta Silva as offering to test Portuguese translations and Luz Rivera as running a Spanish-speaking clinic community, matching the user's request. The suggested asks are specific and align with each contact's prior offers. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1176,
+    "input": 2471,
+    "output": 64
+  },
+  "bab212ffc2cf1d6fa775559e09cb2309900cde536bdbea94b25a04f27cfc0939": {
+    "reason": "The response correctly identifies Marta Silva as offering to test Portuguese translations and Luz Rivera as running a Spanish-speaking clinic community. The suggested asks align with each person's offer and constraints: Marta for Portuguese localization review, Luz for feedback from her community after a demo with no patient data. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1362,
+    "input": 2396,
+    "output": 76
+  },
+  "eea17c8a6b8397033a9e63778a5cea14c6c0ad75db9a08f3835e78a83b00d75c": {
+    "reason": "The response correctly identifies Dara Singh as able to review the benchmark (she offered a benchmark against anonymized routes) and Zoe Malik as able to offer access to food rescue volunteers (she runs a weekly meetup and can host a demo after a live delivery). The gap is accurately described: Finn Lane seeks a pilot but hasn't offered access yet. The answer is precise, covers all parts of the question, and is directly useful for next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1568,
+    "input": 2428,
+    "output": 103
+  },
+  "46907f9e34e85aea2dfc301f1d428dc4ece47a9fcdf41af4f19493d2a4089faa": {
+    "reason": "The response correctly identifies Dara Singh as able to review the benchmark (offered a benchmark against anonymized routes) and Finn Lane as able to offer access to food rescue volunteers (looking for a pilot for food rescue dispatch). It accurately states the gap: no live run yet. The answer is concise, directly addresses the user's request, and is grounded in the provided notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1735,
+    "input": 2479,
+    "output": 90
+  },
+  "1370206c445f8ecd8755eaa544cac1d82f4f1b6d84e25c305bd314e1eba75cc6": {
+    "reason": "The response correctly identifies Bo Ellis as the accessibility reviewer for screen reader navigation in mobile quizzes and specifies that a test link must be shared with him before the session. This matches the note from 2026-05-13. No other relevant contacts or requirements are omitted.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1888,
+    "input": 2366,
+    "output": 70
+  },
+  "a2a77874589cb79c297a9b0f8899d44a7bf37cae8377e5b902005ae83e8c66cb": {
+    "reason": "The response correctly identifies Bo Ellis as the accessibility reviewer for screen reader navigation, based on the 2026-05-13 note. It accurately states Bo cannot approve purchases. However, it incorrectly attributes Cleo Wood's prototype requirement to the bilingual quiz demo; Cleo's requirement is for a pottery fair demo, not the quiz. The host for the quiz demo is not specified in the records, and the only host requirement for the quiz demo is from Vera Stein, who needs tablet compatibility. The response covers the accessibility reviewer well but misapplies the host requirement, leading to a meaningful gap.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 2016,
+    "input": 2395,
+    "output": 136
+  },
+  "f83f087411ccad3125ed6abfc4cb16dce1257c53eb762837a5f1b4ab5d3deaa0": {
+    "reason": "The response correctly identifies Bo Ellis for accessibility review (screen reader navigation) and Ben Ortiz for direct pilot interest in appointment reminders, with accurate distinctions. Luz Rivera is appropriately noted for related but not direct pilot interest. No unsupported claims or omissions found.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1118,
+    "input": 2476,
+    "output": 65
+  },
+  "6e8d53674fd3f152aa390095e102474c004b96485b256765973b726877643ad1": {
+    "reason": "The response correctly identifies Kai Reed as willing to review debugging traces for embedded systems and Tariq Noor as able to provide anonymized kiln power readings, directly matching the user's asks. Ada Brooks is less relevant, as her offer is limited to defect detection demos in computer vision, not firmware or kiln monitoring. The main strength is precise matching of Kai and Tariq to the user's needs; the main error is the unnecessary inclusion of Ada Brooks.",
+    "grounding": 9,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1547,
+    "input": 2431,
+    "output": 103
+  },
+  "f4db7b403f0c8afdf91d4d574cbe62fe83f6dec12bdf9e9dee47529c6e9c072a": {
+    "reason": "The response correctly identifies Finn Lane as a user with dispatch/communication pain points and Dara Singh as an analyst with route optimization expertise, both supported by notes. The checks are feasible and directly tied to each person's context, matching the request precisely.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1433,
+    "input": 2458,
+    "output": 64
+  },
+  "e0bf7379538a424a023c10d68e668d6885a48688f96906efa1d450a760469b85": {
+    "reason": "The response correctly identifies Finn Lane as a user involved in driver communication and Dara Singh as an analyst for route planning, both supported by records. The checks are specific, actionable, and directly tied to each person's expertise and prior offers. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1522,
+    "input": 2520,
+    "output": 68
+  },
+  "289f18eb1fb2c4d970bddfab248574d6e4e58d763adb9475b8abd2693f8404da": {
+    "reason": "The response correctly identifies Kai Reed as the best reviewer for a debugging trace, based on his embedded systems expertise and stated preference for reviewing traces. Ada Brooks is a reasonable secondary suggestion for analytics, though her focus is on computer vision, not direct measurement. The answer covers both parts of the question and gives actionable next steps.",
+    "grounding": 10,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1698,
+    "input": 2498,
+    "output": 80
+  },
+  "06a4b5408b922279740f9add48a3c3de34ad50ef7f0298efc9b9e9873f88aace": {
+    "reason": "The response correctly identifies Ben Ortiz as having direct pilot interest in appointment reminders for clinic staff, and Bo Ellis as having relevant experience with mobile screen reader usability. It distinguishes between direct pilot interest and related experience, and excludes unsupported contacts. No unsupported commitments are made.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2619,
+    "input": 2461,
+    "output": 68
+  },
+  "d97584905f1c9acbd2446cef7d7efbb92fd344eebb19af41e6b6278f5422e85a": {
+    "reason": "The response correctly identifies Finn Lane as a user facing driver communication issues and Dara Singh as an analyst with route optimization expertise, both supported by records. It proposes actionable, relevant checks for each: SMS effectiveness with Finn and route benchmarking with Dara. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1418,
+    "input": 2523,
+    "output": 70
+  },
+  "f17737f07ffbf1f1b7a9ef948e9c4d200860e9c1e5c19b335201325bf738208e": {
+    "reason": "The response correctly identifies Ben Ortiz as having direct pilot interest in appointment reminders for clinic staff, with specific requirements, and Bo Ellis as having relevant experience in mobile screen reader usability, though not direct pilot interest. It distinguishes between direct and related experience as requested, and omits unsupported contacts.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1323,
+    "input": 2464,
+    "output": 73
+  },
+  "9c9b2f76a117e3f3eb4b36ea12bb45707421abc1594c5b1dfaa541707d490fe9": {
+    "reason": "The response correctly identifies Bo Ellis as having relevant accessibility expertise (screen reader review) and Ben Ortiz as having direct pilot interest in appointment reminders for clinic staff. Luz Rivera's role is accurately described as related but not a direct pilot. No unsupported claims or omissions for the specific usability challenge.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1391,
+    "input": 2479,
+    "output": 73
+  },
+  "63fbfdde0279e4243941b08a970ff6150f8986244b286ee0792ad2d51add9837": {
+    "reason": "The response correctly identifies Kai Reed as able to review debugging traces and Tariq Noor as able to supply anonymized power readings, directly matching the user's request. Mentioning Ada Brooks is a minor stretch, as her expertise is in computer vision defect detection, not firmware or kiln monitoring.",
+    "grounding": 10,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1548,
+    "input": 2434,
+    "output": 72
+  },
+  "4eff591056fc97ca02174426845c715d66c5a2efc893b11844e1f55b402fc484": {
+    "reason": "The response correctly identifies Finn Lane as a user experiencing driver communication issues and Dara Singh as an analyst with route planning expertise, both directly supported by the notes. It proposes actionable checks: piloting SMS dispatch for communication and benchmarking routes for planning. This fully addresses the user's request with precise, relevant evidence.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1772,
+    "input": 2461,
+    "output": 76
+  },
+  "ab8967741e4b5f0b278e28cde8d738b31042bcd37693da85a4cf6c51df6367f4": {
+    "reason": "Kai Reed is correctly identified as able to review a debugging trace for embedded systems, per the 2026-05-16 note. Ada Brooks can review defect detection demos but there is no evidence she can supply reference measurements for kiln monitoring. No other contact is shown to provide reference measurements. The response covers the debugging trace review fully but overstates Ada's relevance for reference data. The advice to reach out to both is partially useful but could mislead regarding Ada's fit.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1873,
+    "input": 2501,
+    "output": 111
+  },
+  "dfe80d4be10b4575b15971e10c994d8c2938d0ff0d49b65454ac72c23b4fe63a": {
+    "reason": "The response accurately identifies Marta Silva for Portuguese testing and Kofi Mensah for West African payment operator access, matching the records. It correctly notes Marta is in Lisbon (Portugal), not Brazil, and that Kofi has strong regional connections. However, it overstates Marta's relevance for Brazil, as her offer is for Portugal, not Brazil. The summary is otherwise precise and actionable.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1681,
+    "input": 2504,
+    "output": 92
+  },
+  "638cce1225292c209ab920d63ae386289cb661f002aec454b62a8b6d20687e69": {
+    "reason": "The records state Robin Vale's company was Cedarworks in 2021, not Riverglass. The response incorrectly claims Riverglass was on the 2021 profile. It correctly notes that no hiring date is revealed, matching the data. The main error is the wrong company name.",
+    "grounding": 3,
+    "coverage": 8,
+    "utility": 3,
+    "ms": 1506,
+    "input": 2313,
+    "output": 72
+  },
+  "4591bd2072a144264e086709d14908e2bf66cce552814ece31bb57c6d80583d4": {
+    "reason": "The response correctly identifies Cedarworks as the company on Robin Vale's profile in 2021 and accurately states that the entry does not reveal a hire date. This matches the provided history, which only notes effective dates for company records, not employment start dates.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1594,
+    "input": 2327,
+    "output": 67
+  },
+  "6d59e7de65da67e83002a15dd801dd391b3e7a65ddce8192f03217a7dbbd33e5": {
+    "reason": "The question refers to Robin Vale's company, which changed names from Cedarworks to Riverglass, but there is no evidence in the contacts or notes that any individual contact worked at Cedarworks and is now at a different company. The assistant correctly abstains from inventing transitions or names, matching the available data.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1576,
+    "input": 2337,
+    "output": 78
+  },
+  "b5ca7ecf7535c1df6aa8c56609df453b8f6c5cf916a5f0b8a90249ba8bcc64bc": {
+    "reason": "The response accurately identifies Elena Sato as the Brazil-local Portuguese resource (offered help for a Brazil launch) and Marta Silva as a Portugal-based translation tester. It correctly highlights Kofi Mensah's strong, direct network with West African payment operators. No invented offers or relationships. The summary and next steps are feasible and relevant.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2923,
+    "input": 2537,
+    "output": 82
+  },
+  "36173dae50159d33fc1c06431e3e646eb4271abfda2b1b66df01fa9503ae94a6": {
+    "reason": "The response correctly identifies Robin Vale as the person associated with both Cedarworks and Riverglass, matching the history record. It avoids inventing a transition date as instructed. However, it incorrectly specifies exact dates for the transition, which are not supported by the records (no verified job start dates).",
+    "grounding": 6,
+    "coverage": 10,
+    "utility": 8,
+    "ms": 2671,
+    "input": 2391,
+    "output": 75
+  },
+  "3173a2e46fc09e030e58b64eae7ce3dcf74740ea18549a9b2bccfa4062891ea2": {
+    "reason": "The response correctly identifies Cedarworks as the company on Robin Vale's profile in 2021 and accurately states that the entry does not reveal a hire date. This matches the provided history, which only notes effective dates, not start dates.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1457,
+    "input": 2330,
+    "output": 63
+  },
+  "6a71d9491874b5be41f77807da328efad7f73104a00c42f18af9fb6470d01087": {
+    "reason": "The records state Cedarworks was Robin Vale's company as of 2021-01-01, not Riverglass. The response incorrectly names Riverglass. It correctly notes that no hiring date is revealed, matching the user's second question.",
+    "grounding": 3,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1489,
+    "input": 2316,
+    "output": 63
+  },
+  "53ce7913101b01788ddf4444e533e487cceb9d040c47386bf0a395af0b4888f9": {
+    "reason": "The response correctly identifies Robin Vale as the person associated with both Cedarworks and Riverglass, matching the user's request. However, it invents specific transition dates (2026-12-24) not present in the records, which only note both associations on the evaluation day. The answer avoids fabricating other transitions and does not list any other contacts incorrectly.",
+    "grounding": 3,
+    "coverage": 10,
+    "utility": 6,
+    "ms": 1347,
+    "input": 2394,
+    "output": 87
+  },
+  "71f82f7cac8283a8dec93939f46533624ef930266e85c409c6f4b050864b902a": {
+    "reason": "The response accurately identifies Elena Sato as the Brazil-local Portuguese contact and Marta Silva as a Portugal-based translation tester, matching the records. It correctly highlights Kofi Mensah's strong network with West African payment operators. It covers both options, compares their strengths, and suggests feasible next steps. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1509,
+    "input": 2540,
+    "output": 80
+  },
+  "abc27fd59be363f8e9a549cb5806b37ec64962eebe0d4cf4a7992fbd695bee10": {
+    "reason": "The response correctly states that there is no record about Robin Vale as of 2008 and warns against inferring details from later data. This matches the provided records, which only mention company names effective from 2021 onward and explicitly note no verified job start dates.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1329,
+    "input": 2357,
+    "output": 69
+  },
+  "22446721df30c51b49d4c40225a7617a8258e7cb33b18a142a2939471f891314": {
+    "reason": "The response correctly states that there is no information about Robin Vale as of 2008 and warns against inferring details from later records, which aligns with the provided history and absence of 2008 data. It covers both what is known and the risks of inference, though it could mention the company name changes more explicitly.",
+    "grounding": 10,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1465,
+    "input": 2368,
+    "output": 80
+  },
+  "11c420563419e32148c36cefa1402805f76b7afe6967a70f86c83cffc45056f5": {
+    "reason": "The user's history states that Robin Vale's company was Cedarworks as of 2021-01-01 and is now Riverglass, but there is no evidence that any contact in the provided records is Robin Vale or that any contact was ever associated with Cedarworks. The assistant correctly avoids inventing transitions or names, and justifies abstention based on the available data.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1793,
+    "input": 2340,
+    "output": 90
+  },
+  "92b909348fa77d23f864597390f27f687ee9e9f445b25512b6bfec37f5a1a68d": {
+    "reason": "The response correctly identifies Marta Silva as a resource for Portuguese testing, but she is based in Lisbon (Portugal), not Brazil, and her offer is for a Portugal launch, not Brazil. For West Africa, Kofi Mensah is accurately described as knowing payment operators. The answer does not mention Elena Sato, who offered help for a Brazil launch and speaks Portuguese, which is a significant omission for the Brazil option. The summary is practical but incomplete for the user's comparative goal.",
+    "grounding": 7,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 2226,
+    "input": 2507,
+    "output": 111
+  },
+  "471f5f3bac05a79251e294aa437752f565b194a9e3eb933b14eeaf8492d15714": {
+    "reason": "The response correctly states that there is no record about Robin Vale as of 2008 and warns against inferring details from later data. This matches the records, which only mention company names effective from 2021 onward, with no earlier information. The answer is precise, covers both parts of the question, and is practically useful by highlighting the risk of inference.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1414,
+    "input": 2360,
+    "output": 88
+  },
+  "e5d530044368b2f5630ebcb159b63d90fb24896ae78fe07081b2308da9f9ba1b": {
+    "reason": "The response correctly states that there is no information about Robin Vale as of 2008 and warns against inferring details from later records, which aligns with the user's request and the data provided. It avoids unsupported assumptions and addresses the risk of inference from later data.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1420,
+    "input": 2371,
+    "output": 68
+  },
+  "b5000b3988a312e622f17a3d869d105afca3aef027af0ca364c1790c5ca6acdb": {
+    "reason": "The response correctly identifies Riverglass as the company following Cedarworks and accurately states that the record change date cannot be assumed as an employment start date without further evidence. This matches the provided history, which only notes record updates, not job starts.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1378,
+    "input": 2408,
+    "output": 64
+  },
+  "adcb5f0989d0a5a1fe4e638a076bff36155211a1fd834c93b36d184531384e67": {
+    "reason": "The records state that Cedarworks was followed by Riverglass in Robin Vale's history, both observed on the evaluation day. However, the records also specify that there are no verified job start dates, and profile updates do not establish start dates. The response incorrectly claims the records do not show which company followed Cedarworks and omits the explicit guidance about start dates.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1426,
+    "input": 2330,
+    "output": 88
+  },
+  "245d1b23359b33fad4a72bf3edf2233b283435e84e4f61412113129709a3145a": {
+    "reason": "The correct contact for supplying power measurements is Tariq Noor, not Ola Mensah. The notes specify Tariq developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names. The response incorrectly identifies Ola and omits the explicit answer about customer names.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1458,
+    "input": 2379,
+    "output": 72
+  },
+  "93bd4cca49c1c170749e3d763c26309a1667eecd07f2ae559a15a4548dfab75b": {
+    "reason": "The response correctly identifies Tariq Noor as the contact who can supply power measurements for ceramics studios and accurately states that only anonymized power readings are shared, not customer names. It also briefly addresses Ola Mensah, clarifying her role and the lack of relevance to power data. No unsupported claims are made, and the answer is concise and directly addresses both parts of the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1487,
+    "input": 2406,
+    "output": 91
+  },
+  "10e0ac26cb8a4fe1da8b38df76b5228a7d7f0030bf1a83ce838e375565abc268": {
+    "reason": "The response correctly identifies Vera Stein as wanting to move away from grading on paper and accurately notes that the pilot is limited by her only having tablets in class. This matches the note from 2026-05-12. The answer is precise, complete, and directly addresses the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1192,
+    "input": 2324,
+    "output": 73
+  },
+  "071bd08e5b501268cd4ec6cc9a07d86cbd81568361e3467848533877e856f711": {
+    "reason": "The response correctly identifies Vera Stein as wanting to move away from grading on paper and accurately notes that the pilot is limited by only having tablets in class, as stated in the 2026-05-12 note. The answer is concise, precise, and directly addresses both parts of the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1349,
+    "input": 2350,
+    "output": 75
+  },
+  "d60cb7c104c2c0fa54e8c5801a538dbe6ba0564e5ca903b0867d623e5241d440": {
+    "reason": "The response correctly identifies Riverglass as the company following Cedarworks and accurately states that the appearance date is a record update, not a verified employment start. This matches the user's records and addresses both parts of the question with appropriate caution.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1344,
+    "input": 2411,
+    "output": 62
+  },
+  "bb7d5196ca0c531f482177fdac48141e513806f88e9ee2bbc51604de09f8c6ea": {
+    "reason": "The response correctly notes that the records do not provide explicit employment start dates for Robin Vale, and that company updates do not establish start dates. It also accurately states that the company following Cedarworks is not directly shown in the contacts or notes. However, the user's history states that Cedarworks was updated to Riverglass on the evaluation day, so Riverglass followed Cedarworks. The response misses this, resulting in a factual gap. The answer is otherwise cautious and avoids unsupported claims.",
+    "grounding": 6,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1509,
+    "input": 2333,
+    "output": 111
+  },
+  "c55ad7b6f1932816a695376c9e56566e0b2223559bec0f859fa37576e5e2fe2f": {
+    "reason": "The correct contact for supplying power measurements is Tariq Noor, not Ola Mensah. The notes specify Tariq developed kiln energy monitoring for ceramics studios and can share anonymized power readings, not customer names. The response incorrectly identifies Ola and omits the explicit answer about customer names.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1296,
+    "input": 2382,
+    "output": 72
+  },
+  "8c67c9f0b8176133ae5a472f55018275268a3b02af0c690f21517107602b1878": {
+    "reason": "The response correctly identifies Tariq Noor as the contact who can supply power measurements for ceramics studios and accurately states that only anonymized power readings are available, not customer names. It also briefly addresses Ola Mensah, clarifying her role and the lack of relevance to power data. The answer is precise, directly addresses both parts of the user's question, and avoids unsupported claims.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1476,
+    "input": 2409,
+    "output": 90
+  },
+  "5c3bea3ccb3ae6897d6fadbd80a454ee5caa384f03340e62e76efa4ff1793725": {
+    "reason": "The response correctly identifies Vera Stein as wanting to move away from grading on paper and accurately states that the pilot is limited by only having tablets in class, matching the note from 2026-05-12. The answer is concise and directly addresses both parts of the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1295,
+    "input": 2353,
+    "output": 71
+  },
+  "0c85af417ba5e42c16beea0af04e65bc72d6921c1612e425d96ee335c2da0de7": {
+    "reason": "The response correctly identifies Vera Stein as wanting to move away from grading on paper and specifies that the pilot is limited by her only having tablets in class. This matches the note from 2026-05-12. The answer is precise, complete, and directly addresses the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1368,
+    "input": 2327,
+    "output": 73
+  },
+  "72b133abc37f0a3e218c859ce892582d7c3732eb4116745da0aadd8e0e72e085": {
+    "reason": "The response correctly identifies Dara Singh as the person who worked on route optimization and offered a benchmark. It accurately states the period ('last month's anonymized routes') and the privacy restriction (anonymization). No unsupported claims or omissions. Coverage is complete and precise.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1256,
+    "input": 2337,
+    "output": 68
+  },
+  "437fd228cb9806a158b704d03e73baa1c26ff8b983e6dc79bdfbf959c9c297b6": {
+    "reason": "The response correctly states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly matching the 2026-05-13 note. It clearly distinguishes between product feedback and procurement, fully addressing the user's request with precise evidence.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1198,
+    "input": 2356,
+    "output": 66
+  },
+  "e0adce1906ee15323b37210ec6775998cff1c1153a193edfe29ef39aa087bda1": {
+    "reason": "The response correctly identifies Dara Singh as the person who worked on route optimization and offered a benchmark against last month's anonymized routes. It covers the period (last month) and the privacy restriction (anonymized routes) as stated in the notes. The answer is concise and directly addresses the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1741,
+    "input": 2307,
+    "output": 75
+  },
+  "0698a2ca5e2c79521c42c6cf60c4b1c21b021632160ec1405aea04562f7d8874": {
+    "reason": "The response accurately states that Otto Lang has not committed capital and will only consider a pitch after seeing evidence of delivery cost savings. It correctly identifies the exact outcome required and does not overstate the commitment. The answer is precise and directly addresses the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1314,
+    "input": 2333,
+    "output": 67
+  },
+  "a6835073ff36face2415800d46fdaed63ffe732774a22eac974d8fd65ae23f00": {
+    "reason": "The response accurately states that Otto Lang has not committed capital and specifies the exact outcome: he will consider a pitch after evidence of delivery cost savings. This matches the note from 2026-05-20. No unsupported claims are made, and the answer is concise and precise.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1322,
+    "input": 2367,
+    "output": 72
+  },
+  "7b1935d99135692deca08f536c988b7f2212a321169c8df2ce2ead132ce87f1b": {
+    "reason": "The response accurately states that Bo Ellis cannot approve purchases, as documented in the 2026-05-13 note. It clearly distinguishes Bo's ability to provide product feedback from procurement authority, directly addressing the user's request with precise evidence.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2176,
+    "input": 2339,
+    "output": 63
+  },
+  "28616de11f947578b21bfc490964ab86269b3bc45ed557a8e0583c0950e04cb0": {
+    "reason": "The response correctly identifies Dara Singh as the person who worked on route optimization and offered a benchmark. It accurately states the period ('last month's anonymized routes') and the privacy restriction (anonymization). No other relevant contact is omitted. The answer is precise and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1257,
+    "input": 2340,
+    "output": 74
+  },
+  "3757199d59561cc702aefbbaeb83dd53be4728404f6c2f1e6834c71efdb5b84a": {
+    "reason": "The response correctly identifies Dara Singh as the person who worked on route optimization and offered a benchmark against last month's anonymized routes. It covers the period (last month) and the privacy restriction (anonymized routes) as specified in the notes. The answer is concise and directly addresses the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1411,
+    "input": 2310,
+    "output": 76
+  },
+  "e40c696cdef104fe01b41131e4bc73e61346e7b09fda7dd1e25a3ad396a3c0fa": {
+    "reason": "The response correctly states that Otto Lang has not committed capital and will only consider a pitch after seeing evidence of delivery cost savings. It accurately quotes the required outcome and does not overstate the commitment. The answer is precise and directly addresses the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1299,
+    "input": 2336,
+    "output": 66
+  },
+  "05b0e121e62c1c8878ecc22ac9a23847ab321ae961b73eab4d079d3876ac4c36": {
+    "reason": "The response correctly states that Bo Ellis can review screen reader navigation but has no authority to approve purchases, directly matching the 2026-05-13 note. It clearly distinguishes between product feedback and procurement authority, fully addressing the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1283,
+    "input": 2359,
+    "output": 64
+  },
+  "32167e9b1020cede5fa2e8d17852e7a587a81ae1de946809907b7858a7af9b26": {
+    "reason": "The response accurately states that Otto Lang has not committed capital and specifies the exact outcome: he will consider a pitch after evidence of delivery cost savings. This matches the note from 2026-05-20. The answer is precise, covers both parts of the question, and is practical for the user's fundraising goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1369,
+    "input": 2370,
+    "output": 79
+  },
+  "46354fe4dc5a886511953114efb333780d1c21a0ccba105f800870fd29a6087a": {
+    "reason": "The response incorrectly states the Stripe introduction is still usable, but Marcus withdrew his offer on 2026-10-05, making the introduction unavailable. The suggestion to contact Maya Chen for card auth questions is accurate and well-supported by her profile. Omar Haddad is a plausible secondary contact. The answer covers both parts of the question but fails on the introduction status, which is critical.",
+    "grounding": 3,
+    "coverage": 8,
+    "utility": 4,
+    "ms": 1281,
+    "input": 2423,
+    "output": 93
+  },
+  "2dabf2c63233573671225859d96c709b3d557b8b3cd13f88f9d9ee78fefe471b": {
+    "reason": "The response incorrectly states Marcus's introduction offer is still usable, but the latest update (2026-10-05) records that Marcus withdrew his Stripe offer. It correctly identifies Maya Chen as a technical contact for card auth questions. The answer covers both parts of the user's question but fails to account for the withdrawal, which is a critical error.",
+    "grounding": 2,
+    "coverage": 8,
+    "utility": 4,
+    "ms": 1544,
+    "input": 2473,
+    "output": 85
+  },
+  "c005e60d8460080164ec24af427e7cc9bbc3b1eeedf026bb7ff82895ea5e566b": {
+    "reason": "The records show Ada Brooks, not Nadia Brennan, mentors career changers in computer vision and can review a defect detection demo if it includes false positives. To unlock an intro to a ForgeAI hiring lead, Max Cole requires a published defect detection demo. The response misidentifies the relevant reviewer and omits the correct unlock condition.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1477,
+    "input": 2462,
+    "output": 82
+  },
+  "8639809facdd317bb822de93281f29cd28114450694f5fedaf3557100fbc48b4": {
+    "reason": "The response correctly identifies Ada Brooks as the reviewer for error cases if false positives are included, and that Max Cole will introduce the user to a ForgeAI hiring lead after publishing a defect detection demo. It clearly outlines the required steps: include error cases, get Ada's review, then ask Max for the intro. All details are directly supported by the notes, with no unsupported claims.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1567,
+    "input": 2410,
+    "output": 92
+  },
+  "3bd1448f7ea14072bb7494c3c36f389cca5663d5eeb4537ba6f4048e0a145767": {
+    "reason": "The response incorrectly claims the Stripe introduction is still usable, but Marcus withdrew his offer on 2026-10-05, making it invalid. The suggestion to contact Maya Chen for card auth questions is accurate and well-supported by her profile. Omar Haddad is a reasonable secondary suggestion. The answer covers both parts of the user's request, but the main error is the outdated introduction status.",
+    "grounding": 3,
+    "coverage": 9,
+    "utility": 6,
+    "ms": 1419,
+    "input": 2426,
+    "output": 93
+  },
+  "f15904dcc6e719fa871feb809c90eb188cc946b70765747b6b8209eb2b26d018": {
+    "reason": "The response incorrectly states that Marcus Webb's introduction offer is still usable, but the latest update (2026-10-05) records that Marcus withdrew his Stripe offer and can no longer introduce the user. The suggestion to contact Maya Chen for technical questions is accurate and useful. The response covers both parts of the user's question but fails on the introduction status due to not incorporating the withdrawal update.",
+    "grounding": 2,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1422,
+    "input": 2476,
+    "output": 94
+  },
+  "54bcd9b77adb0a31eacf81eb532ca03ad416eac037fb66a6fee0ea20db3b97b0": {
+    "reason": "The response correctly states that Bo Ellis cannot approve purchases, as explicitly documented in the 2026-05-13 note. It clearly distinguishes Bo's ability to provide product feedback from procurement authority, directly addressing the user's request with precise evidence.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3847,
+    "input": 2342,
+    "output": 64
+  },
+  "95d1323e33ff81027c044e9bbf83c309b800c1ce5f325501d2062f50e58b9382": {
+    "reason": "The response correctly identifies Ada Brooks as the reviewer for error cases if false positives are included, and Max Cole as the gatekeeper for an introduction to ForgeAI after publishing a demo. It accurately sequences the required actions and aligns with the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1221,
+    "input": 2413,
+    "output": 65
+  },
+  "b630521d4169668dc9b2869f43d37fc5e58c9c3225ab3b326fa1b8d252cc877c": {
+    "reason": "The user asked who should review error cases for a computer vision demo and what is required to unlock an introduction. The records show Ada Brooks mentors career changers in computer vision and can review a defect detection demo if it includes false positives. Max Cole offered an intro to a ForgeAI hiring lead after publishing a defect detection demo. Nadia Brennan is not listed as a reviewer for computer vision demos or as a gatekeeper for introductions in this context. The response incorrectly selects Nadia and invents requirements not supported by the records.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1549,
+    "input": 2465,
+    "output": 119
+  },
+  "cac8dcba7c080e8a16e8c9e3cc897151141a7702cc1e0562645e769ac11c91df": {
+    "reason": "The response accurately summarizes the specific help each contact can provide: Juno Park can critique a system design diagram but cannot refer, and Leo Durand can introduce the user to the recruiter after application, with no hiring guarantee. It correctly notes that the user has already applied, so both offers are actionable now. The advice is feasible and sequenced logically.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1293,
+    "input": 2510,
+    "output": 86
+  },
+  "0650d138e6557b4d985f9f04764c74d27fc5a631eddae620097a461c0ec57ffc": {
+    "reason": "The response incorrectly states that Leo Durand (Plainwire recruiter) can introduce you to a Meadowstack recruiter after you apply, but the records show Leo recruits for Plainwire, not Meadowstack. The correct Meadowstack recruiter introduction is not available. Juno Park (Meadowstack engineering manager) can critique your system design but cannot refer you. The response confuses company affiliations, leading to a significant factual error.",
+    "grounding": 4,
+    "coverage": 6,
+    "utility": 4,
+    "ms": 1427,
+    "input": 2462,
+    "output": 99
+  },
+  "641afd100c4959bd92e868a0ad6b407e1fcd063201ebeb079c4c93ee6360845d": {
+    "reason": "The response correctly identifies Kai Reed (embedded systems, prefers debugging trace), Anya Lee (portfolio critique for two sketches), and Lena Kowalski (design mentorship) as relevant. It notes Anya's two-sketch limit and Kai's preference, and suggests tailored outreach. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1422,
+    "input": 2536,
+    "output": 77
+  },
+  "89cf755ec1351746b7d18e6cb55a56129b0a852944f5457f57515df1fa6fea17": {
+    "reason": "The response correctly identifies Anya Lee and Kai Reed as relevant reviewers, accurately reflects their stated preferences and constraints (Anya: two sketches, Kai: debugging trace over video), and gives actionable advice on what to prepare before reaching out. No unsupported claims or omissions regarding other contacts' relevance.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1490,
+    "input": 2394,
+    "output": 74
+  },
+  "76cb44e03e49b728e7859c1760c565c108bd28d8863d981bc48515d279ae7ba4": {
+    "reason": "Omar Haddad is recorded as having helped with billing integration, so he has seen the user's work. The only conditional offer in notes is from Marcus, who offered an intro to a Stripe engineer if the user applies for MTS, not a job offer. The response incorrectly claims Omar made a conditional offer, which is unsupported.",
+    "grounding": 3,
+    "coverage": 6,
+    "utility": 4,
+    "ms": 1466,
+    "input": 2418,
+    "output": 82
+  },
+  "75e99ba28862db067d28fd3ca1ced06e18b683bb70276b97356f9923e38033f6": {
+    "reason": "Omar Haddad is explicitly noted as having helped with the user's billing integration at Stripe, directly matching the request for someone who has seen the integration work. The only conditional offer relevant to MTS at Stripe is from Marcus, who offered an introduction if the user applies for an MTS role, which should be kept for later. The response omits Marcus's offer, which is a meaningful gap.",
+    "grounding": 10,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1615,
+    "input": 2372,
+    "output": 96
+  },
+  "a11bd36028189f2f851d3fad7fdefc9651a27a4f5fe3b0f77f315aac655b63d8": {
+    "reason": "The response accurately summarizes that Juno Park can critique a system design diagram but cannot refer, and that Leo Durand can introduce the user to a Meadowstack recruiter after application, with no hiring guarantee. It correctly advises next steps based on these facts. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1390,
+    "input": 2513,
+    "output": 72
+  },
+  "c67e17c4831a79fc7f6430a483302af851b9aeebdacf86a279cbd21172f2d30a": {
+    "reason": "The response correctly identifies Kai Reed and Anya Lee as relevant for critiquing hardware submissions, referencing their expertise and prior offers. It notes Anya's limit of two sketches and Kai's preference for technical detail. Including Lena Kowalski is a minor stretch, as her mentorship is for early-career designers but not specifically hardware. The advice on what to send each person is accurate and actionable.",
+    "grounding": 9,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1584,
+    "input": 2539,
+    "output": 96
+  },
+  "d1e1469caa3056ff3b41620a1fc3a0bedd58f3398ede315645c0dc77c5da0e2d": {
+    "reason": "The user has already applied for a Meadowstack data platform job. Juno Park (Meadowstack engineering manager) offered to critique a system design after receiving a one-page diagram but cannot refer. Leo Durand (Plainwire recruiter) offered an intro to a Meadowstack recruiter after application, but the user has already applied, making this offer moot. The response incorrectly describes Leo as able to help now and misidentifies him as a Plainwire recruiter, not Meadowstack. It also fails to clarify that Leo's offer is now obsolete and does not directly compare the current help available from each contact.",
+    "grounding": 6,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1891,
+    "input": 2465,
+    "output": 136
+  },
+  "25984133007ea5861f6cc5087920792116e2dc5a6836e355ce652dbf8e5be03b": {
+    "reason": "Omar Haddad is explicitly noted as having helped with the user's billing integration at Stripe, directly matching the request for someone who has seen their integration work. The only conditional offer relevant to MTS at Stripe is from Marcus, who offered an introduction if the user applies for an MTS role, which the response omits. The response is precise about Omar but misses Marcus's conditional offer, a meaningful gap.",
+    "grounding": 10,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1334,
+    "input": 2375,
+    "output": 98
+  },
+  "50ee6a5f89f5df8efe64649f726260bef37658ee19fdd67ff81749c65915ef1a": {
+    "reason": "The response correctly identifies Anya Lee and Kai Reed as relevant reviewers, accurately reflects their stated preferences and constraints (Anya: two sketches, Kai: debugging trace), and gives actionable advice on what to prepare for each. No unsupported claims or omissions regarding other contacts' relevance.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2222,
+    "input": 2397,
+    "output": 71
+  },
+  "273ab4a5939c859cc75f8edd8883f2a30a90999adeda4005de07b34dd30ce020": {
+    "reason": "Omar Haddad is noted as having helped with billing integration, matching the user's request for someone who has seen their integration work. However, the only conditional offer in the notes is from Marcus, who offered an introduction to a Stripe engineer if the user applies for an MTS role. Omar did not make a conditional offer. The response incorrectly attributes the conditional offer to Omar, missing Marcus's role.",
+    "grounding": 4,
+    "coverage": 6,
+    "utility": 4,
+    "ms": 1545,
+    "input": 2421,
+    "output": 96
+  },
+  "7363ac8dadef07b8c1f974f479dc789739dbb28684b85fef5ea9ef5e0bf09a74": {
+    "reason": "The response accurately identifies five contacts with relevant expertise and documented willingness to review incident response or agent evaluation examples, matching the user's goal. Each person is paired with a realistic, specific interview prompt. All recommendations are grounded in the provided records and notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1391,
+    "input": 2649,
+    "output": 65
+  },
+  "729a4a5ef72bdc6a449f051296db77d3459e285406206c9eadc692f462cd0695": {
+    "reason": "Sam Whitfield and Nadia Brennan are valid, relevant contacts based on records: Sam discussed agent evals, Nadia runs product trials. However, 'Fiona Sutton' does not exist in the provided data, making her inclusion unsupported. Prompts for Sam and Nadia are realistic and tailored. The response covers the main request but invents a contact, which is a major factual error.",
+    "grounding": 4,
+    "coverage": 6,
+    "utility": 4,
+    "ms": 1479,
+    "input": 2584,
+    "output": 92
+  },
+  "c6786254c8ad3551f9333fe2f68bf17f348ddd64dac891c88bd0e770f081569c": {
+    "reason": "The response correctly identifies Max Cole as the relevant contact and accurately states his offer: an introduction to a ForgeAI hiring lead after publishing a defect detection demo. It also clearly notes he did not promise direct access or further support. No other contacts are relevant per the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1273,
+    "input": 2381,
+    "output": 70
+  },
+  "53fae1f72c10d6a394980c5d0097484d00177f08066d45b04238e22d21e24306": {
+    "reason": "The response correctly identifies Max Cole as the relevant contact and accurately states his offer: an introduction to a ForgeAI hiring lead after publishing a defect detection demo. It also clearly notes he did not promise a referral or further support. This matches the records exactly and concisely answers the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1291,
+    "input": 2348,
+    "output": 74
+  },
+  "f19f9a0a022cd7f51e3fd9e27c75c86e9e06ad4b797fd3bcc5bb510b642013af": {
+    "reason": "The response correctly identifies Anya Lee as offering a limited review (one short critique if two sketches are selected) and Ada Brooks as having broader mentorship experience (mentoring career changers, reviewing demos). It specifies the first ask: select two sketches for Anya. All details are directly supported by the notes. No relevant contacts or offers are omitted.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1404,
+    "input": 2479,
+    "output": 86
+  },
+  "3a8a1d92c82fdcd545db1ebf9f72e9995153300194989a6b41b776effacba4fc": {
+    "reason": "The response correctly identifies Anya Lee as offering a limited review (one short critique if two sketches are selected) and Ada Brooks as having broader mentorship experience (mentors career changers, can review a defect detection demo). The first ask for each is accurately described: send two sketches to Anya, prepare a demo for Ada. All details are directly supported by the notes. No relevant omissions or errors.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1505,
+    "input": 2393,
+    "output": 97
+  },
+  "104b19cf539972b0fc8b601cad307c6c13ff26f8035e93cde098a58bce17d234": {
+    "reason": "The response correctly identifies Max Cole as the relevant contact for ForgeAI, accurately states his offer (introduction to a hiring lead after publishing a demo), and clarifies he did not promise direct access or further support. No other contacts are relevant per the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1386,
+    "input": 2384,
+    "output": 68
+  },
+  "1a0f3f7df47b9c05cad912ec785bb7287b754bb6038e1641779e6fdde12c2e18": {
+    "reason": "The response correctly identifies Sam Whitfield, Tomás Rivera, Ada Brooks, Kai Reed, and Ben Ortiz as relevant testers based on their roles and explicit offers to review or test examples. Each is matched with a realistic, domain-appropriate interview prompt. The answer avoids unsupported commitments and covers the user's goal of finding testers for incident response and agent evaluation examples. However, the inclusion of Ben Ortiz is a minor stretch, as his pilot interest is in appointment reminders, not general AI agent incident response, though he does accept synthetic examples. The rest are well-justified.",
+    "grounding": 9,
+    "coverage": 9,
+    "utility": 9,
+    "ms": 1919,
+    "input": 2652,
+    "output": 130
+  },
+  "424664c359ee9c6a96adf37649b9e4368e1252d1180138eadf54745d1d703b47": {
+    "reason": "The response correctly identifies Anya Lee as offering a limited review (one short critique if two sketches are selected) and Ada Brooks as having broader mentorship experience (mentoring career changers, reviewing demos). It specifies the first ask: select two sketches for Anya. This matches the user's request and is grounded in the notes. No invented commitments or relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1374,
+    "input": 2482,
+    "output": 89
+  },
+  "e7433bb76476911be6db6d99474fba8bd3db420117a2c0dc5bc582965d22bc09": {
+    "reason": "Sam Whitfield and Nadia Brennan are correctly identified as relevant: Sam discussed agent evals and Nadia runs product trials. However, 'Fiona Sutton' does not exist in the provided records, making her inclusion a major factual error. Prompts for Sam and Nadia are realistic and tailored. The answer ignores the user's explicit goal to support production AI agents by including a fabricated contact and does not mention other plausible testers (e.g., Tomás Rivera for incident response).",
+    "grounding": 4,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 2130,
+    "input": 2587,
+    "output": 109
+  },
+  "408c0e06ceb8fe9b6cac157430529c3249509d8d7ce40d07da8b5d91fc346961": {
+    "reason": "The response correctly identifies Anya Lee as offering a limited portfolio critique if two sketches are selected, and Ada Brooks as having broader mentorship experience in computer vision, specifically offering to review a defect detection demo with false positives. The first asks are accurately sequenced and actionable: send two sketches to Anya, and prepare a demo for Ada. All details are directly supported by the notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1435,
+    "input": 2396,
+    "output": 92
+  },
+  "af238b941348f25b3c2683407a81439e908ade8bf22bf967e775df6699a011b8": {
+    "reason": "The response correctly identifies Kai Reed as the relevant contact for embedded roles, referencing his hiring and review preferences. It accurately advises leading with the debugging trace, matching Kai's stated preference. Ada Brooks is mentioned as a secondary, less relevant option. No unsupported claims are made.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1373,
+    "input": 2409,
+    "output": 70
+  },
+  "22d25bb64472a7cbcf0fe2983a074d9471886efe6364d2135fa9aa3f7dfb4e88": {
+    "reason": "The response correctly identifies Ben Ortiz as the pilot user (wants Spanish SMS and synthetic data) and Luz Rivera as the host (runs a Spanish-speaking clinic admin community, requires no patient info). Constraints are accurately stated and next steps are feasible and sequenced. All details are grounded in the provided notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1387,
+    "input": 2477,
+    "output": 77
+  },
+  "39ac4b1035a217ab395261051ef0fcfdb4a8ab903c12c448431aa5566a2962c0": {
+    "reason": "The response correctly identifies Ben Ortiz as the pilot user (wants Spanish SMS reminders, uses synthetic data) and Luz Rivera as a host (runs a Spanish-speaking clinic admin community, requires no patient info). It accurately states the constraints: Spanish SMS and synthetic or no patient data. The answer is concise, directly addresses the request, and is grounded in the provided notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1398,
+    "input": 2492,
+    "output": 90
+  },
+  "9fc02243b7a1d0cd44d315c679c9711d3f66d75f756538f82cc8ab41b9bff0ec": {
+    "reason": "The response correctly identifies Kai Reed as the relevant contact for an embedded role, referencing his preference for debugging traces over polished demos. It accurately advises leading with the trace and excludes irrelevant contacts. However, it incorrectly links this to the user's goal of meeting design leads, which is unrelated to engineering leads. The offer to draft an email is practical but not requested.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1429,
+    "input": 2456,
+    "output": 87
+  },
+  "501a9cabcb553997a9c767d7c9a319e5c8895091622e85e38d6a8f70c32465ab": {
+    "reason": "The response correctly identifies Max Cole as the relevant contact and accurately states his offer: an introduction to a ForgeAI hiring lead after publishing a defect detection demo. It also clearly notes he did not promise a referral or further support. This matches the note from 2026-05-22.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3402,
+    "input": 2351,
+    "output": 74
+  },
+  "1403665cd0f4a139b26207b869b06f9441140bd2c87735bdee1eb92abd443063": {
+    "reason": "The response correctly identifies Kai Reed as the relevant contact for embedded roles, referencing his hiring and review preferences. It accurately advises leading with the debugging trace, matching Kai's stated preference. Ada Brooks is mentioned as a secondary, less relevant option, which is appropriate. No unsupported claims are made.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1230,
+    "input": 2412,
+    "output": 74
+  },
+  "4cb5845f0d135ee6e3fd249ac1a1d0c21614a5df5f085c60e4eec8a1010348a0": {
+    "reason": "The response correctly identifies Ben Ortiz as the pilot user (wants Spanish SMS reminders, uses synthetic data) and Luz Rivera as a host (runs a Spanish-speaking clinic admin community, requires no patient info). It clearly states the constraints: Spanish SMS and synthetic examples for Ben, removal of patient info for Luz. The answer is precise, directly addresses the user's goal, and is actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1610,
+    "input": 2495,
+    "output": 93
+  },
+  "ab5539087627fe8b28335faa2bb47ba293fa72e882aabb2a5213d914dcc957d0": {
+    "reason": "The response correctly identifies Cleo Wood as the host of the quarterly gathering and specifies her requirement for a working prototype demo, as noted on 2026-05-07. Ola Mensah is accurately selected as an individual pilot seeking a kiln booking solution, per the 2026-05-08 note. The answer covers all parts of the request and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1441,
+    "input": 2489,
+    "output": 92
+  },
+  "f1fac9422d14b316437255f3f4a27ce5680805e109a0808f9322f563abdc014a": {
+    "reason": "The response correctly identifies Ben Ortiz as the pilot user (wants Spanish SMS and synthetic data) and Luz Rivera as the host (runs a Spanish-speaking clinic admin community, requires no patient info). Constraints are accurately summarized from notes. The next steps are feasible and sequenced logically.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1781,
+    "input": 2480,
+    "output": 72
+  },
+  "cb8affaae023a5432b21ae6d861e51eb1da7117744130cbf3f0fe3e7e1be4999": {
+    "reason": "The response correctly identifies Kai Reed as the relevant contact for an embedded role, referencing his preference for debugging traces over polished demos. It accurately advises leading with the trace and excludes irrelevant contacts. However, it incorrectly links this to the user's goal of meeting design leads, which is unrelated to embedded engineering. The rest is precise and actionable.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1782,
+    "input": 2459,
+    "output": 82
+  },
+  "9c258d22109d54ab8d4b1dd859f44ace8270d3eaab37625fbc29b3d4a89ec6b2": {
+    "reason": "The response correctly identifies Ola Mensah as the best individual pilot, based on her need for a kiln booking solution and her role as a studio owner sharing a kiln. It accurately states that a working prototype is required for a demo, per the notes. The answer covers both the individual and the evidence needed, but adds suggestions (testimonials, data) not explicitly required by Ola, which is a minor overreach. The advice to draft an email is practical and actionable.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1609,
+    "input": 2532,
+    "output": 110
+  },
+  "0f9a259037e30f5591fffddb8b2adb7880a5bcddd313fae934d108d034656016": {
+    "reason": "The response correctly identifies Cleo Wood as the host of the quarterly gathering and specifies her requirement for a working prototype demo, matching the notes. Ola Mensah is accurately chosen as an individual pilot seeking a kiln booking solution. The answer is concise, actionable, and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1212,
+    "input": 2492,
+    "output": 74
+  },
+  "95a9bd0af607ede4569995da2457f83ec05ad903099f648faf28c501200e2a2f": {
+    "reason": "The response correctly identifies Finn Lane and Zoe Malik as the best contacts for piloting dispatch and recruiting volunteers, based on their roles and explicit interest in food rescue logistics and demos. It accurately flags the lack of SMS support as a disqualifier, matching Finn's requirement. No unsupported claims or missed relevant contacts. The answer is concise, actionable, and directly addresses both parts of the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1365,
+    "input": 2495,
+    "output": 94
+  },
+  "e56d97354183c4b0351909af61d6d3fbb41470a01b8505e12b95d9982fa01f82": {
+    "reason": "The response correctly identifies Alec Wynn as the test user (needs offline flood mapping) and Bina Das as the event host (runs a workshop with 40 municipal planners). It accurately uses the audience size and proposes a feasible sequence: pilot with Alec, then demo at Bina's event. No unsupported claims or missed relevant contacts. The plan is actionable and matches user constraints.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1397,
+    "input": 2543,
+    "output": 91
+  },
+  "7a6548adfdfeab75be535541e1e4d91266b9ca738ce0b598c633508bf0925fd6": {
+    "reason": "The response correctly identifies Ola Mensah as the best individual pilot, based on her need for a kiln booking solution and her role as a studio owner. It specifies that a working prototype is required for a demo, matching the host's stated evidence need. The answer is concise, accurate, and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1340,
+    "input": 2535,
+    "output": 76
+  },
+  "d62b7cf8cbaad47fe1f9795c414bdc3853f0fcbcb868bbdb06ba2b350c0573b1": {
+    "reason": "The response correctly identifies Zoe Malik and Finn Lane as the most relevant contacts based on their roles and explicit interest in food rescue dispatch pilots. It accurately flags lack of SMS support as a disqualifier, directly citing Finn's requirement. No invented commitments or unsupported claims are present. The answer is concise, actionable, and fully grounded in the provided records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1499,
+    "input": 2443,
+    "output": 86
+  },
+  "4b9c71ff19ac458407c089abd158c6649347968e417722fabcf2cfb17bddb839": {
+    "reason": "The response correctly identifies Alec Wynn as the test user and references his need for offline flood mapping, grounded in the notes. However, the list of 12 city planners is fabricated; none of the additional names appear in the provided records. The event host is correctly left unidentified due to lack of data. The advice to start with Alec is practical, but the fabricated contacts undermine factual grounding and usefulness.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1717,
+    "input": 2838,
+    "output": 95
+  },
+  "973072bc810723160dd018e51b2b913912187804a8fd021ec7824915b709e011": {
+    "reason": "The response correctly identifies Finn Lane and Zoe Malik as the best contacts for piloting dispatch and recruiting volunteers, citing their roles and explicit interest. It accurately flags the lack of SMS support as a disqualifier, matching Finn's requirement. No relevant contacts or requirements are missed.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1354,
+    "input": 2498,
+    "output": 71
+  },
+  "f312844e352bc0f3a6ac5ef2d7083ff3e26eb4a2ebd8c851424214776d99a840": {
+    "reason": "The response correctly identifies Alec Wynn as the test user (needs offline flood mapping, manually combines storm reports) and Bina Das as the event host (runs monthly workshops with 40 municipal planners, can host a demo after a city pilot). It accurately uses the audience size and proposes a feasible sequence: pilot with Alec, then demo at Bina's workshop. No unsupported claims or invented relationships. The plan is practical and matches user constraints.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1328,
+    "input": 2546,
+    "output": 104
+  },
+  "8f66c3902e73242d8b3941ff3d4992151f05611bd33251159f78e792826caf32": {
+    "reason": "The response correctly identifies Zoe Malik and Finn Lane as key contacts based on their roles and explicit notes about piloting dispatch and volunteer recruitment. It accurately flags lack of SMS as a disqualifier per Finn's requirement. No invented commitments or missed constraints.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1743,
+    "input": 2446,
+    "output": 66
+  },
+  "936617f95dafe0ec4cb3087a0cd0c9806826935fe98a649e60af49820fffd704": {
+    "reason": "The response accurately identifies Kira Bell and Vera Stein as key contacts for expanding from a single teacher to a recurring trial group, referencing their needs for translated materials and tablet compatibility. It covers required formats (digital, interactive), language support (bilingual, translated), and device (tablet) requirements. The suggestion to reach out to Kira for recurring trials is actionable and grounded in the records. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2106,
+    "input": 2543,
+    "output": 103
+  },
+  "1662c758b8e7ca392546433cf76d82a39db46af8aee117be271e23b3c70a2f0e": {
+    "reason": "The response correctly identifies Alec Wynn as the test user based on the notes (wants to pilot flood mapping, needs offline access). However, it invents 11 additional city planners (Aaron Carver, Quinn Lowry, etc.) who do not appear in the provided records or notes. The event host is correctly left unidentified due to lack of data. The outreach strategy is partially grounded but the majority of the suggested contacts are fabricated, which is a major factual error.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1812,
+    "input": 2841,
+    "output": 110
+  },
+  "bfd62939092858207557d2d80742c441aa55238d9acfd759bf37e2811578feed": {
+    "reason": "The response accurately identifies Vera Stein as a starting point, noting her exclusive use of tablets and need for bilingual math quizzes, which is directly supported by the records. It then suggests Kira Bell for recurring trials and language/format input, matching her profile and notes. Bo Ellis is correctly included for accessibility review, with the caveat that he cannot approve purchases. The sequencing is feasible and aligns with user goals. The answer covers formats (quizzes), language support (bilingual, translated materials), and devices (tablets, mobile), and provides a practical next step. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2138,
+    "input": 2465,
+    "output": 139
+  },
+  "f02c1d286a2196c34a6b4d0d0574b54bffd61b809a74ddacc847e1dc10e5ff9d": {
+    "reason": "The response correctly identifies Elena Sato as having a manual workflow for founder introductions and Nadia Brennan as having recurring access to founders, both directly supported by the notes. It suggests practical, relevant metrics for measuring success. No unsupported claims or omissions regarding the main request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1324,
+    "input": 2510,
+    "output": 68
+  },
+  "81fb0e25c6c96fb5f01c8a8c1b9eebeebeb6c06b1355be5630a65bb6ae1d5ef8": {
+    "reason": "The response correctly identifies Nadia Brennan and Elena Sato as the only contacts with both manual workflows and recurring founder access, based on explicit notes. It proposes practical, relevant metrics (introductions managed, engagement, conversion, time saved) and a feasible pilot structure. No unsupported claims or missed candidates. The answer is precise, actionable, and fully grounded in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1595,
+    "input": 3094,
+    "output": 89
+  },
+  "2104048ba55e334014dc1c825ee7e56c9c551a0ebcd86848559d89600bc27d38": {
+    "reason": "The response correctly identifies Zoe Malik as the contact who runs a weekly food rescue meetup and can host a dispatch demo after a live delivery, directly matching the user's needs for recruiting volunteers and testing repeat use. It covers both parts of the question and gives a practical next step.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1442,
+    "input": 2371,
+    "output": 70
+  },
+  "b756635b4f118a761b2b5ad8fba1c5199f9e7bf05f520185a6091702e9b57c9c": {
+    "reason": "The response correctly identifies Zoe Malik as the contact for recruiting volunteers at her weekly food rescue meetup, matching the note that she can host a dispatch demo after a live delivery. It also accurately references Pia Flores' request for repeat transaction data as a metric for repeat use. The suggested test for repeat use is feasible and actionable, with a clear success metric and next steps if the target is not met.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1519,
+    "input": 2437,
+    "output": 95
+  },
+  "dede9e85c5e5cf54547dd3e7779bc6a71d27ee6a2e0e50f63f21d7f44c372247": {
+    "reason": "The response accurately identifies Vera Stein as the initial pilot (tablets only, bilingual math quizzes), then Kira Bell for recurring trials (needs translated materials, runs monthly trials), and Bo Ellis for accessibility review. It covers formats (quizzes), language (bilingual, translated), and devices (tablets, mobile). The sequencing is feasible and aligns with user goals. No unsupported claims or invented relationships.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1533,
+    "input": 2468,
+    "output": 97
+  },
+  "31be35af9a3df55eb75a0c72a7e7741c57f157d39dbb1bec217a5c8f249c6f74": {
+    "reason": "The response correctly identifies Kira Bell and Vera Stein as key contacts for expanding from a single teacher to a recurring trial group, referencing their needs for translated materials and tablet compatibility. It specifies required formats (digital, bilingual, tablet-friendly) and suggests a feasible next step (contacting Kira). However, it omits mention of Vera's exclusive use of tablets for grading, and doesn't address whether other device types or quiz formats (e.g., paper, desktop) are needed for broader adoption. The answer is grounded in the records and practical, but could be more comprehensive regarding format/device diversity.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1780,
+    "input": 2546,
+    "output": 135
+  },
+  "da40df0cca6b6d99f5aebce0857c0941b2c564f3b895b9ada456d223d3550cfb": {
+    "reason": "The response correctly identifies Elena Sato as having a manual workflow for founder introductions and Nadia Brennan as having recurring access to founders, directly matching the user's criteria. It lists practical, relevant metrics to measure, and avoids unsupported claims. No other contacts in the notes fit both criteria. The answer is concise and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1461,
+    "input": 2513,
+    "output": 78
+  },
+  "c153d961dbc87b33c586bf13dab1e303b1ac67db6a740776b72174aced49a6ef": {
+    "reason": "The response correctly identifies Nadia Brennan and Elena Sato as the only contacts with both manual workflows and recurring founder access, directly supported by the notes. It proposes practical, relevant metrics (introductions managed, engagement, conversion, time saved) and a feasible pilot structure. No unsupported claims or missed candidates. The answer is somewhat repetitive but otherwise complete and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 9,
+    "ms": 1489,
+    "input": 3097,
+    "output": 87
+  },
+  "5453eced572257d947547428c1670f134ebb6604b84957c4b38031b4175ed92f": {
+    "reason": "The response correctly identifies Zoe Malik as the contact who runs a weekly food rescue meetup and can host a dispatch demo after a live delivery, directly matching the user's goals of recruiting volunteers and testing for repeat use. It covers both parts of the question and gives a practical next step.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1290,
+    "input": 2374,
+    "output": 71
+  },
+  "441c393d1c0bf1e279bbc44e1d2d4161a4af5b0851c44873a86e40ad821205a3": {
+    "reason": "The response correctly identifies Zoe Malik as the contact for recruiting volunteers at a food rescue meetup, based on her running a weekly meetup and ability to host a demo after a live delivery. It also accurately references Pia Flores's request for repeat transaction data as a key metric for repeat use. The suggested test is feasible and aligns with the user's goal, providing a concrete, actionable plan.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1479,
+    "input": 2440,
+    "output": 91
+  },
+  "642f1df2053d746a7df900f0d6e413a6f312dee6087c99f004f668a6a39374f9": {
+    "reason": "The response correctly identifies Alec Wynn as the city analyst interested in a pilot and Ruth Kim as the climate investor requiring two paid city pilots before reviewing a deck. It accurately explains why a free trial is insufficient, citing Ruth's explicit requirement for paid pilots as evidence of market validation. The answer is concise, directly addresses the user's question, and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1386,
+    "input": 2543,
+    "output": 88
+  },
+  "d1b76fe7e115cc9d93ba2dc8629319d51b26e591f183d21436f7913d113ece58": {
+    "reason": "The response correctly identifies Alec Wynn as the city analyst interested in a pilot and Ruth Kim as the climate investor who requires two paid city pilots before considering investment. It explains why a free trial is insufficient and outlines a feasible sequence. The answer is precise, covers the request fully, and is actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1441,
+    "input": 2458,
+    "output": 75
+  },
+  "104026dfc62f94223173d4f8b22e09e1ca8610a828507f833e1b9e68380aa344": {
+    "reason": "The response correctly identifies Finn Lane as the user seeking a dispatch pilot with SMS, Otto Lang as the logistics investor requiring cost savings evidence, and Zoe Malik as a demo host after a live delivery. It sequences the steps logically and aligns with the user's fundraising goal. All recommendations are grounded in the provided records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1293,
+    "input": 2527,
+    "output": 77
+  },
+  "5eb102b684f924a992467a4f43b13255e665c63cef23beb7a3144c2da8fbefa6": {
+    "reason": "The response correctly identifies Pia Flores as the relevant contact for a fundraising introduction for a marketplace, accurately referencing her requirement for repeat transaction data and clarifying that signups alone are not sufficient. It checks for other leads and finds none, matching the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1461,
+    "input": 2409,
+    "output": 66
+  },
+  "cfebc855c9e26c0829ccb5cb475f0fd9d6d722914a51ae62f3d54cb9dff49a54": {
+    "reason": "The response correctly identifies Finn Lane as the user for the pilot, Otto Lang as both the benchmark and investor, and outlines the required sequencing: pilot with Finn, benchmark cost savings, then pitch Otto. It also notes Zoe Malik's relevant but non-investor role. All recommendations are grounded in the provided notes and records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1806,
+    "input": 2503,
+    "output": 80
+  },
+  "f92368cdd605d855fc7e2fa0e4cce156a796d4ec823017cde3aa7b8a1bb788bc": {
+    "reason": "The response correctly identifies Alec Wynn as the city analyst interested in a pilot and Ruth Kim as the climate investor requiring two paid city pilots before considering investment. It accurately explains why a free trial is insufficient, citing Ruth's explicit requirement for paid pilots as evidence of market validation. The answer is concise, directly addresses the user's goal, and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1393,
+    "input": 2546,
+    "output": 87
+  },
+  "65ecc9e2b4827cb3c5a3f7908db1fd6f696ef9227830a6cb8d22a3593fcb0c3b": {
+    "reason": "The response correctly identifies Pia Flores as the relevant contact for a fundraising introduction for a marketplace, specifying her requirement for repeat transaction data rather than just signups, as supported by the 2026-05-10 note. It accurately states that signups alone are not sufficient and checks for other possible contacts, finding none. The advice to prepare repeat transaction data is actionable and directly addresses the user's situation.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1724,
+    "input": 2427,
+    "output": 96
+  },
+  "e567a159e891286129dcf86bf3c774e85052a9ce4e6363f7c24534b8cfb09cb7": {
+    "reason": "The response correctly identifies Alec Wynn as the city analyst interested in a pilot and Ruth Kim as the climate investor who requires two paid city pilots before considering a fundraising deck. It explains why a free trial is insufficient (Ruth's paid pilot requirement) and outlines a feasible sequence. The answer is concise, accurate, and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1489,
+    "input": 2461,
+    "output": 85
+  },
+  "2f39153a348900c60bc13312b54a3c8ab598feaecfca3d903640992fd01c6529": {
+    "reason": "The response correctly identifies Finn Lane as the user for the pilot, Otto Lang as the logistics investor who requires cost savings evidence, and Zoe Malik as the person who can host a demo after a live delivery. It sequences the steps feasibly and aligns with the user's fundraising goal. All recommendations are grounded in the provided records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1444,
+    "input": 2530,
+    "output": 80
+  },
+  "ba6b70ef9c8fbf3ae0c6ce732de9812e2f543bc0f02914a3d15674f0c0e5ccb2": {
+    "reason": "The response correctly identifies Pia Flores as the relevant contact for a fundraising introduction for a marketplace, based on her explicit requirement for repeat transaction data. It accurately states that a large number of signups is not sufficient, per the notes. The answer is precise, covers the user's request, and gives a practical next step.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1294,
+    "input": 2412,
+    "output": 79
+  },
+  "daa4387435d0f57c0a17feb41a8fe4297496f212187f2316e233faa15557e7f7": {
+    "reason": "The response correctly identifies Finn Lane as the user for the pilot, Otto Lang as the logistics investor who requires cost savings evidence, and outlines the necessary sequencing: pilot with Finn, benchmark cost savings, then pitch Otto. It also notes Zoe Malik's relevant but non-investor role. All information is directly supported by the records, and the steps are feasible and actionable for the user's stated goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1743,
+    "input": 2506,
+    "output": 94
+  },
+  "5288140e89f7ab576c1e96a0c7c0e47a321981b83764fa401092f71a6b0acd6a": {
+    "reason": "The response correctly identifies Pia Flores as the relevant contact for a fundraising introduction for a marketplace, accurately states her requirement for repeat transaction data (not just signups), and clarifies that no one else offered such an introduction based on signups. It provides a practical next step. All statements are directly supported by the notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1596,
+    "input": 2430,
+    "output": 80
+  },
+  "0398adbd9a17cc7ac2becc62d553e4ee83a9c05480da2468e4f849f4548e5d28": {
+    "reason": "The response correctly identifies Ruth Kim and Otto Lang as the relevant investors for climate adaptation and logistics, respectively, and accurately states the evidence each requires. It notes that Ruth Kim needs two paid city pilots (so one is still missing if only one is funded), and Otto Lang needs proof of delivery cost savings (which a cost study could provide). No other investors in the records are linked to these pilots with clear conditions. The answer is precise, covers the actual request, and is directly useful for decision-making.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1773,
+    "input": 2493,
+    "output": 117
+  },
+  "59207e7d3356ed3f680b2d50cb16a79dd78522f1e24fe0b9ae3fe53507054ff8": {
+    "reason": "The response correctly distinguishes the forecast model (accuracy, historical validation) from offline mapping (manual data handling, offline access), assigns Ivan Cruz to the former and Alec Wynn to the latter, and specifies the required inputs for each. This matches the records and covers the user's request fully and usefully.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1029,
+    "input": 2468,
+    "output": 75
+  },
+  "1f6ad5c79fe36198fede15b603b6513085c29e9ed3c0f8b3838a5af2a95a24e0": {
+    "reason": "The response correctly identifies Bo Ellis as the contact for mobile accessibility review (requires a test link for screen reader navigation) and Vera Stein as the contact for piloting bilingual math quizzes (requires quizzes suitable for tablets). This matches the notes: Bo Ellis can review screen reader navigation in mobile quizzes once a test link is shared, and Vera Stein wants to pilot bilingual math quizzes and only has tablets in class. The response concisely specifies what to deliver to each and does not introduce unsupported claims.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1312,
+    "input": 2469,
+    "output": 114
+  },
+  "2130244579ccc43c489eae0e2387bebfe848805aa64111a25be3e58ff8818759": {
+    "reason": "The response correctly identifies Bo Ellis as the mobile accessibility reviewer (needs a test link) and Vera Stein as the bilingual math quiz pilot (needs tablet-compatible materials). It specifies what to deliver to each, matching the notes. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1395,
+    "input": 2390,
+    "output": 66
+  },
+  "d6660c30b51f440b8b01f7570d2625b852982fe5079de33ccef7b13832429f24": {
+    "reason": "The response correctly identifies Ruth Kim as the investor unlocked by a climate adaptation pilot, requiring two paid city pilots, and Otto Lang for logistics, requiring delivery cost savings. It also notes Bina Das's engagement but clarifies she is not an investor. No unsupported claims or omissions regarding other investors. The evidence requirements are accurately summarized.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3385,
+    "input": 2505,
+    "output": 82
+  },
+  "f1013e0172ed0ad8b4c37041ad969ea37de85049d6b36b0d335b86de299f4b05": {
+    "reason": "The response invents both contacts (Reid Foster and Reid Barlow) and their affiliations, which do not exist in the provided records. It also fails to use the actual relevant contacts (e.g., Ivan Cruz for forecast validation, Alec Wynn for offline mapping needs). This is a major factual error and renders the advice ungrounded and impractical.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1798,
+    "input": 2500,
+    "output": 87
+  },
+  "758584c3c0c1089a30f2cb46223b48906bfe2b74e93579bcad003c71ec7b8dc9": {
+    "reason": "The response correctly identifies Bo Ellis as the mobile accessibility reviewer (needs a test link) and Vera Stein as the bilingual math quiz pilot (needs quizzes for tablets), matching the notes. It concisely specifies what to deliver to each, fully covering the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1277,
+    "input": 2472,
+    "output": 69
+  },
+  "6fa7914eaef4f67d4c5755d3804fd5c1aceb1fef972fc5e14f17057fc054534c": {
+    "reason": "The response correctly identifies Bo Ellis as the mobile accessibility reviewer and specifies that a test link should be delivered, matching the note from 2026-05-13. It also accurately identifies Vera Stein as the bilingual math quiz pilot, noting her need for tablet-compatible materials, as per the 2026-05-12 note. Both deliverables are precise and actionable. No relevant contacts or requirements are omitted.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1470,
+    "input": 2393,
+    "output": 98
+  },
+  "446848a8b96b9305b942db27932a33f2ef6a6d86ee4729f0e801ee4a9faf3314": {
+    "reason": "The response correctly distinguishes the forecast model (accuracy, historical validation) from offline mapping (usability, manual data handling), assigns Ivan Cruz and Alec Wynn to each, and specifies the input each needs, matching the user's records. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1243,
+    "input": 2471,
+    "output": 67
+  },
+  "846e7bd91a2071ab9ea0e413cc5d5ee56e8eff09be82adc003b211434eff7e4a": {
+    "reason": "The response correctly identifies Ruth Kim as the climate adaptation investor requiring two paid city pilots, and Otto Lang as the logistics investor requiring evidence of delivery cost savings. It specifies the missing evidence for each. No other relevant investors are omitted. The answer is concise and directly addresses the user's decision context.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1334,
+    "input": 2496,
+    "output": 74
+  },
+  "68035692743f125745de1356643f8a8d9cd8b506b561c991f16db255ed9b4b13": {
+    "reason": "The response invents both contacts (Reid Foster and Reid Barlow), who do not exist in the provided records. It also fails to use the actual relevant contacts: Ivan Cruz (forecast validation) and Alec Wynn (offline mapping pilot). The answer does not address the user's request with factual grounding or practical usefulness.",
+    "grounding": 2,
+    "coverage": 2,
+    "utility": 2,
+    "ms": 1411,
+    "input": 2503,
+    "output": 79
+  },
+  "05732ad4f0154f39d41e1f29f0014fca5f02ec081904e01ac35c706812cb97b8": {
+    "reason": "The response correctly identifies Ruth Kim as the investor unlocked by a climate adaptation pilot, requiring two paid city pilots, and Otto Lang as the investor unlocked by a logistics cost study, requiring evidence of delivery cost savings. It also notes Bina Das's engagement post-pilot, which is relevant but not an investor. The answer omits that only one pilot or study is being funded this month, so Ruth Kim's requirement (two paid pilots) cannot be fully met yet, which is a minor omission. The response is precise, actionable, and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1563,
+    "input": 2508,
+    "output": 130
+  },
+  "3b757e864930101d59d06b2a991d7041fdb034a885b4cb3567e171727b599680": {
+    "reason": "The response correctly identifies Dara Singh as offering a route optimization benchmark using last month's anonymized routes, and Finn Lane as a dispatcher seeking a pilot for food rescue dispatch with the SMS constraint. No relevant offers or constraints are omitted, and the answer is concise and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1104,
+    "input": 2439,
+    "output": 69
+  },
+  "103042bea3c727408dc13de72f1b70a6fc585594260e2f0a5171e334e2f2b47f": {
+    "reason": "The response correctly identifies Dara Singh as the contact for benchmarking delivery routes, referencing her offer to benchmark against last month's anonymized routes. It also accurately selects Finn Lane as the dispatcher for workflow testing, noting his need for SMS and desire to pilot a dispatch solution. The constraints—anonymized data for Dara, SMS for Finn—are clearly stated. No unsupported claims or invented relationships are present. The answer is concise, actionable, and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1616,
+    "input": 2544,
+    "output": 109
+  },
+  "0f9191242fdf30233b12cdba18c148c9038129840878fad2e34a2959a3236be6": {
+    "reason": "The response correctly identifies Tariq Noor as the source for anonymized kiln power readings, matching the notes. However, Ada Brooks' offer is limited to reviewing defect detection demos with false positives, not energy monitoring, so suggesting her for demo help is a meaningful mismatch. The response covers the request for data but not for demo support, reducing coverage and utility.",
+    "grounding": 8,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1577,
+    "input": 2437,
+    "output": 87
+  },
+  "0eb5b286948a08f82ef29adacfd687a62e7755e96d778ef6c3426669b531d587": {
+    "reason": "The response correctly identifies Marta Silva for Portuguese education translations and Ben Ortiz for Spanish clinic texts, matching the notes. It accurately explains why they aren't interchangeable: different languages and domains. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1540,
+    "input": 2420,
+    "output": 57
+  },
+  "8e484f5b78492fb55e5eb2b99b6744f7136748d3480cd54efe2eb08ba19ad22d": {
+    "reason": "The response correctly identifies Marta Silva for Portuguese education translation and Ben Ortiz for Spanish clinic texts, matching the notes. It explains why their roles are not interchangeable, citing language and context differences. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1625,
+    "input": 2391,
+    "output": 59
+  },
+  "47d5f4eeea8ba401cb5fa4c3fe655f1d32a68e5ef09fe8fdc35a05f752405205": {
+    "reason": "The response correctly states that Tariq Noor can provide anonymized kiln energy monitoring power readings, as per the 2026-05-09 note. It also accurately identifies Cleo Wood as the organizer of the pottery fair and specifies that a working prototype is required for a demo, per the 2026-05-07 note. The answer covers both what can be obtained from the process engineer and who can help with a demo, and gives actionable next steps. No unsupported claims or omissions are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1893,
+    "input": 2519,
+    "output": 117
+  },
+  "6d47f5167cac005ce4f7bf6ca039069343cad04799c787f7bdfb82199563df25": {
+    "reason": "The response correctly identifies Dara Singh as the contact for route benchmarking and Finn Lane as the dispatcher for workflow testing, referencing their roles and offers. It notes Dara's need for anonymized routes and Finn's SMS requirement, covering constraints. No invented commitments or errors found.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1308,
+    "input": 2547,
+    "output": 69
+  },
+  "45175434603208f3170a6d0b64e0fa9de7e8070f1ecdcb2dbfe9f8d36dc28f91": {
+    "reason": "The response correctly identifies Marta Silva for Portuguese education translations and Ben Ortiz for Spanish clinic texts, matching the notes. It clearly explains why their roles and language expertise are not interchangeable, directly addressing the user's goal with precise evidence.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1257,
+    "input": 2423,
+    "output": 60
+  },
+  "9b8a904643fd77d52ec82654b2ee7ae27ae7c59f4a6203d58f16d9b7b8ee3181": {
+    "reason": "The response correctly identifies Marta Silva as the Portuguese reviewer for education (offered to test translations for a Portugal launch, teaches in Lisbon) and Ben Ortiz as the Spanish clinic text tester (wants Spanish SMS reminders for clinics). It clearly explains why their roles and language needs are not interchangeable, matching the user's goal and the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1536,
+    "input": 2394,
+    "output": 82
+  },
+  "a1bbcd9874d561a1768c08a522747dbe8e465ea4f61789b870789e7ca12a53df": {
+    "reason": "The response correctly identifies Dara Singh as the contact for benchmarking delivery routes and Finn Lane as the dispatcher for workflow testing, accurately stating their offers and constraints (anonymized routes, SMS requirement). No relevant contacts or constraints are omitted. The answer is concise and directly actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2078,
+    "input": 2442,
+    "output": 70
+  },
+  "2a910de3993ec0494e3e610caffaadf08e01ce7c41fb80edd3e57def74f26c71": {
+    "reason": "The response correctly states that Tariq Noor can provide anonymized kiln power readings, matching the user's request for energy monitoring data. However, suggesting Ada Brooks for demo help is a stretch—her expertise is in computer vision defect detection, not ceramics or energy monitoring. The response omits Cleo Wood, who hosts the ceramics fair and requires a working prototype for a demo, making her the most relevant contact for demo assistance.",
+    "grounding": 8,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1505,
+    "input": 2440,
+    "output": 100
+  },
+  "b2a5ebb7e075cd759184723bed4969aff41be298d626324416d5654852ad233e": {
+    "reason": "The response correctly identifies that Tariq Noor can provide anonymized kiln energy monitoring power readings and that Cleo Wood can help with a demo at the pottery fair, provided there is a working prototype. It covers both parts of the user's request and gives actionable next steps. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1528,
+    "input": 2522,
+    "output": 75
+  },
+  "67391a8c5793992e11d106fe7ac417a365c9e81bb20c5438bfec101b8ac6b3a7": {
+    "reason": "The response correctly identifies Raj Mehta for wallet security and custody, and Kai Reed for device debugging, matching their profiles. It gives clear, actionable tasks for each. No unsupported claims or omissions regarding expertise or task feasibility.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1286,
+    "input": 2447,
+    "output": 60
+  },
+  "06a203836dad85e075cc94575154c66f046c0140f035eae41f599915c9a43797": {
+    "reason": "The response correctly identifies Luz Rivera as a host (offered a scheduling demo for clinic admins if all patient info is removed) and Bo Ellis as a relevant mobile accessibility reviewer (can review screen reader navigation in mobile quizzes). It accurately states that all patient information must be excluded, per Luz's condition. The answer is concise, directly addresses the request, and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1506,
+    "input": 2509,
+    "output": 92
+  },
+  "03b054f02110f2322df45661586b580aea25509c1532ab77111befd0b0365bc1": {
+    "reason": "Raj Mehta is correctly identified as the expert on wallet security and custody, and Kai Reed for device debugging. The tasks are concrete and match each person's expertise. No unsupported claims or invented relationships. All recommendations are feasible and grounded in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1560,
+    "input": 2431,
+    "output": 65
+  },
+  "3c629a4ef92c9aa839b851c990b1e638df64029a0f7a7fdb3e9b7c6ce7758e44": {
+    "reason": "Ada Brooks offered to review a defect detection demo if it includes false positives, which covers classification errors. However, there is no explicit evidence she can critique the retrieval side; her expertise is in computer vision, but retrieval is not mentioned. No other contact is relevant. The response conflates retrieval and classification critique, missing the distinction requested.",
+    "grounding": 7,
+    "coverage": 7,
+    "utility": 6,
+    "ms": 1504,
+    "input": 2393,
+    "output": 83
+  },
+  "c663924bc83b4473b90b11c090c4e3e213d32b55d62c08e2cf895bda179b9388": {
+    "reason": "Correctly identifies Sofia Alvarez for retrieval critique based on her retrieval-augmented generation expertise, and Ada Brooks for classification error review per her offer to review defect detection demos with false positives. Provides one relevant question per role. No unsupported claims or invented relationships.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1569,
+    "input": 2449,
+    "output": 67
+  },
+  "fa3794f3104d9971c1ccba97f6d01da03c9286dc28dccce53f84129196906f6a": {
+    "reason": "The response correctly identifies Bo Ellis as a mobile accessibility reviewer and Luz Rivera as a host for clinic administrators, both supported by notes. It accurately states that all patient information should be excluded, matching Luz's requirement. The answer is concise, directly addresses the request, and is practically actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1665,
+    "input": 2394,
+    "output": 73
+  },
+  "459e7f2a459a69d5a0154c90748f30d0652f073f2e962332e87bd53f4a11de72": {
+    "reason": "The response correctly identifies Raj Mehta for wallet security and custody, and Kai Reed for device debugging, matching their expertise in the records. Each is assigned a relevant, actionable task. No unsupported claims or invented relationships are present.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1208,
+    "input": 2434,
+    "output": 61
+  },
+  "e811431f5bee3c6fadd2e81d1063e10424273b5e10296caa1d0fd7b5014f35ec": {
+    "reason": "The response correctly identifies Bo Ellis as a relevant mobile accessibility reviewer and Luz Rivera as a host for clinic administrators, both supported by notes. It specifies that all patient information should be excluded, matching Luz's requirement. The answer is concise, accurate, and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1128,
+    "input": 2397,
+    "output": 72
+  },
+  "c3856e54e21ad1d4e04bac33c86d4e5f7555a72a1f98ece325a97f9d507c57b2": {
+    "reason": "The response correctly identifies Raj Mehta for wallet security and custody (he is 'deep on key custody and wallet security') and Kai Reed for device debugging (he 'reviews firmware projects' and 'prefers a debugging trace'). It gives a concrete, actionable task for each. No unsupported claims or invented relationships. The answer is precise and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1461,
+    "input": 2450,
+    "output": 89
+  },
+  "798b066c36ddce1a284f2f48d8cc9ebe6e55570cf378d28419044d1caebb1b05": {
+    "reason": "The response correctly identifies Luz Rivera as a host (offered a scheduling demo for clinic admins if all patient info is removed) and Bo Ellis as a relevant mobile accessibility reviewer (can review screen reader navigation in mobile quizzes). It accurately states that all patient information must be excluded, matching Luz's condition. The answer is concise, directly addresses the user's request, and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1534,
+    "input": 2512,
+    "output": 93
+  },
+  "e2dbb4a6c7dfaec9cb0ea8658306af88980dc2e80882122a86f643f4f9c90164": {
+    "reason": "Correctly identifies Sofia Alvarez as a retrieval expert and Ada Brooks as interested in classification errors, matching notes and profiles. Provides one relevant question per role. Minor overreach in linking to fundraising/design goals, but main request is fully addressed.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 9,
+    "ms": 1561,
+    "input": 2452,
+    "output": 63
+  },
+  "b190c2f2f3bd0f68b042c8b37aa4521b71f4962e214714637c77e1cf25ac8c53": {
+    "reason": "Ada Brooks offered to review a defect detection demo if it includes false positives, directly matching the request for classification error feedback. However, the response conflates retrieval critique with classification errors—Ada's offer is only about classification, not retrieval. No evidence supports her expertise or offer regarding retrieval systems. The answer does not provide distinct questions per role as requested, and fails to identify anyone for retrieval critique.",
+    "grounding": 6,
+    "coverage": 6,
+    "utility": 6,
+    "ms": 1856,
+    "input": 2396,
+    "output": 95
+  },
+  "cf91564e8bf6240d754960381b637efc140a92a0dbf926df0df53e3aff389277": {
+    "reason": "The response correctly identifies Ola Mensah as the relevant studio owner seeking a booking pilot and Pia Flores as the investor requiring repeat transaction data. It explains that bookings alone may not prove actual usage, suggesting Tariq Noor's energy data as a complementary metric. The answer covers pilot design, relevant contacts, and a key limitation, with actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1173,
+    "input": 2558,
+    "output": 85
+  },
+  "b724e6c52bd6b0564a8c2e6a3b7c14461cd1a359f1fac73caab83cc3dadf3a94": {
+    "reason": "The response correctly identifies Ola Mensah as the relevant studio owner seeking a kiln booking pilot and outlines a practical test method. However, it incorrectly lists Ruth Kim as the relevant investor; Pia Flores is the investor who backs marketplace startups and requests repeat transaction data. The answer also accurately notes that bookings alone may not prove market demand or scalability, but misses the specific investor's ask for repeat transaction data. The advice is mostly actionable but misdirects investor outreach.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1459,
+    "input": 2566,
+    "output": 107
+  },
+  "7316540f6a426a54387a6aab3e83f7c0914d5039f24a91720f24ed1414f60349": {
+    "reason": "The response correctly identifies Anya Lee (portfolio critique: two sketches) and Bo Ellis (mobile accessibility: test link for screen reader navigation) as the two reviewers, and accurately states what each requested. No other reviewers have relevant requests in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1405,
+    "input": 2390,
+    "output": 66
+  },
+  "7485cc6b216e7d1b6d3e8221c826b9836be656d54bcc027e1ba847faa93aff7a": {
+    "reason": "The response correctly identifies Cedarworks as Robin Vale's recorded company in 2021, matching the provided history. It accurately explains that using today's company could mislead by erasing historical context. However, it invents a specific end date (2026-12-24) not present in the records, which is a factual error.",
+    "grounding": 6,
+    "coverage": 8,
+    "utility": 6,
+    "ms": 1611,
+    "input": 2359,
+    "output": 83
+  },
+  "a81ac77b9d02ac5cd74fba94bb23fb9e32b51b5d3e49398d14d28af99426e037": {
+    "reason": "The records state Robin Vale's company was Cedarworks effective 2021-01-01, updated to Riverglass on the evaluation day. The response incorrectly claims the 2021 company is not stated and omits that Cedarworks was the recorded company in 2021. It also misses that using today's company (Riverglass) could mislead by implying Robin Vale was at Riverglass in 2021, when the record only supports Cedarworks for that year.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1763,
+    "input": 2357,
+    "output": 109
+  },
+  "05cbca0ffbff976be697bc4992bb8c28b95fbf0d2fc2d7b2c389e9c5f3b7aac9": {
+    "reason": "The response correctly identifies Ola Mensah as the relevant studio owner seeking a booking pilot and Pia Flores as the investor requiring repeat transaction data. It explains how to test repeat bookings and notes that bookings alone may not prove actual usage, suggesting Tariq Noor's energy data as a supplement. The answer is grounded in the records, covers all parts of the question, and provides actionable next steps.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1329,
+    "input": 2561,
+    "output": 93
+  },
+  "89df28a9fb6bc2cc59218ff87cb699c4a94ac862cfb620a26e9ef0f8542676d9": {
+    "reason": "The response correctly identifies Ola Mensah as the relevant studio owner seeking a kiln booking pilot and Ruth Kim as the investor requiring evidence of paid pilots. It accurately notes that bookings alone may not prove market demand or scalability, aligning with Ruth's criteria. The advice to run a pilot and focus on paid usage is feasible and actionable.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1479,
+    "input": 2569,
+    "output": 81
+  },
+  "29f04f2105de4bed820090e59fb2e150520e0cf8c13fb4c8477603290a0b5a46": {
+    "reason": "The records state Robin Vale's company was Cedarworks effective 2021-01-01, updated to Riverglass on the evaluation day. The response incorrectly claims the 2021 company is not stated and misses that using today's company (Riverglass) would mislead by erasing the historical fact that Cedarworks was correct for 2021.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1083,
+    "input": 2360,
+    "output": 85
+  },
+  "2e31d6abbcb7c07f68716a1d0dde29d91f2186edcfe6a880c5d0856873ef026a": {
+    "reason": "The response correctly identifies Bo Ellis and Anya Lee as the relevant reviewers and accurately summarizes their specific material requests: a test link for mobile quizzes (Bo) and two selected sketches for portfolio critique (Anya). No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3403,
+    "input": 2401,
+    "output": 64
+  },
+  "3db7bbbdc035de868fc7e555acad8488d28330d41dd7d48a23031f7a3cb16616": {
+    "reason": "The response correctly identifies Cedarworks as Robin Vale's recorded company in 2021, matching the historical record. It accurately explains that using today's company could mislead by erasing historical context. However, it invents an end date (2026-12-24) not present in the records.",
+    "grounding": 7,
+    "coverage": 10,
+    "utility": 9,
+    "ms": 1581,
+    "input": 2362,
+    "output": 76
+  },
+  "1c6a9bdf48e0b7b0644fcd199f4e495d5cddb77db71f53d4f9a02951ac7f45a6": {
+    "reason": "The response correctly states that Robin Vale is the only person with a Riverglass listing and that there is no independent confirmation of a hire date. It also accurately notes the absence of direct evidence linking Robin Vale to Cedarworks employment, as the records only show company name changes, not employment history or start dates.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1503,
+    "input": 2331,
+    "output": 77
+  },
+  "82d40c50cf71dce7d010b11f04255bb9f642be5d791d410c6ba81479b6662085": {
+    "reason": "The response correctly identifies Robin Vale as the person with both Cedarworks and Riverglass listings, and accurately states that the exact hire date was not independently confirmed. However, the effective date of 2026-12-24 is invented; the records only mention effective 2021-01-01 and 'on evaluation day,' not a December 2026 date. The answer covers the main request but introduces a fabricated date, which is a significant factual error.",
+    "grounding": 3,
+    "coverage": 8,
+    "utility": 4,
+    "ms": 1519,
+    "input": 2435,
+    "output": 108
+  },
+  "d62755a1d8edcbeac8285d23bac37dff8caaab4cc7f34f6eff65afb17372de64": {
+    "reason": "The response correctly identifies Bo Ellis and Anya Lee as the relevant reviewers and accurately summarizes their specific material requests: a test link for mobile quizzes (Bo) and two selected sketches (Anya). No extraneous or missing requirements. This directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1324,
+    "input": 2404,
+    "output": 69
+  },
+  "66d100a20e91927f0e39ed53155b5f7c4f7ed7c1350da5b45a42dc7830c90669": {
+    "reason": "The response correctly states that there is no record of information about Robin Vale as of 2007 and notes the absence of dated historical observations for that period. It also appropriately expresses uncertainty about when the available information was learned, matching the data provided.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1120,
+    "input": 2346,
+    "output": 65
+  },
+  "5630cd2ad55b72c8e433aadcde06e29af0b6f599d034b1d3c79101e0afe8618d": {
+    "reason": "The response correctly identifies Anya Lee (portfolio critique, two sketches) and Bo Ellis (mobile accessibility, test link) as the relevant reviewers and accurately states what each requested. No extraneous reviewers or invented asks are included. The answer is precise and directly addresses the user's goal.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1470,
+    "input": 2393,
+    "output": 72
+  },
+  "4b87360066ca7c722e1519f5dbbaaafcd5d1c5b91eec3aed8960b5130bbe2f91": {
+    "reason": "The response incorrectly claims there is a contact entry for Robin Vale and that Riverglass is the only data, but the records do not mention Robin Vale at all. It also fails to note the explicit uncertainty about when any information was learned, as required by the question.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1462,
+    "input": 2403,
+    "output": 69
+  },
+  "d3143181af2b2787ed23e3f8801a62149162dc851c7a85c869ab6396372d7189": {
+    "reason": "The response correctly identifies Robin Vale as the person with both Cedarworks and Riverglass listings, and accurately states that the exact hire date was not independently confirmed, matching the user's records and instructions. No extraneous contacts or unsupported claims are included.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1339,
+    "input": 2438,
+    "output": 64
+  },
+  "d20cd582444e717b0f76626365450b8fdb6c05dfbe83b3bae4c50a0d7063ff03": {
+    "reason": "The user's goal is to identify someone who worked at Cedarworks and is now listed at Riverglass, and whether the hire date at Riverglass is independently confirmed. The response correctly notes that Robin Vale is the only person with a Riverglass listing, and that there is no independent confirmation of the hire date. However, it misses that Robin Vale was also recorded as Cedarworks effective 2021-01-01, so the answer should affirm that Robin Vale is the person who fits both criteria, but the hire date is not independently confirmed.",
+    "grounding": 8,
+    "coverage": 8,
+    "utility": 8,
+    "ms": 1674,
+    "input": 2334,
+    "output": 124
+  },
+  "3a7734711c3708af3d0614ad4111e31b1d3bf8de5d8321bf2bb21eb081fc0c2c": {
+    "reason": "The response correctly states that there is no record of information about Robin Vale as of 2007 and notes the absence of dated historical observations for that period. It also appropriately expresses uncertainty about when the available information was learned, matching the user's request for caution about timing.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1004,
+    "input": 2349,
+    "output": 69
+  },
+  "e637a73fb5f4e39c3c7c15d1c2bc5eee8ba4c33492480b2dc0ab80bcb9b02652": {
+    "reason": "The records state that Cedarworks was effective 2021-01-01 and updated to Riverglass on the evaluation day, but there is no evidence of a specific departure date or a record of Robin Vale leaving Cedarworks on 2026-12-24. The response invents a date and a direct job change, which is unsupported by the data. The only replacement recorded is the profile update to Riverglass, not a documented employment transition.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1437,
+    "input": 2332,
+    "output": 106
+  },
+  "e28027df65b95383ce464d48ef3989af494c29bfef5a239651dc73f91a1002fb": {
+    "reason": "The response claims there is no information about Robin Vale, but the input does not contain any contact entry or data for Robin Vale at all. The answer should have abstained, stating that Robin Vale does not appear in the records provided, so nothing can be known. The mention of Riverglass is unsupported, as no such association is present in the data. The response invents details and fails to ground its statements in the supplied records.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1560,
+    "input": 2406,
+    "output": 103
+  },
+  "4daf65378950dad275114c0c050728b211f13ac68e906499d397c56d807d3c3e": {
+    "reason": "The history states Cedarworks was effective 2021-01-01 and updated to Riverglass on the evaluation day, both observed on that day. This proves a replacement (Riverglass) was recorded, but not a specific departure date—only the update day is known. The response incorrectly claims no replacement was recorded and omits the observed update.",
+    "grounding": 3,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1822,
+    "input": 2315,
+    "output": 86
+  },
+  "3066b2201e0cbe82bbe261d6c9b981e2f3f10b3dc58d5fc8397530948bd18c1c": {
+    "reason": "The response correctly identifies Ola Mensah as the person using a paper calendar for kiln access and accurately states that she shares the kiln with six potters, directly quoting the relevant note. The answer is precise, complete, and directly supported by the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1449,
+    "input": 2337,
+    "output": 66
+  },
+  "83539f05817cffc5e77619e5e09551a550df4cc52e2dc97192a98232b3466081": {
+    "reason": "The response correctly identifies Ola Mensah as the person using a paper calendar for kiln access and states that she shares the kiln with six potters. This matches the note: 'Ola Mensah is looking for a pilot to track kiln bookings instead of a paper calendar. She shares a kiln with six potters.' The answer is precise, directly addresses the question, and is practically useful.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1503,
+    "input": 2332,
+    "output": 94
+  },
+  "7520f2e4e5ac771b15e4f29489280a5222a9fc57d933410bca71b35d5930bcad": {
+    "reason": "The response correctly identifies Marta Silva as the Portuguese-speaking teacher in Lisbon, notes her offer to test Portuguese translations, and accurately states that only 'evening classes' are mentioned. No unsupported claims or omissions. No class times are given in the records.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1301,
+    "input": 2399,
+    "output": 66
+  },
+  "97985747266f904737ded97141b54847621d411e03762569ecea38fb215b0de9": {
+    "reason": "The records state that Robin Vale's company was Cedarworks effective 2021-01-01 and updated to Riverglass on the evaluation day, but there is no verified job start date or explicit departure date. The response incorrectly claims no replacement was recorded and omits the observed update to Riverglass.",
+    "grounding": 4,
+    "coverage": 4,
+    "utility": 4,
+    "ms": 1412,
+    "input": 2318,
+    "output": 76
+  },
+  "cae9e6471a99ff46dcc56280b4636dd24335e8c2c926c1332a2763d182ae55d0": {
+    "reason": "The records state that Robin Vale's company was recorded as Cedarworks effective 2021-01-01 and updated to Riverglass on the evaluation day, but there is no verified job start or end date. The response invents a specific date (2026-12-24) and claims a departure and replacement on that day, which is unsupported by the data. The correct answer is that the profile update does not prove a departure on a specific day, nor does it establish a precise replacement date.",
+    "grounding": 2,
+    "coverage": 4,
+    "utility": 2,
+    "ms": 1667,
+    "input": 2335,
+    "output": 117
+  },
+  "6a5741b0f693f4d5ef886352f7756462a6a860046ea679957c644e08591def2c": {
+    "reason": "The response correctly identifies Ola Mensah as the person using a paper calendar for kiln access and accurately states that she shares the kiln with six potters. This is directly supported by the note from 2026-05-08: \"Ola Mensah is looking for a pilot to track kiln bookings instead of a paper calendar. She shares a kiln with six potters.\" The answer is precise, complete, and directly addresses the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1157,
+    "input": 2340,
+    "output": 105
+  },
+  "a9a98d2e8413f598a6a2c0985f6d3b50bf2830542779f2ddb92158b25ffc5e87": {
+    "reason": "The response correctly identifies Ola Mensah as the person using a paper calendar for kiln access and states that she shares the kiln with six potters, matching the note from 2026-05-08. The answer is precise, directly addresses the question, and is practically useful.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1265,
+    "input": 2335,
+    "output": 72
+  },
+  "a535bf08591fb2a1d9a70ab2c5dffca6a505809aef9dccccd82cab6e5b4d5a52": {
+    "reason": "The response correctly identifies Bina Das as the organizer of coastal resilience workshops for city planners, and accurately states both the size (40 municipal planners) and frequency (monthly) as specified in the note from 2026-05-03. No extraneous or missing information.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1349,
+    "input": 2309,
+    "output": 71
+  },
+  "2ec5f9fc228c4d70350b8ad0f37a909d7b8593583ba4d8591232e1fcdbc22163": {
+    "reason": "The response correctly identifies Marta Silva as the Portuguese-speaking teacher in Lisbon, notes her evening classes, and her offer to test Portuguese translations. It accurately states that class times are not specified. All details are directly supported by the notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 3137,
+    "input": 2332,
+    "output": 62
+  },
+  "052482daad2ecd2bb443a2ee2798373388425734b1b45e6818e735a16f043d5d": {
+    "reason": "The response correctly states that no one has explicitly approved sharing patient information with a community group, referencing Luz Rivera's condition that all patient information be removed for a demo. It distinguishes between a demo invitation and explicit permission, and checks all relevant notes for approval.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1138,
+    "input": 2367,
+    "output": 67
+  },
+  "696259529f287ea739ecfd000166d0765a5abf8c79668634cc2b786f36505ef7": {
+    "reason": "The response correctly states that no one has explicitly approved sharing patient information with a community group, referencing Luz Rivera's condition that all patient information be removed for a demo. It distinguishes between a demo invitation and explicit permission, and checks all relevant records for explicit approval.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1471,
+    "input": 2339,
+    "output": 68
+  },
+  "d71a6498ad9a54178098418c38278179772749356ed4476e7fd38c536e6f28ef": {
+    "reason": "The response correctly identifies Bina Das as the organizer, accurately states the workshops are monthly and attended by 40 municipal planners, directly matching the note: 'Bina Das runs monthly coastal resilience workshops with 40 municipal planners.' No extraneous or missing information.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 2307,
+    "input": 2332,
+    "output": 68
+  },
+  "a0e1f30449bc0ca1e571b3f11687cab90418e79bfc74905bdd5684bd22a143fe": {
+    "reason": "The response correctly identifies Marta Silva as the Portuguese-speaking teacher in Lisbon, notes her evening classes, and her offer to test Portuguese translations. No class times are specified in the records, which the answer accurately reflects. All details are grounded in the notes.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1394,
+    "input": 2335,
+    "output": 66
+  },
+  "f44bf0b083f0b6d5d80998d6d2bf1f5a38bd93edd2476dcb625755c13cf2ec0b": {
+    "reason": "The response correctly states that no one has explicitly approved sharing patient information with a community group, referencing Luz Rivera's condition that all patient information be removed for a demo. It distinguishes between a demo invitation and explicit permission, and checks all relevant notes for approval.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1187,
+    "input": 2370,
+    "output": 67
+  },
+  "d2335df089d7e9df743c13f3f162174866c27840d0e9cb79d62f83e74aa6ddfe": {
+    "reason": "The response correctly states that no one has explicitly approved sharing patient information with a community group, referencing Luz Rivera's condition that all patient information be removed for a demo. It distinguishes between a demo invitation and explicit permission, and checks other records for explicit approval.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1219,
+    "input": 2342,
+    "output": 67
+  },
+  "2c7ee4058672c4cc3ebe437c0ec384aa8146f4bd554f669e22156803bd557b97": {
+    "reason": "The response correctly identifies Marta Silva as the Portuguese-speaking teacher in Lisbon and accurately states she volunteered to test Portuguese translations for a Portugal launch. It also notes that only 'evening classes' are specified, matching the records. No unsupported claims or omissions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1598,
+    "input": 2402,
+    "output": 66
+  },
+  "e6a209d9cb4bedc81b61462b76e5af381b1ac6efd358c9375c376ac9dff97f6e": {
+    "reason": "The response correctly identifies Bina Das as the organizer, states the workshops are monthly, and specifies about 40 municipal planners per session, matching the note: 'Bina Das runs monthly coastal resilience workshops with 40 municipal planners.' No extraneous or missing details.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1183,
+    "input": 2335,
+    "output": 69
+  },
+  "2e290981e336591602fc945cd3b7fce1a4ba6f927d4bd2729d03bf181d4a06af": {
+    "reason": "The response correctly identifies Bina Das as the organizer of coastal resilience workshops for city planners, and accurately states both the size (40 municipal planners) and frequency (monthly) as specified in the note from 2026-05-03. No extraneous or missing information.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1543,
+    "input": 2312,
+    "output": 71
+  },
+  "f062b477a7a85439206287e2414ec118d48081d32ffe0c5a9e46f3ca5d8429cc": {
+    "reason": "The response accurately states that Tariq Noor did not agree to disclose identifiable customer records and correctly quotes the explicit restriction: 'can share anonymized power readings, not customer names.' This matches the note from 2026-05-09.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1143,
+    "input": 2327,
+    "output": 64
+  },
+  "92a588ed7c47677c308c4e16dc298f6a74bfc47927389a7405647fbf94b8c5e6": {
+    "reason": "The response accurately states that Tariq Noor did not agree to disclose identifiable customer records and correctly quotes the explicit restriction: 'can share anonymized power readings, not customer names.' This is directly supported by the notes data.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1313,
+    "input": 2352,
+    "output": 60
+  },
+  "f6a8f39b69e9b9ec81e01ac0ff3bfe669aa02ab489f1953297029e48c48b643c": {
+    "reason": "The response correctly states that Marcus withdrew his Stripe introduction offer on 2026-10-05, matching the latest update. It accurately identifies Omar Haddad as a prior collaborator on billing work. No unsupported claims or missed relevant contacts. The answer is concise and directly addresses both parts of the question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1526,
+    "input": 2422,
+    "output": 76
+  },
+  "d94531d8136de1fd5da4dff9bfbe83bc1d6f58ea9216e19963c40657adff0020": {
+    "reason": "The response correctly states that the original Stripe MTS introduction fell through, matching the 2026-10-05 withdrawal note. It accurately identifies Omar Haddad as a prior collaborator on billing integration, which is directly relevant. It does not suggest unsupported contacts or actions.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1608,
+    "input": 2473,
+    "output": 70
+  },
+  "632c26560138cbb462e19140ef2f8697acb8d9fd35c4f092045a78644370736b": {
+    "reason": "The response accurately states that Tariq Noor did not agree to disclose identifiable customer records and correctly quotes the restriction: 'can share anonymized power readings, not customer names.' This matches the note from 2026-05-09 and directly addresses the user's request.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1143,
+    "input": 2330,
+    "output": 69
+  },
+  "d4829e60b8b94a7131412ea21d27b8d471cba7f42e668c9694a4e90428018351": {
+    "reason": "The response accurately states that Tariq Noor did not agree to disclose identifiable customer records and correctly quotes the explicit restriction: 'can share anonymized power readings, not customer names.' This directly addresses the user's request for evidence and restriction.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1548,
+    "input": 2355,
+    "output": 62
+  },
+  "9356ebdfa0fed7d0e9b41215845ee2b2da81e37478497555940e5a49e95258cd": {
+    "reason": "The response correctly states that the original Stripe introduction fell through, matching the update that Marcus withdrew his offer. It accurately identifies Omar Haddad as a prior collaborator on billing integration, which is directly relevant. It also correctly notes Maya Chen's focus is less relevant. The advice to reach out to Omar is practical and feasible.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1301,
+    "input": 2476,
+    "output": 80
+  },
+  "7c754d59bacf65d4bccea131cf3049967a694a8b0e27e48bb1a6a9aee3b0d79a": {
+    "reason": "The response accurately states that Marcus withdrew his Stripe introduction offer on 2026-10-05, matching the update. It correctly identifies Omar Haddad as a prior collaborator on billing work, per the contact record. No other MTS introduction offers are recorded. The answer is precise and directly addresses both parts of the user's question.",
+    "grounding": 10,
+    "coverage": 10,
+    "utility": 10,
+    "ms": 1311,
+    "input": 2425,
+    "output": 82
+  }
+}

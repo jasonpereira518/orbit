@@ -73,6 +73,7 @@ import { rebuildContactEmbeddingsBatch } from "@/lib/search";
  * does, and omitting the predicate would let a merge touch another tenant's rows.
  */
 const REPOINTED_TABLES: { table: string; column: string; scoped: boolean }[] = [
+  { table: "knowledge_history", column: "contact_id", scoped: true },
   { table: "interactions", column: "contact_id", scoped: true },
   { table: "reminders", column: "contact_id", scoped: true },
   { table: "suggested_reminders", column: "contact_id", scoped: true },

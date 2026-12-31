@@ -1,0 +1,585 @@
+{
+  "cases": [
+    {
+      "id": "compass-1-strategy",
+      "question": "If I want to move from engineering into a fintech product management role, who in my network could best help me understand the skills gap and offer practical steps to bridge it?",
+      "mustMention": [
+        "maya@stripe.example",
+        "dev@plaid.example"
+      ]
+    },
+    {
+      "id": "compass-2-strategy",
+      "question": "Is it true that Lena at Figma guarantees a portfolio review for anyone who messages her about design jobs, or are there conditions?",
+      "mustMention": [
+        "lena@figma.example"
+      ]
+    },
+    {
+      "id": "compass-3-strategy",
+      "question": "Can you clarify the exact evidence a climate adaptation investor requires before they will consider an introduction for a startup seeking funding?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "compass-4-strategy",
+      "question": "I’m preparing for an applied AI engineering interview focused on retrieval-augmented generation—who should I reach out to for feedback on a technical whiteboard walkthrough, and what do they expect to see?",
+      "mustMention": [
+        "sofia@openai.example",
+        "sam@anthropic.example"
+      ]
+    },
+    {
+      "id": "compass-5-strategy",
+      "question": "If I’m aiming to pilot food dispatch software, what real-world constraint should I expect from Finn’s operation regarding driver communication?",
+      "mustMention": [
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "compass-6-strategy",
+      "question": "Who should I ask to review my bilingual math quiz prototype for both technical accessibility and classroom feasibility, and what access would each require?",
+      "mustMention": [
+        "bo@trial.example",
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "compass-7-strategy",
+      "question": "I heard Juno Park can refer candidates to Meadowstack—can you confirm whether that’s accurate or if there are any limitations?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "compass-8-strategy",
+      "question": "Can you help me understand if Elena Sato’s connections and language skills could really help with a Brazil logistics launch, or is there a misunderstanding about her experience?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "compass-9-strategy",
+      "question": "What do I have to provide for Pia Flores to consider connecting me to marketplace investors, and what specific metric is required?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "compass-10-strategy",
+      "question": "In launching a studio booking tool for ceramics, who do I need to involve from my network to both pilot with end-users and benchmark energy usage, and what prerequisite does each have?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-11-strategy",
+      "question": "How can I demonstrate real cost savings for a logistics investor like Otto Lang if I don’t yet have live route data from dispatch pilots?",
+      "mustMention": [
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "compass-12-strategy",
+      "question": "If I want to transition into security engineering for crypto, who could best help me with interview preparation in key custody and wallet topics?",
+      "mustMention": [
+        "raj@coinbase.example"
+      ]
+    },
+    {
+      "id": "compass-13-strategy",
+      "question": "Does Zoe’s food rescue program require a working prototype or a live test before allowing a product demo, and how should I prepare?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "compass-14-strategy",
+      "question": "My goal is to get a CV hiring introduction at ForgeAI. Which steps and deliverables do Max and Ada require before either will refer me or review my demo?",
+      "mustMention": [
+        "max@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "compass-15-strategy",
+      "question": "If I want a one-page data platform design critique from Juno Park, what exactly must I submit and what can I expect in terms of feedback and outcome?",
+      "mustMention": [
+        "juno@trial.example"
+      ]
+    },
+    {
+      "id": "compass-16-strategy",
+      "question": "For a market entry in Portugal, which contact can test translations for my app, and what additional domain or technical expertise might I need to ensure quality?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "compass-17-strategy",
+      "question": "Will Cleo Wood approve a demo for the pottery fair if I have wireframes but not a working prototype, and why?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-18-strategy",
+      "question": "If my aim is to get portfolio advice and career mentoring as a hardware designer, how can I maximize the value of the critique Anya Lee offers given the time constraint?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "compass-19-strategy",
+      "question": "Who typically needs to see transaction data before considering investment in early-stage fintech or marketplace startups in my circle?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "compass-20-strategy",
+      "question": "If a clinic in my network wants to pilot appointment reminders but is concerned about patient data privacy, who could help them run a demo using only synthetic examples—and what language feature is critical?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "compass-21-strategy",
+      "question": "How can I secure early user pilots for flood mapping among city analysts, considering the need for offline access and spreadsheet integrations?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "compass-22-strategy",
+      "question": "When launching a bilingual after-school math quiz, whose feedback should I combine to ensure both Spanish translation accuracy and accessibility for screen readers?",
+      "mustMention": [
+        "marta@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-23-strategy",
+      "question": "Who in my network requires concrete evidence of repeated use or transactions before making an investor introduction for a new marketplace tool?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "compass-24-strategy",
+      "question": "If I want to reach a community of first-time founders and test repeat activation for my product, what is the unique prerequisite before I can join a monthly product trial?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "compass-25-strategy",
+      "question": "Is it possible to get a prototype demo into Cleo Wood’s pottery fair if I only have demo wireframes, or is a working version mandatory?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-26-strategy",
+      "question": "For a collaborative flood mapping pilot with both technical review and planner input, which two people in my network provide expertise in forecast validation and organizing end-user demos?",
+      "mustMention": [
+        "ivan@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-27-strategy",
+      "question": "What must I deliver to Kira Bell before her tutoring community can trial translated math lessons, and what logistical barrier might I face?",
+      "mustMention": [
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "compass-28-strategy",
+      "question": "Could I arrange a pottery studio booking pilot with Ola Mensah without including energy usage data, or is combining with Tariq’s monitoring required for full buy-in?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-29-strategy",
+      "question": "Who would be best to review my route optimization for food logistics for both quantitative benchmarking and real-world dispatch constraints, and what does each expect to see?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "compass-30-strategy",
+      "question": "If Vera Stein is interested in piloting bilingual math quizzes, what device constraint must I consider before proposing a trial in her classroom?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "compass-31-strategy",
+      "question": "To facilitate founder-to-founder introductions beyond spreadsheets, which logistics/operations expert is looking for a software solution and what’s their manual pain point?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "compass-32-strategy",
+      "question": "Suppose I want to activate and retain food rescue volunteers across community programs, what would Zoe Malik require for hosting a dispatch demo and is a live operational test non-negotiable?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "compass-33-strategy",
+      "question": "In planning a Portuguese market pilot with evening learners, who can help test language quality and what local expertise do they bring?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "compass-34-strategy",
+      "question": "Does Bina Das need a city pilot up and running before she’ll allow a community demo at her resilience workshop, or will a technical slide deck suffice?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-35-strategy",
+      "question": "What specific evidence of savings must I present to Otto Lang to prompt interest in logistics software funding, and who can help benchmark those savings?",
+      "mustMention": [
+        "otto@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "compass-36-strategy",
+      "question": "For a ceramics booking tool activation, whose combined insights would cover both end-user workflow and the feasibility of integrating kiln energy metrics?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-37-strategy",
+      "question": "If I’m aiming to demonstrate effective repeat use of a scheduling product to Luz Rivera’s Spanish-speaking administrator community, what content change is mandatory before demo?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "compass-38-strategy",
+      "question": "To bolster a climate adaptation funding application, am I correct in assuming that just one city pilot is enough for Ruth Kim’s review, or is there an explicit quota?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "compass-39-strategy",
+      "question": "When approaching Max Cole for a computer vision hiring intro, can I skip showing real defect rates, or do I need Ada’s demo review first?",
+      "mustMention": [
+        "max@trial.example",
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "compass-40-strategy",
+      "question": "For Ben Ortiz’s clinic operations, if I want to prove repeat use for appointment reminders, what data privacy and language requirements must be strictly met in the demo?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "compass-41-strategy",
+      "question": "I’m preparing a demo of my scheduling tool for Spanish-speaking clinic admins; what specific information must be removed before Luz will host a session?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "compass-42-strategy",
+      "question": "Could you clarify if Vera Stein can run a math quiz pilot in her class with only laptops, or do her students require a different device?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "compass-43-strategy",
+      "question": "Who should I contact to both benchmark route optimization for food deliveries and test dispatch logistics, and what concrete deliverables or requirements does each person expect?",
+      "mustMention": [
+        "dara@trial.example",
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "compass-44-strategy",
+      "question": "If my ceramics studio booking tool doesn’t measure energy use, can Ola pilot it independently, or must I also collect data from Tariq’s monitoring system to satisfy studio needs?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-45-strategy",
+      "question": "How does Pia Flores determine if a marketplace startup is showing enough engagement before she’ll consider any fundraising introduction?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "compass-46-strategy",
+      "question": "Is there a way to have Bina Das feature my flood mapping solution in her resilience workshop before running an actual city-level pilot, or is that a strict prerequisite?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-47-strategy",
+      "question": "For a product trial among first-time founders, what is Nadia’s unique prerequisite to join her monthly testing sessions?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "compass-48-strategy",
+      "question": "To validate flood map accuracy, who can review my forecast error chart, and what domain expertise should I expect from them?",
+      "mustMention": [
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "compass-49-strategy",
+      "question": "If I want Anya Lee’s portfolio critique but only have one finished sketch, will she still offer feedback or does she have a minimum requirement?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "compass-50-strategy",
+      "question": "I’d like Cleo Wood to host a ceramics app demo at her pottery fair—do I need a fully functional prototype, or would annotated mockups suffice for participation?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-51-strategy",
+      "question": "Which two people could help me launch a bilingual math quiz ensuring both accurate translation and technical accessibility for students, and what do each require to participate?",
+      "mustMention": [
+        "kira@trial.example",
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-52-strategy",
+      "question": "Who do I need to present evidence of cost savings to in order to get a logistics software pitch considered, and who can help me measure those savings if I lack real-world deployment yet?",
+      "mustMention": [
+        "otto@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "compass-53-strategy",
+      "question": "If Zoe Malik requires a live delivery for a food rescue demo, is it possible to substitute it with a simulation, or is an actual operational test essential?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "compass-54-strategy",
+      "question": "To maximize Ada Brooks’ feedback for a computer vision defect detection demo, must my prototype include statistics on both correct detections and false positives?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "compass-55-strategy",
+      "question": "Who in my network can test the quality of Portuguese translations for a Lisbon-based learning tool pilot, and what local insight do they provide?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "compass-56-strategy",
+      "question": "If I want to activate founder introductions at Bluefin Logistics, which current pain point is Elena Sato focused on solving with software?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "compass-57-strategy",
+      "question": "To secure a resilience workshop demo for my flood mapping software, do I need to show technical capability alone or must there be evidence of a working city pilot?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-58-strategy",
+      "question": "For a collaborative flood mapping pilot, which two people provide complementary validation—one on technical accuracy, and one on end-user planning needs?",
+      "mustMention": [
+        "ivan@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "compass-59-strategy",
+      "question": "If Ben Ortiz wants to pilot SMS appointment reminders at his clinic, what critical privacy and language features must my prototype provide from day one?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "compass-60-strategy",
+      "question": "To get a job intro at Meadowstack, will Leo Durand refer me directly or are there limitations I should know before applying?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-61-strategy",
+      "question": "I want to pitch my scheduling tool to Luz Rivera’s network of Spanish-speaking clinic administrators, but I’m worried about privacy. What specific information do I need to redact from the demo?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "compass-62-strategy",
+      "question": "Can Ruth Kim review my pitch deck if I only have one paid city pilot for flood mapping, or does she have stricter criteria for climate adaptation investments?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "compass-63-strategy",
+      "question": "Which two people do I need involved if I want to run a ceramics booking pilot that addresses both studio workflow and tracks energy usage, and what needs to be in place for each to participate?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-64-strategy",
+      "question": "If I hope to join Nadia’s monthly product trial for first-time founders, is it enough to just express interest, or is there a unique step I must take before being included?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "compass-65-strategy",
+      "question": "Is it possible to have Bina Das showcase my flood mapping app in her coastal resilience workshop without completing a full city pilot first?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-66-strategy",
+      "question": "For Dara Singh to benchmark my route optimization solution for food deliveries, what type of data or documentation does she expect from me?",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "compass-67-strategy",
+      "question": "For a collaborative bilingual math quiz launch, which two contacts should I approach to ensure both accessibility for screen readers and high-quality Spanish translation, and what would each require to review?",
+      "mustMention": [
+        "bo@trial.example",
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "compass-68-strategy",
+      "question": "If I submit only a technical slide deck, will Bina Das allow a flood mapping demo at her workshop, or is running a city pilot absolutely necessary?",
+      "mustMention": [
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "compass-69-strategy",
+      "question": "To get Vera Stein’s class to pilot digital math quizzes, what device constraint must I accommodate when planning the trial?",
+      "mustMention": [
+        "vera@trial.example"
+      ]
+    },
+    {
+      "id": "compass-70-strategy",
+      "question": "If I want funding for a logistics software tool, who insists on seeing evidence of actual delivery cost savings before considering my pitch?",
+      "mustMention": [
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "compass-71-strategy",
+      "question": "Could Ola Mensah run a booking pilot in her shared ceramics studio without combining it with Tariq Noor’s energy monitoring data, or is the integration required by default?",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "compass-72-strategy",
+      "question": "For Ben Ortiz’s clinic to try out appointment reminders, what are the essential privacy protection and language requirements for the initial demo?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "compass-73-strategy",
+      "question": "Who in my network wants to see repeat transaction data before making any investor introductions for a new marketplace product?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "compass-74-strategy",
+      "question": "If I want Cleo Wood to host my ceramics tool demo at her pottery fair but I only have wireframes, will she still consider me or is a working prototype mandatory?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-75-strategy",
+      "question": "Can Leo Durand refer me to a Meadowstack recruiter as soon as I reach out, or are there necessary steps and limitations before an introduction is possible?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "compass-76-strategy",
+      "question": "To secure climate adaptation funding with Ruth Kim, is evidence from just one paid city pilot enough to trigger her interest?",
+      "mustMention": [
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "compass-77-strategy",
+      "question": "For a food dispatch pilot seeking to optimize both route planning and driver workflow, which two people should I engage for complementary benchmarking and logistics feedback, and what should I prepare for each?",
+      "mustMention": [
+        "dara@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "compass-78-strategy",
+      "question": "Is it possible for Zoe Malik to host a dispatch demo for her food rescue meetup if I can only provide a simulation, or is a real live delivery required?",
+      "mustMention": [
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "compass-79-strategy",
+      "question": "For a Lisbon learning tool pilot, who can validate my Portuguese translations, and what local insight do they offer beyond language review?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "compass-80-strategy",
+      "question": "If I need Ivan Cruz to validate the accuracy of my flood forecast, what specific output or data format does he expect to receive?",
+      "mustMention": [
+        "ivan@trial.example"
+      ]
+    }
+  ]
+}

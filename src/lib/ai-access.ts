@@ -1111,3 +1111,19 @@ export function managedProviderLabels(): string[] {
   const configured = managedKeysConfigured();
   return AI_PROVIDERS.filter((p) => configured[p.id]).map((p) => p.label);
 }
+
+// Offline blind evaluation only. The caller supplies its own key. No account lookup,
+// managed credits or fallback key is available to this CLI.
+export function requestBlindEvaluation(key: string, model: string, rubric: string, input: string) {
+  if (process.env.NODE_ENV === "production" || !key) throw new Error("Local evaluation key required");
+  return fetch("https://api.openai.com/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+    body: JSON.stringify({
+      model, temperature: 0, max_completion_tokens: 200, store: false,
+      response_format: { type: "json_object" },
+      messages: [{ role: "system", content: rubric }, { role: "user", content: input }],
+    }),
+    signal: AbortSignal.timeout(60000),
+  });
+}

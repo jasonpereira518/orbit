@@ -20,6 +20,7 @@ import { z } from "zod";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, contacts, interactions } from "@/db/schema";
+import { hybridSearchContacts as searchChatContacts } from "@/lib/v7/hybrid-search";
 import { hybridSearchContacts } from "@/lib/hybrid-search";
 import { matchContactsByName } from "@/lib/chat-lanes";
 import { findOrgRosters } from "@/lib/chat-roster";
@@ -52,6 +53,7 @@ import {
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
+import { contentTokens as chatTokens } from "@/lib/v7/search-tokens";
 import { searchMemories } from "@/lib/memory-search";
 import { getQueryEmbedding } from "@/lib/embedding-cache";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
@@ -166,7 +168,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       ],
     },
     async run(userId, args: { query: string; limit: number }, ctx) {
-      const ranked = await hybridSearchContacts(userId, {
+      const search = ctx.surface === "chat" ? searchChatContacts : hybridSearchContacts;
+      const ranked = await search(userId, {
         query: args.query,
         limit: args.limit,
         // MCP's allowlist drops `notes`, so it is not read for that surface at all.
@@ -625,6 +628,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // exactly what every one of those accounts gets from passage search anyway.
       const embedding = await getQueryEmbedding(userId, args.query).catch(() => null);
       const passages = await searchMemories(userId, {
+        tokenize: chatTokens,
         query: args.query,
         embedding,
         contactIds: args.contactId ? [args.contactId] : null,

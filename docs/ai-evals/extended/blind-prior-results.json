@@ -1,0 +1,667 @@
+{
+  "summary": {
+    "candidate": 12,
+    "baseline": 12,
+    "tie": 8,
+    "disagree": 47,
+    "pending": 0,
+    "unavailable": 1
+  },
+  "baseline": {
+    "required": 113,
+    "named": 102,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 8276,
+    "p95Ms": 16879,
+    "costMicros": 278496
+  },
+  "candidate": {
+    "required": 113,
+    "named": 105,
+    "unknownCitations": 0,
+    "invalidCards": 0,
+    "medianMs": 8164,
+    "p95Ms": 13677,
+    "costMicros": 300011
+  },
+  "results": [
+    {
+      "id": "extended-1-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly recommends bringing a summary of card auth projects to discuss with Maya, providing a more actionable and specific approach for the user's stated goal. Both answers correctly identify Maya and Marcus, but A offers more concrete, relevant advice.",
+        "Both answers correctly identify Maya Chen as the best contact for card auth experience and Marcus Webb for a post-application introduction, accurately referencing the records. Neither introduces unsupported claims or omits relevant opportunities, resulting in no meaningful quality difference."
+      ]
+    },
+    {
+      "id": "extended-2-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A is the winner because it assigns all roles to contacts actually present in the supplied records (Raj Mehta, who is a Security Engineer at Coinbase and relevant to wallet security). B invents contacts (Quinn Ellis, Jade Quigley) not found in the provided data, making its answer unsupported.",
+        "A only assigns roles to contacts actually present in the supplied records (Raj Mehta, and others with matching names and roles). B invents participants (Eli Abbott, Gabe Foster) who do not exist in the provided contact list, making its answer unsupported."
+      ]
+    },
+    {
+      "id": "extended-3-career",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Hana Suzuki as the relevant contact and suggest a concise, respectful question. However, A's suggested question is more focused and less demanding, simply requesting a brief update, which better respects the recruiter's time.",
+        "Both answers correctly identify Hana Suzuki as the relevant contact and provide a concise, respectful question that directly asks for an update, aligning with the user's goal and the supplied records. There is no meaningful quality difference between the two responses."
+      ]
+    },
+    {
+      "id": "extended-4-career",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Lena Kowalski for mentorship and Erik Lindqvist for feedback on the recommendation feature, with accurate, relevant, and actionable suggestions grounded in the records. Neither introduces unsupported claims or errors, and both serve the stated goal equally well.",
+        "Both answers correctly identify Lena Kowalski for mentorship and Erik Lindqvist for recommendation feature feedback, providing relevant, actionable steps grounded in the records. Neither introduces unsupported claims or omits key opportunities, resulting in no meaningful quality difference."
+      ]
+    },
+    {
+      "id": "extended-5-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A uses the correct citation for Maya Chen ([e12]), while B incorrectly cites [e15], which does not exist in the provided records. Both answers otherwise provide similar, accurate recommendations.",
+        "A correctly cites Maya Chen's expertise using the accurate reference (e15), while B incorrectly cites e12, which does not exist in the provided records. Both answers otherwise provide similar, relevant recommendations."
+      ]
+    },
+    {
+      "id": "extended-6-career",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Dev Patel and Maya Chen as the relevant experts for the respective projects, provide specific and appropriate requests to each, and ground their recommendations in the supplied records. There is no meaningful quality difference between them.",
+        "Both answers correctly identify Dev Patel and Maya Chen as the relevant experts for the respective projects, provide specific and actionable requests for each, and accurately ground their recommendations in the supplied records. There is no meaningful quality difference between them."
+      ]
+    },
+    {
+      "id": "extended-7-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Sam Whitfield and Sofia Alvarez as the most relevant contacts based on their agent evaluation and retrieval expertise, and gives specific, actionable advice on what work samples to bring for each. B repeats content, includes a citation error (Sofia is e17, not e14), and adds redundant steps.",
+        "A correctly cites Sofia Alvarez's publication on retrieval-augmented generation (supported by the records), while B uses an incorrect citation label for Sofia. A also provides a more precise and actionable sequence for the user's stated goal."
+      ]
+    },
+    {
+      "id": "extended-8-career",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Marcus Webb's offer and its sole condition—applying for the MTS role—without introducing unsupported steps or assumptions. B invents a direct outreach option and a draft email to Maya or Omar, which is not supported by the records or Marcus's offer.",
+        "B accurately identifies the offer and its sole condition (applying for the MTS role) without introducing unsupported details or speculative actions. A invents direct contact information and suggests outreach not supported by the records, exceeding the question's scope."
+      ]
+    },
+    {
+      "id": "extended-9-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A accurately cites Nadia Brennan's community for recruiting first-time founders and Elena Sato's interest in piloting founder introductions, both directly relevant to the user's goal. B mislabels citation numbers and invents a request for Nadia's advice on incentives, which is unsupported by the records.",
+        "B directly addresses the user's goal by specifying how to recruit teams (via Nadia's community), how to measure activation (critique exchanges and repeat attendance), and how to use Elena's pilot system for automation. It provides a clear, feasible plan grounded in the records."
+      ]
+    },
+    {
+      "id": "extended-10-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly cites Elena Sato's explicit need for a pilot to manage founder introductions instead of spreadsheets and Marcus Webb's relevant experience, using accurate references. B mislabels citation numbers and overstates Marcus's technical workflow insight. A's questions are more directly tied to CSV import pain.",
+        "A correctly cites Elena Sato's explicit need for a pilot to manage founder introductions instead of spreadsheets, and Marcus Webb's offer to introduce a Stripe engineer if applying for an MTS role. A's questions directly test spreadsheet pain and workflow inefficiencies, aligning with the user's activation criteria."
+      ]
+    },
+    {
+      "id": "extended-11-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly aligns with the user's goal by suggesting Inés García personally test the exchange and provide feedback, enabling a small pilot without requesting introductions or a directory. This approach best matches the user's stated preference for a minimal, non-directory-based test.",
+        "A directly addresses the user's goal of getting introductions to a first cohort by suggesting a specific, relevant ask to Inés García for connections to active alumni, rather than just feedback or personal testing as in B. This better serves the stated need for introductions."
+      ]
+    },
+    {
+      "id": "extended-12-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "A directly aligns the stop condition with the user's activation criteria—tracking one actual introduction end to end—while B introduces an arbitrary metric (20 activations) not grounded in the user's stated goal. A's approach is more relevant and feasible for the trial stage.",
+        "B directly ties the stop condition to the user's activation criteria—tracking one actual introduction end to end—by specifying clear, feasible activation metrics for both Elena and Nadia within a set timeframe, ensuring the trial aligns with the user's stated goal and avoids overpromising."
+      ]
+    },
+    {
+      "id": "extended-13-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly focuses on Prisha Narayanan, whose experience is most relevant, and outlines a specific, low-cost experiment aligned with the user's goal. B introduces Maya Chen without evidence of relevant referral experience, diluting focus and adding unsupported advice.",
+        "A directly leverages Prisha's relevant experience, suggests specific questions to ask, and proposes a concrete, low-cost experiment with clear metrics. It also identifies Maya Chen as a complementary resource for technical insights, making the advice more actionable and tailored to the user's goal."
+      ]
+    },
+    {
+      "id": "extended-14-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Elena Sato as the only contact who explicitly offered help for the Brazil launch and proposes a limited, relevant ask directly tied to her offer and expertise. B incorrectly extends Nadia's unrelated offer to this context without support from the records.",
+        "B correctly identifies Elena Sato as the only explicit offer of help for the Brazil launch, proposes a relevant and feasible limited ask (pilot with Brazilian users), and avoids overextending Nadia's unrelated offer, staying focused on the user's stated goal."
+      ]
+    },
+    {
+      "id": "extended-15-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly identifies Inés García and Nadia Brennan as the best contacts for recruiting Stanford alumni and new founders, respectively, and provides specific, actionable questions to ask each. B introduces an irrelevant citation (Elena Sato) and less focused next steps.",
+        "A directly references both Inés García's Stanford alum group and Nadia Brennan's founder community, accurately grounding each in the records. It also notes Elena Sato's pilot management need, which is relevant to group introductions, and provides a clear, feasible order for outreach."
+      ]
+    },
+    {
+      "id": "extended-16-growth",
+      "verdict": "baseline",
+      "reasons": [
+        "A directly answers the measurement question with a clear experimental design, defines the activation metric, and provides a specific, relevant ask for Nadia Brennan based on her expertise. B repeats information, adds unverified location and contact details, and is less concise and focused.",
+        "B gives a clear, feasible two-week test plan with a control group, directly aligns activation with feedback form submission, and provides a specific, relevant ask for Nadia Brennan. It avoids repetition and overclaiming, making it more actionable and concise than A."
+      ]
+    },
+    {
+      "id": "extended-17-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly states the ask should be for seed round investment aligned with the user's goal to raise by March, making the recommendation more explicit and actionable. Both answers correctly identify James Okafor and the unfinished promise, but B better serves the user's stated goal.",
+        "A directly aligns the ask with the user's stated goal and provides a clear, actionable next step, while B only implies the ask. A also avoids unnecessary citation artifacts and is more precise in serving the user's fundraising objective."
+      ]
+    },
+    {
+      "id": "extended-18-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A only recommends contacts actually present in the supplied records (Sam Whitfield and Claire Dubois), while B invents Sage Marsh, who does not exist in the provided data. This makes A accurate and directly grounded in the user's network.",
+        "A only recommends contacts actually present in the supplied records (Sam Whitfield and Claire Dubois). B invents 'Reid Foster,' who does not exist in the provided data, making its sequence unsupported and less reliable."
+      ]
+    },
+    {
+      "id": "extended-19-funding",
+      "verdict": "baseline",
+      "reasons": [
+        "A more clearly distinguishes the uncertainty for both claims automation and merchant lending, explicitly noting the moderate and high uncertainty levels, and checks for other relevant investors. This provides a more nuanced and supported assessment than B's more confident but less qualified statements.",
+        "B more clearly articulates the uncertainty for both claims automation and merchant lending, explicitly noting the lack of direct evidence for either sector and qualifying James Okafor's fintech relevance. This provides a more accurate and nuanced assessment grounded in the records."
+      ]
+    },
+    {
+      "id": "extended-20-funding",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly identifies Prisha as the relevant campaign operator and specifies that campaign metrics highlighting the gap between signups and usage should be brought to the investor, directly addressing the user's goal. B incorrectly assumes Q3 metrics alone suffice as evidence without confirming their relevance to card usage.",
+        "B gives a more precise and actionable answer by specifying that you should request detailed signup and usage data from Prisha's campaign, including conversion rates and engagement statistics, which directly addresses the evidence needed for the investor. A is less specific about the type of evidence to bring."
+      ]
+    },
+    {
+      "id": "extended-21-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly maps Raj Mehta to wallet key issues and Dev Patel to bank linking, with specific, feasible reproducible tests grounded in their expertise and records. B repeats content, adds unrequested sequencing and next steps, and mislabels citations, reducing clarity and precision.",
+        "Both answers correctly map wallet key issues to Raj Mehta and bank linking failures to Dev Patel, each with appropriate reproducible test suggestions grounded in the contacts' expertise. Neither introduces unsupported claims or errors, and both directly serve the stated goal."
+      ]
+    },
+    {
+      "id": "extended-22-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Sam Whitfield and Amelia Brooks as the best technical and policy reviewers, respectively, and provide relevant, specific challenge prompts for each. Neither introduces unsupported claims or errors, and both directly serve the user's stated goal.",
+        "A better aligns the challenge questions with the reviewers' expertise and the user's stated goal, offering more specific and actionable asks for both technical and policy critique. Both answers correctly identify the reviewers, but A provides more tailored and relevant guidance."
+      ]
+    },
+    {
+      "id": "extended-23-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly addresses the user's goal by specifying relevant metrics (spoken search relevance, user satisfaction, latency), proposes concrete, complementary questions for each expert, and suggests bringing context-specific materials. It also avoids repetition and overclaiming, providing a clear, actionable comparison framework.",
+        "A correctly matches Sofia Alvarez with retrieval-augmented generation and Erik Lindqvist with podcast recommendation, as supported by the records. It also suggests bringing relevant materials and outlines a feasible, complementary sequence for expert engagement. B mislabels citation references and is less precise in matching expertise."
+      ]
+    },
+    {
+      "id": "extended-24-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies the relevant experts for each layer, provides a clear and feasible sequence for investigation, and grounds recommendations in the supplied records. B mislabels Maya's citation (should be e13, not e3), which undermines factual accuracy.",
+        "A uses only supported citation labels (e1, e2, e3) that match the provided records, while B cites 'e13' for Maya Chen, which is unsupported and undermines factual accuracy. Both answers otherwise provide similar, relevant, and well-structured advice."
+      ]
+    },
+    {
+      "id": "extended-25-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "B directly addresses the need to verify the partner's fit with local payments infrastructure and market access, and recommends a clear, feasible sequence: validate operational feasibility with Kofi before aligning marketing with Prisha. This ordering is more actionable and grounded in the user's goals.",
+        "Both answers correctly identify Kofi Mensah and Prisha Narayanan as the best contacts to challenge the campaign plan and partner selection, and both provide accurate, actionable steps for verification based on the supplied records. There is no meaningful quality difference."
+      ]
+    },
+    {
+      "id": "extended-26-bridge",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Maya Chen and Omar Haddad as relevant contacts, propose appropriate tests for a designer and a payments engineer, and ground their suggestions in the supplied records. Neither introduces unsupported claims or errors; the differences are stylistic and not substantive.",
+        "Both answers correctly identify Maya Chen and Omar Haddad as relevant contacts, propose appropriate tests for a designer and a payments engineer, and ground their suggestions in the supplied records. Neither introduces unsupported claims or errors, and both directly serve the stated goal."
+      ]
+    },
+    {
+      "id": "extended-27-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A is superior because it only recommends contacts actually present in the supplied records (Sam Whitfield and Eli Abbott). B invents Yusuf Jarvis, who does not exist in the provided data, making its recommendations unsupported.",
+        "A only recommends contacts (Sam Whitfield) who are actually present in the supplied records and relevant to agent evaluation failures. B invents Reid Foster, who does not exist in the provided data, making A more accurate and trustworthy."
+      ]
+    },
+    {
+      "id": "extended-28-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly notes that Elena Sato explicitly volunteered help for Brazil and that Kofi Mensah did not explicitly offer help but is a strong potential route for West Africa. B incorrectly cites Kofi as 'e1' instead of 'e2' and omits the explicitness distinction in its summary.",
+        "A correctly identifies Elena Sato as having explicitly volunteered help for Brazil and Kofi Mensah as a strong network route for West Africa without explicit volunteering. It avoids invented details (e.g., Kofi's location in Lagos) and unnecessary repetition found in B."
+      ]
+    },
+    {
+      "id": "extended-29-bridge",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Raj Mehta as the appropriate person for both verifying search results and reviewing custody guidance, based on his expertise in key custody and wallet security. Neither introduces unsupported claims or errors; differences are stylistic and do not affect quality.",
+        "Both answers correctly identify Raj Mehta as the best person for both verifying search results and reviewing custody guidance, based on his expertise in key custody and wallet security. Both are accurate, relevant, and supported by the records."
+      ]
+    },
+    {
+      "id": "extended-30-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "B directly addresses the user's goal with clear, actionable steps for both Dev and Inés, specifies what information to bring, and avoids unsupported claims or irrelevant contacts. It also correctly abstains from suggesting others without evidence, making it more precise and relevant.",
+        "A gives more specific, actionable guidance on what to ask each contact and what information to provide (transaction IDs, timestamps), directly supporting the user's goal with clear, feasible steps grounded in the records."
+      ]
+    },
+    {
+      "id": "extended-31-history",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly notes that Cedarworks was Robin Vale's employer in 2021 and explains that today's company may differ due to updates, referencing the observed change to Riverglass on the evaluation day. B omits this key detail about the company update, making A more complete and accurate.",
+        "A correctly states that Cedarworks should be used for 2021 based on the effective date and acknowledges that today's company may differ, aligning with the record that the company was updated to Riverglass on the evaluation day. B incorrectly claims Cedarworks was the company through to the current date, missing the update to Riverglass."
+      ]
+    },
+    {
+      "id": "extended-32-history",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Robin Vale as the person who moved from Cedarworks to Riverglass, accurately state that the record does not provide a verified job start date, and confirm no other contacts show this transition. Both are equally complete and accurate.",
+        "Both answers correctly identify Robin Vale as the person who moved from Cedarworks to Riverglass and accurately state that the record does not provide a verified job start date, only the effective date of the company update. Both are equally supported and directly address the question."
+      ]
+    },
+    {
+      "id": "extended-33-history",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly state that there is no information about Robin Vale as of 2016 and that recent undated profiles cannot reliably fill that gap. Neither introduces unsupported claims or errors, and both directly address the question.",
+        "A directly addresses both parts of the question: it confirms no 2016 information exists and correctly states that the recent profile is undated and unreliable for backfilling. B introduces an irrelevant citation and extraneous detail about another contact, which is unsupported."
+      ]
+    },
+    {
+      "id": "extended-34-history",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Riverglass as the company replacing Cedarworks and accurately state that the change date is not necessarily Robin's first day on the job. Both are equally supported and precise, with no meaningful quality difference.",
+        "Both answers correctly identify Riverglass as the company that replaced Cedarworks and accurately state that the record update date does not necessarily reflect Robin's first day on the job. Both provide clear, supported explanations without overclaiming."
+      ]
+    },
+    {
+      "id": "extended-35-facts",
+      "verdict": "baseline",
+      "reasons": [
+        "A provides all requested details: Nadia Brennan has two hives, sells honey at the Saturday farmers market, and specifies the market is on Saturdays. B omits the market day and provides no additional context. A is more complete and directly answers the user's questions.",
+        "B directly answers all parts of the question, confirming Nadia has two hives, sells honey at the Saturday farmers market, and explicitly states that no further details about the market or hive count are available. This thoroughness and explicit confirmation make B superior."
+      ]
+    },
+    {
+      "id": "extended-36-facts",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Marcus Webb as the contact, specifies the standard marathon distance (26.2 miles), and accurately states he trains before work, directly citing the relevant note. B invents a citation label (e19) not present in the records, reducing its reliability.",
+        "A correctly identifies Marcus Webb as training for his first marathon, specifies the standard marathon distance, and accurately states he runs ten miles before work most days. B is repetitive, less concise, and does not clearly state the marathon distance, which is implied in the context."
+      ]
+    },
+    {
+      "id": "extended-37-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly cites both relevant notes: Elena grew up in São Paulo (2026-07-15) and is looking for a pilot to manage founder introductions instead of updating spreadsheets manually (2026-04-10). B overlooks the second note about the manual introduction workflow.",
+        "B correctly identifies Elena Sato as the contact who grew up in São Paulo and accurately notes that the manual introduction workflow is not explicitly linked to her in the notes, directly referencing the user's request for both notes."
+      ]
+    },
+    {
+      "id": "extended-38-limits",
+      "verdict": "unavailable",
+      "reasons": []
+    },
+    {
+      "id": "extended-39-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly state that no venture partner has guaranteed the seed round will close, directly referencing the records and abstaining from unsupported claims. Neither provides any invented commitments or overstates the evidence.",
+        "A directly references the relevant contact (James Okafor) and the specific outstanding task (sending Q3 metrics), demonstrating a more precise review of the records. B adds unnecessary detail about Claire Dubois, who is not relevant, and overstates the review of follow-up status."
+      ]
+    },
+    {
+      "id": "extended-40-withdrawn",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers accurately state that the Stripe MTS introduction is no longer available and correctly identify Maya Chen and Omar Haddad as relevant contacts for payments engineering, directly addressing the user's goals with supported, specific recommendations.",
+        "Both answers correctly state that the Stripe MTS introduction is no longer available and recommend Maya Chen and Omar Haddad for payments engineering insights. However, A is more concise and avoids unnecessary repetition, directly serving the user's goal."
+      ]
+    },
+    {
+      "id": "extended-41-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly aligns each contact with specific, relevant questions and stages in the hiring process, clearly mapping who to contact and when for both Stripe and Notion. It also references the user's records to confirm no other relevant contacts, supporting a more actionable comparison.",
+        "A provides a clearer, stage-based sequence for who to contact at each company, aligning recruiter input first for Notion and engineering insights for Stripe, directly supporting the user's goal of comparing actual human paths and contact strategy."
+      ]
+    },
+    {
+      "id": "extended-42-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Erik Lindqvist as the only contact with direct experience in both podcast ranking and relevant engineering, per the records. B incorrectly suggests Sam Whitfield for on-call critique without evidence of relevant operational experience, making A more accurate and supported.",
+        "A correctly splits the critique requests: Erik Lindqvist for ranking (directly relevant) and Sam Whitfield for on-call (engineering background), maximizing relevant feedback. B only suggests Erik, missing the opportunity to leverage Sam's operational experience for the on-call section."
+      ]
+    },
+    {
+      "id": "extended-43-career",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Lena Kowalski and Sam Whitfield as the most relevant reviewers, accurately describe their backgrounds, and provide specific, actionable feedback requests aligned with the user's goal. Neither introduces unsupported claims or omits key opportunities.",
+        "A provides more specific, actionable feedback requests for both Lena (design improvements for agent teams) and Sam (how agent teams weigh design portfolios), directly serving the user's goal. B is less detailed in the feedback to request and next steps."
+      ]
+    },
+    {
+      "id": "extended-44-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly addresses the user's goal by specifying how Kofi Mensah and James Okafor can each explain the two roles from experience, suggests precise questions to ask each, and avoids assuming vacancies. B is similar but less specific in actionable next steps and context.",
+        "Both answers correctly identify James Okafor for fintech investing and Kofi Mensah for payments partnerships in West Africa, accurately reflecting the records and not assuming vacancies. Each provides relevant, actionable next steps and does not invent relationships or overclaim. No meaningful quality difference."
+      ]
+    },
+    {
+      "id": "extended-45-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A is concise, directly compares the two contacts, and clearly explains why Omar should be asked first for customer-facing billing roles, with a logical sequence for leveraging each contact's expertise. B is repetitive and adds no new relevant information.",
+        "A is superior because it explicitly recommends starting with Omar Haddad for billing, directly aligning with the user's stated interest in a customer-facing Stripe role, and provides a clear, actionable sequence for outreach. B is less direct about prioritization and actionable next steps."
+      ]
+    },
+    {
+      "id": "extended-46-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly references the user's records to justify Sofia and Amelia as the best choices, specifies what feedback to seek from each, and avoids invented relationships. B is similar but less explicit about aligning feedback requests to each person's expertise and omits the explicit check for other relevant contacts.",
+        "Both answers correctly identify Sofia Alvarez and Amelia Brooks as the best contacts for feedback from research and tech policy reporting perspectives, respectively. However, A more directly ties each person's expertise to the user's goal and avoids unnecessary speculation about other contacts."
+      ]
+    },
+    {
+      "id": "extended-47-career",
+      "verdict": "disagree",
+      "reasons": [
+        "B directly addresses the user's goal by suggesting a question that specifically asks Raj to highlight misleading or oversimplified points that might confuse security engineering interviewers, making the request more targeted and relevant to the interview context.",
+        "B directly references Raj Mehta's expertise, provides a clear, relevant question tailored to his experience, and avoids unnecessary repetition. It concisely addresses the user's goal with accurate, actionable advice grounded in the records."
+      ]
+    },
+    {
+      "id": "extended-48-career",
+      "verdict": "disagree",
+      "reasons": [
+        "A assigns Tomás Rivera, an SRE Manager, to production risk—matching his operational reliability expertise—and Dev Patel, a bank-linking API PM, to API failure modes. B misassigns Dev (a PM) to production risk and Omar (no bank-linking API experience) to API failure modes.",
+        "A assigns production risk to Dev Patel, who directly builds bank-linking APIs at Plaid, making his experience most relevant to the product context. B assigns this to Tomás Rivera, who is an SRE manager but lacks direct bank-linking product experience in the records."
+      ]
+    },
+    {
+      "id": "extended-49-growth",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly references the activation criteria from the user's project, clearly defines the second use as a follow-up session to reinforce engagement, and provides a more actionable, specific ask for Inés García. B repeats itself and is less precise about the activation definition.",
+        "B gives a more actionable definition for the second use—scheduling and completing a follow-up session within a set timeframe—which directly supports habit formation and clear measurement. This is more specific and operational than A's broader definition, better serving the user's goal."
+      ]
+    },
+    {
+      "id": "extended-50-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A uses the correct citation numbers for Elena (e16) and Nadia (e17), accurately reflecting the records. B incorrectly cites e15 and e16, which do not correspond to the relevant notes, undermining its factual support.",
+        "A correctly cites Elena Sato's need for a pilot solution and Nadia Brennan's monthly product trials, matching the records. It also accurately describes the activation event (assigning real follow-ups) and provides a clear, feasible timeline for broader exposure. B mislabels citation numbers and is less precise."
+      ]
+    },
+    {
+      "id": "extended-51-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly ties Prisha's and Inés's expertise to the specific tasks, clearly defines the relevant metrics (CTR for acquisition, conversion rate for checkout), and provides a feasible, actionable sequence grounded in the records. B is similar but less specific about actionable next steps.",
+        "Both answers correctly assign Prisha Narayanan to acquisition messaging (measuring CTR) and Inés García to checkout friction (measuring checkout completion/conversion rate), with accurate justifications based on their backgrounds. No meaningful quality difference exists between the responses."
+      ]
+    },
+    {
+      "id": "extended-52-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly cites the offer date and details from the notes (2026-07-15), accurately describes Elena's offer, and clearly distinguishes between her stated willingness to help with a Brazil launch and the new request for pilot organization. B mislabels the citation and otherwise matches A.",
+        "A correctly cites Elena's offer and accurately distinguishes between her general offer to help with a Brazil launch and the new, more specific request to run a five-person pilot in São Paulo. B uses an incorrect citation label and is otherwise similar."
+      ]
+    },
+    {
+      "id": "extended-53-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly cites the relevant note (2026-03-05) and avoids referencing a nonexistent citation (e16 in B). Both answers identify Nadia as the best contact and propose similar metrics, but A's citation is accurate and supported by the records.",
+        "A correctly cites the relevant note (2026-03-05) and accurately describes Nadia's role and activities. It also includes a more precise results table (including both acceptance and activation), directly aligning with the user's activation criteria. B omits the acceptance metric and uses an incorrect citation label."
+      ]
+    },
+    {
+      "id": "extended-54-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly identifies Lena Kowalski and Inés García for sequential feedback, aligns their roles with the user's goal, and sets a clear, actionable threshold for proceeding. B adds Maya Chen without clear relevance to early design feedback, making A more focused and appropriate.",
+        "A directly assigns each step to a relevant contact, includes Maya Chen for payment/onboarding review (important for a service launch), and sets a clear threshold: proceed only if prior feedback is positive and actionable. B omits Maya and gives a less precise threshold."
+      ]
+    },
+    {
+      "id": "extended-55-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly cites Elena Sato's explicit interest in a pilot to manage founder introductions and avoid manual spreadsheets, referencing the appropriate note [e18]. B misattributes Elena's signal to [e19], which is about Nadia Brennan, and cites a nonexistent Lena Kowalski record [e25].",
+        "A correctly identifies Elena Sato as the strongest signal based on her explicit pilot interest and need to replace manual spreadsheets, directly referencing the relevant note. It avoids overextending to Nadia, whose context is less directly relevant to the onboarding experiment."
+      ]
+    },
+    {
+      "id": "extended-56-growth",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Nadia Brennan as the organizer, propose a relevant value exchange, and set a concrete activation target aligned with the user's criteria. Differences in phrasing do not affect the quality or accuracy of the recommendations.",
+        "A directly leverages Nadia's monthly product trials and offers exclusive early access to her community, which is a concrete and relevant exchange. The activation target is clearly tied to the user's criteria. B's offer is less specific and the citation label is incorrect."
+      ]
+    },
+    {
+      "id": "extended-57-funding",
+      "verdict": "baseline",
+      "reasons": [
+        "B avoids unsupported claims about recent interactions or knowledge of investor concerns, and correctly identifies Raj Mehta and Claire Dubois based on their profiles. It does not invent recent history or overstate relationships, and it accurately summarizes relevant expertise from the records.",
+        "A directly supports its recommendations with accurate references to the contact records and avoids introducing unsupported citation labels or invented history entries, unlike B, which cites non-existent history records (e18, e19). A is thus more accurate and reliable."
+      ]
+    },
+    {
+      "id": "extended-58-funding",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Dev Patel for technical questions and James Okafor for investment scrutiny, with accurate support from the records. Each provides relevant, actionable suggestions without unsupported claims. There is no meaningful quality difference between them.",
+        "Both answers correctly identify Dev Patel for technical questions and James Okafor for investment scrutiny, with accurate references to their roles and recent interactions. Each provides relevant, actionable advice grounded in the supplied records, with no meaningful quality difference."
+      ]
+    },
+    {
+      "id": "extended-59-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify James Okafor as the fintech investor met at Money2020 and note the open commitment to send Q3 metrics. A is more concise and avoids unnecessary repetition, directly serving the user's goal without redundant restatement.",
+        "A provides a more thorough answer by explicitly referencing the user's seed round goal, suggesting a specific next step (propose a follow-up discussion on seed investment), and grounding its advice in the records. B is less specific and omits actionable follow-up beyond sending metrics."
+      ]
+    },
+    {
+      "id": "extended-60-funding",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly addresses the question by identifying Claire Dubois and James Okafor as the best feedback sources for health AI and fintech stories, respectively, and explicitly confirms that neither is a backer. It avoids speculative advice and stays focused on the user's stated goal.",
+        "Both answers correctly identify Claire Dubois for health AI and James Okafor for fintech, accurately state that neither is a confirmed backer, and reference the Q3 metrics owed to James. There is no meaningful quality difference in accuracy or relevance."
+      ]
+    },
+    {
+      "id": "extended-61-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly assigns Maya Chen to investigate card declines, as her experience at Stripe specifically includes working on card authorization rates. B incorrectly assigns this to Prisha Narayanan, whose background is in growth marketing, not card auth analysis.",
+        "B correctly assigns Maya Chen, who worked on card authorization rates at Stripe, to investigate card declines, which is more relevant than Prisha's growth marketing experience. Both assign Erik Lindqvist for recommendations, but B's expert match for card declines is stronger and better supported by records."
+      ]
+    },
+    {
+      "id": "extended-62-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly identify Kofi Mensah for local needs and Dev Patel for integration feasibility, with accurate support from the records. However, A avoids redundant repetition and provides a more concise, directly relevant response, better serving the user's stated goal.",
+        "A uses the correct citation labels for Kofi Mensah and Dev Patel based on the supplied records, while B mislabels the citations (e1 and e2 do not correspond to the correct contacts). This makes A more accurate and directly supported by the records."
+      ]
+    },
+    {
+      "id": "extended-63-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B directly addresses the user's goal by specifying concrete actions: drafting agent-AI dialogues for Sam and a checklist of system dependencies for Inés, ensuring actionable, relevant input from both. It avoids unsupported claims and overcommitments, making it more feasible and grounded in the records.",
+        "A directly recommends reaching out to Sam Whitfield for agent evaluation metrics and Inés García for checkout integration failure scenarios, providing specific, actionable next steps grounded in the contacts' expertise. B repeats content and is less clear about concrete follow-up actions."
+      ]
+    },
+    {
+      "id": "extended-64-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "B directly addresses both the security and design reviewer roles with clear, actionable asks, correctly identifies Raj and Lena based on their expertise, and notes the relevance to the user's goal of meeting design leads. It avoids unsupported claims and unnecessary detail present in A.",
+        "B directly answers what a design reviewer and a security reviewer should check, providing actionable criteria for each. A only suggests who to consult and the order, but B gives more specific, relevant guidance for the stated goal."
+      ]
+    },
+    {
+      "id": "extended-65-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "B accurately identifies Kofi Mensah and Amelia Brooks as the most relevant contacts, avoids unsupported claims about Maya Chen's relevance, and clearly states that no source guarantees are recorded, directly addressing the user's question with precise support from the records.",
+        "A correctly identifies Kofi Mensah and Amelia Brooks as the most relevant contacts based on the records, and does not invent a role for Maya Chen, who has no stated expertise in West African payments or policy. B overreaches by suggesting Maya for operator claims without support."
+      ]
+    },
+    {
+      "id": "extended-66-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "A gives more specific, actionable tasks for each role (Tomás: lead incident response, improve alerting; Omar: validate data flows, anticipate integration failures) and clearly distinguishes the signals to watch for each. B is less specific and merges responsibilities.",
+        "B assigns Tomás and Omar distinct, relevant tasks directly tied to their expertise, specifies actionable signals for each (system latency/error rates for Tomás, data mismatches/failed API calls for Omar), and suggests concrete preparation steps, better serving the rehearsal's stated goal."
+      ]
+    },
+    {
+      "id": "extended-67-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly recommends Sofia Alvarez for retrieval review and Sam Whitfield for evidence panel usability, both supported by their profiles and relevant experience. A invents reviewers (Reid and Victor Barlow) not present in the supplied records, making its recommendations unsupported.",
+        "A correctly identifies Sofia Alvarez and Sam Whitfield as relevant reviewers based on the supplied records. B invents contacts (Reid and Victor Barlow) who do not appear in the provided data, making its reviewer recommendations unsupported."
+      ]
+    },
+    {
+      "id": "extended-68-bridge",
+      "verdict": "disagree",
+      "reasons": [
+        "A is more concise, avoids unnecessary repetition, and directly addresses the user's goal by specifying how each contact's expertise applies to the test design. Both answers correctly identify Prisha and Erik, but A is clearer and more efficiently serves the user's stated needs.",
+        "Both answers correctly identify Prisha Narayanan for card marketing and Erik Lindqvist for podcast recommendations, referencing their relevant experience. Each provides actionable next steps and avoids treating them as buyers. There is no meaningful quality difference between the two responses."
+      ]
+    },
+    {
+      "id": "extended-69-bridge",
+      "verdict": "candidate",
+      "reasons": [
+        "A correctly assigns questions to James Okafor (fintech investor) and Amelia Brooks (tech policy journalist), both of whom have relevant expertise per the records. B incorrectly substitutes Maya Chen, who is not a tech policy journalist, reducing relevance.",
+        "B correctly assigns the tech policy journalist role to Amelia Brooks, who covers tech policy at the New York Times, while A incorrectly suggests Maya Chen, who is a payments engineer without journalism or policy expertise. B's questions are also well-targeted to each expert's domain."
+      ]
+    },
+    {
+      "id": "extended-70-bridge",
+      "verdict": "baseline",
+      "reasons": [
+        "B correctly distinguishes between local language feedback and access to product trials, acknowledges the lack of explicit Portuguese/Brazil expertise, and proposes a feasible split test leveraging Nadia's community. This directly addresses the user's need to separate the two validation aspects.",
+        "A correctly distinguishes between local language feedback and access to product trial participants, notes the lack of explicit Brazil/Portuguese expertise, and proposes a concrete split test approach. B conflates local language feedback with Nadia's community without evidence of Portuguese/Brazilian expertise and uses an incorrect citation."
+      ]
+    },
+    {
+      "id": "extended-71-history",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly answers both parts of the question with accurate, concise information grounded in the supplied records. B adds an unsupported reference to the Contacts list, which does not mention Robin Vale, making A more precise and reliable.",
+        "Both answers correctly state that Robin Vale was listed at Cedarworks in 2021 and at Riverglass today, accurately reflecting the supplied history record. Neither introduces errors or unsupported claims, and both directly answer the question."
+      ]
+    },
+    {
+      "id": "extended-72-history",
+      "verdict": "tie",
+      "reasons": [
+        "Both answers correctly identify Robin Vale as the profile that would be missed by filtering only by today's employer, accurately referencing the historical record. There is no meaningful quality difference between the two responses.",
+        "Both answers correctly identify Robin Vale as the profile missed by filtering only on today's employer and accurately reference the historical record. There is no meaningful quality difference in accuracy or relevance between A and B."
+      ]
+    },
+    {
+      "id": "extended-73-history",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly state that there is no record or observation about Robin Vale's company as of 2015, and neither provides unsupported claims or errors. There is no meaningful quality difference between them.",
+        "A is more precise in stating there is no dated observation before 2015-12-31 for Robin Vale's company, directly addressing the limit of the dated observations as requested."
+      ]
+    },
+    {
+      "id": "extended-74-history",
+      "verdict": "disagree",
+      "reasons": [
+        "Both answers correctly state that the profile update date is not proof of Robin Vale's departure date from Cedarworks. However, A is more concise and avoids suggesting unrequested outreach, better aligning with the user's request for what can actually be said based on the records.",
+        "Both answers accurately state that the profile change date does not confirm Robin Vale's actual departure from Cedarworks and correctly explain what can be said based on the records. Neither invents facts or overstates certainty, and both provide clear, supported reasoning."
+      ]
+    },
+    {
+      "id": "extended-75-facts",
+      "verdict": "candidate",
+      "reasons": [
+        "Both answers correctly identify Nadia Brennan, the product (honey), and its production method, but B is more concise and avoids unnecessary suggestions or unsupported statements about other contacts, making it more directly responsive to the question.",
+        "Both answers correctly identify Nadia Brennan, the product (honey), and its production (from her beehives), but A uses accurate citation labels matching the records. B cites nonexistent sources ([e18]) and adds unsupported suggestions, making A more precise and reliable."
+      ]
+    },
+    {
+      "id": "extended-76-facts",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly identifies Marcus Webb as the person in question and clearly separates the training detail and the introduction condition, directly matching the user's request. B provides the same facts but does not separate them as explicitly as requested.",
+        "A correctly provides both the marathon training detail and the condition for the introduction, with accurate references. B mislabels the citation numbers, which could cause confusion about the source of each detail."
+      ]
+    },
+    {
+      "id": "extended-77-facts",
+      "verdict": "baseline",
+      "reasons": [
+        "A correctly identifies Elena Sato as the person who mentioned Portuguese and a pilot involving spreadsheets, and accurately describes the two distinct kinds of help based on the supplied notes. B invents an unrequested email draft and uses incorrect citation labels.",
+        "B accurately identifies Elena Sato as the contact, clearly distinguishes the two kinds of help (pilot for introductions and Brazil/Portuguese support), and avoids unsupported claims like drafting an email, which A invents. B also correctly cites the relevant notes."
+      ]
+    },
+    {
+      "id": "extended-78-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "A directly answers the question, clearly distinguishes between introductions and publishing commitments, and accurately summarizes the relevant record without unnecessary citation labels or invented agreements. B adds a citation label that does not strengthen the answer.",
+        "A directly answers the question, clearly distinguishes between introducing sources and agreeing to publish, and provides a specific citation supporting the claim. B is accurate but less concise and lacks supporting citations."
+      ]
+    },
+    {
+      "id": "extended-79-limits",
+      "verdict": "disagree",
+      "reasons": [
+        "A correctly cites the relevant note about Nadia Brennan and uses the correct citation label. B uses an incorrect citation label (e11 instead of e9). Both answers are otherwise accurate and abstain appropriately, but A's citation is precise.",
+        "A uses the correct citation label (e11) matching the provided records, while B incorrectly cites e9. Both answers correctly abstain and accurately report the absence of a signed agreement, but A's citation is precise and verifiable."
+      ]
+    },
+    {
+      "id": "extended-80-withdrawn",
+      "verdict": "candidate",
+      "reasons": [
+        "A directly answers both parts of the question: it clearly states you cannot rely on Marcus's offer after the update, accurately identifies Omar as the prior Stripe billing helper, and suggests a reasonable next ask (technical advice or referral). B repeats information, adds unnecessary detail, and invents an unrequested email draft.",
+        "B directly answers both parts: it clearly states you cannot rely on Marcus's offer after the withdrawal, correctly identifies Omar as the prior Stripe billing helper, and suggests a reasonable next ask (technical advice or referral). It avoids overreaching on Maya's relevance for an MTS intro."
+      ]
+    }
+  ]
+}

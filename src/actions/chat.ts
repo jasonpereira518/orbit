@@ -41,6 +41,9 @@ import {
 import { discardCountAfter, loadVersions, switchVersion } from "@/lib/chat-versions";
 import { isRefineKind, refineDraft } from "@/lib/chat-refine";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
+import { loadHistoricalSnippet, profileRevision, resolvePassage } from "@/lib/chat-evidence-snippet";
+import { memorySourceHash } from "@/lib/memory-chunks";
+import { meetingRevision } from "@/lib/meeting-revision";
 import {
   citedLines,
   contactParts,
@@ -355,20 +358,23 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
   if (!source) return { found: false as const };
 
   if (source.kind === "email_event") return loadEmailEventSnippet(userId, source);
+  if (source.kind === "history") return loadHistoricalSnippet(userId, source);
 
   if (source.kind === "contact") {
     const contact = await db.query.contacts.findFirst({
       where: and(eq(contacts.id, source.contactId), eq(contacts.userId, userId)),
-      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true, keyFacts: true },
+      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true,
+        company:true, title:true, school:true, location:true, keyFacts:true },
     });
-    if (!contact) return { found: false as const };
+    if (!contact || (source.revision && !source.passages?.length && profileRevision(contact) !== source.revision)) return { found: false as const };
     return {
       found: true as const,
       kind: "contact" as const,
       contactId: contact.id,
       contactName: contact.preferredName || contact.fullName,
       photoUrl: await snippetPhoto(userId, contact.id),
-      ...openPassages(contactParts(contact), source.passages, (contact.aiSummary || contact.notes || "").trim().slice(0, 600)),
+      ...openPassages(contactParts(contact), source.passages, [contact.title,contact.company,contact.school,contact.location,contact.notes,
+        contact.aiSummary,...(contact.keyFacts ?? [])].filter(Boolean).join(" · ").slice(0,600)),
     };
   }
 
@@ -382,6 +388,22 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       columns: { id: true, title: true, startedAt: true, digest: true },
     });
     if (!meeting) return { found: false as const };
+    if (!source.passages?.length && source.segments?.length) {
+      const offsets = source.segments.flatMap(s => s.startMs == null ? [] : [s.startMs]);
+      const lines = await loadMeetingLines(userId, [meeting.id], offsets);
+      const excerpts = source.segments.map(s => {
+        const text = s.startMs == null ? Array.from(meeting.digest?.summary ?? "").slice(0,600).join("")
+          : lines.find(l => l.startMs === s.startMs)?.text.replace(/\s+/g," ").trim();
+        if (!text || meetingRevision(text) !== s.revision) return null;
+        return text.slice(s.start,s.start+s.length);
+      });
+      if (excerpts.some(t => !t)) return {found:false as const};
+      return {
+        found:true as const,change:null,kind:"meeting" as const,meetingId:meeting.id,contactId:null,contactName:null,
+        title:meeting.title?.trim() || meeting.digest?.title?.trim() || "Untitled meeting",
+        date:meeting.startedAt.toISOString().slice(0,10),snippet:excerpts.join(" … ").slice(0,1200),
+      };
+    }
     // The lines that were cited, when there are any; otherwise how the meeting went overall.
     const lines = await loadMeetingLines(userId, [meeting.id], citedLines(source));
     return {
@@ -405,6 +427,17 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     columns: { contactId: true, interactionType: true, interactionDate: true, aiSummary: true, rawNotes: true },
   });
   if (!row) return { found: false as const };
+  const original = source.location?.textKind === "summary" ? row.aiSummary?.trim() ?? ""
+    : source.location?.textKind === "notes" ? row.rawNotes?.trim() ?? "" : row.rawNotes || row.aiSummary || "";
+  const exact = source.location && source.contactId === row.contactId
+    ? await resolvePassage(userId, source.sourceId, row.contactId, memorySourceHash({
+        text: original, occurredAt: row.interactionDate, interactionType: row.interactionType, contactId: row.contactId,
+      }), original, source.location)
+    : null;
+  // A pinned sentence can survive an edit elsewhere. Opportunity and introduction
+  // evidence must also pass V7's live status, owner and path checks.
+  if (source.location && !exact && (!source.passages?.length || source.contactId !== row.contactId ||
+    source.location.opportunityId || source.location.disposition || source.location.path)) return { found: false as const };
   const contact = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, row.contactId), eq(contacts.userId, userId)),
     columns: { id: true, fullName: true, preferredName: true },
@@ -418,7 +451,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     photoUrl: contact ? await snippetPhoto(userId, contact.id) : null,
     interactionType: row.interactionType,
     date: row.interactionDate.toISOString().slice(0, 10),
-    ...openPassages(interactionParts(row), source.passages, (row.aiSummary || row.rawNotes || "").trim().slice(0, 600)),
+    ...openPassages(interactionParts(row), source.passages, exact ?? (row.aiSummary || row.rawNotes || "").trim().slice(0, 600)),
   };
 }
 

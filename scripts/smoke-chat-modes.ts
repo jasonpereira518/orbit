@@ -97,7 +97,9 @@ async function main() {
   check("quick keeps the one-lookup limit object itself", webLimitFor("quick") === WEB_LOOKUP_LIMIT);
   check(
     "web off removes the web tools from what the model is offered",
-    /const tools = web \? offered : offered\.filter\(\(t\) => !WEB_LOOKUP_LIMIT\.tools\.has\(t\.name\)\);/.test(loop),
+    /const available = web \? offered : offered\.filter\(\(t\) => !WEB_LOOKUP_LIMIT\.tools\.has\(t\.name\)\);/.test(loop) &&
+      /const tools = plan \? available\.filter\([^;]+\) : available;/.test(loop) &&
+      loop.includes("[...tools, ...proposers]"),
   );
 
   console.log("\nThe route");

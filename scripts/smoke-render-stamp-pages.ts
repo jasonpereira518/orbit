@@ -28,7 +28,7 @@ function pages(dir: string): string[] {
 let failures = 0;
 const found = pages(ROOT);
 for (const path of found) {
-  const rel = relative(ROOT, path).replace(/\(main\)\//, "");
+  const rel = relative(ROOT, path).replaceAll("\\", "/").replace(/\(main\)\//, "");
   if (EXEMPT.has(rel)) continue;
   const src = readFileSync(path, "utf8");
   const ok = src.includes("<RenderStamp />") && src.includes('from "@/components/layout/render-stamp"');

@@ -232,6 +232,7 @@
 @source "../lib/duplicate-count-memo.ts";
 @source "../lib/duplicates.ts";
 @source "../lib/entitlements.ts";
+@source "../lib/env.ts";
 @source "../lib/error-card.ts";
 @source "../lib/error-events.ts";
 @source "../lib/error-ref.ts";
@@ -351,6 +352,7 @@
 @source "../lib/speech-tag-id.ts";
 @source "../lib/stale-offers.ts";
 @source "../lib/starfield-events.ts";
+@source "../lib/strategy.ts";
 @source "../lib/stripe-config.ts";
 @source "../lib/suggested-reminder-utils.ts";
 @source "../lib/surface-visibility.ts";

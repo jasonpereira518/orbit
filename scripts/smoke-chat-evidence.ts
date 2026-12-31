@@ -5,7 +5,15 @@
  *
  * Pure: no DB. Run: npx tsx scripts/smoke-chat-evidence.ts
  */
-import { citedIds, createEvidenceLedger, stripUnresolvedMarkers } from "../src/lib/chat-evidence";
+import { citedIds, createEvidenceLedger, evidenceForAnswer, stripUnresolvedMarkers } from "../src/lib/chat-evidence";
+
+const statement = "Past employer [e1][e2].\nCurrent employer [e1].";
+const evidence = evidenceForAnswer(statement, {
+  e1: {kind:"contact",contactId:"c1"}, e2: {kind:"contact",contactId:"c2"},
+  e3: {kind:"contact",contactId:"c3"},
+});
+if (evidence.e1.uses?.length !== 2 || evidence.e2.uses?.[0]?.start !== 0 ||
+    evidence.e1.uses[1].start !== statement.indexOf("Current") || evidence.e3) throw Error("Citation span mismatch");
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -50,6 +58,9 @@ console.log("reading citations out of prose");
 console.log("stripping what the model was not shown");
 {
   const valid = new Set(["e1", "e2"]);
+  check("grouped citations become individual validated chips",
+    stripUnresolvedMarkers("[e1, e99,e2]", valid).text === "[e1][e2]" &&
+    citedIds("[e1, e2]").join(",") === "e1,e2");
   const { text, strippedCount } = stripUnresolvedMarkers("Ada joined in March [e1] and left in June [e7].", valid);
   check("the valid marker survives", text.includes("[e1]"));
   check("the invalid one is removed, not replaced with junk", !text.includes("[e7]") && !text.includes("[]"));

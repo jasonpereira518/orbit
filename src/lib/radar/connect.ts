@@ -28,6 +28,7 @@ import { RADAR_JEV_TUNING, radarConnectGateQuestion } from "@/lib/decisions/cata
 import { decideEach, openEngines, type Engines } from "@/lib/decisions/engine";
 import { searchMemories } from "@/lib/memory-search";
 import { contentTokens } from "@/lib/search-tokens";
+import { memorySourceHashSql } from "@/lib/memory-chunks";
 import type { RadarSignal } from "@/lib/radar/types";
 
 /** The newest notes a build looks for links from. */
@@ -163,26 +164,30 @@ export async function loadConnectPairs(userId: string, metIds: ReadonlySet<strin
       `)
     ).filter((r) => metIds.has(r.contact_id));
 
-    const chunkByContact = new Map<string, { id: string; content: string; occurredAt: Date | null }>();
-    for (const s of seeds) {
-      for (const cid of idsOf(s.contact_ids)) {
-        if (!chunkByContact.has(cid)) {
-          chunkByContact.set(cid, { id: s.id, content: s.content, occurredAt: asDate(s.occurred_at) });
-        }
-      }
-    }
-    for (const o of others.values()) {
-      for (const cid of idsOf(o.contact_ids)) {
-        if (!chunkByContact.has(cid)) {
-          chunkByContact.set(cid, { id: o.id, content: o.content, occurredAt: asDate(o.occurred_at) });
-        }
+    // A digest match is a lead. Both sides need a current passage that
+    // actually mentions the shared topic before it can become a suggestion.
+    const evidence = new Map<string, Array<{chunk:Side["chunk"]; words:Set<string>}>>();
+    if (digestRows.length) {
+      const passages = rowsOf<ChunkRow & {contact_id:string}>(await db.execute(sql`
+        select m.* from unnest(array[${sql.join(digestRows.map(r=>sql`${r.contact_id}::uuid`),sql`,`)}]) wanted(id)
+        cross join lateral (
+          select p.id,p.contact_id,p.content,p.occurred_at
+          from memory_chunks p join interactions i on i.id=p.source_id and i.user_id=p.user_id
+          where p.user_id=${userId} and p.contact_id=wanted.id and i.contact_id=wanted.id
+            and p.source_kind='interaction' and p.source_hash=${memorySourceHashSql("i")}
+          order by p.occurred_at desc nulls last,p.id limit 30
+        ) m`));
+      for (const row of passages) {
+        const list = evidence.get(row.contact_id) ?? [];
+        list.push({chunk:{id:row.id,content:row.content,occurredAt:asDate(row.occurred_at)},
+          words:new Set(contentTokens(row.content).map(t=>t.toLowerCase()))});
+        evidence.set(row.contact_id,list);
       }
     }
 
     for (let i = 0; i < digestRows.length && pairs.length < RADAR_CONNECT_PAIRS; i++) {
       const aRow = digestRows[i];
-      const aChunk = chunkByContact.get(aRow.contact_id);
-      if (!aChunk) continue;
+      if (!evidence.has(aRow.contact_id)) continue;
       const aNeeds = (Array.isArray(aRow.needs) ? aRow.needs : []).join(" ");
       if (!aNeeds.trim()) continue;
       const needTokens = new Set(contentTokens(aNeeds).map((t) => t.toLowerCase()));
@@ -191,16 +196,19 @@ export async function loadConnectPairs(userId: string, metIds: ReadonlySet<strin
       for (let j = 0; j < digestRows.length && pairs.length < RADAR_CONNECT_PAIRS; j++) {
         if (i === j) continue;
         const bRow = digestRows[j];
-        const bChunk = chunkByContact.get(bRow.contact_id);
-        if (!bChunk) continue;
+        if (!evidence.has(bRow.contact_id)) continue;
         const bOfferBlob = [
           ...(Array.isArray(bRow.offers) ? bRow.offers : []),
           bRow.working_on ?? "",
           bRow.what_they_do ?? "",
         ].join(" ");
         const offerTokens = contentTokens(bOfferBlob).map((t) => t.toLowerCase());
-        const overlapCount = offerTokens.filter((t) => needTokens.has(t)).length;
-        if (overlapCount >= 2) {
+        const shared = [...new Set(offerTokens.filter(t => needTokens.has(t)))];
+        if (shared.length < 2) continue;
+        const matching = (id:string) => evidence.get(id)?.find(p=>shared.filter(t=>p.words.has(t)).length>=2)?.chunk;
+        const aChunk = matching(aRow.contact_id);
+        const bChunk = matching(bRow.contact_id);
+        if (aChunk && bChunk) {
           addPair(aRow.contact_id, bRow.contact_id, aChunk, bChunk);
         }
       }

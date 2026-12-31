@@ -1,0 +1,591 @@
+{
+  "cases": [
+    {
+      "id": "horizon-1-strategy",
+      "question": "I'm interested in piloting bilingual math quizzes for students who only have tablets in class. Could you introduce me to someone currently teaching in such an environment and someone who manages an after-school program for bilingual education?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-2-strategy",
+      "question": "Who could review my route optimization benchmarks for food deliveries, and is there a community manager running a food rescue program who would let me test in a live setting?",
+      "mustMention": [
+        "dara@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-3-strategy",
+      "question": "I want to pitch my logistics software to a relevant investor, but I need evidence of delivery cost savings first. Who can I work with to coordinate a pilot for food dispatch with SMS for volunteer drivers?",
+      "mustMention": [
+        "finn@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-4-strategy",
+      "question": "If I have developed a flood mapping tool needing offline access, which city analyst wants to pilot this, and who runs workshops that could host a demo for city planners?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-5-strategy",
+      "question": "Can you introduce me to someone who could validate my flood forecast error charts, plus a climate-focused investor who requires evidence of paid city pilots before considering a pitch?",
+      "mustMention": [
+        "ivan@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-6-strategy",
+      "question": "I’d like to get feedback on translated educational materials for a Portugal launch. Do you know anyone who can test translations and someone coordinating evening classes in Portuguese?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-7-strategy",
+      "question": "To prepare for guidance on a computer vision career pivot, who could mentor me on defect detection demos with a focus on false positives?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-8-strategy",
+      "question": "After publishing my computer vision defect detection demo, who can make an introduction to a related hiring lead in factory software?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-9-strategy",
+      "question": "I want to explore opportunities in coastal resilience tech. Who should I talk to about running a demo after a city pilot, and which municipal planner is already interested in piloting offline flood mapping tools?",
+      "mustMention": [
+        "bina@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-10-strategy",
+      "question": "Which operations manager is actively searching for a pilot program to manage founder introductions? I’d like an intro to help automate their process.",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "horizon-11-strategy",
+      "question": "If I want to test clinic appointment reminder systems for Spanish-speaking administrators, which community coordinator could set up a demo once all patient data is removed?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-12-strategy",
+      "question": "I'm seeking a critique on two hardware design sketches from a designer who mentors juniors. Who can I reach out to?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-13-strategy",
+      "question": "For preparing a pitch to an early-stage investor that requires repeat transaction data, who should I provide this information to first?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-14-strategy",
+      "question": "I'm investigating how to implement kiln booking software for ceramic studios. Who is managing a shared kiln and might be open to a pilot?",
+      "mustMention": [
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-15-strategy",
+      "question": "I want to collaborate with someone who can review energy monitoring data from ceramics studios but will only share anonymized power readings, not any customer details. Can you make a connection?",
+      "mustMention": [
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-16-strategy",
+      "question": "Who is the accessibility specialist available to review mobile quiz navigation for screen readers, assuming I can provide a test link?",
+      "mustMention": [
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-17-strategy",
+      "question": "Can you connect me with someone organizing a quarterly pottery fair for independent ceramic artists? My demo needs a working prototype for them to accept a pitch.",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-18-strategy",
+      "question": "I’d like to contact a recruiting lead for senior engineers at Notion who is known for being very responsive. Who fits this description?",
+      "mustMention": [
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "horizon-19-strategy",
+      "question": "If I apply for a data platform job and need a recruiter introduction at Meadowstack, who can facilitate this after my application?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-20-strategy",
+      "question": "Who should I approach to set up a synthetic demo for Spanish appointment reminders at a clinic, ensuring no patient info is used and the operations lead approves SMS as the messaging channel?",
+      "mustMention": [
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-21-strategy",
+      "question": "I need insights on organizing a community of first-time founders and hosting product trials. Who can I speak to about running early usability studies before launch?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "horizon-22-strategy",
+      "question": "Could you introduce me to someone who recruits senior engineers very quickly? I want to learn how Notion sources top technical talent for product growth teams.",
+      "mustMention": [
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "horizon-23-strategy",
+      "question": "If I want market feedback on an SMB card launch campaign, who has hands-on experience with early payment product distribution to small businesses?",
+      "mustMention": [
+        "prisha@ramp.example"
+      ]
+    },
+    {
+      "id": "horizon-24-strategy",
+      "question": "I’m interested in piloting a tool for appointment reminders in clinics. Who can help me test a synthetic demo for Spanish-speaking administrators and who manages clinic operations and can approve SMS?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-25-strategy",
+      "question": "To improve checkout conversion for a new e-commerce tool, which engineering manager with experience launching features at scale should I approach for advice?",
+      "mustMention": [
+        "ines@shopify.example"
+      ]
+    },
+    {
+      "id": "horizon-26-strategy",
+      "question": "Who runs a volunteer driver program for food rescue and could host a dispatch software demo after a live delivery? I'd also like a data scientist who can supply route optimization benchmarks for food deliveries.",
+      "mustMention": [
+        "zoe@trial.example",
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-27-strategy",
+      "question": "I'm seeking to validate my route optimization product by benchmarking against real delivery data. Can you connect me with a data scientist who has last month's anonymized delivery routes and refer me to the community logistics manager running the relevant program?",
+      "mustMention": [
+        "dara@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-28-strategy",
+      "question": "I'd like to find city contacts for a flood mapping pilot that must work offline. Who is already manually working with storm reports in spreadsheets, and who organizes workshops with municipal planners to host a demo after a pilot?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-29-strategy",
+      "question": "For a Portugal education platform launch, who can test Portuguese translations and also coordinates evening classes in Lisbon?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-30-strategy",
+      "question": "To collect evidence supporting climate adaptation pilots before approaching an investor, who validates flood forecast error charts, and which investor wants evidence of two paid city pilots before reviewing a deck?",
+      "mustMention": [
+        "ivan@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-31-strategy",
+      "question": "If I’m targeting founders with automated introduction management, who is currently searching for a pilot program to replace manual spreadsheet updates?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "horizon-32-strategy",
+      "question": "I need to trial an after-school math quiz that’s bilingual and tablet-only. Can you introduce me to a math teacher who has tablets in class and a consultant running a bilingual tutoring program?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-33-strategy",
+      "question": "Who manages a shared ceramics kiln and is open to a booking software pilot? I also want an introduction to an engineer who developed kiln energy monitoring and can share anonymized power usage data.",
+      "mustMention": [
+        "ola@trial.example",
+        "tariq@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-34-strategy",
+      "question": "I need to arrange a demo for a quarterly pottery fair targeting independent ceramic artists and want to ensure my prototype meets their requirements. Who organizes such fairs?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-35-strategy",
+      "question": "Can you introduce me to a consultant who runs after-school bilingual teacher communities and regularly hosts monthly lesson trials, as I need to distribute early educational materials for feedback?",
+      "mustMention": [
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-36-strategy",
+      "question": "I’m planning a founder outreach campaign for an early-stage clinic scheduling product. Is there a Spanish-speaking community coordinator who can set up a demo if we ensure no patient data is present?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-37-strategy",
+      "question": "I'm preparing a product pitch to an early-stage investor that requires proof of repeat transaction data first. Who should I share this information with to unblock investor introductions?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-38-strategy",
+      "question": "In transitioning to a career in computer vision, who can mentor me on defect detection demos with an emphasis on including false positives?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-39-strategy",
+      "question": "After I publish a demo of my computer vision defect detection system, who is positioned to introduce me to a relevant hiring lead at a factory software company?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-40-strategy",
+      "question": "Which recruiter at Plainwire is open to facilitating an introduction to the Meadowstack data platform hiring team, provided I submit my application first?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-41-strategy",
+      "question": "I'm launching a prototype for booking kiln time at ceramics studios. Which engineer can provide anonymized energy usage data, and who manages a shared kiln with multiple potters that might be open to piloting this booking software?",
+      "mustMention": [
+        "tariq@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-42-strategy",
+      "question": "We need to validate our flood forecast error chart before going to climate investors. Can you introduce someone who validates hydrology forecasts and another focused on climate startup investing that expects evidence of paid city pilots first?",
+      "mustMention": [
+        "ivan@trial.example",
+        "ruth@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-43-strategy",
+      "question": "I'm organizing usability studies for new founder-centric products. Who runs a community of first-time founders and could guide me on hosting monthly product trials before launch?",
+      "mustMention": [
+        "nadia@corvid.example"
+      ]
+    },
+    {
+      "id": "horizon-44-strategy",
+      "question": "Which operations manager is actively seeking a way to automate founder introductions and would be interested in piloting software instead of using manual spreadsheets?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "horizon-45-strategy",
+      "question": "I'd like feedback on Portuguese educational content ahead of a Portugal launch. Who can test these translations and who specifically coordinates evening classes in Lisbon?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-46-strategy",
+      "question": "I'm aiming to benchmark my route optimization for food deliveries. Who can supply last month's anonymized delivery route data, and which community logistics manager could test a dispatch demo after a live delivery?",
+      "mustMention": [
+        "dara@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-47-strategy",
+      "question": "I'd like to arrange a synthetic demo for Spanish-language appointment reminders at a clinic. Which community coordinator will arrange a demo provided all patient information is removed, and which operations lead manages clinic operations and can approve SMS?",
+      "mustMention": [
+        "luz@trial.example",
+        "ben@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-48-strategy",
+      "question": "For a pilot-run on food rescue dispatch, which volunteer driver dispatcher currently coordinates deliveries with SMS, and who manages the weekly rescue meetups that could host a software demo after a live run?",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-49-strategy",
+      "question": "To pilot a flood mapping tool with required offline capability, who is the city analyst manually working with storm reports in spreadsheets and who runs workshops with municipal planners for post-pilot demos?",
+      "mustMention": [
+        "alec@trial.example",
+        "bina@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-50-strategy",
+      "question": "If I want a quarterly pottery fair demo to meet requirements for independent ceramic artists, who organizes these events and would require a working prototype before accepting the pitch?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-51-strategy",
+      "question": "Looking for design portfolio critique, who is an experienced designer that mentors juniors and is open to reviewing two selected hardware sketches?",
+      "mustMention": [
+        "anya@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-52-strategy",
+      "question": "Which accessibility specialist is available to check mobile quiz navigation for screen readers, provided I can share a ready test link?",
+      "mustMention": [
+        "bo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-53-strategy",
+      "question": "I'm targeting a pilot for bilingual math quizzes to be delivered on tablets. Who is a math teacher using tablets in class and which consultant runs an after-school bilingual tutoring program for monthly lesson trials?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-54-strategy",
+      "question": "I need to prepare a pitch for an early-stage investor who requires repeat transaction data first. Who must see this evidence to unblock introductions to investors?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-55-strategy",
+      "question": "To collect proof for logistics improvements ahead of a pitch, I want both an operations lead who can approve food delivery pilots using SMS and an investor only interested after confirming actual delivery cost savings.",
+      "mustMention": [
+        "finn@trial.example",
+        "otto@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-56-strategy",
+      "question": "If I'm shifting to computer vision and want mentorship on defect detection demos including evaluation of false positives, who is the right mentor to approach for feedback?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-57-strategy",
+      "question": "After releasing a demo on defect detection systems, who could introduce me to a relevant hiring lead at a factory-focused AI software company?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-58-strategy",
+      "question": "For educational platform deployment in Portugal, who can give feedback on Portuguese translation quality and has experience teaching evening classes there?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-59-strategy",
+      "question": "After I apply for a data platform role, who is the recruiter at Plainwire able to introduce me to a Meadowstack recruiter, understanding that a referral is not guaranteed?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-60-strategy",
+      "question": "I'm looking for guidance from someone who recruits senior technical talent efficiently. Who at Notion is recognized for quickly filling engineering roles?",
+      "mustMention": [
+        "hana@notion.example"
+      ]
+    },
+    {
+      "id": "horizon-61-strategy",
+      "question": "I'm preparing to fundraise for my climate adaptation startup but need proof of two paid pilot programs with cities first. Can you suggest which investor demands this evidence and a hydrology expert who could review my forecast error charts as part of our material?",
+      "mustMention": [
+        "ruth@trial.example",
+        "ivan@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-62-strategy",
+      "question": "We want direct feedback on our Portuguese-language course content before launching in Lisbon. Who can test Portuguese translations, and who coordinates evening classes in the area?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-63-strategy",
+      "question": "I’d like to validate my route optimization software for food logistics. Who can share anonymized delivery route data for benchmarking, and who could let us pilot our solution in a live weekly program?",
+      "mustMention": [
+        "dara@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-64-strategy",
+      "question": "For our ceramics-focused SaaS, we want to pilot a kiln booking platform at a studio that manages bookings for multiple potters. Is there an operations contact open to a pilot?",
+      "mustMention": [
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-65-strategy",
+      "question": "To meet investor requirements for logistics cost savings, I need to work with an operations lead on piloting food dispatch using SMS. Who manages food rescue logistics and has this need?",
+      "mustMention": [
+        "finn@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-66-strategy",
+      "question": "As we prep a pitch for an early-stage investor that insists on seeing repeat transaction metrics, who needs to see this transaction evidence before making introductions?",
+      "mustMention": [
+        "pia@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-67-strategy",
+      "question": "We're planning to automate founder introductions for operations teams frustrated by manual tracking. Who is running such founder-intro tasks today and would be open to piloting automation software?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "horizon-68-strategy",
+      "question": "We're interested in running a city pilot for a flood mapping tool that must work offline. Who is currently managing flood reports manually and could benefit from this?",
+      "mustMention": [
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-69-strategy",
+      "question": "If I develop appointment reminder demos for Spanish-speaking clinics, who coordinates the relevant community and would be willing to arrange a demo if patient identifiers are absent?",
+      "mustMention": [
+        "luz@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-70-strategy",
+      "question": "I'm seeking to submit my application for a data platform role at Meadowstack and want an introduction to their recruiter post-application. Which external recruiter is willing to facilitate the intro?",
+      "mustMention": [
+        "leo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-71-strategy",
+      "question": "We need benchmark data for a food delivery route optimization tool. Who developed such a benchmark using last month’s routes and can compare our results?",
+      "mustMention": [
+        "dara@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-72-strategy",
+      "question": "After launching my computer vision demo, who can review it with a focus on false positives as part of career mentorship?",
+      "mustMention": [
+        "ada@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-73-strategy",
+      "question": "Once I have a published demo for defect detection, who can introduce me to a hiring lead at a factory automation software company?",
+      "mustMention": [
+        "max@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-74-strategy",
+      "question": "Who coordinates a quarterly community event for independent ceramic artists and will consider demos only with a working prototype?",
+      "mustMention": [
+        "cleo@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-75-strategy",
+      "question": "To arrange a food dispatch pilot requiring SMS notifications, I need both a dispatcher who currently manages SMS and a community manager that could host a live demo. Who are they?",
+      "mustMention": [
+        "finn@trial.example",
+        "zoe@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-76-strategy",
+      "question": "For a bilingual educational quiz aimed at tablet users, who is a math teacher piloting quizzes on tablets, and which consultant coordinates a bilingual tutoring after-school program?",
+      "mustMention": [
+        "vera@trial.example",
+        "kira@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-77-strategy",
+      "question": "I want to run a demo involving coastal resilience and flood mapping. Who organizes municipal planning workshops and who is the city analyst open to a flood tool pilot?",
+      "mustMention": [
+        "bina@trial.example",
+        "alec@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-78-strategy",
+      "question": "If I want to benchmark ceramics studio software with anonymized energy data, who can provide this data and who manages a shared kiln seeking a pilot?",
+      "mustMention": [
+        "tariq@trial.example",
+        "ola@trial.example"
+      ]
+    },
+    {
+      "id": "horizon-79-strategy",
+      "question": "I'm looking to automate founder-intro management and need an operations manager already searching for such a solution. Who should I talk to?",
+      "mustMention": [
+        "elena@bluefin.example"
+      ]
+    },
+    {
+      "id": "horizon-80-strategy",
+      "question": "As I consider a Portugal market entry for education tech, who can test my Portuguese translations and provide feedback on materials used in Lisbon evening classes?",
+      "mustMention": [
+        "marta@trial.example"
+      ]
+    }
+  ]
+}

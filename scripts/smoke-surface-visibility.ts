@@ -102,6 +102,7 @@ function pageGateChecks() {
 function composeGateChecks() {
   console.log("\nevery way into the composer asks if Compose is on");
   const callers = readdirSync("src", { recursive: true, encoding: "utf8" })
+    .map((file) => file.split(path.sep).join("/"))
     .filter((f) => /\.tsx?$/.test(f) && f !== "lib/compose-events.ts")
     .map((f) => ({ file: f, source: readFileSync(path.join("src", f), "utf8") }))
     .filter((f) => f.source.includes("openCompose(") || f.source.includes("openRecommendationDraft(") || f.source.includes("openReminderDraft("));
