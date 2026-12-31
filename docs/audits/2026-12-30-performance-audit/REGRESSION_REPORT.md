@@ -41,7 +41,7 @@ complete.
 
 **The 3 browser tests** are one star animation on the landing page, which this work does not touch.
 
-CI on Linux has not run: nothing was pushed.
+Linux CI runs on the pull request, not here.
 
 ## Against the brief's rules
 

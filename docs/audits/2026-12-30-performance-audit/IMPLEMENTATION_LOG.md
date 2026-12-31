@@ -2,7 +2,7 @@
 
 What was changed, in order, with the evidence for keeping it. Plan: [OPTIMIZATION_PLAN.md](OPTIMIZATION_PLAN.md).
 Times are P50 in the final interleaved run at 500 contacts unless marked otherwise
-([FINAL_BENCHMARKS.md](FINAL_BENCHMARKS.md)). Nothing was pushed, merged or deployed.
+([FINAL_BENCHMARKS.md](FINAL_BENCHMARKS.md)).
 
 Commits marked † are Jason's own, written on December 22 on `claude/opt-*` branches that had not been
 merged. They were brought over unchanged in purpose, then timed here for the first time.

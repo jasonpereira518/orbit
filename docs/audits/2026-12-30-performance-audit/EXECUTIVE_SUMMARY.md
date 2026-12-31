@@ -5,8 +5,7 @@ Orbit's performance audit, December 30 and 31, 2026. The original version (`6485
 10,000 contacts.
 
 **Orbit was already quick to browse. It was slow to save, and slow to open Chat and Capture. Those are now faster,
-and nothing measured got reliably slower.** The work is on the branch `claude/perf-audit-2026-12`. It has not been
-pushed, merged or deployed.
+and nothing measured got reliably slower.** The work is on the branch `claude/perf-audit-2026-12`.
 
 These are lab numbers from one laptop with production builds. The database wait is assumed (20 ms per statement), and
 sign-in, Neon, real AI answers and Vercel were not part of it. Compare before with after; do not read them as what
