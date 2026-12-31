@@ -2,7 +2,7 @@ import "../../scripts/smoke/_env";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { after, describe, it } from "node:test";
-import { useAdminViewer } from "@/lib/admin-viewer";
+import { setAdminViewer, useAdminViewer } from "@/lib/admin-viewer";
 import * as mod from "@/lib/app-pulse-store";
 import { captureStore, installBrowser } from "@/lib/test-support/external-store-harness";
 
@@ -123,5 +123,18 @@ describe("who is looking", () => {
     captureStore<mod.PulseSnapshot>(pulse.useAppPulse).subscribe(() => {})();
     await pulse.refreshPulse();
     assert.equal(admin.getSnapshot(), false);
+  });
+
+  it("is still the admin on /admin when an answer for the app comes late", async () => {
+    let answer!: (pulse: unknown) => void;
+    const pulse = load(() => new Promise((resolve) => (answer = resolve)));
+    const leaveApp = captureStore<mod.PulseSnapshot>(pulse.useAppPulse).subscribe(() => {});
+    const asked = pulse.refreshPulse();
+    leaveApp();
+    setAdminViewer(true); // as the console’s own frame does
+    answer({ panel: { canOpenAdmin: true }, radarNew: 0 });
+    await asked;
+    assert.equal(admin.getSnapshot(), true);
+    setAdminViewer(false);
   });
 });

@@ -34,10 +34,16 @@ export function whoAndHowOften({ people, yours, times }: Pick<SavedError, "peopl
   return `${who}, ${times === 1 ? "once" : `${times === 2 ? "twice" : `${times} times`} in 30 days`}`;
 }
 
-function linesFor(answer: Answer, thrown: string | null): string[] {
+/**
+ * What a production build gives the browser in place of any error on the server: React's error 441,
+ * or its text where the text is there. One part of the wording is enough, as the rest may change.
+ */
+const STAND_IN = /React error #441\b|Server Components render|omitted in production|digest property/i;
+
+export function linesFor(answer: Answer, thrown: string | null): string[] {
   if (typeof answer === "string") {
     const start = answer === "no record" ? "No record of this one" : "Couldn’t load the details";
-    return [thrown ? `${start}. The browser says: ${thrown}` : start];
+    return [thrown && !STAND_IN.test(thrown) ? `${start}. The browser says: ${thrown}` : start];
   }
   const { cause, place, page } = answer;
   return [cause, page ? `${place} on ${page}` : place, whoAndHowOften(answer)];
@@ -57,7 +63,10 @@ export function ErrorDetails({
   words: string;
   /** What the browser was given. It stays here: it is shown and copied, never sent. */
   thrown: string | null;
-  /** Called when it opens or closes, and again when it is drawn or grows: a pop-up is measured only when told. */
+  /**
+   * Called when it opens or closes, and again when it is drawn or grows: a pop-up is measured only
+   * when told. Also when it goes away, as closed.
+   */
   onToggle?: (open: boolean) => void;
 }) {
   const panelId = useId();
@@ -78,11 +87,14 @@ export function ErrorDetails({
   }, [open, code, answer]);
 
   useEffect(() => onToggle?.(open), [onToggle, open, answer]);
+  // A pop-up can outlast its line, when the admin leaves the app or views it as a user.
+  useEffect(() => () => onToggle?.(false), [onToggle]);
 
   function toggle() {
     setOpen(!open);
-    // Forgotten, so that opening it again asks again.
-    if (answer === "no answer") setHeard(null);
+    // Forgotten, so that opening it again asks again. An error is saved after the browser has its
+    // answer, so a quick press can come before there is a record.
+    if (typeof answer === "string") setHeard(null);
   }
 
   const lines = answer && linesFor(answer, thrown);

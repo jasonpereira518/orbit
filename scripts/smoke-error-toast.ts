@@ -46,7 +46,7 @@ const browser = {
 };
 Object.defineProperty(globalThis, "navigator", { value: browser, configurable: true });
 
-import { createElement, isValidElement, type ReactElement } from "react";
+import { StrictMode, createElement, isValidElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { toast as sonnerToast } from "sonner";
 import { ErrorCardBody, InlineError } from "../src/components/ui/error-card";
@@ -615,6 +615,18 @@ async function tellingFromTheBell() {
   await card().press();
   await wait();
   check("…and can send the same words and code again", sentBodies.length === 2 && sentBodies[1].words === "Couldn’t star Ada — Your list is unchanged" && sentBodies[1].ref === "B3D8H2N6" && phase() === "sent", sentBodies);
+
+  status = 500;
+  reset();
+  toast.error(friendlyError(new TypeError("x is undefined"), "Couldn’t pin that"));
+  timeOut();
+  const row = filed("Couldn’t pin that")!;
+  friendlyError(new RangeError("too deep"), "Couldn’t pin that");
+  reset();
+  runKeptAction(row.id);
+  await wait();
+  check("the card still has what was thrown, and not what was held since", card().problem.thrown === "TypeError: x is undefined", card().problem);
+  check("…which wasn’t sent or stored", !JSON.stringify([sentBodies, [...saved.values()]]).includes("x is undefined"), sentBodies);
   timeOut();
   check("…and is not filed", filed("That didn’t send") === undefined && bell().filter((n) => n.title === "Couldn’t star Ada").length === 1, bell());
 
@@ -873,11 +885,14 @@ async function details() {
   await pressLine();
   check("closing it gives the pop-up its ten seconds back", says() === "" && last().data.duration === 10_000, last().data.duration);
   await pressLine();
-  check("…and it isn’t asked for again", lookups.length === 1 && says().startsWith("TypeError") && stays(), lookups);
+  check("…and what it said isn’t asked for again", lookups.length === 1 && says().startsWith("TypeError") && stays(), lookups);
   closeByHand();
   const before = calls.length;
   await wait(AFTER_EXIT);
   check("closed by hand it goes, open or not", calls.length === before && onScreen.length === 0, calls.length - before);
+  await draw(createElement("i"));
+  await wait(AFTER_EXIT);
+  check("…and its last breath doesn’t bring it back", calls.length === before && onScreen.length === 0, calls.length - before);
 
   console.log("…when there is little to say");
   const LOST = "Couldn’t load the details";
@@ -897,7 +912,8 @@ async function details() {
     check(`${how}: it says so, with what the browser knows`, says() === `${start}. The browser says: TypeError: x is undefinedCopy`, says());
     await pressLine();
     await pressLine();
-    check("…and asks again only if it got no answer", lookups.length === (how === "no record" ? 1 : 2), lookups);
+    // The save comes after the answer to the browser, so a quick press can be ahead of it.
+    check("…and asks again when it is opened again", lookups.length === 2, lookups);
 
     toast.failure({ error: "Couldn’t close that", ref: "c1b2c3d4" });
     view = await drawn();
@@ -911,9 +927,61 @@ async function details() {
   await pressLine();
   check("an error with no code has nothing to ask for", lookups.length === 0 && says() === "No record of this one. The browser says: TypeError: x is undefinedCopy", { lookups, says: says() });
 
+  toast.error(friendlyError(digested, "Couldn’t open that"));
+  reply = () => Response.json({ found: false });
+  view = await drawn();
+  await pressLine();
+  check("what Next gives for any error on the server is no news", says() === "No record of this oneCopy", says());
+
+  console.log("…when the same fails twice");
+  reset();
+  const reconnect = async () => {
+    for (const to of ["offline", "online"]) page.window.dispatchEvent(new page.window.Event(to));
+    await wait(20);
+  };
+  const secondOf = (words: string) => friendlyError(new RangeError("too deep"), words);
+  toast.error(thrown("Couldn’t open that"));
+  toast.error(secondOf("Couldn’t open that"));
+  check("it is one card, about the second", onScreen.length === 1 && card().problem.thrown === "RangeError: too deep", card().problem);
+  toast.error("Couldn’t open that");
+  check("a parent that repeats its child’s words keeps what was thrown", onScreen.length === 1 && card().problem.thrown === "RangeError: too deep", card().problem);
+  thrown("Couldn’t open that");
+  toast.failure({ error: "Couldn’t open that" });
+  check("a returned failure has nothing of a thrown one with the same words", card().problem.thrown === null, card().problem);
+
+  reset();
+  toast.error("Couldn’t save that", { description: "The list was changed meanwhile" });
+  view = await drawn();
+  await pressLine();
+  await view.press(false, button("Copy"));
+  check("Copy has the caller’s own second line too", copied === "Couldn’t save that — The list was changed meanwhile\nNo record of this one", copied);
+
   console.log("…and it is open");
   reset();
   reply = () => Response.json({ found: true, details: FOUND });
+  toast.failure({ error: "Couldn’t save that", ref: "a1b2c3d4" });
+  view = await draw(createElement(StrictMode, null, last().message as ReactElement));
+  await pressLine();
+  check("also when React runs every effect twice", stays(), last().data.duration);
+  setAdminViewer(false);
+  await wait(20);
+  check("when the line goes, the pop-up has its ten seconds again", line() === null && last().data.duration === 10_000, last().data.duration);
+  setAdminViewer(true);
+  await wait(20);
+  check("…and comes back closed", toggle()?.getAttribute("aria-expanded") === "false" && last().data.duration === 10_000, last().data.duration);
+  timeOut();
+
+  reset();
+  toast.error(OFFLINE_MESSAGE);
+  view = await drawn();
+  await pressLine();
+  setAdminViewer(false);
+  await wait(20);
+  await reconnect();
+  check("…so being back online takes that card away", dismissed.length === 1, dismissed);
+  setAdminViewer(true);
+
+  reset();
   const busy = pending();
   toast.error("Couldn’t save that", { ref: "a1b2c3d4", retry: busy.retry });
   view = await drawn();
@@ -930,8 +998,7 @@ async function details() {
   toast.error(OFFLINE_MESSAGE);
   view = await drawn();
   await pressLine();
-  page.window.dispatchEvent(new page.window.Event("online"));
-  await wait(20);
+  await reconnect();
   check("being back online doesn’t take the card away", dismissed.length === 0, dismissed);
   await pressLine();
   timeOut();
@@ -957,6 +1024,48 @@ async function details() {
 
   const out = JSON.stringify([await Promise.all(told.map(({ body }) => body)), [...saved.values()]]);
   check("what was thrown never leaves the browser, or stays in it", !out.includes("x is undefined"), out);
+}
+
+/** From the app to the console and back, each with its own word on who is looking. */
+async function movingToTheConsole() {
+  console.log("from the app to the admin console");
+  const nodeRequire = createRequire(__filename);
+  const plant = (id: string, exports: object) => {
+    const file = nodeRequire.resolve(id);
+    nodeRequire.cache[file] = { id: file, loaded: true, exports } as unknown as NodeJS.Module;
+  };
+  Object.assign(browser, { userAgent: "" }); // Base UI reads it as it loads.
+  plant("next/navigation", { usePathname: () => "/admin", useRouter: () => ({}) });
+  plant("../src/actions/app-pulse.ts", { getAppPulse: async () => ({ panel: { canOpenAdmin: true }, radarNew: 0 }) });
+  plant("../src/components/admin/yc-mode-toggle.tsx", { YCModeToggle: () => null });
+  delete nodeRequire.cache[nodeRequire.resolve("../src/lib/app-pulse-store.ts")];
+  const { refreshPulse, useAppPulse } = nodeRequire("../src/lib/app-pulse-store") as typeof import("../src/lib/app-pulse-store");
+  const { AdminShell } = nodeRequire("../src/components/admin/admin-shell") as typeof import("../src/components/admin/admin-shell");
+  const { useAdminViewer } = nodeRequire("../src/lib/admin-viewer") as typeof import("../src/lib/admin-viewer");
+  let admin: boolean | undefined;
+  const Who = () => { admin = useAdminViewer(); return null; };
+  const App = () => { useAppPulse(); return null; };
+  const host = page.document.createElement("div");
+  const root = createRoot(host as unknown as Element);
+  const show = async (frame: ReactElement) => { root.render(createElement(StrictMode, null, createElement(Who), frame)); await wait(20); };
+
+  await show(createElement(App));
+  await refreshPulse();
+  await wait(20);
+  check("the app has it from the pulse", admin === true, admin);
+  await show(createElement(AdminShell, null));
+  check("what the app takes back when it goes, the console has said by then", admin === true, admin);
+  await show(createElement(AdminShell, { viewingAsUser: true } as Parameters<typeof AdminShell>[0]));
+  check("viewing as a user counts there too", admin === false, admin);
+  await show(createElement(AdminShell, null));
+  await show(createElement(App));
+  check("back in the app nobody is until the pulse says so", admin === false, admin);
+  await refreshPulse(true);
+  await wait(20);
+  check("…and then an admin is", admin === true, admin);
+  await show(createElement("i"));
+  check("on a page of neither, nobody is", admin === false, admin);
+  root.unmount();
 }
 
 /** The pop-up asks every second and a half how the phone is doing, and hears of a failure each time. */
@@ -1076,6 +1185,7 @@ async function main() {
   await extractingFromThePopUp();
   await drawing();
   await details();
+  await movingToTheConsole();
   for (const root of mounted) root.unmount();
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
   process.exit(failures === 0 ? 0 : 1);

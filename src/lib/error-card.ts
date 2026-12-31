@@ -28,7 +28,10 @@ export type Problem = {
   /** The caller's own second line. When given, `words` is not split. */
   detail?: string;
   ref?: string | null;
-  /** What was thrown, for an admin's Details. Left out, it is what `friendlyError` held for these words. Never sent. */
+  /**
+   * What was thrown, for an admin's Details, null for nothing. Left out, it is what `friendlyError`
+   * held for these words, if anything. Never sent.
+   */
   thrown?: string | null;
   /** The caller's own button. */
   fix?: { label: string; onPress: (event?: unknown) => void };
@@ -149,6 +152,9 @@ function surface(err: unknown) {
   else console.error(err);
 }
 
+/** The words with the caller's own second line, for whoever reads them without the card. */
+export const allWords = ({ words, detail }: Problem) => (detail ? `${words} — ${detail}` : words);
+
 /** Its code is downloaded at the press, because most cards never need it. No download, no send. */
 const sendToJason: typeof tellJason = async (problem) => {
   try {
@@ -161,7 +167,10 @@ const sendToJason: typeof tellJason = async (problem) => {
 
 export function createErrorCard(problem: Problem, send: typeof tellJason = sendToJason): ErrorCard {
   // What the card is about now. A retry can fail a different way, which replaces it.
-  let subject = withoutCode({ ...problem, thrown: problem.thrown ?? takeThrown(problem.words) });
+  let subject = withoutCode({
+    ...problem,
+    thrown: problem.thrown === undefined ? takeThrown(problem.words) : problem.thrown,
+  });
   let view = firstView(subject);
   const listeners = new Set<() => void>();
 
@@ -209,8 +218,8 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
 
   async function tell() {
     show({ ...view, phase: "sending" });
-    const { words, detail, ref = null } = subject;
-    const result = await send({ words: detail ? `${words} — ${detail}` : words, ref });
+    const { ref = null } = subject;
+    const result = await send({ words: allWords(subject), ref });
     show(
       result.sent
         ? {

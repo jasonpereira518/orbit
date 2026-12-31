@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { ExpandableMessage } from "@/components/ui/expandable-message";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { sendErrorRead } from "@/lib/client-events";
-import { createErrorCard, type ErrorCard, type Problem } from "@/lib/error-card";
+import { allWords, createErrorCard, type ErrorCard, type Problem } from "@/lib/error-card";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
 
@@ -184,7 +184,7 @@ export function ErrorCardBody({
       </div>
       <AdminDetails
         code={ref}
-        words={words}
+        words={allWords(card.problem)}
         thrown={thrown}
         admin={admin}
         onToggle={onDetails}

@@ -613,8 +613,8 @@ async function details() {
   check("it is under the buttons, closed, and the rest is what it was", (line()?.textContent ?? "") === "DetailsOnly admins see this" && (container as Element).innerHTML.replace(line()!.outerHTML, "") === plain, (container as Element).innerHTML);
   check("…outside what is read out, and nothing is asked yet", line()?.closest("[role=alert]") === null && line()?.getAttribute("aria-live") === "off" && lookups.length === 0, lookups);
   await pressLine();
-  check("open, it asks by the digest and says what it hears",
-    lookups.join() === `/api/admin/error-details?code=${DIGEST}` && says() === "No record of this one. The browser says: Error: An error occurred in the Server Components render.Copy", { lookups, says: says() });
+  check("open, it asks by the digest and says what it hears, without Next’s line for any error",
+    lookups.join() === `/api/admin/error-details?code=${DIGEST}` && says() === "No record of this oneCopy", { lookups, says: says() });
   check("…with no code on screen", !said().includes(DIGEST), said());
 
   reply = () => new Promise<Response>(() => {});
@@ -622,11 +622,11 @@ async function details() {
   await pressLine();
   check("while the answer is out it says so", says() === "Loading…", says());
   await pass(15_000);
-  check("…but not for good", says().startsWith("Couldn’t load the details. The browser says: Error: "), says());
+  check("…but not for good", says() === "Couldn’t load the detailsCopy", says());
 
   await fail(server(DATABASE_OUTAGE_DIGEST));
   await pressLine();
-  check("in an outage nothing was saved, so nothing is asked", lookups.length === 0 && says().startsWith("No record of this one. "), { lookups, says: says() });
+  check("in an outage nothing was saved, so nothing is asked", lookups.length === 0 && says() === "No record of this oneCopy", { lookups, says: says() });
   for (const [thrown, says_] of [
     [new TypeError("Failed to fetch"), "No record of this one. The browser says: TypeError: Failed to fetchCopy"],
     ["boom", "No record of this one. The browser says: boomCopy"],

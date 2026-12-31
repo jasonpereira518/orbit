@@ -89,6 +89,8 @@ export type OrbitErrorData = OrbitToastData & {
    * these words, if any.
    */
   ref?: string | null;
+  /** What was thrown (`Problem.thrown`). Null and left out are as for `ref`. */
+  thrown?: string | null;
   /** The words without the name, file or address in them, which is how they are saved. */
   record?: string;
   /**
@@ -336,10 +338,12 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       // newer failure.
       const { phase } = before.card.view();
       if ((isBusy(phase) || phase === "sent") && !problem.retry && !problem.fix) return id;
-      // A parent may show the words its child already showed, without the code or what to save.
+      // A parent may show the words its child already showed, without the code, what was thrown or
+      // what to save. What was thrown now is with the card already: it is handed over only once.
       if (problem.ref === undefined && !card.problem.ref) {
         const { ref, record } = before.card.problem;
-        card = createErrorCard({ ...problem, ref, record: problem.record ?? record });
+        const thrown = card.problem.thrown ?? before.card.problem.thrown;
+        card = createErrorCard({ ...problem, ref, record: problem.record ?? record, thrown });
       }
     }
     callOff(id);
@@ -370,7 +374,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
     // "That didn’t send" is about the report, not about what went wrong.
     const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
-    const { words, record, detail: own, ref, fix, report } = card.problem;
+    const { words, record, detail: own, ref, thrown, fix, report } = card.problem;
     // Orbit's own fix is a page to go to, which the bell can still offer after a reload.
     const link = button?.kind === "fix" && button.href ? button : null;
     const canTell = button !== null && report !== false && isFeedbackAvailable();
@@ -383,11 +387,12 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       description: detail ?? undefined,
       actionLabel: fix?.label ?? link?.label ?? (canTell ? "Tell Jason" : undefined),
       href: link?.href,
-      // The code stays in this closure: it is sent, never shown or stored.
+      // The code stays in this closure: it is sent, never shown or stored. What was thrown isn't
+      // even sent.
       onAction: fix
         ? () => fix.onPress()
         : canTell && !link
-          ? () => void tellFromBell({ words, record, detail: own, ref })
+          ? () => void tellFromBell({ words, record, detail: own, ref, thrown })
           : undefined,
     };
   };
@@ -463,7 +468,7 @@ function ownButton(action: ExternalToast["action"]): Problem["fix"] | null {
  */
 function showError(
   message: string | ReactNode,
-  { report, ref, record, retry, ...data }: OrbitErrorData = {}
+  { report, ref, thrown, record, retry, ...data }: OrbitErrorData = {}
 ): string | number {
   const { description, action } = data;
   const fix = action ? ownButton(action) : undefined;
@@ -475,6 +480,7 @@ function showError(
     record,
     detail: description ? (description as string) : undefined,
     ref: ref === undefined ? (takeRef(message) ?? undefined) : ref,
+    thrown,
     fix,
     retry,
     report,
@@ -489,11 +495,11 @@ export const toast = {
   ...sonnerToast,
   error: showError,
   /**
-   * A failure an action returned. Its code is passed even when there is none, or it would pick
-   * up one held for a thrown error with the same words.
+   * A failure an action returned. Its code is passed even when there is none, and that nothing was
+   * thrown, or it would pick up what is held for a thrown error with the same words.
    */
   failure: (result: { error: string; ref?: string | null; record?: string }, data?: OrbitErrorData) =>
-    showError(result.error, { record: result.record, ...data, ref: result.ref ?? null }),
+    showError(result.error, { record: result.record, ...data, ref: result.ref ?? null, thrown: null }),
   dismiss,
   message: (message: string | ReactNode, data?: OrbitToastData) => plain("message", message, data),
   warning: (message: string | ReactNode, data?: OrbitToastData) => plain("warning", message, data),

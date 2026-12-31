@@ -3500,11 +3500,12 @@ html [data-sonner-toaster] {
   justify-content: flex-end;
 }
 
-/* An element without a box hides nothing that is in it. */
+/* Sonner fades out what is in a card that lies behind another. An element without a box can't fade
+   what is in it, so it is handed down. */
 [data-sonner-toaster]
-  li.orbit-toast[data-expanded="false"][data-front="false"]
-  :is([data-slot="error-card"], [data-slot="error-details"]) {
-  opacity: 0;
+  li.orbit-toast:has([data-slot="error-details"])
+  :is([data-title], [data-slot="error-card"], [data-slot="error-details"]) {
+  opacity: inherit;
 }
 
 /* Hover lifts by shadow and hairline only, never by transform — `transform`

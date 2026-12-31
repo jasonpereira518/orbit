@@ -51,8 +51,9 @@ export function refreshPulse(force = false): Promise<void> {
     .then((pulse) => {
       reportRequestOk();
       if (id !== latest) return;
-      // An answer can outlast the shell that asked, and the next person here is someone else.
-      setAdminViewer(listeners.size > 0 && pulse.panel.canOpenAdmin);
+      // Only for the shell that asked. An answer can outlast it, and by then there may be someone
+      // else here, or the admin console, which has said who is looking by itself.
+      if (listeners.size > 0) setAdminViewer(pulse.panel.canOpenAdmin);
       // A read that set off before /radar's "opened" stamp landed still counts those cards
       // as new; it must not bring the nav pulse back.
       set({ pulse: startedAt < radarClearedAt + RADAR_STAMP_GRACE_MS ? { ...pulse, radarNew: 0 } : pulse });

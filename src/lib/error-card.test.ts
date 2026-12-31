@@ -479,6 +479,12 @@ describe("what was thrown", () => {
     assert.equal(createErrorCard({ words: "Couldn’t open that" }).problem.thrown, null);
   });
 
+  it("is nothing for an error that says so, whatever is held for its words", () => {
+    const words = friendlyError(boom(), "Couldn’t open that");
+    assert.equal(createErrorCard({ words, thrown: null }).problem.thrown, null);
+    assert.equal(createErrorCard({ words }).problem.thrown, "TypeError: x is undefined");
+  });
+
   it("is the second failure’s once it fails again", async () => {
     const { run } = failing(new RangeError("too deep"));
     const words = friendlyError(boom(), "Couldn’t save that");
