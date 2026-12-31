@@ -79,15 +79,16 @@ export function DriveCaptureButton({
   async function pick(): Promise<PickedDriveFile[]> {
     const cached = readinessRef.current;
     readinessRef.current = null;
-    const ready =
-      cached && Date.now() - cached.at < READINESS_FRESH_MS ? await cached.promise : await checkDriveReadiness();
+    const warmed = cached && Date.now() - cached.at < READINESS_FRESH_MS ? await cached.promise : null;
+    // A warm-up that couldn't reach Google was nobody's answer yet: the press asks for itself.
+    const ready = warmed && (warmed.ok || warmed.reason !== "error") ? warmed : await checkDriveReadiness(true);
     if (!ready.ok) {
       if (ready.reason === "needs_consent" || ready.reason === "needs_reconnect" || ready.reason === "not_connected") {
         const { url } = await startGmailOAuth({ purpose: "drive", returnTo: "/capture" });
         window.location.assign(url);
         return [];
       }
-      toast.error(ready.error ?? IMPORT_COPY.driveUnavailable);
+      toast.failure({ error: ready.error ?? IMPORT_COPY.driveUnavailable, ref: ready.ref });
       return [];
     }
     // Browser-only, drive.file-only, never sent to Orbit or kept past this call.

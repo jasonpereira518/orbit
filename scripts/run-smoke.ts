@@ -459,6 +459,7 @@ const MANIFEST: Record<string, Tier> = {
   // pglite ----------------------------------------------------------------------------
   "smoke-contact-create-race": "pglite",
   "smoke-action-failures": "pglite",
+  "smoke-silent-failures": "pglite",
   "smoke-mcp-body-cap": "pglite",
   "smoke-account-alerts": "pglite",
   "smoke-import-history": "pglite",

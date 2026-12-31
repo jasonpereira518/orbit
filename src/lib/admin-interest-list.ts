@@ -5,6 +5,7 @@ import { interestListSignups, waitlistPollVotes } from "@/db/schema";
 import { countInt } from "@/lib/admin-metrics";
 import { getWaitlistPageUrl } from "@/lib/app-url";
 import { UserFacingError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 import {
   REFERRAL_TIERS,
   buildShareUrl,
@@ -781,6 +782,7 @@ export async function addManualInterestListSignupsFromPaste(input: {
 
   const added: BulkManualInterestListResult["added"] = [];
   const skipped: BulkManualInterestListResult["skipped"] = [];
+  let failure: { err: unknown } | null = null;
 
   // Sequential so each insert sees the previous row and join order stays stable.
   for (const row of ordered) {
@@ -794,10 +796,14 @@ export async function addManualInterestListSignupsFromPaste(input: {
       });
       added.push(result);
     } catch (err) {
+      if (!(err instanceof UserFacingError)) failure ??= { err };
       const message =
         err instanceof UserFacingError ? err.message : "Couldn’t add that signup";
       skipped.push({ email: row.email, reason: message });
     }
+  }
+  if (failure) {
+    reportError(failure.err, { where: "action.admin.add-interest-signups", words: "Couldn’t add that signup" });
   }
 
   return { added, skipped, parseErrors };

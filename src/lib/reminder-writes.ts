@@ -25,6 +25,7 @@ import { settle, unwrap } from "@/lib/settled";
 import { optionalClientDate } from "@/lib/input/dates";
 import { TEXT_LIMITS, cleanOptionalText, cleanText } from "@/lib/input/text";
 import { UserFacingError } from "@/lib/errors";
+import { GoneError } from "@/lib/report-error";
 import { track, type TrackOptions } from "@/lib/product-events";
 import { eventId } from "@/lib/product-event-ids";
 import type { FOLLOWUP_ORIGINS, FOLLOWUP_VIA } from "@/lib/product-event-schemas";
@@ -82,7 +83,7 @@ export async function assertReminderContactOwned(userId: string, contactId: stri
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true },
   });
-  if (!owned) throw new Error("Contact not found");
+  if (!owned) throw new GoneError("Contact not found");
 }
 
 /**
@@ -117,7 +118,7 @@ export async function createReminderForUser(
   let listId = input.listId || inboxId;
   if (input.listId) {
     const list = await findReminderListForUser(userId, input.listId);
-    if (!list) throw new Error("List not found");
+    if (!list) throw new GoneError("List not found");
     listId = list.id;
   }
 
@@ -205,7 +206,7 @@ export async function scheduleContactFollowUpForUser(
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);
-  if (!contact) throw new Error("Contact not found");
+  if (!contact) throw new GoneError("Contact not found");
 
   const due = new Date();
   due.setDate(due.getDate() + Math.max(1, Math.min(90, days)));

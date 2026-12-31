@@ -103,7 +103,7 @@ async function commitOne(messageId: string, action: StoredProposedAction): Promi
   try {
     const res = await commitProposedAction(messageId, action.id);
     if (res.ok) return { ...action, status: "done", resultId: res.resultId ?? null, href: res.href, undo: res.undo };
-    toast.error(res.reason);
+    toast.failure({ error: res.reason, ref: res.ref });
   } catch {
     toast.error("Couldn’t do that — try again?");
   }
@@ -191,7 +191,7 @@ export function ProposedActionsCard({
     try {
       const res = await undoProposedAction(messageId, action.id);
       if (res.ok) onSettled({ ...action, status: "undone" });
-      else toast.error(res.reason);
+      else toast.failure({ error: res.reason, ref: res.ref });
     } catch {
       toast.error("Couldn’t undo that — try again?");
     } finally {
@@ -221,7 +221,7 @@ export function ProposedActionsCard({
         window.location.href = url;
         return;
       } else {
-        toast.error(res.reason);
+        toast.failure({ error: res.reason, ref: res.ref });
       }
     } catch {
       toast.error("Couldn’t reach your calendar — try again?");
@@ -433,9 +433,9 @@ function ProposedActionsBundle({
     endReminderSaves("any");
     try {
       for (const a of undoable) {
-        const res = await undoProposedAction(messageId, a.id).catch(() => ({ ok: false as const, reason: "Couldn’t undo that — try again?" }));
+        const res = await undoProposedAction(messageId, a.id).catch(() => ({ ok: false as const, reason: "Couldn’t undo that — try again?", ref: null }));
         if (!res.ok) {
-          toast.error(res.reason);
+          toast.failure({ error: res.reason, ref: res.ref });
           break;
         }
         onSettled(a.id, { ...a, status: "undone" });

@@ -117,6 +117,8 @@ export type RadarRunOptions = {
   ai?: boolean;
   /** Wall-clock budget for the parts that can be skipped (the AI lines). */
   budgetMs?: number;
+  /** What the person waiting for this run reads if it breaks: the error is then saved as theirs. */
+  words?: string;
   /** Force weekly or daily. Unset: weekly when no weekly build ran this local week (`week.ts`). */
   mode?: RadarRunMode;
 };
@@ -149,6 +151,8 @@ export type RadarRunStats = {
   /** Weekly: the plan was built. Daily: the plan kept, only Today and retirements changed. */
   mode?: RadarRunMode;
   durationMs: number;
+  /** The code of what broke. Not kept with the run. */
+  ref?: string;
 };
 
 /** Moved to `week.ts` with the rest of Radar's rhythm; re-exported for older callers. */
@@ -381,6 +385,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
   const db = await getDb();
   let runId: string | null = null;
   let error: unknown = null;
+  let ref: string | undefined;
   let learned: RadarModel | null = null;
   let userTz = "UTC";
   let dailyEnabled = true;
@@ -721,14 +726,19 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
     );
   } catch (err) {
     error = err;
-    reportError(err, { where: "job.radar.user", userId, level: "warning" });
+    ref = reportError(err, {
+      where: opts.words ? "action.radar.refresh" : "job.radar.user",
+      userId,
+      level: "warning",
+      words: opts.words,
+    });
   }
 
   stats.durationMs = Date.now() - startedMs;
   await finishRun(userId, runId, stats, error, now, learned, userTz, dailyEnabled).catch((err) =>
     reportError(err, { where: "job.radar.finish", userId, level: "warning" })
   );
-  return stats;
+  return { ...stats, ref };
 }
 
 async function finishRun(

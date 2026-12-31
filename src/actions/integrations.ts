@@ -10,6 +10,7 @@ import { listCalendarSubscriptions } from "@/actions/calendar";
 import { listEventConnections } from "@/lib/events/connections";
 import { getConnectorConnection } from "@/lib/connectors/connections";
 import { requireUserId } from "@/lib/auth";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { availableOn } from "@/lib/plans/plan-config";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
@@ -40,7 +41,8 @@ async function settle<T>(promise: Promise<T>): Promise<T | "unknown"> {
   });
   try {
     return await Promise.race([promise, timeout]);
-  } catch {
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "action.integrations.status" });
     return "unknown";
   } finally {
     clearTimeout(timer);

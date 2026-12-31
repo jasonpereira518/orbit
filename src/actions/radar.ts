@@ -233,9 +233,10 @@ export async function refreshRadarNow(): Promise<RadarActionResult> {
   if (!(await claimRadarLease(userId))) {
     return { ok: false, message: "Radar is already updating", busy: true };
   }
-  const stats = await runRadarForUser(userId, { trigger: "manual", ai: true, budgetMs: 20_000 });
+  const words = "Couldn’t update Radar just now — try again in a minute";
+  const stats = await runRadarForUser(userId, { trigger: "manual", ai: true, budgetMs: 20_000, words });
   revalidateRadar();
-  if (!stats.ok) return { ok: false, message: "Couldn’t update Radar just now — try again in a minute" };
+  if (!stats.ok) return { ok: false, message: words, ref: stats.ref };
   return {
     ok: true,
     message: stats.recommendations === 0 ? "Nothing needs you right now" : "Radar is up to date",
@@ -424,11 +425,17 @@ export async function scanRadarOpportunitiesNow(): Promise<RadarV2Result> {
   }
   const state = await loadRadarState(userId);
   if (!state || state.paused) return { ok: false, error: "Turn on Radar first" };
-  const webStats = await runRadarWebForUser(userId, { force: true }).catch(() => null);
+  const web = await runRadarWebForUser(userId, { force: true }).then(
+    (stats) => ({ ok: true as const, written: stats.written }),
+    async (err: unknown) => ({
+      ok: false as const,
+      ...(await actionFailure(err, "Couldn’t scan opportunities right now — try again soon", "radar.scan-opportunities")),
+    })
+  );
   await triggerReactiveRadarRefresh(userId, { ai: true, budgetMs: 25_000 }).catch(() => false);
   revalidateRadar();
-  if (!webStats) return { ok: false, error: "Couldn’t scan opportunities right now — try again soon" };
-  const found = webStats.written;
+  if (!web.ok) return web;
+  const found = web.written;
   return {
     ok: true,
     message: found > 0 ? `Found ${found} fresh ${found === 1 ? "opportunity" : "opportunities"}` : "Scan complete — Radar is up to date",

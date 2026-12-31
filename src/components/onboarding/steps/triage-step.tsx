@@ -107,7 +107,7 @@ export function TriageStep({ onDone }: { onDone: () => void }) {
     setSaveError(null);
     start(async () => {
       if (screenRatings.length > 0) {
-        let result: { updated: number; failedContactIds: string[] };
+        let result: Awaited<ReturnType<typeof rateContacts>>;
         try {
           result = await rateContacts(screenRatings);
         } catch {
@@ -132,7 +132,7 @@ export function TriageStep({ onDone }: { onDone: () => void }) {
             result.failedContactIds.length === 1
               ? "1 rating didn’t save — try again?"
               : `${result.failedContactIds.length} ratings didn’t save — try again?`;
-          toast.error(message);
+          toast.failure({ error: message, ref: result.ref });
           setSaveError(message);
           // Stay on this screen — advancing would make the failure
           // indistinguishable from success, and a lost rating is exactly the

@@ -55,6 +55,9 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
+import { redactDbError } from "@/lib/db-error-redact";
+import { reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
+import { saveRefusal } from "@/lib/user-errors/hook";
 import { createPhotoCache, loadPhotoUrls } from "@/lib/chat-photos";
 
 
@@ -281,7 +284,7 @@ export async function createChatThread(temporary?: boolean) {
       updatedAt: row.updatedAt.toISOString(),
     };
   } catch (err) {
-    throw new Error(friendlyError(err, TOAST_COPY.chatStartFailed));
+    throw new Error(friendlyError(err, TOAST_COPY.chatStartFailed), { cause: redactDbError(err) });
   }
 }
 
@@ -689,8 +692,20 @@ export async function refineChatDraft(draft: string, kind: string) {
     await consumeBucket("chat", userId, RATE_LIMITS.chat);
     if (!isRefineKind(kind)) return { ok: false as const, error: TOAST_COPY.draftRefineFailed };
     const writingInstructions = await loadWritingInstructions(userId).catch(() => null);
-    const next = await refineDraft(userId, { draft, kind, writingInstructions });
-    if (!next) return { ok: false as const, error: TOAST_COPY.draftRefineFailed };
+    let ref = null as string | null;
+    const next = await refineDraft(userId, {
+      draft,
+      kind,
+      writingInstructions,
+      onError: (err) => {
+        const said = { userId, words: TOAST_COPY.draftRefineFailed };
+        const refusal = theirRefusal(err, friendlyError(err, said.words));
+        ref = refusal
+          ? saveRefusal({ err: refusal, place: "action.chat.refine-draft", ...said })
+          : reportUnlessQuiet(err, { where: "action.chat.refine-draft", ...said });
+      },
+    });
+    if (!next) return { ok: false as const, error: TOAST_COPY.draftRefineFailed, ref };
     return { ok: true as const, draft: next };
   } catch (err) {
     return {

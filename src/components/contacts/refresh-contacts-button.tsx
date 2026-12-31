@@ -89,6 +89,7 @@ export function RefreshContactsButton() {
       let refreshed = 0;
       let unmatched = 0;
       let failed = 0;
+      let ref: string | undefined;
       let rateLimited = false;
       let namesFixed = 0;
       let avatarsUpdated = 0;
@@ -101,6 +102,7 @@ export function RefreshContactsButton() {
         refreshed += result.refreshed;
         unmatched += result.unmatched;
         failed += result.failed;
+        ref ??= result.ref;
         namesFixed += result.namesFixed ?? 0;
         avatarsUpdated += result.avatarsUpdated ?? 0;
         if (result.rateLimited) rateLimited = true;
@@ -138,9 +140,10 @@ export function RefreshContactsButton() {
       }
 
       if (failed > 0) {
-        toast.error(
-          `${failed} contact${failed === 1 ? "" : "s"} didn’t refresh — try again?`
-        );
+        toast.failure({
+          error: `${failed} contact${failed === 1 ? "" : "s"} didn’t refresh — try again?`,
+          ref,
+        });
       }
 
       finishBackgroundJob(jobId, { status: "completed", resultMessage });

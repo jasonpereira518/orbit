@@ -50,6 +50,7 @@ import { purgeUserData } from "@/lib/user-data";
 import { deleteEmailIntelData } from "@/lib/email-intel/store";
 import { DISCONNECT_DELETE_CATEGORIES } from "@/lib/data-categories";
 import { type ActionResult, asActionResult, splitReference, UserFacingError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 import { demoWorkspaceEmail, isDemoWorkspace } from "@/lib/demo-workspace";
 import { demoGmailConnectionStatus } from "@/lib/demo-workspace-connections";
 import { recordDemoRecruiterScan } from "@/lib/demo-workspace-actions";
@@ -408,9 +409,11 @@ export async function startGmailRecruiterScan(rawOpts?: {
       if (isAiAccessError(err) && err.reason !== "key_required") {
         throw new UserFacingError(err.message);
       }
-      throw new UserFacingError(
-        "Add an AI API key in Settings before scanning — the scan uses it to identify recruiters and summarize your threads",
-      );
+      const words =
+        "Add an AI API key in Settings before scanning — the scan uses it to identify recruiters and summarize your threads";
+      // Not a missing key but a key that couldn't be read: the same words, and a code for the cause.
+      const ref = isAiAccessError(err) ? null : reportError(err, { where: "action.gmail.start-recruiter-scan", userId, words });
+      throw new UserFacingError(words, { ref });
     }
 
     const running = await db.query.imports.findFirst({

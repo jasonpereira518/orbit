@@ -52,7 +52,7 @@ import { buildDuplicateIndex, findDuplicateCandidatesIndexed, linkedinSlug, DUPL
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import { writeResearchedProfile } from "@/lib/web-research";
-import { reportAndContinue, reportedFailure } from "@/lib/report-error";
+import { GoneError, reportAndContinue, reportedFailure } from "@/lib/report-error";
 import { upsertIgnoredPeople, type IgnoredPersonInput } from "@/lib/ignored-people";
 import { getMeetingSession, getNoteBatchForUser, markMeetingSessionSaved, toNoteBatchMeeting } from "@/lib/meeting-sessions";
 import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
@@ -709,7 +709,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
   let meeting: SaveNoteBatchInput["meeting"] = null;
   if (ctx.meetingSessionId) {
     const session = await getMeetingSession(ctx.userId, ctx.meetingSessionId);
-    if (!session) throw new Error("That meeting no longer exists");
+    if (!session) throw new GoneError("That meeting no longer exists");
     const summary = toNoteBatchMeeting(session);
     const extras = session.digest ? meetingExtrasFromDigest(session.digest) : [];
     const keys = new Set(decisions.meeting?.extraReminderKeys ?? extras.filter((e) => e.checkedByDefault).map((e) => e.key));

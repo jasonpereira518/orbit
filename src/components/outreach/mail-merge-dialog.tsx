@@ -115,7 +115,10 @@ export function MailMergeDialog({
 
         toast.success(`Sent ${res.sent} ${res.sent === 1 ? "email" : "emails"}`);
         if (res.failed > 0) {
-          toast.error(`${res.failed} ${res.failed === 1 ? "email" : "emails"} couldn’t go out`);
+          toast.failure({
+            error: `${res.failed} ${res.failed === 1 ? "email" : "emails"} couldn’t go out`,
+            ref: res.results.find((r) => r.ref)?.ref,
+          });
         }
         setOpen(false);
         onSent?.();
