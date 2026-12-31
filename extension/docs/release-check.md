@@ -5,37 +5,51 @@ with a copy of that release [loaded by hand](../README.md#loading-a-copy-by-hand
 The order keeps tab changes few, so go top to bottom. If something is not as
 written, stop and fix it before you release.
 
-It saves real things to the account you use: a note or two, a follow-up date and
-one new contact. Nothing is sent to anyone.
+It saves real things to the account you use: a note, a follow-up date, one new
+contact, an event with its guests, LinkedIn photos of people you already have, and
+posts of theirs in Radar. Nothing is sent to anyone.
 
 ## Before you start
 
 - [ ] The app is deployed with the routes this release needs, and the checks in
       the [README](../README.md#checks) pass.
+- [ ] Remove Orbit from `chrome://extensions`, then load the new copy and pin its
+      icon. Chrome remembers a site you once allowed, and usually gives it back
+      without asking, so section 8 works once for each fresh copy. (Removing it and
+      loading it can each open a tab. Close them.)
 - [ ] `chrome://extensions` shows the new version on Orbit's card, with no errors.
 - [ ] You are signed in to Orbit in this Chrome, and have a second Orbit account
       to switch to later.
 - [ ] In the panel's Settings, every site under "Read these sites without asking"
       is off.
+- [ ] In Orbit, "Save LinkedIn posts from the extension" is on in Radar's
+      settings. It is off to begin with.
 - [ ] Have these ready:
-  - someone in your orbit with a LinkedIn profile, **overdue**, with exactly one
-    reminder on the day they were due
+  - someone in your orbit with a LinkedIn profile, **overdue**, with one open
+    reminder. Set it on their page in Orbit, under **Remind**: press **Calendar**
+    and pick today. That gives the reminder and the person the same moment, noon
+    UTC, and **Done** is offered only when the two match exactly. They are overdue
+    once noon UTC has passed, so for an earlier check do this the day before.
   - a LinkedIn profile of someone who isn't in your orbit
   - two more reminders due today or earlier
+  - an event in Orbit. Its name is enough; if it has a date, one that has come.
+  - a Luma or Partiful event whose guest list you can open
 
 ## 1. Someone you know (LinkedIn, tab 1)
 
 - [ ] Open the overdue person's profile and click the Orbit icon with the mouse.
       The panel opens and shows them, and Chrome asks nothing.
-- [ ] The band shows their LinkedIn photo in a solid gold ring, and their
-      LinkedIn headline. The large line says "You were due to follow up with …".
+- [ ] The band shows their LinkedIn photo in a solid gold ring, and under their
+      name their role and company: the page's if it gives either, else Orbit's. It
+      shows their LinkedIn headline only when neither has one. The large line says
+      "You were due to follow up with …".
 - [ ] Press **Done**. It says "Marked done", with Undo, for about five seconds.
 - [ ] Press **Undo** in that time. They are overdue again.
-- [ ] Press **Snooze**. It says "Follow-up in 7 days", and the large line no
-      longer says they were due. In Orbit, the reminder and the person both have
-      the new date.
+- [ ] Press **Snooze**. It says "Follow-up in 7 days" for about two seconds, and
+      the large line no longer says they were due. In Orbit, the reminder and the
+      person both have the new date.
 - [ ] Make the panel as narrow as it goes, then wide. Nothing is cut off, apart
-      from a long name or headline in the band ending in "…".
+      from a long name in the band, or the line under it, ending in "…".
 - [ ] Switch the computer between light and dark. The panel follows, and
       everything can be read in both.
 
@@ -53,10 +67,12 @@ one new contact. Nothing is sent to anyone.
 - [ ] Go to the new person's profile. The panel stays with the first person and
       says "Another page is waiting — this isn't saved yet".
 - [ ] Switch to another tab and back. The words are still there.
-- [ ] Press **Save note**. It says "Note added", and in Orbit the note is on the
-      person you typed it for. The panel then moves on to the page you are on.
-- [ ] Type another note, move to another page and press **Discard**. The panel
-      moves on, and that note is nowhere in Orbit.
+- [ ] Press **Save note**. The panel moves on at once to the page you are on, too
+      soon to say "Note added". In Orbit the note is on the person you typed it
+      for.
+- [ ] Go back to the person you know: someone new has no **Note** button. Type
+      another note, go to the new person's profile again and press **Discard**. The
+      panel moves on, and that note is nowhere in Orbit.
 
 ## 4. Other websites (tab 2)
 
@@ -74,7 +90,8 @@ one new contact. Nothing is sent to anyone.
       about them.
 - [ ] Go to a company's team page and click. The panel answers without an error.
       It can't list a team yet: expect Home, or the first person whose LinkedIn
-      profile the page links to.
+      profile the page links to. Such a page seldom says which name is theirs, so
+      for someone new the large line can be "Someone new to your orbit".
 - [ ] Switch between tabs 1 and 2 a few times. The panel always shows the tab
       you are on.
 
@@ -86,7 +103,10 @@ one new contact. Nothing is sent to anyone.
 - [ ] Press **Done** on one reminder, then on another. VoiceOver says "Marked
       done" both times.
 - [ ] Undo the second one. It comes back to the list. Turn VoiceOver off.
-- [ ] Search for someone by name. They appear, and their row opens.
+- [ ] Search for someone by name. They appear, and pressing their row opens a box
+      for a note about them.
+- [ ] Open Orbit itself in this tab and click the icon. The panel stays on Home and
+      says "Orbit doesn't read its own pages".
 
 ## 6. No connection
 
@@ -94,23 +114,27 @@ one new contact. Nothing is sent to anyone.
       about five seconds it says "Orbit can't be reached", and never "Not signed
       in", in Settings either.
 - [ ] Turn Wi-Fi on. The panel recovers, by itself or with **Try again**.
-- [ ] In tab 1, beside the person you know, turn Wi-Fi off and click the icon.
-      Within about five seconds it says it is offline or can't reach Orbit. If it
-      still shows the person, a strip says "Offline — showing what Orbit had".
+- [ ] In tab 1, go back to the person you know. Once the panel shows them, turn
+      Wi-Fi off and click the icon. Within about five seconds it says it is offline
+      or can't reach Orbit. If it still shows the person, a strip says "Offline —
+      showing what Orbit had".
 - [ ] Turn Wi-Fi on and press **Try again**. The person is back and the strip is
       gone.
 
 ## 7. Lists
 
-- [ ] LinkedIn's feed: the panel shows "Scan this page for people I know" and
-      reads no posts until you press it. (Saving posts needs Radar's LinkedIn
-      setting in Orbit.)
-- [ ] LinkedIn's connections page: "Log at an event" lists the people on screen.
-      **Sync connection photos** scrolls the list, and **Stop** stops it.
-- [ ] A Luma or Partiful event: with the guest list closed the panel says "Open
-      the guest list first". Open the list and click the icon: it lists the guests,
-      and **Save … guests to Orbit** saves them to the event and adds nobody to your
-      contacts.
+- [ ] LinkedIn's feed, in tab 1: the panel shows **Scan this page for people I
+      know**, and reads no posts until you press it. Press it: it says whose posts
+      it saved, or that no one you know posted there. (With Radar's setting off
+      there is no button, only a line that says where to turn it on.)
+- [ ] LinkedIn's connections page: "Log at an event" lists the people on screen, 25
+      at most, and your recent events. (With only events still to come, or none, it
+      says "No recent events" instead.) **Sync connection photos** scrolls the list,
+      and **Stop** stops it.
+- [ ] A Luma or Partiful event, with the guest list closed: the panel says "Open
+      the guest list first", or lists only the few people the page itself shows.
+      Open the list and click the icon: it lists the guests, and **Save … guests to
+      Orbit** saves them to the event and adds nobody to your contacts.
 
 ## 8. Site switches
 
@@ -120,13 +144,20 @@ one new contact. Nothing is sent to anyone.
       profile in a new tab: the panel reads it without a click.
 - [ ] Take GitHub away in Chrome's own menu (right-click the Orbit icon, then the
       site access choices) and come back to the panel. The switch is off.
-- [ ] Turn it on once more, then off with the switch. A new GitHub tab asks for a
-      click again.
+- [ ] Turn it on once more. Chrome may not ask this time, since you allowed it
+      before. Then turn it off with the switch: a new GitHub tab asks for a click
+      again.
 
 ## 9. Signing out and in
 
-- [ ] Beside someone you know, sign out of Orbit in another tab. The panel says
-      "Sign in to use Orbit here" and shows nothing about them.
+The panel can be about a minute late to notice that you signed out: until then it
+holds a pass that is still good. A sign-in it may not notice at all while it is
+open. If it still asks you to sign in after a minute, close it and click the icon.
+
+- [ ] Sign out of Orbit in another tab, and come back to someone you know. Within
+      about a minute the panel says "Sign in to use Orbit here". The band keeps the
+      name and photo the page itself shows, and nothing Orbit knows about them is
+      left.
 - [ ] Sign in as the second account. The panel shows that account's own answer.
       Nothing from the first one shows, on Home, in the search or in Settings.
 - [ ] Sign out, and back in as the first account. Its people are back.
@@ -138,13 +169,17 @@ has it. To see it, set `EXTENSION_CONTRACT_VERSION` in
 `src/lib/extension/contract.ts` one lower, run `npm run build`, and load that
 `dist/`. Then undo the change and build again. Never commit it.
 
-- [ ] The panel says "A newer Orbit extension is ready". Press **Update**: a copy
-      loaded from a folder says to press the reload arrow in `chrome://extensions`
-      once the folder has the new files.
-- [ ] With a half-typed note, **Update** can't be pressed and it says to save or
-      discard first.
+- [ ] The panel says "A newer Orbit extension is ready". Type half a note about
+      someone you know: it now says to save or discard that first, and **Update**
+      can't be pressed.
+- [ ] Press **Cancel** on the note, then **Update**. A copy loaded from a folder
+      says to press the reload arrow in `chrome://extensions` once the folder has
+      the new files, and the button is gone.
 
 ## After
 
-- [ ] Delete the test contact and notes, and put back any dates you changed.
+- [ ] In Orbit, delete the test contact, the note and any event you made for this,
+      and put back the dates you changed. Guests saved to an event go with it. The
+      photos and the Radar posts stay with the contacts they belong to: Orbit has no
+      button to remove one.
 - [ ] Reload the real build, and check its version in Settings under About.

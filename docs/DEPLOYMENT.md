@@ -120,12 +120,20 @@ Server and edge: `release = VERCEL_GIT_COMMIT_SHA`, `environment = VERCEL_ENV`. 
 
 ## Browser extension
 
-The extension isn't deployed by Vercel (`.vercelignore`). CI (`extension.yml`) only typechecks and
-builds it. To release:
-1. Bump `extension/package.json` `version`.
-2. `npm run ext:zip` builds `extension/release/orbit-<version>.zip` from `extension/.env.production`.
-3. Upload it to the Chrome Web Store by hand (`extension/scripts/zip.mjs` refuses dev-named or localhost builds).
-4. Make sure Vercel Production has `EXTENSION_ORIGIN=chrome-extension://<pinned id>`.
+The extension isn't deployed by Vercel (`.vercelignore`). On pull requests that touch it, CI
+(`extension.yml`) runs its typecheck, lint, tests and build, and its permission checks in real Chrome,
+which don't block yet. Nothing publishes it: the zip (`npm run ext:zip`) is uploaded to the Chrome Web
+Store by hand.
+
+[`extension/README.md`](../extension/README.md#release) has the release steps. Three things to know from
+this side:
+- Deploy the app first when the panel needs new routes, then go through
+  [`extension/docs/release-check.md`](../extension/docs/release-check.md) in real Chrome.
+- `EXTENSION_ORIGIN` in Vercel Production is an exact list of the extension addresses that may use a session.
+  A copy loaded by hand has a fixed ID, but the store will give its version a new one. Before anyone is sent
+  there, that ID has to be here, in Clerk's allowed origins and in the extension's own build
+  ([the list](../extension/README.md#pinning-the-extension-id)).
+- Redeploy after changing `EXTENSION_ORIGIN` or `NEXT_PUBLIC_EXTENSION_URL`.
 
 ## Where secrets live
 

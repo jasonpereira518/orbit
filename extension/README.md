@@ -80,7 +80,8 @@ with made-up people.
 3. In `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose `dist/`, or a copy of it somewhere no cleanup will touch.
 4. The ID on Orbit's card should be `fejfkcfknmjojkmemacbgnddnmjgcmbo`.
-5. Sign in to Orbit in the same Chrome. The panel uses that session.
+5. Sign in to Orbit in the same Chrome. The panel uses that session. If it was
+   open while you signed in and hasn't noticed, close it and click the icon.
 
 A copy loaded this way never updates itself. Put the new files in the same folder
 and press the reload arrow on Orbit's card.
@@ -125,6 +126,9 @@ must follow the new ID:
 `NEXT_PUBLIC_EXTENSION_URL` in the app is the store page's address. Until it is
 set, Orbit sends nobody to the store, so set it last.
 
+Deploy the app again after changing `EXTENSION_ORIGIN` or
+`NEXT_PUBLIC_EXTENSION_URL`: a deployment keeps the values it was built with.
+
 ### Bundle size, for the curious reviewer
 
 `dist/` looks large for what the panel does. Two deliberate reasons:
@@ -160,8 +164,13 @@ is true:
   keeps up as you move from page to page there.
 - **The site is switched on** in the panel's Settings. The panel then reads each
   page there as you arrive, with no click. The choices are LinkedIn, X, Gmail,
-  GitHub, Luma and Partiful. All are off to begin with, Chrome asks before one
-  goes on, and the same switch turns it off.
+  GitHub, Luma and Partiful. All are off to begin with, and the same switch turns
+  one off again. Chrome asks the first time one goes on. After that it usually
+  doesn't, because it remembers that you allowed it.
+
+**Orbit's own pages are never read,** clicked or not. Chrome would allow it, since
+the panel needs that address to talk to Orbit, but the panel leaves them alone and
+shows Home.
 
 Beside any other tab Chrome doesn't even say what the page is. The panel shows
 Home, and asks for a click.
@@ -195,33 +204,53 @@ LinkedIn's connections list, scrolls that list and presses "Show more results"
 until it reaches the end or you press Stop.
 
 When you are signed in, each read sends Orbit the page's address, the details it
-found, and up to 10,000 characters of the page's text (or of what you have
-selected). That text isn't stored. What is stored is what you save, and the AI's
-answers, which are reused for a week when the same page is read again.
+found about the person, and up to 10,000 characters of the page's text (or of what
+you have selected). For an account with AI on, that text goes on to an AI provider.
+
+The names in a list stay in the browser: an event's guests, your connections, the
+people a search found. Only **Save** on a guest list sends Orbit the guests (400 at
+most), and **Log** on your connections the people you ticked.
 
 On LinkedIn two more things happen:
 
 - **Photos.** Each read also sends the profile photos already on screen, at most
   50, with the profile each belongs to. Orbit uses them only for people already
-  in your contacts.
+  in your contacts. Your connections page is no exception.
 - **Posts in the feed** are read only when you press **Scan this page for people
   I know**. The authors' profile links go to Orbit first, and then only the posts
-  by people you know.
+  by people you know. Someone's own activity page is different: it is a page about
+  them, so the posts on it are part of the text an ordinary read sends.
+
+### What Orbit keeps
+
+- **What you save:** people, notes, follow-ups, an event's guests, and posts in
+  Radar.
+- **LinkedIn photos of people already in your contacts,** when Orbit has none that
+  works. An ordinary read is enough for that.
+- **The AI's answers about a page.** They are used again for a week when the same
+  page is read, and deleted after about 90 days. They can hold details of someone
+  you never saved.
+- **Usage records:** the extension's version, when it was first and last used, and
+  which actions were used on which kind of site. Never a name, an address or a
+  note.
+
+The page's text itself isn't kept.
 
 ### Permissions
 
 | Permission | Why |
 | --- | --- |
-| `activeTab`, `scripting` | Read the tab you clicked the icon on, and no other. |
+| `activeTab` | The tab you clicked the icon on, and no other. |
+| `scripting` | Reads the page there, and on the sites you have switched on. |
 | `sidePanel` | The panel. |
 | `storage` | Clerk's session cache, a marker that the extension was just installed, and passing a click from the service worker to the panel. |
 | `cookies` | Clerk's `syncHost` reads Orbit's own session cookie. It reaches only the hosts below. |
-| Host permissions | The Orbit app and Clerk. |
+| Host permissions | The Orbit app and Clerk, to talk to them. |
 | Optional host permissions | The sites in Settings. Asked for one at a time, when you turn a switch on. |
 
 There are no declared content scripts, so installing shows no "read your data on
 linkedin.com" warning. The optional sites add none either: Chrome asks about each
-one when it is turned on.
+one the first time it is turned on.
 
 ## Keeping in sync with the app
 

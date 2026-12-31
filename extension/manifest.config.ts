@@ -68,10 +68,10 @@ export default defineManifest(({ mode }) => {
       "See who you already know — and what to say next — on the pages you're already reading.",
     minimum_chrome_version: "116",
 
-    // Pinning the extension ID. Chrome derives the ID from this key, so an
-    // unpacked dev load gets the same ID as the published build — which matters
+    // Pinning the extension ID. Chrome derives the ID from this key, so every
+    // copy loaded by hand gets the same one, wherever its folder is — which matters
     // because EXTENSION_ORIGIN in the Next app is an exact-match allowlist entry.
-    // Generate the keypair once and keep the .pem out of git; see the README.
+    // The store takes no `key` and gives its own ID; see the README for what follows.
     ...(env.VITE_EXTENSION_KEY ? { key: env.VITE_EXTENSION_KEY } : {}),
 
     // No default_popup: the action opens the side panel, from the background
