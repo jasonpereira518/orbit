@@ -804,7 +804,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       const res = await discardMeetingSession(id);
       await MeetingUploadQueue.clearSession(id);
       writeNotes(id, "");
-      if (!res.ok) toast.error(res.error);
+      if (!res.ok) toast.failure(res);
       else toast.success("Meeting discarded");
       sessionIdRef.current = null;
       setSessionId(null);
@@ -831,7 +831,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     if (!id) return null;
     const res = await relabelMeetingSpeaker(id, from, to);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.failure(res);
       return null;
     }
     const name = res.to;
@@ -851,7 +851,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
       const seqs = new Set([...res.seqs, ...onScreen]);
       const back = await relabelMeetingSpeaker(id, name, from, [...seqs]);
       if (!back.ok) {
-        toast.error(back.error);
+        toast.failure(back);
         return;
       }
       setSegments((prev) => {

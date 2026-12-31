@@ -159,7 +159,7 @@ export default async function EventDetailPage({
 
       {event.enrichError ? (
         <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground">
-          Orbit couldn&apos;t read that event page: {event.enrichError}
+          {event.enrichError}
         </p>
       ) : null}
 

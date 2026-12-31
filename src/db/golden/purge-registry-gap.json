@@ -1,7 +1,6 @@
 {
   "liveUserIdTables": 102,
   "missing": [
-    "contact_opportunities",
     "contact_touch_counts",
     "job_posting_matches"
   ],

@@ -37,7 +37,6 @@ import { mergeSearchEnrichment } from "@/lib/contacts-search-merge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClearContactFiltersContext } from "@/components/contacts/contacts-filters";
 import { EasyFollowUp } from "@/components/follow-up/easy-follow-up";
-import { FollowUpDraftSheetLazy } from "@/components/follow-up/follow-up-draft-sheet-lazy";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Popover,
@@ -272,7 +271,6 @@ export function ContactsList({
   const [loadError, setLoadError] = useState(false);
   const [exitingId, setExitingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [draftContact, setDraftContact] = useState<{ id: string; name: string } | null>(null);
   const [activeTip, setActiveTip] = useState<ActiveClosenessTooltip | null>(null);
   const [activeFollowUp, setActiveFollowUp] = useState<ActiveFollowUpPopover | null>(null);
   const tipTimerRef = useRef<number | null>(null);
@@ -778,29 +776,17 @@ export function ContactsList({
               </div>
               <EasyFollowUp
                 contactId={activeFollowUp.contactId}
-                contactName={activeFollowUp.contactName}
                 nextFollowUpAt={activeFollowUp.nextFollowUpAt}
                 compact
-                embedDraftSheet={false}
                 onFollowUpClick={() => {
-                  const { contactId, contactName } = activeFollowUp;
+                  // The composer gives focus back to what had it, and this popover will be gone.
+                  activeFollowUp.el.focus();
                   setActiveFollowUp(null);
-                  setDraftContact({ id: contactId, name: contactName });
                 }}
               />
             </PopoverContent>
           )}
         </Popover>
-
-        {/* One draft sheet for the whole list — see FollowUpRowButton. */}
-        <FollowUpDraftSheetLazy
-          open={draftContact !== null}
-          onOpenChange={(open) => {
-            if (!open) setDraftContact(null);
-          }}
-          contactId={draftContact?.id ?? ""}
-          contactName={draftContact?.name ?? ""}
-        />
 
         {/* Hidden under a non-name sort: jumping to "M" is meaningless in a list ordered
             by closeness or recency, and the rail would scroll to a letter that is not
@@ -892,7 +878,6 @@ type ActiveClosenessTooltip = {
 type ActiveFollowUpPopover = {
   el: HTMLElement;
   contactId: string;
-  contactName: string;
   nextFollowUpAt?: string | Date | null;
   overdue: boolean;
   scheduledLabel: string | null;
@@ -1146,7 +1131,6 @@ const ContactRow = memo(function ContactRow({
 
               <FollowUpRowButton
                 contactId={c.id}
-                contactName={c.preferredName || c.fullName}
                 nextFollowUpAt={c.nextFollowUpAt}
                 overdue={overdue}
                 scheduledLabel={scheduledLabel}
@@ -1470,14 +1454,13 @@ function ClosenessChip({
 /**
  * The follow-up control on a row.
  *
- * Both the popover and the draft sheet are raised to a single instance the list owns —
- * this button is a plain `<button>` that hands the list its element as the popover anchor.
- * That keeps a page of 50 contacts from mounting 50 popover roots, 50 trigger wrappers,
- * 50 state hooks, and 50 dialog roots.
+ * The popover is raised to a single instance the list owns — this button is a plain
+ * `<button>` that hands the list its element as the popover anchor. That keeps a page of
+ * 50 contacts from mounting 50 popover roots, 50 trigger wrappers and 50 state hooks.
+ * "Follow up" inside it closes it and asks for the app's one composer.
  */
 function FollowUpRowButton({
   contactId,
-  contactName,
   nextFollowUpAt,
   overdue,
   scheduledLabel,
@@ -1486,7 +1469,6 @@ function FollowUpRowButton({
   onToggle,
 }: {
   contactId: string;
-  contactName: string;
   nextFollowUpAt?: string | Date | null;
   overdue: boolean;
   scheduledLabel: string | null;
@@ -1518,7 +1500,6 @@ function FollowUpRowButton({
         onToggle({
           el: e.currentTarget,
           contactId,
-          contactName,
           nextFollowUpAt,
           overdue,
           scheduledLabel,

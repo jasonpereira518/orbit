@@ -5,7 +5,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 
 import { formatLastTouch } from "@/lib/relative-date";
 import { Handshake, Orbit, RefreshCw } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { runEdit, toast } from "@/lib/toast";
 import { regenerateContactSummary, removeContactRelationshipKind } from "@/actions/contacts";
 import type { RelationshipContext } from "@/lib/relationship-context";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import {
 import { EditableFactList } from "@/components/contacts/editable-fact-list";
 import type { ClosenessBreakdown } from "@/lib/closeness";
 import { FreshText } from "@/components/motion/fresh-text";
-import { friendlyError } from "@/lib/errors";
+import { UserFacingError, friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 export function ContactProfileOverview({
@@ -275,17 +275,17 @@ export function ContactProfileOverview({
                         aria-label={`Not right? Remove “${relationship.kind}”`}
                         onClick={() =>
                           start(async () => {
-                            try {
-                              const res = await removeContactRelationshipKind(contactId);
-                              if (!res.ok) {
-                                toast.error(TOAST_COPY.relationshipKindFailed);
-                                return;
-                              }
-                              toast.success(TOAST_COPY.relationshipKindRemoved);
-                              router.refresh();
-                            } catch (err) {
-                              toast.error(friendlyError(err, TOAST_COPY.relationshipKindFailed));
-                            }
+                            await runEdit({
+                              key: `contact:${contactId}:kind`,
+                              failure: TOAST_COPY.relationshipKindFailed,
+                              save: async () => {
+                                const { ok } = await removeContactRelationshipKind(contactId);
+                                // The server's no, which it would only say again.
+                                if (!ok) throw new UserFacingError(TOAST_COPY.relationshipKindFailed);
+                                toast.success(TOAST_COPY.relationshipKindRemoved);
+                                router.refresh();
+                              },
+                            });
                           })
                         }
                       >

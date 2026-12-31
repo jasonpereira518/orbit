@@ -22,6 +22,7 @@ import {
   type CaptureMethod,
   type NoteBatchResult,
 } from "@/lib/note-batches";
+import { storedWords } from "@/lib/errors";
 
 export const CAPTURE_HISTORY_FIRST_PAGE = 5;
 export const CAPTURE_HISTORY_PAGE = 10;
@@ -130,7 +131,7 @@ export async function listPendingCapturesFor(userId: string): Promise<CaptureHis
       status,
       title: job.sourceLabel,
       peopleCount: job.result?.items.length ?? 0,
-      error: status === "failed" ? job.error : null,
+      error: status === "failed" ? storedWords(job.error) : null,
       href: job.meetingSessionId ? `/meetings/${job.meetingSessionId}` : `/capture?job=${job.id}`,
     };
     const createdAt = new Date(job.createdAt).toISOString();

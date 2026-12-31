@@ -4,7 +4,6 @@ import { formatDay } from "@/lib/dates";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Undo2, X } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SuccessCheck } from "@/components/motion/success-check";
 import { IntentLink } from "@/components/ui/intent-link";
@@ -12,6 +11,7 @@ import { resolveContactChange } from "@/actions/duplicates";
 import type { ContactChangeRow } from "@/lib/contact-changes";
 import type { FieldKey } from "@/lib/contact-fields";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const FIELD_LABEL: Record<FieldKey, string> = {

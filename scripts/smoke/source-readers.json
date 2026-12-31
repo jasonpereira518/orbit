@@ -160,7 +160,6 @@
   ],
   "smoke-contact-brief.ts": [
     "src/app/(clerk)/(app)/(main)/contacts/[id]/page.tsx",
-    "src/components/follow-up/follow-up-draft-sheet.tsx",
     "src/components/knowledge/dossier-pane.tsx",
     "src/components/knowledge/dossier-refresh.tsx",
     "src/lib/contact-brief.ts"
@@ -239,6 +238,10 @@
     "src/actions/billing.ts",
     "src/components/celebration/plan-celebration-watcher.tsx",
     "src/lib/env.ts"
+  ],
+  "smoke-error-screen.ts": [
+    "src/app/layout.tsx",
+    "src/lib/quiet-retry.test.ts"
   ],
   "smoke-eval-radar-editor-task.ts": [
     "scripts/eval-fixtures/ai-eval-thresholds.json"
@@ -625,6 +628,7 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
+    "src/actions",
     "src/components/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",

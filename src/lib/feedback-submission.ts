@@ -289,8 +289,8 @@ export type FeedbackScreenshotInput = DecodedScreenshot & {
  * The parent is inserted first, so a blob failure aborts with one childless parent row
  * rather than a half-populated gallery that reads as "one of my screenshots vanished".
  *
- * Tells nobody. The submit action triages the report and sends the Slack DM after the
- * response (`after()` in `src/actions/feedback.ts`), so the DM can lead with the triage
+ * Tells nobody. `submitFeedbackFor` triages the report and sends the Slack DM after the
+ * response (`after()` in `src/lib/feedback-submit.ts`), so the DM can lead with the triage
  * line; a report the operator logs by hand needs no DM at all.
  */
 export async function createFeedbackSubmission(input: {

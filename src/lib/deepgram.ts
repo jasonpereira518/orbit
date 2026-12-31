@@ -96,7 +96,7 @@ export function deepgramKeyterms(vocabulary: readonly string[]): string[] {
 
 function requireKey(): string {
   const key = apiKey();
-  if (!key) throw new UserFacingError("Transcription isn’t configured on this deployment");
+  if (!key) throw new UserFacingError("Transcription isn’t available right now");
   return key;
 }
 
