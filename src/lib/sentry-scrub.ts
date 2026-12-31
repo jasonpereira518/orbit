@@ -113,10 +113,12 @@ export function scrubText(text: string): string {
 }
 
 /** Strings anywhere inside arrays and plain objects, to a bounded depth. */
-function scrubDeep(value: unknown, depth = 0): unknown {
+export function scrubDeep(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return scrubText(value);
   if (depth >= 6 || value === null || typeof value !== "object") return value;
   if (Array.isArray(value)) return value.map((v) => scrubDeep(v, depth + 1));
+  // A date has no fields to copy.
+  if (Object.prototype.toString.call(value) !== "[object Object]") return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) out[k] = scrubDeep(v, depth + 1);
   return out;

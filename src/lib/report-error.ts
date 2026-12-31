@@ -6,7 +6,7 @@ import {
   isQuietFailureMessage,
   isUserFacingError,
 } from "@/lib/errors";
-import { scrubText } from "@/lib/sentry-scrub";
+import { scrubDeep } from "@/lib/sentry-scrub";
 
 /**
  * Where a CAUGHT error goes.
@@ -87,7 +87,7 @@ function sanitize(extra: Record<string, unknown> | undefined): Record<string, un
     if (SECRET_KEY.test(k)) continue;
     // Scrubbed (audit L-14): an extra is often an error's message or a provider's reply, and
     // either can carry model output about a person's notes, an address or a key.
-    const text = typeof v === "string" ? scrubText(v) : v;
+    const text = scrubDeep(v);
     out[k] = typeof text === "string" && text.length > 500 ? `${text.slice(0, 500)}…` : text;
   }
   return out;

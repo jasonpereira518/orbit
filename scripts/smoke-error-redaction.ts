@@ -18,6 +18,7 @@
 import "./smoke/_env";
 import { run } from "./smoke/_env";
 
+import { inspect } from "node:util";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { desc } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -50,6 +51,16 @@ function failedInsert() {
   return new DrizzleQueryError('insert into "memory_chunks" ("user_id", "content") values ($1, $2)', ["user_2smoke", NOTE], pg);
 }
 
+/** All an error holds, down every cause: more than a console prints. */
+const everything = (value: unknown) => inspect(value, { depth: 20, showHidden: true, maxStringLength: null });
+
+/** `inner` as the cause of the cause of … an ordinary error, `levels` down. */
+function wrapped(inner: unknown, levels: number): Error {
+  let err = inner;
+  for (let level = levels; level > 0; level--) err = new Error(`step ${level} did not finish`, { cause: err });
+  return err as Error;
+}
+
 /** Captures what `fn` sends to Slack (both the webhook and the bot DM go through fetch). */
 async function slackBodies(fn: () => Promise<void>): Promise<string[]> {
   const bodies: string[] = [];
@@ -79,6 +90,45 @@ async function main() {
   check("an error that is not a failed query passes through untouched", redactDbError(new Error("boom")) instanceof Error && (redactDbError(new Error("boom")) as Error).message === "boom");
   check("a failed-query message wrapped in other text is redacted too", leaks(redactQueryParams(`Import failed: ${err.message}`)).length === 0);
 
+  console.log("\nA failed query that is the cause of another error");
+  const query = failedInsert();
+  const outer = Object.assign(new TypeError("Could not save the note", { cause: query }), { code: "SAVE", status: 500, digest: "2718281828" });
+  const outerSafe = redactDbError(outer) as typeof outer;
+  check("the values are gone from every level", leaks(everything(outerSafe)).length === 0, everything(outerSafe).slice(0, 400));
+  check("the query's SQL and the driver's code are kept", everything(outerSafe).includes('insert into "memory_chunks"') && everything(outerSafe).includes("23505"));
+  check(
+    "the outer error keeps its name, message, stack, code, status and digest",
+    outerSafe !== outer && (["name", "message", "stack", "code", "status", "digest"] as const).every((key) => outerSafe[key] === outer[key])
+  );
+  check("the query keeps the frames of its stack", /\n\s+at .*failedInsert/.test((outerSafe.cause as Error).stack ?? ""));
+  check("the original keeps its cause, untouched", outer.cause === query && query.message.includes("Priya Raman") && query.params[1] === NOTE);
+  for (const levels of [2, 3, 4, 5]) {
+    check(`the values are gone ${levels} causes down`, leaks(everything(redactDbError(wrapped(failedInsert(), levels)))).length === 0);
+  }
+  const deep = redactDbError(wrapped(new DrizzleQueryError("select 1", [NOTE], wrapped(failedInsert(), 5)), 2));
+  check("what lies under the fifth cause does not come along", leaks(everything(deep)).length === 0);
+  check("a cause that is a failed query's text is redacted", leaks(everything(redactDbError(wrapped(query.message, 1)))).length === 0);
+  const oddDriver = new DrizzleQueryError("select 1", [NOTE], { code: "23505", detail: NOTE } as unknown as Error);
+  check("a driver's cause that is no Error leaves its fields behind", leaks(everything(redactDbError(oddDriver))).length === 0);
+  const looped = failedInsert();
+  looped.cause = wrapped(looped, 1);
+  check("a query that is its own cause's cause ends, without values", leaks(everything(redactDbError(looped))).length === 0);
+  const pattern = new DrizzleQueryError("select '$&', '$`' where note = $1", [NOTE]);
+  check("SQL that reads like a replacement pattern brings no values back", leaks(everything(redactDbError(pattern))).length === 0);
+
+  const plain = wrapped({ status: 503 }, 3);
+  const selfCaused = new Error("round and round");
+  selfCaused.cause = selfCaused;
+  for (const [label, value] of [
+    ["an error with causes", plain],
+    ["an error that is its own cause", selfCaused],
+    ["an error already redacted", outerSafe],
+    ["a thrown string", "boom"],
+    ["nothing", undefined],
+  ] as const) {
+    check(`with nothing to redact, ${label} comes back as the same object`, redactDbError(value) === value);
+  }
+
   console.log("\nSentry");
   const event = scrubSentryEvent({
     message: err.message,
@@ -97,15 +147,18 @@ async function main() {
   const logged: string[] = [];
   const realError = console.error;
   console.error = (...args: unknown[]) => {
-    logged.push(args.map((a) => (a instanceof Error ? `${a.message}\n${a.stack}\n${JSON.stringify(a.cause)}` : typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    logged.push(args.map((a) => (typeof a === "string" ? a : everything(a))).join(" "));
   };
   try {
     reportError(err, { where: "smoke.error-redaction", extra: { lastError: err.message } });
+    reportError(outer, { where: "smoke.error-redaction", extra: { attempts: [{ error: err.message }], at: new Date(0) } });
   } finally {
     console.error = realError;
   }
   check("the log line names the call site", logged.some((l) => l.includes("[orbit:smoke.error-redaction]")));
-  check("the log line carries no values", logged.every((l) => leaks(l).length === 0), logged.join("\n").slice(0, 400));
+  check("the log line carries no values", leaks(logged[0]).length === 0, logged[0].slice(0, 400));
+  check("...nor does one whose cause and nested extra held them", leaks(logged[1]).length === 0, logged[1].slice(0, 400));
+  check("...and an extra that is a date is still one", logged[1].includes("1970-01-01T00:00:00.000Z"));
 
   console.log("\nerror_events");
   await recordErrorEvent({ source: "smoke", kind: "smoke.redaction", message: err.message });

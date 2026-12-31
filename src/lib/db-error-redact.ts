@@ -10,8 +10,8 @@
  * the scrubber intact.
  *
  * The SQL text itself is kept: it names the table and columns, which is what debugging
- * needs. Everything after `params:` goes. The driver's own error (the `cause`) is rebuilt
- * from its message and code alone, because Postgres puts the offending values in `detail`
+ * needs. Everything after `params:` goes. Every error around and under the failed query is
+ * rebuilt from a few known fields, because Postgres puts the offending values in `detail`
  * ("Key (email)=(…) already exists") and the driver copies them onto the error object.
  *
  * Import-free on purpose: the server, edge and browser Sentry configs all load
@@ -25,28 +25,46 @@ export function redactQueryParams(text: string): string {
   return text.replace(PARAMS_TAIL, "$1\nparams: [redacted]");
 }
 
-/** Message and code only: Postgres error objects carry the offending row in `detail`. */
-function bareCause(cause: unknown): unknown {
-  if (!(cause instanceof Error)) return cause;
-  const copy = new Error(redactQueryParams(cause.message));
-  copy.name = cause.name;
-  const code = (cause as { code?: unknown }).code;
-  if (typeof code === "string") (copy as Error & { code?: string }).code = code;
+/** As many causes as Sentry follows. */
+const MAX_CAUSES = 5;
+const KEPT_FIELDS = ["code", "status", "digest"];
+
+function isFailedQuery(link: unknown): boolean {
+  const text = link instanceof Error ? String(link.message) : link;
+  return typeof text === "string" && redactQueryParams(text) !== text;
+}
+
+/** One link of a chain again, with `cause` under it and none of its fields but the known ones. */
+function withoutValues(link: unknown, cause: unknown): unknown {
+  if (typeof link === "string") return redactQueryParams(link);
+  // Whatever a driver threw that is no Error: its fields can be the row.
+  if (!(link instanceof Error)) return typeof link === "object" && link !== null ? "[redacted]" : link;
+  const text = String(link.message);
+  const message = redactQueryParams(text);
+  const copy = cause === undefined ? new Error(message) : new Error(message, { cause });
+  copy.name = link.name;
+  // Not a replacement string: SQL can hold `$&`, which would put the values back.
+  copy.stack = link.stack?.replace(text, () => message);
+  for (const field of KEPT_FIELDS) {
+    const value: unknown = Reflect.get(link, field);
+    if (typeof value === "string" || typeof value === "number") Reflect.set(copy, field, value);
+  }
   return copy;
 }
 
 /**
- * The error to hand to a logger or Sentry in place of `err`. A failed-query error comes back
- * as a copy with its values removed (message, stack and cause); anything else is returned
- * untouched. Never mutates `err`: the caller may still be reading its message.
+ * The error to hand to a logger or Sentry in place of `err`. When it, or one of its first five
+ * causes, is a failed query, all of them come back as copies without the values, and any cause
+ * after those is dropped unread. Anything else is returned untouched. Never mutates `err`: the
+ * caller may still be reading its message.
  */
 export function redactDbError(err: unknown): unknown {
-  if (!(err instanceof Error)) return err;
-  const message = redactQueryParams(err.message);
-  if (message === err.message) return err;
-  const copy = new Error(message);
-  copy.name = err.name;
-  copy.stack = err.stack ? err.stack.replace(err.message, message) : undefined;
-  if (err.cause !== undefined) copy.cause = bareCause(err.cause);
-  return copy;
+  const chain: unknown[] = [];
+  let next = err;
+  while (next !== undefined && chain.length <= MAX_CAUSES && !chain.includes(next)) {
+    chain.push(next);
+    next = next instanceof Error ? next.cause : undefined;
+  }
+  if (!chain.some(isFailedQuery)) return err;
+  return chain.reduceRight<unknown>((cause, link) => withoutValues(link, cause), undefined);
 }
