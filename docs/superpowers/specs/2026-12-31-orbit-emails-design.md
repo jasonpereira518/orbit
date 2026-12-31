@@ -273,9 +273,10 @@ person, Someone worth a hello, and Radar's same-day email while it lasts. Add yo
 Someone worth a hello wait for the next free day, up to a week, then are dropped.
 
 **Never twice.** The occasion is claimed in one statement before sending, so overlapping runs cannot
-both send. For group 1, a run that dies loses the email rather than repeating it. Groups 2 and 3 are
-retried for up to 24 hours (except Account deleted), using Resend's idempotency key so that a retry
-cannot double.
+both send. For group 1, a run that dies loses the email rather than repeating it. An email that may
+have gone out is retried for up to 24 hours, using Resend's idempotency key so that a retry cannot
+double. One that Resend turned down never went out, so it is retried for as long as it is due and still
+true (except Account deleted): a day with a broken key must not cost anyone their email.
 
 **A blocked address** stops every email, receipts included, because Resend refuses it too. The bell
 then says Orbit can't email them, and links to changing the address **(my call)**.

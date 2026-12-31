@@ -355,7 +355,7 @@ export type MailReport = (failure: { mail: MailId; userId: string; error: string
 ```
 
 Rules that the types don't show:
-- **The claim** is one `INSERT … ON CONFLICT (user_id, mail, occasion) DO UPDATE … RETURNING id, refusals`. The update takes back a `refused` or `unclear` row, or, outside group 1, a `sending` row older than 10 minutes (a run that died), and only within 23 hours of `created_at` (Resend forgets a key after 24, and an email leaves a little after its claim); it sets `local_day` again. A unique violation on `orbit_emails_one_a_day_uidx`, from the insert or the update, is `day_taken`. No row back: `in_hand` when another run is sending now, else `already_sent` (sent, or given up).
+- **The claim** is one `INSERT … ON CONFLICT (user_id, mail, occasion) DO UPDATE … RETURNING id, refusals`. The update takes back a `refused` or `unclear` row, or, outside group 1, a `sending` row older than 10 minutes (a run that died), and, unless it is `refused`, only within 23 hours of `created_at` (Resend forgets a key after 24, and an email leaves a little after its claim). A `refused` row never went out and gets a new key, so it can be taken back at any age, and taking it back sets `created_at` to `now`: the 23 hours are each key's own. The caller's list and `build` decide how long an email is still worth sending; it sets `local_day` again. A unique violation on `orbit_emails_one_a_day_uidx`, from the insert or the update, is `day_taken`. No row back: `in_hand` when another run is sending now, else `already_sent` (sent, or given up).
 - **The key** is `orbit-mail/<row id>/<refusals>`. `markFailed` adds one to `refusals` only when Resend said no, so an unclear failure retries with the same key and a refused one with a new key.
 - **Resend's answers:** `rate_limit_exceeded` waits 1.1 s and tries once more; `invalid_idempotent_request` means an earlier try was accepted, so it is a success with no id; `application_error`, `internal_server_error`, `concurrent_idempotent_requests` and anything thrown are not `refused`; every other error is.
 - **Once an email may have gone out, nothing gives it a new key or forgets it.** A row taken back from `unclear`, or from a run that died, becomes `retrying` instead of `sending`; the claim sets it from the row it has locked (`CASE WHEN orbit_emails.status = 'refused' THEN 'sending' ELSE 'retrying' END`) and returns it as `maybeSent`. `retrying` follows every rule `sending` does (`in_hand` for 10 minutes, then a run that died). When `maybeSent` is true, a refusal, a `build` that returns null and a `build` that throws all put the row back to `unclear` and leave `refusals` alone. So the day stays used, or in rare cases an email is lost, but never doubled.
@@ -405,7 +405,8 @@ t.check("and still does when Resend refuses the retry", keys[2] === keys[3]);
 t.eq(await whyFor(tenOClock), "not_true"); t.eq(await whyFor(noon), "day_taken");
 t.check("group 3: a run that died is picked up after 10 minutes", …"sent");
 t.check("group 1: a run that died is not repeated", …"already_sent");
-t.check("a day later nobody tries again", …"already_sent");
+t.check("a day later nobody repeats one that may have gone out", …"already_sent");
+t.check("one that Resend refused is still tried after a day", …"sent");
 // 23:30 on Mar 3 in New York is Mar 4 in UTC
 t.check("the day is the person's own", (await rowOf(A)).localDay === "2031-03-03");
 t.check("no name, address or subject in the record", !/x\.test|Priya|subject/i.test(JSON.stringify(await db.select().from(orbitEmails))));
