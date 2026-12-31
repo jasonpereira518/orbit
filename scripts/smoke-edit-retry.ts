@@ -72,13 +72,26 @@ const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 // --- The server: every action waits here until the test says how it went. ------------------------
 type Asked = { action: string; args: unknown[]; works: (value?: unknown) => Promise<void>; fails: () => Promise<void> };
 const asked: Asked[] = [];
+/**
+ * How many times the page was drawn again: by `router.refresh()`, or by the answer to an action
+ * that revalidates it, which carries the page. One save should draw it once, by either.
+ */
+let refreshes = 0;
+/** These revalidate the page they are used on. `smoke-no-double-render.ts` holds the server to it. */
+const REVALIDATE = new Set(["updateReminder", "updateContact", "setKeepInTouchCadence", "removeContactRelationshipKind", "markReminderDone"]);
 const server = (action: string) => (...args: unknown[]) =>
   new Promise((resolve, reject) => {
+    let waiting = true;
     asked.push({
       action,
       args,
-      works: async (value) => { resolve(value); await wait(); },
-      fails: async () => { reject(new Error("An unexpected response was received from the server.")); await wait(); },
+      works: async (value) => {
+        if (waiting && REVALIDATE.has(action)) refreshes++;
+        waiting = false;
+        resolve(value);
+        await wait();
+      },
+      fails: async () => { waiting = false; reject(new Error("An unexpected response was received from the server.")); await wait(); },
     });
   });
 const lastAsked = (action?: string) => {
@@ -97,7 +110,6 @@ plant("../src/actions/reminders", actions(
 ));
 plant("../src/actions/action-items", actions("setActionItemStatus"));
 
-let refreshes = 0;
 plant("next/navigation", {
   useRouter: () => ({ refresh: () => { refreshes++; }, push() {}, replace() {}, prefetch() {} }),
   usePathname: () => "/contacts/c1",

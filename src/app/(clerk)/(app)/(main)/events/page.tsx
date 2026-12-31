@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { EventsHeader } from "@/components/events/events-header";
 import { EventCard } from "@/components/events/event-card";
@@ -22,6 +22,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Calendar, CheckCircle2, Sparkles, Users } from "lucide-react";
 
 export const metadata = { title: "Events" };
+
+/** The totals and the list are the same events: one read for both. */
+const readEvents = cache(() => listEventsByTab());
 
 async function ConnectionsSection() {
   const { connections, eventbriteConfigured, calendarConnected } = await getEventConnections();
@@ -95,7 +98,7 @@ function EventGrid({
 
 async function EventsList() {
   const [{ upcoming, past }, recommended, recommendedStatus] = await Promise.all([
-    listEventsByTab(),
+    readEvents(),
     getRecommendedEvents().catch(() => []),
     getRecommendedEventsState().catch(() => null),
   ]);
@@ -144,9 +147,7 @@ export default async function EventsPage() {
   const gate = await pageVisibilityGate("page.events");
   if (gate) return gate;
 
-  const [{ upcoming, past }] = await Promise.all([
-    listEventsByTab().catch(() => ({ upcoming: [], past: [] })),
-  ]);
+  const { upcoming, past } = await readEvents().catch(() => ({ upcoming: [], past: [] }));
 
   const totalMet = past.reduce((acc, ev) => acc + (ev.attendeeCount ?? 0), 0);
   const totalConnected = past.reduce((acc, ev) => acc + (ev.connectedCount ?? 0), 0);

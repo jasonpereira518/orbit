@@ -1,0 +1,208 @@
+.............................................................................................................................................................................................................
+ 2039 ms (require  423, tree 1483, ssr  132)    5511 KB  (clerk)\(app)\(main)\events\page.js
+ 1726 ms (require  398, tree 1191, ssr  137)    5436 KB  (clerk)\(app)\(main)\reminders\page.js
+  990 ms (require  472, tree  343, ssr  175)    5449 KB  (clerk)\(app)\(main)\contacts\page.js
+  974 ms (require  423, tree  390, ssr  162)    5538 KB  (clerk)\(app)\settings\page.js
+  957 ms (require  395, tree  402, ssr  160)    5462 KB  (clerk)\(app)\(main)\capture\page.js
+  932 ms (require  410, tree  362, ssr  159)    5562 KB  (clerk)\(app)\(main)\contacts\[id]\page.js
+  928 ms (require  434, tree  347, ssr  147)    5460 KB  (clerk)\(app)\(main)\knowledge\page.js
+  924 ms (require  428, tree  353, ssr  143)    5504 KB  (clerk)\(app)\(main)\outreach\page.js
+  906 ms (require  403, tree  341, ssr  162)    5452 KB  (clerk)\(app)\(main)\recruiters\compose\page.js
+  894 ms (require  441, tree  302, ssr  150)    5514 KB  (clerk)\(app)\(main)\outreach\[id]\page.js
+  892 ms (require  408, tree  331, ssr  153)    5614 KB  (clerk)\(app)\(main)\dashboard\page.js
+  875 ms (require  420, tree  328, ssr  126)    5436 KB  (clerk)\(app)\(main)\meetings\page.js
+  874 ms (require  484, tree  247, ssr  144)    5433 KB  (clerk)\(app)\(main)\meetings\g\[batchId]\page.js
+  871 ms (require  399, tree  358, ssr  113)    5417 KB  (clerk)\(app)\onboarding\page.js
+  863 ms (require  403, tree  278, ssr  182)    5470 KB  (clerk)\(app)\(main)\recruiters\page.js
+  861 ms (require  386, tree  325, ssr  150)    5468 KB  (clerk)\(app)\(main)\radar\page.js
+  859 ms (require  435, tree  309, ssr  116)    5429 KB  (clerk)\(app)\(main)\chat\page.js
+  856 ms (require  418, tree  295, ssr  143)    5432 KB  (clerk)\(app)\(main)\contacts\new\page.js
+  845 ms (require  439, tree  246, ssr  161)    5442 KB  (clerk)\(app)\(main)\meetings\[id]\page.js
+  836 ms (require  420, tree  266, ssr  150)    5503 KB  (clerk)\(app)\(main)\events\[id]\page.js
+  831 ms (require  418, tree  246, ssr  167)    5442 KB  (clerk)\(app)\(main)\capture\[batchId]\page.js
+  785 ms (require  334, tree  341, ssr  110)    3777 KB  (clerk)\(admin)\admin\users\[userId]\page.js
+  757 ms (require  407, tree  257, ssr   93)    3709 KB  (clerk)\(admin)\admin\health\refresh\page.js
+  740 ms (require  344, tree  310, ssr   86)    3706 KB  (clerk)\(admin)\admin\users\audit\page.js
+  740 ms (require  348, tree  294, ssr   98)    3721 KB  (clerk)\(admin)\admin\users\[userId]\contacts\[contactId]\page.js
+  739 ms (require  332, tree  311, ssr   96)    3708 KB  (clerk)\(admin)\admin\product\photos\page.js
+  725 ms (require  497, tree  107, ssr  122)    3758 KB  (clerk)\(admin)\admin\health\systems\page.js
+  720 ms (require  394, tree  190, ssr  135)    5448 KB  (clerk)\(app)\(main)\contacts\duplicates\page.js
+  715 ms (require  467, tree  120, ssr  127)    3762 KB  (clerk)\(admin)\admin\billing\costs\page.js
+  698 ms (require  414, tree  108, ssr  176)    5502 KB  (clerk)\(app)\(main)\outreach\new\page.js
+  681 ms (require  397, tree  136, ssr  148)    5454 KB  (clerk)\(app)\(main)\recruiters\[id]\page.js
+  664 ms (require  446, tree  113, ssr  105)    3723 KB  (clerk)\(admin)\admin\health\page.js
+  661 ms (require  449, tree  100, ssr  111)    3747 KB  (clerk)\(admin)\admin\health\ai\page.js
+  660 ms (require  416, tree  110, ssr  133)    5437 KB  (clerk)\(app)\(main)\recruiters\new\page.js
+  659 ms (require  414, tree   99, ssr  146)    5428 KB  (clerk)\(app)\(main)\feedback\[feedbackId]\page.js
+  636 ms (require  398, tree  115, ssr  123)    5443 KB  (clerk)\(app)\(main)\graph\page.js
+  634 ms (require  418, tree   98, ssr  117)    5427 KB  (clerk)\(app)\(main)\find\page.js
+  612 ms (require  411, tree   97, ssr  103)    3768 KB  (clerk)\(admin)\admin\growth\activation\page.js
+  606 ms (require  408, tree  104, ssr   94)    3732 KB  (clerk)\(admin)\admin\yc\fundraising\page.js
+  603 ms (require  377, tree  111, ssr  115)    3716 KB  (clerk)\(admin)\admin\users\page.js
+  602 ms (require  339, tree  106, ssr  157)    3716 KB  (clerk)\(admin)\admin\product\chat\page.js
+  586 ms (require  397, tree   93, ssr   96)    3725 KB  (clerk)\(admin)\admin\yc\economics\page.js
+  576 ms (require  380, tree   94, ssr  101)    3712 KB  (clerk)\(admin)\admin\billing\usage\page.js
+  563 ms (require  371, tree   75, ssr  118)    3704 KB  (clerk)\(admin)\admin\product\settings\page.js
+  557 ms (require  375, tree   86, ssr   95)    3760 KB  (clerk)\(admin)\admin\growth\retention\page.js
+  557 ms (require  378, tree   80, ssr   99)    3705 KB  (clerk)\(admin)\admin\product\dashboard\page.js
+  554 ms (require  360, tree   89, ssr  104)    3724 KB  (clerk)\(admin)\admin\yc\runway\page.js
+  552 ms (require  353, tree   87, ssr  112)    3706 KB  (clerk)\(admin)\admin\access\broadcasts\page.js
+  550 ms (require  354, tree   83, ssr  113)    3714 KB  (clerk)\(admin)\admin\access\page.js
+  548 ms (require  349, tree   95, ssr  105)    3731 KB  (clerk)\(admin)\admin\billing\page.js
+  545 ms (require  345, tree   77, ssr  123)    3706 KB  (clerk)\(admin)\admin\product\page.js
+  539 ms (require  341, tree   97, ssr  102)    3723 KB  (clerk)\(admin)\admin\billing\revenue\page.js
+  536 ms (require  328, tree  101, ssr  107)    3712 KB  (clerk)\(admin)\admin\growth\radar\page.js
+  533 ms (require  326, tree   91, ssr  116)    3715 KB  (clerk)\(admin)\admin\feedback\[feedbackId]\page.js
+  526 ms (require  352, tree   84, ssr   90)    3705 KB  (clerk)\(admin)\admin\product\constellation\page.js
+  521 ms (require  338, tree   88, ssr   95)    3705 KB  (clerk)\(admin)\admin\page.js
+  518 ms (require  339, tree   83, ssr   97)    3763 KB  (clerk)\(admin)\admin\growth\features\page.js
+  515 ms (require  329, tree   84, ssr  102)    3712 KB  (clerk)\(admin)\admin\feedback\page.js
+  513 ms (require  328, tree   78, ssr  106)    3707 KB  (clerk)\(admin)\admin\product\plans\page.js
+  511 ms (require  339, tree   75, ssr   98)    3709 KB  (clerk)\(admin)\admin\feedback\chat\page.js
+  506 ms (require  321, tree   74, ssr  111)    3705 KB  (clerk)\(admin)\admin\access\invites\page.js
+  497 ms (require  338, tree   74, ssr   84)    3714 KB  (clerk)\(admin)\admin\yc\revenue\page.js
+  496 ms (require  329, tree   77, ssr   89)    3762 KB  (clerk)\(admin)\admin\growth\page.js
+  471 ms (require  244, tree   97, ssr  130)    1550 KB  (clerk)\(marketing)\pricing\page.js
+  455 ms (require  277, tree   70, ssr  108)    1510 KB  (clerk)\(checkout)\upgrade\page.js
+  451 ms (require  294, tree   79, ssr   78)    1249 KB  (clerk)\(auth)\sign-in\[[...sign-in]]\page.js
+  411 ms (require  234, tree   68, ssr  109)    1255 KB  (clerk)\(auth)\sign-up\[[...sign-up]]\page.js
+  405 ms (require  237, tree   83, ssr   84)    1282 KB  (site)\(docs)\privacy\page.js
+  388 ms (require  242, tree   78, ssr   69)    1274 KB  (site)\page.js
+  387 ms (require  237, tree   67, ssr   83)    1252 KB  (site)\(docs)\contact\page.js
+  381 ms (require  224, tree   77, ssr   80)    1263 KB  (site)\interest\page.js
+  375 ms (require  228, tree   73, ssr   75)    1193 KB  scan\[token]\page.js
+  373 ms (require  239, tree   76, ssr   58)    1215 KB  (site)\connect\page.js
+  359 ms (require  231, tree   72, ssr   56)    1245 KB  (clerk)\suspended\page.js
+  348 ms (require  227, tree   67, ssr   55)    1239 KB  (site)\(docs)\terms\page.js
+  288 ms (require  251, tree    3, ssr   35)     307 KB  _not-found\page.js
+  249 ms (require  203, tree    6, ssr   41)     364 KB  (site)\interest\privacy\page.js
+  224 ms (require  198, tree   26, ssr    0)     311 KB  api\v1\openapi.json\route.js
+  224 ms (require  218, tree    6, ssr    0)     199 KB  apple-icon.png\route.js
+  224 ms (require  217, tree    0, ssr    6)     267 KB  _global-error\page.js
+  218 ms (require  217, tree    1, ssr    0)     107 KB  api\avatars\encode\route.js
+  209 ms (require  202, tree    7, ssr    0)     184 KB  favicon.ico\route.js
+  204 ms (require  203, tree    1, ssr    0)     107 KB  .well-known\oauth-authorization-server\route.js
+  193 ms (require  187, tree    6, ssr    0)     201 KB  icon.png\route.js
+  187 ms (require  179, tree    8, ssr    0)     180 KB  sitemap.xml\route.js
+  168 ms (require  167, tree    1, ssr    0)     107 KB  .well-known\openid-configuration\route.js
+  167 ms (require  167, tree    1, ssr    0)     107 KB  .well-known\oauth-protected-resource\route.js
+  155 ms (require  149, tree    6, ssr    0)     180 KB  robots.txt\route.js
+  154 ms (require  153, tree    1, ssr    0)     107 KB  .well-known\oauth-protected-resource\api\mcp\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     985 KB  api\admin\email-preview\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3042 KB  api\admin\export\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1022 KB  api\admin\feedback\stream\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1851 KB  api\admin\linkedin-queue\live\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     956 KB  api\admin\ops\test-error\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1018 KB  api\admin\overview\live\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\admin\presence\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2278 KB  api\admin\upkeep\live\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1631 KB  api\avatars\linkedin-queue\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1788 KB  api\avatars\[contactId]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     600 KB  api\calendar\[token]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2833 KB  api\capture\jobs\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2825 KB  api\capture\jobs\[id]\run\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2839 KB  api\capture\jobs\[id]\status\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1024 KB  api\capture\meetings\[id]\chunks\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1022 KB  api\capture\meetings\[id]\segments\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1025 KB  api\capture\meetings\[id]\stream-token\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\capture\photos\[photoId]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3414 KB  api\chat\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     851 KB  api\closeness\recalibrate\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2964 KB  api\cloud-notes\run\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     628 KB  api\connectors\outbox\drain\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3211 KB  api\contacts\avatar-backfill\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1613 KB  api\contacts\avatar-sweep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2047 KB  api\contacts\monthly-upkeep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1243 KB  api\contacts\name-sweep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     808 KB  api\credits\email\unsubscribe\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     799 KB  api\credits\notices\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     614 KB  api\cron\tick\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     537 KB  api\csp-report\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\e2e\seed-capture-job\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\e2e\seed-reminders\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2348 KB  api\email\attachments\upload\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1595 KB  api\email\drain\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2188 KB  api\email-intel\sweep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     994 KB  api\embeddings\backfill\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2582 KB  api\events\eventbrite\callback\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1983 KB  api\export\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2232 KB  api\extension\avatars\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2353 KB  api\extension\contacts\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1489 KB  api\extension\event-roster\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1470 KB  api\extension\events\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1500 KB  api\extension\follow-ups\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2352 KB  api\extension\interactions\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1470 KB  api\extension\log-connections\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1450 KB  api\extension\me\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1495 KB  api\extension\parse\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1503 KB  api\extension\resolve\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1465 KB  api\extension\signals\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1465 KB  api\extension\signals\scan\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1465 KB  api\extension\signals\scan\save\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1504 KB  api\extension\starters\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     969 KB  api\extension\uninstalled\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\feedback\screenshots\[shotId]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     978 KB  api\feedback\[feedbackId]\stream\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3035 KB  api\gmail\callback\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3238 KB  api\granola\callback\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1034 KB  api\health\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     966 KB  api\imports\files\[fileId]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3343 KB  api\imports\process-stalled\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2949 KB  api\imports\[id]\continue\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3029 KB  api\imports\[id]\status\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     625 KB  api\interest-list\progress\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     621 KB  api\interest-list\ticket-image\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     634 KB  api\interest-list\unsubscribe\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1285 KB  api\jobs\feed\sweep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1431 KB  api\knowledge\refresh\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1000 KB  api\linkedin\timeline-events\backfill\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     991 KB  api\logos\[domain]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3682 KB  api\mcp\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3683 KB  api\mcp\[token]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2445 KB  api\meetings\candidates\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1511 KB  api\notion\callback\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2358 KB  api\onboarding\self-lookup\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1255 KB  api\openrouter\callback\route.js
+ERROR <claude-code-hint v="1" type="plugin" value="stripe@claude-plugins-official" />    1191 KB  api\ops\billing-reconcile\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1038 KB  api\ops\rollup\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     794 KB  api\ops\speech-usage\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1994 KB  api\ops\sweep\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1042 KB  api\ops\weekly-digest\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     980 KB  api\orgs\suggest\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3021 KB  api\outlook\callback\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     970 KB  api\p\v\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2346 KB  api\people-to-meet\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     958 KB  api\plan-upgrades\claim\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     957 KB  api\presence\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     827 KB  api\radar\digest\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     659 KB  api\radar\digest\unsubscribe\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2987 KB  api\radar\run\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2997 KB  api\radar\status\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2162 KB  api\radar\web\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2370 KB  api\relationships\run\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2323 KB  api\research\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     989 KB  api\scan\[token]\finish\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2046 KB  api\scan\[token]\pages\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1010 KB  api\speech\token\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     992 KB  api\speech\usage\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2615 KB  api\sync\run\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     971 KB  api\track\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2151 KB  api\v1\contacts\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2007 KB  api\v1\events\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1051 KB  api\v1\followups\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1109 KB  api\v1\followups\[id]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     951 KB  api\v1\interactions\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     947 KB  api\v1\me\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2836 KB  api\v1\notes\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1482 KB  api\v1\webhook-endpoints\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     948 KB  api\v1\webhook-endpoints\[id]\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    3416 KB  api\voice\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     750 KB  api\waitlist-poll\results\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2033 KB  api\webhooks\clerk\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    1288 KB  api\webhooks\outbound\drain\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5     612 KB  api\webhooks\resend\route.js
+ERROR <claude-code-hint v="1" type="plugin" value="stripe@claude-plugins-official" />    1198 KB  api\webhooks\stripe\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2164 KB  api\work-history\research\route.js
+ERROR C:\JASON\College\Projects\orbit\.claude\worktrees\perf-audit\node_modules\next\dist\compiled\next-server\app-route-turbo.runtime.prod.js:5    2170 KB  api\work-history\sweep\route.js
+
+89 routes, median total 557 ms, median eager 3716 KB

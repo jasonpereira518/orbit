@@ -4,7 +4,6 @@ import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { X } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { endReminderSaves, toast } from "@/lib/toast";
 import { createReminder, updateReminder } from "@/actions/reminders";
 import type { ReminderActionKind } from "@/db/schema";
@@ -88,7 +87,6 @@ export function ReminderFormFields({
   /** In ReminderFormDialog: the buttons sit in the dialog's footer band, full size. */
   inDialog?: boolean;
 }) {
-  const router = useRouter();
   const [pending, start] = useGuardedTransition();
   const Footer = inDialog ? DialogFooter : "div";
   const [title, setTitle] = useState("");
@@ -166,8 +164,8 @@ export function ReminderFormFields({
           });
           toast.success(TOAST_COPY.reminderSet);
         }
+        // The action revalidated the page, so its own response carried the fresh render.
         onClose();
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(

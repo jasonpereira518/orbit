@@ -805,7 +805,8 @@ function deferBriefRefresh(userId: string, contactId: string) {
   }
 }
 
-function deferAvatarResolution(userId: string, contactId: string) {
+/** Look the contact's photo up after the response. For callers whose page does not do it itself. */
+export function deferAvatarResolution(userId: string, contactId: string) {
   const task = async () => {
     try {
       const { resolveAvatarNow } = await import("@/lib/avatar-backfill");
@@ -1348,8 +1349,25 @@ export async function updateContactForUser(
   let changes: FieldChange[] = [];
   const by = options?.by;
   const incomingSourced = sourcedPart(input);
-  // Read once for the gate and for the identity sync below (what this write replaces).
-  const current = Object.keys(incomingSourced).length > 0 ? (await readSourcedFields(userId, [id])).get(id) : undefined;
+  const setsMet = by === "user" && (input.howMet !== undefined || input.dateMet !== undefined || input.metContext !== undefined);
+  const companyOf = async (company: ContactInput["company"]) =>
+    company !== undefined ? await companyFieldsForWrite(userId, company) : null;
+  // The gate below can turn down an automated writer's company; a person's own is final.
+  const companyIsFinal = !by || by === "user";
+  // None of the three needs another's answer, and each is a round trip or two.
+  const [sourced, metRows, finalCompany] = await Promise.all([
+    // Read once for the gate and for the identity sync below (what this write replaces).
+    Object.keys(incomingSourced).length > 0 ? readSourcedFields(userId, [id]) : null,
+    setsMet
+      ? db
+          .select({ howMet: contacts.howMet, dateMet: contacts.dateMet, metContext: contacts.metContext })
+          .from(contacts)
+          .where(and(eq(contacts.id, id), eq(contacts.userId, userId)))
+          .limit(1)
+      : [],
+    companyIsFinal ? companyOf(input.company) : null,
+  ]);
+  const current = sourced?.get(id);
   // An email or phone the gate does not write is still this person's: kept as an identifier.
   const extraIdentities = by && by !== "user" ? identityKeysFor({ email: input.email, phone: input.phone }) : [];
   if (by) {
@@ -1367,12 +1385,8 @@ export async function updateContactForUser(
   // How you met, when the person sets it: the LinkedIn deep read never writes over it
   // (`canReplaceMet`). Not a FieldKey, so no merge tier reads this stamp.
   // Only on a real change: the contact form sends all three on every save.
-  if (by === "user" && (input.howMet !== undefined || input.dateMet !== undefined || input.metContext !== undefined)) {
-    const [was] = await (await getDb())
-      .select({ howMet: contacts.howMet, dateMet: contacts.dateMet, metContext: contacts.metContext })
-      .from(contacts)
-      .where(and(eq(contacts.id, id), eq(contacts.userId, userId)))
-      .limit(1);
+  if (setsMet) {
+    const was = metRows.at(0);
     const text = (v: string | null | undefined) => (v ?? "").trim();
     const day = (v: string | Date | null | undefined) => safeTimestamp(v)?.toISOString().slice(0, 10) ?? "";
     const changed =
@@ -1382,10 +1396,7 @@ export async function updateContactForUser(
     if (changed) stamps = { ...stamps, met: { s: "user", at: staleAt.toISOString() } };
   }
 
-  const companyPatch =
-    input.company !== undefined
-      ? await companyFieldsForWrite(userId, input.company)
-      : null;
+  const companyPatch = companyIsFinal ? finalCompany : await companyOf(input.company);
 
   // One extra read, and only on extraction paths that asked for it. Done here rather than at
   // each call site so the union rule lives with the writer it qualifies — there is one
@@ -1529,25 +1540,34 @@ export async function updateContactForUser(
   // does not land and the pair surfaces on the review page. Merging from here is not
   // possible without an import cycle, and silently merging two contacts because a user
   // fixed a typo would be worse than surfacing it.
-  if (
-    contact &&
-    (input.email !== undefined ||
-      input.phone !== undefined ||
-      input.linkedinUrl !== undefined ||
-      input.xHandle !== undefined)
-  ) {
-    await syncIdentitiesForContact(userId, id, contact, input.source, current ?? {});
-  }
-  if (contact && extraIdentities.length) {
-    await claimIdentitiesBulk(userId, [{ contactId: id, keys: extraIdentities }], by);
-  }
+  const syncIdentities = async () => {
+    if (
+      contact &&
+      (input.email !== undefined ||
+        input.phone !== undefined ||
+        input.linkedinUrl !== undefined ||
+        input.xHandle !== undefined)
+    ) {
+      await syncIdentitiesForContact(userId, id, contact, input.source, current ?? {});
+    }
+    if (contact && extraIdentities.length) {
+      await claimIdentitiesBulk(userId, [{ contactId: id, keys: extraIdentities }], by);
+    }
+  };
 
-  // Only once the update matched the caller's own row. The UPDATE above is user-scoped, but
+  // Identifiers and tags are different tables, so they are written side by side.
+  //
+  // Tags only once the update matched the caller's own row. The UPDATE above is user-scoped, but
   // `syncTags` deletes and attaches by contact id alone: run for another account's id, it
   // stripped that contact's tags and attached the caller's (scripts/smoke-contact-tags-ownership.ts).
-  if (contact && input.tagNames) {
-    await syncTags(userId, id, input.tagNames);
-  }
+  //
+  // Settled, not raced: each clears its old rows before it writes the new ones, so a failure in
+  // one is only reported once the other has finished. Answering earlier could stop it in between.
+  const written = await Promise.allSettled([
+    syncIdentities(),
+    contact && input.tagNames ? syncTags(userId, id, input.tagNames) : null,
+  ]);
+  for (const w of written) if (w.status === "rejected") throw w.reason;
 
   if (!options?.skipEmbedding) {
     deferEmbeddingRebuild(userId, id, staleAt);
@@ -1715,6 +1735,7 @@ export async function logInteractionForUser(
     );
   }
 
+  let indexing: Promise<unknown> | null = null;
   if ((input.rawNotes || input.aiSummary) && !options?.skipEmbedding) {
     await scheduleEmbeddingRebuild(userId, input.contactId);
     // Index the note as passages, now, using the row and contact already in hand — no extra
@@ -1727,7 +1748,7 @@ export async function logInteractionForUser(
     // along with all the history that predates this table.
     //
     // Never fatal. Failing to index a note must not fail writing it.
-    await syncMemoryChunks(userId, {
+    indexing = syncMemoryChunks(userId, {
       sourceKind: "interaction",
       sourceId: row.id,
       // Without this the row would read as stale to the next sweep and be re-chunked for
@@ -1761,8 +1782,9 @@ export async function logInteractionForUser(
   }
 
   // Recency and cadence are the two components an interaction actually moves, so this is
-  // the write most likely to change a contact's ring.
-  await scoreAfterWrite(userId, input.contactId, options);
+  // the write most likely to change a contact's ring. Beside the indexing, which reads and
+  // writes nothing it uses; neither ever rejects.
+  await Promise.all([indexing, scoreAfterWrite(userId, input.contactId, options)]);
 
   if (!options?.skipRevalidate) {
     revalidatePath(`/contacts/${input.contactId}`);

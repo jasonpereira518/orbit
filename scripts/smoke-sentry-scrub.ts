@@ -87,6 +87,15 @@ check(
   JSON.stringify(request)
 );
 
+// The SDK's frames, oldest first. The last one here was read out of the message.
+const framesOf = (value: string) =>
+  scrubSentryEvent({ exception: { values: [{ value, stacktrace: { frames: ["oldest", "newest", "message"] } }] } }).exception.values[0].stacktrace.frames.join();
+for (const line of ["what she said", "-----", "wha(error: t she said)"]) {
+  check(`a frame read out of a message goes with what was cut from it: ${line}`, framesOf(`Failed query: x\nparams: a note\n${line}`) === "oldest,newest");
+}
+check("a cut message with no such line keeps its frames", framesOf("Failed query: x\nparams: a note\nof two lines") === "oldest,newest,message");
+check("so does a message with nothing to cut", framesOf("two lines\nof what happened") === "oldest,newest,message");
+
 type Span = { description: string; data?: Record<string, unknown> };
 const traced = scrubSentryEvent({
   contexts: {

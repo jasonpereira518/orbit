@@ -3,7 +3,6 @@
 import { formatDay } from "@/lib/dates";
 import { useRef, useState, useTransition } from "react";
 import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { Mail, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -83,7 +82,6 @@ export function ContactFollowUpSection({
    * container (e.g. a Sheet) that already provides its own framing/title. */
   bare?: boolean;
 }) {
-  const router = useRouter();
   const composeLive = useComposeLive();
   const [scheduling, startSchedule] = useGuardedTransition();
   const cadenceFlight = useSingleFlight();
@@ -116,7 +114,6 @@ export function ContactFollowUpSection({
             ? `Follow-up set for ${days} ${days === 1 ? "day" : "days"} from now — desktop alerts are on`
             : `Follow-up set for ${days} ${days === 1 ? "day" : "days"} from now`
         );
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t set that reminder — try again?")
@@ -133,7 +130,6 @@ export function ContactFollowUpSection({
         await scheduleContactFollowUpAt(contactId, value);
         await promptNotificationsAfterFollowUpAction();
         toast.success(TOAST_COPY.reminderSet);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t set that reminder — try again?")
@@ -159,7 +155,6 @@ export function ContactFollowUpSection({
               ? `Keeping in touch — every ${result.keepInTouchDays} days`
               : "Cadence cleared"
           );
-          router.refresh();
         },
         onFailure: () => setCadence(savedCadence.current),
       });
@@ -242,7 +237,6 @@ export function ContactFollowUpSection({
                         endReminderSaves("any");
                         await clearContactFollowUp(contactId);
                         toast.success("Reminder cleared");
-                        router.refresh();
                       })
                   : undefined
               }
@@ -259,7 +253,6 @@ export function ContactFollowUpSection({
                     endReminderSaves("any");
                     await clearContactFollowUp(contactId);
                     toast.success("Reminder cleared");
-                    router.refresh();
                   })
                 }
               >

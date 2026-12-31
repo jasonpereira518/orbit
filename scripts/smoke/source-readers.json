@@ -75,6 +75,10 @@
   "smoke-ai-providers.ts": [
     "src/components/settings/ai-settings.tsx"
   ],
+  "smoke-ai-retention.ts": [
+    "src/lib/ai-access.ts",
+    "src/lib/ai-batch.ts"
+  ],
   "smoke-auth-sky.ts": [
     "src/app/(clerk)/(auth)/error.tsx",
     "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
@@ -388,18 +392,41 @@
     "src/actions/capture.ts",
     "src/actions/contacts.ts",
     "src/actions/duplicates.ts",
+    "src/actions/goals.ts",
+    "src/actions/opportunities.ts",
+    "src/actions/reminders.ts",
     "src/app/(clerk)/(app)/(main)/contacts/page.tsx",
     "src/components/contacts/constellation-pin-button.tsx",
     "src/components/contacts/contact-brief-card.tsx",
+    "src/components/contacts/contact-follow-up-section.tsx",
     "src/components/contacts/contact-form.tsx",
     "src/components/contacts/contact-next-steps.tsx",
+    "src/components/contacts/contact-opportunities-section.tsx",
+    "src/components/contacts/contact-profile-overview.tsx",
+    "src/components/contacts/contact-reminders-section.tsx",
     "src/components/contacts/contact-timeline.tsx",
     "src/components/contacts/contacts-filters.tsx",
+    "src/components/contacts/contacts-list.tsx",
     "src/components/contacts/delete-contact-button.tsx",
     "src/components/contacts/duplicate-review-list.tsx",
+    "src/components/contacts/editable-fact-list.tsx",
     "src/components/contacts/interaction-detail-sheet.tsx",
     "src/components/contacts/log-interaction-sheet.tsx",
-    "src/lib/contact-writes.ts"
+    "src/components/dashboard/generate-follow-ups-button.tsx",
+    "src/components/dashboard/suggestion-row.tsx",
+    "src/components/follow-up/easy-follow-up.tsx",
+    "src/components/radar/use-recommendation-actions.ts",
+    "src/components/reminders/reminder-card.tsx",
+    "src/components/reminders/reminder-done-snooze.tsx",
+    "src/components/reminders/reminder-form-dialog.tsx",
+    "src/components/reminders/reminders-stage.tsx",
+    "src/components/reminders/suggested-reminders-panel.tsx",
+    "src/components/settings/delete-data-dialog.tsx",
+    "src/components/settings/goals-settings.tsx",
+    "src/components/settings/target-companies-settings.tsx",
+    "src/lib/contact-writes.ts",
+    "src/lib/reminder-paths.ts",
+    "src/lib/reminder-writes.ts"
   ],
   "smoke-onboarding-copy.ts": [
     "src/actions/about-you.ts",
