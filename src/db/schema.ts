@@ -1517,6 +1517,14 @@ export const interactions = pgTable(
     direction: text("direction").$type<"in" | "out">(),
     /** True when they wrote it themselves (`@/lib/own-words-store`). NULL = not known to be theirs, and never a style example. */
     ownWords: boolean("own_words"),
+    /**
+     * Made in the browser for one filled-in form, so the server recognises the same form saved
+     * twice. NULL for every other way a row gets here.
+     *
+     * Its own column on purpose: `external_id` would hold it, but `activity.ts` and
+     * `admin-trends.ts` read "has an external_id" as "not written by hand", and these are.
+     */
+    saveKey: text("save_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1544,6 +1552,7 @@ export const interactions = pgTable(
       .where(sql`interaction_type = 'linkedin_message'`),
     // Soft unique for import dedupe; NULLs allowed (manual notes have no externalId).
     uniqueIndex("interactions_user_external_uidx").on(t.userId, t.externalId),
+    uniqueIndex("interactions_user_save_key_uidx").on(t.userId, t.saveKey).where(sql`save_key is not null`),
     // ADMIN_V2_STATEMENTS: the activity union's per-account time scan.
     index("interactions_user_created_idx").on(t.userId, t.createdAt),
   ]
@@ -1656,6 +1665,8 @@ export const reminders = pgTable(
      * done before the column existed were backfilled from `updated_at` (approximate).
      */
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** How the server recognises the same form saved twice. See the same column on `interactions`. */
+    saveKey: text("save_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1664,6 +1675,7 @@ export const reminders = pgTable(
     index("reminders_due_idx").on(t.userId, t.dueDate),
     index("reminders_list_idx").on(t.userId, t.listId),
     uniqueIndex("reminders_user_item_hash_uidx").on(t.userId, t.itemHash),
+    uniqueIndex("reminders_user_save_key_uidx").on(t.userId, t.saveKey).where(sql`save_key is not null`),
     // Created by SCALE_DDL; declared here so the two never disagree again.
     index("reminders_user_contact_idx").on(t.userId, t.contactId),
     // ADMIN_V2_STATEMENTS (v187): the activity union's per-account time scan.
@@ -5235,6 +5247,49 @@ export const errorEvents = pgTable(
     index("error_events_created_idx").on(t.createdAt),
     index("error_events_source_created_idx").on(t.source, t.createdAt),
     index("error_events_user_created_idx").on(t.userId, t.createdAt),
+  ]
+);
+
+/**
+ * The real cause behind the errors people were shown, for the admin's Errors page.
+ *
+ * One row is one kind of problem, for one person, on one UTC day, and it counts up: someone
+ * stuck in a loop is one row, not a thousand. Rows go after 30 days (`pruneOlderThan`) and with
+ * the person (`user-data.ts`), whose data export says what they were shown and leaves out
+ * `problem`, `place`, `cause` and `codes`.
+ */
+export const userErrors = pgTable(
+  "user_errors",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    /** '' while the account isn't known: NULLs never conflict, so the unique index couldn't count them up. */
+    userId: text("user_id").default("").notNull(),
+    /** The UTC day it happened. */
+    day: date("day", { mode: "string" }).notNull(),
+    /** The same place and the same cause make the same problem. */
+    problem: text("problem").notNull(),
+    /** Where in Orbit's code it happened. */
+    place: text("place").notNull(),
+    /** The address pattern in the app ("/contacts/[id]"), never the address itself. */
+    page: text("page"),
+    /** What the person was shown. */
+    words: text("words"),
+    /** The real error, already cleaned of people's content. */
+    cause: text("cause").notNull(),
+    /** The person can fix it themselves. */
+    fixable: boolean("fixable").default(false).notNull(),
+    /** Somebody was really shown it. */
+    seen: boolean("seen").default(false).notNull(),
+    count: integer("count").default(1).notNull(),
+    /** The short references that travel beside an error's words, newest first, five at most. */
+    codes: text("codes").array().notNull().default(sql`'{}'`),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    lastAt: timestamp("last_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("user_errors_day_uidx").on(t.userId, t.day, t.problem),
+    index("user_errors_created_idx").on(t.createdAt),
+    index("user_errors_last_idx").on(t.lastAt),
   ]
 );
 

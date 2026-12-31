@@ -2,7 +2,7 @@ import { isNotNull } from "drizzle-orm";
 import { sweepExpiredHolds } from "@/lib/credits/ledger";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { contacts, errorEvents } from "@/db/schema";
+import { contacts, errorEvents, userErrors } from "@/db/schema";
 import { pruneAiResultCache } from "@/lib/ai-result-cache";
 import { pruneRateLimitBuckets } from "@/lib/rate-limit";
 import { pruneOlderThan, pruneUsageEvents } from "@/lib/event-prune";
@@ -107,6 +107,7 @@ const EMBED_SWEEP_BUDGET_MS = 90 * 1000;
 /**
  * Shorter than usage events, because the two answer different questions: usage feeds cost
  * and adoption rollups that look backwards, while this one answers "what is broken now".
+ * `user_errors` answers it too, and the privacy page promises 30 days for both.
  */
 const ERROR_EVENT_RETENTION_DAYS = 30;
 
@@ -151,6 +152,7 @@ export async function GET(request: Request) {
     captureAbandoned: 0,
     usageEventsPruned: 0,
     errorEventsPruned: 0,
+    userErrorsPruned: 0,
     /** Unsaved captures' photos past `UNATTACHED_PHOTO_TTL_MS`. */
     capturePhotosPruned: 0,
     /** Email attachment blobs deleted: settled sends past ATTACHMENT_RETENTION_MS, and uploads never sent. */
@@ -270,6 +272,7 @@ export async function GET(request: Request) {
         errorEvents,
         ERROR_EVENT_RETENTION_DAYS
       );
+      stats.userErrorsPruned = await pruneOlderThan(userErrors, ERROR_EVENT_RETENTION_DAYS);
       // The tables that used to grow without a limit: cron_runs, webhook_deliveries (and the
       // recipient addresses in them sooner), gate_events, product_events, and converted
       // waitlist rows. See src/lib/analytics-retention.ts for what is deliberately kept.

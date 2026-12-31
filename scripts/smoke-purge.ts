@@ -780,6 +780,13 @@ async function seed() {
     kind: "token_exchange_failed",
     message: "system error text",
   });
+  await db.insert(schema.userErrors).values({
+    userId: USER,
+    day: now.toISOString().slice(0, 10),
+    problem: "purge fixture",
+    place: "smoke.purge",
+    cause: "system error text",
+  });
 
   await db.insert(schema.usageEvents).values({
     userId: USER,

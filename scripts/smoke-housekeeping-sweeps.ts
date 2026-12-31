@@ -206,6 +206,7 @@ run(async () => {
     check("…and the interest-list token backfill", route.includes("await backfillInterestListTokens()"));
     check("the daily cron calls both sweeps", route.includes("sweepAbandonedMeetingSessions()") && route.includes("sweepExpiredHandoffs()"));
     check("…and prunes the rate-limit buckets", route.includes("pruneRateLimitBuckets()"));
+    check("…and the errors people were shown, after 30 days", route.includes("pruneOlderThan(userErrors, ERROR_EVENT_RETENTION_DAYS)") && route.includes("ERROR_EVENT_RETENTION_DAYS = 30;"));
     const stepOf = (call: string) => {
       const at = route.indexOf(call);
       // Each stage is `if (stage("…")) try { … }`, so its block opens at the nearest `try {`.

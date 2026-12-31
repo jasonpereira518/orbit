@@ -49,6 +49,7 @@ import { sql } from "drizzle-orm";
   "rate_limit_buckets",
   "webhook_deliveries",
   "error_events",
+  "user_errors",
   "app_surface_flags",
   "interest_list_signups",
   "waitlist_poll_votes",

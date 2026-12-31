@@ -197,7 +197,7 @@ categories in `lib/data-categories.ts`), so a new user-scoped table needs a dele
 | Job postings | `job_feed_sources`, `job_postings`, `job_posting_matches` |
 | Developer platform | `api_keys`, `api_idempotency_keys`, `webhook_endpoints`, `outbound_webhook_deliveries`, `extension_usage` |
 | Billing and credits | `billing_events`, `gate_events`, `credit_grants`, `credit_accounts`, `credit_holds`, `plan_meter_usage`, `plan_upgrade_events`, `stripe_processed_events` |
-| Admin and ops | `admin_audit_log`, `admin_provider_snapshots`, `cron_runs`, `rate_limit_buckets`, `ops_alert_state`, `webhook_deliveries`, `error_events`, `feedback`, `feedback_screenshots`, `page_views`, `data_purge_runs`, `site_settings`, `app_surface_flags`, `constellation_settings` |
+| Admin and ops | `admin_audit_log`, `admin_provider_snapshots`, `cron_runs`, `rate_limit_buckets`, `ops_alert_state`, `webhook_deliveries`, `error_events`, `user_errors`, `feedback`, `feedback_screenshots`, `page_views`, `data_purge_runs`, `site_settings`, `app_surface_flags`, `constellation_settings` |
 | Founder finance (admin) | `startup_expenses`, `cash_snapshots`, `acquisition_spend`, `fundraising_rounds`, `fundraising_investors`, `non_dilutive_funding`, `infra_costs` |
 | Marketing | `interest_list_signups`, `waitlist_poll_votes`, `broadcasts`, `broadcast_recipients` |
 | Brand assets | `org_brand_colors`, `linkedin_avatars` |

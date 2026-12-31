@@ -329,6 +329,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-follow-up-cadence": "pure",
   "smoke-gmail-batch": "pure",
   "smoke-error-redaction": "pglite",
+  "smoke-user-errors": "pglite",
   "smoke-email-recipients": "pure",
   "smoke-email-mime": "pure",
   "smoke-email-actions": "pure",
