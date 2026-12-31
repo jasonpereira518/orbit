@@ -7,11 +7,21 @@
  * (`downloadAndPersistAvatar` with `VERCEL` set), including what it stores when the encoder
  * is down — an unresized photo, never a lost one and never a thrown error.
  *
+ * It also guards the two ways the encoder once failed unseen (Sep to Dec 2026, every call):
+ * the files `next.config.ts` ships with it must be enough to load `sharp`, and a `sharp` that
+ * cannot load must be reported, not answered as if the photo were bad.
+ *
  * No server: the route handler is called directly, and `fetch` is stubbed to hand the
  * caller's request to it.
  */
+import { execFileSync } from "node:child_process";
+import { cpSync, globSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { registerHooks } from "node:module";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { NextConfig } from "next";
 import sharp from "sharp";
 import { POST } from "../src/app/api/avatars/encode/route";
 import {
@@ -78,6 +88,79 @@ async function withEncoderStub(stub: EncoderStub, fn: () => Promise<void>) {
   }
 }
 
+/** While true, loading `sharp` fails as it does in a function that ships without all of it. */
+let sharpMissing = false;
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (sharpMissing && specifier.split("?")[0] === "sharp") {
+      throw Object.assign(new Error("Cannot find package 'detect-libc'"), { code: "ERR_MODULE_NOT_FOUND" });
+    }
+    return nextResolve(specifier, context);
+  },
+});
+
+/** The reports `fn` made, one string each. The clock jumps a minute: warnings are throttled to one. */
+let clockSkew = 0;
+const realNow = Date.now;
+Date.now = () => realNow() + clockSkew;
+async function reportsFrom(fn: () => Promise<void>): Promise<string[]> {
+  const reports: string[] = [];
+  const realWarn = console.warn;
+  clockSkew += 61_000;
+  console.warn = (...args: unknown[]) => {
+    const text = args.map((a) => (a instanceof Error ? `${a.message} (cause: ${String(a.cause)})` : String(a))).join(" ");
+    if (text.startsWith("[orbit:")) reports.push(text);
+    else realWarn(...args);
+  };
+  try {
+    await fn();
+  } finally {
+    console.warn = realWarn;
+  }
+  return reports;
+}
+
+/**
+ * Copy what `next.config.ts` adds to the encoder's function into an empty folder, and encode a
+ * photo there. Off Vercel the whole of node_modules is in reach, so nothing else would notice a
+ * package missing from that list. The folder is outside the repo for the same reason.
+ */
+async function encodeWithShippedFiles(): Promise<string> {
+  let includes: string[] = [];
+  await withEnv({ VERCEL: "1" }, async () => {
+    const config = (await import("../next.config")).default as NextConfig;
+    includes = config.outputFileTracingIncludes?.["/api/avatars/encode"] ?? [];
+  });
+  assert(includes.length > 0, "next.config.ts lists files for the encoder on Vercel");
+
+  const root = path.resolve(import.meta.dirname, "..");
+  const dir = mkdtempSync(path.join(tmpdir(), "orbit-smoke-encoder-"));
+  try {
+    for (const file of globSync(includes, { cwd: root, withFileTypes: true })) {
+      if (!file.isFile()) continue;
+      const from = path.join(file.parentPath, file.name);
+      cpSync(from, path.join(dir, path.relative(root, from)));
+    }
+    const script = `
+      import sharp from "sharp";
+      const photo = await sharp({ create: { width: 600, height: 400, channels: 3, background: "teal" } }).jpeg().toBuffer();
+      const { data, info } = await sharp(photo).resize(384, 384).jpeg({ mozjpeg: true }).toBuffer({ resolveWithObject: true });
+      console.log(info.format, info.width, info.height, data.length > 0);
+    `;
+    return execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, NODE_PATH: "", NODE_OPTIONS: "" },
+      stdio: "pipe",
+    }).trim();
+  } catch (err) {
+    const stderr = String((err as { stderr?: unknown }).stderr ?? err);
+    return /^.*Error.*$/m.exec(stderr)?.[0] ?? stderr;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function dimensions(dataUrl: string) {
   const match = /^data:(image\/[a-z]+);base64,(.+)$/.exec(dataUrl);
   assert(match, "the stored photo is an inline data URL");
@@ -86,6 +169,10 @@ async function dimensions(dataUrl: string) {
 }
 
 async function main() {
+  console.log("packaging");
+  const shipped = await encodeWithShippedFiles();
+  assert(shipped === "jpeg 384 384 true", `the files shipped with the encoder can encode a JPEG (${shipped})`);
+
   // A photo bigger than the 384px avatar, small enough to inline unresized (the fallback).
   const photo = await sharp({
     create: { width: 600, height: 400, channels: 3, background: { r: 30, g: 120, b: 200 } },
@@ -124,7 +211,45 @@ async function main() {
   // are fetched through the unguarded seam (still `globalThis.fetch`, so the stubs apply).
   const loopback = { fetch: (url: string, init: RequestInit) => fetch(url, init) };
 
+  const onVercel = {
+    VERCEL: "1",
+    CRON_SECRET: SECRET,
+    APP_BASE_URL: "http://encoder.test",
+    BLOB_READ_WRITE_TOKEN: undefined,
+    BLOB_STORE_ID: undefined,
+  };
+
   try {
+  // First, before anything here loads `sharp` through the encoder: a loaded module stays loaded.
+  console.log("sharp cannot load");
+  sharpMissing = true;
+  await withEnv({ ...onVercel, NODE_ENV: "production" }, async () => {
+    const reports = await reportsFrom(async () => {
+      assert((await post(photo, bearer)).status === 503, "a good photo: 503, not the 422 of a bad one");
+    });
+    assert(
+      reports.length === 1 && reports[0].includes("detect-libc"),
+      "the encoder reports it, naming what is missing"
+    );
+
+    const broken: EncoderStub = { calls: [], mode: "route" };
+    await withEncoderStub(broken, async () => {
+      let stored: string | null = null;
+      const seen = await reportsFrom(async () => {
+        stored = await downloadAndPersistAvatar("c6", photoUrl, loopback);
+      });
+      assert(seen.some((r) => r.startsWith("[orbit:avatar.encode]")), "the caller reports the encoder as unavailable");
+      assert((await dimensions(stored!)).width === 600, "and keeps the photo, unresized");
+    });
+  });
+  await withEnv({ ...onVercel, VERCEL: undefined }, async () => {
+    const seen = await reportsFrom(async () => {
+      await downloadAndPersistAvatar("c7", photoUrl, loopback);
+    });
+    assert(seen.some((r) => r.startsWith("[orbit:avatar.encode]")), "off Vercel it is reported too");
+  });
+  sharpMissing = false;
+
   await withEnv({ CRON_SECRET: SECRET, NODE_ENV: "production" }, async () => {
     console.log("route");
     assert((await post(photo)).status === 401, "no bearer: 401");
@@ -139,7 +264,11 @@ async function main() {
     const meta = await sharp(Buffer.from(await ok.arrayBuffer())).metadata();
     assert(meta.width === 384 && meta.height === 384 && meta.format === "jpeg", "a 384x384 JPEG");
 
-    assert((await post(Buffer.from("not an image at all"), bearer)).status === 422, "garbage bytes: 422");
+    const undecodable = await reportsFrom(async () => {
+      assert((await post(Buffer.from("not an image at all"), bearer)).status === 422, "garbage bytes: 422");
+      assert((await post(cut, bearer)).status === 422, "a photo cut off mid-download: 422");
+    });
+    assert(undecodable.length === 0, "a bad photo is not reported as a broken encoder");
     assert((await post(Buffer.alloc(0), bearer)).status === 422, "empty body: 422");
     assert(
       (await post(Buffer.alloc(5_000_001, 1), bearer)).status === 413,
@@ -154,13 +283,7 @@ async function main() {
 
   console.log("caller, encoder up");
   await withEnv(
-    {
-      VERCEL: "1",
-      CRON_SECRET: SECRET,
-      APP_BASE_URL: "http://encoder.test",
-      BLOB_READ_WRITE_TOKEN: undefined,
-      BLOB_STORE_ID: undefined,
-    },
+    onVercel,
     async () => {
       const up: EncoderStub = { calls: [], mode: "route" };
       await withEncoderStub(up, async () => {
@@ -177,8 +300,12 @@ async function main() {
       for (const mode of ["500", "422", "network"] as const) {
         const down: EncoderStub = { calls: [], mode };
         await withEncoderStub(down, async () => {
-          const stored = await downloadAndPersistAvatar("c2", photoUrl, loopback);
+          let stored: string | null = null;
+          const seen = await reportsFrom(async () => {
+            stored = await downloadAndPersistAvatar("c2", photoUrl, loopback);
+          });
           assert(stored, `encoder ${mode}: the photo is still stored`);
+          assert(seen.length === (mode === "422" ? 0 : 1), `encoder ${mode}: ${mode === "422" ? "not a fault, not reported" : "reported"}`);
           const d = await dimensions(stored!);
           assert(d.width === 600 && d.height === 400, `encoder ${mode}: stored unresized`);
         });

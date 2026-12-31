@@ -44,6 +44,12 @@ const addressList = z.array(address).max(100);
 /** A row id the server looks up and checks belongs to the caller. */
 const lookupId = z.string().max(100);
 
+/**
+ * How a text that is leaving was written (`Written`). Left out, nobody can say. `aiBody` may not
+ * be: without it the text would pass for one Orbit drafted nothing of.
+ */
+export const writtenInputSchema = z.object({ aiBody: body.nullable(), handed: z.boolean().optional() }).strict().optional();
+
 /** `sendComposedEmail`: the composer's To/CC/BCC, subject, body and send options. */
 export const composeSendInputSchema = z
   .object({
@@ -64,6 +70,7 @@ export const composeSendInputSchema = z
     replyTo: z.string().max(600).optional(),
     /** The only origins a client may ask for; the rest are set server-side. */
     origin: z.enum(["compose", "follow_up"]).optional(),
+    written: writtenInputSchema,
   })
   .strict();
 

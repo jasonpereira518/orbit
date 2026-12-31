@@ -339,11 +339,13 @@ async function main() {
     completeFollowUpWithTouch(contact.id, { channel: "carrier_pigeon" } as never));
   await malformed("completeFollowUpWithTouch(notes: 1 MB)", "throws", () =>
     completeFollowUpWithTouch(contact.id, { channel: "note", notes: huge(1_000_000) }));
+  await malformed("completeFollowUpWithTouch(written without aiBody)", "throws", () =>
+    completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Hi", written: {} } as never));
   await malformed("completeFollowUpWithTouch(options: string)", "throws", () =>
     completeFollowUpWithTouch(contact.id, "email" as never));
   await malformed("completeFollowUpWithTouch(contactId: not a uuid)", "throws", () =>
     completeFollowUpWithTouch("not-a-uuid", { channel: "note" }));
-  const touched = await completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Sent the deck" });
+  const touched = await completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Sent the deck", written: { aiBody: null, handed: false } });
   const logged = await db
     .select({ id: interactions.id })
     .from(interactions)

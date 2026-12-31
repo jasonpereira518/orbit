@@ -7,6 +7,7 @@ import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
 import { setChatMessageFeedback } from "@/actions/chat";
 import { useCopied } from "@/components/chat/cards/chat-card";
+import { noteDraftLeft } from "@/components/chat/note-draft-left";
 
 /**
  * Copy, retry and thumbs on a finished answer.
@@ -45,6 +46,8 @@ export function AnswerActions({
     try {
       await navigator.clipboard.writeText(answer);
       flashCopied();
+      // An answer can hold a draft.
+      noteDraftLeft(answer);
     } catch {
       // Clipboard access can be refused outright (permissions, an insecure origin), and
       // there is no fallback worth faking — say so rather than showing a tick that lied.

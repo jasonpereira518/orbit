@@ -37,6 +37,7 @@ import { getDb } from "@/db";
 import { captureHandoffs, captureJobs, userSettings } from "@/db/schema";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { appendIngestedBlocks, createCaptureJob, discardCaptureJobRow, markCaptureJobTranscribed } from "@/lib/capture-jobs";
+import { splitReference, storedWords } from "@/lib/errors";
 
 const SCAN_PREFIX = "orb_scan";
 
@@ -161,7 +162,7 @@ export async function findScanHandoff(rawToken: string): Promise<ScanHandoff | n
     transcript: row.transcript,
     pageCount: row.pageCount,
     sources: row.sources,
-    error: row.error,
+    error: storedWords(row.error),
     expiresAt: row.expiresAt,
     captureJobId: row.captureJobId,
   };
@@ -220,7 +221,8 @@ export async function finishScanHandoff(id: string): Promise<{ captureJobId: str
 }
 
 /**
- * Record a failure the phone should see, and the desktop should stop waiting for.
+ * Record a failure the phone should see, and the desktop should stop waiting for. Its code, if
+ * it has one, is stored behind the words (`withReference`) and taken off where they are read.
  *
  * The grant is left redeemable: the usual cause is one bad photo, and making the person
  * walk back to their laptop for a fresh QR code to retake it would be a poor trade.
@@ -265,12 +267,13 @@ async function discardEmptyCaptureJob(userId: string, id: string): Promise<void>
 }
 
 /** For the desktop: which job a live grant feeds, scoped to the minting account. */
-export async function handoffJobFor(userId: string, rawToken: string): Promise<{ captureJobId: string | null; status: HandoffStatus; error: string | null } | null> {
+export async function handoffJobFor(userId: string, rawToken: string): Promise<{ captureJobId: string | null; status: HandoffStatus; error: string | null; ref: string | null } | null> {
   if (!looksLikeHandoffToken(rawToken)) return null;
   const db = await getDb();
   const row = await db.query.captureHandoffs.findFirst({
     where: and(eq(captureHandoffs.tokenHash, hashHandoffToken(rawToken)), eq(captureHandoffs.userId, userId)),
   });
   if (!row || row.expiresAt.getTime() <= Date.now()) return null;
-  return { captureJobId: row.captureJobId, status: row.status, error: row.error };
+  const { message, ref } = splitReference(row.error);
+  return { captureJobId: row.captureJobId, status: row.status, error: message || null, ref };
 }

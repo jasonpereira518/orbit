@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 
 /**
@@ -8,8 +8,9 @@ import ts from "typescript";
  * packages are out of scope). Type-only imports are skipped (erased at compile time), and a
  * `"use client"` module is included but not followed — its children are client code.
  *
- * Returns each reached file (repo-relative) mapped to the file that first imported it, so a
- * failing guard can print the chain rather than just the name.
+ * Returns each reached file (repo-relative, with forward slashes on every platform, because
+ * guards compare it with `src/…` names) mapped to the file that first imported it, so a failing
+ * guard can print the chain rather than just the name.
  */
 export function serverImportGraph(entryFile: string): Map<string, string | null> {
   const root = resolve(".");
@@ -52,7 +53,8 @@ export function serverImportGraph(entryFile: string): Map<string, string | null>
     }
   }
 
-  return new Map([...parent].map(([file, from]) => [relative(root, file), from && relative(root, from)]));
+  const repoPath = (file: string) => relative(root, file).split(sep).join("/");
+  return new Map([...parent].map(([file, from]) => [repoPath(file), from && repoPath(from)]));
 }
 
 /** The import chain from the graph's entry to `file`, entry first. */

@@ -1,12 +1,11 @@
 "use client";
 
 import { IntentLink } from "@/components/ui/intent-link";
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { X } from "lucide-react";
 import { formatLastTouch } from "@/lib/relative-date";
 import { companyBrandText } from "@/lib/company-brand";
-import { runToastAction, toast } from "@/lib/toast";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import {
   acceptScoreBump,
   dismissSuggestion,
@@ -72,7 +71,6 @@ export function SuggestionRow({
   lastInteractionAt?: Date | string | null;
   tier?: "inner" | "mid" | "outer";
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
 
   const reasonLabel = REASON_LABELS[suggestionType] ?? "Suggestion";
@@ -158,7 +156,6 @@ export function SuggestionRow({
                     try {
                       await acceptScoreBump(id);
                       toast.success("Relationship score updated");
-                      router.refresh();
                     } catch (err) {
                       toast.error(
                         friendlyError(err, "Couldn’t accept that — try again?")
@@ -178,10 +175,10 @@ export function SuggestionRow({
                 className="h-8"
                 onClick={() =>
                   start(async () => {
+                    endReminderSaves("any");
                     try {
                       await scheduleFromSuggestion(id, 7);
                       toast.success("Follow-up set for a week from now");
-                      router.refresh();
                     } catch (err) {
                       toast.error(
                         friendlyError(err, "Couldn’t schedule that follow-up — try again?")
@@ -215,7 +212,6 @@ export function SuggestionRow({
                 run: () => dismissSuggestion(id),
                 success: "Dismissed",
                 failure: "Couldn’t dismiss that — try again?",
-                refresh: () => router.refresh(),
                 undo: () => () => restoreSuggestion(id),
               }).then(() => undefined)
             )

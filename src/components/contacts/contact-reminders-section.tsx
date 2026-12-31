@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
 import { Pencil } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { unchanged } from "@/lib/edit-draft";
+import { runEdit, toast } from "@/lib/toast";
 import { updateReminder } from "@/actions/reminders";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +23,6 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { friendlyError } from "@/lib/errors";
 
 type ContactReminder = {
   id: string;
@@ -38,32 +37,27 @@ export function ContactRemindersSection({
 }: {
   reminders: ContactReminder[];
 }) {
-  const router = useRouter();
-  const [editing, setEditing] = useState<ContactReminder | null>(null);
-  const [note, setNote] = useState("");
+  const [editing, setEditing] = useState<{ reminder: ContactReminder; note: string } | null>(null);
   const [pending, start] = useGuardedTransition();
 
   function openEdit(reminder: ContactReminder) {
-    setEditing(reminder);
-    setNote(reminder.description?.trim() || "");
+    setEditing({ reminder, note: reminder.description?.trim() || "" });
   }
 
   function saveNote() {
     if (!editing) return;
+    const { reminder, note } = editing;
+    const description = note.trim() || null;
     start(async () => {
-      try {
-        const trimmed = note.trim();
-        await updateReminder(editing.id, {
-          description: trimmed || null,
-        });
-        toast.success(trimmed ? "Note saved" : "Note cleared");
-        setEditing(null);
-        router.refresh();
-      } catch (err) {
-        toast.error(
-          friendlyError(err, "That note didn’t save — try again?")
-        );
-      }
+      await runEdit({
+        key: `reminder:${reminder.id}:note`,
+        failure: "That note didn’t save — try again?",
+        save: async () => {
+          await updateReminder(reminder.id, { description });
+          toast.success(description ? "Note saved" : "Note cleared");
+          setEditing((now) => (unchanged(now, editing) ? null : now));
+        },
+      });
     });
   }
 
@@ -124,13 +118,13 @@ export function ContactRemindersSection({
           </DialogHeader>
           {editing ? (
             <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">{editing.title}</p>
+              <p className="text-sm text-muted-foreground">{editing.reminder.title}</p>
               <div className="space-y-2">
                 <Label htmlFor="reminder-note">Note</Label>
                 <Textarea
                   id="reminder-note"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  value={editing.note}
+                  onChange={(e) => setEditing({ ...editing, note: e.target.value })}
                   rows={4}
                   placeholder="Add context for this reminder…"
                   autoFocus

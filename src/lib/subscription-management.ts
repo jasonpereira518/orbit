@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
-import { getEntitlements } from "@/lib/entitlements";
+import { billedCustomerId, getEntitlements } from "@/lib/entitlements";
 import { periodEndOf, subscriptionShape } from "@/lib/billing-stripe";
 import {
   LIFETIME_METADATA_KEY,
@@ -52,9 +52,10 @@ export type SubscriptionDetails = {
   currency: string;
 };
 
-export type SubscriptionResult =
-  | { ok: true; subscription: SubscriptionDetails }
-  | { ok: false; error: string };
+/** `ref` is the code of what was reported, when Stripe didn’t answer. A refusal has none. */
+type Refused = { ok: false; error: string; ref?: string };
+
+export type SubscriptionResult = { ok: true; subscription: SubscriptionDetails } | Refused;
 
 export const SUBSCRIPTION_COPY = {
   noSubscription: "There’s no subscription on this account to manage",
@@ -62,11 +63,13 @@ export const SUBSCRIPTION_COPY = {
   notConfigured: "Plan changes aren’t open yet — check back shortly",
   alreadyOnPlan: "You’re already on that plan",
   cancelPending: "Resume your subscription first, then switch plans",
+  grantedPlan: "Your plan doesn’t come from this subscription, so the only change left is to cancel it",
 } as const;
 
 export type SubscriptionStripe = {
   list: (customer: string) => Promise<Stripe.Subscription[]>;
   update: (id: string, params: Stripe.SubscriptionUpdateParams) => Promise<Stripe.Subscription>;
+  cancel: (id: string) => Promise<Stripe.Subscription>;
   portal: (params: Stripe.BillingPortal.SessionCreateParams) => Promise<{ url: string | null }>;
   /** Price id for a tier and billing period, resolved by lookup key. */
   priceFor: (plan: PurchasablePlan, period: "monthly" | "annual") => Promise<string>;
@@ -78,6 +81,7 @@ function liveStripe(): SubscriptionStripe {
     list: async (customer) =>
       (await getStripe().subscriptions.list({ customer, status: "all", limit: 20 })).data,
     update: (id, params) => getStripe().subscriptions.update(id, params),
+    cancel: (id) => getStripe().subscriptions.cancel(id),
     portal: (params) => getStripe().billingPortal.sessions.create(params),
     priceFor: async (plan, period) => subscriptionPriceId(await resolvePriceIds(), plan, period),
     portalConfiguration: () => resolvePortalConfigurationId(),
@@ -85,18 +89,21 @@ function liveStripe(): SubscriptionStripe {
 }
 
 const MANAGEABLE = new Set(["active", "trialing", "past_due"]);
+/** The current period was never paid for, and Stripe may still try to collect it. */
+const UNPAID = new Set(["past_due", "unpaid", "incomplete"]);
 
 /**
- * The account's current Orbit subscription, if any: not ended, and not another product's.
- * A subscription created in the dashboard carries no metadata; that is still Orbit's, which
- * is the same rule the webhook applies.
+ * Not another product's. A subscription created in the dashboard carries no metadata; that is
+ * still Orbit's, which is the same rule the webhook applies.
  */
+function isOrbits(s: Stripe.Subscription): boolean {
+  const plan = s.metadata?.[LIFETIME_METADATA_KEY];
+  return !plan || plan === PRO_METADATA_VALUE || plan === MAX_METADATA_VALUE;
+}
+
+/** The account's current Orbit subscription, if any: not ended, and not another product's. */
 export function pickProSubscription(subs: Stripe.Subscription[]): Stripe.Subscription | null {
-  const candidates = subs.filter((s) => {
-    if (!MANAGEABLE.has(s.status)) return false;
-    const plan = s.metadata?.[LIFETIME_METADATA_KEY];
-    return !plan || plan === PRO_METADATA_VALUE || plan === MAX_METADATA_VALUE;
-  });
+  const candidates = subs.filter((s) => MANAGEABLE.has(s.status) && isOrbits(s));
   candidates.sort((a, b) => (b.created ?? 0) - (a.created ?? 0));
   return candidates[0] ?? null;
 }
@@ -131,21 +138,18 @@ export async function getStripeCustomerId(userId: string): Promise<string | null
 
 type Found =
   | { ok: true; sub: Stripe.Subscription; customer: string; stripe: SubscriptionStripe }
-  | { ok: false; error: string };
+  | Refused;
 
 async function findForUser(userId: string, stripe?: SubscriptionStripe): Promise<Found> {
-  const { source } = await getEntitlements(userId);
-  const customer = await getStripeCustomerId(userId);
-  if (source !== "subscription" || !customer) {
-    return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
-  }
+  const customer = await billedCustomerId(userId);
+  if (!customer) return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
   const client = stripe ?? liveStripe();
   let subs: Stripe.Subscription[];
   try {
     subs = await client.list(customer);
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lookup", userId });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.lookup", userId });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
   const sub = pickProSubscription(subs);
   if (!sub) return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
@@ -168,6 +172,10 @@ async function setCancelAtPeriodEnd(
 ): Promise<SubscriptionResult> {
   const found = await findForUser(userId, deps.stripe);
   if (!found.ok) return found;
+  // Resuming would only start the charges again: their plan no longer comes from this.
+  if (!cancel && (await getEntitlements(userId)).source !== "subscription") {
+    return { ok: false, error: SUBSCRIPTION_COPY.grantedPlan };
+  }
   if (Boolean(found.sub.cancel_at_period_end) === cancel && (cancel || found.sub.cancel_at == null)) {
     return { ok: true, subscription: detailsOf(found.sub) };
   }
@@ -179,8 +187,8 @@ async function setCancelAtPeriodEnd(
     );
     return { ok: true, subscription: detailsOf(updated) };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.update", userId, extra: { cancel } });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.update", userId, extra: { cancel } });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
 
@@ -208,10 +216,13 @@ export async function createPlanSwitchUrl(
   userId: string,
   target: PurchasablePlan,
   deps: { stripe?: SubscriptionStripe } = {}
-): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; url: string } | Refused> {
   if (target !== "orbit" && target !== "max") return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
   const found = await findForUser(userId, deps.stripe);
   if (!found.ok) return found;
+  if ((await getEntitlements(userId)).source !== "subscription") {
+    return { ok: false, error: SUBSCRIPTION_COPY.grantedPlan };
+  }
   const details = detailsOf(found.sub);
   if (details.cancelAtPeriodEnd) return { ok: false, error: SUBSCRIPTION_COPY.cancelPending };
   const item = found.sub.items?.data?.[0];
@@ -240,22 +251,31 @@ export async function createPlanSwitchUrl(
         after_completion: { type: "redirect", redirect: { return_url: returnUrl } },
       },
     });
-    return session.url ? { ok: true, url: session.url } : { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    if (!session.url) throw new Error("Stripe returned no portal URL");
+    return { ok: true, url: session.url };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.plan-switch", userId, extra: { target } });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.plan-switch", userId, extra: { target } });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
 
-/* ------------------------------------------------------- admin Lifetime grant ------ */
+/* ------------------------------------------------------------ admin grants ------ */
+
+/**
+ * What a grant did to the subscription: set to end at its period end, canceled now (its last
+ * payment never went through), nothing to end, or Stripe refused or didn't answer.
+ */
+export type GrantSubscriptionResult = "scheduled" | "canceled" | "none" | "error";
 
 export type LifetimeSubscriptionEffect =
   | { kind: "none" }
+  | { kind: "canceled_now"; plan: PurchasablePlan }
   | { kind: "ends_at_period_end"; plan: PurchasablePlan; periodEnd: number | null; alreadyEnding: boolean };
 
 /**
  * What granting Lifetime would do to this account's subscription, for the admin's
- * confirmation dialog: nothing, or "their subscription ends at the period end on <date>".
+ * confirmation dialog: nothing, "their subscription ends at the period end on <date>", or, when
+ * its last payment never went through, that it is canceled now.
  */
 export async function lifetimeGrantSubscriptionEffect(
   userId: string,
@@ -264,8 +284,10 @@ export async function lifetimeGrantSubscriptionEffect(
   const customer = await getStripeCustomerId(userId);
   if (!customer) return { kind: "none" };
   try {
-    const sub = pickProSubscription(await (deps.stripe ?? liveStripe()).list(customer));
+    const subs = await (deps.stripe ?? liveStripe()).list(customer);
+    const sub = pickProSubscription(subs) ?? subs.find((s) => UNPAID.has(s.status) && isOrbits(s));
     if (!sub) return { kind: "none" };
+    if (UNPAID.has(sub.status)) return { kind: "canceled_now", plan: detailsOf(sub).plan };
     const details = detailsOf(sub);
     return {
       kind: "ends_at_period_end",
@@ -280,27 +302,39 @@ export async function lifetimeGrantSubscriptionEffect(
 }
 
 /**
- * One plan at a time: an admin's Lifetime grant sets the account's live subscription to end
- * at the close of the period already paid for. No refund, no proration, and no charge after
- * it. Idempotent; never throws (the grant itself has already been written).
+ * One plan at a time: a plan an admin gives (Pro, Max or Lifetime) sets the account's live
+ * subscription to end at the close of the period already paid for. No refund, no proration, and
+ * no charge after it. One whose last payment never went through is canceled now instead: there is
+ * no paid period to finish, and only that makes Stripe stop collecting the open invoice.
+ * Idempotent; never throws (the grant itself has already been written).
  */
-export async function endSubscriptionForLifetime(
+export async function endSubscriptionForGrant(
   userId: string,
   deps: { stripe?: SubscriptionStripe } = {}
-): Promise<"scheduled" | "none" | "error"> {
+): Promise<GrantSubscriptionResult> {
+  const failed = (err: unknown) => {
+    reportError(err, { where: "lib.subscription.grant-end", userId });
+    return "error" as const;
+  };
   try {
     const customer = await getStripeCustomerId(userId);
     if (!customer) return "none";
     const client = deps.stripe ?? liveStripe();
-    const live = (await client.list(customer)).filter((s) => pickProSubscription([s]) !== null);
-    if (live.length === 0) return "none";
-    for (const sub of live) {
-      if (sub.cancel_at_period_end) continue;
-      await client.update(sub.id, { cancel_at_period_end: true });
+    const results = new Set<GrantSubscriptionResult>();
+    for (const sub of (await client.list(customer)).filter(isOrbits)) {
+      const unpaid = UNPAID.has(sub.status);
+      if (!unpaid && !MANAGEABLE.has(sub.status)) continue;
+      // One that Stripe refuses must not leave the next one charging.
+      try {
+        if (unpaid) await client.cancel(sub.id);
+        else if (!sub.cancel_at_period_end) await client.update(sub.id, { cancel_at_period_end: true });
+        results.add(unpaid ? "canceled" : "scheduled");
+      } catch (err) {
+        results.add(failed(err));
+      }
     }
-    return "scheduled";
+    return (["error", "scheduled", "canceled"] as const).find((r) => results.has(r)) ?? "none";
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lifetime-end", userId });
-    return "error";
+    return failed(err);
   }
 }

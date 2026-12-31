@@ -12,6 +12,7 @@
 import {
   ALLOWED_CONTENT_TYPES,
   EventPageError,
+  eventPageWords,
   MAX_HTML_BYTES,
   MAX_REDIRECT_HOPS,
   fetchEventPage,
@@ -236,6 +237,17 @@ async function main() {
     () => fetchEventPage("https://example.com/evt", scriptedFetch([new Response(null, { status: 404 })])),
     "http_error"
   );
+
+  // The message keeps the status for the callers that read it; the person is told neither it
+  // nor the byte count.
+  for (const [code, raw, words] of [
+    ["http_error", "That page returned 500.", "That page didn’t open — check the link and try again"],
+    ["too_large", "That response is larger than 512000 bytes.", "That page is too big to read"],
+    ["not_html", "That link is not a web page.", "That link is not a web page."],
+  ] as const) {
+    const said = eventPageWords(new EventPageError(code, raw));
+    check(`${code} is worded for a person`, said === words, said);
+  }
 
   {
     // Content-Length is optional and can lie, so the cap has to hold on the stream itself.

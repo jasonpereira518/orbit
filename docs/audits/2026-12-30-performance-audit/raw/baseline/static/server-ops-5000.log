@@ -1,0 +1,99 @@
+plain app layout reads (cold instance): {"group":"page","statements":5,"kb":1.6,"cpu_ms":31.7}
+plain app layout reads (warm instance): {"group":"page","statements":4,"kb":1.6,"cpu_ms":15.3}
+plain dashboard bundle (getDashboardData): {"group":"page","statements":17,"kb":489.4,"cpu_ms":317.9}
+plain dashboard network stats: {"group":"page","statements":1,"kb":0.1,"cpu_ms":4.9}
+plain graph (default scope): {"group":"page","statements":6,"kb":2530.6,"cpu_ms":339.6}
+plain graph action (getGraphData): {"group":"page","statements":9,"kb":887,"cpu_ms":355.4}
+plain contacts first page: {"group":"page","statements":2,"kb":27.1,"cpu_ms":40.2}
+plain contacts page 2 (cursor): {"group":"page","statements":3,"kb":26.9,"cpu_ms":43.3}
+plain contacts sort=recent: {"group":"page","statements":2,"kb":27.4,"cpu_ms":41.6}
+plain contacts filter company: {"group":"page","statements":2,"kb":27.3,"cpu_ms":13.2}
+plain contacts filter due: {"group":"page","statements":2,"kb":28.7,"cpu_ms":18.6}
+plain contacts letters: {"group":"page","statements":2,"kb":0.1,"cpu_ms":13.5}
+plain contacts plan overview: {"group":"page","statements":4,"kb":3,"cpu_ms":18.9}
+plain profile: getContactForProfile: {"group":"page","statements":2,"kb":5.8,"cpu_ms":12.8}
+plain profile: timeline: {"group":"page","statements":2,"kb":1.7,"cpu_ms":6}
+plain profile: related contacts: {"group":"page","statements":7,"kb":1.1,"cpu_ms":39.9}
+plain profile: tail contact (no demo data): {"group":"page","statements":2,"kb":6,"cpu_ms":10}
+plain reminders rail counts: {"group":"page","statements":3,"kb":0.2,"cpu_ms":4}
+plain reminders page today: {"group":"page","statements":2,"kb":33.3,"cpu_ms":8.8}
+plain reminders page upcoming: {"group":"page","statements":2,"kb":3.6,"cpu_ms":5}
+plain knowledge search: {"group":"page","statements":3,"kb":1.3,"cpu_ms":133.3}
+plain knowledge people: {"group":"page","statements":2,"kb":76.8,"cpu_ms":42.4}
+plain chat threads list: {"group":"page","statements":5,"kb":0.4,"cpu_ms":13.6}
+plain chat suggestions: {"group":"page","statements":13,"kb":1.7,"cpu_ms":24.5}
+plain avatar backfill probe (candidates + count): {"group":"poll","statements":2,"kb":1,"cpu_ms":70}
+plain notification panel: {"group":"poll","statements":14,"kb":51.7,"cpu_ms":37.9}
+plain app pulse (90s/tab): {"group":"poll","statements":20,"kb":53.7,"cpu_ms":50.3}
+plain contacts search 'hop' (prefix, no embedding): {"group":"search","statements":3,"kb":27.4,"cpu_ms":42.1}
+plain contacts search 'hopper' (hybrid): {"group":"search","statements":6,"kb":27.4,"cpu_ms":110.6}
+plain contacts search 'engineer at acme' (hybrid): {"group":"search","statements":7,"kb":27.4,"cpu_ms":177.7}
+plain hybrid keyword only: {"group":"search","statements":4,"kb":23.7,"cpu_ms":68.3}
+plain hybrid keyword+semantic: {"group":"search","statements":5,"kb":23.7,"cpu_ms":81.1}
+plain hybrid semantic-heavy (nonsense keyword): {"group":"search","statements":4,"kb":0,"cpu_ms":23.3}
+plain hybrid filtered (recall guard): {"group":"search","statements":8,"kb":20.4,"cpu_ms":93.1}
+plain memory search lexical: {"group":"search","statements":2,"kb":4.7,"cpu_ms":85.6}
+plain memory search hybrid: {"group":"search","statements":3,"kb":4.7,"cpu_ms":91.1}
+plain picker search: {"group":"search","statements":2,"kb":8.4,"cpu_ms":16.3}
+plain mcp search_contacts: {"group":"mcp","statements":11,"kb":4.7,"cpu_ms":85.3}
+plain mcp get_contact: {"group":"mcp","statements":13,"kb":3.5,"cpu_ms":27}
+plain mcp who_do_i_know_at: {"group":"mcp","statements":10,"kb":2.4,"cpu_ms":26.3}
+plain mcp due_followups: {"group":"mcp","statements":11,"kb":3.9,"cpu_ms":28.6}
+plain mcp get_network_overview: {"group":"mcp","statements":17,"kb":1.9,"cpu_ms":55.9}
+plain mcp get_timeline: {"group":"mcp","statements":10,"kb":1.6,"cpu_ms":23.3}
+plain mcp find_path_to: {"group":"mcp","statements":14,"kb":3.5,"cpu_ms":70.3}
+plain ext me: {"group":"ext","statements":5,"kb":0.4,"cpu_ms":12.1}
+plain ext search: {"group":"ext","statements":3,"kb":1.5,"cpu_ms":8.2}
+plain ext resolve: {"group":"ext","statements":5,"kb":4,"cpu_ms":22.2}
+┌─────────┬────────────────────────────────────────────────┬──────────┬────────────┬────────┬────────┬────────┬───────┬─────────────┬──────────────┐
+│ (index) │ op                                             │ group    │ statements │ kb     │ cpu_ms │ sim_ms │ depth │ est_ms_rtt8 │ est_ms_rtt40 │
+├─────────┼────────────────────────────────────────────────┼──────────┼────────────┼────────┼────────┼────────┼───────┼─────────────┼──────────────┤
+│ 0       │ 'app layout reads (cold instance)'             │ 'page'   │ 5          │ 1.6    │ 31.7   │ 124    │ 3.7   │ 61          │ 180          │
+│ 1       │ 'app layout reads (warm instance)'             │ 'page'   │ 4          │ 1.6    │ 15.3   │ 132    │ 4.7   │ 53          │ 203          │
+│ 2       │ 'dashboard bundle (getDashboardData)'          │ 'page'   │ 17         │ 489.4  │ 317.9  │ 447    │ 5.2   │ 360         │ 526          │
+│ 3       │ 'dashboard network stats'                      │ 'page'   │ 1          │ 0.1    │ 4.9    │ 32     │ 1.1   │ 14          │ 49           │
+│ 4       │ 'graph (default scope)'                        │ 'page'   │ 6          │ 2530.6 │ 339.6  │ 386    │ 1.9   │ 355         │ 416          │
+│ 5       │ 'graph action (getGraphData)'                  │ 'page'   │ 9          │ 887    │ 355.4  │ 517    │ 6.5   │ 407         │ 615          │
+│ 6       │ 'contacts first page'                          │ 'page'   │ 2          │ 27.1   │ 40.2   │ 71     │ 1.2   │ 50          │ 88           │
+│ 7       │ 'contacts page 2 (cursor)'                     │ 'page'   │ 3          │ 26.9   │ 43.3   │ 107    │ 2.5   │ 63          │ 143          │
+│ 8       │ 'contacts sort=recent'                         │ 'page'   │ 2          │ 27.4   │ 41.6   │ 68     │ 1.1   │ 50          │ 86           │
+│ 9       │ 'contacts filter company'                      │ 'page'   │ 2          │ 27.3   │ 13.2   │ 49     │ 1.4   │ 24          │ 69           │
+│ 10      │ 'contacts filter due'                          │ 'page'   │ 2          │ 28.7   │ 18.6   │ 64     │ 1.8   │ 33          │ 91           │
+│ 11      │ 'contacts letters'                             │ 'page'   │ 2          │ 0.1    │ 13.5   │ 78     │ 2.6   │ 34          │ 118          │
+│ 12      │ 'contacts plan overview'                       │ 'page'   │ 4          │ 3      │ 18.9   │ 94     │ 3     │ 43          │ 139          │
+│ 13      │ 'profile: getContactForProfile'                │ 'page'   │ 2          │ 5.8    │ 12.8   │ 64     │ 2     │ 29          │ 93           │
+│ 14      │ 'profile: timeline'                            │ 'page'   │ 2          │ 1.7    │ 6      │ 62     │ 2.2   │ 24          │ 94           │
+│ 15      │ 'profile: related contacts'                    │ 'page'   │ 7          │ 1.1    │ 39.9   │ 156    │ 4.6   │ 77          │ 224          │
+│ 16      │ 'profile: tail contact (no demo data)'         │ 'page'   │ 2          │ 6      │ 10     │ 76     │ 2.6   │ 31          │ 114          │
+│ 17      │ 'reminders rail counts'                        │ 'page'   │ 3          │ 0.2    │ 4      │ 33     │ 1.2   │ 14          │ 52           │
+│ 18      │ 'reminders page today'                         │ 'page'   │ 2          │ 33.3   │ 8.8    │ 31     │ 0.9   │ 16          │ 45           │
+│ 19      │ 'reminders page upcoming'                      │ 'page'   │ 2          │ 3.6    │ 5      │ 31     │ 1     │ 13          │ 45           │
+│ 20      │ 'knowledge search'                             │ 'page'   │ 3          │ 1.3    │ 133.3  │ 201    │ 2.7   │ 155         │ 241          │
+│ 21      │ 'knowledge people'                             │ 'page'   │ 2          │ 76.8   │ 42.4   │ 71     │ 1.1   │ 51          │ 86           │
+│ 22      │ 'chat threads list'                            │ 'page'   │ 5          │ 0.4    │ 13.6   │ 156    │ 5.7   │ 59          │ 242          │
+│ 23      │ 'chat suggestions'                             │ 'page'   │ 13         │ 1.7    │ 24.5   │ 142    │ 4.7   │ 62          │ 213          │
+│ 24      │ 'avatar backfill probe (candidates + count)'   │ 'poll'   │ 2          │ 1      │ 70     │ 97     │ 1.1   │ 79          │ 114          │
+│ 25      │ 'notification panel'                           │ 'poll'   │ 14         │ 51.7   │ 37.9   │ 156    │ 4.7   │ 76          │ 226          │
+│ 26      │ 'app pulse (90s/tab)'                          │ 'poll'   │ 20         │ 53.7   │ 50.3   │ 231    │ 7.2   │ 108         │ 338          │
+│ 27      │ "contacts search 'hop' (prefix, no embedding)" │ 'search' │ 3          │ 27.4   │ 42.1   │ 85     │ 1.7   │ 56          │ 110          │
+│ 28      │ "contacts search 'hopper' (hybrid)"            │ 'search' │ 6          │ 27.4   │ 110.6  │ 218    │ 4.3   │ 145         │ 283          │
+│ 29      │ "contacts search 'engineer at acme' (hybrid)"  │ 'search' │ 7          │ 27.4   │ 177.7  │ 319    │ 5.7   │ 223         │ 406          │
+│ 30      │ 'hybrid keyword only'                          │ 'search' │ 4          │ 23.7   │ 68.3   │ 140    │ 2.9   │ 92          │ 184          │
+│ 31      │ 'hybrid keyword+semantic'                      │ 'search' │ 5          │ 23.7   │ 81.1   │ 139    │ 2.3   │ 100         │ 173          │
+│ 32      │ 'hybrid semantic-heavy (nonsense keyword)'     │ 'search' │ 4          │ 0      │ 23.3   │ 62     │ 1.5   │ 35          │ 83           │
+│ 33      │ 'hybrid filtered (recall guard)'               │ 'search' │ 8          │ 20.4   │ 93.1   │ 202    │ 4.4   │ 128         │ 269          │
+│ 34      │ 'memory search lexical'                        │ 'search' │ 2          │ 4.7    │ 85.6   │ 165    │ 3.2   │ 111         │ 214          │
+│ 35      │ 'memory search hybrid'                         │ 'search' │ 3          │ 4.7    │ 91.1   │ 166    │ 3     │ 115         │ 211          │
+│ 36      │ 'picker search'                                │ 'search' │ 2          │ 8.4    │ 16.3   │ 78     │ 2.5   │ 36          │ 116          │
+│ 37      │ 'mcp search_contacts'                          │ 'mcp'    │ 11         │ 4.7    │ 85.3   │ 311    │ 9     │ 157         │ 445          │
+│ 38      │ 'mcp get_contact'                              │ 'mcp'    │ 13         │ 3.5    │ 27     │ 216    │ 7.6   │ 88          │ 331          │
+│ 39      │ 'mcp who_do_i_know_at'                         │ 'mcp'    │ 10         │ 2.4    │ 26.3   │ 232    │ 8.2   │ 92          │ 354          │
+│ 40      │ 'mcp due_followups'                            │ 'mcp'    │ 11         │ 3.9    │ 28.6   │ 215    │ 7.5   │ 89          │ 329          │
+│ 41      │ 'mcp get_network_overview'                     │ 'mcp'    │ 17         │ 1.9    │ 55.9   │ 247    │ 7.6   │ 117         │ 360          │
+│ 42      │ 'mcp get_timeline'                             │ 'mcp'    │ 10         │ 1.6    │ 23.3   │ 172    │ 5.9   │ 71          │ 259          │
+│ 43      │ 'mcp find_path_to'                             │ 'mcp'    │ 14         │ 3.5    │ 70.3   │ 298    │ 9.1   │ 143         │ 434          │
+│ 44      │ 'ext me'                                       │ 'ext'    │ 5          │ 0.4    │ 12.1   │ 112    │ 4     │ 44          │ 172          │
+│ 45      │ 'ext search'                                   │ 'ext'    │ 3          │ 1.5    │ 8.2    │ 109    │ 4     │ 40          │ 168          │
+│ 46      │ 'ext resolve'                                  │ 'ext'    │ 5          │ 4      │ 22.2   │ 140    │ 4.7   │ 60          │ 210          │
+└─────────┴────────────────────────────────────────────────┴──────────┴────────────┴────────┴────────┴────────┴───────┴─────────────┴──────────────┘
+wrote .data/raw/baseline/static/server-ops-5000.json

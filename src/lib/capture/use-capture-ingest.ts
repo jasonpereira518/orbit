@@ -227,7 +227,7 @@ export function useCaptureIngest({
                 ? MISSING_AI_API_KEY_MESSAGE
                 : res.error;
           if (bgId) finishBackgroundJob(bgId, { status: "failed", error: message });
-          toast.error(message);
+          toast.failure({ error: message, ref: res.ref });
           return;
         }
         if (bgId) finishBackgroundJob(bgId, { status: "completed", resultMessage: opts.successMessage });

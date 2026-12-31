@@ -79,5 +79,7 @@ export type ContactResult =
   | {
       ok: false;
       message: string;
+      /** The code of the report behind a send that broke. Beside the words, never in them. */
+      ref?: string;
       fieldErrors?: Partial<Record<string, string>>;
     };

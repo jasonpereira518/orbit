@@ -1167,7 +1167,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           externalIdBase: `mcp:${args.externalId ?? `${args.contactId}:${Date.now()}`}`,
           type: args.interactionType,
           timestamp: args.occurredAt ? new Date(args.occurredAt) : new Date(),
-          participants: [{ name: contact.fullName, email: contact.email }],
+          participants: [{ contactId: contact.id, name: contact.fullName, email: contact.email }],
           notes: sanitizeAgentText(args.notes),
         },
       ]);

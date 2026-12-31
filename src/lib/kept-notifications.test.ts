@@ -129,3 +129,41 @@ describe("kept-notifications store", () => {
     assert.equal(store.getSnapshot().length, 1, "state still updates; just nobody is told");
   });
 });
+
+describe("rows read back from storage", () => {
+  /** Another tab's write is the way back in once the store has hydrated. */
+  function restore(rows: object[]) {
+    const off = store.subscribe(() => {});
+    env.data.set(STORAGE_KEY, JSON.stringify(rows.map((row) => ({ tone: "error", at: now, ...row }))));
+    env.window.dispatch("storage", { key: STORAGE_KEY });
+    off();
+    return new Map(store.getSnapshot().map((e) => [e.id, e]));
+  }
+
+  it("takes the code off an old row and splits it into two lines", () => {
+    const rows = restore([
+      { id: "coded", title: "Couldn’t save that — try again? (ref a1b2c3d4)" },
+      { id: "own", title: "Couldn’t merge Ada — Grace (ref a1b2c3d4)", description: "Nothing changed (ref a1b2c3d4)" },
+      { id: "undo", tone: "action", title: "Deleted — Ada" },
+    ]);
+    assert.equal(rows.get("coded")?.title, "Couldn’t save that");
+    assert.equal(rows.get("coded")?.description, "It may work if you try again");
+    assert.equal(rows.get("own")?.title, "Couldn’t merge Ada — Grace", "a caller's own second line: not split");
+    assert.equal(rows.get("own")?.description, "Nothing changed");
+    assert.equal(rows.get("undo")?.title, "Deleted — Ada", "only errors are rewritten");
+  });
+
+  it("links only to Orbit's own paths", () => {
+    const hrefs = ["/settings#settings-ai", "https://evil.example", "//evil.example", "/\\evil.example", "javascript:alert(1)", 5];
+    const rows = restore(hrefs.map((href, i) => ({ id: `h${i}`, title: `Row ${i}`, href })));
+    assert.deepEqual(
+      hrefs.map((_, i) => rows.get(`h${i}`)?.href),
+      ["/settings#settings-ai", undefined, undefined, undefined, undefined, undefined]
+    );
+  });
+
+  it("never stores a code on a new row either", () => {
+    mod.keepNotification({ id: "new", tone: "error", title: "Couldn’t tag that (ref a1b2c3d4)" });
+    assert.ok(!env.data.get(STORAGE_KEY)!.includes("a1b2c3d4"));
+  });
+});

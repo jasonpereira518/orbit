@@ -289,14 +289,16 @@ async function main() {
   });
   await db.insert(calendarEvents).values(ended("just-ended", 20));
   // Calendar sync logs the meeting itself: that must not count as a note.
-  await db.insert(interactions).values({
-    userId: USER,
-    contactId: ada.id,
-    interactionType: "meeting",
-    interactionDate: new Date(now - 50 * 60_000),
-    source: "google_calendar",
-  });
-  check("a meeting that just ended with no note is offered", (await lastUnloggedMeeting(USER, new Date(now)))?.title === "just-ended");
+  for (const source of ["google_calendar", "microsoft_calendar", "apple_calendar", "calendar_sync"]) {
+    await db.insert(interactions).values({
+      userId: USER,
+      contactId: ada.id,
+      interactionType: "meeting",
+      interactionDate: new Date(now - 50 * 60_000),
+      source,
+    });
+    check(`a meeting that just ended with no note is offered (${source})`, (await lastUnloggedMeeting(USER, new Date(now)))?.title === "just-ended");
+  }
   await db.insert(meetingSessions).values({ userId: USER, title: "x", status: "analyzed", calendarEventKey: "just-ended" });
   check("…not once it was recorded", (await lastUnloggedMeeting(USER, new Date(now))) === null);
   await db.insert(calendarEvents).values(ended("noted", 10));

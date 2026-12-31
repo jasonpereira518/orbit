@@ -67,6 +67,7 @@ import {
   disarmSync,
   markSyncResult,
   oldestDueAgeMs,
+  rearmExpiredTokenSyncs,
   type ClaimedConnection,
 } from "@/lib/provider-connections";
 import {
@@ -108,6 +109,7 @@ import {
   claimDueCalendarSubscriptions,
   syncCalendarSubscription,
 } from "@/lib/calendar-sync";
+import { runSettledPool } from "@/lib/async";
 import { ReauthRequiredError } from "@/lib/errors";
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
 import { runEventSyncPass } from "@/lib/events/sync";
@@ -168,25 +170,6 @@ export const CONNECTIONS_PER_RUN = 20;
 
 /** Connections synced in parallel. Each is a different user's calendar and ingest context. */
 export const SYNC_CONCURRENCY = 4;
-
-/**
- * Runs `worker` over `items` with at most `limit` in flight, settling every item — the
- * Promise.allSettled guarantee without starting all twenty at once. Never rejects.
- */
-export async function runSettledPool<T>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<void>
-): Promise<void> {
-  let next = 0;
-  const lanes = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
-    while (next < items.length) {
-      const item = items[next++];
-      await worker(item).catch(() => undefined);
-    }
-  });
-  await Promise.allSettled(lanes);
-}
 
 /** ICS feeds claimed per run. Cheaper than an API sync — one HTTP GET and a parse. */
 export const ICS_SUBSCRIPTIONS_PER_RUN = 10;
@@ -1405,6 +1388,7 @@ export async function runSyncPass(
   const deps = options.deps ?? DEFAULT_DEPS;
   const stats = emptyRunStats();
   const deadline = deadlineAfter(options.budgetMs ?? SYNC_TIME_BUDGET_MS);
+  await rearmExpiredTokenSyncs(now);
 
   // Google, Microsoft and Apple all claim in the same pass — the claim and result bookkeeping
   // are provider-agnostic, so each provider is just another claim+loop block below.

@@ -4,7 +4,6 @@ import {
   friendlyError,
   isQuietFailureMessage,
   isUserFacingError,
-  withReference,
 } from "@/lib/errors";
 import { scrubText } from "@/lib/sentry-scrub";
 
@@ -125,7 +124,7 @@ export function markDatabaseOutage(err: unknown): unknown {
   return err;
 }
 
-/** Report a caught error. Returns the reference to show the person (8 characters). */
+/** Report a caught error. Returns the reference that finds this report (8 characters). */
 export function reportError(err: unknown, ctx: ReportContext): string {
   const level: ReportLevel = ctx.level ?? "error";
   // 32 hex characters: a valid Sentry event id, whose first 8 are the reference.
@@ -153,21 +152,23 @@ export function reportError(err: unknown, ctx: ReportContext): string {
  * The message for a catch block that returns a failure as data.
  *
  * - A `UserFacingError` is Orbit's own words about something the person did: shown as is,
- *   not reported.
+ *   not reported. One thrown after its cause was reported keeps that report's code.
  * - A failure the person fixes themselves (no key, a refused key, a rate limit, offline):
  *   shown as is, not reported.
- * - Anything else is a fault: reported, and the message carries its reference.
+ * - Anything else is a fault: reported, and its reference comes back in `ref`, not in the words.
  */
 export function reportedFailure(
   err: unknown,
   fallback: string,
   ctx: ReportContext
 ): { error: string; ref: string | null } {
-  if (isUserFacingError(err) || isRateLimit(err)) return { error: (err as Error).message, ref: null };
+  if (isUserFacingError(err) || isRateLimit(err)) {
+    return { error: (err as Error).message, ref: (err as { ref?: string | null }).ref ?? null };
+  }
   const message = friendlyError(markDatabaseOutage(err), fallback);
   if (isQuietFailureMessage(message)) return { error: message, ref: null };
   const ref = reportError(err, { ...ctx, level: ctx.level ?? (message === fallback ? "error" : "warning") });
-  return { error: withReference(message, ref), ref };
+  return { error: message, ref };
 }
 
 /** For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`. */

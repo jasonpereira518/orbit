@@ -76,7 +76,8 @@ test("a contact can be edited, shows up in the export, and is gone after delete"
   await page.goto(profileUrl);
   await expect(page.getByRole("heading", { level: 1, name })).toHaveCount(0);
   await expect(page.getByText(company)).toHaveCount(0);
-  const after = await page.request.get("/api/export");
+  // Node closes a connection left idle for 6 seconds, about as long as the delete above takes. Asking just then gets ECONNRESET.
+  const after = await page.request.get("/api/export", { maxRetries: 1 });
   expect(after.status()).toBe(200);
   // The contact row is gone. Its company is a separate `companies` row and stays.
   const exportAfter = (await after.json()) as { categories: { contacts: { contacts: Array<{ full_name: string }> } } };

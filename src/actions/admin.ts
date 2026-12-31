@@ -14,10 +14,9 @@ import * as interestList from "@/lib/admin-interest-list";
 import * as adminFeedback from "@/lib/admin-feedback";
 import * as broadcast from "@/lib/broadcasts";
 import { recordAdminAction } from "@/lib/admin-operations";
-import { resolvePlan } from "@/lib/entitlements";
 import type { Plan } from "@/lib/plans/plan-config";
-import { setCompedPlan } from "@/lib/user-settings";
-import { grantLifetime, previewLifetime, revokeLifetime, type LifetimePreview } from "@/lib/admin-lifetime";
+import { grantLifetime, previewLifetime, revokeLifetime, setComp, type LifetimePreview } from "@/lib/admin-lifetime";
+import type { GrantSubscriptionResult } from "@/lib/subscription-management";
 import { setAccountKindAsAdmin, type AccountKind } from "@/lib/admin-account-kind";
 import { runOpsSweep } from "@/lib/ops-sweep";
 import { notifySlack } from "@/lib/ops-notify";
@@ -138,61 +137,19 @@ export type CompResult = {
   plan: Plan;
 };
 
-/**
- * Grant or revoke a comped plan.
- *
- * The audit write is deliberately awaited rather than deferred to `after()`: an unlogged
- * privileged mutation is worse than a slow one. `comped_plan` outranks every real billing
- * signal in `resolvePlan`, has no expiry, and no webhook will ever correct it — and
- * `updated_at` is bumped by a dozen unrelated writers, so this table is the only record
- * that the change happened.
- */
+/** Grant or revoke a comped plan; a grant sets a live subscription to end. Audited. */
 export async function setCompAction(input: {
   targetUserId: string;
   plan: "orbit" | "max" | null;
   reason: string;
-}): Promise<CompResult> {
+}): Promise<CompResult & { subscription: GrantSubscriptionResult }> {
   const adminUserId = await requireAdminUserId();
   const parsed = parseInput(setCompInputSchema, input, "admin.setCompAction");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   input = parsed.value;
-
-  const reason = input.reason.trim();
-  if (!reason) throw new Error("A reason is required.");
-  // Lifetime has its own audited path (grantLifetimeAction), which also ends a live
-  // subscription at its period end. A comp is Pro or Max only.
-  if (input.plan !== null && input.plan !== "orbit" && input.plan !== "max") {
-    throw new Error("Comp Pro or Max here; Lifetime has its own Grant action.");
-  }
-
-  const db = await getDb();
-  const before = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, input.targetUserId),
-    columns: { compedPlan: true },
-  });
-  if (!before) throw new Error("No such account.");
-
-  const row = await setCompedPlan(input.targetUserId, input.plan, {
-    note: reason,
-    adminUserId,
-  });
-
-  await recordAdminAction({
-    adminUserId,
-    action: input.plan ? "comp.grant" : "comp.revoke",
-    targetUserId: input.targetUserId,
-    detail: { from: before.compedPlan ?? null, to: input.plan },
-    reason,
-  });
-
-  revalidatePath("/admin");
-  revalidatePath("/admin/users");
-  revalidatePath(`/admin/users/${input.targetUserId}`);
-  revalidatePath("/admin/billing");
-
-  // Resolved from the returned row, NOT from getEntitlements(): that helper is a React
-  // cache() memo and may still hold the pre-write value within this same request.
-  return { ok: true, plan: resolvePlan(row).plan };
+  const result = await setComp(adminUserId, input);
+  revalidateAccount(input.targetUserId);
+  return result;
 }
 
 /**
@@ -233,7 +190,7 @@ export async function previewLifetimeAction(targetUserId: string): Promise<Lifet
 export async function grantLifetimeAction(input: {
   targetUserId: string;
   reason: string;
-}): Promise<{ ok: true; subscription: "scheduled" | "none" | "error" }> {
+}): Promise<{ ok: true; subscription: GrantSubscriptionResult }> {
   const adminUserId = await requireAdminUserId();
   const parsed = parseInput(grantLifetimeInputSchema, input, "admin.grantLifetimeAction");
   if (!parsed.ok) throw new UserFacingError(parsed.error);

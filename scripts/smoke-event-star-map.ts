@@ -12,6 +12,7 @@
 import React from "react";
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { EventCard } from "../src/components/events/event-card";
 import { EventStarMap } from "../src/components/events/event-star-map";
 import { contrastRatio, hslToHex } from "../src/lib/contrast";
@@ -175,7 +176,9 @@ function main() {
       role: "attended" as const, source: "manual" as const, themeColor: "#7c3aed", discoveredVia: null, rsvpStatus: null,
       attendeeCount: 42, connectedCount: 11,
     };
-    const card = (coverImageUrl: string | null) => renderToStaticMarkup(React.createElement(EventCard, { event: { ...event, coverImageUrl } }));
+    const card = (coverImageUrl: string | null) =>
+      // Under a router, as on every page: the card's link prefetches through one.
+      renderToStaticMarkup(React.createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance }, React.createElement(EventCard, { event: { ...event, coverImageUrl } })));
     check("no photo: a star map", card(null).includes("data-star-map"));
     check("a photo: the photo, and no star map", card("https://img.test/a.jpg").includes("https://img.test/a.jpg") && !card("https://img.test/a.jpg").includes("data-star-map"));
   }

@@ -144,6 +144,24 @@ function subscriptionIsLive(row: BillingColumns, now: Date) {
 }
 
 /**
+ * The Stripe customer behind a subscription that is still running, or null. Asked instead of the
+ * plan's `source` wherever someone manages what they pay: a granted plan or Lifetime outranks the
+ * subscription, but does not stop Stripe charging for it.
+ */
+export async function billedCustomerId(userId: string): Promise<string | null> {
+  const row = await ensureUserSettings(userId);
+  return subscriptionIsLive(row, new Date()) ? row.stripeCustomerId?.trim() || null : null;
+}
+
+/**
+ * Whether Stripe will charge this account again. Not the same as `subscriptionIsLive`: one that
+ * Stripe ended early keeps its plan until the paid days run out, with nothing left to manage.
+ */
+export function isStillBilled(row: BillingColumns & { stripeCustomerId?: string | null }, now = new Date()): boolean {
+  return Boolean(row.stripeCustomerId?.trim()) && row.subscriptionStatus !== "canceled" && subscriptionIsLive(row, now);
+}
+
+/**
  * Precedence: comp > lifetime > subscription > free.
  *
  * Comp wins outright so a manually granted account is never downgraded by stale billing

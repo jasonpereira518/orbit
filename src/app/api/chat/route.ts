@@ -559,7 +559,8 @@ export async function POST(request: Request) {
         trackChatAnswerFailed(userId, threadId, err);
         // The status line is already sent, so this reaches the client as an event. Report it:
         // a mid-stream failure used to leave no trace outside the person's screen.
-        send({ type: "error", message: reportedFailure(err, TOAST_COPY.chatFailed, { where: "route.chat.stream", userId }).error });
+        const failure = reportedFailure(err, TOAST_COPY.chatFailed, { where: "route.chat.stream", userId });
+        send({ type: "error", message: failure.error, ref: failure.ref });
       } finally {
         turnFinished = true;
         clearInterval(stopPoll);

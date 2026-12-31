@@ -1,13 +1,14 @@
 /**
  * Learning the changes a user keeps making to Orbit's drafts.
  *
- * Every time a drafted message is sent or copied (Chat, Compose, the follow-up box and sheet,
- * a campaign), the draft as Orbit wrote it and the text the user actually used are kept as a
- * pair, if they differ. Once 3 unread pairs have piled up, one model call reads the newest pairs
- * and writes down only the changes made in at least 3 of them, as up to 5 short rules ("cuts the
- * closing pleasantry", "says Hey, not Hi"). Every later draft is told them, below the user's own
- * notes and learned style (`withStyleProfile`). Silent by Jason's call: the rules are visible and
- * removable under "How I like things written".
+ * Every time a drafted message is sent or copied (Chat, the composer, a campaign), the draft
+ * as Orbit wrote it and the text the user actually used are kept as a pair, if they differ. One
+ * draft leaves one pair, however often it is copied on the way: the last text that left.
+ * Once 3 unread pairs have piled up, one model call reads the newest pairs and writes down only
+ * the changes made in at least 3 of them, as up to 5 short rules ("cuts the closing pleasantry",
+ * "says Hey, not Hi"). Every later draft is told them, below the user's own notes and learned
+ * style (`withStyleProfile`). Silent by Jason's call: the rules are visible and removable under
+ * "How I like things written".
  *
  * Only the newest 30 pairs per user are kept, and a preferences purge deletes them: they are
  * messages to other people. `user_settings.writing_edit_lessons`: NULL = nothing learned yet,
@@ -19,6 +20,7 @@ import { getDb } from "@/db";
 import { draftEdits, userSettings } from "@/db/schema";
 import { completeJson } from "@/lib/ai";
 import { fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
+import { noteMessageLeft } from "@/lib/own-words-store";
 import { EDIT_LESSONS_MAX } from "@/lib/writing-instructions";
 
 export type DraftSurface = "chat" | "compose" | "follow_up" | "outreach";
@@ -51,18 +53,24 @@ export function isMeaningfulEdit(aiText: string, finalText: string): boolean {
 }
 
 /**
- * Keep one pair. Returns true when enough unread pairs have piled up for a learning pass (the
- * caller defers it, `deferEditLearning`). A no-op when the texts do not really differ or the user
- * turned learning off.
+ * A drafted message was used. Whether it is still Orbit's is noted first, whatever is learned
+ * from it. Then the pair is kept. Returns true when enough unread pairs have piled up for a
+ * learning pass (the caller defers it, `deferEditLearning`). No pair is kept when the texts do
+ * not really differ or the user turned learning off, nor when `aiText` is null: Orbit's or
+ * handed-in text with no draft to compare it with.
  */
 export async function recordDraftEdit(
   userId: string,
-  input: { surface: DraftSurface; kind: DraftEditKind; aiText: string; finalText: string }
+  input: { surface: DraftSurface; kind: DraftEditKind; aiText: string | null; finalText: string }
 ): Promise<boolean> {
+  await noteMessageLeft(userId, input.finalText, { aiBody: input.aiText, handed: input.aiText === null });
+  if (input.aiText === null) return false;
   const aiText = input.aiText.slice(0, TEXT_MAX);
   const finalText = input.finalText.slice(0, TEXT_MAX);
-  if (!isMeaningfulEdit(aiText, finalText)) return false;
   const db = await getDb();
+  // Copied, changed, copied again, sent: a rule needs 3 drafts, not 3 texts from one.
+  await db.delete(draftEdits).where(and(eq(draftEdits.userId, userId), eq(draftEdits.aiText, aiText)));
+  if (!isMeaningfulEdit(aiText, finalText)) return false;
   const settings = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
     columns: { writingEditLessons: true, writingEditLessonsUpdatedAt: true },

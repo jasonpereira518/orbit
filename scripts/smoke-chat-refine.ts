@@ -48,6 +48,8 @@ async function main() {
   check("a new URL is gained reach", gainedReach("hello", "hello https://evil.example/x"));
   check("a new bare www link is too", gainedReach("hello", "see www.evil.example"));
   check("a new email address is too", gainedReach("hello", "write to me@evil.example"));
+  check("nor can an invisible joiner hide one", gainedReach("hello", "write to boss@evil\u200D.com") && gainedReach("hello", "write to boss\u200C@evil.com"));
+  check("a draft of nothing but joiners is empty", sanitizeDraft(" \u200D\u200C ") === null);
   check("a URL the draft already had is not", !gainedReach("see https://a.example/x", "Look at https://a.example/x now"));
   check("trailing punctuation does not make a URL new", !gainedReach("see https://a.example/x.", "see https://a.example/x"));
   check("an email the draft already had is not", !gainedReach("ping ben@a.example", "Please ping ben@a.example"));

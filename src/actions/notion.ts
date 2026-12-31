@@ -59,7 +59,7 @@ export async function startNotionConnect(returnTo?: string | null): Promise<Acti
   return asActionResult(async () => {
     // Said plainly, not as "couldn't reach Notion": the fix is on this server, not at Notion.
     if (!process.env.NOTION_CLIENT_ID || !process.env.NOTION_CLIENT_SECRET) {
-      throw new UserFacingError("Notion isn’t set up on this server yet: add NOTION_CLIENT_ID and NOTION_CLIENT_SECRET");
+      throw new UserFacingError("Notion isn’t ready to connect yet — it needs setting up on Orbit’s side");
     }
     const url = buildAuthorizeUrl("notion", {
       userId,

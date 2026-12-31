@@ -8,7 +8,9 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, reminders } from "@/db/schema";
+import type { Written } from "@/lib/compose-text";
 import { deleteInteractionForUser, logInteractionForUser } from "@/lib/contact-writes";
+import { noteMessageLeft } from "@/lib/own-words-store";
 import {
   markContactReachedOutForUser,
   undoContactReachedOutForUser,
@@ -37,7 +39,7 @@ export type TouchSnapshot = {
 export async function completeTouchForUser(
   userId: string,
   contactId: string,
-  { channel, notes }: { channel: FollowUpTouchChannel; notes?: string }
+  { channel, notes, written }: { channel: FollowUpTouchChannel; notes?: string; written?: Written }
 ): Promise<{ remindersClosed: number; snapshot: TouchSnapshot }> {
   const db = await getDb();
   // Read before logging overwrites it. No such contact: `logInteractionForUser` refuses below.
@@ -45,6 +47,8 @@ export async function completeTouchForUser(
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { lastInteractionAt: true },
   });
+  // Chat logs "you talked today" with no text, so there is nothing to judge.
+  const ownWords = notes ? await noteMessageLeft(userId, notes, written) : false;
   // Stamped before the touch is logged, so the card's acted_at never postdates it.
   const at = new Date();
   const logged = await logInteractionForUser(
@@ -72,6 +76,7 @@ export async function completeTouchForUser(
       // `@/lib/awaiting-reply`.
       direction: "out",
       rawNotes: notes,
+      ownWords,
       aiSummary:
         channel === "email"
           ? "Sent follow-up email"

@@ -42,12 +42,15 @@ import {
  * trap `experienceExists` in `@/lib/hybrid-search` documents. Without a `userId` (the
  * cross-user cron query) correlation is all there is, and that query runs once a day.
  */
+/** Whether interaction `i` has any text to quote. Whitespace is as empty as nothing. */
+const HAS_TEXT = sql`coalesce(nullif(i.raw_notes, ''), i.ai_summary, '') ~ '[^[:space:]]'`;
+
 function staleInteractions(userId?: string) {
   const outer = userId ? sql`and i.user_id = ${userId}` : sql``;
   const inner = userId ? sql`m.user_id = ${userId}` : sql`m.user_id = i.user_id`;
   return sql`
     from interactions i
-    where (coalesce(i.raw_notes, '') <> '' or coalesce(i.ai_summary, '') <> '')
+    where ${HAS_TEXT}
       ${outer}
       and not exists (
         select 1 from memory_chunks m
@@ -150,10 +153,13 @@ function prepareClaimedInteraction(row: IndexableInteraction) {
   return { drafts, sourceHash };
 }
 
-/** Index one claimed row. Returns the number of chunks written, or 0 for a row with nothing to index. */
+/**
+ * Index one claimed row. Returns the number of chunks written. A row with nothing to index still
+ * goes through, and writes 0: its text may have just been cleared, and the write is what drops
+ * the passages quoting it.
+ */
 async function indexClaimedInteraction(userId: string, row: IndexableInteraction): Promise<number> {
   const { drafts, sourceHash } = prepareClaimedInteraction(row);
-  if (!drafts.length) return 0;
   const result = await syncMemoryChunks(userId, {
     sourceKind: "interaction",
     sourceId: row.id,
@@ -289,6 +295,10 @@ export async function backfillMemoryChunks(
     }
   }
 
+  await pruneOrphanedMemoryChunks(userId).catch((err) =>
+    console.warn("[memory-backfill] could not drop passages whose note is gone", err)
+  );
+
   // The user's mail, indexed alongside their notes (see `@/lib/email-intel/search-index`). Never
   // allowed to cost the notes their sweep: it runs after them, and a failure is only a warning.
   const emailEvents = await indexEmailEventsForUser(userId, { reconcile: true })
@@ -315,19 +325,21 @@ export async function pendingMemorySourceCount(userId: string): Promise<number> 
  *
  * The cron used to pick users by `contacts.embedding_stale_at` alone, so an account whose
  * only pending work was passages — every existing account, on the day this ships — would
- * never have been swept unless it happened to import something. Two sources, both bounded:
+ * never have been swept unless it happened to import something. The sources, all bounded:
  * chunks awaiting an embedding (served by the partial pending index, cheap), and
  * interactions whose passages are missing or stale (an anti-join over interactions; this one scans, and
  * once history is indexed it scans to find nothing, which at Orbit's size is a fraction of a
- * second a day and is the price of not needing a flag column to keep in sync).
+ * second a day and is the price of not needing a flag column to keep in sync). The same scan
+ * from the other side finds passages whose note is gone or empty.
  */
 export async function usersWithPendingMemoryWork(
   limit: number,
   canEmbed: (userId: string) => Promise<boolean>
 ): Promise<string[]> {
   const db = await getDb();
-  const [unindexed, unembedded, emailUsers] = await Promise.all([
+  const [unindexed, orphaned, unembedded, emailUsers] = await Promise.all([
     db.execute(sql`select distinct i.user_id ${staleInteractions()} limit ${limit}`),
+    db.execute(sql`select distinct m.user_id ${orphanedChunks()} limit ${limit}`),
     // Over-fetched, because some of these will be filtered out below.
     db.execute(sql`
       select distinct m.user_id from memory_chunks m
@@ -338,7 +350,7 @@ export async function usersWithPendingMemoryWork(
     usersWithPendingEmailEventWork(limit).catch(() => [] as string[]),
   ]);
 
-  const picked = new Set(rowsOf<{ user_id: string }>(unindexed).map((r) => r.user_id));
+  const picked = new Set([unindexed, orphaned].flatMap((res) => rowsOf<{ user_id: string }>(res).map((r) => r.user_id)));
   for (const userId of emailUsers) {
     if (picked.size >= limit) break;
     picked.add(userId);
@@ -353,8 +365,23 @@ export async function usersWithPendingMemoryWork(
   return [...picked].slice(0, limit);
 }
 
+/** Passages of an interaction that is gone or has no text left. `userId` as in `staleInteractions`. */
+function orphanedChunks(userId?: string) {
+  const outer = userId ? sql`and m.user_id = ${userId}` : sql``;
+  const inner = userId ? sql`i.user_id = ${userId}` : sql`i.user_id = m.user_id`;
+  return sql`
+    from memory_chunks m
+    where m.source_kind = 'interaction'
+      ${outer}
+      and not exists (
+        select 1 from interactions i where i.id = m.source_id and ${inner} and ${HAS_TEXT}
+      )
+  `;
+}
+
 /**
- * Drop chunks whose interaction is gone.
+ * Drop chunks whose interaction is gone, or whose text was cleared: the sweep only claims rows
+ * with text, so it never comes back for those. The sweep calls this on every pass.
  *
  * `memory_chunks.contact_id` cascades, so deleting a contact takes their passages with them.
  * A deleted INTERACTION does not cascade — `source_id` is a plain uuid, deliberately, so the
@@ -368,15 +395,7 @@ export async function pruneOrphanedMemoryChunks(userId: string): Promise<number>
   // uniformly available across neon-http and PGlite, and guessing it from an empty result
   // set would report zero deletions every time.
   const removed = rowsOf<{ id: string }>(
-    await db.execute(sql`
-      delete from memory_chunks m
-       where m.user_id = ${userId}
-         and m.source_kind = 'interaction'
-         and not exists (
-           select 1 from interactions i where i.id = m.source_id and i.user_id = ${userId}
-         )
-      returning m.id
-    `)
+    await db.execute(sql`delete ${orphanedChunks(userId)} returning m.id`)
   );
   return removed.length;
 }

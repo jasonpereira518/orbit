@@ -431,6 +431,37 @@ async function main() {
   check("another user's invite is invisible", otherCtx === null);
   check("a guest's RSVP reaches the event view", partyCtx ? eventView(partyCtx.event, "UTC").attendees[0]?.response === "tentative" : false);
 
+  // --- a meeting they said no to ---------------------------------------------------------------
+  {
+    const [lee] = await db.insert(contacts).values({ userId: OTHER, fullName: "Lee Park", email: "lee@acme.io" }).returning();
+    const [cal] = await db.insert(calendarSources).values({ userId: OTHER, provider: "google", connectionId: randomUUID(), calendarId: "primary" }).returning();
+    const at = new Date(Math.ceil((now + 3_600_000) / 60_000) * 60_000);
+    const meet = (key: string, startAt: Date, selfResponse: string | null) => ({
+      userId: OTHER,
+      sourceId: cal.id,
+      providerEventId: key,
+      title: `Lee sync ${key}`,
+      startAt,
+      endAt: new Date(startAt.getTime() + 30 * 60_000),
+      attendees: [{ name: "Lee Park", email: "lee@acme.io", contactId: lee.id }],
+      attendeeCount: 1,
+      selfResponse,
+    });
+    const [no] = await db.insert(calendarEvents).values(meet("declined", at, "declined")).returning();
+    const pick = async (sel: Parameters<typeof getMeetingContext>[1]) => (await getMeetingContext(OTHER, sel, new Date(now)))?.event.providerEventId ?? null;
+    check("a declined meeting is not the next one", (await pick({})) === null, String(await pick({})));
+    check("asked for by its words, it is still found", (await pick({ query: "lee sync" })) === "declined");
+    const nextWeek = new Date(at.getTime() + 7 * 86_400_000);
+    const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit" }).format(at);
+    await db.insert(calendarEvents).values([meet("next-week", nextWeek, "accepted")]);
+    check("a time means the soonest day with a meeting then, not one they accepted next week", (await pick({ time })) === "declined", String(await pick({ time })));
+    await db.insert(calendarEvents).values([meet("going", at, "accepted"), meet("later", new Date(at.getTime() + 3_600_000), null)]);
+    check("the next one is the meeting they are going to", (await pick({})) === "going", String(await pick({})));
+    check("words that fit both find the one they are going to", (await pick({ query: "lee sync" })) === "going", String(await pick({ query: "lee sync" })));
+    check("so does a time both start at", (await pick({ time })) === "going", String(await pick({ time })));
+    check("opened by id, the declined one opens", (await pick({ eventId: no.id })) === "declined");
+  }
+
   if (failures) {
     console.error(`\nsmoke-meeting-prep: ${failures} failure(s)`);
     process.exit(1);
