@@ -32,7 +32,6 @@ import {
   type LearnedBrand,
 } from "@/lib/brand-colors";
 import { publicEmailDomain } from "@/lib/closeness-evidence";
-import { encodeImage, UndecodableImageError } from "@/lib/image-encoder";
 import { reportError } from "@/lib/report-error";
 import {
   KIND_DESCRIPTION,
@@ -92,6 +91,8 @@ const HUE_BINS = 24;
  * about the icon, and must not be taken for "no color".
  */
 export async function extractBrandHex(image: Buffer): Promise<string | null> {
+  // Loaded here, not at the top: the app layout imports this file, and no page needs the encoder.
+  const { encodeImage, UndecodableImageError } = await import("@/lib/image-encoder");
   let data: Buffer;
   try {
     data = await encodeImage(image, "icon", AbortSignal.timeout(FETCH_TIMEOUT_MS));
