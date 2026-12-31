@@ -4,15 +4,19 @@
  *
  * `user_settings.last_active_at` cannot answer that, because `ensureUserSettings` stamps it for
  * background jobs too. "It's been a while" emails are sent from `last_used_at`, so call this
- * only where the person is the one asking, never from a sync, a cron job or an API key.
+ * only where the person is the one asking, never from a sync, a cron job or the REST API.
  *
  * Like `presence.ts`, this imports nothing that reaches `next/server`.
  */
 import { and, eq, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
+import { reportError } from "@/lib/report-error";
 
 const OWN_USE_THROTTLE_MS = 15 * 60 * 1000;
+/** While the database is down every request that stamps fails, and one line an hour says so. */
+const REPORT_EVERY_MS = 60 * 60 * 1000;
+let lastReport = Number.NEGATIVE_INFINITY;
 
 /**
  * Stamp `last_used_at`, at most once per account every 15 minutes.
@@ -43,7 +47,13 @@ export async function stampOwnUse(
           )
         )
       );
-  } catch {
-    // A usage stamp is never worth failing a request over.
+  } catch (err) {
+    // A usage stamp is never worth failing a request over. But "it's been a while" emails are sent
+    // from it, so stamps that stop being written must not go unseen.
+    if (now.getTime() - lastReport < REPORT_EVERY_MS) return;
+    lastReport = now.getTime();
+    // Its own message can quote the whole row.
+    const kind = err instanceof Error ? err.constructor.name : typeof err;
+    reportError(new Error(`When someone last used Orbit could not be saved (${kind}).`), { where: "own-use.stamp" });
   }
 }

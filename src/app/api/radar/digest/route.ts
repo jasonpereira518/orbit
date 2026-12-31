@@ -1,14 +1,14 @@
 /**
  * Radar's Monday email (`src/lib/radar/digest.ts`).
  *
- * Driven by QStash (scripts/qstash-schedules.ts) at :13 every hour of Sunday and Monday
+ * Started by the tick (src/lib/schedules.ts) at :00 every hour of Sunday and Monday
  * UTC, which covers every zone's Monday 06:00–09:00. Each run sends to the people whose
  * Monday morning it is now; the engine's claim on the week makes a second run in the same window a no-op for
  * everyone already sent. A run that runs out of time posts back to itself once more; anyone
  * left after that is picked up by the next hour's run, still inside their window.
  *
  * Stands down while `page.radar` is hidden or still coming soon, so an unreleased Radar sends
- * nobody nothing, and while Resend is not configured, before claiming anyone, so no email is
+ * nobody anything, and while Resend is not configured, before claiming anyone, so no email is
  * claimed, refused and logged when none could go out.
  *
  * `POST` because it mutates. Route Handlers are uncached by default and `POST` can never be

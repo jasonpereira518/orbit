@@ -205,6 +205,10 @@ Or GitHub → Actions → the workflow → **Enable workflow**, then **Run workf
 | `ai.managed_spend_spike` / `ai.managed_runway` | Managed spend is spiking, or outrunning subscription revenue (expected while Free usage dominates — the pool alert is the one to act on). `/admin/billing/costs` → "On Orbit's AI keys". Lower `monthlyCredits` in `src/lib/plans/plan-config.ts`, pause from `/admin/billing`, or in an emergency set `ORBIT_MANAGED_AI=off` and redeploy. |
 | `ai.managed_cap_hit` | Info: accounts used their whole monthly allowance. A rising count means the cap is too tight for real use. |
 
+## Someone gets no email from Orbit
+
+A permanent bounce or a spam report stops Orbit's own emails to that address for good (`mail_blocked_addresses`, one-way hashes only); a new address on the account clears it for the person. There is no admin action to lift a block yet, and Resend keeps its own suppression list, which would need clearing too.
+
 ## Radar: switches
 
 Radar (`src/lib/radar/`) is the "who to reach out to" list and its

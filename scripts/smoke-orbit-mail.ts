@@ -638,7 +638,8 @@ async function runsThatDie() {
   }
 
   const nextDay = (time: string) => new Date(`2031-03-04T${time}:00Z`);
-  // Refused since yesterday and taken back by another run that then let go: nobody was told.
+  // A run has had this one since yesterday, and Resend turns it down between the second run's claim
+  // and its look. The key is too old to try again, but nobody was told.
   const old = await claim("credits", at("10:00"));
   if (typeof old === "string") throw new Error(`could not claim: ${old}`);
   const [seen] = await Promise.all([claim("credits", nextDay("10:01")), markFailed(old.id, true)]);

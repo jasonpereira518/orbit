@@ -45,7 +45,11 @@ export type MailSkip =
   | "already_sent"
   /** Another run has it. */
   | "in_hand"
-  /** Group 1 only: another email from it has gone today, by the person's own clock. */
+  /**
+   * Group 1 only: another email from it has today, by the person's own clock. It was sent, or may
+   * have gone out, or another run has it, or had it and died. One that Resend refused, or that had
+   * nothing left to say, gives the day back.
+   */
   | "day_taken"
   | "not_true";
 
@@ -66,7 +70,14 @@ export type MailJob = {
   build: (link: MailLink) => Promise<BuiltMail | null>;
 };
 
-export type Mailer = { send(job: MailJob): Promise<MailOutcome> };
+export type Mailer = {
+  /**
+   * Never throws. Call it for one email at a time: each is claimed and written before it waits in
+   * line for Resend, so many at once would wait with their claims already running. A claim older
+   * than ten minutes looks like a run that died, and what was written may no longer be true.
+   */
+  send(job: MailJob): Promise<MailOutcome>;
+};
 
 /** from: whose side it failed on. */
 export type MailReport = (failure: {

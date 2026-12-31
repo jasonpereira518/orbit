@@ -1265,6 +1265,7 @@ export const orbitEmails = pgTable(
     status: text("status").$type<"sending" | "retrying" | "sent" | "refused" | "unclear">().default("sending").notNull(),
     refusals: integer("refusals").default(0).notNull(),
     resendId: text("resend_id"),
+    /** When the key in use was first claimed: a refused email gets a new key, and this starts again. */
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }).defaultNow().notNull(),
     sentAt: timestamp("sent_at", { withTimezone: true }),

@@ -13,7 +13,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { createRequire } from "node:module";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { userSettings } from "../src/db/schema";
 import { checker } from "./smoke/check";
@@ -139,18 +139,33 @@ run(async () => {
     t.check("written again after 15 minutes", (await lastUsed(THROTTLE))?.getTime() === later(15).getTime());
     t.check("updated_at is left alone", (await row(THROTTLE))!.updatedAt.getTime() === updatedAt);
 
-    const update = db.update;
-    db.update = (() => {
-      throw new Error("database unavailable (smoke stub)");
-    }) as typeof db.update;
-    try {
-      let threw = false;
-      await stampOwnUse(THROTTLE, null, later(60)).catch(() => {
+    // A real failure, not a stubbed `db`: outside production `getDb()` hands out a new one each time.
+    await db.execute(sql`ALTER TABLE user_settings RENAME COLUMN last_used_at TO last_used_at_away`);
+    const log = console.error;
+    const reports: string[] = [];
+    console.error = (...args: unknown[]) => void reports.push(args.map(String).join(" "));
+    let threw = false;
+    const failAt = (minutes: number) =>
+      stampOwnUse(THROTTLE, null, later(minutes)).catch(() => {
         threw = true;
       });
+    try {
+      await failAt(60);
+      await failAt(61);
+      await failAt(119);
+      const inAnHour = reports.length;
+      await failAt(120);
+      console.error = log;
       t.check("a database error never reaches the caller", !threw);
+      t.check("it is reported, at most once an hour", inAnHour === 1 && reports.length === 2, reports.join("\n"));
+      t.check(
+        "in fixed words and the error's class, naming nobody",
+        reports.length > 0 && reports.every((line) => line.includes("(DrizzleQueryError)") && !line.includes("last_used_at") && !line.includes(THROTTLE)),
+        reports.join("\n")
+      );
     } finally {
-      db.update = update;
+      console.error = log;
+      await db.execute(sql`ALTER TABLE user_settings RENAME COLUMN last_used_at_away TO last_used_at`);
     }
   } finally {
     await purgeUsers(db, ALL);

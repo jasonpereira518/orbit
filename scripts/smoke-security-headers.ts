@@ -8,7 +8,8 @@
  *
  * Pure: no network, no database. Run: npx tsx scripts/smoke-security-headers.ts
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { buildSecurityHeaders, clerkFrontendApiHost } from "../src/lib/security-headers";
 
 let failures = 0;
@@ -84,6 +85,12 @@ function main() {
   // Listed in both answers of `headers()`: with a waitlist domain and without one.
   check("that rule is sent with and without a waitlist domain", (config.match(/(?<!const )\bmailFontAccess\b/g) ?? []).length === 2);
   check("only that one file is opened to other origins", (config.match(/Access-Control-Allow-Origin/g) ?? []).length === 1);
+  const mailPictures = config.match(/"(\/brand\/:file[^"]*)",[^\]]*\]\.map\(\(source\) => \(\{ source, headers: \[\{ key: "Cache-Control"/)?.[1];
+  const cached = mailPictures ? getPathMatch(mailPictures.replaceAll("\\\\", "\\")) : () => false;
+  const brand = readdirSync("public/brand");
+  // A cached file must change its name to change, so only those with a number in it are.
+  check("the emails' pictures are cached, and every one has a version in its name",
+    brand.filter((f) => f.startsWith("mail-")).length === 2 && brand.every((f) => Boolean(cached(`/brand/${f}`)) === /^mail-.*-\d+\.\w+$/.test(f)), mailPictures ?? "no rule");
   // `same-origin` here would leave every picture in a mail app broken.
   check("nothing keeps other origins from loading Orbit's pictures",
     ![config, readFileSync("src/lib/security-headers.ts", "utf8")].some((s) => s.includes("Cross-Origin-Resource-Policy")));
