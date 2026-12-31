@@ -149,7 +149,7 @@ export async function ingestCaptureMedia(rawInput: {
     // Data, not a throw — so never stripped in production. See `friendlyError`.
     return {
       ok: false as const,
-      error: await actionFailure(err, TOAST_COPY.fileReadFailed, "capture.ingest-capture-media"),
+      ...(await actionFailure(err, TOAST_COPY.fileReadFailed, "capture.ingest-capture-media")),
     };
   }
 }
@@ -195,7 +195,7 @@ export async function parseBulkCaptureNotes(
     // raw text such as "Failed to parse AI JSON: {…" in front of the person verbatim.
     return {
       ok: false as const,
-      error: await actionFailure(err, TOAST_COPY.notesReadFailed, "capture.parse-bulk-capture-notes"),
+      ...(await actionFailure(err, TOAST_COPY.notesReadFailed, "capture.parse-bulk-capture-notes")),
     };
   }
 }

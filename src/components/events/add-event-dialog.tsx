@@ -75,14 +75,14 @@ export function AddEventDialog() {
         // it with the page's own title, which is the whole point of pasting a link.
         const created = await createEvent({ title: url ? UNTITLED_EVENT : value, url, startsAt: sendDate });
         if (!created.ok) {
-          toast.error(created.error);
+          toast.failure(created);
           return;
         }
         const { id } = created.value;
         if (url) {
           // Awaited so the user lands on a page that already has its title and cover.
           const result = await enrichEventFromUrl(id, url);
-          if (!result.ok && result.error) toast.error(result.error);
+          if (!result.ok && result.error) toast.failure({ error: result.error });
         }
         setOpen(false);
         reset();

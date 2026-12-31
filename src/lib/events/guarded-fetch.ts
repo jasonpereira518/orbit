@@ -81,6 +81,17 @@ export class EventPageError extends Error {
   }
 }
 
+/**
+ * The words for a person. "That page returned 500." means nothing to them, but
+ * `calendar-sync.ts` and `from-ics-feed.ts` read the status out of it, so the error keeps its
+ * message and the places that show it, or keep it to be shown, ask here instead.
+ */
+export function eventPageWords(err: EventPageError): string {
+  if (err.code === "http_error") return "That page didn’t open — check the link and try again";
+  if (err.code === "too_large") return "That page is too big to read";
+  return err.message;
+}
+
 export type FetchPageDeps = { fetch: typeof fetch };
 
 export type GuardedFetchOptions = {

@@ -399,14 +399,14 @@ export function FeedbackPanel({
       if (!result.ok) {
         // The panel stays open and nothing is cleared: whatever went wrong, the words are
         // still the person's and they should not have to retype them.
-        toast.error(result.message);
+        toast.error(result.message, { report: false });
         return;
       }
       // No toast here. The thank-you is raised by the widget once the window has finished
       // collapsing, so the two do not talk over each other — see `clearDraft`.
       onSent();
     } catch {
-      toast.error("That didn’t send — try again in a moment");
+      toast.error("That didn’t send — try again in a moment", { report: false });
     } finally {
       setSending(false);
     }
