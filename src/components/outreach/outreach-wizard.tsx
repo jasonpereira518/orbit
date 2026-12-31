@@ -379,7 +379,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
         });
         const res = await searchProspects(campaignId);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         const result = res.value;

@@ -45,8 +45,8 @@ export function ImportJobWatcher() {
     } else if (job.status === "failed") {
       // `job.error` is whatever the background runner stored, which can be raw — unless
       // `job.userFacingError` says it was already written to be read (see `failureText`).
-      toast.error(
-        failureText(job.error, job.userFacingError, TOAST_COPY.importFailed),
+      toast.failure(
+        { error: failureText(job.error, job.userFacingError, TOAST_COPY.importFailed), ref: job.ref },
         { id: toastId },
       );
     }

@@ -154,6 +154,7 @@ async function main() {
   await runJob(id);
   let cs = await contactsOf();
   check("stale pin: new contact created", cs.length === 1 && cs[0].fullName === "Zed Quinn", JSON.stringify(cs.map((c) => c.fullName)));
+  check("met at the first message, last spoken to at the newest", cs[0].dateMet?.toISOString() === S1.startAt && cs[0].lastInteractionAt?.toISOString() === S2.endAt, JSON.stringify([cs[0].dateMet, cs[0].lastInteractionAt]));
   ints = await interactionsOf();
   check("stale pin: ghost id never written", ints.length === 2 && ints.every((i) => i.contactId === cs[0].id));
   const tagNames = (

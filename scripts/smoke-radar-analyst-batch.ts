@@ -220,6 +220,19 @@ run(async () => {
 
     const [drafted2] = await db.select().from(recommendations).where(eq(recommendations.id, rec2.id));
     t.check("scrubs secrets from batch draft body", Boolean(drafted2?.draft?.body) && !drafted2!.draft!.body.includes("sk-ant-api03"));
+    t.check("an email draft stores its subject", drafted2?.draft?.subject === "Quick update", JSON.stringify(drafted2?.draft));
+
+    await applyRadarDraftBatch(
+      USER,
+      {
+        version: 1,
+        items: [{ customId: "d_0", recommendationId: rec2.id, contactId: c2.id, contactName: c2.fullName, kind: "reach_out", channel: "linkedin", email: false, inputsHash: "hash-reach-2" }],
+      },
+      [{ customId: "d_0", text: JSON.stringify({ purpose: "Share seed update", subject: "Quick update", body: "Hi there." }), error: null, usage: { inputTokens: 1, outputTokens: 1 } }],
+      NOW
+    );
+    const [onLinkedIn] = await db.select().from(recommendations).where(eq(recommendations.id, rec2.id));
+    t.check("a LinkedIn draft stores no subject", onLinkedIn?.draft?.body === "Hi there." && !("subject" in onLinkedIn.draft), JSON.stringify(onLinkedIn?.draft));
   } finally {
     await purgeUsers(db, [USER]);
   }

@@ -187,6 +187,38 @@ async function main() {
     const after = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, maya!.id) });
     check("emailing someone answers their due follow-up", after?.followUpStatus === "none");
 
+    console.log("whose timeline it lands on");
+    const person = async (fullName: string, email: string | null) =>
+      (await db.insert(schema.contacts).values({ userId: USER, fullName, email, followUpStatus: "due", nextFollowUpAt: new Date() }).returning())[0]!;
+    const sendFrom = async (contactId: string, to: string[]) => {
+      await resetBucket();
+      const r = await sendComposed(USER, { to, cc: [], bcc: [], subject: "Hi", body: "Hello", contactId, fromName: null });
+      if (!r.ok) throw new Error(r.message);
+      await flush();
+    };
+    const logged = async (contactId: string) =>
+      (await db.select().from(schema.interactions).where(eq(schema.interactions.contactId, contactId))).length;
+    const ada = await person("Ada NoEmail", null);
+    await sendFrom(ada.id, ["ada@newplace.io"]);
+    const adaAfter = await db.query.contacts.findFirst({ where: eq(schema.contacts.id, ada.id) });
+    check("a typed address for someone with none saved is theirs", (await logged(ada.id)) === 1 && adaAfter?.followUpStatus === "none", JSON.stringify([await logged(ada.id), adaAfter?.followUpStatus]));
+    const samBefore = await logged(sam!.id);
+    await sendFrom(ada.id, ["sam@work.io"]);
+    check("…unless it is someone else's", (await logged(ada.id)) === 1 && (await logged(sam!.id)) === samBefore + 1);
+    const alice = await person("Alice Shared", "team@smallfirm.io");
+    const bob = await person("Bob Shared", "team@smallfirm.io");
+    await sendFrom(bob.id, ["team@smallfirm.io"]);
+    check("an address two people share is the one's you wrote from", (await logged(alice.id)) === 0 && (await logged(bob.id)) === 1, JSON.stringify([await logged(alice.id), await logged(bob.id)]));
+    await sendFrom(alice.id, ["team@smallfirm.io"]);
+    check("…whichever of them it is", (await logged(alice.id)) === 1 && (await logged(bob.id)) === 1, JSON.stringify([await logged(alice.id), await logged(bob.id)]));
+    await sendFrom(alice.id, ["stranger@nowhere.io"]);
+    check("a new address for someone who has one is not", (await logged(alice.id)) === 1);
+    const foreignBefore = await logged(foreign!.id);
+    await sendFrom(foreign!.id, ["someone@nowhere.io"]);
+    check("another user's contact is never logged on", (await logged(foreign!.id)) === foreignBefore);
+    sent.length = 1;
+    sentOpts.length = 1;
+
     console.log("choosing the mailbox");
     setOutlookSendOverride(true);
     setProviderOverride("outlook", { ...fake, id: "outlook" });

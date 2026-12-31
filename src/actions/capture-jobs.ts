@@ -60,7 +60,7 @@ import { assertEventOwnedBy } from "@/lib/events/store";
  * other actions while transcribing.
  */
 
-type Fail = { ok: false; error: string };
+type Fail = { ok: false; error: string; ref?: string | null };
 type Ok = { ok: true; job: CaptureJobView };
 /**
  * `queueCaptureJob` declining to read notes it has already read. A `Fail` in shape — `ok`
@@ -129,7 +129,7 @@ export async function mergeCaptureBatch(
     const row = await mergeCaptureBatchRows(userId, batchGroupId.trim());
     return { ok: true, job: row ? toCaptureJobView(row) : null };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t put those notes together — try again?", "capture-jobs.merge-capture-batch") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t put those notes together — try again?", "capture-jobs.merge-capture-batch")) };
   }
 }
 
@@ -179,7 +179,7 @@ export async function getCaptureJob(
     }
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t check on that capture — try again?", "capture-jobs.get-capture-job") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t check on that capture — try again?", "capture-jobs.get-capture-job")) };
   }
 }
 
@@ -199,7 +199,7 @@ export async function findCapturedFiles(
     if (!Array.isArray(hashes) || !hashes.length) return { ok: true, matches: [] };
     return { ok: true, matches: await findCapturedFileRows(userId, hashes) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t check those files — try again?", "capture-jobs.find-captured-files") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t check those files — try again?", "capture-jobs.find-captured-files")) };
   }
 }
 
@@ -326,7 +326,7 @@ export async function queueCaptureJob(input: {
     kick(row.id);
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t start reading those notes — try again?", "capture-jobs.queue-capture-job") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t start reading those notes — try again?", "capture-jobs.queue-capture-job")) };
   }
 }
 
@@ -356,7 +356,7 @@ export async function recordCaptureDecision(
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t save that decision — it’ll be asked again", "capture-jobs.record-capture-decision") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t save that decision — it’ll be asked again", "capture-jobs.record-capture-decision")) };
   }
 }
 
@@ -378,7 +378,7 @@ export async function recordCaptureDecisionsBulk(
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t save decisions — try again?", "capture-jobs.record-capture-decisions-bulk") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t save decisions — try again?", "capture-jobs.record-capture-decisions-bulk")) };
   }
 }
 
@@ -400,7 +400,7 @@ export async function recordCaptureChoices(
     if (!row) return { ok: false, error: "That capture is no longer open for review" };
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t save that choice — try again?", "capture-jobs.record-capture-choices") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t save that choice — try again?", "capture-jobs.record-capture-choices")) };
   }
 }
 
@@ -437,7 +437,7 @@ export async function saveCaptureJob(jobId: string): Promise<Ok | Fail> {
     }
     return { ok: true, job: toCaptureJobView(moved ?? row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t save those people — try again?", "capture-jobs.save-capture-job") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t save those people — try again?", "capture-jobs.save-capture-job")) };
   }
 }
 
@@ -459,7 +459,7 @@ export async function discardCaptureJob(jobId: string, opts?: { stopping?: boole
     revalidatePath("/capture");
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t clear that capture — try again?", "capture-jobs.discard-capture-job") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t clear that capture — try again?", "capture-jobs.discard-capture-job")) };
   }
 }
 
@@ -472,7 +472,7 @@ export async function restoreCaptureJob(jobId: string): Promise<Ok | Fail> {
     revalidatePath("/capture");
     return { ok: true, job: toCaptureJobView(row) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t bring that capture back — try again?", "capture-jobs.restore-capture-job") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t bring that capture back — try again?", "capture-jobs.restore-capture-job")) };
   }
 }
 
@@ -489,6 +489,6 @@ export async function discardStaleDraft(jobId: string): Promise<{ ok: true; disc
     revalidatePath("/capture");
     return { ok: true, discarded };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t discard that draft — try again?", "capture-jobs.discard-stale-draft") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t discard that draft — try again?", "capture-jobs.discard-stale-draft")) };
   }
 }

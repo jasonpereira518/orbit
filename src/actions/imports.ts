@@ -101,7 +101,7 @@ import {
   getValidAccessToken as getValidOutlookAccessToken,
   hasContactsScope as hasOutlookContactsScope,
 } from "@/lib/outlook";
-import { actionFailure } from "@/lib/action-failure";
+import { actionFailure, type ActionFailure } from "@/lib/action-failure";
 import { lastCompletedImportAt } from "@/lib/import-history";
 import { LINKEDIN_UPLOAD_IMPORT_TYPES } from "@/lib/import-adapters/linkedin-import-types";
 import { UserFacingError } from "@/lib/errors";
@@ -142,11 +142,11 @@ function linkedInMessageExternalId(
 async function linkedInExportErrorMessage(
   err: unknown,
   where: string,
-): Promise<string> {
+): Promise<ActionFailure> {
   // A LinkedInExportError is about the person's file. Anything else is a parser fault, and
   // it used to be reported to them as "is it the right export?" with no trace anywhere.
   return err instanceof LinkedInExportError
-    ? err.message
+    ? { error: err.message, ref: null }
     : actionFailure(
         err,
         "Couldn’t read that file — is it the LinkedIn export this card asks for?",
@@ -154,7 +154,7 @@ async function linkedInExportErrorMessage(
       );
 }
 
-type PreviewRefusal = { error: string };
+type PreviewRefusal = { error: string; ref?: string | null };
 
 /**
  * A refusal, typed rather than written as a literal. Two object literals in one inferred
@@ -249,7 +249,7 @@ export async function previewLinkedInYou(target: YouTarget, text: string) {
     const history = await deepReadOn(userId);
     return { fields: previewYou(target, text, await loadYouCurrent(userId), { history }) };
   } catch (err) {
-    return refusal(await linkedInExportErrorMessage(err, "imports.preview-linkedin-you"));
+    return linkedInExportErrorMessage(err, "imports.preview-linkedin-you");
   }
 }
 
@@ -271,7 +271,7 @@ export async function applyLinkedInYou(rawInput: { target: YouTarget; text: stri
     const history = await deepReadOn(userId);
     patch = patchYou(input.target, input.text, input.keys, await loadYouCurrent(userId), new Date(), { history });
   } catch (err) {
-    return refusal(await linkedInExportErrorMessage(err, "imports.apply-linkedin-you"));
+    return linkedInExportErrorMessage(err, "imports.apply-linkedin-you");
   }
   if (!patch) return refusal("Nothing was selected to save.");
 
@@ -303,9 +303,7 @@ export async function previewLinkedInCsv(csvText: string) {
   try {
     parsed = parseLinkedInConnectionsCsv(csvText);
   } catch (err) {
-    return refusal(
-      await linkedInExportErrorMessage(err, "imports.preview-linkedin"),
-    );
+    return linkedInExportErrorMessage(err, "imports.preview-linkedin");
   }
   const { columns, rows, warnings } = parsed;
   if (rows.length > MAX_IMPORT_ROWS) return refusal(IMPORT_TOO_LARGE);
@@ -831,12 +829,7 @@ export async function previewLinkedInMessagesCsv(csvText: string) {
   try {
     parsed = parseLinkedInMessagesCsv(csvText);
   } catch (err) {
-    return refusal(
-      await linkedInExportErrorMessage(
-        err,
-        "imports.preview-linkedin-messages",
-      ),
-    );
+    return linkedInExportErrorMessage(err, "imports.preview-linkedin-messages");
   }
   const { columns, messages } = parsed;
   if (!messages.length) {
@@ -1675,7 +1668,7 @@ export async function previewContactsFile(
   text: string,
   fileName: string,
 ): Promise<
-  | { error: string }
+  | PreviewRefusal
   | {
       format: ContactsFileFormat;
       totalRows: number;
@@ -1694,17 +1687,13 @@ export async function previewContactsFile(
   try {
     parsed = parseContactsFile(text, fileName);
   } catch (err) {
-    return {
-      error:
-        err instanceof ContactsFileError
-          ? err.message
-          : await actionFailure(
-              err,
-              "Couldn’t read that file — export your contacts again as a vCard (.vcf) and try that",
-              "imports.preview-contacts-file",
-              { fileName },
-            ),
-    };
+    if (err instanceof ContactsFileError) return { error: err.message };
+    return actionFailure(
+      err,
+      "Couldn’t read that file — export your contacts again as a vCard (.vcf) and try that",
+      "imports.preview-contacts-file",
+      { fileName },
+    );
   }
 
   if (parsed.rows.length > MAX_IMPORT_ROWS) return { error: IMPORT_TOO_LARGE };

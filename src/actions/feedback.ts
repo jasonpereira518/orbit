@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { z } from "zod";
 import { after } from "next/server";
 import { parseInput } from "@/lib/action";
@@ -17,17 +16,14 @@ import {
   MAX_SCREENSHOTS,
   MAX_SUBMISSION_BYTES,
   attachMessageScreenshots,
-  createFeedbackSubmission,
   decodeScreenshot,
   feedbackMessageInputSchema,
   feedbackSubmissionInputSchema,
-  feedbackSubmissionSchema,
-  sanitizePath,
   screenshotSchema,
   type FeedbackScreenshotInput,
   type FeedbackSubmissionInput,
 } from "@/lib/feedback-submission";
-import { notifyFeedbackReply, notifyFeedbackSubmitted } from "@/lib/feedback-notify";
+import { notifyFeedbackReply } from "@/lib/feedback-notify";
 import { MAX_THREAD_MESSAGE } from "@/lib/feedback-report";
 import {
   listMyFeedback,
@@ -39,8 +35,8 @@ import {
   type FeedbackThread,
   type MyFeedbackRow,
 } from "@/lib/feedback-thread";
-import { triageFeedback } from "@/lib/feedback-triage";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { submitFeedbackFor } from "@/lib/feedback-submit";
 
 export type FeedbackSubmitResult =
   | { ok: true; id: string }
@@ -60,130 +56,13 @@ export async function submitFeedback(
   input: FeedbackSubmissionInput
 ): Promise<FeedbackSubmitResult> {
   // The shape first: a malformed post must not spend one of the person's rate tokens. The
-  // field rules below (`feedbackSubmissionSchema`) still answer with their own words.
+  // field rules in `submitFeedbackFor` still answer with their own words.
   const shape = parseInput(feedbackSubmissionInputSchema, input, "feedback.submitFeedback");
   if (!shape.ok) return messageRefusal(shape.error);
   const userId = await requireUserId();
-
-  try {
-    await consumeBucket("feedback", userId, RATE_LIMITS.feedback);
-  } catch (err) {
-    if (isRateLimitedError(err)) {
-      return { ok: false, message: err.message };
-    }
-    throw err;
-  }
-
-  const parsed = feedbackSubmissionSchema.safeParse(shape.value);
-  if (!parsed.success) {
-    const first = parsed.error.issues[0];
-    return {
-      ok: false,
-      message: first?.message ?? "That submission didn't look right. Please try again.",
-    };
-  }
-  const data = parsed.data;
-
-  // Decode every screenshot before writing anything. A failure aborts the WHOLE
-  // submission: someone who attached three shots and silently got two has been lied to,
-  // and they have no way to find out which one is missing.
-  const screenshots: FeedbackScreenshotInput[] = [];
-  let totalBytes = 0;
-  for (const [index, shot] of data.screenshots.entries()) {
-    const decoded = decodeScreenshot(shot.dataUrl);
-    if (!decoded) {
-      return {
-        ok: false,
-        message: `Screenshot ${index + 1} isn’t a readable image — remove it and try again`,
-      };
-    }
-    totalBytes += decoded.buf.byteLength;
-    if (totalBytes > MAX_SUBMISSION_BYTES) {
-      return {
-        ok: false,
-        message: "Those screenshots are too large together — remove one and try again",
-      };
-    }
-    screenshots.push({
-      ...decoded,
-      note: shot.note?.trim() || null,
-      width: shot.width ?? null,
-      height: shot.height ?? null,
-    });
-  }
-
-  // What the server knows, which is the half of `context` worth trusting. `plan` in
-  // particular: a spoofed value would corrupt the one question this table gets asked
-  // ("what do paying users complain about"), and it is one already-cached read.
-  const [{ plan }, requestHeaders] = await Promise.all([getEntitlements(userId), headers()]);
-
-  const context: Record<string, unknown> = {
-    plan,
-    // Free on the server and spoofable on the client, so `navigator.userAgent` is not sent.
-    userAgent: requestHeaders.get("user-agent")?.slice(0, 300) ?? null,
-    // Set by `withPathname` in `src/proxy.ts`. Next posts Server Actions to the current
-    // page URL and the proxy matcher covers those POSTs, so this is the live route. Kept
-    // ALONGSIDE the client's `route` rather than instead of it: a mismatch between the two
-    // is itself a signal worth seeing.
-    serverRoute: requestHeaders.get("x-pathname"),
-    // Not `NEXT_PUBLIC_`, so the client cannot read it. Compared against `clientBuildTime`
-    // below, a mismatch means the reporter is running a stale JS chunk — a common and
-    // otherwise invisible cause of "it's broken for me".
-    commit: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) ?? null,
-    submittedAt: new Date().toISOString(),
-
-    // What the client said, after validation. Deliberately NOT collected anywhere here:
-    // IP address, geolocation, console or network logs. Nothing else in this codebase
-    // gathers them, and the premise of this table is that it is the one place a person
-    // speaks to Orbit rather than being measured by it.
-    route: sanitizePath(data.path),
-    viewport: data.viewport ?? null,
-    devicePixelRatio: data.devicePixelRatio ?? null,
-    theme: data.theme ?? null,
-    timeZone: data.timeZone ?? null,
-    clientBuildTime: data.clientBuildTime ?? null,
-    contactOk: data.contactOk ?? false,
-    screenshotCount: screenshots.length,
-  };
-
-  try {
-    const created = await createFeedbackSubmission({
-      userId,
-      text: data.text,
-      subject: data.subject,
-      area: data.area ?? null,
-      category: data.category ?? null,
-      context,
-      screenshots,
-    });
-    // After the response: the person's Send has already landed. Triage first so the DM can
-    // lead with the summary line; a triage that fails returns null and the DM goes without it.
-    after(async () => {
-      const triage = await triageFeedback(created.id);
-      await notifyFeedbackSubmitted({
-        id: created.id,
-        userId,
-        plan,
-        area: data.area ?? null,
-        category: triage?.category ?? data.category ?? null,
-        text: data.text,
-        subject: data.subject,
-        path: sanitizePath(data.path),
-        screenshotCount: created.screenshotCount,
-        triage,
-      });
-    });
-    return { ok: true, id: created.id };
-  } catch (err) {
-    await recordErrorEvent({
-      source: ERROR_SOURCES.feedbackSubmit,
-      kind: "submit_failed",
-      userId,
-      message: err instanceof Error ? err.message : String(err),
-      context: { screenshotCount: screenshots.length, totalBytes },
-    });
-    return { ok: false, message: "That didn’t save — try again in a moment" };
-  }
+  const result = await submitFeedbackFor(userId, shape.value);
+  // `limited` is for the route behind Tell Jason, which answers with a status.
+  return result.ok ? result : { ok: false, message: result.message };
 }
 
 /**

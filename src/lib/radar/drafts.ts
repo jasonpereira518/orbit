@@ -4,7 +4,7 @@
  *
  * Only on the account's own key, only for Today's cards of the kinds a message answers
  * (reach out, reconnect, follow up, heads-up), and at most `RADAR_DRAFTS_PER_RUN` a night,
- * inside the run's shared AI deadline. The prompt is the one the draft sheet uses
+ * inside the run's shared AI deadline. The prompt is the one the composer uses
  * (`generateContactFollowUpDraft`), told why the card exists. A draft is kept while the
  * card's facts (`inputs_hash`) are unchanged, so an unchanged night costs nothing.
  *
@@ -129,7 +129,8 @@ export async function draftTodayForRun(
       });
       const body = guardModelOutput((result.body ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
       if (!body) return;
-      const draft: RadarDraft = { body, channel, inputsHash: target.inputsHash, generatedAt: new Date().toISOString() };
+      const subject = guardModelOutput((result.subject ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
+      const draft: RadarDraft = { ...(channel === "email" && subject ? { subject } : {}), body, channel, inputsHash: target.inputsHash, generatedAt: new Date().toISOString() };
       // Only onto the card as it was when the draft was asked for, as with the AI note.
       await db
         .update(recommendations)

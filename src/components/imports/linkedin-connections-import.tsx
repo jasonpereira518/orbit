@@ -121,7 +121,7 @@ export function LinkedInConnectionsImport({ bare = false }: { bare?: boolean } =
               // `UserFacingError`, not `Error`: these messages were written to be read
               // ("This looks like a Messages export…"), and `friendlyError` replaces any
               // plain Error with the generic fallback.
-              if ("error" in res) throw new UserFacingError(res.error);
+              if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
               applyPreview(res);
               toast.success(`Loaded ${res.totalRows} people`);
             } catch (err) {
@@ -144,7 +144,7 @@ export function LinkedInConnectionsImport({ bare = false }: { bare?: boolean } =
             start(async () => {
               try {
                 const res = await previewConnections(csvText);
-                if ("error" in res) throw new UserFacingError(res.error);
+                if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
                 applyPreview(res);
                 toast.success(`Loaded ${res.totalRows} people`);
               } catch (err) {

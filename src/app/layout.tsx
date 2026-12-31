@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Outfit } from "next/font/google";
+import { SharedErrorScreen } from "@/components/error-fallback";
 import { Toaster } from "@/components/ui/sonner";
 import { SkipLink } from "@/components/ui/skip-link";
 import { MOTION_PREPAINT_SCRIPT } from "@/lib/motion-preference";
@@ -117,6 +118,8 @@ export default function RootLayout({
         {/* Redacted: Vercel sees route patterns, never ids, tokens or admin URLs.
             Analytics itself lives in (site)/layout.tsx (marketing only; COST_PLAN P2.5). */}
         <VercelSpeedInsights />
+        {/* Draws nothing: with it here, every page's error boundaries share one copy of the screen. */}
+        <SharedErrorScreen />
       </body>
     </html>
   );

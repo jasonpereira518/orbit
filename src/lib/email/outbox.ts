@@ -109,6 +109,8 @@ export type EnqueueInput = {
   inReplyToSendId?: string | null;
   /** Skip the lookup when the caller already knows (e.g. a contact-page send). */
   contactIds?: string[];
+  /** The person it was written to, for the lookup above. Checked there to be this user's. */
+  aboutContactId?: string | null;
   /**
    * False when the caller already charged the burst bucket for a whole batch (recruiter
    * sends): a batch the person approved at once is one action, not twenty. The daily cap
@@ -168,7 +170,8 @@ export async function enqueueEmail(userId: string, input: EnqueueInput): Promise
   const [ent, used] = await Promise.all([getEntitlements(userId), countEmailRecipientsToday(userId)]);
   if (used + recipients.all.length > EMAIL_RECIPIENT_DAILY_CAP[ent.plan]) return refuse("cap_reached");
 
-  const contactIds = input.contactIds ?? (await resolveRecipientContacts(userId, recipients.all));
+  const about = input.aboutContactId ? { contactId: input.aboutContactId, to: recipients.to } : undefined;
+  const contactIds = input.contactIds ?? (await resolveRecipientContacts(userId, recipients.all, about));
   const db = await getDb();
   try {
     const [row] = await db

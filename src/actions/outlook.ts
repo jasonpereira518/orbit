@@ -26,7 +26,7 @@ import { deriveConnectionHealth, type ConnectionHealth } from "@/lib/connection-
 import { requireRecruitersUser } from "@/lib/plan-guards";
 import { getAiConfig } from "@/lib/ai";
 import { isAiAccessError } from "@/lib/ai-access";
-import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { type ActionResult, asActionResult, splitReference, UserFacingError } from "@/lib/errors";
 import { demoWorkspaceEmail, isDemoWorkspace } from "@/lib/demo-workspace";
 import { demoOutlookConnectionStatus } from "@/lib/demo-workspace-connections";
 import { recordDemoRecruiterScan } from "@/lib/demo-workspace-actions";
@@ -321,11 +321,14 @@ export type OutlookScanStatus = {
   messagesScanned: number;
   discoveryComplete: boolean;
   errorMessage: string | null;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  errorRef: string | null;
   updatedAt: string;
 };
 
 function toScanStatus(row: typeof imports.$inferSelect): OutlookScanStatus {
   const stats = row.stats || {};
+  const failed = splitReference(row.errorMessage);
   return {
     importId: row.id,
     status: row.status,
@@ -334,7 +337,8 @@ function toScanStatus(row: typeof imports.$inferSelect): OutlookScanStatus {
     recruitersFound: stats.recruitersFound ?? 0,
     messagesScanned: stats.messagesScanned ?? 0,
     discoveryComplete: Boolean(stats.discoveryComplete),
-    errorMessage: row.errorMessage,
+    errorMessage: failed.message || null,
+    errorRef: failed.ref,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
