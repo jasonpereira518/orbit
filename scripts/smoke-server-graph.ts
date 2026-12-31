@@ -40,8 +40,10 @@ const LAYOUT = "src/app/(clerk)/(app)/layout.tsx";
  * no imports, does nothing on the server), +1 → 114.
  * Dec 31 2026: `localClock` moved out of `radar/digest.ts` into `local-clock.ts` (no imports), so
  * that Orbit's emails read a wall clock without loading Radar. Same code in two files, +1 → 115.
+ * Dec 31 2026: `escapeHtml` moved out of `interest-list-email.ts` into `escape-html.ts` (no imports),
+ * so that the email template escapes without reaching the database. Same code in two files, +1 → 116.
  */
-const LAYOUT_MAX_FILES = 115;
+const LAYOUT_MAX_FILES = 116;
 /** Modules that must never load on every page: heavy, and needed only by specific actions. */
 const LAYOUT_BANNED = [
   "src/lib/ai.ts",

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { getWaitlistOrigin } from "@/lib/app-url";
+import { escapeHtml } from "@/lib/escape-html";
 import {
   formatTicketNumber,
   SPOTS_PER_REFERRAL,
@@ -54,13 +55,8 @@ export const SERIF_STACK = "'Fraunces', Georgia, 'Times New Roman', serif";
 /** Hosted under `/waitlist/` so the waitlist origin serves it (see `waitlist-host.ts`). */
 export const STARFIELD_PATH = "/waitlist/starfield.gif";
 
-export function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+/** Moved to its own file so that a template can escape without reaching the database. */
+export { escapeHtml };
 
 /** The footer every waitlist email ends with. */
 export const WAITLIST_FOOTER = "You're getting this because you joined the Orbit waitlist.";
