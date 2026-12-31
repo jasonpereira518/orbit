@@ -2,7 +2,7 @@ import type Stripe from "stripe";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
-import { getEntitlements } from "@/lib/entitlements";
+import { billedCustomerId, getEntitlements } from "@/lib/entitlements";
 import { periodEndOf, subscriptionShape } from "@/lib/billing-stripe";
 import {
   LIFETIME_METADATA_KEY,
@@ -63,6 +63,7 @@ export const SUBSCRIPTION_COPY = {
   notConfigured: "Plan changes aren’t open yet — check back shortly",
   alreadyOnPlan: "You’re already on that plan",
   cancelPending: "Resume your subscription first, then switch plans",
+  grantedPlan: "Your plan doesn’t come from this subscription, so the only change left is to cancel it",
 } as const;
 
 export type SubscriptionStripe = {
@@ -135,11 +136,8 @@ type Found =
   | Refused;
 
 async function findForUser(userId: string, stripe?: SubscriptionStripe): Promise<Found> {
-  const { source } = await getEntitlements(userId);
-  const customer = await getStripeCustomerId(userId);
-  if (source !== "subscription" || !customer) {
-    return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
-  }
+  const customer = await billedCustomerId(userId);
+  if (!customer) return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
   const client = stripe ?? liveStripe();
   let subs: Stripe.Subscription[];
   try {
@@ -169,6 +167,10 @@ async function setCancelAtPeriodEnd(
 ): Promise<SubscriptionResult> {
   const found = await findForUser(userId, deps.stripe);
   if (!found.ok) return found;
+  // Resuming would only start the charges again: their plan no longer comes from this.
+  if (!cancel && (await getEntitlements(userId)).source !== "subscription") {
+    return { ok: false, error: SUBSCRIPTION_COPY.grantedPlan };
+  }
   if (Boolean(found.sub.cancel_at_period_end) === cancel && (cancel || found.sub.cancel_at == null)) {
     return { ok: true, subscription: detailsOf(found.sub) };
   }
@@ -213,6 +215,9 @@ export async function createPlanSwitchUrl(
   if (target !== "orbit" && target !== "max") return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
   const found = await findForUser(userId, deps.stripe);
   if (!found.ok) return found;
+  if ((await getEntitlements(userId)).source !== "subscription") {
+    return { ok: false, error: SUBSCRIPTION_COPY.grantedPlan };
+  }
   const details = detailsOf(found.sub);
   if (details.cancelAtPeriodEnd) return { ok: false, error: SUBSCRIPTION_COPY.cancelPending };
   const item = found.sub.items?.data?.[0];

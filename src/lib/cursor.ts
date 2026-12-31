@@ -11,6 +11,8 @@
  *   base64url(JSON)     reminders-page-query, contacts-page-cursor
  */
 
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
+
 export type CursorEncoding = "plain" | "base64url";
 
 /** `<iso-or-pg-text>|<id>`, optionally base64url-wrapped. */
@@ -62,6 +64,27 @@ export function decodePgTimestampIdCursor(
   if (!UUID_RE.test(parts.id)) return null;
   if (!PG_TIMESTAMP_RE.test(parts.iso)) return null;
   return { at: parts.iso, id: parts.id };
+}
+
+/**
+ * A timestamp column as cursor text: ISO, UTC, every microsecond Postgres holds. A cursor made
+ * from a JS Date is rounded down to the millisecond, so it sorts before every other row one bulk
+ * statement stamped in the same instant, and the walk ends there.
+ */
+export const cursorTimeSql = (column: SQLWrapper): SQL<string | null> =>
+  sql<string | null>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const CURSOR_TIME_RE = /^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+/**
+ * Text safe to cast with `::timestamptz`: what `cursorTimeSql` writes, or the millisecond ISO
+ * cursors before it. The round trip refuses a day that does not exist, which JS rolls over and
+ * Postgres throws on.
+ */
+export function isCursorTime(v: unknown): v is string {
+  if (typeof v !== "string" || !CURSOR_TIME_RE.test(v)) return false;
+  const at = new Date(v);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 19) === v.slice(0, 19);
 }
 
 /** `base64url(JSON.stringify(value))`. */

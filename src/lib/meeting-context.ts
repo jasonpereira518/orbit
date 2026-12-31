@@ -3,7 +3,7 @@
  * by the prep card (`getMeetingPrep`). No model call: it is the stored brief, the dated
  * history and what is open, so the card costs nothing and the tool answers in one round.
  */
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, lt, ne, notLike, or, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import {
   actionItems,
@@ -257,6 +257,7 @@ export async function linkedEventFor(
 /**
  * One meeting and its people. By id, by local start time (and day), by title words, or — with
  * none of those — the next meeting with someone the user knows. Null when nothing matches.
+ * One they declined is never "next"; asked for by time or words, it comes after any they did not.
  */
 export async function getMeetingContext(
   userId: string,
@@ -287,13 +288,18 @@ export async function getMeetingContext(
   // Started up to an hour ago still counts as "my next meeting" — they may be in it.
   const soon = all.filter((e) => !e.allDay && (e.endAt ?? e.startAt).getTime() > now.getTime() - 3_600_000);
   const words = (sel.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const going = soon.filter((e) => e.selfResponse !== "declined");
+  const atTime = soon.filter((e) => hhmmInZone(e.startAt, tz) === sel.time);
+  // A time with no day means the soonest day that has one.
+  const day = sel.day ?? (atTime[0] && ymdInZone(atTime[0].startAt, tz));
+  const goingFirst = (fits: (e: CalendarEventRow) => boolean) => going.find(fits) ?? soon.find(fits);
   const found = sel.eventId
     ? all.find((e) => e.id === sel.eventId)
     : sel.time
-      ? soon.find((e) => hhmmInZone(e.startAt, tz) === sel.time && (!sel.day || ymdInZone(e.startAt, tz) === sel.day))
+      ? goingFirst((e) => atTime.includes(e) && ymdInZone(e.startAt, tz) === day)
       : words.length
-        ? soon.find((e) => words.every((w) => e.title.toLowerCase().includes(w)))
-        : soon.find((e) => e.startAt.getTime() > now.getTime() - 3_600_000 && e.attendees.some((a) => a.contactId));
+        ? goingFirst((e) => words.every((w) => e.title.toLowerCase().includes(w)))
+        : going.find((e) => e.startAt.getTime() > now.getTime() - 3_600_000 && e.attendees.some((a) => a.contactId));
   if (!found) return null;
   const [linked] = await relinkEvents(userId, [found]);
 
@@ -653,8 +659,9 @@ export async function lastUnloggedMeeting(
           eq(interactions.userId, userId),
           inArray(interactions.contactId, ids),
           gte(interactions.createdAt, e.startAt),
-          // Calendar sync logs the meeting itself; that is not the user writing anything down.
-          or(isNull(interactions.source), ne(interactions.source, "google_calendar"))
+          // Calendar sync logs the meeting itself, under a source per provider (the same test as
+          // `hasHappened`); that is not the user writing anything down.
+          or(isNull(interactions.source), notLike(interactions.source, "%calendar%"))
         )
       )
       .limit(1),

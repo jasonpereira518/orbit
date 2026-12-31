@@ -53,6 +53,7 @@ async function main() {
   check("ordinary text passes through", sanitizeWritingInstructions("Be brief.") === "Be brief.");
   check("control characters are stripped", sanitizeWritingInstructions(`a${String.fromCharCode(0, 7, 27)}b`) === "ab");
   check("zero-width and bidi characters are stripped", sanitizeWritingInstructions(`a${String.fromCharCode(0x200b, 0x202e, 0x2066, 0xfeff)}b`) === "ab");
+  check("the joiner in an emoji or a Persian word is not", sanitizeWritingInstructions("\u{1F469}\u200D\u{1F4BB} \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645") === "\u{1F469}\u200D\u{1F4BB} \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645");
   check("HTML is stripped", sanitizeWritingInstructions("hi <script>x</script> there") === "hi x there");
   check("line endings fold and blank runs collapse", sanitizeWritingInstructions("a\r\n\r\n\r\n\r\nb") === "a\n\nb");
   const long = "x".repeat(MAX_WRITING_INSTRUCTIONS + 500);
