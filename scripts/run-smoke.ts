@@ -817,6 +817,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-social-links": "pure",
   "smoke-plan-upgrade-claim": "pglite",
   "smoke-presence": "pglite",
+  "smoke-own-use": "pglite", // last_used_at moves for the person's own use, never for a job or an API key
   "smoke-follow-up-actions": "pglite",
   "smoke-token-refresh": "pglite",
   "smoke-toast-undo": "pglite",

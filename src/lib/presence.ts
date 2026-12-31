@@ -35,13 +35,17 @@ import { PRESENCE_WINDOW_MS } from "@/lib/presence-window";
  * than the UPDATE it is trying to avoid, and the client's interval is already the rate
  * limit. `user_id` is uniquely indexed, so this is a single-row primary-key write.
  *
+ * A visible tab is the person themselves, so the beat also sets `last_used_at` (see
+ * `own-use.ts`).
+ *
  * Deliberately does not touch `updated_at`: presence is not a settings change.
  */
 export async function recordHeartbeat(userId: string): Promise<void> {
   const db = await getDb();
+  const now = new Date();
   await db
     .update(userSettings)
-    .set({ lastActiveAt: new Date() })
+    .set({ lastActiveAt: now, lastUsedAt: now })
     .where(sql`${userSettings.userId} = ${userId}`);
 }
 
