@@ -100,8 +100,8 @@ export async function addCalendarSubscription(rawInput: {
     try {
       stats = await syncCalendarSubscription(userId, row.id);
     } catch (err) {
-      // Returned as data, so never stripped — and a sync failure can carry a provider's
-      // raw response body (`Google Calendar 403: {…}`). Sanitise it here.
+      // Returned as data, so never stripped — and a sync failure's message is a provider's
+      // codes (`Google Calendar 403 PERMISSION_DENIED`). Sanitise it here.
       const failure = await actionFailure(err, "the first sync didn’t finish", "calendar.first-sync", {
         subscriptionId: row.id,
       });

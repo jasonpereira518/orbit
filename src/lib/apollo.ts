@@ -18,6 +18,7 @@ import {
 } from "@/lib/outreach-types";
 import { entitlementsFromSettings, getEntitlements } from "@/lib/entitlements";
 import { sleep } from "@/lib/async";
+import { refusal } from "@/lib/http/parse-response";
 import { backoffMs } from "@/lib/http/retry";
 
 const APOLLO_SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/search";
@@ -438,7 +439,7 @@ export async function searchPeople(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`Apollo search failed (${response.status}): ${text.slice(0, 200)}`);
+    throw new Error(`Apollo search failed: ${refusal(response.status, text)}`);
   }
 
   const data = (await response.json()) as {
@@ -558,9 +559,7 @@ export async function enrichPeopleFromLinkedIn(
           "Apollo people enrichment isn’t on your current plan — upgrade at apollo.io or use a paid API key"
         );
       }
-      throw new Error(
-        `LinkedIn refresh failed (${response.status}): ${text.slice(0, 200)}`
-      );
+      throw new Error(`LinkedIn refresh failed: ${refusal(response.status, text)}`);
     }
 
     const data = (await response.json()) as { person?: ApolloPerson | null };

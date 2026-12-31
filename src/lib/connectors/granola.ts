@@ -162,7 +162,7 @@ async function withGranola<T>(accessToken: string, fn: (call: CallTool) => Promi
       const text = (res.content as Array<{ type: string; text?: string }>)
         .map((c) => (c.type === "text" ? (c.text ?? "") : ""))
         .join("\n");
-      if (res.isError) throw new Error(`Granola ${name} failed: ${text.slice(0, 300)}`);
+      if (res.isError) throw new Error(`Granola ${name} failed`);
       return text;
     });
   } catch (err) {

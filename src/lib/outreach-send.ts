@@ -347,7 +347,8 @@ export async function sendOutreachMessage(input: {
           context: { name: result.error.name },
         });
       }
-      throw new Error(result.error.message);
+      // Its code, not its sentence, which can quote the address it refused.
+      throw new Error(`Resend refused the email: ${result.error.name}`);
     }
 
     return { deliveryId: result.data?.id ?? null };

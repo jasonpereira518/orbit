@@ -5,7 +5,7 @@
  * `application/pdf`) and then sent them up untouched. Nothing on the server reads a PDF —
  * `normalizeCaptureInput` classifies by mime type, `application/pdf` matches neither
  * `isImage` nor `isAudio` nor any text branch, and the file falls through to
- * `throw new Error("Unsupported file type: notes.pdf")`. A folder containing a PDF failed
+ * `throw new Error("Unsupported file type: application/pdf")`. A folder containing a PDF failed
  * that bin outright, with an error naming a format the picker had just invited.
  *
  * Messy Notes never had the bug because it goes through `sortAndNormalizeScanFiles`, which

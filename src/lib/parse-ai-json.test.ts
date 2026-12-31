@@ -46,6 +46,11 @@ describe("parseAiJson overloads", () => {
   it("still throws the parse error for unparseable text", () => {
     assert.throws(() => parseAiJson(schema, "no json here"), /Failed to parse AI JSON/);
   });
+  it("says how long an unparseable answer was, never what it said", () => {
+    for (const answer of ["Ada Lovelace moved to London", '{"name": Ada Lovelace}']) {
+      assert.throws(() => parseAiJson(schema, answer), { message: `Failed to parse AI JSON (${answer.length} characters)` });
+    }
+  });
 });
 
 describe("transcriptJsonSchema", () => {

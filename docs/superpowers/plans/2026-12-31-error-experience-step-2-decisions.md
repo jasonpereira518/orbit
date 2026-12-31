@@ -10,4 +10,36 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - **Its own `save_key` column** on notes and reminders. `external_id` already means "not written by hand" to the activity page and the admin trends.
 - **The data export has six columns:** day, page, words, count, first and last time. Everything else is Orbit's own.
 
+## Cleaning the words
+- **The cleaner has its own walk over an error and its causes** and does not call `redactDbError`. That one reads the whole message before anything is cut, and it turns an odd cause into "[redacted]", which loses its code. `scrubText` already drops the values of a failed query.
+- **Column and table names in a failed query stay**, though they stand in double quotes. Without them its first 120 characters say nothing.
+- **A quoted word with an underscore stays, unless it looks like a file name.** `"contacts_user_email_uidx"` stays and `"ada_lovelace_cv.pdf"` goes.
+- **Words people were shown lose every quoted value**, with no exceptions.
+- **A name that is not in quotes can't be recognised.** That is why the messages below were changed at the source.
+
 ## Messages that no longer hold a person's content
+- `src/lib/ai.ts`: the first 200 characters of the model's answer. Its length stays.
+- `src/lib/ai-batch.ts`: the provider's sentence about one request of a batch. Its code stays.
+- `src/lib/apollo.ts`: Apollo's reply.
+- `src/lib/capture-ingest.ts`: the names of files that were too large, a PDF or of a type Orbit can't read. The type stays.
+- `src/lib/companies.ts`: the company's name.
+- `src/lib/connectors/google-calendar.ts`: Google's reply.
+- `src/lib/connectors/google-contacts.ts`: Google's reply.
+- `src/lib/connectors/granola.ts`: Granola's reply. The name of the tool stays.
+- `src/lib/connectors/microsoft-calendar.ts`: Microsoft's reply.
+- `src/lib/connectors/microsoft-contacts.ts`: Microsoft's reply.
+- `src/lib/connectors/notion.ts`: Notion's sentence.
+- `src/lib/connectors/oauth.ts`: the sentence of a refused sign-in.
+- `src/lib/contact-message-submit.ts`: Resend's sentence, which can quote the sender's address.
+- `src/lib/contacts-file.ts`: nothing comes out, but the file's column names now stand in quotes, so the cleaner hides them. In a file with no header row they are a person's details.
+- `src/lib/email/attachments.ts`: the attachment's file name.
+- `src/lib/email/providers/gmail.ts`: Gmail's reply to a send.
+- `src/lib/email/providers/outlook.ts`: Microsoft's reply to a send.
+- `src/lib/gmail.ts`: Google's reply, in six messages.
+- `src/lib/linkedin-connections.ts`: the same as `contacts-file.ts`.
+- `src/lib/outlook.ts`: Microsoft's reply, in seven messages.
+- `src/lib/outreach-send.ts`: Resend's sentence, which can quote the address it refused.
+- `src/lib/outreach-sender.ts`: Resend's sentence.
+- `src/lib/typesafe-api.ts`: TypeSafe's reply, which can repeat the text that was sent. Only the status stays: its codes would need one more file on every signed-in page.
+
+Where a reply came out, the status and up to three of the provider's own codes stay, as in `Google Calendar 403 PERMISSION_DENIED insufficientPermissions` (`refusal` in `src/lib/http/parse-response.ts`). Resend's messages keep its error name.

@@ -114,7 +114,8 @@ run(async () => {
     const before = (await rejections()).length;
     const byokErr = await sendOutreachMessage({ userId: BYOK, channel: "email", toEmail: to, subject: "Hi", body: "Hello" })
       .then(() => null, (e: unknown) => e as Error);
-    check("the send fails for the sender, with Resend's reason", byokErr?.message.includes("domain is not verified") === true, byokErr?.message);
+    check("the send fails for the sender, with Resend's code", byokErr?.message.includes("validation_error") === true, byokErr?.message);
+    check("…and not its sentence, which can quote an address", byokErr?.message.includes("domain is not verified") === false, byokErr?.message);
     check("…and used their key", hits.at(-1)?.startsWith("Bearer re_user_own_key") === true, hits.at(-1));
     check("…and does NOT record resend.rejected (it is not Orbit's email)", (await rejections()).length === before);
 

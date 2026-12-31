@@ -27,7 +27,7 @@ export type ListResendDomains = (apiKey: string) => Promise<ResendDomain[]>;
 export const listResendDomainsWithSdk: ListResendDomains = async (apiKey) => {
   const { Resend } = await import("resend");
   const { data, error } = await new Resend(apiKey).domains.list();
-  if (error || !data) throw new Error(`Resend domains lookup: ${error?.message ?? "no data"}`);
+  if (error || !data) throw new Error(`Resend domains lookup: ${error?.name ?? "no data"}`);
   return data.data.map((d) => ({ name: d.name, status: d.status }));
 };
 

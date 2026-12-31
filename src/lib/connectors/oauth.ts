@@ -10,6 +10,7 @@
  * `upsertConnectorConnection`.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { refusal } from "@/lib/http/parse-response";
 import { KEY_PURPOSES, subKey, verificationKeys } from "@/lib/secrets";
 import { safeReturnPath } from "@/lib/safe-return-path";
 
@@ -283,7 +284,6 @@ type TokenResponse = {
   expires_in?: number;
   scope?: string;
   error?: string;
-  error_description?: string;
 };
 
 /** Caps how much of a provider's error text we fold into an Error message. */
@@ -332,8 +332,7 @@ async function postToken(
     // malformed success envelope, and retrying that on a backoff ladder would just repeat
     // it forever, so it is treated as needs-reauth rather than retryable.
     const needsReauth = res.ok ? true : res.status >= 400 && res.status < 500;
-    const rawMessage = json.error_description ?? json.error ?? `Token endpoint returned ${res.status}`;
-    throw new OAuthTokenError(truncateProviderMessage(rawMessage), needsReauth);
+    throw new OAuthTokenError(`Token endpoint returned ${refusal(res.status, JSON.stringify(json))}`, needsReauth);
   }
   return {
     accessToken: json.access_token,

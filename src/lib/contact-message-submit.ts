@@ -104,10 +104,11 @@ export async function submitContactMessageCore(
     });
     if (error) {
       // Resend answers a rejection as data, not a throw. Wrap it so the report reads as
-      // "Resend rejected: validation_error: domain not verified", not "[object Object]".
-      const rejection = error as { name?: string; message?: string; statusCode?: number };
+      // "Resend rejected: validation_error", not "[object Object]". Its sentence stays out:
+      // it can quote the sender's address.
+      const rejection = error as { name?: string; statusCode?: number };
       const ref = reportError(
-        new Error(`Resend rejected the contact message: ${rejection.name}: ${rejection.message}`),
+        new Error(`Resend rejected the contact message: ${rejection.name}`),
         { where: "action.contact.send", extra: { topic, statusCode: rejection.statusCode ?? null } }
       );
       return {

@@ -371,7 +371,7 @@ export async function normalizeCaptureInput(
     const size = decodedBytes(f.base64);
     if (size > MAX_SINGLE_BYTES) {
       throw new Error(
-        `File "${f.filename}" is too large (max ${Math.floor(MAX_SINGLE_BYTES / (1024 * 1024))}MB).`
+        `That file is too large (max ${Math.floor(MAX_SINGLE_BYTES / (1024 * 1024))}MB).`
       );
     }
     totalBytes += size;
@@ -438,12 +438,10 @@ export async function normalizeCaptureInput(
     // that step, not that the person picked the wrong kind of file.
     if (extOf(file.filename) === "pdf" || file.mimeType === "application/pdf") {
       throw new Error(
-        `${file.filename || "That PDF"} arrived as a PDF. PDF pages are turned into images in the browser before upload.`
+        "That file arrived as a PDF. PDF pages are turned into images in the browser before upload."
       );
     }
-    throw new Error(
-      `Unsupported file type: ${file.filename || file.mimeType}`
-    );
+    throw new Error(`Unsupported file type: ${file.mimeType}`);
   }
 
   if (images.length > MAX_IMAGES) {

@@ -37,6 +37,7 @@
  *    the watermark reflects when the read began, not when its last page landed.
  */
 import { assertGraphUrl, graphFetchWithRetry } from "@/lib/graph-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import type { PersonRecord } from "@/lib/ingest/people";
 
 const CONTACTS_API = "https://graph.microsoft.com/v1.0/me/contacts";
@@ -165,7 +166,7 @@ export async function fetchContactsPage(
   if (res.status === 400 && cursor?.syncToken) throw new ContactsFilterRejectedError();
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Microsoft Contacts ${res.status}: ${body.slice(0, 200)}`);
+    throw new Error(`Microsoft Contacts ${refusal(res.status, body)}`);
   }
 
   const page = (await res.json()) as GraphContactsPage;

@@ -586,7 +586,7 @@ function parseAiJsonText<T = unknown>(raw: string): T {
   } catch {
     const start = text.search(/[\[{]/);
     if (start === -1) {
-      throw new Error(`Failed to parse AI JSON: ${text.slice(0, 200)}`);
+      throw new Error(`Failed to parse AI JSON (${text.length} characters)`);
     }
     const end = findJsonEnd(text, start);
     if (end !== -1) {
@@ -600,7 +600,7 @@ function parseAiJsonText<T = unknown>(raw: string): T {
     if (repaired) {
       return JSON.parse(repaired) as T;
     }
-    throw new Error(`Failed to parse AI JSON: ${text.slice(0, 200)}`);
+    throw new Error(`Failed to parse AI JSON (${text.length} characters)`);
   }
 }
 

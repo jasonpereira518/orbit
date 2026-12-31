@@ -5,6 +5,7 @@ import { MAX_ATTACHMENT_BYTES_OUTLOOK, MAX_ATTACHMENT_BYTES_OUTLOOK_REPLY } from
 import { buildMime, withBccHeader } from "@/lib/email/mime";
 import { MailProviderError, type MailProvider, type OutboundMessage } from "@/lib/email/providers/types";
 import { graphFetchWithRetry } from "@/lib/graph-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import { getValidAccessToken, hasMailScope, hasSendScope } from "@/lib/outlook";
 
 /**
@@ -77,7 +78,7 @@ async function token(userId: string): Promise<string> {
 }
 
 function classify(status: number, body: string): MailProviderError {
-  const detail = `Graph ${status}: ${body.slice(0, 200)}`;
+  const detail = `Graph ${refusal(status, body)}`;
   // 403 on sendMail is almost always the missing Mail.Send grant on an older connection.
   if (status === 401 || status === 403) return new MailProviderError("auth", detail);
   // Throttled or explicitly unavailable: Graph did not take the message.

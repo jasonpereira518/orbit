@@ -144,7 +144,7 @@ export async function loadAttachmentBytes(
         `attachment read failed: ${err instanceof Error ? err.message : String(err)}`
       );
     }
-    if (!got) throw new MailProviderError("permanent", `attachment ${ref.filename} is gone`);
+    if (!got) throw new MailProviderError("permanent", "attachment is gone");
     out.push({ filename: ref.filename, contentType: ref.contentType, bytes: got.bytes });
   }
   return out;

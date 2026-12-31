@@ -12,6 +12,7 @@ import {
   markConnectorSyncResult,
   storeConnectorTokens,
 } from "@/lib/connectors/connections";
+import { refusal } from "@/lib/http/parse-response";
 import { finalizeIngest, openIngestContext } from "@/lib/ingest/events";
 import { ingestPeople, type PersonRecord } from "@/lib/ingest/people";
 import type { ConnectorSyncCursor, NotionCursor, NotionPersonField } from "@/db/schema";
@@ -65,9 +66,11 @@ export async function notionRequest<T>(
       continue;
     }
     if (res.status === 401) throw new NotionReauthError();
-    const json = (await res.json().catch(() => ({}))) as T & { message?: string };
-    if (!res.ok) throw new NotionApiError(json.message ?? `Notion returned ${res.status}`, res.status);
-    return json;
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new NotionApiError(`Notion returned ${refusal(res.status, body)}`, res.status);
+    }
+    return (await res.json().catch(() => ({}))) as T;
   }
 }
 

@@ -5,6 +5,7 @@ import { buildMime, toBase64Url, withBccHeader } from "@/lib/email/mime";
 import { MailProviderError, type MailProvider } from "@/lib/email/providers/types";
 import { getValidAccessToken, hasSendScope } from "@/lib/gmail";
 import { GOOGLE_SCOPES, hasScope } from "@/lib/google-scopes";
+import { refusal } from "@/lib/http/parse-response";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
@@ -26,7 +27,7 @@ async function token(userId: string): Promise<string> {
 }
 
 function classify(status: number, body: string): MailProviderError {
-  const detail = `Gmail ${status}: ${body.slice(0, 200)}`;
+  const detail = `Gmail ${refusal(status, body)}`;
   // 403 on send is almost always the missing gmail.send scope on an older connection.
   if (status === 401 || status === 403) return new MailProviderError("auth", detail);
   if (status === 429 || status >= 500) return new MailProviderError("transient", detail);

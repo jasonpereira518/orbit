@@ -191,7 +191,7 @@ export function parseLinkedInConnectionsCsv(csvText: string): {
     .filter((r) => r.firstName || r.lastName);
 
   if (!rows.length) {
-    const hint = fields.length ? ` (it has ${fields.slice(0, 8).join(", ")})` : "";
+    const hint = fields.length ? ` (it has ${fields.slice(0, 8).map((f) => `“${f}”`).join(", ")})` : "";
     throw new LinkedInExportError(
       `No connections found in that file${hint} — export Connections from LinkedIn, not Messages`
     );
