@@ -78,7 +78,7 @@ export function showUndoSendToast(opts: {
         return;
       }
       if (status === "failed") {
-        toast.error(`Couldn’t send to ${opts.recipientLabel}`, { id });
+        toast.error(`Couldn’t send to ${opts.recipientLabel}`, { id, record: "Couldn’t send to a contact" });
         return;
       }
       if (status === "canceled") {

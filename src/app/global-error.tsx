@@ -3,10 +3,11 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { reportClientError } from "@/lib/sentry-lazy";
-import { reportErrorShown } from "@/lib/client-events";
+import { reportErrorShown, sendErrorRead } from "@/lib/client-events";
 import { useQuietRetry } from "@/lib/quiet-retry";
 
 const WHERE = "boundary.global";
+const TITLE = "This page didn’t load";
 
 /** The two things to press, side by side, each tall enough for a finger. */
 const PRESSABLE: CSSProperties = {
@@ -53,7 +54,10 @@ export default function GlobalError({
 
   useEffect(() => {
     if (waiting) return;
-    if (!late) reportErrorShown(WHERE, error);
+    if (!late) {
+      reportErrorShown(WHERE, error);
+      if (error?.digest) sendErrorRead({ code: error.digest, words: TITLE });
+    }
     // A late answer swaps this same screen for a new one, which is no news to who is on it.
     if (late && document.activeElement !== document.body) return;
     headingRef.current?.focus({ preventScroll: true });
@@ -75,7 +79,7 @@ export default function GlobalError({
   return (
     <html lang="en">
       <head>
-        <title>This page didn’t load · Orbit</title>
+        <title>{`${TITLE} · Orbit`}</title>
       </head>
       <body
         style={{
@@ -93,7 +97,7 @@ export default function GlobalError({
       >
         <main style={{ maxWidth: 480, padding: 24, textAlign: "center" }}>
           <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: 28, margin: "0 0 12px", outline: "none" }}>
-            This page didn’t load
+            {TITLE}
           </h1>
           <p style={{ opacity: 0.8, margin: "0 0 16px" }}>
             {tried ? "Orbit already tried twice. " : ""}You can try again or head back.

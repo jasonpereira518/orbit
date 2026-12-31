@@ -45,6 +45,7 @@
 import { formatDay } from "@/lib/dates";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import {
   analyzeMeetingSession,
@@ -354,10 +355,12 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         recorderId: recorderIdRef.current,
         onResult: (r) => setSegment(r.seq, { text: r.text, status: "done", detail: undefined }),
         onStatus: (seq, status, detail) => setSegment(seq, { status, detail }),
-        onFatal: (code, message) => {
+        onFatal: (code, message, ref) => {
           fatalRef.current = true;
           // A refused key's message is the provider-specific copy from the server.
-          setFatal(code === "transcription-refused" ? `${message}. ${FATAL_COPY[code]}` : FATAL_COPY[code] ?? message);
+          const words = code === "transcription-refused" ? `${message}. ${FATAL_COPY[code]}` : FATAL_COPY[code] ?? message;
+          setFatal(words);
+          plainErrorRead({ error: words, ref });
           stopForFatal.current();
         },
       });
@@ -392,6 +395,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     if (!mountedRef.current) return;
     if (!res.ok) {
       setAnalysisError(res.error);
+      plainErrorRead(res);
       return;
     }
     // Held for /capture to collect — see the header. Back to setup so a later visit to the
@@ -471,6 +475,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         if (!res.ok) {
           fatalRef.current = true;
           setFatal(res.error);
+          plainErrorRead(res);
           stopForFatal.current();
           return;
         }
@@ -491,6 +496,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
         if (!res.ok) {
           fatalRef.current = true;
           setFatal(res.error);
+          plainErrorRead(res);
           stopForFatal.current();
           return;
         }
@@ -722,6 +728,7 @@ export const MeetingEngine = memo(function MeetingEngine({ form }: { form: Meeti
     if (!res.ok) {
       fatalRef.current = true;
       setFatal(res.error);
+      plainErrorRead(res);
       stopForFatal.current();
       return;
     }

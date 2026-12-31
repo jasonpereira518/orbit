@@ -23,6 +23,8 @@ import type { tellJason } from "@/lib/tell-jason";
 
 export type Problem = {
   words: string;
+  /** The same words without the name, file or address in them: what is saved of an error like that. */
+  record?: string;
   /** The caller's own second line. When given, `words` is not split. */
   detail?: string;
   ref?: string | null;

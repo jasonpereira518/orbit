@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { auth, verifyToken } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { isInternalUser } from "@/lib/analytics-internal";
+import { sleep } from "@/lib/async";
 import { reportError } from "@/lib/report-error";
 import { sameOriginGuard } from "@/lib/api/same-origin";
 import { clerkJwtKey } from "@/lib/clerk-jwt-key";
@@ -21,6 +22,7 @@ import { recordsHere } from "@/lib/records-here";
 import { eventSchemas, isClientEvent } from "@/lib/product-event-schemas";
 import { eventId } from "@/lib/product-event-ids";
 import { trackNow } from "@/lib/product-events";
+import { saveErrorRead } from "@/lib/user-errors/save";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,6 +47,10 @@ export const runtime = "nodejs";
  * (`CLIENT_EVENTS`: an error screen shown, a desktop notification shown or clicked). Any other
  * event name is dropped; the properties are validated against `product-event-schemas` before
  * anything is written, and the user is whoever the request's session says, never the body.
+ *
+ * And `read`, which is not analytics: a person read an error whose real cause the server saved
+ * (`src/lib/user-errors/save.ts`). It only marks what is already there, so it goes on when
+ * analytics is switched off.
  *
  * ONE VERB, SEVERAL KINDS, and not because that is prettier. The exit message has to survive
  * the page being torn down, which means `navigator.sendBeacon` — the only transport the
@@ -136,12 +142,16 @@ function clientIp(headers: Headers): string {
  */
 const STALE_SESSION_GRACE_MS = 7 * 86_400_000;
 
-async function userFromStaleSession(request: Request): Promise<string | null> {
+/** `impersonated`: someone else is signed in as this person, with Clerk's own “Impersonate user”. */
+type Sender = { userId: string | null; impersonated: boolean };
+const NOBODY: Sender = { userId: null, impersonated: false };
+
+async function senderFromStaleSession(request: Request): Promise<Sender> {
   const secretKey = process.env.CLERK_SECRET_KEY;
-  if (!secretKey) return null;
+  if (!secretKey) return NOBODY;
   const cookie = request.headers.get("cookie") ?? "";
   const token = /(?:^|;\s*)__session=([^;]+)/.exec(cookie)?.[1];
-  if (!token) return null;
+  if (!token) return NOBODY;
   try {
     const jwtKey = clerkJwtKey();
     const claims = await verifyToken(decodeURIComponent(token), {
@@ -149,9 +159,9 @@ async function userFromStaleSession(request: Request): Promise<string | null> {
       ...(jwtKey ? { jwtKey } : {}),
       clockSkewInMs: STALE_SESSION_GRACE_MS,
     });
-    return typeof claims.sub === "string" ? claims.sub : null;
+    return typeof claims.sub === "string" ? { userId: claims.sub, impersonated: Boolean(claims.act) } : NOBODY;
   } catch {
-    return null;
+    return NOBODY;
   }
 }
 
@@ -178,15 +188,47 @@ function geoFrom(headers: Headers) {
  * to see while developing it. `requireUserId()` is the wrong tool: it throws when signed out
  * and bootstraps a user row on the way, and a fire-and-forget beacon must do neither.
  */
-async function resolveUserId(request: Request): Promise<string | null> {
-  if (isDemoMode()) return "demo-user";
+async function resolveSender(request: Request): Promise<Sender> {
+  if (isDemoMode()) return { userId: "demo-user", impersonated: false };
   try {
-    const userId = (await auth()).userId;
-    if (userId) return userId;
+    const { userId, actor } = await auth();
+    if (userId) return { userId, impersonated: Boolean(actor) };
   } catch {
     // Signed out, or Clerk unconfigured. Both are ordinary here.
   }
-  return userFromStaleSession(request);
+  return senderFromStaleSession(request);
+}
+
+const resolveUserId = async (request: Request) => (await resolveSender(request)).userId;
+
+/** The browser can be faster than the save, which comes after an answer has gone out. */
+const SECOND_LOOK_MS = 2_000;
+/** A code of Orbit's own, or a digest of Next's. */
+const ERROR_CODE = /^[\w-]{1,64}$/;
+const isTextUpTo = (max: number, value: unknown): value is string => typeof value === "string" && value.length <= max;
+
+/** A person read the error with this code. Resolves before any of it is looked up. */
+async function noteErrorRead(request: Request, body: { code?: unknown; words?: unknown; path?: unknown }): Promise<void> {
+  const { code, words, path } = body;
+  if (!isTextUpTo(64, code) || !ERROR_CODE.test(code)) return;
+  if (!isTextUpTo(2_000, words) || !isTextUpTo(2_000, path) || !path.startsWith("/")) return;
+  if (isBotUserAgent(request.headers.get("user-agent") ?? "")) return;
+  const { userId, impersonated } = await resolveSender(request);
+  // It was read, but not by the person whose account it is.
+  if (impersonated) return;
+
+  const read = { code, words, page: routeFor(path, request.headers.get("host")), userId };
+  const look = async () => {
+    if (await saveErrorRead(read)) return;
+    await sleep(SECOND_LOOK_MS);
+    await saveErrorRead(read);
+  };
+  try {
+    after(look);
+  } catch {
+    // Outside a request there is no answer to come after.
+    void look();
+  }
 }
 
 /** How far back a client-reported view time is believed. */
@@ -215,7 +257,7 @@ const isUuid = (value: unknown): value is string =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 export async function POST(request: Request) {
-  if (!analyticsEnabled() || !recordsHere()) return OK();
+  if (!recordsHere()) return OK();
   // Reads the session cookie to attribute the view, so a cross-site post is dropped (L-01).
   // Always 204, as before: the beacon cannot read a response.
   if (sameOriginGuard(request, { json: true })) return OK();
@@ -240,9 +282,18 @@ export async function POST(request: Request) {
       clsMilli?: unknown;
       name?: unknown;
       props?: unknown;
+      code?: unknown;
+      words?: unknown;
     } | null;
 
     if (!body || !isUuid(body.id)) return OK();
+
+    if (body.kind === "read") {
+      await noteErrorRead(request, body);
+      return OK();
+    }
+    // Everything from here on is analytics.
+    if (!analyticsEnabled()) return OK();
 
     // The patch-only shapes: `update` from the batched beacon, and the older one-per-kind
     // requests still in flight from tabs that loaded the previous bundle.

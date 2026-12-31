@@ -6,6 +6,7 @@ import { Loader2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { ExpandableMessage } from "@/components/ui/expandable-message";
 import { ExpandableText } from "@/components/ui/expandable-text";
+import { sendErrorRead } from "@/lib/client-events";
 import { createErrorCard, type ErrorCard, type Problem } from "@/lib/error-card";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
@@ -76,6 +77,12 @@ export function ErrorCardBody({
   const button = view.button?.kind === "tell" && !canTell ? null : view.button;
   // "Jason can look into it" is only true with a button to tell him with.
   const detail = view.phase === "still" && !button ? null : view.detail;
+
+  // Read as soon as it is drawn. A second failure that brings a code of its own is another one.
+  const { ref, words, record = words } = card.problem;
+  useEffect(() => {
+    if (ref) sendErrorRead({ code: ref, words: record });
+  }, [ref, record]);
 
   // The panel can land on the page after the card does, and the button comes with it.
   const measuredWith = useRef(canTell);

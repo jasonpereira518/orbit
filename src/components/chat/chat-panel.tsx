@@ -86,6 +86,7 @@ import { OrbitVoiceEntry } from "@/components/chat/voice-entry";
 import { onVoiceEnded, setVoiceSlot, useVoiceDock } from "@/lib/voice/dock-store";
 import { CHAT_QUESTION_MAX_CHARS } from "@/lib/chat-question";
 import { chatAsMarkdown, chatExportFileName, downloadMarkdown } from "@/lib/chat-export";
+import { plainErrorRead } from "@/lib/plain-error";
 import { CHAT_ATTACH_ACCEPT, readAttachment } from "@/lib/chat-attach-client";
 import { CHAT_ATTACHMENTS_MAX, type ChatAttachment } from "@/lib/chat-attachments";
 import { notifyAnswerLanded } from "@/lib/chat-answer-notify";
@@ -726,6 +727,7 @@ export function ChatPanel({
         void readAttachment(file, controller.signal).then((res) => {
           fileReadsRef.current.delete(chip.id);
           if (!res.ok && res.aborted) return;
+          if (!res.ok) plainErrorRead(res);
           setFileChips((prev) =>
             prev.map((c) =>
               c.id !== chip.id
@@ -1462,7 +1464,7 @@ export function ChatPanel({
                 // The person is in another chat; this one's question was not answered. The
                 // server drops a new chat that never got an answer, so its row goes too.
                 smoother.cancel();
-                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref });
+                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref, record: message });
                 if (createdHere) setThreads((prev) => prev.filter((t) => t.id !== activeId));
                 return;
               }

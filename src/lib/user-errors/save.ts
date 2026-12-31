@@ -1,11 +1,12 @@
 /**
- * Writes `user_errors`: one upsert per error a person was shown.
+ * Writes `user_errors`: one upsert per error a person was shown, and one update when the browser
+ * says which of them was read.
  *
  * It never throws, and what goes wrong here never goes to `reportError`, which would hand it
  * straight back.
  */
 import { sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, rowsOf, runAtomicBatch } from "@/db";
 import { recordsHere } from "@/lib/records-here";
 import { cleanCause, plainWords, problemKey } from "@/lib/user-errors/clean";
 import type { ErrorToSave } from "@/lib/user-errors/hook";
@@ -37,5 +38,75 @@ export async function saveUserError(e: ErrorToSave, at = new Date()): Promise<vo
     `);
   } catch (err) {
     console.warn(`[orbit:user-errors] not saved: ${cleanCause(err)}`);
+  }
+}
+
+/**
+ * Someone read the error with this code, on `page` (a route's pattern), in these words. A row that
+ * is theirs is marked as seen. Of a row that is nobody's, because the server didn't know whose the
+ * error was, one occurrence moves to a row of theirs. Nothing is made that the server didn't save,
+ * and another person's row is never touched.
+ *
+ * False when the last day has no such error that this person could have read. It may still be on
+ * its way: the browser can be faster than the save.
+ */
+export async function saveErrorRead(read: {
+  code: string;
+  words: string;
+  page: string;
+  /** Null for someone signed out. */
+  userId: string | null;
+}): Promise<boolean> {
+  if (!recordsHere()) return false;
+  try {
+    const { code, page } = read;
+    const reader = read.userId ?? "";
+    const words = plainWords(read.words) || null;
+    const db = await getDb();
+    // In one transaction, whose statements each see what was committed before they began. So of two
+    // reports with one code the second waits for the first, then finds what that one moved: the
+    // same person's second tab moves nothing more.
+    const results = await runAtomicBatch(db, (tx) => [
+      tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('user_errors'), hashtext(${code}::text))`),
+      tx.execute(sql`
+        WITH found AS (
+          SELECT * FROM user_errors
+          WHERE user_id IN ('', ${reader}::text) AND ${code}::text = ANY(codes) AND last_at > now() - interval '1 day'
+          -- Their own before nobody's, or a reload of the page would move another.
+          ORDER BY day DESC, user_id DESC
+          LIMIT 1
+          FOR UPDATE
+        ), marked AS (
+          UPDATE user_errors SET seen = true, page = ${page}::text, words = COALESCE(user_errors.words, ${words}::text)
+          FROM found
+          WHERE user_errors.id = found.id AND found.user_id = ${reader}::text
+        ), moved AS (
+          INSERT INTO user_errors (user_id, day, problem, place, page, words, cause, fixable, seen, codes, created_at, last_at)
+          SELECT ${reader}::text, day, problem, place, ${page}::text, COALESCE(words, ${words}::text), cause, fixable, true,
+                 ARRAY[${code}::text], last_at, last_at
+          FROM found
+          WHERE user_id <> ${reader}::text AND EXISTS (SELECT 1 FROM user_settings WHERE user_id = ${reader}::text)
+          ON CONFLICT (user_id, day, problem) DO UPDATE SET
+            count = user_errors.count + 1,
+            seen = true,
+            page = excluded.page,
+            words = COALESCE(user_errors.words, excluded.words),
+            fixable = user_errors.fixable OR excluded.fixable,
+            codes = (excluded.codes || array_remove(user_errors.codes, excluded.codes[1]))[1:5],
+            last_at = GREATEST(user_errors.last_at, excluded.last_at)
+          RETURNING 1
+        ), taken AS (
+          UPDATE user_errors SET count = user_errors.count - 1
+          FROM found, moved
+          WHERE user_errors.id = found.id
+        )
+        SELECT id FROM found
+      `),
+      tx.execute(sql`DELETE FROM user_errors WHERE user_id = '' AND count < 1 AND ${code}::text = ANY(codes)`),
+    ]);
+    return rowsOf(results[1]).length > 0;
+  } catch (err) {
+    console.warn(`[orbit:user-errors] not marked as read: ${cleanCause(err)}`);
+    return false;
   }
 }

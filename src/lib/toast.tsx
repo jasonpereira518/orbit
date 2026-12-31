@@ -89,6 +89,8 @@ export type OrbitErrorData = OrbitToastData & {
    * these words, if any.
    */
   ref?: string | null;
+  /** The words without the name, file or address in them, which is how they are saved. */
+  record?: string;
   /**
    * Do it again: resolves when it worked, rejects when it didn't. Only for something that is
    * safe to do twice.
@@ -442,7 +444,7 @@ function ownButton(action: ExternalToast["action"]): Problem["fix"] | null {
  */
 function showError(
   message: string | ReactNode,
-  { report, ref, retry, ...data }: OrbitErrorData = {}
+  { report, ref, record, retry, ...data }: OrbitErrorData = {}
 ): string | number {
   const { description, action } = data;
   const fix = action ? ownButton(action) : undefined;
@@ -451,6 +453,7 @@ function showError(
   }
   const problem: Problem = {
     words: message,
+    record,
     detail: description ? (description as string) : undefined,
     ref: ref === undefined ? (takeRef(message) ?? undefined) : ref,
     fix,
@@ -470,8 +473,8 @@ export const toast = {
    * A failure an action returned. Its code is passed even when there is none, or it would pick
    * up one held for a thrown error with the same words.
    */
-  failure: (result: { error: string; ref?: string | null }, data?: OrbitErrorData) =>
-    showError(result.error, { ...data, ref: result.ref ?? null }),
+  failure: (result: { error: string; ref?: string | null; record?: string }, data?: OrbitErrorData) =>
+    showError(result.error, { record: result.record, ...data, ref: result.ref ?? null }),
   dismiss,
   message: (message: string | ReactNode, data?: OrbitToastData) => plain("message", message, data),
   warning: (message: string | ReactNode, data?: OrbitToastData) => plain("warning", message, data),

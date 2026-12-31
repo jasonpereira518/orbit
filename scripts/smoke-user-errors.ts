@@ -7,7 +7,9 @@
  * form saved twice.
  *
  * And how rows get there: `reportError` hands an error over once the server has started, and
- * `reportRequestError` saves an uncaught one that a person was shown.
+ * `reportRequestError` saves an uncaught one that a person was shown. Then the browser says which
+ * one was read, and `saveErrorRead` finds whose it was. What the route in front of it lets through
+ * is in smoke-tracking-events.ts.
  *
  * Writes to local PGlite. Run: npx tsx scripts/smoke-user-errors.ts
  */
@@ -26,7 +28,7 @@ import { reportedFailure } from "../src/lib/report-error";
 import { reportRequestError } from "../src/lib/request-errors";
 import { purgeUserData } from "../src/lib/user-data";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
-import { saveUserError } from "../src/lib/user-errors/save";
+import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, insertInteraction, insertReminder, purgeUsers } from "./smoke/factories";
@@ -315,6 +317,122 @@ async function uncaught(db: Db) {
   delete process.env.NEXT_RUNTIME;
 }
 
+async function whatWasRead(db: Db) {
+  console.log("\nWhat the person read");
+  const PAGE = "/contacts/[id]";
+  const read = (userId: string | null, code: string, over: Partial<Parameters<typeof saveErrorRead>[0]> = {}) =>
+    saveErrorRead({ code, words: "This page didn’t load", page: PAGE, userId, ...over });
+  /** As `reportRequestError` saves one: nobody's, without words. */
+  const uncaughtTimes = async (times: number, code = "517068523") => {
+    for (let i = 0; i < times; i++) await saveUserError(toSave(null, code, { words: null }));
+  };
+  const who = (userId: string) => (userId === A ? "A" : userId === B ? "B" : "nobody");
+  /** `A 1 read`: whose, how often, and whether it was seen. */
+  const summary = async () =>
+    (await savedRows(db)).map((r) => `${who(r.userId)} ${r.count}${r.seen ? " read" : ""}`).sort().join();
+
+  await saveUserError(toSave(A, "code-1"));
+  const [before] = await savedRows(db);
+  let found = await read(A, "code-1");
+  let [row] = await savedRows(db);
+  t.check("their own error is marked as read, on that page", found && row?.seen && row.page === PAGE, JSON.stringify(row));
+  t.check(
+    "…and nothing else about it changes",
+    JSON.stringify({ ...row, seen: false, page: null }) === JSON.stringify(before),
+    JSON.stringify(row)
+  );
+  await clearRows(db);
+
+  await uncaughtTimes(2);
+  const [nobodys] = await savedRows(db);
+  found = await read(A, "517068523");
+  let rows = await savedRows(db);
+  row = rows.find((r) => r.userId === A)!;
+  t.check("of an error whose account isn't known, one moves to whoever read it", found && (await summary()) === "A 1 read,nobody 1", await summary());
+  t.check(
+    "…on the same day, with the same problem, place and cause",
+    Boolean(row) && (["day", "problem", "place", "cause", "fixable"] as const).every((key) => row[key] === nobodys[key]) && row.lastAt.getTime() === nobodys.lastAt.getTime(),
+    JSON.stringify(row)
+  );
+  t.check("…with the words, the page and the code they had", row?.words === "This page didn’t load" && row.page === PAGE && row.codes.join() === "517068523", JSON.stringify(row));
+  row = rows.find((r) => r.userId === NOBODY)!;
+  t.check("…and what is left stays unread, without a page or words", row?.page === null && row.words === null && !row.seen, JSON.stringify(row));
+  await read(B, "517068523");
+  t.check("two people who read the same error have a row each, and it still counts two", (await summary()) === "A 1 read,B 1 read", await summary());
+  await clearRows(db);
+
+  await uncaughtTimes(2);
+  await Promise.all([read(A, "517068523"), read(B, "517068523")]);
+  t.check("…also when both say so at once", (await summary()) === "A 1 read,B 1 read", await summary());
+  await clearRows(db);
+
+  await uncaughtTimes(3);
+  await Promise.all([read(A, "517068523"), read(A, "517068523")]);
+  found = await read(A, "517068523", { page: "/dashboard" });
+  rows = await savedRows(db);
+  t.check("the same person saying so again moves no other", found && (await summary()) === "A 1 read,nobody 2", await summary());
+  t.check("…and the page is the last one", rows.find((r) => r.userId === A)?.page === "/dashboard", JSON.stringify(rows));
+  await clearRows(db);
+
+  await uncaughtTimes(1);
+  await Promise.all([read(A, "517068523"), read(B, "517068523")]);
+  t.check("one error is never read by two people", (await summary()) === "A 1 read", await summary());
+  await clearRows(db);
+
+  await saveUserError(toSave(A, "code-1"));
+  await saveUserError(toSave(null, "517068523", { fixable: true, words: null }));
+  await read(A, "517068523");
+  [row] = await savedRows(db);
+  t.check("one that moves to a problem they already had today counts it up", (await summary()) === "A 2 read", await summary());
+  t.check("…with its code in front, and the words they had", row?.codes.join() === "517068523,code-1" && row.words === "Couldn’t add that to your calendar" && row.fixable, JSON.stringify(row));
+  await clearRows(db);
+
+  await uncaughtTimes(2);
+  found = await read(null, "517068523");
+  [row] = await savedRows(db);
+  t.check("read by someone signed out, it stays nobody's and is marked", found && (await summary()) === "nobody 2 read" && row.page === PAGE && row.words === "This page didn’t load", JSON.stringify(row));
+  await clearRows(db);
+
+  await saveUserError(toSave(A, "code-1"));
+  t.check("another person's error isn't found", !(await read(B, "code-1")) && !(await read(null, "code-1")));
+  t.check("…and stays as it was", (await summary()) === "A 1" && (await savedRows(db))[0].page === null, await summary());
+  t.check("nor is a code nobody has, and it stores nothing", !(await read(A, "made-up")) && !(await read(null, "made-up")) && (await summary()) === "A 1", await summary());
+  await clearRows(db);
+
+  const DAY_AND_A_BIT = 1.1 * DAY_MS;
+  await saveUserError(toSave(null, "517068523"), new Date(Date.now() - DAY_AND_A_BIT));
+  t.check("nor one from more than a day ago", !(await read(A, "517068523")) && (await summary()) === "nobody 1", await summary());
+  await clearRows(db);
+  await uncaughtTimes(1);
+  const yesterday = new Date(Date.now() - DAY_MS).toISOString().slice(0, 10);
+  await db.update(userErrors).set({ day: yesterday }).where(wasSaved);
+  await read(A, "517068523");
+  [row] = await savedRows(db);
+  t.check("one from just before midnight keeps its day", row?.userId === A && row.day === yesterday, JSON.stringify(row));
+  await clearRows(db);
+
+  await uncaughtTimes(1);
+  await read(A, "517068523", { words: "Google said no to “Tea with Ada Lovelace” (ref a1b2c3d4)" });
+  [row] = await savedRows(db);
+  t.check("the words are cleaned as the server's own are", row?.words === "Google said no to “…”", row?.words ?? "");
+  await clearRows(db);
+
+  await uncaughtTimes(1);
+  await purgeUserData(A, { keepSettings: false });
+  await read(A, "517068523");
+  t.check("nothing moves to an account that was deleted", (await summary()) === "nobody 1", await summary());
+  await ensureUserSettings(A);
+
+  process.env.VERCEL_ENV = "preview";
+  found = await read(A, "517068523");
+  delete process.env.VERCEL_ENV;
+  t.check("nor from a preview", !found && (await summary()) === "nobody 1", await summary());
+  await clearRows(db);
+
+  const warnings = await warningsOf(() => read(A, "code\0"));
+  t.check("one the database refuses is dropped, with one plain warning", warnings.length === 1 && warnings[0].every((w) => typeof w === "string"), JSON.stringify(warnings));
+}
+
 async function saveKeys(db: Db) {
   console.log("\nThe same form saved twice");
   const a = await insertContact(db, A, 0);
@@ -392,6 +510,7 @@ run(async () => {
     await notSaved(db);
     await handedOver(db);
     await uncaught(db);
+    await whatWasRead(db);
     await saveKeys(db);
     await cleanup(db);
     await deletion(db);

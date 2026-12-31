@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 type Settings = Awaited<ReturnType<typeof getSettings>>;
@@ -96,6 +97,7 @@ export function DecisionModelSettings({ initialSettings }: { initialSettings: Se
                 const res = await saveDecisionKey(apiKey);
                 if (!res.ok) {
                   setKeyError(res.error);
+                  plainErrorRead(res);
                   return;
                 }
                 setKeyError(null);

@@ -45,6 +45,8 @@ export type PrepareFailure = {
   /** The file as the person named it, so the message can point at something they can see. */
   name: string;
   message: string;
+  /** `message` without the name in it (`Problem.record`). */
+  record?: string;
 };
 
 export type PreparedUpload = {
@@ -132,15 +134,16 @@ function base64ToFile(base64: string, filename: string, mimeType: string): File 
   return new File([bytes], filename, { type: mimeType });
 }
 
-function messageFor(file: File, err: unknown): string {
+function failureOf({ name }: File, err: unknown): PrepareFailure {
   if (err instanceof ScanError && err.reason === "heic-undecodable") {
     // Only Safari decodes HEIC. Naming the fix matters: it is one the person can act on.
-    return `${file.name} is an iPhone photo this browser can’t open — export it as JPEG, or send it with “Use your phone”`;
+    const why = "is an iPhone photo this browser can’t open — export it as JPEG, or send it with “Use your phone”";
+    return { name, message: `${name} ${why}`, record: `That file ${why}` };
   }
   if (err instanceof ScanError && err.reason === "empty-pdf") {
-    return `${file.name} has no pages in it`;
+    return { name, message: `${name} has no pages in it`, record: "That file has no pages in it" };
   }
-  return `Couldn’t read ${file.name}`;
+  return { name, message: `Couldn’t read ${name}`, record: "Couldn’t read that file" };
 }
 
 /**
@@ -200,7 +203,7 @@ export async function prepareUploadFiles(
         budget -= 1;
       }
     } catch (err) {
-      failures.push({ name: file.name, message: messageFor(file, err) });
+      failures.push(failureOf(file, err));
     }
   }
 

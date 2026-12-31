@@ -259,7 +259,7 @@ export function ComposeWorkspace({
                   }
                   // Each failure is already a whole sentence that names the person.
                   for (const f of result.failed) {
-                    toast.error(f.error);
+                    toast.error(f.error, { record: f.record });
                   }
                   const errors = new Map(result.failed.filter((f) => !f.retrying).map((f) => [f.id, f.error]));
                   setDrafts((prev) =>

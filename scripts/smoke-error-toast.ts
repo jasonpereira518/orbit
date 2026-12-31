@@ -4,7 +4,7 @@
  *
  * What a card says and what a press does are decided in `lib/error-card.ts` and tested beside
  * it. This covers the two parts around it: `toast.error` sending the card to sonner, and
- * `ErrorCardBody` drawing it.
+ * `ErrorCardBody` drawing it, which also tells the server that it was read.
  *
  * As in smoke-toast-actions.ts, sonner is replaced with a recorder (the import is static so the
  * patch reaches the copy `lib/toast.tsx` calls). The drawing half renders into linkedom, with no
@@ -34,15 +34,27 @@ g.ResizeObserver = class {
   disconnect() {}
 };
 Object.defineProperty(page.window, "location", { value: { pathname: "/contacts" }, configurable: true });
+/** What the server is told: where to, and what. */
+const told: { url: string; body: Promise<Record<string, unknown>> }[] = [];
+let beacons = true;
+const browser = {
+  onLine: true,
+  sendBeacon: (url: string, blob: Blob) => {
+    if (beacons) told.push({ url, body: blob.text().then((text) => JSON.parse(text)) });
+    return beacons;
+  },
+};
+Object.defineProperty(globalThis, "navigator", { value: browser, configurable: true });
 
 import { createElement, isValidElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { toast as sonnerToast } from "sonner";
 import { ErrorCardBody, InlineError } from "../src/components/ui/error-card";
 import { createErrorCard, type ErrorCard } from "../src/lib/error-card";
-import { MISSING_AI_API_KEY_MESSAGE, OFFLINE_MESSAGE, friendlyError } from "../src/lib/errors";
+import { MISSING_AI_API_KEY_MESSAGE, OFFLINE_MESSAGE, UserFacingError, friendlyError } from "../src/lib/errors";
 import { setFeedbackWidgetMounted, takeFeedbackOpenRequest } from "../src/lib/feedback-events";
 import { hasLiveAction, runKeptAction } from "../src/lib/kept-notifications";
+import { plainErrorRead } from "../src/lib/plain-error";
 import { toast } from "../src/lib/toast";
 
 /** The code behind a press on Tell Jason, which is downloaded then: does it come, and how often was it asked for? */
@@ -151,6 +163,8 @@ async function sending() {
 
   toast.failure({ error: "Couldn’t load the meeting", ref: "a1b2c3d4" });
   check("the code rides along", card().problem.ref === "a1b2c3d4");
+  toast.failure({ error: "Couldn’t read Ada.pdf", ref: "a1b2c3d4", record: "Couldn’t read that file" });
+  check("…with the words to tell the server", card().problem.record === "Couldn’t read that file" && card().problem.words === "Couldn’t read Ada.pdf");
   toast.error(friendlyError(digested, "Couldn’t open that"));
   check("…and from a thrown error too", card().problem.ref === "517068523");
   friendlyError(digested, "Couldn’t close that");
@@ -164,11 +178,13 @@ async function sending() {
     keep: false,
     report: false,
     ref: "a1b2c3d4",
+    record: "Couldn’t save a contact",
     retry: async () => {},
   });
+  check("the words to tell the server go with the card", card().problem.record === "Couldn’t save a contact");
   check("a description is the second line", card().view().detail === "Your changes are still here" && last().data.description === undefined);
   check("an icon still goes to sonner", last().data.icon === icon);
-  check("what is ours never reaches sonner", ["keep", "report", "ref", "retry"].every((key) => !(key in last().data)), last().data);
+  check("what is ours never reaches sonner", ["keep", "report", "ref", "record", "retry"].every((key) => !(key in last().data)), last().data);
 
   console.log("what a card can’t draw goes to sonner as it is");
   reset();
@@ -707,6 +723,67 @@ async function drawing() {
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" } }));
   check("no Tell Jason for someone signed out", view.button() === null);
 
+  console.log("the server is told what was read");
+  type Read = { url: string; id: string; kind: string; code: string; words: string; path: string };
+  const reads = async () => Promise.all(told.splice(0).map(async ({ url, body }) => ({ url, ...(await body) }) as Read));
+  /** `code: words` of each since the last time this was asked. */
+  const said = async () => (await reads()).map((r) => `${r.code}: ${r.words}`).join();
+  await reads();
+  await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "Couldn’t save that — try again?", ref: "a1b2c3d4" }) }));
+  const [first, ...more] = await reads();
+  check("once, when a card with a code is drawn", more.length === 0 && first?.url === "/api/p/v", first);
+  check("…with the code, the words and the path, and nothing else",
+    first?.kind === "read" && first.code === "a1b2c3d4" && first.words === "Couldn’t save that — try again?" && first.path === "/contacts" &&
+      /^[0-9a-f-]{36}$/.test(first.id) && Object.keys(first).length === 6, first);
+
+  await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "That name is taken" }) }));
+  let heard = await said();
+  check("not of a card without one", heard === "", heard);
+  await draw(createElement(InlineError, { problem: { words: "Couldn’t read those pages", detail: "Ada’s notes are still here", ref: "b1b2c3d4" } }));
+  heard = await said();
+  check("nor of the caller’s own second line", heard === "b1b2c3d4: Couldn’t read those pages", heard);
+
+  /** A card that is drawn, told of, and then tried again. */
+  async function failsAgain(problem: { words: string; record?: string }, err: unknown) {
+    const again = createErrorCard({ ...problem, ref: "a1b2c3d4", retry: () => Promise.reject(err) });
+    view = await draw(createElement(ErrorCardBody, { card: again }));
+    const [title, before] = [view.text(), await said()];
+    await again.press();
+    await wait(20);
+    return { title, before, after: await said(), phase: again.view().phase };
+  }
+  let twice = await failsAgain({ words: "Couldn’t save that" }, new Error("no"));
+  check("a second failure without a code of its own is the same one", twice.phase === "still" && twice.after === "", twice);
+  twice = await failsAgain({ words: "Couldn’t send to Ada Lovelace", record: "Couldn’t send to a contact" }, digested);
+  check("words with a name in them are read with it, and told without",
+    twice.title === "Couldn’t send to Ada LovelaceTry again" && twice.before === "a1b2c3d4: Couldn’t send to a contact", twice);
+  check("…also when it fails again under another code", twice.after === "517068523: Couldn’t send to a contact", twice);
+  twice = await failsAgain({ words: "Couldn’t read Ada.pdf", record: "Couldn’t read that file" }, new UserFacingError("That file is too big (ref c1b2c3d4)"));
+  check("a second failure in other words is told in those", twice.after === "c1b2c3d4: That file is too big", twice);
+
+  plainErrorRead({ error: "Couldn’t draft that", ref: "a1b2c3d4" });
+  plainErrorRead({ error: "Couldn’t read Ada.pdf", ref: "b1b2c3d4", record: "Couldn’t read that file" });
+  plainErrorRead({ error: friendlyError(digested, "Couldn’t send that") });
+  heard = await said();
+  check("words shown without a card are told of too, with the code returned or held for them",
+    heard === "a1b2c3d4: Couldn’t draft that,b1b2c3d4: Couldn’t read that file,517068523: Couldn’t send that", heard);
+  plainErrorRead({ error: "That name is taken" });
+  friendlyError(digested, "Couldn’t open that");
+  plainErrorRead({ error: "Couldn’t open that", ref: null });
+  heard = await said();
+  check("…unless they have none", heard === "", heard);
+
+  beacons = false;
+  const posted: { url: string; keepalive?: boolean }[] = [];
+  g.fetch = async (url: string, init: RequestInit) => { posted.push({ url, keepalive: init.keepalive }); return new Response(null, { status: 204 }); };
+  await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "Couldn’t save that", ref: "a1b2c3d4" }) }));
+  check("where the browser won’t take a beacon it is posted", posted.length === 1 && posted[0].url === "/api/p/v" && posted[0].keepalive === true, posted);
+  g.fetch = () => { throw new Error("blocked"); };
+  view = await draw(createElement(ErrorCardBody, { card: createErrorCard({ words: "Couldn’t save that", ref: "a1b2c3d4" }) }));
+  check("…and where nothing goes out the card is the same", view.text() === "Couldn’t save that", view.text());
+  beacons = true;
+  await reads();
+
   for (const root of mounted) root.unmount();
 }
 
@@ -793,6 +870,7 @@ async function extractingFromThePopUp() {
   await extract!();
   check("says which doc and why, with its code",
     calls.length === 1 && card().problem.words === `Standup: ${words}` && card().problem.ref === "a1b2c3d4", calls.length && card().problem);
+  check("…and tells the server only why", card().problem.record === words, card().problem);
   check("…and stays put: Capture has nothing to show", visited.length === 0, visited);
   failed = [];
   await extract!();

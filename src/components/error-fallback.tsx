@@ -12,7 +12,7 @@ import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { useQuietRetry } from "@/lib/quiet-retry";
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/sentry-lazy";
-import { reportErrorShown } from "@/lib/client-events";
+import { reportErrorShown, sendErrorRead } from "@/lib/client-events";
 import type { CardView } from "@/lib/error-card";
 
 // Loaded only when an error screen shows: this boundary is in every page's first load. If the
@@ -117,7 +117,10 @@ export function ErrorFallback({
   }, [error]);
   useEffect(() => {
     // The product event: a fixed boundary name and a coarse kind, never the message or stack.
-    if (!waiting && !late) reportErrorShown(where, error, offline);
+    if (waiting || late) return;
+    reportErrorShown(where, error, offline);
+    // Which of the errors the server saved this was. The other two screens are about the connection.
+    if (error?.digest && !offline && !outage) sendErrorRead({ code: error.digest, words: title });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error, waiting]);
 

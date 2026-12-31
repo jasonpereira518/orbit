@@ -125,7 +125,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
     setWorking(true);
     const batchGroupId = newBatchId();
     const jobIds: string[] = [];
-    const failures: { error: string; ref?: string | null }[] = [];
+    const failures: { error: string; ref?: string | null; record?: string }[] = [];
     let duplicates = 0;
     let i = 0;
     const worker = async () => {
@@ -133,11 +133,12 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
         const page = picked[i++];
         try {
           const res = await queueNotionPage({ pageId: page.id, batchGroupId });
-          if (!res.ok) failures.push({ error: `${page.title}: ${res.error}`, ref: res.ref });
+          if (!res.ok) failures.push({ error: `${page.title}: ${res.error}`, ref: res.ref, record: res.error });
           else if (res.value.status === "duplicate") duplicates += 1;
           else jobIds.push(res.value.jobId);
         } catch (err) {
-          failures.push({ error: `${page.title}: ${friendlyError(err, "couldn’t be read")}` });
+          const why = friendlyError(err, "couldn’t be read");
+          failures.push({ error: `${page.title}: ${why}`, record: why });
         }
       }
     };

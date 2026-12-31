@@ -153,7 +153,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
     setWorking(true);
     const batchGroupId = newBatchId();
     const jobIds: string[] = [];
-    const failures: { error: string; ref?: string | null }[] = [];
+    const failures: { error: string; ref?: string | null; record?: string }[] = [];
     let duplicates = 0;
     let i = 0;
     const worker = async () => {
@@ -161,11 +161,12 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
         const note = picked[i++];
         try {
           const res = await queueGranolaCapture({ noteId: note.id, batchGroupId });
-          if (!res.ok) failures.push({ error: `${note.title}: ${res.error}`, ref: res.ref });
+          if (!res.ok) failures.push({ error: `${note.title}: ${res.error}`, ref: res.ref, record: res.error });
           else if (res.value.status === "duplicate" || !res.value.jobId) duplicates += 1;
           else jobIds.push(res.value.jobId);
         } catch (err) {
-          failures.push({ error: `${note.title}: ${friendlyError(err, "couldn’t be read")}` });
+          const why = friendlyError(err, "couldn’t be read");
+          failures.push({ error: `${note.title}: ${why}`, record: why });
         }
       }
     };

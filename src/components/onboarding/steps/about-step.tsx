@@ -67,6 +67,7 @@ import {
 } from "@/lib/about-you";
 import type { AboutLookup } from "@/lib/about-you-server";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { cn } from "@/lib/utils";
 
 const MAX_COMPANIES = 5;
@@ -268,6 +269,7 @@ export function AboutStep({
       }).catch((err: unknown) => ({ ok: false as const, error: friendlyError(err, "We couldn’t save that. Try again.") }));
       if (!res.ok) {
         setSaveError(res.error);
+        plainErrorRead(res);
         return;
       }
       // Saved: a lookup still in flight must not change anything now.

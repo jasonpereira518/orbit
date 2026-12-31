@@ -362,6 +362,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `${row.recruiter.fullName} has no email address on file`,
+          record: "That recruiter has no email address on file",
         });
         continue;
       }
@@ -402,6 +403,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `Gmail is slow — Orbit will keep trying to send to ${row.recruiter.fullName}.`,
+          record: "Gmail is slow — Orbit will keep trying to send to that recruiter",
           retrying: true,
         });
       } else {
@@ -409,6 +411,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `Couldn’t send to ${row.recruiter.fullName} — try again?`,
+          record: "Couldn’t send to that recruiter — try again?",
         });
       }
 

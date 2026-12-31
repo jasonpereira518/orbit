@@ -85,7 +85,7 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
   const batchGroupId = newBatchId();
   let queued = 0;
   let duplicates = 0;
-  const failures: { error: string; ref?: string | null }[] = [];
+  const failures: { error: string; ref?: string | null; record?: string }[] = [];
   for (const provider of ["google", "microsoft"] as const) {
     const files = picked.filter((p) => p.provider === provider);
     if (!files.length) continue;
@@ -100,7 +100,7 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
     }
     queued += res.value.queued.length;
     duplicates += res.value.duplicates.length;
-    failures.push(...res.value.failed.map((f) => ({ error: `${f.name}: ${f.message}`, ref: f.ref })));
+    failures.push(...res.value.failed.map((f) => ({ error: `${f.name}: ${f.message}`, ref: f.ref, record: f.message })));
   }
   if (queued) {
     toast.success(queued === 1 ? "Reading 1 doc" : `Reading ${queued} docs`, {

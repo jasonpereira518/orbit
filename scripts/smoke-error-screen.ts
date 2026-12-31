@@ -32,12 +32,17 @@ Object.assign(page.window, { setTimeout, clearTimeout, sessionStorage });
 
 /** The product events sent, as the server would read them. */
 const events: { name: string; props: Record<string, string> }[] = [];
+/** And which errors it was told a person read. */
+const reads: { code: string; words: string; path: string }[] = [];
 const browser = {
   onLine: true,
   userAgent: "smoke",
   webdriver: false,
   sendBeacon: (_url: string, blob: Blob) => {
-    void blob.text().then((text) => events.push(JSON.parse(text)));
+    void blob.text().then((text) => {
+      const body = JSON.parse(text);
+      (body.kind === "read" ? reads : events).push(body);
+    });
     return true;
   },
 };
@@ -154,7 +159,7 @@ async function open(file: string, answers: Answer[], { whole = false, skeleton =
   unmount();
   await settle();
   focused = []; toSentry = []; steps = []; active = null;
-  events.length = 0;
+  events.length = reads.length = 0;
   route(() => new Response(null, { status: 200 }));
   if (whole) {
     container = page.document as unknown as Document;
@@ -216,13 +221,15 @@ async function wait() {
   check("…with Sentry told", toSentry.length === 1, toSentry.length);
   await pass(1_000);
   check("a retry that works leaves the page", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
-  check("…and no trace", focused.length === 0 && events.length === 0 && toSentry.length === 1, { focused, events, toSentry });
+  check("…and no trace", focused.length === 0 && events.length === 0 && reads.length === 0 && toSentry.length === 1, { focused, events, reads, toSentry });
 
   await open(APP, [server(), server()]);
   await pass(1_000);
   check("one that doesn’t shows the screen", find("h1")?.textContent === "This page didn’t load", said());
   check("…with focus on its heading, once", focused.join() === "This page didn’t load", focused);
   check("…counted once", events.length === 1 && events[0].props.where === "boundary.app" && events[0].props.error_kind === "server", events);
+  check("…and the server told once which error it was, in which words and where",
+    reads.length === 1 && reads[0].code === DIGEST && reads[0].words === "This page didn’t load" && reads[0].path === "/contacts", reads);
   check("…and the same failure isn’t sent to Sentry again", toSentry.length === 1, toSentry.length);
 
   await open(APP, [server(), server("99")]);
@@ -260,7 +267,7 @@ async function lateAnswer() {
     await pass(1_000);
     await pass(9_000);
   };
-  const alone = () => ({ said: said(), focused, events: events.length, alert: find("[role=alert]")?.textContent });
+  const alone = () => ({ said: said(), focused, events: events.length, reads: reads.length, alert: find("[role=alert]")?.textContent });
 
   await wait();
   const first = find("h1");
@@ -268,7 +275,7 @@ async function lateAnswer() {
   arrive();
   await settle();
   check("then the answer swaps it for one saying the same", find("h1") !== first && said().startsWith("This page didn’t loadOrbit already tried twice."), alone());
-  check("…which isn’t read out or counted again", find("[role=alert]") === null && events.length === 1 && toSentry.length === 1, alone());
+  check("…which isn’t read out or counted again", find("[role=alert]") === null && events.length === 1 && reads.length === 1 && toSentry.length === 1, alone());
   check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, alone());
   await pass(60_000);
   check("…and isn’t followed by another retry", steps.join() === "refresh", steps);
@@ -403,6 +410,7 @@ async function words() {
   await open(APP, [() => new Error("Cannot read properties of undefined")]);
   check("an error that isn’t a failed load shows at once, not claiming a second try",
     said() === "This page didn’t loadYour contacts and notes are safe.Try againGo to dashboardTell Jason" && steps.length === 0, said());
+  check("…and has no code to tell the server", events.length === 1 && reads.length === 0, { events, reads });
   for (const thrown of [null, undefined, "boom", {}]) {
     await open(APP, [() => thrown]);
     check(`so does ${JSON.stringify(thrown)} when that is what was thrown`, said().startsWith("This page didn’t loadYour contacts and notes are safe."), said());
@@ -424,6 +432,7 @@ async function unchanged() {
     said() === "Temporarily unavailableOrbit is down right nowThis is on our side, not yours. Try again in a little while.Try againGo to dashboard", said());
   await pass(20_000);
   check("…and isn’t retried", steps.length === 0, steps);
+  check("…nor told as an error of Orbit’s that someone read", events.length === 1 && reads.length === 0, { events, reads });
 
   await open(APP, [() => new TypeError("Failed to fetch")]);
   const offline = "No connectionYou’re offlineThis page needs a connection to load. It’ll try again on its own as soon as you’re back.Try againGo to dashboard";
@@ -436,6 +445,7 @@ async function unchanged() {
   page.window.dispatchEvent(new page.window.Event("offline"));
   await settle();
   check("losing the connection while it waits shows the offline screen", said() === offline, said());
+  check("…with nothing to tell the server, as the words are about the connection", reads.length === 0, reads);
   await pass(20_000);
   check("…and drops the retry", steps.length === 0, steps);
   browser.onLine = true;
@@ -588,7 +598,7 @@ async function globalError() {
   await open("global-error.tsx", [server()], { whole: true });
   check("is an empty page while it waits", page.document.body.textContent === "" && page.document.title === "Contacts · Orbit", page.document.toString());
   await pass(1_000);
-  check("…and leaves no trace of a retry that works", page.document.body.textContent === "The page" && focused.length === 0 && events.length === 0 && toSentry.length === 1,
+  check("…and leaves no trace of a retry that works", page.document.body.textContent === "The page" && focused.length === 0 && events.length === 0 && reads.length === 0 && toSentry.length === 1,
     page.document.toString());
 
   await open("global-error.tsx", [server(), server()], { whole: true });
@@ -599,6 +609,7 @@ async function globalError() {
   check("…no code", !page.document.toString().includes(DIGEST));
   check("…focus on its heading, one event and one report", focused.join() === "This page didn’t load" && events.length === 1 && events[0].props.where === "boundary.global" && toSentry.length === 1,
     { focused, events, toSentry });
+  check("…and the server told once which error it was", reads.length === 1 && reads[0].code === DIGEST && reads[0].words === "This page didn’t load", reads);
   await press("Try again");
   check("Try again loads the page", page.document.body.textContent === "The page", page.document.body.textContent);
 
@@ -607,7 +618,7 @@ async function globalError() {
   await pass(9_000);
   arrive();
   await settle();
-  check("an answer after the screen isn’t counted again", find("h1") !== null && events.length === 1 && toSentry.length === 1 && steps.join() === "refresh", { events, toSentry, steps });
+  check("an answer after the screen isn’t counted again", find("h1") !== null && events.length === 1 && reads.length === 1 && toSentry.length === 1 && steps.join() === "refresh", { events, reads, toSentry, steps });
   check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, focused);
 
   await open("global-error.tsx", [chunk], { whole: true });
@@ -616,7 +627,7 @@ async function globalError() {
   check("…and isn’t retried", steps.length === 0, steps);
 
   await open("global-error.tsx", [() => null], { whole: true });
-  check("so does null, if that is what was thrown", find("h1")?.textContent === "This page didn’t load");
+  check("so does null, if that is what was thrown", find("h1")?.textContent === "This page didn’t load" && reads.length === 0, reads);
 
   browser.onLine = false;
   await open("global-error.tsx", [server()], { whole: true });

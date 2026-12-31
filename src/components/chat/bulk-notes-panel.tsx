@@ -356,14 +356,14 @@ export function BulkNotesPanel({
    * show. The gate's own words (allowance spent, payment clearing) say more than the generic
    * key message; any other key-shaped error reads as the plain missing-key case.
    */
-  function refusal({ error, ref }: { error: string; ref?: string | null }) {
+  function refusal({ error, ref, record }: { error: string; ref?: string | null; record?: string }) {
     const denial = aiDenialFromMessage(error);
     if (denial) {
       setHasApiKey(false);
       setAiReason(denial);
     }
     if (denial && denial !== "key_required") return { error, ref };
-    return { error: isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error, ref };
+    return { error: isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error, ref, record };
   }
 
   function focusNotesAtEnd() {
@@ -730,10 +730,12 @@ export function BulkNotesPanel({
         // big photo that shrinks to fit is not refused for a size it no longer has.
         const totalBytes = prepared.reduce((sum, p) => sum + p.blob.size, 0);
         if (totalBytes > CAPTURE_MAX_UPLOAD_BYTES) {
+          const why = `is ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload`;
           toast.error(
             files.length === 1
-              ? `${files[0].name} is ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload`
-              : `Those ${files.length} files total ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload, so try smaller batches`
+              ? `${files[0].name} ${why}`
+              : `Those ${files.length} files total ${formatUploadSize(totalBytes)} — the limit is ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} per upload, so try smaller batches`,
+            { record: files.length === 1 ? `That file ${why}` : undefined }
           );
           return;
         }
