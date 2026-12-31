@@ -151,6 +151,69 @@ async function visits() {
   await settle();
 }
 
+async function fromTheirPage() {
+  const { arrive, earthStart, forgetEarthAt, getView, openEarthAt, setTourRunning, showView } = await import("../src/lib/earth/earth-visit");
+  const ada = { id: "1", name: "Ada", title: null, company: null, typed: "Austin, Texas", avatarUrl: null };
+  const opensOnAda = () => getView() === "earth" && earthStart()?.panel?.found?.id === "1";
+  const visit = async (who = "me") => {
+    go("/graph");
+    const leave = arrive(who);
+    await settle();
+    return leave;
+  };
+  const away = async (leave: () => void, to: string) => {
+    go(to);
+    leave();
+    await settle();
+  };
+
+  console.log("\nOpened from someone's page");
+  go("/contacts/1");
+  openEarthAt("me", ada);
+  check("the Earth, from the page's first frame", getView() === "earth");
+  let leave = await visit();
+  check("on them, with a box ready if they have no city", opensOnAda() && earthStart()?.panel?.adding === true && earthStart()?.camera === null, earthStart());
+  await away(leave, "/contacts/1");
+  leave = await visit();
+  check("once: the menu opens the sky again", getView() === "sky" && earthStart() === null);
+  await away(leave, "/contacts/1");
+
+  openEarthAt("me", ada);
+  go("/dashboard"); // pressed something else before it opened
+  forgetEarthAt();
+  check("going somewhere else instead forgets it", getView() === "sky" && earthStart() === null);
+  leave = await visit();
+  check("and the sky is what opens next", getView() === "sky" && earthStart() === null);
+  await away(leave, "/contacts/1");
+
+  openEarthAt("me", ada);
+  const clock = performance.now;
+  performance.now = () => clock.call(performance) + 5 * 60_000;
+  leave = await visit();
+  performance.now = clock;
+  check("so does five minutes", getView() === "sky" && earthStart() === null);
+  await away(leave, "/contacts/1");
+
+  openEarthAt("me", ada);
+  leave = await visit("someone else");
+  check("another account never sees who it was", getView() === "sky" && earthStart() === null);
+  await away(leave, "/contacts/1");
+  openEarthAt("me", ada);
+  leave = await visit();
+  check("and signed in again, it still works", opensOnAda());
+  showView("sky");
+  showView("earth");
+  check("the sky and back starts over", earthStart() === null);
+  await away(leave, "/contacts/1");
+
+  const over = setTourRunning();
+  openEarthAt("me", ada);
+  leave = await visit();
+  over();
+  check("the tour only has the sky", getView() === "sky" && earthStart() === null);
+  await away(leave, "/contacts/1");
+}
+
 /** Everything a file pulls into the page with it: its imports, and theirs, but not `import()`. */
 function pulledIn(entry: string): Set<string> {
   const seen = new Set<string>();
@@ -183,12 +246,15 @@ function weight() {
   check("opening the sky doesn't load the Earth", !page.some((f) => f.includes("/graph/earth/")), page.filter((f) => f.includes("/graph/earth/")));
   check("the browser never gets the city list or the database", !view.some(heavy), view.filter(heavy));
   check("the Earth's code is what this looked at", view.some((f) => f.endsWith("earth-painter.ts")) && view.some((f) => f.endsWith("camera.ts")));
+  const link = unix(pulledIn("src/components/contacts/contact-city-link.tsx"));
+  check("someone's page doesn't load the Earth either", link.length > 3 && !link.some((f) => f.includes("/graph/") || heavy(f)), link);
   const places = readFileSync("src/components/graph/earth/earth-places.tsx", "utf8");
   check("the credit GeoNames asks for is there", /GeoNames/.test(places) && /CC BY 4\.0/.test(places));
   check("and NASA's", /NASA/.test(places));
 }
 
 visits()
+  .then(fromTheirPage)
   .then(weight)
   .then(() => {
     if (failures) {

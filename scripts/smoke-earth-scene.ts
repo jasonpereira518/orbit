@@ -7,8 +7,8 @@
  */
 import type { Crew, Layers } from "../src/components/graph/earth/earth-flight";
 import { createScene, type Scene } from "../src/components/graph/earth/earth-scene";
-import { opening, stageFor, type View } from "../src/lib/earth/camera";
-import type { EarthData, EarthSpotlight } from "../src/lib/earth/earth-types";
+import { earthAt, opening, see, stageFor, type View } from "../src/lib/earth/camera";
+import type { EarthData, EarthPlace, EarthSpotlight } from "../src/lib/earth/earth-types";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail: unknown = "") {
@@ -53,7 +53,7 @@ class FakeElement {
   dataset: Record<string, string> = {};
   [k: string]: unknown;
   /** The middle of every picture put on this canvas since it was last looked at. */
-  stamped: { x: number; y: number }[] = [];
+  stamped: { x: number; y: number; alpha: number }[] = [];
   constructor(public tag = "div") {}
   append(...kids: FakeElement[]) {
     for (const kid of kids) if (kid instanceof FakeElement) [kid.parent] = [this, this.children.push(kid)];
@@ -78,16 +78,18 @@ class FakeElement {
           : k === "measureText"
             ? () => ({ width: 40 })
             : k === "drawImage"
-              ? (_: unknown, x: number, y: number, w: number, h: number) => void (w === h && stamped.push({ x: x + w / 2, y: y + h / 2 }))
+              ? (_: unknown, x: number, y: number, w: number, h: number) => void (w === h && stamped.push({ x: x + w / 2, y: y + h / 2, alpha: Number(t.globalAlpha) }))
               : () => {}),
       set: (t, k: string, v) => ((t[k] = v), true),
     });
   }
 }
+/** Someone who asked for less movement. */
+let calm = false;
 performance.now = () => now;
 Object.assign(globalThis, {
   document: { documentElement: { getAttribute: () => null }, createElement: (tag: string) => new FakeElement(tag) },
-  window: { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) },
+  window: { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: calm, addEventListener() {}, removeEventListener() {} }) },
   requestAnimationFrame: (f: FrameRequestCallback) => queue.push(f),
   cancelAnimationFrame: () => void (queue = []),
   getComputedStyle: () => ({ fontFamily: "Outfit" }),
@@ -270,12 +272,107 @@ async function neverLinks() {
   links = true;
 }
 
+async function aNewCity() {
+  console.log("\nSomeone you add a city for");
+  const more = (...added: EarthSpotlight[]): EarthData => ({ ...data, places: [...data.places, ...added] as EarthPlace[] });
+  const [chicago, tokyo] = [city(3, "Chicago", 41.9, -87.6, 1), city(4, "Tokyo", 35.7, 139.7, 1)];
+  const opened = async () => {
+    const s = start();
+    s.scene.go("earth", null, s.layers);
+    await arrive(s);
+    frames(300);
+    const canvas = s.root.children[2];
+    /** How bright a city's light is in the next frame. */
+    const shines = (at: EarthSpotlight) => {
+      canvas.stamped.length = 0;
+      frames(1);
+      const p = see(earthAt(s.scene.view(), stage), at);
+      return Math.max(0, ...canvas.stamped.filter((d) => Math.hypot(d.x - p.x, d.y - p.y) < 1).map((d) => d.alpha));
+    };
+    return { s, canvas, shines };
+  };
+  {
+    const { s, shines } = await opened();
+    s.scene.setData(data, null);
+    const austin = shines(data.places[0]);
+    s.scene.setData(more(chicago), null);
+    s.scene.lookAt(chicago);
+    const first = shines(chicago);
+    check("their light starts dark, and the others stay lit", first < 0.1 && austin > 0.5 && Math.abs(shines(data.places[0]) - austin) < 0.01, { first, austin });
+    frames(18);
+    const half = shines(chicago);
+    frames(30);
+    s.scene.setData(more(chicago), null);
+    const full = shines(chicago);
+    check("and comes on in under a second", half > first && half < full && Math.abs(full - austin) < 0.35 && full > 0.5, { half, full });
+    frames(3);
+    check("then the Earth rests", queue.length === 0, queue.length);
+    const durham = city(5, "Durham", 36, -78.9, 4);
+    s.scene.setData(more(durham), null);
+    frames(60);
+    s.scene.setData(more({ ...city(6, "Durham area", 35.9, -78.8, 5) }), null);
+    check("a town joining the light next door doesn't put it out", shines(city(6, "", 35.9, -78.8, 5)) > 0.5);
+    s.scene.destroy();
+  }
+  {
+    const { s, canvas, shines } = await opened();
+    const was = s.scene.view();
+    s.scene.setData(more(tokyo), null);
+    s.scene.lookAt(tokyo);
+    check("out of sight, the Earth turns to them", !near(s.scene.view(), was) && Math.abs(s.scene.view().lon - tokyo.lon) < 0.01);
+    canvas.stamped.length = 0;
+    frames(58); // the turn there takes 57
+    const early = shines(tokyo);
+    frames(48);
+    s.scene.setData(more(tokyo), null);
+    check("and their light comes on once it is there", early < 0.35 && shines(tokyo) > 0.5, early);
+    s.scene.destroy();
+  }
+  {
+    calm = true;
+    const { s, shines } = await opened();
+    s.scene.setData(more(chicago), null);
+    check("with less movement asked for it is simply there", shines(chicago) > 0.5);
+    s.scene.destroy();
+    calm = false;
+  }
+  {
+    const s = start();
+    s.scene.go("earth", null, s.layers);
+    s.scene.setData({ ...data, places: [] }, null);
+    await settle();
+    frames(300);
+    s.scene.setData({ ...data, places: [tokyo] as EarthPlace[] }, null);
+    s.scene.lookAt(tokyo);
+    frames(200);
+    s.scene.zoomBy(1);
+    s.scene.home();
+    check("the first city of all is where Home is from then on", Math.abs(s.scene.view().lon - tokyo.lon) < 0.01, s.scene.view());
+    s.scene.destroy();
+  }
+
+  console.log("\nWhere you turned it");
+  const { s } = await opened();
+  check("nowhere, as it opened", s.scene.turned() === null, s.scene.turned());
+  s.scene.zoomBy(1);
+  check("closer is somewhere", s.scene.turned() !== null);
+  frames(100);
+  s.scene.home();
+  frames(100);
+  check("Home is nowhere again", s.scene.turned() === null, s.scene.turned());
+  s.scene.lookAt(tokyo);
+  frames(100);
+  check("a city out of sight is where you turned", near(s.scene.turned()!, s.scene.view()) && Math.abs(s.scene.turned()!.lon - tokyo.lon) < 0.01);
+  s.scene.destroy();
+}
+
 async function main() {
   await theFirstTime();
   await whereItLooks();
   await twiceWhileWaiting();
   await slowMachines();
   await neverLinks();
+  await aNewCity();
   if (failures) {
     console.error(`\n${failures} check(s) failed.`);
     process.exit(1);

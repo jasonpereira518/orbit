@@ -18,8 +18,10 @@ export type ConstellationView = "sky" | "earth";
 /** What is open beside the Earth: a city, or (null) the people with no city. */
 export type EarthPanel = {
   place: number | null;
-  /** Someone search found, who leads the list wherever they would have come in it. */
+  /** Someone search found, or whose page this was opened from. They lead the list wherever they would have come in it. */
   found?: EarthPerson;
+  /** With no city, their box is open to type one in. */
+  adding?: boolean;
 };
 export type EarthSpot = {
   /** null when the browser can't draw the Earth, so there is a list and no camera. */
@@ -30,6 +32,10 @@ export type EarthSpot = {
 let view: ConstellationView = "sky";
 let start: EarthSpot | null = null;
 let left: EarthSpot | null = null;
+/** Someone's city was pressed on their page, and the Constellation is on its way. */
+let coming: { who: string; at: number } | null = null;
+/** After this long, whoever is on the page isn't here because of that press. */
+const SOON_MS = 60_000;
 /** Whose visit this is. What was left open names people, so it is never shown to anyone else. */
 let account: string | null = null;
 let pages = 0;
@@ -69,11 +75,35 @@ export function leaveForPerson(spot: EarthSpot) {
   left = spot;
 }
 
+/** Open the page on the Earth, at this person of `who`'s. For the link on their page, as it is followed. */
+export function openEarthAt(who: string, person: EarthPerson) {
+  if (tours > 0) return;
+  coming = { who, at: performance.now() };
+  // Now, and not when the page arrives, or it would show a frame of the sky.
+  view = "earth";
+  start = { camera: null, panel: { place: null, found: person, adding: true } };
+  tell();
+}
+/** They went somewhere else instead. */
+export function forgetEarthAt() {
+  if (!coming) return;
+  coming = null;
+  view = "sky";
+  start = null;
+  tell();
+}
+
 /** The page is on screen, for this account. Returns what to call when it goes. */
 export function arrive(who: string) {
   pages++;
+  const pressed = coming;
+  if (pressed) {
+    if (pressed.who !== who || performance.now() - pressed.at > SOON_MS) forgetEarthAt();
+    else left = start; // over any city left open before
+    coming = null;
+  }
   if (account !== who) {
-    if (account !== null) {
+    if (account !== null && pressed?.who !== who) {
       view = "sky";
       start = left = null;
       tell();

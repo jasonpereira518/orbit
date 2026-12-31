@@ -13,7 +13,7 @@ import { EarthZoom, zoomEnds } from "@/components/graph/earth/earth-zoom";
 import { FindingCities } from "@/components/graph/finding-cities";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { PANEL_GAP, PANEL_W, stageFor } from "@/lib/earth/camera";
-import { lightWith, type EarthData, type EarthPlace } from "@/lib/earth/earth-types";
+import { lightWith, placeWith, type EarthData, type EarthPlace, type EarthSpotlight } from "@/lib/earth/earth-types";
 import { earthStart, isTourRunning, leaveForPerson, type EarthPanel } from "@/lib/earth/earth-visit";
 import { askSkyStars, onSkyStars } from "@/lib/graph/sky-stars";
 import { prefersReducedMotion } from "@/lib/motion-preference";
@@ -42,6 +42,8 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
   const [ready, setReady] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const [searching, setSearching] = useState(false);
+  /** Where someone was just given a city. */
+  const [lit, setLit] = useState<EarthSpotlight | null>(null);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const sceneAt = useRef<HTMLDivElement>(null);
@@ -68,8 +70,16 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     return found;
   }, []);
   const load = useCallback(() => {
-    ask(firstCrew.current).then(setData, () => setFailed(true));
-  }, [ask]);
+    // Someone it opens on may have been given a city since, or lost theirs: they are found where they are now.
+    const who = start?.panel?.found?.id;
+    ask(who ? [...firstCrew.current.filter((id) => id !== who), who] : firstCrew.current).then(
+      (found) => {
+        setData(found);
+        if (who) setPanel((p) => (p?.found?.id === who ? { ...p, place: placeWith(found.places, homes.current.get(who) ?? null)?.id ?? null } : p));
+      },
+      () => setFailed(true)
+    );
+  }, [ask, start]);
   useEffect(load, [load]);
   function retry() {
     setFailed(false);
@@ -144,7 +154,8 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     });
   }, [data, flat, muster, ask]);
 
-  useEffect(() => scene.current?.setStage(stageFor(size.w, size.h, panel !== null), place), [size, panel, place]);
+  const ringed = place ?? lit?.id ?? null;
+  useEffect(() => scene.current?.setStage(stageFor(size.w, size.h, panel !== null), ringed), [size, panel, ringed]);
   useEffect(() => {
     if (data) scene.current?.setData(data, start?.camera ?? null);
   }, [data, start]);
@@ -154,6 +165,11 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
   useEffect(() => {
     if (lat !== undefined && lon !== undefined) scene.current?.lookAt({ lat, lon });
   }, [lat, lon, panel]);
+  useEffect(() => {
+    if (lit) scene.current?.lookAt(lit);
+  }, [lit]);
+  // A ring around the last city added belongs to the list it was added in.
+  if (lit && place !== null) setLit(null);
 
   // Ctrl+F (⌘F) goes to the search on screen. The sky, still there underneath, listens for the
   // same keys, so this has to hear them first.
@@ -171,8 +187,14 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [shown]);
 
+  function moved(who: string, earth: EarthData, added: boolean) {
+    homes.current.set(who, earth.homes[0]);
+    setData(earth);
+    setLit((added && lightWith(earth.places, earth.homes[0])) || null);
+  }
   function close() {
     setPanel(null);
+    setLit(null);
     // Focus was in the panel that is going; Places is where a keyboard picks up again.
     if (rootRef.current?.contains(document.activeElement)) placesRef.current?.focus({ preventScroll: true });
   }
@@ -242,15 +264,15 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
         )}
         {empty && !panel && (
           <p className="pointer-events-none! absolute inset-x-6 top-[58%] mx-auto max-w-sm text-balance text-center text-sm text-white/85 [text-shadow:0_0_8px_var(--color-night-sky)]">
-            Add a city on someone’s profile and it lights up here.
+            Add someone’s city and it lights up here.
           </p>
         )}
 
         {data && !underSheet && (
           <>
-            {data.unplaced > 0 && (
+            {(data.unplaced > 0 || (panel && place === null)) && (
               <button type="button" onClick={() => setPanel({ place: null })} className={cn(EARTH_PILL, "absolute bottom-3 left-3 z-20 text-white/85")}>
-                {people(data.unplaced)} {data.unplaced === 1 ? "has" : "have"} no city yet
+                {data.unplaced === 0 ? "Everyone has a city" : `${people(data.unplaced)} ${data.unplaced === 1 ? "has" : "have"} no city yet`}
               </button>
             )}
             {!flat && <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP} />}
@@ -265,8 +287,10 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
             count={open?.count ?? data.unplaced}
             cities={data.places.find((p) => p.id === place)?.cities ?? []}
             at={open}
+            narrow={narrow}
             onClose={close}
             onOpenPerson={remember}
+            onMoved={moved}
             className={cn(
               "absolute z-20 animate-in fade-in-0 duration-base ease-house",
               narrow ? "inset-x-0 bottom-0 h-[min(264px,44%)] rounded-t-2xl border-t slide-in-from-bottom-6" : "bottom-3 right-3 top-3 w-72 rounded-xl border slide-in-from-right-4"

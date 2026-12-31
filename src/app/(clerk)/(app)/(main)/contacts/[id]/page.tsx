@@ -30,6 +30,8 @@ import { getContactCloseness } from "@/lib/closeness-cohort";
 import { getConstellationConfig } from "@/lib/constellation-config";
 import { constellationEligibility, userTagCount } from "@/lib/constellation-eligibility";
 import { requireUserId } from "@/lib/auth";
+import { isTourExampleSource } from "@/lib/onboarding-examples/marker";
+import { isSurfaceLive } from "@/lib/surface-visibility";
 import { getEventsWithContact } from "@/actions/events";
 import { ContactEventsTogether } from "@/components/contacts/contact-events-together";
 import { listOpenActionItems } from "@/lib/action-items";
@@ -117,6 +119,10 @@ export default async function ContactDetailPage({
   const cohortPromise = userIdPromise.then((userId) =>
     getContactCloseness(userId, id)
   );
+  // Whose Earth this person's city opens: nobody's, where the Constellation isn't on the account.
+  const earthPromise = userIdPromise
+    .then(async (u) => ((await isSurfaceLive(u, "page.graph")) ? u : null))
+    .catch(() => null);
   const mentionsPromise = userIdPromise
     .then((u) => listContactMentions(u, id))
     .catch(() => ({ mentionedIn: [], mentions: [] }));
@@ -325,6 +331,7 @@ export default async function ContactDetailPage({
           company={contact.company}
           school={contact.school}
           location={contact.location}
+          earthOf={isTourExampleSource(contact.source) ? null : await earthPromise}
           profileImageUrl={
             // Same rule as the list's `clientAvatarUrlSql`: an inline `data:` image (up to
             // ~120 KB of base64) is served by `/api/avatars/{id}` instead of riding along in

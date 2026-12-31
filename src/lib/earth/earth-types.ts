@@ -27,6 +27,9 @@ export function lightWith<T extends { id: number; towns?: { id: number }[] }>(pl
   if (id >= 0) return places.find((p) => p.id === id);
   for (const p of places) for (const t of p.towns ?? []) if (t.id === id) return t;
 }
+/** The city, or the whole area, that a light is in: whose list to open for someone who lives there. */
+export const placeWith = (places: EarthPlace[], id: number | null): EarthPlace | undefined =>
+  id === null ? undefined : places.find((p) => p.id === id || p.towns?.some((t) => t.id === id));
 export type EarthData = {
   places: EarthPlace[];
   /** How many people have no city we could find. */

@@ -3,7 +3,7 @@ import { takeOff, type Crew, type Flight, type Layers } from "@/components/graph
 import { earthPainter, type EarthPainter } from "@/components/graph/earth/earth-painter";
 import { CLOSEST, WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, zoomAt, type Earth, type Stage, type View } from "@/lib/earth/camera";
 import type { EarthData, EarthSpotlight, LatLon } from "@/lib/earth/earth-types";
-import { distanceKm } from "@/lib/earth/distance";
+import { AREA_KM, distanceKm } from "@/lib/earth/distance";
 import { comesOn, flightAt, risingEarth, viewAt, type Toward } from "@/lib/earth/flight";
 import { pacer } from "@/lib/earth/pace";
 import { layoutNames, rings, touched, type NamedLight } from "@/lib/earth/name-layout";
@@ -26,6 +26,8 @@ export type Scene = {
   /** One step closer or further: onto the open city, if there is one. */
   zoomBy(step: 1 | -1): void;
   view(): View;
+  /** Where you turned it, or null if it is still as it opened. */
+  turned(): View | null;
   /**
    * Be the view on screen, or stop being it. With a crew, everyone flies there from the sky, or back
    * to it. Without one it is simply there, and the page fades from one to the other by itself.
@@ -49,6 +51,8 @@ export type SceneEvents = {
 const GLIDE_MS = 2100;
 const TURN_MS = 900;
 const ROOM_MS = 340;
+/** The light of a city you just added. */
+const NEW_MS = 700;
 /** Past this many, names and lines are a blur and a cost; every light is still drawn. */
 const MOST_NAMES = 70;
 const MOST_LINES = 60;
@@ -61,6 +65,7 @@ const MINUTE = 60_000;
 /** The most canvas pixels to fill: a big sharp screen gets a slightly softer Earth, not a slow one. */
 const MAX_PIXELS = 6e6;
 
+const same = (a: View, b: View) => Math.abs(a.lat - b.lat) + Math.abs(a.lon - b.lon) + Math.abs(a.zoom - b.zoom) < 0.01;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
@@ -187,6 +192,8 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   let room: { side: number; sheet: number; toSide: number; toSheet: number; at: number } | null = null;
   let lighting: { at: number; ms: number } | null = null;
   let lit = 1;
+  /** Lights of cities added while you watch, and how long each has been coming on. */
+  const added = new Map<number, number>();
   let coast: { x: number; y: number } | null = null;
   let wantZoom: number | null = null;
   /** What to come closer to: the pointer, or null for the middle. */
@@ -219,6 +226,12 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       lit = clamp01((now - lighting.at) / lighting.ms);
       if (lit === 1) lighting = null;
     }
+    // Once the Earth has turned to it, or it would come on out of sight.
+    if (!turning)
+      for (const [id, ms] of added) {
+        if (ms + dt < NEW_MS) added.set(id, ms + dt);
+        else added.delete(id);
+      }
     if (coast) {
       view = drag(view, coast.x * dt, coast.y * dt, stage);
       const k = Math.exp(-dt / 210);
@@ -231,7 +244,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       if (there) wantZoom = null;
     }
     const there = flight?.next(now, gap, ready);
-    const moves = Boolean(flight || turning || room || lighting || coast || wantZoom !== null);
+    const moves = Boolean(flight || turning || room || lighting || coast || wantZoom !== null || added.size > 0);
     const moving = moves || hand.size > 0;
     // A machine that can't keep up gets a softer Earth while it turns, and a sharp one at rest.
     // One very long frame says nothing (`pacer`), and after a second the page was simply out of sight.
@@ -313,6 +326,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     if (!flight) return own;
     return Math.min(own, (id === undefined ? undefined : landed.get(id)) ?? comesOn(flight.p, order));
   }
+  const isIn = (id: number) => (added.get(id) ?? NEW_MS) / NEW_MS;
   /** How far areas have come apart into their towns. */
   const apart = () => easeInOut(clamp01((eye.zoom - APART.from) / (APART.to - APART.from)));
   /** Where a light is. An area's towns set out from its own. */
@@ -327,7 +341,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     // Close up a line is only something crossing the picture, on its way somewhere else.
     const faint = 1 - 0.6 * clamp01((eye.zoom - 1.6) / 1.4);
     for (const line of lines) {
-      const upTo = LINE_STEPS * on(line.order);
+      const upTo = LINE_STEPS * on(line.order) * isIn(line.place);
       if (!upTo) continue;
       const open = line.place === picked;
       ctx.lineWidth = open ? 1.3 : 0.9;
@@ -373,7 +387,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       if (light.area ? k === 0 : light.parts && k === 1) continue;
       const p = see(e, spotOf(light));
       const share = light.area ? k : light.parts ? 1 - k : 1;
-      const up = clamp01((p.z - 0.04) / 0.1) * on(light.order, light.place.id) * share;
+      const up = clamp01((p.z - 0.04) / 0.1) * on(light.order, light.place.id) * isIn(light.place.id) * share;
       if (up === 0 || p.x < -40 || p.x > stage.w + 40 || p.y < -40 || p.y > stage.h + 40) continue;
       seen.push({ light, x: p.x, y: p.y, lit: up, day: clamp01((sunHeight(sun, light.place) + 0.09) / 0.31) });
     }
@@ -491,7 +505,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   function turn(to: View, ms = TURN_MS, ease = easeInOut) {
     coast = null;
     wantZoom = null;
-    if (still() || !ready) {
+    if (still() || !ready || same(view, to)) {
       turning = null;
       view = to;
     } else turning = { from: view, to, at: performance.now(), ms, ease };
@@ -652,6 +666,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       const order = [...data.places].sort((a, b) => (near ? distanceKm(near, a) - distanceKm(near, b) : 0));
       const rank = new Map(order.map((p, i) => [p.id, i / Math.max(1, order.length)]));
       for (const l of lights) l.el?.remove();
+      const before = ready && !still() ? lights.map((l) => l.place) : null;
       const light = (place: EarthSpotlight, area: EarthSpotlight | null, parts: boolean): Light => ({
         place,
         area,
@@ -667,6 +682,10 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       lights = data.places.flatMap((p) => [light(p, null, p.towns !== undefined), ...(p.towns ?? []).map((t) => light(t, p, false))]).sort((a, b) => b.place.count - a.place.count);
       byId = new Map(lights.map((l) => [l.place.id, l]));
       lights.forEach(setTime);
+      // A town that joins the light next door is not a light coming on.
+      if (before) for (const { place } of lights) if (!before.some((p) => distanceKm(p, place) < AREA_KM)) added.set(place.id, 0);
+      // It opened on nothing, so there was nowhere worth going back to.
+      if (ready && cities === 0) homeView = opening(data.places, settled());
       cities = data.places.length;
       const home = data.home;
       lines = home
@@ -721,6 +740,10 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       turn(clampView({ ...view, ...(open && { lat: open.place.lat, lon: open.place.lon }), zoom }));
     },
     view: () => turning?.to ?? view,
+    turned() {
+      const at = turning?.to ?? view;
+      return homeView && same(at, homeView) ? null : at;
+    },
     go(to, crew, layers) {
       land(to);
       // Leaving, it finishes what it was doing on the way out. Coming back, all of that is done.

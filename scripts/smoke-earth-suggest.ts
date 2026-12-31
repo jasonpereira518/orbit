@@ -75,9 +75,9 @@ const typedTwo = [...letters].flatMap((a) => [...letters].map((b) => a + b));
 const names = index.cities.filter((_, i) => i % 97 === 0).map((c) => c.name.slice(0, 5));
 const started = performance.now();
 let asked = 0;
-let wrong: string[] = [];
-let twice: string[] = [];
-let long: string[] = [];
+const wrong: string[] = [];
+const twice: string[] = [];
+const long: string[] = [];
 for (const typed of [...typedTwo.filter((_, i) => i % 3 === 0), ...names]) {
   const got = offers(typed);
   asked++;

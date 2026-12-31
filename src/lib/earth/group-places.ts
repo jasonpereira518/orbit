@@ -6,10 +6,9 @@
  * distance, never by what overlaps on screen, or the counts would change as you zoom. Close up,
  * the light comes apart into its towns, and theirs add up to its own.
  */
-import { distanceKm } from "@/lib/earth/distance";
+import { AREA_KM, distanceKm } from "@/lib/earth/distance";
 import { matchPlaceOnce, type City, type CityIndex } from "@/lib/earth/match-place";
 
-export const AREA_KM = 75;
 /** 75 km is never more degrees of latitude than this. Rules most pairs out before the real sum. */
 const AREA_LAT = 0.7;
 
