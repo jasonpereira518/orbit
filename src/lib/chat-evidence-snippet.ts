@@ -20,6 +20,7 @@ import { getDb, rowsOf } from "@/db";
 import { contacts, interactions, meetingSessions, meetingTranscriptSegments } from "@/db/schema";
 import { claimsFor, type EvidenceSource, type ShownText } from "@/lib/chat-evidence";
 import { pinPassages, type SourceParts } from "@/lib/chat-passages";
+import { isUuid } from "@/lib/ids";
 import { reportError } from "@/lib/report-error";
 
 const SNIPPET_CHARS = 600;
@@ -153,29 +154,25 @@ export async function loadEmailEventSnippet(
   userId: string,
   source: Extract<EvidenceSource, { kind: "email_event" }>
 ): Promise<EmailEventSnippet> {
+  // A stored id that is not a uuid cannot be a live event.
+  if (!isUuid(source.sourceId)) return { found: false };
   const db = await getDb();
-  let row: EmailEventRow | undefined;
-  try {
-    [row] = rowsOf<EmailEventRow>(
-      await db.execute(sql`
-        select e.summary, e.evidence_quote, e.occurred_at,
-               (select m.contact_id
-                  from memory_chunks m
-                 where m.user_id = ${userId} and m.source_kind = 'email_event' and m.source_id = e.id
-                 order by m.chunk_index
-                 limit 1) as contact_id
-          from email_events e
-          join user_settings s on s.user_id = e.user_id and s.email_intel_enabled = 1
-         where e.id = ${source.sourceId}::uuid
-           and e.user_id = ${userId}
-           and e.dismissed_at is null
-           and e.kind <> 'other'
-      `)
-    );
-  } catch {
-    // A stored id that is not a uuid cannot be a live event.
-    return { found: false };
-  }
+  const [row] = rowsOf<EmailEventRow>(
+    await db.execute(sql`
+      select e.summary, e.evidence_quote, e.occurred_at,
+             (select m.contact_id
+                from memory_chunks m
+               where m.user_id = ${userId} and m.source_kind = 'email_event' and m.source_id = e.id
+               order by m.chunk_index
+               limit 1) as contact_id
+        from email_events e
+        join user_settings s on s.user_id = e.user_id and s.email_intel_enabled = 1
+       where e.id = ${source.sourceId}::uuid
+         and e.user_id = ${userId}
+         and e.dismissed_at is null
+         and e.kind <> 'other'
+    `)
+  );
   if (!row) return { found: false };
   const contact = row.contact_id
     ? await db.query.contacts.findFirst({

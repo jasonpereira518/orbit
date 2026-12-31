@@ -89,7 +89,7 @@ function partOf(node: ReactNode, prop: string): ReactElement<Record<string, unkn
 nodeRequire.extensions[".css"] = (module) => { module.exports = {}; };
 
 const chatActions = nodeRequire("../src/actions/chat-actions") as typeof import("../src/actions/chat-actions");
-const { createChatThread, refineChatDraft } = nodeRequire("../src/actions/chat") as typeof import("../src/actions/chat");
+const { createChatThread, getEvidenceSnippet, refineChatDraft } = nodeRequire("../src/actions/chat") as typeof import("../src/actions/chat");
 const { prepareChatContext } = nodeRequire("../src/lib/chat-context") as typeof import("../src/lib/chat-context");
 const { factLane, filterLane, personLane } = nodeRequire("../src/lib/chat-lanes") as typeof import("../src/lib/chat-lanes");
 const { getAttentionBrief, renderAttentionLite } = nodeRequire("../src/lib/chat-attention") as typeof import("../src/lib/chat-attention");
@@ -250,6 +250,20 @@ run(async () => {
       .returning();
     return [row!.id, id] as const;
   };
+  const nowhere = "00000000-0000-4000-8000-00000000abcd";
+  const [cited] = await db
+    .insert(chatMessages)
+    .values({
+      threadId: thread!.id,
+      userId: USER,
+      role: "assistant",
+      content: "She offered [e1]",
+      evidence: {
+        email_events: { kind: "email_event", sourceId: nowhere, contactId: null, date: null },
+        interactions: { kind: "interaction", sourceId: nowhere, contactId: null, date: null },
+      },
+    })
+    .returning();
   const reminderCard = await card("create_reminder", { title: "Renew the domain" });
   const goneCard = await card("create_reminder", { title: "Write to them", contactId: "00000000-0000-4000-8000-00000000abcd" });
   const undoCard = await card("create_reminder", {}, { status: "done", undo: { tool: "remove_created_meeting", input: { reminderId: "00000000-0000-4000-8000-00000000abcd" } } });
@@ -357,6 +371,20 @@ run(async () => {
       words: "Couldn’t reach your calendar — try again?",
       place: "action.chat.add-to-calendar",
       cause: /500/,
+    },
+    ...(["email_events", "interactions"] as const).map((table): Case => ({
+      name: `opening a source while ${table} can't be read`,
+      away: [table],
+      call: () => getEvidenceSnippet(cited!.id, table),
+      words: "Couldn’t open that source — try again?",
+      place: "action.chat.open-source",
+      cause: new RegExp(table),
+    })),
+    {
+      name: "opening a source that is gone",
+      call: async () => JSON.stringify([await getEvidenceSnippet(cited!.id, "email_events"), await getEvidenceSnippet(cited!.id, "interactions")]) === '[{"found":false},{"found":false}]' ? "removed" : "something else",
+      words: "removed",
+      quiet: true,
     },
     {
       name: "a rewrite the AI provider broke on",

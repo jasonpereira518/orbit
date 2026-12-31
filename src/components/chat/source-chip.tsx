@@ -6,10 +6,14 @@ import { useState } from "react";
 import { getEvidenceSnippet } from "@/actions/chat";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { friendlyError } from "@/lib/errors";
 import { interactionTypeLabel } from "@/lib/interaction-types";
+import { plainErrorRead } from "@/lib/plain-error";
+import { TOAST_COPY } from "@/lib/toast-copy";
 import { cn } from "@/lib/utils";
 
-type Snippet = Awaited<ReturnType<typeof getEvidenceSnippet>>;
+/** What a citation opens, without the answer that it couldn't be read. */
+type Snippet = Exclude<Awaited<ReturnType<typeof getEvidenceSnippet>>, { found: null }>;
 
 const CHIP =
   "mx-0.5 inline-flex size-4 -translate-y-0.5 items-center justify-center rounded-full bg-muted text-3xs font-medium text-muted-foreground align-super";
@@ -18,7 +22,7 @@ const CHIP =
  * A `[eN]` marker in an answer, rendered as a small numbered chip. Hovering or clicking it
  * fetches the snippet behind it live — nothing about the source is on the wire until then.
  * It opens the words the answer was shown; a deleted note reads as "removed", and one edited
- * since says so.
+ * since says so. One that couldn't be read says that, and is asked for again the next time.
  *
  * Without `messageId` (the answer is still streaming, so there is no saved row to read the
  * source from yet) it is the same chip, numbered, with nothing to open.
@@ -36,16 +40,26 @@ export function SourceChip({ messageId, id, number }: { messageId?: string; id: 
 
 function LiveSourceChip({ messageId, id, number }: { messageId: string; id: string; number: number }) {
   const [snippet, setSnippet] = useState<Snippet | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [open, setOpen] = useState(false);
 
   async function load() {
     if (snippet || loading) return;
     setLoading(true);
+    setFailed(null);
     try {
-      setSnippet(await getEvidenceSnippet(messageId, id));
-    } catch {
-      setSnippet({ found: false });
+      const answer = await getEvidenceSnippet(messageId, id);
+      if (answer.found === null) {
+        setFailed(answer.error);
+        plainErrorRead(answer);
+      } else {
+        setSnippet(answer);
+      }
+    } catch (err) {
+      const words = friendlyError(err, TOAST_COPY.sourceOpenFailed);
+      setFailed(words);
+      plainErrorRead({ error: words });
     } finally {
       setLoading(false);
     }
@@ -68,7 +82,9 @@ function LiveSourceChip({ messageId, id, number }: { messageId: string; id: stri
         {number}
       </PopoverTrigger>
       <PopoverContent className="w-64" side="top">
-        {!snippet || loading ? (
+        {failed ? (
+          <p className="text-xs text-muted-foreground" role="status">{failed}</p>
+        ) : !snippet || loading ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
             <Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading…
           </p>

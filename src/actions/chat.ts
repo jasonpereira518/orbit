@@ -345,9 +345,18 @@ async function snippetPhoto(userId: string, contactId: string): Promise<string |
  * The snippet behind one citation, fetched at click time rather than stored: `chat_messages`
  * carries only where the cited words sit, never a copy of them (see the `evidence` column).
  * Re-reads the LIVE record, user-scoped: a deleted source reads as "removed", and one edited
- * since says so in `change`, with the cited words when they are still there.
+ * since says so in `change`, with the cited words when they are still there. One that couldn't
+ * be read is not a deleted one: `found` is null then, with the words to show beside it.
  */
 export async function getEvidenceSnippet(messageId: string, id: string) {
+  try {
+    return await readEvidence(messageId, id);
+  } catch (err) {
+    return { found: null, ...(await actionFailure(err, TOAST_COPY.sourceOpenFailed, "chat.open-source")) };
+  }
+}
+
+async function readEvidence(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
   const message = await db.query.chatMessages.findFirst({

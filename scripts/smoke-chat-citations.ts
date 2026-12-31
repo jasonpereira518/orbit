@@ -148,17 +148,17 @@ async function exactWords() {
   console.log("\nthe exact words of a person's own notes");
   const profile = await answerCiting(thread!.id, "What did Grace Hopper say about how to price the pilot?", (s) => s.kind === "contact" && s.contactId === grace!.id, "Grace told you to price the pilot at four thousand dollars.");
   const profileSnip = await getEvidenceSnippet(profile.messageId, profile.id);
-  check("the chip opens the part of the notes that matches, not the summary", profileSnip.found && profileSnip.snippet.includes(ADVICE) && !profileSnip.snippet.includes("Runs a compiler team"), JSON.stringify(profileSnip));
+  check("the chip opens the part of the notes that matches, not the summary", profileSnip.found === true && profileSnip.snippet.includes(ADVICE) && !profileSnip.snippet.includes("Runs a compiler team"), JSON.stringify(profileSnip));
   await db.update(contacts).set({ notes: null }).where(eq(contacts.id, grace!.id));
   const cleared = await getEvidenceSnippet(profile.messageId, profile.id);
-  check("notes cleared since read as gone", cleared.found && cleared.kind === "contact" && cleared.change === "gone" && cleared.snippet === "Runs a compiler team.", JSON.stringify(cleared));
+  check("notes cleared since read as gone", cleared.found === true && cleared.kind === "contact" && cleared.change === "gone" && cleared.snippet === "Runs a compiler team.", JSON.stringify(cleared));
 
   await db.update(contacts).set({ aiSummary: null, keyFacts: ["Wants to invest in climate", "Has two dogs"] }).where(eq(contacts.id, grace!.id));
   const facts = await pinCitations(USER, "Grace wants to invest in climate. [e1]", { e1: { kind: "contact", contactId: grace!.id } }, { e1: [{ text: "Wants to invest in climate; Has two dogs" }] });
   const factsRow = await persistAssistantTurn(USER, thread!.id, "Thread", "What does Grace want?", { answer: "Grace wants to invest in climate. [e1]", recommendations: [], evidence: facts });
   await db.update(contacts).set({ keyFacts: ["Wants to invest in climate", "Married"] }).where(eq(contacts.id, grace!.id));
   const factsSnip = await getEvidenceSnippet(factsRow.messageId!, "e1");
-  check("a key fact still stands when the one beside it is replaced", factsSnip.found && factsSnip.kind === "contact" && factsSnip.change === "partly" && factsSnip.snippet.includes("Wants to invest in climate") && !factsSnip.snippet.includes("Married"), JSON.stringify(factsSnip));
+  check("a key fact still stands when the one beside it is replaced", factsSnip.found === true && factsSnip.kind === "contact" && factsSnip.change === "partly" && factsSnip.snippet.includes("Wants to invest in climate") && !factsSnip.snippet.includes("Married"), JSON.stringify(factsSnip));
 
   console.log("\nthe exact line of a meeting");
   const [meeting] = await db
@@ -172,7 +172,7 @@ async function exactWords() {
   );
   const said = await answerCiting(thread!.id, "What launch budget did we agree?", (s) => s.kind === "meeting", "You agreed a launch budget of nine thousand.");
   const saidSnip = await getEvidenceSnippet(said.messageId, said.id);
-  check("both lines the answer was shown open, not just the first", saidSnip.found && saidSnip.snippet.includes("nine thousand") && saidSnip.snippet.includes("still open"), JSON.stringify(saidSnip));
+  check("both lines the answer was shown open, not just the first", saidSnip.found === true && saidSnip.snippet.includes("nine thousand") && saidSnip.snippet.includes("still open"), JSON.stringify(saidSnip));
 
   console.log("\nwhat pinning must not do");
   const [theirs] = await db
