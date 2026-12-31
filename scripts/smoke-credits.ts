@@ -171,7 +171,7 @@ run(async () => {
       googleCalendar: null, microsoftCalendar: null, appleCalendar: null, calendarErrorCount: 0, calendarErrorLabel: null,
       calendarErrorDetail: null, importFailedCount: 0, importFailedLabel: null, importFailedDetail: null, importStalledCount: 0,
       importStalledLabel: null, importStalledRows: null, importStalledTotal: null, plan: "orbit", planSource: "subscription",
-      subscriptionStatus: "active", subscriptionPeriodEnd: null, contactLimit: null, contactCount: null, credits,
+      subscriptionStatus: "active", subscriptionPeriodEnd: null, emailBlocked: null, contactLimit: null, contactCount: null, credits,
     } as Parameters<typeof evaluateAccountHealth>[0]).map((f) => f.code);
   const c = (allowanceRemaining: number, packRemaining = 0, starterRemaining = 0) => ({
     allowanceGranted: 2_000_000, allowanceRemaining, packRemaining, starterRemaining,
@@ -183,7 +183,7 @@ run(async () => {
       googleCalendar: null, microsoftCalendar: null, appleCalendar: null, calendarErrorCount: 0, calendarErrorLabel: null,
       calendarErrorDetail: null, importFailedCount: 0, importFailedLabel: null, importFailedDetail: null, importStalledCount: 0,
       importStalledLabel: null, importStalledRows: null, importStalledTotal: null, plan, planSource: "free",
-      subscriptionStatus: null, subscriptionPeriodEnd: null, contactLimit: null, contactCount: null, credits,
+      subscriptionStatus: null, subscriptionPeriodEnd: null, emailBlocked: null, contactLimit: null, contactCount: null, credits,
     } as Parameters<typeof evaluateAccountHealth>[0]));
   check("under 80% used: quiet", health(c(1_000_000)).every((code) => !code.startsWith("plan.credits")));
   check("80% used: a heads-up", health(c(400_000)).includes("plan.credits_near"));
