@@ -11,8 +11,7 @@ import { after } from "next/server";
 import { getDb } from "@/db";
 import { imports } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
-import { actionFailure } from "@/lib/action-failure";
-import { isUserFacingError } from "@/lib/errors";
+import { actionFailure, type ActionFailure } from "@/lib/action-failure";
 import { isImportId } from "@/lib/imports/import-ids";
 import { applyShareTopics } from "@/lib/linkedin-shares";
 import { reportError } from "@/lib/report-error";
@@ -32,14 +31,15 @@ import {
   type ExportFileUpload,
 } from "@/lib/linkedin-export-store";
 
-type Refusal = { error: string };
+type Refusal = { error: string; ref?: string | null };
 
 function refusal(message: string): Refusal {
   return { error: message };
 }
 
-async function failure(err: unknown, fallback: string, where: string): Promise<Refusal> {
-  return refusal(isUserFacingError(err) ? err.message : await actionFailure(err, fallback, where));
+/** A `UserFacingError` is written for the person; anything else is reported and replaced. */
+async function failure(err: unknown, fallback: string, where: string): Promise<ActionFailure> {
+  return actionFailure(err, fallback, where);
 }
 
 const TRY_AGAIN = "Couldn’t keep your LinkedIn export — drop it again";

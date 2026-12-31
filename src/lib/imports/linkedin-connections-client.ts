@@ -43,7 +43,7 @@ export type ConnectionsPreview = {
 const READ_FAILED = "Couldn’t read that file — is it the LinkedIn export this card asks for?";
 
 /** `previewLinkedInCsv`'s answer, without sending the file or receiving every row back. */
-export async function previewConnections(csvText: string): Promise<ConnectionsPreview | { error: string }> {
+export async function previewConnections(csvText: string): Promise<ConnectionsPreview | { error: string; ref?: string | null }> {
   let parsed: ReturnType<typeof parseLinkedInConnectionsCsv>;
   try {
     parsed = parseLinkedInConnectionsCsv(csvText);
@@ -107,7 +107,7 @@ export async function stageAndStartConnections(
   if (indexes.length === 0) throw new UserFacingError("No rows selected to import");
 
   const begun = await beginLinkedInConnections(fileName);
-  if ("error" in begun) throw new UserFacingError(begun.error);
+  if ("error" in begun) throw new UserFacingError(begun.error, { ref: begun.ref });
   for (let start = 0; start < indexes.length; start += CONNECTIONS_APPEND_MAX_ROWS) {
     const chunk: StagedConnectionRow[] = indexes.slice(start, start + CONNECTIONS_APPEND_MAX_ROWS).map((index) => {
       const row = rows[index];
@@ -123,9 +123,9 @@ export async function stageAndStartConnections(
       };
     });
     const res = await appendLinkedInConnections(begun.importId, start, chunk);
-    if ("error" in res) throw new UserFacingError(res.error);
+    if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
   }
   const started = await startLinkedInConnections(begun.importId);
-  if ("error" in started) throw new UserFacingError(started.error);
+  if ("error" in started) throw new UserFacingError(started.error, { ref: started.ref });
   return { importId: begun.importId, totalRows: started.totalRows };
 }

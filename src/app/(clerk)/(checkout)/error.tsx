@@ -4,15 +4,15 @@ import { ErrorFallback } from "@/components/error-fallback";
 
 export default function GroupError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   return (
     <ErrorFallback
       error={error}
-      retry={unstable_retry}
+      retry={retry}
       where="boundary.checkout"
       home={{ href: "/pricing", label: "Back to pricing" }}
     />

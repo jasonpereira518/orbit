@@ -13,11 +13,11 @@ export async function requestBrief(body: Record<string, unknown>): Promise<Brief
     headers: { "content-type": "application/json", "x-orbit-research": "1" },
     body: JSON.stringify(body),
   });
-  const data = (await res.json().catch(() => null)) as (Brief & { error?: string }) | null;
+  const data = (await res.json().catch(() => null)) as (Brief & { error?: string; ref?: string | null }) | null;
   // The route's messages are written for the person (no anchor, today's limit, no AI key);
   // a plain Error would be swapped for the generic fallback by `friendlyError`.
   if (!res.ok || !data?.dossier) {
-    if (data?.error) throw new UserFacingError(data.error);
+    if (data?.error) throw new UserFacingError(data.error, { ref: data.ref });
     throw new Error("The search didn’t finish — try again in a moment");
   }
   return { key: data.key, dossier: data.dossier };

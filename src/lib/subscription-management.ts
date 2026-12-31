@@ -52,9 +52,10 @@ export type SubscriptionDetails = {
   currency: string;
 };
 
-export type SubscriptionResult =
-  | { ok: true; subscription: SubscriptionDetails }
-  | { ok: false; error: string };
+/** `ref` is the code of what was reported, when Stripe didn’t answer. A refusal has none. */
+type Refused = { ok: false; error: string; ref?: string };
+
+export type SubscriptionResult = { ok: true; subscription: SubscriptionDetails } | Refused;
 
 export const SUBSCRIPTION_COPY = {
   noSubscription: "There’s no subscription on this account to manage",
@@ -131,7 +132,7 @@ export async function getStripeCustomerId(userId: string): Promise<string | null
 
 type Found =
   | { ok: true; sub: Stripe.Subscription; customer: string; stripe: SubscriptionStripe }
-  | { ok: false; error: string };
+  | Refused;
 
 async function findForUser(userId: string, stripe?: SubscriptionStripe): Promise<Found> {
   const { source } = await getEntitlements(userId);
@@ -144,8 +145,8 @@ async function findForUser(userId: string, stripe?: SubscriptionStripe): Promise
   try {
     subs = await client.list(customer);
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lookup", userId });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.lookup", userId });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
   const sub = pickProSubscription(subs);
   if (!sub) return { ok: false, error: SUBSCRIPTION_COPY.noSubscription };
@@ -179,8 +180,8 @@ async function setCancelAtPeriodEnd(
     );
     return { ok: true, subscription: detailsOf(updated) };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.update", userId, extra: { cancel } });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.update", userId, extra: { cancel } });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
 
@@ -208,7 +209,7 @@ export async function createPlanSwitchUrl(
   userId: string,
   target: PurchasablePlan,
   deps: { stripe?: SubscriptionStripe } = {}
-): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; url: string } | Refused> {
   if (target !== "orbit" && target !== "max") return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
   const found = await findForUser(userId, deps.stripe);
   if (!found.ok) return found;
@@ -240,10 +241,11 @@ export async function createPlanSwitchUrl(
         after_completion: { type: "redirect", redirect: { return_url: returnUrl } },
       },
     });
-    return session.url ? { ok: true, url: session.url } : { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    if (!session.url) throw new Error("Stripe returned no portal URL");
+    return { ok: true, url: session.url };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.plan-switch", userId, extra: { target } });
-    return { ok: false, error: SUBSCRIPTION_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.subscription.plan-switch", userId, extra: { target } });
+    return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
 

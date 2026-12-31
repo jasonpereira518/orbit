@@ -20,7 +20,7 @@ import { CARD_HOVER_WITHIN } from "@/lib/interaction";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { BrandLogo } from "@/components/ui/brand-logo";
 import { friendlyError } from "@/lib/errors";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 /** False during SSR and the hydrating render, true afterwards. */
@@ -116,6 +116,8 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
 
   function onDelete(id: string) {
     startDelete(async () => {
+      // Its reminders are dismissed with it.
+      endReminderSaves("any");
       try {
         await deleteNoteBatch(id);
         setItems((prev) => prev.filter((i) => i.id !== id));
@@ -131,7 +133,7 @@ export function CaptureHistoryList({ initial }: { initial: CaptureHistoryPage })
     const id = drop.id;
     const res = drop.jobId ? await discardCaptureJob(drop.jobId) : await discardCaptureBatch(id);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.failure(res);
       return;
     }
     setQueue((prev) => prev.filter((p) => !(p.kind === "drop" && p.id === id)));

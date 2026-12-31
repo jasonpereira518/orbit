@@ -52,7 +52,7 @@ function IgnoredList({ onCount }: { onCount: (n: number) => void }) {
     void listIgnoredPeople().then((res) => {
       if (cancelled) return;
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         setPeople([]);
         return;
       }
@@ -115,7 +115,7 @@ function IgnoredList({ onCount }: { onCount: (n: number) => void }) {
                   start(async () => {
                     const res = await addIgnoredPersonAsContact(p.id);
                     if (!res.ok) {
-                      toast.error(res.error);
+                      toast.failure(res);
                       return;
                     }
                     remove(p.id);
@@ -136,7 +136,7 @@ function IgnoredList({ onCount }: { onCount: (n: number) => void }) {
                 onClick={() => {
                   remove(p.id);
                   void forgetIgnoredPerson(p.id).then((res) => {
-                    if (!res.ok) toast.error(res.error);
+                    if (!res.ok) toast.failure(res);
                   });
                 }}
               >

@@ -15,7 +15,7 @@ import { revalidatePath } from "next/cache";
 import { requireSyncUser, requireUserForReleasedSurface } from "@/lib/plan-guards";
 import { requireReleasedSurface } from "@/lib/surface-visibility";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
-import { fetchEventPage, EventPageError } from "@/lib/events/fetch-page";
+import { fetchEventPage, EventPageError, eventPageWords } from "@/lib/events/fetch-page";
 import { canonicalizeEventUrl } from "@/lib/events/canonical-url";
 import { enrichEvent } from "@/lib/events/enrich";
 import { IcsFeedGoneError, syncIcsFeed } from "@/lib/events/discovery/from-ics-feed";
@@ -306,7 +306,7 @@ function pickEventEdits(patch: Record<string, unknown>) {
     const value = patch[key];
     if (value === undefined) return undefined;
     if (value === null && nullable) return null;
-    if (typeof value !== "string") throw new UserFacingError(`Invalid ${key}`);
+    if (typeof value !== "string") throw new UserFacingError("That change didn’t save — reload the page and try again");
     return value.slice(0, EVENT_TEXT_MAX);
   };
   const out: Partial<Record<string, unknown>> = {};
@@ -319,12 +319,12 @@ function pickEventEdits(patch: Record<string, unknown>) {
   if (patch.attendanceMode !== undefined) {
     const mode = patch.attendanceMode;
     if (mode !== null && !EVENT_ATTENDANCE_MODES.includes(mode as never)) {
-      throw new UserFacingError("Invalid attendance mode");
+      throw new UserFacingError("That change didn’t save — reload the page and try again");
     }
     out.attendanceMode = mode;
   }
   if (patch.role !== undefined) {
-    if (!EVENT_ROLES.includes(patch.role as never)) throw new UserFacingError("Invalid role");
+    if (!EVENT_ROLES.includes(patch.role as never)) throw new UserFacingError("That change didn’t save — reload the page and try again");
     out.role = patch.role;
   }
   return out as Pick<
@@ -394,7 +394,7 @@ export async function updateEvent(
  */
 export async function previewResync(
   eventId: string
-): Promise<{ ok: true; changes: EventFieldChange[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; changes: EventFieldChange[] } | { ok: false; error: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return { ok: false, error: "That event no longer exists" };
@@ -413,13 +413,8 @@ export async function previewResync(
     const details = await fetchEventPage(event.url);
     return { ok: true, changes: diffEventAgainstPage(event, details) };
   } catch (error) {
-    return {
-      ok: false,
-      error:
-        error instanceof EventPageError
-          ? error.message
-          : await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync"),
-    };
+    if (error instanceof EventPageError) return { ok: false, error: eventPageWords(error) };
+    return { ok: false, ...(await actionFailure(error, "Couldn’t read that page — try again?", "events.preview-resync")) };
   }
 }
 
@@ -785,7 +780,7 @@ export async function getEventConnections(): Promise<{
  * a key that will fail silently in a background sync three hours from now, and the user is
  * standing right here with the ability to fix it.
  */
-export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?: string }> {
+export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const key = apiKey.trim();
@@ -797,7 +792,7 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
     // Only a 401/403 means the key is wrong. A Luma outage or a network error used to get
     // the same "didn't accept that key" line, sending people to fix a key that was fine.
     if (!(error instanceof LumaAuthError)) {
-      return { ok: false, error: await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma") };
+      return { ok: false, ...(await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma")) };
     }
     return {
       ok: false,
@@ -823,7 +818,7 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
  */
 export async function connectEventbriteKey(
   apiKey: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const token = apiKey.trim();
@@ -869,11 +864,11 @@ export async function connectEventbriteKey(
     }
     return {
       ok: false,
-      error: await actionFailure(
+      ...(await actionFailure(
         error,
         "Couldn’t reach Eventbrite just now — try again",
         "events.connect-eventbrite"
-      ),
+      )),
     };
   }
 }
@@ -895,7 +890,7 @@ export async function connectEventbriteKey(
 export async function connectEventFeed(
   provider: "luma_ics" | "partiful_ics",
   feedUrl: string
-): Promise<{ ok: boolean; error?: string; found?: number }> {
+): Promise<{ ok: boolean; error?: string; ref?: string | null; found?: number }> {
   const userId = await requireSyncUser();
   await requireReleasedSurface(userId, SURFACE);
   const raw = feedUrl.trim();
@@ -923,12 +918,13 @@ export async function connectEventFeed(
   } catch (error) {
     if (error instanceof IcsFeedGoneError) return { ok: false, error: error.message };
     if (error instanceof EventPageError) {
-      // `net-guard` and the fetcher both produce user-facing messages already.
-      return { ok: false, error: error.message };
+      // `net-guard` and the fetcher write their refusals for the person; `eventPageWords`
+      // covers the two that name a status or a byte count.
+      return { ok: false, error: eventPageWords(error) };
     }
     return {
       ok: false,
-      error: await actionFailure(error, "That calendar link couldn’t be read — check it and try again?", "events.connect-feed", { provider }),
+      ...(await actionFailure(error, "That calendar link couldn’t be read — check it and try again?", "events.connect-feed", { provider })),
     };
   }
 }

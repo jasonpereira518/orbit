@@ -26,6 +26,7 @@ import { alertableContactSql, alertableReminderSql } from "@/lib/met-contact";
 import { getDueCounts } from "@/lib/due-counts";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { dueDayOf, ymdInZone } from "@/lib/reminder-due-bucket";
+import { storedWords } from "@/lib/errors";
 
 /** A canonical (lower-case) uuid, the only text `id = x::uuid` matches as the JS compare would (as in reminders.ts). */
 const CANONICAL_UUID_RE = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
@@ -409,7 +410,7 @@ export async function loadNotificationPanel(
       title: isFailed
         ? "Couldn’t read your notes"
         : captureBellTitle(n),
-      body: isFailed ? job.error : "From your last capture — pick up where you left off.",
+      body: isFailed ? storedWords(job.error) : "From your last capture — pick up where you left off.",
       url: `/capture?job=${job.id}`,
       dueAt: null,
       urgency: "info",

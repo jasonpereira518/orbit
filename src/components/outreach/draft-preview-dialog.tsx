@@ -107,7 +107,7 @@ export function DraftPreviewDialog({
       try {
         const res = await sendOutreachMessageAction(message.id);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         toast.success(`Message sent to ${prospect.fullName}`);
