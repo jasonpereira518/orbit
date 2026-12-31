@@ -61,7 +61,7 @@ import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
-import { friendlyError } from "../src/lib/errors";
+import { ReauthRequiredError, friendlyError } from "../src/lib/errors";
 import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
@@ -112,6 +112,8 @@ const { searchMemories } = nodeRequire("../src/lib/memory-search") as typeof imp
 const { runCaptureParse } = nodeRequire("../src/lib/capture-parse") as typeof import("../src/lib/capture-parse");
 const { attachmentPrefixFor, setAttachmentBlobClientForTests } = nodeRequire("../src/lib/email/attachments") as typeof import("../src/lib/email/attachments");
 const { sendComposed } = nodeRequire("../src/lib/email/compose") as typeof import("../src/lib/email/compose");
+const { gmailProvider } = nodeRequire("../src/lib/email/providers/gmail") as typeof import("../src/lib/email/providers/gmail");
+const TwilioRequests = nodeRequire("twilio/lib/base/RequestClient") as { prototype: { request: () => Promise<unknown> } };
 const { loadKnowledgeDossier } = nodeRequire("../src/lib/knowledge-dossier") as typeof import("../src/lib/knowledge-dossier");
 const { loadKnowledgeTimeline } = nodeRequire("../src/lib/knowledge-timeline") as typeof import("../src/lib/knowledge-timeline");
 const { generateTalkingPoints } = nodeRequire("../src/lib/meeting-talking-points") as typeof import("../src/lib/meeting-talking-points");
@@ -174,6 +176,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch;
 const providerDown = (url: string) => (/openai|googleapis/.test(url) ? Response.json({ error: { message: "Internal error" } }, { status: 500 }) : null);
 const keyRefused = () => Response.json({ error: { message: "Incorrect API key provided", code: "invalid_api_key" } }, { status: 401 });
+/** Twilio's answers: to a number that replied STOP, and to any number while it is down. */
+const stopped = { statusCode: 400, body: { code: 21610, message: "Attempt to send to unsubscribed recipient" } };
+const twilioDown = { statusCode: 500, body: { code: 20500, message: "Twilio broke" } };
 
 type Case = {
   name: string;
@@ -308,6 +313,27 @@ run(async () => {
   const sendAll = async (ids: string[]) => {
     const sent = await bulkSendMailMergeAction({ campaignId: campaign!.id, messageIds: ids });
     return { ...sent, errors: errorsOf(ids, sent.results) };
+  };
+  /** One message for each way to fail, met in that order. `said` is each one's words, in the same order. */
+  const failingWith = async (kind: "mail-merge" | "bulk-send", channel: "sms" | "email", ways: unknown[]) => {
+    const left = [...ways];
+    const twilio = { twilioAccountSidEncrypted: encrypt("AC-smoke"), twilioAuthTokenEncrypted: encrypt("smoke"), twilioFromNumber: "+15550199" };
+    await db.update(userSettings).set(twilio).where(eq(userSettings.userId, USER));
+    const { request } = TwilioRequests.prototype;
+    const { send } = gmailProvider;
+    TwilioRequests.prototype.request = async () => left.shift();
+    gmailProvider.send = async () => {
+      throw left.shift();
+    };
+    try {
+      const input = { campaignId: campaign!.id, messageIds: await messages(prospect!.id, ways.map(() => channel)) };
+      const sent = kind === "mail-merge" ? await bulkSendMailMergeAction(input) : await bulkSendOutreach({ ...input, ignoreWarnings: true });
+      return "results" in sent ? { ...sent, said: sent.results.map((r) => r.error) } : sent;
+    } finally {
+      TwilioRequests.prototype.request = request;
+      gmailProvider.send = send;
+      await db.update(userSettings).set({ twilioAccountSidEncrypted: null, twilioAuthTokenEncrypted: null, twilioFromNumber: null }).where(eq(userSettings.userId, USER));
+    }
   };
   /** With a follow-up due to each of the two, Alan Turing's first. */
   const dueAgain = async (call: () => Promise<unknown>) => {
@@ -553,6 +579,21 @@ run(async () => {
         ],
       },
     })),
+    ...(["mail-merge", "bulk-send"] as const).flatMap((kind) => {
+      const name = `a ${kind.replace("-", " ")}`;
+      const place = `action.outreach.${kind}`;
+      const STOP = "That number replied STOP, so Orbit can’t text it again";
+      const LOST = "That didn’t send — try again?";
+      const ended = new ReauthRequiredError("Gmail session expired — reconnect");
+      const broke = new Error("Gmail broke");
+      return [
+        { name: `${name} to a number that replied STOP, then with Twilio down`, call: () => failingWith(kind, "sms", [stopped, twilioDown]), has: { failed: 2, said: [STOP, LOST] }, read: LOST, place, cause: /Twilio broke/ },
+        { name: `${name} with Twilio down, then to a number that replied STOP`, call: () => failingWith(kind, "sms", [twilioDown, stopped]), has: { failed: 2, said: [LOST, STOP] }, read: LOST, place, cause: /Twilio broke/ },
+        { name: `${name} to a number that replied STOP, and nothing else wrong`, call: () => failingWith(kind, "sms", [stopped]), has: { failed: 1, said: [STOP] }, read: STOP, place, cause: /21610/, fixable: true },
+        { name: `${name} whose sign-in ended, then with the mailbox down`, call: () => failingWith(kind, "email", [ended, broke]), has: { failed: 2, said: [LOST, LOST] }, read: LOST, place, cause: /Gmail broke/ },
+        { name: `${name} with the mailbox down, then a sign-in that ended`, call: () => failingWith(kind, "email", [broke, ended]), has: { failed: 2, said: [LOST, LOST] }, read: LOST, place, cause: /Gmail broke/ },
+      ] satisfies Case[];
+    }),
     {
       name: "one message to somebody with no address",
       call: async () => sendOutreachMessageAction((await messages(unreachable!.id, ["email"]))[0]!),

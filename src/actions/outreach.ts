@@ -78,7 +78,7 @@ import { asActionResult, classifyAiError, friendlyError, UserFacingError } from 
 import { logMessageOutcomeForUser, updateOutreachDraftForUser } from "@/lib/outreach-writes";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure, currentUserId } from "@/lib/action-failure";
-import { GoneError, firstFault, markDatabaseOutage, reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
+import { GoneError, firstFault, markDatabaseOutage, reportAndContinue, reportError, reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import {
@@ -1684,9 +1684,11 @@ const sendFailureWords = (err: unknown) => friendlyError(markDatabaseOutage(err)
 /**
  * The code of what stopped a bulk send, or null when only refusals of Orbit's own did. One for all
  * of its messages: what stops one stops the next, and an error's row keeps only the newest codes.
+ * A fault goes first: a number that replied STOP has a code too, and only one of them is reported.
  */
 async function bulkSendFailure(failures: unknown[], where: string, campaignId: string): Promise<string | null> {
-  for (const err of failures) {
+  const fault = firstFault(failures.filter((err) => !theirRefusal(err, sendFailureWords(err))));
+  for (const err of fault ? [fault] : failures) {
     const { ref } = await actionFailure(err, TOAST_COPY.sendFailed, where, { campaignId, failed: failures.length });
     if (ref) return ref;
   }
