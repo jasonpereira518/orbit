@@ -397,6 +397,27 @@ describe("problemKey", () => {
     }
   });
 
+  it("differs for another status in front of any words, as the AI providers write it", () => {
+    for (const cause of [
+      "Error: 500 status code (no body)",
+      "BadRequestError: 500 messages: at least one message is required",
+      "500 upstream connect error",
+      "Error: Couldn’t read the note ← InternalServerError: 500 status code (no body)",
+      "Error: Google answered 500 while listing calendars",
+      "Error: Google answered 500 again after 3 tries",
+    ]) {
+      assert.notEqual(key(cause), key(cause.replace("500", "503")), cause);
+    }
+    assert.notEqual(key("NotFoundError: 404 model not found"), key("NotFoundError: 400 model not found"));
+  });
+
+  it("is the same however many of a thing there were", () => {
+    for (const counted of ["people", "contacts", "rows", "row", "files", "messages", "tries", "characters", "tokens", "bytes", "KB", "MB", "ms", "s", "seconds", "minutes", "more", "of 600"]) {
+      const cause = `Error: Stopped after 412 ${counted}`;
+      assert.equal(key(cause), key(cause.replace("412", "498")), counted);
+    }
+  });
+
   it("takes the place as it is", () => {
     assert.notEqual(key(one, "route /api/v1/a"), key(one, "route /api/v2/a"));
   });

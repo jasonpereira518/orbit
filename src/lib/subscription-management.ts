@@ -15,6 +15,7 @@ import { resolvePortalConfigurationId, resolvePriceIds, subscriptionPriceId } fr
 import { getAppBaseUrl } from "@/lib/app-url";
 import { reportError } from "@/lib/report-error";
 import type { PurchasablePlan } from "@/lib/plans/plan-config";
+import { MAY_STILL_BE_CHARGED, STRIPE_NOT_CHECKED } from "@/lib/subscription-warnings";
 
 /**
  * In-app management of the subscription: cancel (at period end), undo that, and switch
@@ -265,7 +266,7 @@ export async function createPlanSwitchUrl(
  * The admin reads these words, in the dialog, and the customer never does. As the report's
  * `userId`, the customer would have it saved as something they were shown.
  */
-const toldTheAdmin = (customerId: string, words: string) => ({ words, extra: { customerId } });
+const toldTheAdmin = (accountId: string, words?: string) => ({ words, extra: { accountId } });
 
 /**
  * What a grant did to the subscription: set to end at its period end, canceled now (its last
@@ -302,7 +303,7 @@ export async function lifetimeGrantSubscriptionEffect(
       alreadyEnding: details.cancelAtPeriodEnd,
     };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lifetime-lookup", ...toldTheAdmin(userId, "Stripe could not be reached to check for a subscription") });
+    reportError(err, { where: "lib.subscription.lifetime-lookup", ...toldTheAdmin(userId, STRIPE_NOT_CHECKED) });
     return { kind: "error", error: SUBSCRIPTION_COPY.unavailable };
   }
 }
@@ -318,8 +319,11 @@ export async function endSubscriptionForGrant(
   userId: string,
   deps: { stripe?: SubscriptionStripe } = {}
 ): Promise<GrantSubscriptionResult> {
+  // The admin gets one warning, however many subscriptions Stripe refused.
+  let warned = false;
   const failed = (err: unknown) => {
-    reportError(err, { where: "lib.subscription.grant-end", ...toldTheAdmin(userId, "A subscription may still be charging them; check in Stripe") });
+    reportError(err, { where: "lib.subscription.grant-end", ...toldTheAdmin(userId, warned ? undefined : MAY_STILL_BE_CHARGED) });
+    warned = true;
     return "error" as const;
   };
   try {

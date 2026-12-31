@@ -23,6 +23,7 @@ import { toast } from "@/lib/toast";
 import { LifetimeDialog } from "@/components/admin/lifetime-dialog";
 import { PlanBadge } from "@/components/admin/primitives";
 import { FREE_CONTACT_LIMIT, PLAN_CONFIG, PLAN_LABELS, type Plan } from "@/lib/plans/plan-config";
+import { MAY_STILL_BE_CHARGED } from "@/lib/subscription-warnings";
 import type { PlanSource } from "@/lib/entitlements";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -348,7 +349,7 @@ function CompPlanDialog({
         });
         const comped = `Comped ${PLAN_LABELS[result.plan]}`;
         if (result.subscription === "error") {
-          toast.warning(`${comped} — but a subscription may still be charging them; check in Stripe`);
+          toast.warning(`${comped} — but ${MAY_STILL_BE_CHARGED}`);
         } else {
           toast.success(
             choice === "none"

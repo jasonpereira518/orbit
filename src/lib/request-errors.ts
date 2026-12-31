@@ -34,9 +34,12 @@ const SAVE_WAIT_MS = 3_000;
 
 /**
  * Under the digest, the one thing the browser gets of an uncaught error. Whose it was and what
- * they read isn't known here.
+ * they read isn't known here. A rate limit or a `UserFacingError` is saved too: uncaught, its own
+ * words don't reach the person, who gets a general line instead.
  */
-async function saveUncaught(err: unknown, { routePath, routeType }: Args[2]): Promise<void> {
+async function saveUncaught(err: unknown, { routePath, routeType, revalidateReason }: Args[2]): Promise<void> {
+  // Next was rebuilding a page it keeps a copy of: people get the last good copy meanwhile.
+  if (revalidateReason) return;
   const code = (err as { digest?: unknown } | null)?.digest;
   if (typeof code !== "string" || !code || isDatabaseOutage(err)) return;
   // The database is imported where the build for the edge drops it.

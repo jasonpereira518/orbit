@@ -7,6 +7,7 @@ import { requireUserId } from "@/lib/auth";
 import { getValidAccessToken } from "@/lib/gmail";
 import { listGoogleCalendars } from "@/lib/connectors/google-calendar";
 import { setSourceEnabled } from "@/lib/calendar-sources";
+import { redactDbError } from "@/lib/db-error-redact";
 import { reportError } from "@/lib/report-error";
 import { UserFacingError } from "@/lib/errors";
 
@@ -108,7 +109,7 @@ export async function refreshGoogleCalendars(): Promise<GoogleCalendarRow[]> {
     calendars = await listGoogleCalendars({ accessToken: await getValidAccessToken(userId) });
   } catch (err) {
     reportError(err, { where: "action.google.calendars", userId, level: "warning" });
-    throw new UserFacingError("Google didn’t list your calendars — try again in a moment", { cause: err });
+    throw new UserFacingError("Google didn’t list your calendars — try again in a moment", { cause: redactDbError(err) });
   }
   for (const c of calendars) {
     await db

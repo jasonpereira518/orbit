@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it, mock } from "node:test";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
+import { MAY_STILL_BE_CHARGED, STRIPE_NOT_CHECKED } from "@/lib/subscription-warnings";
 import { setErrorSaver, type ErrorToSave } from "@/lib/user-errors/hook";
 
 const SUBSCRIBER = "unit-subman-subscriber";
@@ -108,7 +109,8 @@ describe("subscription-management reports caught Stripe failures", () => {
     const res = await sm.lifetimeGrantSubscriptionEffect(SUBSCRIBER, { stripe: { ...okStripe, list: async () => { throw boom; } } });
     assert.deepEqual(res, { kind: "error", error: sm.SUBSCRIPTION_COPY.unavailable });
     assert.equal(lines("lib.subscription.lifetime-lookup").length, 1);
-    assert.deepEqual(saved.map((e) => e.userId), [null], "the admin read it, not the customer");
+    assert.deepEqual(errorMock.mock.calls[0].arguments[2], { accountId: SUBSCRIBER });
+    assert.deepEqual(saved.map((e) => [e.userId, e.words]), [[null, STRIPE_NOT_CHECKED]], "the admin read it, not the customer");
     errorMock.mock.restore();
   });
 
@@ -117,7 +119,17 @@ describe("subscription-management reports caught Stripe failures", () => {
     const res = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: { ...okStripe, update: async () => { throw boom; } } });
     assert.equal(res, "error");
     assert.equal(lines("lib.subscription.grant-end").length, 1);
-    assert.deepEqual(saved.map((e) => e.userId), [null], "the admin read it, not the customer");
+    assert.deepEqual(saved.map((e) => [e.userId, e.words]), [[null, MAY_STILL_BE_CHARGED]], "the admin read it, not the customer");
+    errorMock.mock.restore();
+  });
+
+  it("two subscriptions refused are both logged, and saved as the one warning the admin got", async () => {
+    capture();
+    const two = [sub, { ...sub, id: "sub_unit_2" } as Stripe.Subscription];
+    const res = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: { ...okStripe, list: async () => two, update: async () => { throw boom; } } });
+    assert.equal(res, "error");
+    assert.equal(lines("lib.subscription.grant-end").length, 2);
+    assert.equal(saved.length, 1);
     errorMock.mock.restore();
   });
 });

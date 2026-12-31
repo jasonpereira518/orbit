@@ -128,6 +128,7 @@ export async function startVoiceSession(
       () => requireVoiceSession(userId, session.id),
       opts.opener ?? COSMO_GREETING,
       await loadVoiceSpeech(userId),
+      userId,
     );
     // A provider/configuration change during preflight must never issue stale credentials.
     await requireVoiceSession(userId, session.id);

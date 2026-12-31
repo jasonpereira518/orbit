@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = extensionRoute<SaveActivityRequest, SaveActivityResponse>({
   schema: saveActivityRequestSchema,
+  shown: "Couldn't save that",
   action: "save_activity",
   handler: async ({ userId, settings, input }) => {
     if (settings.radarCaptureLinkedinActivity !== 1) {

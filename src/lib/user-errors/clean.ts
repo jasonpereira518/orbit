@@ -224,13 +224,30 @@ export function plainWords(words: string): string {
   return cut(oneLine(hideBare(hideQuoted(message, false))), WORDS_MAX);
 }
 
+/** What a number between 400 and 599 may count, in Orbit's messages and in those of what it uses. */
+const COUNTED = [
+  "[kKMG]i?B|bytes?|px|characters?|chars?|tokens?|words?|lines?",
+  "ms|milliseconds?|s|secs?|seconds?|mins?|minutes?|h|hours?|days?|weeks?|months?|years?",
+  "times?|tries|attempts?|retries|calls?|requests?|steps?|credits?|of|more",
+  "people|contacts?|guests?|attendees?|members?|recruiters?|users?|accounts?|connections?|companies",
+  "messages?|emails?|notes?|events?|calendars?|reminders?|files?|folders?|docs?|documents?|photos?|images?|screenshots?|pages?",
+  "rows?|records?|items?|things?|entries|results?|columns?|parameters?",
+].join("|");
+
+const LABELLED = /(?<=\b(?:HTTP|[Ss]tatus(?: ?[Cc]ode)?|[Cc]ode)[ :=]{1,2}-?|\b[Ee]rror #)\d+(?![\w-])/;
+const IN_FRONT = /(?<=(?:^|← )(?:[\w.-]+: )?)[45]\d\d(?![\w-]|[.,:/]\d)/;
+const FURTHER_ON = new RegExp(`(?<!\\w|\\d[-.,:/]|\\b(?:line|column|position) )[45]\\d\\d(?![\\w-]|[.,:/]\\d| (?:${COUNTED})\\b)`);
+const ANY_OTHER =
+  /\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/;
+
 /**
- * The first part takes a number that says what went wrong, and hands it back: `HTTP 502`,
- * `code -32602`, `error #418`, or a bare 400 to 599 as in `Google Calendar 403`. Not one that
- * counts something (`412 people`, `412ms`), says where (`line 412`) or is part of a longer one.
+ * The group takes a number that says what went wrong, and hands it back: `HTTP 502`,
+ * `code -32602`, `error #418`, or a bare 400 to 599. In front of a message that is a status
+ * whatever follows, as in the AI providers' `500 status code (no body)`. Further on, as in `Google
+ * Calendar 403`, it isn't one when it counts something (`412 people`, `412ms`), says where
+ * (`line 412`) or is part of a longer number.
  */
-const IDS_AND_NUMBERS =
-  /((?<=\b(?:HTTP|[Ss]tatus(?: ?[Cc]ode)?|[Cc]ode)[ :=]{1,2}-?|\b[Ee]rror #)\d+(?![\w-])|(?<!\w|\d[-.,:/]|\b(?:line|column|position) )[45]\d\d(?![\w-]|[.,:/]\d| [a-z]+\b))|\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
+const IDS_AND_NUMBERS = new RegExp(`(${LABELLED.source}|${IN_FRONT.source}|${FURTHER_ON.source})|${ANY_OTHER.source}`, "g");
 
 /**
  * The same for every time one problem happens. `cause` comes from `cleanCause`. One that filled its

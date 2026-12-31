@@ -206,6 +206,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-contact-tags-ownership": "pglite",
   "smoke-tenant-isolation": "pglite", // every id-taking tool and the v1 API, called with another account's ids
   "smoke-extension-auth": "pglite",
+  "smoke-extension-errors": "pglite", // which words are saved when a route fails: the ones the panel showed
   "smoke-resend-signature": "pglite",
   "smoke-cron-gates": "pglite", // every public route has a gate; every cron route answers 401 unauthenticated
   "smoke-token-routes": "pglite",

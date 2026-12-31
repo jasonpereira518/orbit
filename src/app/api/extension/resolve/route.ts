@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = extensionRoute<ResolveRequest, ResolveResponse>({
   schema: resolveRequestSchema,
+  // No `shown`: the panel asks this again after a save, and then says nothing when it fails.
   handler: ({ userId, input }) => resolveContactFromPage(userId, input.page),
 });
 

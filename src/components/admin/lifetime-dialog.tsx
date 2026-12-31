@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { friendlyError } from "@/lib/errors";
 import { PLAN_CONFIG, PLAN_LABELS } from "@/lib/plans/plan-config";
+import { MAY_STILL_BE_CHARGED, STRIPE_NOT_CHECKED } from "@/lib/subscription-warnings";
 import { toast } from "@/lib/toast";
 
 function day(seconds: number | null) {
@@ -86,7 +87,7 @@ export function LifetimeDialog({
     } else if (sub?.kind === "none") {
       effects.push("They have no live subscription, so nothing changes in Stripe.");
     } else if (sub?.kind === "error") {
-      effects.push("Stripe could not be reached to check for a subscription — check it in Stripe after granting.");
+      effects.push(STRIPE_NOT_CHECKED);
     }
     effects.push("Any unused pack credits are kept, frozen, while they are on Lifetime.");
   }
@@ -106,7 +107,7 @@ export function LifetimeDialog({
         if (mode === "grant") {
           const res = await grantLifetimeAction({ targetUserId, reason: "" });
           if (res.subscription === "error") {
-            toast.warning("Lifetime granted — but a subscription may still be charging them; check in Stripe");
+            toast.warning(`Lifetime granted — but ${MAY_STILL_BE_CHARGED}`);
           } else {
             toast.success("Lifetime granted");
           }

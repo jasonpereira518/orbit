@@ -55,6 +55,7 @@ import { VOICE_AUTO_APPLY_CAP, VOICE_MAX_TOOL_CALLS, voicePagePath } from "../sr
 import { commitProposedAction } from "../src/actions/chat-actions";
 import { easeOrbWeights, orbParams, orbWeights } from "../src/lib/voice/visual-level";
 import { withAppEvents } from "../src/lib/voice/app-events";
+import { setErrorSaver } from "../src/lib/user-errors/hook";
 import { describeScreen } from "../src/lib/cosmo/screen";
 
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
@@ -662,10 +663,21 @@ async function main() {
     await endVoiceSession(USER, lease.sessionId);
     await setVoiceEnabled("test-admin", true);
     rejectDeepgram = true;
+    const kept: Array<[string | null, string | null]> = [];
+    setErrorSaver((e) => kept.push([e.userId, e.words]));
     await assert.rejects(
       startVoiceSession("voice-failed-start", "UTC"),
       VoiceProviderError,
     );
+    assert.deepEqual(kept, [["voice-failed-start", new VoiceProviderError("deepgram").message]]);
+    // The admin's connection check only says that it didn't work.
+    await assert.rejects(
+      voiceCredentials("deepgram", "No CRM", { ...DEFAULT_VOICE_CONFIG }),
+      VoiceProviderError,
+    );
+    assert.equal(kept.length, 1, "words nobody read are not saved");
+    setErrorSaver(null);
+    console.log("ok a call that can't start is saved with the caller's words, a connection check isn't");
     assert.equal((await getVoiceSettings()).health.deepgram?.status, "error");
     rejectDeepgram = false;
     onGrant = () => setVoiceEnabled("test-admin", false);

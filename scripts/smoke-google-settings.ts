@@ -5,7 +5,7 @@
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, gmailConnections, interactions } from "../src/db/schema";
 import { googleAccountStatus, type GoogleConnectionInput } from "../src/lib/integration-status";
@@ -67,7 +67,7 @@ run(async () => {
   (process.env as Record<string, string>).NODE_ENV = "development";
   process.env.ORBIT_DEMO_DATA = "off";
   const { setCalendarSync, setGoogleContactsSync } = await import("../src/actions/gmail");
-  const { getGooglePanel } = await import("../src/actions/google-settings");
+  const { getGooglePanel, refreshGoogleCalendars } = await import("../src/actions/google-settings");
 
   const db = await getDb();
   const cleanup = async () => {
@@ -111,6 +111,20 @@ run(async () => {
   t.check("contacts from Google only", panel.contactsFromGoogle === 1, String(panel.contactsFromGoogle));
   t.check("meetings logged from the calendar", panel.meetingsLogged === 2, String(panel.meetingsLogged));
   t.check("emails logged from Gmail activity", panel.emailsLogged === 1, String(panel.emailsLogged));
+
+  // --- A calendar list that a failed statement stopped ---------------------------------------
+  // Next logs an uncaught error with its cause, so the cause can't have the statement's values.
+  // For this database connection a view hides the table: enough of it to see that the account is
+  // connected, not enough to read its token.
+  await db.execute(sql`create temporary view gmail_connections as select id, user_id, status from public.gmail_connections`);
+  const { error, warn } = console;
+  console.error = console.warn = () => {};
+  const refusal = await refreshGoogleCalendars().then(() => null, (e: Error) => e);
+  Object.assign(console, { error, warn });
+  await db.execute(sql`drop view pg_temp.gmail_connections`);
+  const cause = refusal?.cause instanceof Error ? refusal.cause.message : "";
+  t.check("Google not listing the calendars keeps the statement that failed as the cause", cause.startsWith("Failed query: select"), cause);
+  t.check("without its values", Boolean(cause) && !cause.includes(USER), cause);
 
   await cleanup();
   t.done("google settings smoke tests");

@@ -19,7 +19,7 @@ import { getDb } from "../src/db";
 import { interactions, reminders, userErrors } from "../src/db/schema";
 import { sleep } from "../src/lib/async";
 import { collectUserExport } from "../src/lib/data-export";
-import { DATABASE_OUTAGE_DIGEST } from "../src/lib/errors";
+import { DATABASE_OUTAGE_DIGEST, UserFacingError } from "../src/lib/errors";
 import { pruneOlderThan } from "../src/lib/event-prune";
 import { recordsHere } from "../src/lib/records-here";
 import { reportedFailure } from "../src/lib/report-error";
@@ -238,11 +238,16 @@ async function handedOver(db: Db) {
 async function uncaught(db: Db) {
   console.log("\nAn error nothing caught");
   type Context = Parameters<Instrumentation.onRequestError>[2];
-  const happens = (err: unknown, routePath = `/${PREFIX}/[id]`, routeType: Context["routeType"] = "action") =>
+  const happens = (
+    err: unknown,
+    routePath = `/${PREFIX}/[id]`,
+    routeType: Context["routeType"] = "action",
+    revalidateReason?: Context["revalidateReason"]
+  ) =>
     reportRequestError(
       err,
       { method: "POST", path: `/${PREFIX}/1`, headers: {} },
-      { routerKind: "App Router", routePath, routeType, renderSource: undefined, revalidateReason: undefined }
+      { routerKind: "App Router", routePath, routeType, renderSource: undefined, revalidateReason }
     );
   const digested = (digest?: string, message = "Google Calendar 500") => Object.assign(new Error(message), digest ? { digest } : {});
 
@@ -275,6 +280,37 @@ async function uncaught(db: Db) {
   await happens(digested("1234567890", PREFIX), "/api/v1x", "route");
   rows = await savedRows(db);
   t.check("a route that only starts the same is another route", rows.length === 1, JSON.stringify(rows));
+  await clearRows(db);
+
+  await happens(digested("1234567890"), `/${PREFIX}/[id]`, "render", "stale");
+  await happens(digested("1234567890"), `/${PREFIX}/[id]`, "render", "on-demand");
+  rows = await savedRows(db);
+  t.check("nothing when a page was rebuilt in the background, which nobody watches", rows.length === 0, JSON.stringify(rows));
+  await clearRows(db);
+
+  await happens(Object.assign(new UserFacingError(`Too many ${PREFIX}`), { digest: "1234567890" }));
+  rows = await savedRows(db);
+  t.check("a refusal in plain words is, since uncaught it reads as a general line", rows.length === 1, JSON.stringify(rows));
+  await clearRows(db);
+
+  // The database answers nothing until it is let go, and three seconds pass at once.
+  let letGo = () => {};
+  const held = db.transaction(() => new Promise<void>((resolve) => (letGo = resolve)));
+  const { setTimeout: realTimeout } = globalThis;
+  const waits: unknown[] = [];
+  globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+    waits.push(ms);
+    return realTimeout(fn, ms === 3_000 ? 10 : ms);
+  }) as typeof setTimeout;
+  const answered = happens(digested("1234567890")).then(() => true);
+  const stuck = new Promise<boolean>((resolve) => realTimeout(() => resolve(false), 10_000));
+  const onTime = await Promise.race([answered, stuck]);
+  globalThis.setTimeout = realTimeout;
+  t.check("a save that never finishes is waited for three seconds, no longer", onTime && waits.includes(3_000), JSON.stringify({ onTime, waits }));
+  letGo();
+  await held;
+  for (let tries = 0; !(rows = await savedRows(db)).length && tries < 50; tries++) await sleep(100);
+  t.check("and still gets there when the database answers again", rows.length === 1, JSON.stringify(rows));
   await clearRows(db);
   delete process.env.NEXT_RUNTIME;
 }

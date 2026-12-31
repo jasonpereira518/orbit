@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 /** Schedule, snooze, or clear a contact's follow-up. */
 export const POST = extensionRoute<FollowUpRequest, FollowUpResponse>({
   schema: followUpRequestSchema,
+  shown: "Couldn't schedule that",
   action: "schedule_follow_up",
   handler: async ({ userId, input }) => {
     // The Reminders page's tier lock, as its own schedule action applies it.

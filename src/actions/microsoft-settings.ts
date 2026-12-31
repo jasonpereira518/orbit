@@ -7,6 +7,7 @@ import { requireUserId } from "@/lib/auth";
 import { getValidAccessToken } from "@/lib/outlook";
 import { listMicrosoftCalendars, MICROSOFT_DEFAULT_CALENDAR_ID } from "@/lib/connectors/microsoft-calendar";
 import { setSourceEnabled } from "@/lib/calendar-sources";
+import { redactDbError } from "@/lib/db-error-redact";
 import { reportError } from "@/lib/report-error";
 import { UserFacingError } from "@/lib/errors";
 
@@ -110,7 +111,7 @@ export async function refreshMicrosoftCalendars(): Promise<MicrosoftCalendarRow[
     calendars = await listMicrosoftCalendars({ accessToken: await getValidAccessToken(userId) });
   } catch (err) {
     reportError(err, { where: "action.microsoft.calendars", userId, level: "warning" });
-    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment", { cause: err });
+    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment", { cause: redactDbError(err) });
   }
   for (const c of calendars) {
     await db
