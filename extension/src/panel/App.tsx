@@ -24,7 +24,7 @@ import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
 import { SettingsView } from "./views/SettingsView";
-import { headlineFor } from "./state/headline";
+import { headlineFor, REFUSED, WHEN_IT_READS } from "./state/headline";
 import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind, type RouteInput } from "./state/route";
 import { isOutdated } from "./state/update-status";
@@ -69,22 +69,16 @@ export function App() {
   };
   /** "I've signed in". If that isn't so, the sign-in page is offered again. */
   const signedIn = () => void reload().finally(() => setSignInClicked(false));
-  /** Beside a page, in Settings, and on Home, which is what the panel shows beside the tab `signIn` opens. */
-  const signInStep = signInClicked ? (
-    <div className="space-y-2">
-      <Meta>Waiting for you to finish signing in…</Meta>
-      <button onClick={signedIn} className="text-[12px] text-[var(--primary)] hover:underline">
-        I&apos;ve signed in
-      </button>
-    </div>
-  ) : (
-    <Button onClick={signIn}>Sign in to Orbit</Button>
-  );
   const [retrying, setRetrying] = useState(false);
   const retry = () => {
     setRetrying(true);
     void reload().finally(() => setRetrying(false));
   };
+  const tryAgain = (
+    <Button variant="outline" onClick={retry} disabled={retrying}>
+      {retrying ? "Trying again…" : "Try again"}
+    </Button>
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const gearRef = useRef<HTMLButtonElement>(null);
   const closeSettings = () => {
@@ -103,16 +97,34 @@ export function App() {
   /** The one who typed is back, after the next account looked at their own Settings. */
   const meLost = unsaved && !othersText && !meKnown;
   useEffect(() => {
-    if (userId && (settingsOpen || meLost)) askMe();
+    if (userId && (settingsOpen || meLost)) void askMe();
   }, [settingsOpen, meLost, userId, askMe]);
+  /** Nobody is signed in, or the server turned whoever is away. */
   const signedOut = userId === null || state.phase === "signed-out" || (meKnown && !state.me);
-  // A click on the icon finds them too, or a session the server had refused works again. Then it
-  // is over until they next sign out.
+  /** In the second case, what it said. Signing in again wouldn't change its mind. */
+  const refusal = userId && signedOut ? state.refusal : null;
+  /** Beside a page, in Settings, and on Home, which is what the panel shows beside the tab `signIn` opens. */
+  const signInStep = refusal ? (
+    <div className="space-y-2.5">
+      <Meta className="max-w-[38ch]">Orbit answered: “{refusal}”</Meta>
+      {tryAgain}
+    </div>
+  ) : signInClicked ? (
+    <div className="space-y-2">
+      <Meta>Waiting for you to finish signing in…</Meta>
+      <button onClick={signedIn} className="text-[12px] text-[var(--primary)] hover:underline">
+        I&apos;ve signed in
+      </button>
+    </div>
+  ) : (
+    <Button onClick={signIn}>Sign in to Orbit</Button>
+  );
+  // A click on the icon finds them too. Then it is over until they next sign out.
   useEffect(() => {
     if (userId) setSignInClicked(false);
-  }, [userId, signedOut]);
+  }, [userId]);
   const me = meKnown && !signedOut ? state.me : null;
-  const outdated = isOutdated(state.me?.contractVersion); // about the server, whoever asked
+  const outdated = isOutdated(state.contractVersion);
   // What one account decided about a page is nothing to the next one.
   const key = state.page && `${state.account} ${pageKey(state.page)}`;
   const [scope, setScope] = useState(() => emptyScope(key));
@@ -137,7 +149,7 @@ export function App() {
   }
 
   const answered = state.resolved?.contact ?? null;
-  const done = useDone(api, answered?.id ?? null, () => {
+  const done = useDone(api, `${userId} ${answered?.id}`, () => {
     if (answered) void refresh({ inPlace: true });
   });
   // What Snooze moves and Done finishes: the one reminder exactly on the overdue date. With none,
@@ -184,13 +196,16 @@ export function App() {
   };
 
   const pageName = state.page && pageDisplayName(state.page);
-  const headline = headlineFor({
-    // Something typed keeps the add form up, but whoever was added isn't new any more.
-    route: alreadyAdded ? { name: "known" } : route,
-    contact: alreadyAdded ? (state.added?.resolved.contact ?? null) : contact,
-    pageName,
-    offline: offlineError,
-  });
+  const headline =
+    route.name === "signed-out" && refusal
+      ? REFUSED
+      : headlineFor({
+          // Something typed keeps the add form up, but whoever was added isn't new any more.
+          route: alreadyAdded ? { name: "known" } : route,
+          contact: alreadyAdded ? (state.added?.resolved.contact ?? null) : contact,
+          pageName,
+          offline: offlineError,
+        });
   // The band shows what Orbit has on someone only where the screen below is about them. While the
   // same page is asked about again, it keeps to the last answer.
   const told = route.name === "loading" ? deriveRoute({ ...input, resolving: false }).name : route.name;
@@ -201,7 +216,10 @@ export function App() {
     known !== null || told === "ambiguous" || (told !== "home" && state.page !== null && isPersonPage(state.page));
 
   const body = () => {
-    // These two headlines leave out the name, and it is never only in the band.
+    // These headlines leave out the name, and it is never only in the band.
+    if (route.name === "signed-out" && refusal) {
+      return <Notice body={pageName ? `${pageName} wasn't looked up.` : undefined} action={signInStep} />;
+    }
     if (route.name === "signed-out") {
       return (
         <Notice
@@ -216,7 +234,7 @@ export function App() {
           action={
             <div className="space-y-3 pt-1">
               {signInStep}
-              {signInClicked ? null : <Meta>Orbit only reads a page when you click the icon.</Meta>}
+              {signInClicked ? null : <Meta>{WHEN_IT_READS}</Meta>}
             </div>
           }
         />
@@ -232,6 +250,8 @@ export function App() {
           userId={othersText ? null : userId} // out of sight, it asks nothing for the next account
           api={api}
           done={done}
+          refused={Boolean(refusal)}
+          onRefused={askMe}
           signInStep={signInStep}
           onReconnect={unreachable ? retry : undefined}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -251,16 +271,15 @@ export function App() {
               ? `Orbit will ${pageName ? `look up ${pageName}` : "catch up"} when you're back.`
               : [pageName && `${pageName} wasn't looked up.`, state.error].filter(Boolean).join(" ")
           }
-          action={
-            <Button variant="outline" onClick={retry} disabled={retrying}>
-              {retrying ? "Trying again…" : "Try again"}
-            </Button>
-          }
+          action={tryAgain}
         />
       );
     }
 
-    if (route.name === "roster" && state.page) return <EventRosterView page={state.page} api={api} />;
+    if (route.name === "roster" && state.page) {
+      // "Saved" is about one event, and as much of its list as was open.
+      return <EventRosterView key={`${key} ${state.page.roster?.guests.length}`} page={state.page} api={api} />;
+    }
     if (route.name === "connections" && state.page) return <LogConnectionsView page={state.page} api={api} />;
     // The feed has no one to resolve; the Scan card below is the whole panel there.
     if (route.name === "scan") return null;
@@ -357,6 +376,7 @@ export function App() {
         <SettingsView
           me={me}
           signedOut={signedOut}
+          refused={Boolean(refusal)}
           outdated={outdated}
           onClose={closeSettings}
           signInStep={signInStep}
@@ -370,7 +390,7 @@ export function App() {
             so navigating away asks rather than discarding what was typed. */}
         {othersText || alreadyAdded || state.pendingUrl || state.changedInOrbit ? (
           <Strip>
-            <span className="min-w-0 flex-1">
+            <span role="status" className="min-w-0 flex-1">
               {othersText
                 ? "Unsaved text from another Orbit account — sign in to that one to save it"
                 : `${

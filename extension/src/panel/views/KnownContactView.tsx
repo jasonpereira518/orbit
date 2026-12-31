@@ -32,7 +32,7 @@ import { Tier } from "../components/orbit";
 import { StarterList } from "../components/StarterList";
 import { Button, Chip, Meta, MicroLabel, Section } from "../components/ui";
 import { calledName } from "../state/headline";
-import type { Done, Said } from "../state/useDone";
+import { why, type Done, type Said } from "../state/useDone";
 import type { PanelState } from "../state/usePanel";
 
 const FOLLOW_UP_PRESETS = [
@@ -83,8 +83,8 @@ export function KnownContactView({
   const [summaryBusy, setSummaryBusy] = useState(false);
   const [radarBusy, setRadarBusy] = useState(false);
 
-  const unsaved =
-    note.trim() !== "" || (editingSummary && summaryDraft !== (contact.aiSummary ?? ""));
+  const summaryChanged = editingSummary && summaryDraft !== (contact.aiSummary ?? "");
+  const unsaved = note.trim() !== "" || summaryChanged;
   useEffect(() => onDirtyChange?.(unsaved), [unsaved, onDirtyChange]);
 
   const changes = (state.resolved?.changes ?? []).filter(
@@ -95,13 +95,16 @@ export function KnownContactView({
   // A note put away with its button is kept, but it can't be out of sight while it holds the panel.
   const noteOpen = panel === "note" || (held && note.trim() !== "");
 
-  const toast = (text: string, worked: boolean) => {
-    setFlash({ text, worked });
-    setTimeout(() => setFlash(null), 1800);
-  };
+  const toast = (text: string, worked: boolean) => setFlash({ text, worked });
+  useEffect(() => {
+    if (!flash) return;
+    const timer = window.setTimeout(() => setFlash(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flash]);
 
-  const logNote = async (text: string, type = "note") => {
-    if (!text.trim()) return;
+  /** Whether it was saved. */
+  const logNote = async (text: string, type = "note"): Promise<boolean> => {
+    if (!text.trim()) return false;
     setBusy(true);
     if (type === "note") setSavingNote(true);
     try {
@@ -116,9 +119,12 @@ export function KnownContactView({
         setPanel("none");
       }
       toast("Note added", true);
-      onChanged();
-    } catch {
-      toast("Couldn't save that", false);
+      // The suggestion stays on screen, to say it was logged.
+      onChanged({ inPlace: type !== "note" });
+      return true;
+    } catch (error) {
+      toast(why(error, "Couldn't save that"), false);
+      return false;
     } finally {
       setBusy(false);
       if (type === "note") setSavingNote(false);
@@ -240,8 +246,10 @@ export function KnownContactView({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void scheduleFollowUp(7, dueReminderId)}
-              disabled={busy || done.busy}
+              onClick={() => {
+                if (!busy && !done.busy) void scheduleFollowUp(7, dueReminderId);
+              }}
+              aria-disabled={busy || done.busy}
             >
               Snooze
             </Button>
@@ -327,12 +335,20 @@ export function KnownContactView({
                 readOnly={summaryBusy}
                 onChange={(e) => setSummaryDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Escape") setEditingSummary(false);
+                  if (e.key === "Escape" && !summaryChanged) setEditingSummary(false);
                 }}
                 placeholder="Who is this, and what should you remember about them?"
                 className="w-full resize-none rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] p-2 text-[13px] leading-[18px] outline-none focus:border-[var(--ring)]"
               />
-              <div className="mt-1.5 flex justify-end">
+              <div className="mt-1.5 flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setEditingSummary(false)}
+                  disabled={summaryBusy}
+                >
+                  Cancel
+                </Button>
                 <Button
                   size="sm"
                   onClick={() => void saveSummary()}
@@ -431,7 +447,7 @@ export function KnownContactView({
             loading={state.startersLoading}
             degraded={state.startersDegraded}
             degradedReason={state.startersDegradedReason}
-            onLog={(text) => void logNote(`Sent: ${text}`, "reach_out")}
+            onLog={(text) => logNote(`Sent: ${text}`, "reach_out")}
           />
         </Section>
 
@@ -476,6 +492,7 @@ export function KnownContactView({
             <Button
               size="sm"
               variant="ghost"
+              disabled={savingNote}
               onClick={() => {
                 setNote("");
                 setPanel("none");

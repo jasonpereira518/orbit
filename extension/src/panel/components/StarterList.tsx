@@ -39,7 +39,8 @@ function StarterCard({
   onLog,
 }: {
   starter: ConversationStarter;
-  onLog?: (text: string) => void;
+  /** Answers whether it was saved. */
+  onLog?: (text: string) => Promise<boolean>;
 }) {
   const [flashed, setFlashed] = useState<"copy" | "log" | null>(null);
 
@@ -73,8 +74,7 @@ function StarterCard({
           <button
             onClick={() => {
               void navigator.clipboard.writeText(starter.text);
-              onLog(starter.text);
-              flash("log");
+              void onLog(starter.text).then((saved) => saved && flash("log"));
             }}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--primary)] hover:bg-[var(--accent)]"
           >
@@ -105,7 +105,7 @@ export function StarterList({
   degraded: boolean;
   degradedReason?: StartersDegradedReason | null;
   title?: string;
-  onLog?: (text: string) => void;
+  onLog?: (text: string) => Promise<boolean>;
   limit?: number;
 }) {
   const [expanded, setExpanded] = useState(false);

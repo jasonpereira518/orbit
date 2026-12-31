@@ -298,24 +298,108 @@ it("never calls someone signed out while the session loads, or when Orbit can't 
   expect(seen()).toContain("Test Person");
 });
 
+/** Someone is signed in, but the server won't have them, and says why. */
 const refused = () => {
-  throw new ApiError(401, "unauthorized", "Sign in to Orbit.");
+  throw new ApiError(401, "unauthorized", "This Orbit account is suspended.");
+};
+const REFUSED = "Orbit didn't accept your sign-in";
+const ANSWERED = "Orbit answered: “This Orbit account is suspended.”";
+const turnedAway = { "GET /me": refused, "GET /home": refused, "POST /resolve": refused };
+/** What is on screen says who refused and why, and never that signing in is what's missing. */
+const expectRefused = () => {
+  expect(seen()).toContain(REFUSED);
+  expect(seen()).toContain(ANSWERED);
+  expect(seen()).toContain("Try again");
+  expect(seen()).not.toMatch(/Not signed in|Sign in|signing in|Signed out|Ada Quill|once Orbit answers|Couldn't load/);
 };
 
 it.each([
   ["a page", AMARA, fails], // the lookup alone is refused, and the panel says so
   ["a tab Orbit hasn't read", UNCLICKED, refused],
-])("beside %s, a session the server refuses is not signed in either", async (_, tab, answer) => {
-  const api = { ...withMe({ user: ADA }), "GET /home": refused };
+])("beside %s, someone the server refuses is told what it said, there and in Settings", async (_, tab, answer) => {
+  const api = withMe({ user: ADA });
   const p = await mountPanel({ tab, api });
-  Object.assign(api, { "GET /me": answer, "POST /resolve": refused });
+  Object.assign(api, turnedAway, { "GET /me": answer });
   await p.clickIcon();
-  await p.moveTo(tab);
+  expectRefused();
   await p.click(GEAR);
-  expect(seen()).toContain("Not signed in");
-  expect(seen()).not.toMatch(/Ada Quill|once Orbit answers/);
-  await p.click("Sign in to Orbit");
-  expect(p.browser.log.at(-1)?.args[0]).toMatch(/\/sign-in$/);
+  expectRefused();
+});
+
+it.each([
+  ["a page", AMARA, "Amara rebuilds billing systems."],
+  ["a tab Orbit hasn't read", UNCLICKED, "Send the deck"],
+])("and beside %s can try again, which says so until Orbit has answered", async (_, tab, working) => {
+  const api: TestApi = { ...withMe({ user: ADA }), ...turnedAway };
+  const p = await mountPanel({ tab, api });
+  expectRefused();
+  await p.click("Try again");
+  expectRefused();
+  Object.assign(api, withMe({ user: ADA }));
+  const answer = p.hold("GET /me");
+  await p.click("Try again");
+  expect(seen()).toContain(REFUSED);
+  expect(p.button("Trying again…").disabled).toBe(true);
+  await answer();
+  expect(seen()).toContain(working);
+  expect(seen()).not.toMatch(/didn't accept|answered|Try/);
+  await p.click(GEAR);
+  expect(seen()).toContain("Ada Quill");
+});
+
+it("nor is it Home's list that failed, when the server refuses that first", async () => {
+  const api = withMe({ user: ADA });
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  Object.assign(api, turnedAway);
+  await p.click('Mark "Send the deck" done'); // which loads the list again
+  expectRefused();
+});
+
+it("a refusal in the middle of a note on Home leaves the note, and can be tried again there", async () => {
+  const api = withMe({ user: ADA });
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  await p.click("CPChloe Park");
+  await p.type(NOTE, "Wants an intro");
+  Object.assign(api, turnedAway);
+  await p.click('Mark "Send the deck" done');
+  expectRefused();
+  expect(p.field(NOTE).value).toBe("Wants an intro");
+  Object.assign(api, withMe({ user: ADA }));
+  const list = p.hold("GET /home");
+  await p.click("Try again");
+  expect(seen()).toContain("Loading…");
+  expect(seen()).not.toMatch(/didn't accept|answered|Couldn't load/);
+  await list();
+  expect(seen()).toContain("Send the deck");
+  expect(p.field(NOTE).value).toBe("Wants an intro");
+});
+
+it("an account refused a while ago isn't called refused once Orbit can't be reached", async () => {
+  const api: TestApi = { ...withMe({ user: ADA }), ...turnedAway };
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  await p.click(GEAR);
+  expectRefused();
+  Object.assign(api, { "GET /me": fails, "GET /home": fails });
+  await p.click("Try again");
+  expect(seen()).toContain("Your account shows here once Orbit answers.");
+  expect(seen()).not.toMatch(/didn't accept|answered:|signed in/i);
+});
+
+it("a refusal that comes in late isn't kept for five minutes over a good answer", async () => {
+  const api: TestApi = { ...withMe({ user: ADA }), "GET /me": fails };
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  let refuse = () => {};
+  api["GET /me"] = () => new Promise((_, no) => (refuse = () => no(new ApiError(401, "unauthorized", "Not now."))));
+  await p.click(GEAR);
+  await p.click("Back");
+  api["GET /me"] = withMe({ user: ADA })["GET /me"];
+  await p.click(GEAR);
+  expect(seen()).toContain("Ada Quill");
+  await act(async () => refuse());
+  expect(seen()).toContain("Orbit answered: “Not now.”");
+  await p.click("Back");
+  await p.click(GEAR);
+  expect(seen()).toContain("Ada Quill");
 });
 
 it("asks who is signed in again when it opens, if Orbit didn't answer before", async () => {
@@ -358,7 +442,7 @@ it("the next account never reads the last one's name, while something typed hold
   expect(seen()).toContain("Bo Lind");
 });
 
-it("nor is one the server refuses called signed in, and the note stays", async () => {
+it("nor is the next one, refused by the server, called signed in or out, and the note stays", async () => {
   const api = withMe({ user: ADA });
   const p = await mountPanel({ tab: AMARA, api });
   await p.click("Note");
@@ -366,10 +450,12 @@ it("nor is one the server refuses called signed in, and the note stays", async (
   api["GET /me"] = refused;
   await p.signInAs("user-b");
   await p.click(GEAR);
-  expect(seen()).toContain("Not signed in");
+  expectRefused();
+  await p.click("Try again");
+  expectRefused();
   await p.click("Back");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  expect(seen()).not.toContain("Sign in to use Orbit here");
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
 });
 
 it("nor does the scan card go by the last one's setting", async () => {
@@ -456,10 +542,11 @@ it("says whether AI is on, and links to where it is turned on", async () => {
 
 /** Beside Amara on an old build, where Chrome answers "is there an update?" with `answer`. */
 const outdated = async (answer: UpdateCheck | Promise<UpdateCheck>) => {
-  const p = await mountPanel({ tab: AMARA, api: withContractVersion(3) });
+  const api = withContractVersion(3);
+  const p = await mountPanel({ tab: AMARA, api });
   const check = vi.fn(async () => answer);
   p.browser.requestUpdateCheck = check;
-  return { p, check, restarted: () => p.browser.log.some((entry) => entry.verb === "reloadExtension") };
+  return { p, api, check, restarted: () => p.browser.log.some((entry) => entry.verb === "reloadExtension") };
 };
 
 it("a newer server shows the update notice", async () => {
@@ -479,6 +566,26 @@ it("it shows even when a newer server can't answer this build about the page", a
   expect(seen()).toContain(NOTICE);
   await p.click(GEAR);
   expect(seen()).toContain("Test Person");
+});
+
+it("nor does it go, with what Chrome said, when the server refuses the next account mid-note", async () => {
+  let answer = (_: UpdateCheck) => {};
+  const { p, api, check, restarted } = await outdated(new Promise((resolve) => (answer = resolve)));
+  await p.click("Update");
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  api["GET /me"] = refused;
+  await p.signInAs("user-b");
+  await p.click(GEAR);
+  expectRefused();
+  expect(seen()).toContain("a newer version is ready");
+  await act(async () => answer("update_available"));
+  await p.click("Back");
+  expect(seen()).toContain(NOTICE);
+  await p.click("Discard");
+  await p.click("Update");
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(restarted()).toBe(true);
 });
 
 it("with nothing typed, Update restarts Orbit", async () => {

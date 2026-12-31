@@ -18,10 +18,12 @@ import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { SiteAccessList } from "../components/SiteAccess";
 import { Avatar, Headline, Meta, Section } from "../components/ui";
+import { REFUSED } from "../state/headline";
 
 export function SettingsView({
   me,
   signedOut,
+  refused,
   outdated,
   onClose,
   signInStep,
@@ -31,9 +33,11 @@ export function SettingsView({
   me: MeResponse | null;
   /** Nobody is, or the server refused their session. False while that isn't known. */
   signedOut: boolean;
+  /** Which of the two it is. */
+  refused: boolean;
   outdated: boolean;
   onClose: () => void;
-  /** What to press with nobody signed in. */
+  /** What to press then. */
   signInStep: ReactNode;
   /** Chrome said yes to following a site. */
   onTurnedOn: () => void;
@@ -90,7 +94,11 @@ export function SettingsView({
             </>
           ) : signedOut ? (
             <>
-              <Meta className="mb-2">Not signed in. The extension uses your Orbit session.</Meta>
+              {refused ? (
+                <p className="mb-1 text-[13px] font-medium">{REFUSED}</p>
+              ) : (
+                <Meta className="mb-2">Not signed in. The extension uses your Orbit session.</Meta>
+              )}
               {signInStep}
             </>
           ) : (

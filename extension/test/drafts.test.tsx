@@ -309,12 +309,70 @@ it("Cancel empties the note, and Escape closes the box only when it is empty", a
   expect(() => p.field(NOTE)).toThrow();
 });
 
-it("nothing else on the screen clears a half-typed note", async () => {
-  const api = { ...SERVER };
+it("Cancel is off while the note is being saved, since it would be saved anyway", async () => {
+  const p = await typing();
+  const answer = p.hold("POST /interactions");
+  await p.click("Save note");
+  expect(p.button("Cancel").disabled).toBe(true);
+  await p.click("Cancel");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  await answer();
+  expect(() => p.field(NOTE)).toThrow();
+  expect(p.text()).toContain("Note added");
+});
+
+it("Escape closes the description only when nothing in it was changed, and Cancel drops the change", async () => {
+  const p = await mountPanel({ tab: AMARA, api: { ...saves() } });
+  await p.click("Edit description");
+  await press(p, DESCRIPTION, "Escape");
+  expect(() => p.field(DESCRIPTION)).toThrow();
+  await p.click("Edit description");
+  await p.type(DESCRIPTION, "Amara now runs payments.");
+  await press(p, DESCRIPTION, "Escape");
+  expect(p.field(DESCRIPTION).value).toBe("Amara now runs payments.");
+  await p.click("Cancel");
+  expect(() => p.field(DESCRIPTION)).toThrow();
+  await p.click("Edit description");
+  expect(p.field(DESCRIPTION).value).toBe(SUMMARY);
+
+  await p.type(DESCRIPTION, "Amara now runs payments.");
+  const answer = p.hold("POST /contacts");
+  await p.click("Save");
+  expect(p.button("Cancel").disabled).toBe(true);
+  await press(p, DESCRIPTION, "Escape");
+  expect(p.field(DESCRIPTION).value).toBe("Amara now runs payments.");
+  await answer();
+  expect(p.text()).toContain("Description saved");
+});
+
+/** The usual server, with something to say to whoever is on the page. */
+const withStarter = (): TestApi => {
   const resolve = SERVER["POST /resolve"];
   const starter = { id: "s1", text: "How is the move going?", kind: "opener", basis: "They moved", source: "heuristic" };
-  api["POST /resolve"] = (body) => ({ ...(resolve(body) as ResolveResponse), startersSeed: [starter] });
+  return { ...SERVER, "POST /resolve": (body) => ({ ...(resolve(body) as ResolveResponse), startersSeed: [starter] }) };
+};
+
+it('a suggestion is "Logged" once it is, and not when that failed', async () => {
+  const api = withStarter();
   const p = await mountPanel({ tab: AMARA, api });
+  const save = api["POST /interactions"];
+  api["POST /interactions"] = offline;
+  await p.click("Copy & log");
+  expect(p.text()).toContain("Couldn't save that");
+  expect(p.text()).not.toContain("Logged");
+  api["POST /interactions"] = save;
+  const answer = p.hold("POST /interactions");
+  await p.click("Copy & log");
+  expect(p.text()).not.toContain("Logged");
+  await answer();
+  expect(p.text()).toContain("Logged");
+  expect(p.text()).toContain("Note added");
+  expect(asked(p, "POST /interactions")).toBe(2);
+  expect(asked(p, "POST /resolve")).toBe(2); // and they are read again
+});
+
+it("nothing else on the screen clears a half-typed note", async () => {
+  const p = await mountPanel({ tab: AMARA, api: withStarter() });
   await p.click("Note");
   await p.type(NOTE, "Owes me the RFC");
 
@@ -882,6 +940,28 @@ it("but what was typed and is now saved no longer holds their own view up", asyn
   expectNothingOfAmaras(p);
 });
 
+it("nor does an answer to the last account's Refresh, once the next one has discarded their note", async () => {
+  for (const way of WAYS) {
+    const api = { ...SERVER };
+    const p = await mountPanel({ tab: AMARA, api });
+    await p.click("Note");
+    await p.type(NOTE, "Owes me the RFC");
+    const answer = p.hold("POST /resolve");
+    await p.click("Refresh");
+    for (const user of way) await p.signInAs(user);
+    const { activeTab } = p.browser;
+    let findTab = () => {};
+    p.browser.activeTab = () => new Promise((resolve) => (findTab = () => resolve(activeTab())));
+    await p.click("Discard");
+    await answer(); // before the panel has found the tab to read for them
+    p.browser.activeTab = activeTab;
+    api["POST /resolve"] = offline;
+    await act(async () => findTab());
+    expect(p.text()).toContain("You're offline");
+    expect(p.text()).not.toContain(SUMMARY);
+  }
+});
+
 /** "Add as new" over a guess, something typed, and Add pressed. Saved, but the answer waits for `release`. */
 const addingAsNew = async () => {
   const api = guessing(nameOnly)();
@@ -1025,6 +1105,30 @@ it("so does text on a form that \"add as new\" keeps up over the person themselv
   await release();
   expectHeld(p);
   await p.click("Discard");
+  expectAmara(p);
+});
+
+it("nor does the ring, on the way from there to them, ever say they are new", async () => {
+  const { p, land } = await typedAgain();
+  await land();
+  const { activeTab } = p.browser;
+  let found = () => {};
+  p.browser.activeTab = () => new Promise((resolve) => (found = () => resolve(activeTab())));
+  await p.click("Discard");
+  expect(document.querySelector("header .border-dashed")).toBe(null);
+  p.browser.activeTab = activeTab;
+  await act(async () => found());
+  expectAmara(p);
+});
+
+it('someone just added over a guess is on screen at once, with no guess and no second "Add"', async () => {
+  const { p, land } = await adding(AMARA, guessing(nameOnly));
+  const answer = p.hold("POST /resolve");
+  await land();
+  expect(p.text()).toContain(SUMMARY);
+  expect(() => p.button(ADD_AS_NEW)).toThrow();
+  expect(p.text()).not.toMatch(/Is this someone you know|new to your orbit/);
+  await answer();
   expectAmara(p);
 });
 
@@ -1193,6 +1297,12 @@ it.each(HELD)("$what is out of the next account's sight and reach, and just as i
     expect(JSON.stringify(p.requests.find((r) => r.route === held.route)?.body)).toContain(WORDS);
     expect(values()).not.toContain(WORDS);
   }
+});
+
+it("that it is there is said out loud, since it takes the whole screen's place", async () => {
+  const { p } = await holding(HELD[0]);
+  await p.signInAs("user-b");
+  expect(document.querySelector("[role=status]")?.textContent).toContain("Unsaved text from another Orbit account");
 });
 
 it.each(HELD)("discarding $what shows the next account an answer of its own", async (held) => {

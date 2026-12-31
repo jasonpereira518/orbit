@@ -22,7 +22,8 @@ function useClerkSession(): Session {
     getToken: () => getToken(),
     lookAgain: async () => {
       const client = await clerk.client?.reload();
-      const session = client?.lastActiveSessionId;
+      // The same one Clerk takes when it starts.
+      const session = client?.lastActiveSessionId ?? client?.signedInSessions[0]?.id;
       if (session) await clerk.setActive({ session });
     },
   };

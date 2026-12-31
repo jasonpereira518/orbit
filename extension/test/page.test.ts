@@ -23,8 +23,8 @@ it("a tab with no visible address was never given to Orbit", async () => {
   expect(await readActivePage()).toMatchObject({ ok: false, reason: "no-permission" });
 });
 
-it("says why a browser page can't be read", async () => {
-  at("chrome://extensions");
+it.each(["chrome://extensions", "chrome-extension://abcdef/options.html"])("says why %s can't be read", async (url) => {
+  at(url);
   expect(await readActivePage()).toMatchObject({
     ok: false,
     reason: "restricted",

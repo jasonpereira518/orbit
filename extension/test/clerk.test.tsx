@@ -6,6 +6,7 @@
  */
 import { act } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { ContactSnapshot, MeResponse, PageContext, ResolveResponse } from "@contract";
 import type { Intent } from "@/lib/intents";
 import { createFakeBrowser } from "../dev/fake-browser";
 
@@ -29,9 +30,12 @@ async function openPanel({
   fetch = async () => {
     throw new TypeError("Failed to fetch");
   },
+  page,
 }: {
   key?: string;
   onLine?: boolean;
+  /** What the icon was clicked beside. Without it, a tab Orbit can't read. */
+  page?: PageContext;
   /** The value of the session cookie in this browser. */
   session?: () => string | null;
   /** Without it, there is no network. */
@@ -68,7 +72,8 @@ async function openPanel({
   const { installBrowser } = await import("@/lib/browser");
   installBrowser(
     createFakeBrowser({
-      activeTab: async () => ({ id: 1, url: "", status: "complete" }),
+      activeTab: async () => ({ id: 1, url: page?.url ?? "", status: "complete" }),
+      runExtractor: async () => ({ page: structuredClone(page) }),
       onIntent: (listener) => {
         iconClicked = listener;
         return () => {};
@@ -113,6 +118,51 @@ it.each([
   expect(document.body.textContent).toContain("Orbit can't be reached.");
 });
 
+// The pass a call goes out with lasts a minute. After that Clerk has to be asked for another.
+it.each([
+  ["the browser knows", true],
+  ["the browser doesn't know", false],
+])("offline since a good read two minutes ago, and %s: a click still ends on what Orbit had", async (_, browserKnows) => {
+  const p = await openLive("user-a", AMARA);
+  expect(document.body.textContent).toContain("Amara rebuilds billing systems.");
+  p.loseNetwork(browserKnows);
+  await pass(120_000);
+  await p.clickIcon();
+  await pass(6000);
+  expect(document.body.textContent).toContain("Offline — showing what Orbit had");
+  expect(document.body.textContent).toContain("Amara rebuilds billing systems.");
+  await pass(180_000); // and however Clerk gives up in the end
+  expect(document.body.textContent).toContain("Amara rebuilds billing systems.");
+  expect(document.body.textContent).not.toMatch(/clerk/i);
+});
+
+// Every call goes the same way, so this holds for the ones a page never makes too.
+it.each([
+  ["it fails", () => Promise.reject(new Error("Clerk: Network request failed while offline."))],
+  ["it never answers", () => new Promise<never>(() => {})],
+])("asked for a pass, if %s, a call is an offline one in our own words", async (_, getToken) => {
+  vi.useFakeTimers();
+  const { createApi } = await import("@/lib/api");
+  const api = createApi(getToken);
+  const calls = [api.home("UTC"), api.logInteraction({ contactId: "c", rawNotes: "n" }), api.searchContacts("am")];
+  const failures = Promise.all(calls.map((call) => call.then(() => null, (error: unknown) => error)));
+  await vi.advanceTimersByTimeAsync(10_000);
+  for (const failure of await failures) {
+    expect(failure).toMatchObject({ code: "offline", message: "Orbit is unreachable." });
+  }
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("a call nobody is waiting for any more ends as one, not as being offline", async () => {
+  const { createApi } = await import("@/lib/api");
+  const gone = new AbortController();
+  const call = createApi(async () => {
+    gone.abort();
+    throw new Error("Clerk: Network request failed while offline.");
+  }).searchContacts("am", gone.signal);
+  await expect(call).rejects.toMatchObject({ name: "AbortError" });
+});
+
 /* -------------------------------------------------------------------------- */
 /* Signing in and out in another tab, on the live site                        */
 /* -------------------------------------------------------------------------- */
@@ -141,19 +191,75 @@ const ENVIRONMENT = {
 };
 
 const CHLOE = { id: "contact-chloe", fullName: "Chloe Park", company: null, title: null, photoUrl: null };
+const ME: MeResponse = {
+  contractVersion: 1,
+  user: { name: "Test Person", email: null, imageUrl: null },
+  capabilities: { hasAiKey: false, hasApolloKey: false, aiProvider: "none", radarCaptureLinkedinActivity: false },
+  stats: { contactCount: 1, dueFollowUpCount: 0 },
+};
+const AMARA: PageContext = {
+  schemaVersion: 1,
+  site: "generic",
+  adapterVersion: "test-1",
+  kind: "person",
+  url: "https://example.org/amara-osei",
+  sourceUrl: "https://example.org/amara-osei",
+  capturedAt: "2026-12-31T09:00:00.000Z",
+  identity: {
+    name: { value: "Amara Osei", source: "h1", confidence: "high" },
+    headline: null,
+    title: null,
+    company: null,
+    location: null,
+    school: null,
+    email: null,
+    handle: null,
+    profileUrl: null,
+    photoUrl: null,
+  },
+  text: { blob: "", truncated: false, charCount: 0, fromSelection: false },
+  warnings: [],
+};
+const KNOWN: Partial<ResolveResponse> = {
+  status: "confident",
+  contact: {
+    id: "contact-amara",
+    fullName: "Amara Osei",
+    closenessTier: "mid",
+    aiSummary: "Amara rebuilds billing systems.",
+    keyFacts: [],
+    sharedInterests: [],
+    opportunities: [],
+    openActionItems: [],
+    recentInteractions: [],
+    openReminders: [],
+  } as Partial<ContactSnapshot> as ContactSnapshot,
+  candidates: [],
+  changes: [],
+  startersSeed: [],
+};
 const ORBIT: Record<string, unknown> = {
   "GET /home": { today: "2026-12-31", dueReminders: [], dueReminderTotal: 0, recentContacts: [CHLOE] },
+  "GET /me": ME,
+  "POST /resolve": KNOWN,
   "POST /interactions": {},
 };
 
-/** The panel beside a tab it can't read, with Clerk's servers and Orbit's. `signIn` is what happens in another tab. */
-async function openLive(who: string | null) {
+/**
+ * The panel beside a tab it can't read, or `page`, with Clerk's servers and Orbit's. `signIn` is
+ * what happens in another tab.
+ */
+async function openLive(who: string | null, page?: PageContext) {
   const orbit: { route: string; who: string | null; body: unknown }[] = [];
   const answer = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  let network = true;
+  let named = true;
   const panel = await openPanel({
     key: "pk_live_",
+    page,
     session: () => who && `cookie-${who}`,
     fetch: async (url, init) => {
+      if (!network) throw new TypeError("Failed to fetch");
       const bearer = new Headers(init.headers).get("authorization")?.replace("Bearer ", "");
       if (url.hostname === "example.com") {
         const route = `${init.method} ${url.pathname.replace("/api/extension", "")}`;
@@ -165,7 +271,10 @@ async function openLive(who: string | null) {
       }
       if (url.pathname.endsWith("/environment")) return answer(200, ENVIRONMENT);
       const known = who && bearer === `cookie-${who}` ? who : null;
-      if (url.pathname.endsWith("/client")) return answer(200, { response: clientOf(known), client: null });
+      if (url.pathname.endsWith("/client")) {
+        const client = clientOf(known);
+        return answer(200, { response: client && !named ? { ...client, last_active_session_id: null } : client, client: null });
+      }
       if (!known || !url.pathname.includes(`/sess_${known}/`)) return answer(401, { errors: [{ code: "authentication_invalid" }] });
       return url.pathname.endsWith("/tokens")
         ? answer(200, token(known))
@@ -178,7 +287,18 @@ async function openLive(who: string | null) {
     button.click();
     await pass(5000);
   };
-  return { ...panel, orbit, press, signIn: (next: string | null) => void (who = next) };
+  return {
+    ...panel,
+    orbit,
+    press,
+    signIn: (next: string | null) => void (who = next),
+    nameNoSession: () => void (named = false),
+    /** The browser doesn't always know it. */
+    loseNetwork: (browserKnows: boolean) => {
+      network = false;
+      vi.stubGlobal("navigator", { ...navigator, onLine: !browserKnows });
+    },
+  };
 }
 
 it.each([
@@ -192,6 +312,16 @@ it.each([
   expect(document.body.textContent).toContain("Chloe Park");
   expect(document.body.textContent).not.toMatch(/sign in/i);
   expect(p.orbit.filter(({ route }) => route === "GET /home").map(({ who }) => who)).toEqual(["user-a"]);
+  expect(p.startOver).not.toHaveBeenCalled();
+});
+
+// As Clerk itself does when a panel opens.
+it("a session Clerk's server doesn't name as the last active one is found by a click too", async () => {
+  const p = await openLive(null);
+  p.signIn("user-a");
+  p.nameNoSession();
+  await p.clickIcon();
+  expect(document.body.textContent).toContain("Chloe Park");
   expect(p.startOver).not.toHaveBeenCalled();
 });
 

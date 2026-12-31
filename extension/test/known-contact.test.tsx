@@ -57,12 +57,55 @@ it("with no reminder on that date, Snooze names none", async () => {
 it("Snooze can't be pressed twice while it runs", async () => {
   const p = await mountPanel({ tab: AMARA, api: overdue([DUE]) });
   const answer = p.hold("POST /follow-ups");
+  p.button("Snooze").focus();
   await p.click("Snooze");
-  expect(p.button("Snooze").disabled).toBe(true);
+  expect(p.button("Snooze").getAttribute("aria-disabled")).toBe("true");
+  expect(p.button("Snooze").disabled).toBe(false); // which would take the focus off it for good
   expect(p.button("Done").getAttribute("aria-disabled")).toBe("true");
+  await p.click("Snooze");
   await p.click("Done"); // nor can the same reminder be finished meanwhile
   await answer();
+  expect(sent(p, "POST /follow-ups")).toHaveLength(1);
   expect(sent(p, "POST /reminders")).toHaveLength(0);
+});
+
+it("a Snooze that failed is there to be pressed again, with the focus still on it", async () => {
+  const p = await mountPanel({ tab: AMARA, api: { ...overdue([DUE]), "POST /follow-ups": offline } });
+  p.button("Snooze").focus();
+  await p.click("Snooze");
+  expect(p.text()).toContain("Couldn't schedule that");
+  expect(document.activeElement).toBe(p.button("Snooze"));
+  expect(p.button("Snooze").getAttribute("aria-disabled")).toBe("false");
+});
+
+it("a message stays up its full time, whatever was said just before it", async () => {
+  const api: TestApi = { ...overdue([DUE]), "POST /follow-ups": offline };
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Snooze");
+  await pass(1000);
+  api["POST /follow-ups"] = SERVER["POST /follow-ups"];
+  await p.click("Snooze");
+  expect(p.text()).toContain("Follow-up in 7 days");
+  await pass(1000); // the first one's time is over
+  expect(p.text()).toContain("Follow-up in 7 days");
+  await pass(1000);
+  expect(p.text()).not.toContain("Follow-up in 7 days");
+});
+
+it.each([
+  ["beside the person", AMARA, "Note"],
+  ["on Home", NEWS, "CPChloe Park"],
+])("a note the plan doesn't include is refused in the server's words, %s, and kept", async (_, tab, open) => {
+  const refuses = () => {
+    throw new ApiError(402, "payment_required", "Notes need a paid plan.");
+  };
+  const p = await mountPanel({ tab, api: { ...SERVER, "POST /interactions": refuses } });
+  await p.click(open);
+  await p.type(NOTE, "Owes me the RFC");
+  await p.click("Save note");
+  expect(p.text()).toContain("Notes need a paid plan.");
+  expect(p.text()).not.toContain("Couldn't save that");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
 });
 
 it("Cmd+Enter twice logs the note once", async () => {
@@ -156,10 +199,12 @@ it("Done and Snooze can't both run", async () => {
   // Said, not `disabled`: Chrome takes the focus off a disabled button for good.
   expect(p.button("Done").getAttribute("aria-disabled")).toBe("true");
   expect(p.button("Done").disabled).toBe(false);
-  expect(p.button("Snooze").disabled).toBe(true);
+  expect(p.button("Snooze").getAttribute("aria-disabled")).toBe("true");
+  await p.click("Snooze");
   await p.click("Done");
   await answer();
   expect(sent(p, "POST /reminders")).toHaveLength(1);
+  expect(sent(p, "POST /follow-ups")).toHaveLength(0);
 });
 
 it("a re-read from before Done never brings the reminder back, nor takes the Undo or a note away", async () => {

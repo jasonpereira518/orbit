@@ -91,6 +91,27 @@ async function clearInstallPending(): Promise<void> {
   }
 }
 
+/** With no network Clerk goes on trying for minutes, longer than anyone waits for an answer. */
+const TOKEN_WAIT_MS = 10_000;
+
+const unreachable = () => new ApiError(0, "offline", "Orbit is unreachable.");
+
+/** A call that can't get its token has not reached Orbit, and Clerk's own words for that are for developers. */
+async function tokenFrom(getToken: TokenGetter, signal?: AbortSignal): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      getToken(),
+      new Promise<never>((_, tooLate) => (timer = setTimeout(tooLate, TOKEN_WAIT_MS))),
+    ]);
+  } catch {
+    signal?.throwIfAborted();
+    throw unreachable();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function request<T>(
   path: string,
   init: RequestInit,
@@ -102,7 +123,7 @@ async function request<T>(
   const version = extensionVersion();
   if (version) headers.set("x-orbit-extension-version", version);
 
-  const token = await getToken();
+  const token = await tokenFrom(getToken, signal);
   if (token) headers.set("authorization", `Bearer ${token}`);
   else if (DEV_SECRET) headers.set("x-orbit-dev-secret", DEV_SECRET);
 
@@ -111,7 +132,7 @@ async function request<T>(
     res = await fetch(`${API_BASE}${path}`, { ...init, headers, signal });
   } catch (error) {
     if ((error as Error).name === "AbortError") throw error;
-    throw new ApiError(0, "offline", "Orbit is unreachable.");
+    throw unreachable();
   }
 
   let payload: ExtensionResponse<T>;
@@ -145,12 +166,19 @@ async function stamped<T>(ask: () => Promise<T>): Promise<Asked<T>> {
   return { ...(await ask()), askedAt };
 }
 
+/** What follows "?" or "#" in the address the tab shows can be a token, and the server has no use for it. */
+const withoutQuery = (page: PageContext): PageContext => ({ ...page, sourceUrl: page.sourceUrl.replace(/[?#].*/s, "") });
+
 /**
  * The names an adapter listed (an event's guests, your connections, LinkedIn's people search) stay
  * in the browser. Only Save on a guest list sends them, and Log the ticked ones. A list on any
  * other page is part of `text`, and goes with it.
  */
-const withoutLists = (page: PageContext): PageContext => ({ ...page, roster: undefined, candidates: undefined });
+const withoutLists = (page: PageContext): PageContext => ({
+  ...withoutQuery(page),
+  roster: undefined,
+  candidates: undefined,
+});
 
 export function createApi(getToken: TokenGetter) {
   const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
@@ -170,15 +198,21 @@ export function createApi(getToken: TokenGetter) {
       return me;
     },
 
-    /** `contactId` is who the panel already knows this page to be about, if it does. */
+    /**
+     * `contactId` is who the panel already knows this page to be about, if it does. The lookup
+     * goes by address and name, so the page's text stays here.
+     */
     resolve: (page: PageContext, { contactId, signal }: { contactId?: string; signal?: AbortSignal } = {}) =>
-      stamped(() => post<ResolveResponse>("/resolve", { page: withoutLists(page), contactId }, signal)),
+      stamped(() => {
+        const text = { blob: "", truncated: false, charCount: 0, fromSelection: false };
+        return post<ResolveResponse>("/resolve", { page: { ...withoutLists(page), text }, contactId }, signal);
+      }),
 
     parseProfile: (page: PageContext, signal?: AbortSignal) =>
       post<ParseResponse>("/parse", { page: withoutLists(page) }, signal),
 
     saveEventRoster: (page: PageContext, signal?: AbortSignal) =>
-      post<EventRosterResponse>("/event-roster", { page }, signal),
+      post<EventRosterResponse>("/event-roster", { page: withoutQuery(page) }, signal),
 
     recentEvents: (signal?: AbortSignal) =>
       request<RecentEventsResponse>("/events", { method: "GET" }, getToken, signal),

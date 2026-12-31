@@ -19,7 +19,7 @@ const NEEDS_CLICK = "Click the Orbit icon to read this tab.";
 
 /** Pages Chrome refuses to inject into, and Orbit's own. Worth naming so the panel can say why. */
 function restrictedReason(url: string): string | null {
-  if (/^(chrome|edge|about|devtools|view-source):/i.test(url)) {
+  if (/^(chrome|chrome-extension|edge|about|devtools|view-source):/i.test(url)) {
     return "Orbit can't read browser pages.";
   }
   if (/^https:\/\/chromewebstore\.google\.com/i.test(url)) {

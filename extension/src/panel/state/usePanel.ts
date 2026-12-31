@@ -11,7 +11,7 @@ import type {
 import { ApiError, createApi, type Asked } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { shouldAccept, targetKey, type Intent } from "@/lib/intents";
-import { readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
+import { isPersonPage, readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
 import { decideFollow } from "./follow";
 import { pageKey } from "./page-scope";
 import { useSession } from "./useSession";
@@ -36,6 +36,10 @@ export type PanelState = {
   me: MeResponse | null;
   /** Who `me` is about. With no `me`, the server refused their session. */
   meAccount: string | null;
+  /** What the server said when it last refused someone who is signed in. */
+  refusal: string | null;
+  /** Which contract the server speaks, whoever it is that asked. */
+  contractVersion: number | null;
   resolved: Asked<ResolveResponse> | null;
   resolving: boolean;
   /** A quiet re-read after a save: the body stays and dims instead of going to skeletons. */
@@ -70,6 +74,8 @@ const INITIAL: PanelState = {
   pageErrorReason: null,
   me: null,
   meAccount: null,
+  refusal: null,
+  contractVersion: null,
   resolved: null,
   resolving: true,
   settling: false,
@@ -135,25 +141,41 @@ export function usePanel() {
       const cached = meCacheRef.current;
       if (cached && Date.now() - cached.at < ME_TTL_MS) return cached.value;
       const meAccount = sessionRef.current.userId;
-      const answered = (me: MeResponse | null) => {
+      const answered = (now: (s: PanelState) => Partial<PanelState>) => {
         signal?.throwIfAborted(); // whoever this is about may be gone
-        setState((s) => ({ ...s, me, meAccount }));
+        setState((s) => ({ ...s, ...now(s) }));
       };
       try {
         const value = await api.me(signal);
-        answered(value);
+        answered(() => ({ me: value, meAccount, contractVersion: value.contractVersion }));
         meCacheRef.current = { at: Date.now(), value };
         return value;
       } catch (error) {
-        if ((error as ApiError).code === "unauthorized") answered(null);
+        const { code, message } = error as ApiError;
+        if (code === "unauthorized") {
+          meCacheRef.current = null;
+          answered(() => ({ me: null, meAccount, refusal: message }));
+        } else {
+          // It was refused before. Whether it still is, nobody has said.
+          answered((s) => (s.me ? {} : { meAccount: null }));
+        }
         throw error;
       }
     },
     [api]
   );
 
-  /** Ask who is signed in, for Settings. What is typed, and a read still owed, stay as they are. */
-  const askMe = useCallback(() => void loadMe(abortRef.current?.signal).catch(() => undefined), [loadMe]);
+  /**
+   * Ask who is signed in, for Settings, or `afresh` where the server has just refused them
+   * something else. What is typed, and a read still owed, stay as they are.
+   */
+  const askMe = useCallback(
+    async (afresh = false) => {
+      if (afresh) meCacheRef.current = null;
+      await loadMe(abortRef.current?.signal).catch(() => undefined);
+    },
+    [loadMe]
+  );
 
   // A session that ended must leave nothing behind for the next sign-in, which
   // may be someone else's, to read as still current.
@@ -184,6 +206,27 @@ export function usePanel() {
     [api]
   );
 
+  /** What to say, once Orbit has answered about a page: what came with the answer, then the AI's. */
+  const suggest = useCallback(
+    (page: PageContext, resolved: ResolveResponse, { capabilities: { hasAiKey } }: MeResponse) => {
+      setState((s) => ({
+        ...s,
+        starters: resolved.startersSeed,
+        // Only `loadStarters` (below) can confirm a *real* AI degradation
+        // reason; but absent an AI key at all, it's never called, so without
+        // this the panel would silently show undegraded seed starters with no
+        // "from your notes" credit and no explanation.
+        startersDegraded: !hasAiKey,
+        startersDegradedReason: hasAiKey ? null : "no_api_key",
+      }));
+      // Beside a page about no one they would be written and never shown.
+      if (hasAiKey && (isPersonPage(page) || resolved.contact)) {
+        void loadStarters(page, resolved.contact?.id ?? null);
+      }
+    },
+    [loadStarters]
+  );
+
   const run = useCallback(async () => {
     abortRef.current?.abort();
     const controller = new AbortController();
@@ -201,8 +244,10 @@ export function usePanel() {
     setState((s) => ({
       ...s,
       account,
-      // Someone has just signed in, so that screen is over before Orbit answers about the page.
-      phase: s.phase === "signed-out" && s.account !== account ? "loading" : s.phase,
+      // What the last read ended on is over before Orbit answers about this one: it failed, or
+      // nobody was signed in and now someone is.
+      phase:
+        s.phase === "error" || (s.phase === "signed-out" && s.account !== account) ? "loading" : s.phase,
       resolved: s.account === account ? s.resolved : null,
       pendingUrl: null,
       changedInOrbit: false,
@@ -247,7 +292,7 @@ export function usePanel() {
         resolved: null,
       }));
       // Settings and the update notice are there beside any tab.
-      if (userId) void loadMe(controller.signal).catch(() => undefined);
+      if (userId) await loadMe(controller.signal).catch(() => undefined);
       return;
     }
     const page = read.page;
@@ -287,8 +332,9 @@ export function usePanel() {
 
     // Read the page with a model in parallel with resolution. Nothing waits on
     // it: the record is already complete and submittable from the adapter's
-    // fields, and these only fill the gaps.
-    if (page.text.blob) {
+    // fields, and these only fill the gaps. On a page about no one there is no
+    // record to fill, so what is on it goes nowhere.
+    if (page.text.blob && isPersonPage(page)) {
       setState((s) => ({ ...s, parsing: true }));
       void api
         .parseProfile(page, controller.signal)
@@ -311,23 +357,8 @@ export function usePanel() {
       const resolved = newer && newer !== last ? newer.resolved : answer;
       lastResolvedRef.current = { key: pageKey(page), resolved };
 
-      setState((s) => ({
-        ...s,
-        phase: "ready",
-        resolved,
-        resolving: false,
-        starters: resolved.startersSeed,
-        // Only `loadStarters` (below) can confirm a *real* AI degradation
-        // reason; but absent an AI key at all, it's never called, so without
-        // this the panel would silently show undegraded seed starters with no
-        // "from your notes" credit and no explanation.
-        startersDegraded: !me.capabilities.hasAiKey,
-        startersDegradedReason: me.capabilities.hasAiKey ? null : "no_api_key",
-      }));
-
-      if (me.capabilities.hasAiKey) {
-        void loadStarters(page, resolved.contact?.id ?? null);
-      }
+      setState((s) => ({ ...s, phase: "ready", resolved, resolving: false }));
+      suggest(page, resolved, me);
     } catch (error) {
       if (controller.signal.aborted) return;
       const apiError = error as ApiError;
@@ -341,13 +372,14 @@ export function usePanel() {
           ? "You're offline. Orbit will catch up when you're back."
           : apiError.message,
         errorCode: apiError.code ?? "server_error",
+        refusal: refused ? apiError.message : s.refusal,
         resolving: false,
         // Otherwise untouched: either it's the same page's last-known
         // data (kept above) or it was already cleared for a new page.
         resolved: refused ? null : s.resolved,
       }));
     }
-  }, [api, forgetAccount, loadMe, loadStarters, isLoaded, userId]);
+  }, [api, forgetAccount, loadMe, suggest, isLoaded, userId]);
 
   useEffect(() => {
     // A session that ends mid-sentence changes nothing on screen until the text
@@ -518,10 +550,15 @@ export function usePanel() {
     const flag = options?.quiet ? "settling" : dirtyRef.current || options?.inPlace ? null : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));
+    // After a read that failed, who is signed in may be missing too.
+    const me = state.phase === "error" ? loadMe(abortRef.current?.signal).catch(() => null) : null;
     const asked = ++askedRef.current;
+    const account = sessionRef.current.userId;
+    /** The page has changed since, or who is signed in: what Orbit tells one is nothing to the next. */
+    const over = () => page !== shownRef.current || account !== sessionRef.current.userId;
     try {
       const resolved = await api.resolve(page, { contactId: known()?.contact?.id });
-      if (page !== shownRef.current) return;
+      if (over()) return;
       // Asked again since, after another write: this answer may not know about it.
       if (asked !== askedRef.current) return setState((s) => ({ ...s, ...done }));
       const answered = { ...done, phase: "ready" as const, error: null, errorCode: null };
@@ -536,19 +573,27 @@ export function usePanel() {
       }
       lastResolvedRef.current = { key, resolved };
       setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false, added: typed ? s.added : null }));
+      // The read that failed took the suggestions off the screen.
+      const who = await me;
+      if (who && !over()) suggest(page, resolved, who);
     } catch {
-      if (page === shownRef.current) setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
+      if (!over()) setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
     }
-  }, [api, state.page]);
+  }, [api, loadMe, suggest, state.page, state.phase]);
 
   /** "Try again", or "I've signed in": read the page again, once there is someone to read it for. */
   const reload = useCallback(async () => {
     if (isLoaded && !userId) return lookAgain();
-    if (dirtyRef.current) return refresh();
+    const failed = state.phase === "error";
+    // What is typed, or what Orbit had, is on screen, and stays there until it has answered.
+    if (dirtyRef.current || (failed && state.resolved)) {
+      await Promise.all([failed || askMe(), refresh({ inPlace: true })]); // after an error `refresh` asks both
+      return;
+    }
     // Clerk gives up for good when it can't load. Only opening the panel afresh asks again.
     if (!isLoaded) return window.location.reload();
     return run();
-  }, [lookAgain, refresh, run, isLoaded, userId]);
+  }, [lookAgain, askMe, refresh, run, isLoaded, userId, state.phase, state.resolved]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it
@@ -589,7 +634,12 @@ export function usePanel() {
       // Unless the page was read again meanwhile and something is typed in the form that came
       // back. That stays, and they wait until it is discarded.
       const held = dirtyRef.current;
-      setState((s) => ({ ...s, added: held ? { key, resolved } : null }));
+      setState((s) => ({
+        ...s,
+        added: held ? { key, resolved } : null,
+        // Back to the guess, "add as new" could be pressed for them again.
+        resolved: !held && s.resolved?.status === "ambiguous" ? resolved : s.resolved,
+      }));
       if (held) return false;
       lastResolvedRef.current = { key, resolved };
       void refresh({ quiet: true });
@@ -603,10 +653,17 @@ export function usePanel() {
     dirtyRef.current = false;
     setUnsaved(false);
     readOwedRef.current = false;
-    // Whoever discards it may not be the one who added them.
-    if (state.added && state.account === userId) lastResolvedRef.current = state.added;
+    // Whoever discards it may not be the one who added them, nor the one who was on that page.
+    const own = state.account === userId;
+    if (state.added && own) lastResolvedRef.current = state.added;
     // Nothing of the draft may stay up meanwhile, nor Home with it between two tabs Orbit can't read.
-    setState((s) => ({ ...s, phase: "loading", resolving: true }));
+    setState((s) => ({
+      ...s,
+      phase: "loading",
+      resolving: true,
+      added: null,
+      ...(own ? { resolved: s.added?.resolved ?? s.resolved } : { resolved: null, page: null, pendingUrl: null }),
+    }));
     void follow(true);
   }, [follow, state.added, state.account, userId]);
 
@@ -630,7 +687,8 @@ export function usePanel() {
       ? state
       : { ...state, phase: state.account ? "loading" : state.phase, resolved: null };
   const shown: PanelState =
-    unreachable && state.resolving
+    // Not over Home, which says so itself and may have words in its search.
+    unreachable && state.phase === "loading"
       ? {
           ...theirs,
           phase: "error",

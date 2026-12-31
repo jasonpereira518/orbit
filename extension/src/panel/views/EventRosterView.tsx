@@ -69,7 +69,7 @@ export function EventRosterView({ page, api }: { page: PageContext; api: OrbitAp
           {state.kind === "error" ? (
             <Meta className="text-[var(--destructive)]">{state.message}</Meta>
           ) : (
-            <Meta>Names only — Orbit doesn&apos;t add anyone to your contacts.</Meta>
+            <Meta>Names and profile links only — Orbit doesn&apos;t add anyone to your contacts.</Meta>
           )}
         </div>
       )}

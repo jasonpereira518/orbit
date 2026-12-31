@@ -9,6 +9,11 @@ import { firstName, relativeTime } from "@/lib/format";
 import type { Route } from "./route";
 
 export const SIGN_IN = "Sign in to use Orbit here";
+/** Someone is signed in, and the server turned them away. */
+export const REFUSED = "Orbit didn't accept your sign-in";
+
+/** Pages someone goes on to there are read too, with no new click. */
+export const WHEN_IT_READS = "Orbit reads a site once you click the icon there, or switch it on in Settings.";
 
 /** What to call someone Orbit knows. */
 export const calledName = (contact: ContactSnapshot) => contact.preferredName || firstName(contact.fullName);

@@ -73,6 +73,17 @@ it("so does a tab nobody clicked, under the hint, with a way to the site switche
   expect(p.text()).toContain("Choose sites Orbit follows");
 });
 
+// Later pages on a clicked site are read with no new click, and so is every page of one switched on.
+it("no promise about when a page is read leaves out the sites it follows", async () => {
+  const WHEN = "Orbit reads a site once you click the icon there, or switch it on in Settings.";
+  const home = await mountPanel({ tab: UNCLICKED, api: SERVER });
+  expect(home.text()).toContain(WHEN);
+  expect(home.text()).not.toMatch(/only when|only reads/);
+  const signedOut = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false });
+  expect(signedOut.text()).toContain(WHEN);
+  expect(signedOut.text()).not.toMatch(/only when|only reads/);
+});
+
 it("and a page Orbit can't read, saying why", async () => {
   const p = await mountPanel({ tab: { id: 9, url: "chrome://settings" }, api: SERVER });
   expect(p.text()).toContain("Orbit can't read browser pages.");
@@ -197,6 +208,17 @@ it("an undo that never reached Orbit can be tried again", async () => {
   api["POST /reminders"] = reminders;
   await p.click("Undo");
   expect(p.text()).toContain("Send the deck");
+});
+
+it("what one account marked done isn't said to the next, who can't undo it", async () => {
+  for (const way of [["user-b"], [null, "user-b"]]) {
+    const p = await mountPanel({ tab: NEWS, api: remembering() });
+    await p.click(DONE);
+    expect(p.text()).toContain("Marked done");
+    for (const user of way) await p.signInAs(user);
+    expect(p.text()).not.toContain("Marked done");
+    expect(() => p.button("Undo")).toThrow();
+  }
 });
 
 it("something already done elsewhere offers no Undo", async () => {

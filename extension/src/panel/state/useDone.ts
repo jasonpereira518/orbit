@@ -18,6 +18,10 @@ export type Done = {
   changes: number;
 };
 
+/** The server explains what a plan doesn't include better than we can. */
+export const why = (error: unknown, otherwise: string) =>
+  error instanceof ApiError && error.code === "payment_required" ? error.message : otherwise;
+
 /** How long "Marked done" and its Undo stay up. */
 const UNDO_MS = 5000;
 
@@ -28,10 +32,10 @@ const UNDO_MS = 5000;
  * screen for a moment. The Undo must not go with them, nor must the block on a
  * second press: that one's answer can lack what the first one's Undo needs.
  *
- * `where` is the contact on screen, or null on Home. What is said about a Done
- * is said only where it was pressed: beside anyone else it would read as theirs.
+ * `where` is who is signed in and the contact on screen, or Home. What is said about a
+ * Done is said only where it was pressed: beside anyone else it would read as theirs.
  */
-export function useDone(api: OrbitApi, where: string | null, onChanged: () => void): Done {
+export function useDone(api: OrbitApi, where: string, onChanged: () => void): Done {
   const [busy, setBusy] = useState(false);
   const [changes, setChanges] = useState(0);
   // When each one was marked done, for as long as the panel is open: reading back can be slow,
@@ -39,7 +43,7 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
   // lists it is right, since a reminder reopened in the app keeps its id.
   const [finished, setFinished] = useState<ReadonlyMap<string, number>>(new Map());
   const [last, setLast] = useState<
-    (Said & { where: string | null; completion?: ReminderCompletion | null }) | null
+    (Said & { where: string; completion?: ReminderCompletion | null }) | null
   >(null);
 
   useEffect(() => {
@@ -55,9 +59,6 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     setChanges((n) => n + 1);
     onChangedRef.current();
   };
-  /** The server explains a plan without Reminders better than we can. */
-  const why = (error: unknown, otherwise: string) =>
-    error instanceof ApiError && error.code === "payment_required" ? error.message : otherwise;
 
   const complete = async (id: string) => {
     // The buttons only say so (`aria-disabled`): Chrome takes the focus off a disabled one for

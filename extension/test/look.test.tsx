@@ -314,7 +314,7 @@ it("so they do offline, for the account they belong to", async () => {
 });
 
 it.each([
-  ["the session is refused", refuses(401, "unauthorized"), "Sign in to use Orbit here"],
+  ["the session is refused", refuses(401, "unauthorized"), "Orbit didn't accept your sign-in"],
   ["the server fails", refuses(500, "server_error"), "Orbit couldn't check this page"],
 ])("but not once %s, where the screen below shows no one", async (_, refusal, headline) => {
   const api = onFile();
@@ -341,8 +341,10 @@ it.each(["Cancel", "Save note", "Discard"])(
         else expectOnFile();
         p.browser[slow] = () => new Promise(() => {});
         await p.click(letGo);
-        expectOnlyThePage();
-        expect(p.text()).not.toContain("Amara rebuilds billing systems.");
+        // The page the text was typed beside was the first account's to see, and the tab has moved.
+        if (letGo === "Discard") expect(band().textContent).toBe("Orbit");
+        else expectOnlyThePage();
+        expect(p.text()).not.toMatch(/Amara rebuilds billing systems|is waiting/);
       }
     }
   }
@@ -372,7 +374,7 @@ it.each<[string, TestApi]>([
   ["they are being looked up", { ...SERVER, "POST /resolve": never }],
   ["the check failed", { ...SERVER, "POST /resolve": refuses(500, "server_error") }],
   ["it is offline with nothing saved", { ...SERVER, "POST /resolve": fails }],
-  ["signed out", { ...SERVER, "POST /resolve": refuses(401, "unauthorized") }],
+  ["the session is refused", { ...SERVER, "POST /resolve": refuses(401, "unauthorized") }],
   ["it is asking if this is someone you know", ambiguous()],
 ])("the ring is plain while %s", async (_, api) => {
   await mountPanel({ tab: AMARA, api });

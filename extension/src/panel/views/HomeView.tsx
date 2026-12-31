@@ -18,7 +18,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MousePointerClick, Search } from "lucide-react";
 import type { ContactSearchResult, HomeResponse } from "@contract";
-import type { Asked, OrbitApi } from "@/lib/api";
+import type { ApiError, Asked, OrbitApi } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { cn } from "@/lib/cn";
 import { APP_URL } from "@/lib/env";
@@ -33,9 +33,9 @@ import {
   MicroLabel,
   Section,
 } from "../components/ui";
-import { homeHeadline, SIGN_IN } from "../state/headline";
+import { homeHeadline, REFUSED, SIGN_IN, WHEN_IT_READS } from "../state/headline";
 import type { HomeReason } from "../state/route";
-import type { Done, Said } from "../state/useDone";
+import { why, type Done, type Said } from "../state/useDone";
 
 /** How old Home's list may be before coming back to it loads it again. */
 const STALE_MS = 5 * 60_000;
@@ -114,13 +114,13 @@ function Hint({
             Click the Orbit icon to read this tab
           </p>
           <Meta className="mt-1 max-w-[38ch]">
-            Orbit reads a page only when you ask.{" "}
             {shortcut ? (
               <>
                 Or press{" "}
                 <kbd className="rounded border border-[var(--border)] px-1 font-sans">{shortcut}</kbd>.{" "}
               </>
             ) : null}
+            {WHEN_IT_READS}{" "}
             {onOpenSettings ? (
               <button onClick={onOpenSettings} className="text-[var(--primary)] hover:underline">
                 Choose sites Orbit follows
@@ -138,6 +138,8 @@ export function HomeView({
   detail,
   lostAccess,
   userId,
+  refused,
+  onRefused,
   api,
   done,
   signInStep,
@@ -150,9 +152,13 @@ export function HomeView({
   lostAccess: boolean;
   /** Who is signed in: null is nobody, undefined while the session is still loading. */
   userId: string | null | undefined;
+  /** Someone is, and the server turned them away. */
+  refused: boolean;
+  /** The server just did that here. `afresh` has it asked who they are, which is where `refused` comes from. */
+  onRefused: (afresh: true) => void;
   api: OrbitApi;
   done: Done;
-  /** What to press with nobody signed in. */
+  /** What to press with nobody signed in, or someone the server refused. */
   signInStep: ReactNode;
   /** Given when Orbit can't be reached even to sign in. Tries that again. */
   onReconnect?: () => void;
@@ -189,9 +195,12 @@ export function HomeView({
     askedAtRef.current = Date.now();
     const answer = await api
       .home(Intl.DateTimeFormat().resolvedOptions().timeZone)
-      .catch(() => "failed" as const);
+      .catch((error: ApiError) => {
+        if (asked === askedRef.current && error.code === "unauthorized") onRefused(true);
+        return "failed" as const;
+      });
     if (asked === askedRef.current) setHome(answer);
-  }, [api]);
+  }, [api, onRefused]);
 
   // Whoever signs in next may be someone else, and nothing of the last account
   // may be waiting here for them. A note being written stays. This is for the
@@ -204,8 +213,10 @@ export function HomeView({
   }, [userId]);
 
   useEffect(() => {
-    if (userId) void loadHome();
-  }, [userId, loadHome, done.changes]);
+    if (!userId || refused) return;
+    setHome((was) => (was === "failed" ? "loading" : was));
+    void loadHome();
+  }, [userId, refused, loadHome, done.changes]);
 
   // The panel can stay open for days, and between tabs Orbit can't read this view stays up.
   // So coming back to it, or moving tab, loads a list that is old or from another day again.
@@ -263,8 +274,8 @@ export function HomeView({
       setFlash({ text: `Note added for ${firstName(selected.fullName)}`, worked: true });
       closeNote();
       void loadHome();
-    } catch {
-      setFlash({ text: "Couldn't save that", worked: false });
+    } catch (error) {
+      setFlash({ text: why(error, "Couldn't save that"), worked: false });
     } finally {
       setSaving(false);
     }
@@ -275,15 +286,17 @@ export function HomeView({
   );
 
   // A session that ends mid-note leaves the note up, to be saved once they are back.
-  if (userId === null && !unsaved) {
+  if ((userId === null || refused) && !unsaved) {
     return (
       <>
-        <Headline>{SIGN_IN}</Headline>
+        <Headline>{refused ? REFUSED : SIGN_IN}</Headline>
         <div className="scroll-area flex-1">
           <Section hairline={false} className="!pt-0">
-            <Meta className="mb-2.5 max-w-[38ch]">
-              Sign in to see what&apos;s due and find anyone in your orbit from here.
-            </Meta>
+            {refused ? null : (
+              <Meta className="mb-2.5 max-w-[38ch]">
+                Sign in to see what&apos;s due and find anyone in your orbit from here.
+              </Meta>
+            )}
             {signInStep}
           </Section>
           {hint}
@@ -303,15 +316,19 @@ export function HomeView({
 
   return (
     <>
-      {userId === null ? (
-        <Headline>{SIGN_IN}</Headline>
+      {userId === null || refused ? (
+        <Headline>{refused ? REFUSED : SIGN_IN}</Headline>
       ) : loaded || failed ? (
         <Headline>{homeHeadline({ total, failed })}</Headline>
       ) : (
         <HeadlineSkeleton />
       )}
       <div className="scroll-area flex-1">
-        {userId !== null && (failed || !loaded || due.length > 0 || moreDue) ? (
+        {refused ? (
+          <Section hairline={false} className="!pt-0">
+            {signInStep}
+          </Section>
+        ) : userId !== null && (failed || !loaded || due.length > 0 || moreDue) ? (
           <Section hairline={false} className="!pt-0">
             {failed ? (
               <Meta>
