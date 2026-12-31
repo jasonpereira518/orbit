@@ -10,6 +10,7 @@ import { parsePushSubscription, removePushSubscription, savePushSubscription } f
 import { after } from "next/server";
 import { z } from "zod";
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
 import {
   confirmCalendarInviteSchema,
   pushSubscriptionSchema,
@@ -21,7 +22,6 @@ import { addInboxPersonForUser, dismissInboxPersonForUser } from "@/lib/email-in
 import { reconcileEmailChunkContacts } from "@/lib/email-intel/search-index";
 import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
 import type { CalendarProvider } from "@/lib/calendar-write";
-import { friendlyError } from "@/lib/errors";
 import { requireUserForReleasedSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { revalidatePathIfRequestScoped, revalidateReminderPaths } from "@/lib/reminder-paths";
@@ -114,7 +114,7 @@ export async function fetchRadarBriefing(): Promise<RadarBriefing> {
 }
 
 /** `busy`: a run is already under way, so the page shows its progress instead of an error. */
-export type RadarActionResult = { ok: true; message?: string } | { ok: false; message: string; busy?: true };
+export type RadarActionResult = { ok: true; message?: string } | { ok: false; message: string; ref?: string | null; busy?: true };
 
 /** A request whose arguments failed their schema (`parseInput`), in this file's result shape. */
 const refused = (message: string): RadarActionResult => ({ ok: false, message });
@@ -207,7 +207,8 @@ export async function saveRadarOpportunity(id: string): Promise<RadarActionResul
     revalidateRadar();
     return { ok: true, message: result.message, href: result.href };
   } catch (err) {
-    return { ok: false, message: friendlyError(err, "Couldn’t save that just now — try again?") };
+    const { error, ref } = await actionFailure(err, "Couldn’t save that just now — try again?", "radar.save-opportunity");
+    return { ok: false, message: error, ref };
   }
 }
 
@@ -250,7 +251,7 @@ export async function explainRecommendationAction(id: string): Promise<RadarActi
   }
   if (result.reason === "no_key") return { ok: false, message: AI_ACCESS_COPY.key_required };
   if (result.reason === "not_found") return { ok: false, message: "That card has already changed — refresh to see the latest" };
-  return { ok: false, message: result.message ?? friendlyError(null, "Couldn’t write that just now — try again?") };
+  return { ok: false, message: result.message ?? "Couldn’t write that just now — try again?", ref: result.ref };
 }
 
 /** Undo one autopilot action: the follow-up it set goes, and so does the card. */
@@ -379,7 +380,7 @@ export async function setRadarDailyEnabled(enabled: boolean): Promise<RadarActio
 
 export type RadarV2Result<T = undefined> =
   | ({ ok: true; message?: string } & (T extends object ? T : Record<never, never>))
-  | { ok: false; error: string };
+  | { ok: false; error: string; ref?: string | null };
 
 /** Save live steering preferences (focus topics, target orgs, cadence mode, play filter) and trigger a fast reactive pass. */
 /**
@@ -408,7 +409,7 @@ export async function saveRadarSteering(
     revalidateRadar();
     return { ok: true, steering, message: "Radar focus updated" };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t update Radar focus — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t update Radar focus — try again?", "radar.save-steering")) };
   }
 }
 
@@ -474,6 +475,6 @@ export async function trackRadarOpportunity(input: {
     revalidateRadar();
     return { ok: true, contactId: res.contactId, message: res.message, href: res.href };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t track that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t track that opportunity — try again?", "radar.track-opportunity")) };
   }
 }

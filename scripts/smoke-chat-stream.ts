@@ -10,7 +10,7 @@
  *
  * Pure: no network, no database. Run: npx tsx scripts/smoke-chat-stream.ts
  */
-import { CHAT_SIGNED_OUT_MESSAGE, classifyChatResponse } from "../src/lib/chat-stream-client";
+import { CHAT_SIGNED_OUT_MESSAGE, classifyChatResponse, streamChat } from "../src/lib/chat-stream-client";
 import { API_SIGNED_OUT_BODY, API_SIGNED_OUT_STATUS, isApiPath } from "../src/lib/api-signed-out";
 import {
   RECOMMENDATIONS_MARKER,
@@ -44,7 +44,7 @@ const RECS = JSON.stringify([
   { contact_id: "c1", recruiter_id: null, name: "Ada", reason: "she ships", suggested_action: "email", draft_message: null },
 ]);
 
-function main() {
+async function main() {
   console.log("Answer splitter...");
   let r = run([`Ada is your best bet.\n${RECOMMENDATIONS_MARKER}\n${RECS}`]);
   check("prose before the marker is emitted", r.emitted.join("") === "Ada is your best bet.\n", JSON.stringify(r.emitted));
@@ -182,6 +182,12 @@ function main() {
     classifyChatResponse({ status: 200, ok: true, contentType: null }) === "signed_out");
   check("a paywall 403 keeps its own JSON error", classifyChatResponse({ status: 403, ok: false, contentType: "application/json" }) === "error");
   check("a rate limit 429 keeps its own JSON error", classifyChatResponse({ status: 429, ok: false, contentType: "application/json" }) === "error");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ error: "That answer couldn’t be found", ref: "a1b2c3d4" }, { status: 404 })) as typeof fetch;
+  let heard: unknown[] = [];
+  await streamChat({ question: "hi" }, { onAnswer() {}, onRecommendations() {}, onDone() {}, onError: (...said) => { heard = said; } });
+  globalThis.fetch = realFetch;
+  check("a refusal's words come with the code of its report", heard.join() === "That answer couldn’t be found,a1b2c3d4", JSON.stringify(heard));
   check("the signed-out copy follows the house voice",
     CHAT_SIGNED_OUT_MESSAGE === "You’re signed out — sign in again to keep chatting");
 
@@ -200,4 +206,4 @@ function main() {
   console.log("\nAll chat-stream checks passed.");
 }
 
-main();
+void main();

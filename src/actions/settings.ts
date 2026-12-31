@@ -22,6 +22,7 @@ import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profil
 import { USED_TEXT_MAX } from "@/lib/compose-text";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
 import { UserFacingError } from "@/lib/errors";
 import {
   aiSettingsInputSchema,
@@ -317,6 +318,12 @@ export async function saveWorkHistoryAutoEnabled(enabled: boolean) {
     });
 }
 
+/** A key that wasn't saved. One its provider refused is kept for Jason; a mangled paste is Orbit's own check. */
+async function keyNotSaved(error: string, refused: Error | undefined, where: string) {
+  if (!refused) return { ok: false as const, error };
+  return { ok: false as const, ...(await actionFailure(new UserFacingError(error, { cause: refused }), error, where)) };
+}
+
 export async function saveAiSettings(input: {
   provider: AiProvider;
   model?: string;
@@ -333,13 +340,14 @@ export async function saveAiSettings(input: {
   const newKey = input.apiKey?.trim() || null;
   let keyNote: string | null = null;
   if (newKey) {
-    const verdict = await checkAiKey(provider, newKey);
+    let refused: Error | undefined;
+    const verdict = await checkAiKey(provider, newKey, { onRejected: (refusal) => { refused = refusal; } });
     const outcome = keyCheckOutcome(verdict, provider);
     // Returned, not thrown: a thrown message is a digest in production.
     if (!outcome.save) {
       // The verdict is a closed word ("rejected" | "malformed"), never the key or the provider's text.
       track("ai_key_check_failed", { provider, error_kind: verdict }, { userId });
-      return { ok: false as const, error: outcome.error };
+      return keyNotSaved(outcome.error, refused, "settings.save-ai-settings");
     }
     keyNote = outcome.note;
   }
@@ -534,12 +542,13 @@ export async function saveDecisionKey(apiKey: string) {
   const key = apiKey.trim();
   if (!key) return { ok: false as const, error: "Paste a TypeSafe key first" };
 
-  const verdict = await checkDecisionKey(key);
+  let refused: Error | undefined;
+  const verdict = await checkDecisionKey(key, { onRejected: (refusal) => { refused = refusal; } });
   const outcome = keyCheckOutcome(verdict, "typesafe");
   // Returned, not thrown: a thrown message is a digest in production.
   if (!outcome.save) {
     track("ai_key_check_failed", { provider: "typesafe", error_kind: verdict }, { userId });
-    return { ok: false as const, error: outcome.error };
+    return keyNotSaved(outcome.error, refused, "settings.save-decision-key");
   }
 
   const encrypted = encrypt(key);

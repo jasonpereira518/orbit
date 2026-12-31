@@ -23,6 +23,7 @@
  * count as "one page" silently truncates every list past the first 50.
  */
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { refusal } from "@/lib/http/parse-response";
 import type { ProviderAttendee, ProviderEvent, ProviderPage } from "@/lib/events/types";
 import { sleep } from "@/lib/async";
 import { backoffMs } from "@/lib/http/retry";
@@ -55,7 +56,7 @@ async function eventbriteFetch(
     // A revoked or expired token is a consent problem, not a transport one — it must not
     // walk the connection up the backoff ladder.
     if (res.status === 401 || res.status === 403) {
-      throw new EventbriteAuthError("Eventbrite rejected that connection.");
+      throw new EventbriteAuthError("Eventbrite rejected that connection.", { cause: new Error(refusal(res.status, await res.text().catch(() => ""))) });
     }
 
     const retryable = res.status === 429 || res.status >= 500;

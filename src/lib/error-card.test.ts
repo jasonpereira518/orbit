@@ -5,7 +5,7 @@ import {
   MANAGED_LIMIT_MESSAGES,
   MANAGED_PROVIDER_FAILURE_MESSAGE,
 } from "@/lib/ai-access-copy";
-import { createErrorCard, ownLines, type Problem } from "@/lib/error-card";
+import { createErrorCard, isCard, ownLines, type Problem } from "@/lib/error-card";
 import {
   AI_KEY_REJECTED_MESSAGE,
   DATABASE_OUTAGE_MESSAGE,
@@ -466,6 +466,15 @@ describe("Tell Jason", () => {
     const card = createErrorCard({ words: "Couldn’t open that" }, send);
     await Promise.all([card.press(), card.press()]);
     assert.equal(sent.length, 1);
+  });
+});
+
+describe("a failure kept with a capture", () => {
+  it("is a card when it has a code or a fix of its own, and words alone otherwise", () => {
+    assert.equal(isCard("Couldn’t read that file", "a1b2c3d4"), true);
+    assert.equal(isCard("OpenAI says your account is out of credit — top up with them, then try again", null), true);
+    assert.equal(isCard(MISSING_AI_API_KEY_MESSAGE, null), true);
+    assert.equal(isCard("That file has no text in it", null), false);
   });
 });
 

@@ -34,7 +34,6 @@ import { labelAnswer } from "@/lib/chat-abstention";
 import { citedIds, stripUnresolvedMarkers } from "@/lib/chat-evidence";
 import { pinCitations } from "@/lib/chat-evidence-snippet";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
-import { friendlyError } from "@/lib/errors";
 import { traced } from "@/lib/perf-trace";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { TOAST_COPY } from "@/lib/toast-copy";
@@ -159,7 +158,9 @@ export async function POST(request: Request) {
       if (err instanceof NotLastTurnError) {
         return NextResponse.json({ error: err.message }, { status: 409 });
       }
-      return NextResponse.json({ error: friendlyError(err, "That answer couldn’t be found") }, { status: 404 });
+      // Usually an answer that has since gone, so a warning; the same catch hides a failed query.
+      const failure = reportedFailure(err, "That answer couldn’t be found", { where: "route.chat.version", userId, level: "warning" });
+      return NextResponse.json(failure, { status: 404 });
     }
     question = typedQuestion || versionTarget.priorUserRow.content;
   } else {

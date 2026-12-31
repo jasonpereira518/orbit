@@ -174,12 +174,22 @@ export function reportError(err: unknown, ctx: ReportContext): string {
 }
 
 /**
+ * An AI provider that broke rather than refused. The words are picked from its message, and "the
+ * model is overloaded" (503) reads like a model that isn't there.
+ */
+function aiProviderBroke(err: unknown, words: string): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return isAiRefusal(words) && typeof status === "number" && status >= 500;
+}
+
+/**
  * What refused, when the person who read `words` can fix it themselves, or null: a service or a
  * file behind a `UserFacingError`, a sign-in that ended, or their AI provider refusing the key, the
  * balance or the model. On Orbit's own key a missing model is Orbit's fault, whatever the words say.
  */
 export function theirRefusal(err: unknown, words: string): unknown {
   if (isUserFacingError(err)) return refusalBehind(err);
+  if (aiProviderBroke(err, words)) return null;
   if (!(err instanceof Error)) return isAiRefusal(words) ? aiRefusal(err, "AI provider") : null;
   if (err.name === "ReauthRequiredError") return err;
   if (!isAiRefusal(words) || (err as { onOrbitsKey?: boolean }).onOrbitsKey) return null;
@@ -210,7 +220,7 @@ export function reportedFailure(
     return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message }) };
   }
   if (worded) return { error: message, ref: (err as { ref?: string | null }).ref ?? null };
-  if (isQuietFailureMessage(message)) return { error: message, ref: null };
+  if (isQuietFailureMessage(message) && !aiProviderBroke(err, message)) return { error: message, ref: null };
   const level = ctx.level ?? (message === fallback ? "error" : "warning");
   const ref = reportError(err, { ...ctx, level, words: message });
   return { error: message, ref };

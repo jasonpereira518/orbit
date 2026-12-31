@@ -28,7 +28,7 @@ import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import { fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
-import { friendlyError } from "@/lib/errors";
+import { reportedFailure } from "@/lib/report-error";
 import { companyMatchKeys } from "@/lib/events/company-list-parse";
 import { loadTargetKeys } from "@/lib/events/companies";
 import { eventsTogetherForRoster } from "@/lib/events/people-store";
@@ -88,7 +88,7 @@ export async function explainAttendeeForUser(
   userId: string,
   eventId: string,
   attendeeId: string
-): Promise<{ ok: boolean; why?: string; opener?: string; error?: string }> {
+): Promise<{ ok: boolean; why?: string; opener?: string; error?: string; ref?: string | null }> {
   const db = await getDb();
 
   const rows = rowsOf<{
@@ -192,9 +192,12 @@ export async function explainAttendeeForUser(
     });
     parsed = JSON.parse(raw) as { why?: unknown; opener?: unknown };
   } catch (err) {
-    // `friendlyError` so an AI-gate refusal (allowance spent, key removed mid-session) says
-    // so, instead of inviting a retry that will be refused the same way.
-    return { ok: false, error: friendlyError(err, "Couldn't write that just now — try again?") };
+    // An AI-gate refusal (allowance spent, key removed mid-session) keeps its own words,
+    // instead of inviting a retry that will be refused the same way.
+    return {
+      ok: false,
+      ...reportedFailure(err, "Couldn't write that just now — try again?", { where: "action.events.explain-attendee", userId }),
+    };
   }
 
   const { why, opener } = guardAttendeeNote(parsed);

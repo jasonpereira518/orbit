@@ -172,6 +172,11 @@ async function realRoutes() {
   check("chat: broken JSON → 400 'Question is required'", res.status === 400 && (await read(res))?.error === "Question is required");
   res = await chat.POST(post("/api/chat", { body: JSON.stringify({ question: 42, versionOf: { assistantMessageId: 7 } }) }));
   check("chat: wrong types → 400, not a 500", res.status === 400, res.status);
+  const gone = "11111111-1111-4111-8111-111111111111";
+  res = await chat.POST(post("/api/chat", { body: JSON.stringify({ threadId: gone, versionOf: { assistantMessageId: gone } }) }));
+  const missing = (await read(res)) as { error?: string; ref?: string } | null;
+  check("chat: asking again for an answer that is gone → 404 in its own words, with a code",
+    res.status === 404 && missing?.error === "That answer couldn’t be found" && /^[0-9a-f]{8}$/.test(missing.ref ?? ""), missing);
 
   const research = await import("../src/app/api/research/route");
   res = await research.POST(post("/api/research", { body: "{}" }));

@@ -13,6 +13,7 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { type ContactOpportunity } from "@/db/schema";
+import { actionFailure } from "@/lib/action-failure";
 import { requireUserId } from "@/lib/auth";
 import {
   createOpportunityForUser,
@@ -21,12 +22,11 @@ import {
   updateOpportunityForUser,
 } from "@/lib/contact-opportunities";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
-import { friendlyError } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
 import { createOpportunitySchema, opportunitySnapshotSchema, updateOpportunitySchema } from "@/lib/opportunity-input";
 import { MAX_OPPORTUNITY_LABEL_CHARS } from "@/lib/opportunity-kinds";
 
-type Fail = { ok: false; error: string };
+type Fail = { ok: false; error: string; ref?: string | null };
 type Ok = { ok: true; opportunity: ContactOpportunity };
 
 /**
@@ -69,7 +69,7 @@ export async function createOpportunity(input: {
     afterWrite(userId, row.contactId);
     return { ok: true, opportunity: row };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t add that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t add that opportunity — try again?", "opportunities.create-opportunity")) };
   }
 }
 
@@ -93,7 +93,7 @@ export async function updateOpportunity(
     afterWrite(userId, changed.after.contactId);
     return { ok: true, opportunity: changed.after };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t update that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t update that opportunity — try again?", "opportunities.update-opportunity")) };
   }
 }
 
@@ -117,7 +117,7 @@ export async function deleteOpportunity(id: string): Promise<Ok | Fail> {
     afterWrite(userId, row.contactId);
     return { ok: true, opportunity: row };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t delete that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t delete that opportunity — try again?", "opportunities.delete-opportunity")) };
   }
 }
 
@@ -131,6 +131,6 @@ export async function restoreOpportunity(row: ContactOpportunity): Promise<Ok | 
     afterWrite(userId, restored.contactId);
     return { ok: true, opportunity: restored };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t restore that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t restore that opportunity — try again?", "opportunities.restore-opportunity")) };
   }
 }

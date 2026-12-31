@@ -24,6 +24,8 @@ import { encrypt } from "../src/lib/crypto";
 import { isUserFacingError } from "../src/lib/errors";
 import { generateContactFollowUpDraft, generateFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
 import { RATE_LIMITS, isRateLimitedError } from "../src/lib/rate-limit";
+import { cleanCause } from "../src/lib/user-errors/clean";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 
 // The style profile's build runs after the response and is not under test.
 (createRequire(__filename)("next/server") as { after: (fn: unknown) => void }).after = () => {};
@@ -41,6 +43,8 @@ function check(label: string, ok: boolean, detail?: unknown) {
 }
 
 let reply: Record<string, unknown> = {};
+/** Gemini turning the key down, in its own shape. */
+let keyRefused = false;
 let sent: Array<{ system: string; user: string }> = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,6 +59,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     system: (body.systemInstruction?.parts ?? []).map((p) => p.text ?? "").join(""),
     user: (body.contents ?? []).flatMap((c) => (c.parts ?? []).map((p) => p.text ?? "")).join(""),
   });
+  if (keyRefused) {
+    return Response.json({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, { status: 400 });
+  }
   return Response.json({
     candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(reply) }] }, finishReason: "STOP" }],
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
@@ -256,6 +263,16 @@ async function main() {
     check("any other failure of a change says the same", lost.value?.ok === false && lost.value.message === REFUSED, lost.value ?? said(lost));
     const wrong = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", reminderId: aboutMaya }));
     check("a draft that can't be written keeps its own words", wrong.value?.ok === false && wrong.value.message.startsWith("Couldn’t draft that"), wrong.value ?? said(wrong));
+    const kept: ErrorToSave[] = [];
+    setErrorSaver((e) => kept.push(e));
+    keyRefused = true;
+    const key = await attempt(fine, () => draftComposeWithAi({ contactId: maya, channel: "email" }));
+    keyRefused = false;
+    setErrorSaver(null);
+    check("a key the provider refuses is said in its words, and kept with a code as theirs to fix",
+      key.value?.ok === false && /didn’t accept your API key/.test(key.value.message) && !!key.value.ref &&
+        kept.length === 1 && kept[0]!.code === key.value.ref && kept[0]!.fixable && cleanCause(kept[0]!.err) === "Error: Gemini 400 INVALID_ARGUMENT",
+      [key.value ?? said(key), kept.length]);
     check("it all spends Compose's bucket, not the follow-up one", (await spent(`compose:${USER}`)) > 0 && (await spent(`draft:${USER}`)) === 0);
   }
 

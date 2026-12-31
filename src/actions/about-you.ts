@@ -9,6 +9,7 @@
  * can undo that client navigation.
  */
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
 import { requireUserId } from "@/lib/auth";
 import {
   aboutConfirmInputSchema,
@@ -16,9 +17,8 @@ import {
   saveAboutYouForUser,
   type AboutConfirm,
 } from "@/lib/about-you-server";
-import { friendlyError } from "@/lib/errors";
 
-export async function saveAboutYou(input: AboutConfirm): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function saveAboutYou(input: AboutConfirm): Promise<{ ok: true } | { ok: false; error: string; ref?: string | null }> {
   const shape = parseInput(aboutConfirmInputSchema, input, "about-you.saveAboutYou");
   if (!shape.ok) return { ok: false, error: shape.error };
   const userId = await requireUserId();
@@ -28,6 +28,6 @@ export async function saveAboutYou(input: AboutConfirm): Promise<{ ok: true } | 
     await saveAboutYouForUser(userId, parsed);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "We couldn’t save that. Try again.") };
+    return { ok: false, ...(await actionFailure(err, "We couldn’t save that. Try again.", "about-you.save-about-you")) };
   }
 }

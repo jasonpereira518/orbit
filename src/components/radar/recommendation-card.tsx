@@ -298,7 +298,7 @@ export function RecommendationCard({
         if (!result.ok) {
           const d = aiDenialFromMessage(result.message);
           if (d) setRefusal({ reason: d, aiAvailable });
-          else toast.error(result.message);
+          else toast.failure({ error: result.message, ref: result.ref });
           return;
         }
         setRefusal(null);
@@ -330,7 +330,7 @@ export function RecommendationCard({
       try {
         const res = await advanceDoubleOptInIntro(rec.id, next);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         setPlayStep(next);
@@ -352,7 +352,7 @@ export function RecommendationCard({
       try {
         const res = await trackRadarOpportunity({ source: "recommendation", id: rec.id });
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         if (res.message) toast.success(res.message);

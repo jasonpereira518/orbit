@@ -282,7 +282,7 @@ export function RadarView(props: RadarViewProps) {
           attached = true;
           run.watch("attach");
           return;
-        } else toast.error(result.message);
+        } else toast.failure({ error: result.message, ref: result.ref });
         router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, "Couldn’t update Radar just now — try again in a minute"));
@@ -600,7 +600,7 @@ function AutopilotDid({
       try {
         const result = await undoAutopilot(id);
         if (result.ok) toast.success(result.message ?? "Follow-up removed");
-        else toast.error(result.message);
+        else toast.failure({ error: result.message, ref: result.ref });
         router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, "Couldn’t undo that — try again?"));

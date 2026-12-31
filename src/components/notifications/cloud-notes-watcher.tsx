@@ -87,6 +87,12 @@ export function CloudNotesWatcher() {
                 toast.failure(res, { keep: false });
                 return;
               }
+              // The one doc couldn't be read, so Capture would have nothing to show.
+              const [unread] = res.value.failed;
+              if (unread) {
+                toast.failure({ error: `${unread.name}: ${unread.message}`, ref: unread.ref }, { keep: false });
+                return;
+              }
               router.push("/capture");
             } catch (err) {
               toast.error(friendlyError(err, TOAST_COPY.notesReadFailed), { keep: false });

@@ -26,7 +26,10 @@ export async function currentUserId(): Promise<string | null> {
 /** A failure returned as data: the words to show and, beside them, the code of its report. */
 export type ActionFailure = { error: string; ref: string | null };
 
-/** `fallback` and a code for a fault, or the person's own fix, which has none unless it came with one. */
+/**
+ * `fallback` and a code for a fault. What a service or a file refused keeps its own words and has a
+ * code too; a check Orbit made itself has none.
+ */
 export async function actionFailure(
   err: unknown,
   fallback: string,

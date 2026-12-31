@@ -7,6 +7,9 @@
  * changes no rows. Each action also gets a well-formed control that gets past the schema, so a
  * refusal here means the input was judged, not that the action refuses everything.
  *
+ * What someone's own AI key, Luma or Eventbrite refuses in these actions is pinned here too: said
+ * as before, and kept with a code as something they can fix.
+ *
  * The credits card's and ask bar's reads are pinned here too, because this script already runs
  * actions as a signed-in account: one read of the account row each, and no stale plan.
  *
@@ -22,14 +25,20 @@ process.env.ORBIT_DEMO_DATA = "off";
 import { createRequire } from "node:module";
 import { count, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { eventAttendees, events, pushSubscriptions, recommendations, userSettings } from "../src/db/schema";
+import { contacts, eventAttendees, events, pushSubscriptions, recommendations, userSettings } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
+import { encrypt } from "../src/lib/crypto";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
+import { cleanCause } from "../src/lib/user-errors/clean";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { getCreditsOverview, getFreeCreditsLeft } from "../src/actions/credits";
 import {
   addRecommendedEvent,
+  connectEventbriteKey,
+  connectLuma,
   createEvent,
+  explainAttendee,
   getRepeatCoAttendees,
   updateAttendee,
   updateEvent,
@@ -37,12 +46,14 @@ import {
 import {
   recordDraftOutcome,
   saveAiSettings,
+  saveDecisionKey,
   saveOutreachSettings,
   saveSocialLinks,
   saveThemePreference,
 } from "../src/actions/settings";
 import {
   confirmCalendarInvite,
+  explainRecommendationAction,
   saveRadarPushSubscription,
   scheduleFromRecommendation,
   setRadarAutopilot,
@@ -345,6 +356,69 @@ async function main() {
   await malformed("confirmCalendarInvite(extra key)", () => confirmCalendarInvite(GOOD_UUID, { attendees: ["x"] } as never));
   await malformed("confirmCalendarInvite(agenda oversized)", () => confirmCalendarInvite(GOOD_UUID, { agenda: LONG }));
   await malformed("confirmCalendarInvite(id: not a uuid)", () => confirmCalendarInvite("nope"));
+
+  // ── What refused, kept as theirs to fix ─────────────────────────────────────────────────
+  const [person] = await db.insert(contacts).values({ userId: USER, fullName: "Ada Lovelace", firstName: "Ada" }).returning();
+  const [rec1] = await db
+    .insert(recommendations)
+    .values({
+      userId: USER,
+      contactId: person!.id,
+      kind: "reach_out",
+      score: 70,
+      bucket: "today",
+      reasons: [{ code: "goal_fit", label: "Works on engines", points: 10 }],
+      expiresAt: new Date(Date.now() + 86_400_000),
+      inputsHash: "smoke",
+    })
+    .returning();
+  const [host] = await db.insert(eventAttendees).values({ userId: USER, eventId, fullName: "Grace Hopper", attendeeRole: "host", identityKey: "nm:grace hopper" }).returning();
+  await account({ aiProvider: "gemini", geminiApiKeyEncrypted: encrypt("ada-test-key"), compedPlan: "orbit" });
+
+  const kept: ErrorToSave[] = [];
+  setErrorSaver((e) => kept.push(e));
+  const realFetch = globalThis.fetch;
+  const REFUSALS: [host: RegExp, status: number, body: object][] = [
+    [/generativelanguage/, 400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }],
+    [/lu\.ma|luma\.com/, 401, { code: "invalid_api_key", message: "Bad key for Ada Lovelace" }],
+    [/eventbrite/, 401, { error: "INVALID_AUTH", error_description: "The token of Ada Lovelace is invalid" }],
+    [/typesafe/, 401, { error: "nope" }],
+  ];
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const hit = REFUSALS.find(([where]) => where.test(url));
+    if (!hit) throw new Error(`unexpected request to ${url}`);
+    return Response.json(hit[2], { status: hit[1] });
+  }) as typeof fetch;
+
+  /** Refused with `words`, a code beside them, and that code on one row naming only `cause`. */
+  async function keptAsTheirs(label: string, words: RegExp, cause: string, call: () => Promise<object>) {
+    kept.length = 0;
+    faults = [];
+    const said = (await call()) as { ok?: boolean; error?: string; message?: string; ref?: string | null };
+    check(`${label}: says so as before`, said.ok === false && words.test(said.error ?? said.message ?? ""), said);
+    check(`${label}: is kept as theirs to fix, with its code`,
+      kept.length === 1 && !!said.ref && kept[0]!.code === said.ref && kept[0]!.fixable && kept[0]!.userId === USER && kept[0]!.words === (said.error ?? said.message), [said, kept.map((k) => [k.code, k.words, k.fixable])]);
+    check(`${label}: names what refused and nothing else`, kept.length === 1 && cleanCause(kept[0]!.err) === cause, kept.map((k) => cleanCause(k.err)));
+    check(`${label}: is no fault`, faults.length === 0, faults);
+  }
+  const gemini = "Error: Gemini 400 INVALID_ARGUMENT";
+  await keptAsTheirs("explainRecommendationAction", /didn’t accept your API key/, gemini, () => explainRecommendationAction(rec1!.id));
+  await keptAsTheirs("explainAttendee", /didn’t accept your API key/, gemini, () => explainAttendee(eventId, host!.id));
+  await keptAsTheirs("connectLuma", /^Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account$/,
+    "Error: Luma rejected that API key. ← Error: 401 invalid_api_key", () => connectLuma("luma-key-12345"));
+  await keptAsTheirs("connectEventbriteKey", /^Eventbrite didn’t accept that token — check your private token and try again$/,
+    "Error: Eventbrite rejected that connection. ← Error: 401 INVALID_AUTH", () => connectEventbriteKey("eventbrite-token-12345"));
+  await keptAsTheirs("saveAiSettings", /^Google Gemini didn’t accept that key — check it and try again$/,
+    "Error: Google Gemini 400 INVALID_ARGUMENT", () => saveAiSettings({ provider: "gemini", apiKey: "wrong-key-12345" }));
+  await keptAsTheirs("saveDecisionKey", /^TypeSafe didn’t accept that key — check it and try again$/,
+    "Error: TypeSafe 401", () => saveDecisionKey("wrong-key-12345"));
+
+  kept.length = 0;
+  const mangled = (await saveAiSettings({ provider: "gemini", apiKey: "wrong…key" })) as { ok: boolean; ref?: unknown };
+  check("saveAiSettings: a key no provider was asked about is Orbit's own check, so nothing is kept", !mangled.ok && kept.length === 0 && !("ref" in mangled), mangled);
+  setErrorSaver(null);
+  globalThis.fetch = realFetch;
 
   console.error = realError;
   console.warn = realWarn;

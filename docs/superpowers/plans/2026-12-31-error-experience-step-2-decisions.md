@@ -71,8 +71,13 @@ Where a reply came out, the status and up to three of the provider's own codes s
 - **The cause is what is saved, not the error around it.** The words have their own column, and the same refusal behind two wordings is still the same refusal.
 - **A cause names the service, the status and a short code,** never a sentence, which can quote a note. For an AI provider `aiRefusal` makes it. Gemini puts its code only inside the JSON that is its message, so it is picked out there by its shape. For the other services it is `refusal`, as before.
 - **They don't go to Sentry or the log.** That goes for a sign-in that ended (`ReauthRequiredError`) and for an AI balance or model too, which used to be reported as errors or warnings.
-- **A background job is as it was.** Nothing is saved under a `job.` place, and an empty balance there is still a warning with a code, because the code is what gives the capture its card with "Open AI settings".
-- **A capture that failed for something the person can fix is stored without its code.** The capture page shows a stored code as Orbit's own fault. The code still goes back in the answer.
+- **A background job is as it was.** Nothing is saved as fixable under a `job.` place, and an empty balance there is still a warning with a code.
+- **A capture or a phone scan that failed for something the person can fix is stored without its code.** Each refusal has a code of its own, so with it the desktop would show the same refused pages again every time. The code still goes back in the answer.
+- **The capture page draws a card when the words have a fix or there is a code** (`isCard`). A code alone doesn't tell, and "Open AI settings" must not depend on it.
+- **A 5xx from an AI provider is a fault, whatever its words say.** "The model is overloaded" reads like a model that isn't available. The words stay, but it is reported and not marked as fixable.
+- **A key refused while it is being saved counts too:** the AI providers, TypeSafe, Luma and Eventbrite. A key with a character no key has is Orbit's own check, so nothing is saved.
+- **What nobody reads is not saved.** The capture page asks for a meeting's summary again and ignores a failure. That call has no browser date, which the recorder always sends, so the action can tell them apart. `checkDriveReadiness` also runs when the pointer passes over the button, so it saves nothing.
+- **Some places have nowhere to use the code.** Compose, "About you", the key fields and the recorder show the words as plain text with no button. The code comes back to them and the error is saved, and how they look didn't change.
 - **A model that is missing on Orbit's own key is Orbit's fault.** The person didn't pick it and can't change it, though the words say so. `runOnGrant` marks the error, and it is reported as before.
 - **`errors.ts` saves through `hook.ts` directly.** Browsers load `errors.ts`, and `hook.ts` imports nothing, so nothing of the server comes along. In a browser there is no saver.
 - **`asActionResult` is told the action and the account only where a service can refuse.** Elsewhere there is nothing to save.

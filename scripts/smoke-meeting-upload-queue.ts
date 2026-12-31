@@ -63,14 +63,15 @@ function makeQueue() {
   const statuses: string[] = [];
   const fatals: QueueFatal[] = [];
   const messages: string[] = [];
+  const refs: (string | null)[] = [];
   const queue = new MeetingUploadQueue({
     sessionId: "00000000-0000-4000-8000-000000000001",
     recorderId: "rec-1",
     onResult: (r) => results.push(r.seq),
     onStatus: (seq, status) => statuses.push(`${seq}:${status}`),
-    onFatal: (code, message) => { fatals.push(code); messages.push(message); },
+    onFatal: (code, message, ref) => { fatals.push(code); messages.push(message); refs.push(ref); },
   });
-  return { queue, results, statuses, fatals, messages };
+  return { queue, results, statuses, fatals, messages, refs };
 }
 
 async function main() {
@@ -142,11 +143,11 @@ async function main() {
     [409, "taken-over", { error: "no" }],
     [410, "gone", { error: "no" }],
     [422, "no-transcription-key", { error: "no", code: "no-transcription-key" }],
-    [422, "transcription-refused", { error: "OpenAI says your account is out of credit — top up with them, then try again", code: "transcription-quota" }],
+    [422, "transcription-refused", { error: "OpenAI says your account is out of credit — top up with them, then try again", code: "transcription-quota", ref: "a1b2c3d4" }],
     [401, "signed-out", { error: "no" }],
   ] as const) {
     const f = stubFetch(() => ({ status, body }));
-    const { queue, fatals, messages } = makeQueue();
+    const { queue, fatals, messages, refs } = makeQueue();
     await queue.enqueue(chunk(0));
     await queue.enqueue(chunk(1));
     await queue.drain(2_000);
@@ -154,6 +155,9 @@ async function main() {
     check(`…and keeps the chunks for a later recorder`, queue.backlog === 2);
     if (code === "transcription-refused") {
       check("…passing the server's copy through", messages.at(-1) === body.error, String(messages.at(-1)));
+      check("…with the code of what refused", refs.at(-1) === body.ref, String(refs.at(-1)));
+    } else {
+      check("…with no code when the server gave none", refs.at(-1) === null, String(refs.at(-1)));
     }
     queue.dispose();
   }

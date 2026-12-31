@@ -759,6 +759,47 @@ async function scanningFromThePhone() {
   root.unmount();
 }
 
+/** "Extract" in the pop-up about a doc that looks like meeting notes. */
+async function extractingFromThePopUp() {
+  console.log("a doc the drive won’t give up");
+  reset();
+  const nodeRequire = createRequire(__filename);
+  const plant = (id: string, exports: object) => {
+    const file = nodeRequire.resolve(id);
+    nodeRequire.cache[file] = { id: file, loaded: true, exports } as unknown as NodeJS.Module;
+  };
+  const words = "Google wouldn’t open that doc — check you can still open it in Drive";
+  let failed: { name: string; message: string; ref: string }[] = [{ name: "Standup", message: words, ref: "a1b2c3d4" }];
+  const visited: string[] = [];
+  plant("../src/actions/cloud-notes.ts", {
+    extractCloudNotes: async () => ({ ok: true, value: { queued: failed.length ? [] : ["job"], duplicates: [], failed } }),
+    markCloudNotesNotified: async () => {},
+    scanCloudNotesOnOpen: async () => ({ started: false }),
+  });
+  plant("next/navigation", { useRouter: () => ({ push: (to: string) => visited.push(to) }) });
+  plant("../src/lib/app-pulse-store.ts", {
+    refreshPulse: async () => {},
+    useAppPulse: () => ({ pulse }),
+  });
+  const pulse = { panel: { cloudNotes: { newFound: [{ id: "f", provider: "google", fileId: "doc", name: "Standup" }], newExtracted: [] } } };
+  let extract: (() => Promise<void>) | undefined;
+  patchable.message = (_: unknown, data: { action?: { onClick: () => Promise<void> } }) => { extract = data.action?.onClick; return "found"; };
+  const { CloudNotesWatcher } = await import("../src/components/notifications/cloud-notes-watcher");
+  const root = createRoot(page.document.createElement("div") as unknown as Element);
+  root.render(createElement(CloudNotesWatcher));
+  for (let i = 0; i < 400 && !extract; i++) await wait(25);
+  check("the pop-up offers to extract it", extract !== undefined);
+
+  await extract!();
+  check("says which doc and why, with its code",
+    calls.length === 1 && card().problem.words === `Standup: ${words}` && card().problem.ref === "a1b2c3d4", calls.length && card().problem);
+  check("…and stays put: Capture has nothing to show", visited.length === 0, visited);
+  failed = [];
+  await extract!();
+  check("a doc that is being read opens Capture", visited.join() === "/capture" && calls.length === 1, visited);
+  root.unmount();
+}
+
 async function pressingFromTheToast() {
   console.log("a caller’s action");
   reset();
@@ -782,6 +823,7 @@ async function main() {
   await tellingFromTheBell();
   await pressingFromTheToast();
   await scanningFromThePhone();
+  await extractingFromThePopUp();
   await drawing();
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
   process.exit(failures === 0 ? 0 : 1);

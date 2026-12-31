@@ -671,7 +671,7 @@ export async function getWhoToTalkTo(
 export async function explainAttendee(
   eventId: string,
   attendeeId: string
-): Promise<{ ok: boolean; why?: string; opener?: string; error?: string }> {
+): Promise<{ ok: boolean; why?: string; opener?: string; error?: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const ai = await getAiAccessStatus(userId);
   if (!ai.ready) {
@@ -794,10 +794,8 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
     if (!(error instanceof LumaAuthError)) {
       return { ok: false, ...(await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma")) };
     }
-    return {
-      ok: false,
-      error: "Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account",
-    };
+    const words = "Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account";
+    return { ok: false, ...(await actionFailure(new UserFacingError(words, { cause: error }), words, "events.connect-luma")) };
   }
 
   await upsertEventConnection(userId, {
@@ -857,10 +855,8 @@ export async function connectEventbriteKey(
     return { ok: true };
   } catch (error) {
     if (error instanceof EventbriteAuthError) {
-      return {
-        ok: false,
-        error: "Eventbrite didn’t accept that token — check your private token and try again",
-      };
+      const words = "Eventbrite didn’t accept that token — check your private token and try again";
+      return { ok: false, ...(await actionFailure(new UserFacingError(words, { cause: error }), words, "events.connect-eventbrite")) };
     }
     return {
       ok: false,

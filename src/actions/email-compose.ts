@@ -20,7 +20,7 @@ import {
   type ComposeResult,
 } from "@/lib/email/compose";
 import { scheduleDispatch } from "@/lib/email/schedule";
-import { friendlyError } from "@/lib/errors";
+import { reportedFailure } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import type { ComposeChannel, VoiceUsed } from "@/lib/compose-text";
 import { composeDraftInputSchema, composeSendInputSchema } from "@/lib/email/action-input";
@@ -74,7 +74,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
   return result;
 }
 
-type ComposeDraftResult = { ok: true; subject: string; body: string; purpose: string; voice: VoiceUsed } | { ok: false; message: string };
+type ComposeDraftResult = { ok: true; subject: string; body: string; purpose: string; voice: VoiceUsed } | { ok: false; message: string; ref?: string | null };
 
 /**
  * A draft for this contact on one tab, from the same drafter follow-ups use, or with `revise` a
@@ -110,7 +110,11 @@ export async function draftComposeWithAi(rawInput: {
       : await generateContactFollowUpDraft(userId, contactId, goals, options);
     return { ok: true, subject: draft.subject, body: draft.body, purpose: draft.purpose, voice: draft.voice };
   } catch (err) {
-    return { ok: false, message: friendlyError(err, revise ? REVISE_FAILED : "Couldn’t draft that — write it yourself or try again?") };
+    const { error, ref } = reportedFailure(err, revise ? REVISE_FAILED : "Couldn’t draft that — write it yourself or try again?", {
+      where: "action.email-compose.draft-compose-with-ai",
+      userId,
+    });
+    return { ok: false, message: error, ref };
   }
 }
 

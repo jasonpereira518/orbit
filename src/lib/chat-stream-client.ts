@@ -131,13 +131,15 @@ export async function streamChat(
   }
   if (kind === "error" || !res.body) {
     let message = CHAT_FAILED_MESSAGE;
+    let ref: string | null = null;
     try {
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as { error?: string; ref?: string | null };
       if (data?.error) message = data.error;
+      ref = data?.ref ?? null;
     } catch {
       // Not JSON; keep the status message.
     }
-    handlers.onError(message);
+    handlers.onError(message, ref);
     return;
   }
 

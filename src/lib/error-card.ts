@@ -100,6 +100,12 @@ function firstButton(problem: Problem): CardButton | null {
   return tellButton(problem);
 }
 
+/**
+ * Whether a failure kept with a capture is drawn as a card: it has a fix of its own, or a code for
+ * Tell Jason. What the person can fix is kept without its code, so the code alone doesn't tell.
+ */
+export const isCard = (words: string, ref: string | null) => Boolean(ref || aiFixFor(words));
+
 /** The two lines as the caller wrote them. */
 function writtenLines({ words, detail }: Problem): Pick<CardView, "title" | "detail"> {
   const lines = detail === undefined ? splitWords(words) : { title: words, detail };

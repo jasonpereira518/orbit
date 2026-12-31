@@ -303,10 +303,11 @@ function withErrorName(err: unknown, message: string): string {
 }
 
 /**
- * Copy for a failure the person can fix themselves and Orbit cannot: no AI key, a
- * provider that refused their key, a provider rate limit, no connection. Reporting these
- * to Sentry would bury real faults under user configuration, so `reportedFailure` passes
- * them through quietly. Everything else that reaches a fallback is unexpected.
+ * Copy for a failure that needs no look from Orbit: no AI key, a provider that refused
+ * the person's key, a provider rate limit, no connection. Reporting these to Sentry would
+ * bury real faults under user configuration, so `reportedFailure` doesn't. A refused key
+ * it saves first, as something they can fix (`theirRefusal`); the others leave no trace.
+ * Everything else that reaches a fallback is unexpected.
  */
 export function isQuietFailureMessage(message: string): boolean {
   if (

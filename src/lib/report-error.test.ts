@@ -320,6 +320,23 @@ describe("what a person can fix themselves", () => {
     }
   });
 
+  it("is not an AI provider that broke, whatever its message reads like", () => {
+    const broke: [raw: Error, words: string][] = [
+      [Object.assign(new Error("503 The model is overloaded"), { status: 503 }), "That Gemini model isn’t available — pick another in Settings"],
+      [Object.assign(new Error("500 Unauthorized upstream"), { status: 500 }), "Gemini didn’t accept your API key — check it in Settings"],
+    ];
+    for (const [raw, words] of broke) {
+      saved = [];
+      warn.mock.resetCalls();
+      const err = aiProviderError(raw, "Gemini");
+      const out = failure(err, `test.broke.${raw.message}`);
+      assert.equal(out.error, words, "what the person reads stays");
+      assert.equal(theirRefusal(err, words), null);
+      assert.deepEqual(saved.map((e) => [e.code, e.fixable]), [[out.ref, false]]);
+      assert.equal(warn.mock.callCount(), 1);
+    }
+  });
+
   it("changes nothing while a background job runs", () => {
     const refused = new UserFacingError("Reconnect Notion", { cause: new Error("Notion 401") });
     assert.deepEqual(failure(refused, "job.capture.parse"), { error: "Reconnect Notion", ref: null });

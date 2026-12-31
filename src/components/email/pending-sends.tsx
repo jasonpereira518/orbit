@@ -140,7 +140,7 @@ export function PendingSends({
                     act(async () => {
                       const res = await retryFailedSendAction(s.id);
                       if (!res.ok) {
-                        toast.error(res.message);
+                        toast.failure({ error: res.message });
                         return;
                       }
                       showUndoSendToast({ sendId: res.sendId, recipientLabel: contactName, onUndone: () => router.refresh() });

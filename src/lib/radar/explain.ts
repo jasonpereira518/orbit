@@ -17,9 +17,9 @@ import { recommendations } from "@/db/schema";
 import { completeJson } from "@/lib/ai";
 import { resolveAiAccess, type AiAccess } from "@/lib/ai-access";
 import { guardModelOutput } from "@/lib/ai-security";
-import { friendlyError } from "@/lib/errors";
 import { chooseCompletionKey } from "@/lib/managed-ai-policy";
 import type { RadarAiNote, RadarEvidence, RadarReason, RecommendationKind } from "@/lib/radar/types";
+import { reportedFailure } from "@/lib/report-error";
 import { buildRadarWhyPrompt, radarWhyInputs } from "@/lib/radar/why-prompt";
 import { scrubPunctuation } from "@/lib/message-format";
 import { loadRelationshipContexts, relationshipFactLines, type RelationshipContext } from "@/lib/relationship-context";
@@ -142,7 +142,7 @@ async function loadTargets(userId: string, where: ReturnType<typeof sql>, limit:
 export async function explainRecommendation(
   userId: string,
   recommendationId: string
-): Promise<{ ok: true; note: RadarAiNote } | { ok: false; reason: "no_key" | "no_facts" | "not_found" | "ai_error"; message?: string }> {
+): Promise<{ ok: true; note: RadarAiNote } | { ok: false; reason: "no_key" | "no_facts" | "not_found" | "ai_error"; message?: string; ref?: string | null }> {
   const [target] = await loadTargets(userId, sql`r.id = ${recommendationId}`, 1);
   if (!target) return { ok: false, reason: "not_found" };
   const access = await openRadarAi(userId);
@@ -151,6 +151,10 @@ export async function explainRecommendation(
     const note = await writeNote(userId, target, access, AbortSignal.timeout(20_000), "radar.why.ask");
     return note ? { ok: true, note } : { ok: false, reason: "no_facts" };
   } catch (err) {
-    return { ok: false, reason: "ai_error", message: friendlyError(err, "Couldn’t write that just now — try again?") };
+    const { error, ref } = reportedFailure(err, "Couldn’t write that just now — try again?", {
+      where: "action.radar.explain-recommendation",
+      userId,
+    });
+    return { ok: false, reason: "ai_error", message: error, ref };
   }
 }
