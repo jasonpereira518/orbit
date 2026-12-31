@@ -67,6 +67,7 @@ import {
   disarmSync,
   markSyncResult,
   oldestDueAgeMs,
+  rearmExpiredTokenSyncs,
   type ClaimedConnection,
 } from "@/lib/provider-connections";
 import {
@@ -1387,6 +1388,7 @@ export async function runSyncPass(
   const deps = options.deps ?? DEFAULT_DEPS;
   const stats = emptyRunStats();
   const deadline = deadlineAfter(options.budgetMs ?? SYNC_TIME_BUDGET_MS);
+  await rearmExpiredTokenSyncs(now);
 
   // Google, Microsoft and Apple all claim in the same pass — the claim and result bookkeeping
   // are provider-agnostic, so each provider is just another claim+loop block below.
