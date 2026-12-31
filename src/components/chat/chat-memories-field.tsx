@@ -52,7 +52,7 @@ export function ChatMemoriesField({ active }: { active: boolean }) {
     try {
       const res = await addChatMemory(value);
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         return;
       }
       setMemories((prev) => [{ id: res.memory.id, text: res.memory.text }, ...(prev ?? [])]);

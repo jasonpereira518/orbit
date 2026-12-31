@@ -136,6 +136,9 @@ export const MAX_FEEDBACK_SUBJECT = 120;
 /** Long enough for any real Orbit path, short enough that a URL cannot hide in one. */
 export const MAX_PATH = 200;
 
+/** How much of an error’s words one press of Tell Jason carries. */
+export const MAX_PROBLEM_WORDS = 500;
+
 /**
  * Which area a route belongs to, for prefilling the form.
  *

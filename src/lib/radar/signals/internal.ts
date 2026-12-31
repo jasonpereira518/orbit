@@ -20,7 +20,7 @@ import { JOB_SIGNAL_SUGGESTION_TYPE } from "@/lib/jobs/matcher";
 import { ENCOUNTER_TYPES, metContactSql } from "@/lib/met-contact";
 import { jobChangeSentence } from "@/lib/contact-profile-format";
 import { isCongratsWorthy } from "@/lib/job-changes";
-import { OPEN_OPPORTUNITY_STATUSES } from "@/lib/opportunity-kinds";
+import { OPEN_OPPORTUNITY_STATUSES, PROMISE_OVERDUE_DAYS } from "@/lib/opportunity-kinds";
 import { LINKEDIN_QUIET_MAX_DAYS } from "@/lib/outreach-thresholds";
 import { RADAR_WINDOWS, type RadarTier } from "@/lib/radar/score";
 import type { RadarSignal } from "@/lib/radar/types";
@@ -37,8 +37,6 @@ const PREP_AHEAD_DAYS = RADAR_WINDOWS.prepAhead;
 const POST_EVENT_DAYS = 14;
 /** Action items older than this are archaeology, not a loop to close. */
 const ACTION_ITEM_MAX_DAYS = 180;
-/** How overdue an opportunity can be and still be worth raising. */
-const OPPORTUNITY_OVERDUE_DAYS = 30;
 /** A brief's next step older than this is likely stale. */
 const BRIEF_MAX_DAYS = 60;
 
@@ -87,7 +85,7 @@ export async function produceInternalSignals(userId: string, now: Date, tz: Prom
        ORDER BY contact_id, interaction_date ASC
     `),
     // Events the user attended or will attend, with the contacts linked to their rosters.
-    tz.then((zone) => db.execute(sql`
+    tz.then(async (zone) => db.execute(sql`
       SELECT e.id, a.contact_id, e.title, e.starts_at, COALESCE(${dayOnlyEventEnd(zone)}, e.ends_at) AS ends_at
         FROM events e
         JOIN event_attendees a ON a.event_id = e.id AND a.user_id = e.user_id
@@ -120,7 +118,7 @@ export async function produceInternalSignals(userId: string, now: Date, tz: Prom
        WHERE user_id = ${userId}
          AND status IN (${sql.join(OPEN_OPPORTUNITY_STATUSES.map((status) => sql`${status}`), sql`, `)})
          AND due_date IS NOT NULL
-         AND due_date >= ${daysBefore(now, OPPORTUNITY_OVERDUE_DAYS)}
+         AND due_date >= ${daysBefore(now, PROMISE_OVERDUE_DAYS)}
          AND due_date <= ${daysAfter(now, PREP_AHEAD_DAYS)}
        ORDER BY contact_id, due_date ASC
     `),

@@ -581,7 +581,7 @@ function MeetingsRow({
         // is the whole point of pressing the switch.
         const result = await setCalendarSync(on);
         if (!result.ok) {
-          toast.error(result.error);
+          toast.failure(result);
           return;
         }
         toast.success(on ? "Meetings are on" : "Meetings are off — contacts and email keep syncing");

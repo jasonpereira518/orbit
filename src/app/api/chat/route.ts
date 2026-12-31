@@ -32,6 +32,7 @@ import { generateChatTitle, settleWithin, TITLE_GRACE_MS } from "@/lib/chat-titl
 import { formatSse, type ChatStreamEvent } from "@/lib/chat-stream-protocol";
 import { labelAnswer } from "@/lib/chat-abstention";
 import { citedIds, stripUnresolvedMarkers } from "@/lib/chat-evidence";
+import { pinCitations } from "@/lib/chat-evidence-snippet";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { friendlyError } from "@/lib/errors";
 import { traced } from "@/lib/perf-trace";
@@ -459,7 +460,12 @@ export async function POST(request: Request) {
 
         // A beat for a title that is nearly there, never longer: if it is not ready the thread
         // is named the old way (the first message, cut short) rather than holding the answer.
-        const title = await settleWithin(titlePromise, TITLE_GRACE_MS);
+        // Beside it, the place of the words each cited source was shown, so a chip opens those
+        // words and not the start of the note. Nothing is saved without a thread.
+        const [title, pinnedEvidence] = await Promise.all([
+          settleWithin(titlePromise, TITLE_GRACE_MS),
+          threadId ? settleWithin(pinCitations(userId, cleanAnswer, citedEvidence, result.shown), TITLE_GRACE_MS) : null,
+        ]);
         // Once, for both the row and the `done` event, so a reload shows the chips this did.
         const followUps = deriveFollowUps({
           question: ctx.q,
@@ -491,7 +497,7 @@ export async function POST(request: Request) {
           recommendations,
           activity: steps.snapshot(),
           title,
-          evidence: citedEvidence,
+          evidence: pinnedEvidence ?? citedEvidence,
           proposedActions,
           followUps,
           // Labelled on the text with its blocks still as directives, so a people or list
@@ -559,7 +565,8 @@ export async function POST(request: Request) {
         trackChatAnswerFailed(userId, threadId, err);
         // The status line is already sent, so this reaches the client as an event. Report it:
         // a mid-stream failure used to leave no trace outside the person's screen.
-        send({ type: "error", message: reportedFailure(err, TOAST_COPY.chatFailed, { where: "route.chat.stream", userId }).error });
+        const failure = reportedFailure(err, TOAST_COPY.chatFailed, { where: "route.chat.stream", userId });
+        send({ type: "error", message: failure.error, ref: failure.ref });
       } finally {
         turnFinished = true;
         clearInterval(stopPoll);

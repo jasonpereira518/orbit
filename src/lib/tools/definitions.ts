@@ -66,6 +66,7 @@ import { requirePlanForSurface, requireReleasedSurface } from "@/lib/surface-vis
 import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-research";
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
+import { offersNoLongerStanding } from "@/lib/stale-offers";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { hasHappened } from "@/lib/interaction-provenance";
 
@@ -602,7 +603,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       "said or promised, and when; for details that are not in a contact's summary; and for " +
       "questions that name a topic rather than a person. Narrow by person with contactId and " +
       "by date with after/before (YYYY-MM-DD). Returns dated passages with the people they " +
-      "mention.",
+      "mention; closedOffers lists offers by those people that no longer stand, so never suggest " +
+      "one unless something later says it is on again.",
     inputSchema: {
       query: z.string().min(1).max(200).describe("What to look for, in plain words."),
       contactId: z.string().uuid().optional().describe("Only passages about this person."),
@@ -615,7 +617,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     scope: "read",
     resultLabel: "passages",
     fields: {
-      chat: ["sourceId", "date", "kind", "contactIds", "snippet"],
+      chat: ["sourceId", "date", "kind", "contactIds", "snippet", "closedOffers"],
     },
     async run(
       userId,
@@ -634,13 +636,18 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         before: dayBound(args.before, true),
         limit: args.limit,
       });
-      return passages.map((p) => ({
-        sourceId: p.sourceId,
-        date: p.occurredAt ? new Date(p.occurredAt).toISOString().slice(0, 10) : null,
-        kind: p.sourceKind,
-        contactIds: p.contactIds,
-        snippet: p.snippet,
-      }));
+      const ended = await offersNoLongerStanding(userId, passages.flatMap((p) => p.contactIds)).catch(() => []);
+      return passages.map((p) => {
+        const closedOffers = ended.filter((offer) => p.contactIds.includes(offer.contactId)).map((offer) => offer.line);
+        return {
+          sourceId: p.sourceId,
+          date: p.occurredAt ? new Date(p.occurredAt).toISOString().slice(0, 10) : null,
+          kind: p.sourceKind,
+          contactIds: p.contactIds,
+          snippet: p.snippet,
+          ...(closedOffers.length ? { closedOffers } : {}),
+        };
+      });
     },
   },
 

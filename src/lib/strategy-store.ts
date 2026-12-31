@@ -378,7 +378,20 @@ export async function strategicEvidence(
   for (const r of ranked) if (!selected.has(r.person) && selected.size < 8) selected.set(r.person, r);
   const bySource = new Map(paths.map(p => [p.sourceId, p]));
   for (const row of selected.values()) {
-    if (!bySource.has(row.id)) bySource.set(row.id, passage(row, target));
+    if (bySource.has(row.id)) continue;
+    // Format only the already-selected chunk. If the fixed window cuts off
+    // every literal query match, show the same length around the first one
+    // so the citation can pin the actual words the model sees.
+    const excerpt = passage(row, target);
+    if (!target && row.content.length > excerpt.snippet.length) {
+      const body = row.content.slice(row.content.indexOf("\n") + 1);
+      const match = body.match(/[a-z][a-z0-9+#-]{2,}/gi)?.find(word => plan.terms.includes(word.toLowerCase()));
+      if (match && !excerpt.snippet.toLowerCase().includes(match.toLowerCase())) {
+        bySource.set(row.id, passage(row, match));
+        continue;
+      }
+    }
+    bySource.set(row.id, excerpt);
   }
   const chosen = [...bySource.values()].slice(0, 10);
   if (!target || !chosen.length) return chosen;

@@ -378,7 +378,7 @@ export async function verifyEndpoint(
     where: eq(webhookEndpoints.id, endpointId),
     columns: { id: true, url: true, secretEncrypted: true },
   });
-  if (!endpoint) return { ok: false, error: "No such endpoint" };
+  if (!endpoint) return { ok: false, error: "Couldn’t find that webhook — reload the page" };
 
   const envelope = buildEnvelope({
     id: `evt_verify_${randomUUID().replace(/-/g, "")}`,

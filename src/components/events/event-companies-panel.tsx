@@ -72,7 +72,7 @@ export function EventCompaniesPanel({
     start(async () => {
       const result = await addTargetCompanyFromEvent(eventId, name, 2);
       if (!result.ok) {
-        toast.error(result.error ?? "Couldn’t add that to your targets");
+        toast.failure({ error: result.error ?? "Couldn’t add that to your targets" });
         return;
       }
       toast.success(`${name} is on your target list`);

@@ -109,7 +109,7 @@ export function LinkedInMessagesImport({
               const res = await previewLinkedInMessagesCsv(text);
               // Refusals arrive as data — see `previewLinkedInMessagesCsv`. Rethrown as
               // `UserFacingError` so `friendlyError` shows them instead of the fallback.
-              if ("error" in res) throw new UserFacingError(res.error);
+              if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
               applyPreview(res);
               toast.success(
                 `Loaded ${res.totalConversations} people from ${res.totalMessages} messages`,
@@ -139,7 +139,7 @@ export function LinkedInMessagesImport({
             start(async () => {
               try {
                 const res = await previewLinkedInMessagesCsv(messagesText);
-                if ("error" in res) throw new UserFacingError(res.error);
+                if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
                 applyPreview(res);
                 toast.success(`Loaded ${res.totalConversations} people`);
               } catch (err) {

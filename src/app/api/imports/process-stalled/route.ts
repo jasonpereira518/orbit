@@ -25,6 +25,7 @@ import { kickFreeAvatarSweep, usersWithFreeAvatarCandidates } from "@/lib/avatar
 import { sweepPublicWorkHistory } from "@/lib/public-work-history";
 import { sweepEmailAttachments } from "@/lib/email/attachments";
 import { runRetentionSweeps } from "@/lib/retention";
+import { closePassedOffers } from "@/lib/stale-offers";
 import { backfillInterestListTokens } from "@/lib/interest-list-tokens";
 import {
   cronTrigger,
@@ -219,6 +220,7 @@ export async function GET(request: Request) {
     speechUsagePruned: 0,
     /** Pre-v206 interest-list rows moved to hashed + encrypted tokens (audit L-05). */
     interestTokensBackfilled: 0,
+    offersExpired: 0,
   };
   /** Wall-clock ms per stage (`ms.<stage>`) and the skipped ones (`skipped.<stage>`), for `cron_runs.stats`. */
   const stageStats: Record<string, number | boolean> = {};
@@ -314,6 +316,14 @@ export async function GET(request: Request) {
     } catch (err) {
       status = "partial";
       reportError(err, { where: "job.process-stalled.retention" });
+    }
+
+    if (stage("passed-offers")) try {
+      // Offers whose date has gone, so nothing goes on suggesting them (`@/lib/stale-offers`).
+      stats.offersExpired = await closePassedOffers(new Date());
+    } catch (err) {
+      status = "partial";
+      reportError(err, { where: "job.process-stalled.passed-offers" });
     }
 
     if (stage("interest-tokens")) try {

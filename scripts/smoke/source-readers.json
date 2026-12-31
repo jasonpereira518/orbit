@@ -236,6 +236,10 @@
     "src/components/celebration/plan-celebration-watcher.tsx",
     "src/lib/env.ts"
   ],
+  "smoke-error-screen.ts": [
+    "src/app/layout.tsx",
+    "src/lib/quiet-retry.test.ts"
+  ],
   "smoke-eval-radar-editor-task.ts": [
     "scripts/eval-fixtures/ai-eval-thresholds.json"
   ],
@@ -342,6 +346,10 @@
   ],
   "smoke-landing-cards.ts": [
     "src/components/landing"
+  ],
+  "smoke-landing-closing.ts": [
+    "src/app/(site)/page.tsx",
+    "src/components/landing/closing.css"
   ],
   "smoke-legal-pages.ts": [
     "src/app/(site)/(docs)/privacy/page.tsx",
@@ -617,6 +625,8 @@
     "src/app/theme.css"
   ],
   "smoke-toast-copy.ts": [
+    "src/actions",
+    "src/components/",
     "src/lib/import-errors.ts",
     "src/lib/imports/import-copy.ts",
     "src/lib/toast-copy.ts"

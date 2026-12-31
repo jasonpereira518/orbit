@@ -4,8 +4,26 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { cn } from "@/lib/utils"
 
-function Popover({ ...props }: PopoverPrimitive.Root.Props) {
-  return <PopoverPrimitive.Root data-slot="popover" {...props} />
+/** Whether a popover is closing because a pop-up message was pressed or focused. */
+function wentToToast({ reason, event }: PopoverPrimitive.Root.ChangeEventDetails) {
+  const to =
+    reason === "outside-press" ? event.target : reason === "focus-out" ? (event as FocusEvent).relatedTarget : null
+  return to instanceof Element && to.closest("[data-sonner-toaster]") !== null
+}
+
+function Popover({ onOpenChange, ...props }: PopoverPrimitive.Root.Props) {
+  return (
+    <PopoverPrimitive.Root
+      data-slot="popover"
+      onOpenChange={(open, details) => {
+        // Try again on a failed save must not lose what is still being typed here. Dialogs and
+        // sheets need no such rule: only a press on their own backdrop closes them.
+        if (!open && wentToToast(details)) details.cancel()
+        else onOpenChange?.(open, details)
+      }}
+      {...props}
+    />
+  )
 }
 
 function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {

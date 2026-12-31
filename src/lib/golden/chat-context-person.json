@@ -180,6 +180,7 @@
       ]
     ]
   },
+  "endedOffers": null,
   "eventIds": {
     "<map>": []
   },
@@ -218,7 +219,8 @@
             "revision": "9dcde6038abcca633118b6b7417ffa7d",
             "start": 0,
             "textKind": "notes"
-          }
+          },
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -312,7 +314,8 @@
                 "revision": "9dcde6038abcca633118b6b7417ffa7d",
                 "start": 0,
                 "textKind": "notes"
-              }
+              },
+              "textAt": 23
             }
           ]
         }

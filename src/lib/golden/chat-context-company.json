@@ -190,6 +190,7 @@
       ]
     ]
   },
+  "endedOffers": null,
   "eventIds": {
     "<map>": []
   },
@@ -228,7 +229,8 @@
             "revision": "9dcde6038abcca633118b6b7417ffa7d",
             "start": 0,
             "textKind": "notes"
-          }
+          },
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -260,7 +262,8 @@
             "revision": "ed9b24111366737076c3e7a28b35925c",
             "start": 0,
             "textKind": "notes"
-          }
+          },
+          "textAt": 26
         }
       ],
       "title": "Founder"
@@ -289,7 +292,8 @@
             "revision": "48650e6a7cc8dd7ec92424dd971f224e",
             "start": 0,
             "textKind": "notes"
-          }
+          },
+          "textAt": 26
         }
       ],
       "title": "Staff"
@@ -469,7 +473,8 @@
                 "revision": "9dcde6038abcca633118b6b7417ffa7d",
                 "start": 0,
                 "textKind": "notes"
-              }
+              },
+              "textAt": 23
             }
           ]
         }
@@ -487,7 +492,8 @@
                 "revision": "ed9b24111366737076c3e7a28b35925c",
                 "start": 0,
                 "textKind": "notes"
-              }
+              },
+              "textAt": 26
             }
           ]
         }
@@ -505,7 +511,8 @@
                 "revision": "48650e6a7cc8dd7ec92424dd971f224e",
                 "start": 0,
                 "textKind": "notes"
-              }
+              },
+              "textAt": 26
             }
           ]
         }
