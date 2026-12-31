@@ -123,12 +123,12 @@ export function DataSettings() {
             startExport(async () => {
               try {
                 const res = await fetch("/api/export", { cache: "no-store" });
-                if (!res.ok) {
+                if (res.status === 429 || res.status === 401) {
                   // The route's own sentences: the limiter's ("…Try again in 60 minutes."), or its gate's.
                   const body = (await res.json().catch(() => null)) as { error?: unknown; ref?: string } | null;
                   if (typeof body?.error === "string") throw new UserFacingError(body.error, { ref: body.ref });
-                  throw new Error(`export responded ${res.status}`);
                 }
+                if (!res.ok) throw new Error(`export responded ${res.status}`);
                 const blob = await res.blob();
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
