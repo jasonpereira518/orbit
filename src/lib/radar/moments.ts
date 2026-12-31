@@ -8,9 +8,11 @@
  *   - At most `RADAR_ALERTS_PER_DAY` cards a local day, and never twice for the same card.
  *     Both are rate buckets, spent BEFORE anything is sent: a run that dies loses an alert
  *     rather than repeating one.
- *   - An alert stays spent only if it reached the person, or may have: its push arrived on a
- *     device, or it was in an email that went or may have gone. Any other is given back, for a
- *     later run to try. Someone nothing could reach right now is passed over.
+ *   - For someone with a push device, an alert stays spent once its push is tried, whatever the
+ *     answer: a push nobody answered for may have arrived, and a device that fails too often is
+ *     dropped. The email is an extra. For someone without one, it stays spent only if the email
+ *     went or may have. Otherwise it is given back, for a later run to try. Someone nothing could
+ *     reach right now is passed over.
  *   - Only in the person's waking hours (`RADAR_MOMENT_WINDOW`, their own time zone), so the
  *     5am pass that finds a moment does not buzz anyone's phone at 5am.
  *   - The email: at most one a local day, only with the person's switch on. The engine
@@ -22,7 +24,9 @@
  *     the next run, push included.
  *   - Nothing names anyone where a lock screen could show it: the push says what kind of
  *     moment it is; the email subject only counts.
- *   - One person's error is reported and counted, and the run goes on to the next.
+ *   - One person's error is reported and counted, and the run goes on to the next. Each hour's run
+ *     goes through people in another order, so when time runs out it isn't always the same ones
+ *     who go without.
  *
  * Driven by the hourly Radar route (`/api/radar/run`), after the pass. That route stands down
  * entirely while Radar is hidden or coming soon, so these do too.
@@ -145,21 +149,26 @@ type Candidate = {
   monday_on: number;
   last_week: string | null;
   has_push: boolean;
+  /** Their place in this hour's order, and so where the next page starts. */
+  place: string;
 };
 
+/** The next page of people with something on Today, in the order of the hour `now` is in. */
 async function candidates(after: string, now: Date): Promise<Candidate[]> {
   const db = await getDb();
+  const place = sql`md5(s.user_id || ${now.toISOString().slice(0, 13)}::text)`;
   return rowsOf<Candidate>(
     await db.execute(sql`
       SELECT s.user_id, s.email, coalesce(s.radar_digest_tz, 'UTC') AS tz,
              s.radar_moment_email_enabled AS email_on, s.radar_moment_last_day AS last_day,
              s.radar_digest_enabled AS monday_on, s.radar_digest_last_week AS last_week,
-             EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id) AS has_push
+             EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id) AS has_push,
+             ${place} AS place
         FROM user_settings s
        WHERE s.radar_enabled_at IS NOT NULL
          AND s.radar_paused = 0
          AND s.suspended_at IS NULL
-         AND s.user_id > ${after}
+         AND ${place} > ${after}
          AND (
            EXISTS (
              SELECT 1 FROM recommendations r
@@ -171,7 +180,7 @@ async function candidates(after: string, now: Date): Promise<Candidate[]> {
                 AND ${liveFindSql("o", now).bucket} = 'today' AND coalesce(o.expires_at, o.starts_at) > now()
            )
          )
-       ORDER BY s.user_id
+       ORDER BY place
        LIMIT ${BATCH}
     `)
   );
@@ -273,7 +282,7 @@ async function markDaySent(userId: string, ymd: string): Promise<void> {
 }
 
 export type RadarMomentStats = {
-  /** People told about at least one card, and the cards they were told about. */
+  /** People whose alerts were spent, and how many were. */
   people: number;
   alerted: number;
   pushed: number;
@@ -283,7 +292,7 @@ export type RadarMomentStats = {
   budgetExhausted: boolean;
 };
 
-/** One person's part of a run. Whatever it claims and tells nobody about, it gives back. */
+/** One person's part of a run. */
 async function alertPerson(
   person: Candidate,
   now: Date,
@@ -301,14 +310,11 @@ async function alertPerson(
 
   const cards = await claimMomentCards(userId, clock.ymd, await loadTodayCards(userId, now));
   if (cards.length === 0) return;
-  const told = new Set<string>();
+  // With a device, trying is enough, also when this breaks off halfway.
+  let spent = person.has_push;
   try {
-    for (const card of cards) {
-      // Told until the answer says otherwise: an error can come after a device already has it.
-      told.add(card.id);
-      const { sent } = await sendPushToUser(userId, momentPushText(card), push);
-      if (sent === 0) told.delete(card.id);
-      stats.pushed += sent;
+    if (person.has_push) {
+      for (const card of cards) stats.pushed += (await sendPushToUser(userId, momentPushText(card), push)).sent;
     }
     if (!canEmail) return;
     const outcome = await mailer.send({
@@ -326,16 +332,15 @@ async function alertPerson(
     if (outcome.status === "sent") stats.emailed++;
     else if (outcome.status === "failed") stats.failed++;
     // Skipped, whatever the reason, means these cards were in no email.
-    if (outcome.status === "sent" || (outcome.status === "failed" && outcome.maybeSent)) {
-      for (const card of cards) told.add(card.id);
-    }
+    if (outcome.status === "sent" || (outcome.status === "failed" && outcome.maybeSent)) spent = true;
     if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
       await markDaySent(userId, clock.ymd);
     }
   } finally {
-    await giveBack(userId, clock.ymd, cards.filter((card) => !told.has(card.id)));
-    if (told.size > 0) stats.people++;
-    stats.alerted += told.size;
+    if (spent) {
+      stats.people++;
+      stats.alerted += cards.length;
+    } else await giveBack(userId, clock.ymd, cards);
   }
 }
 
@@ -351,7 +356,7 @@ export async function sendRadarMoments(
   for (;;) {
     const batch = await candidates(cursor, now);
     for (const person of batch) {
-      cursor = person.user_id;
+      cursor = person.place;
       if (Date.now() >= deadline) {
         stats.budgetExhausted = true;
         return stats;

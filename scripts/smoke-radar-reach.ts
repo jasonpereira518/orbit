@@ -8,8 +8,10 @@
  *     leaves the day unmarked. It says only what is still on Radar when it is written, and it
  *     gives way to Monday's email. Its one-click link turns off that email and nothing else,
  *     and links sent before the engine still work.
- *   - An alert that reached nobody is given back and tried again; one that may have is not.
- *     One person's error costs nobody else theirs.
+ *   - With a push device, an alert is tried once, whatever the push service answers. Without one,
+ *     an alert whose email didn't go is given back and tried again; one that may have gone is not.
+ *   - One person's error costs nobody else theirs, and when time runs out it isn't always the same
+ *     people who go without.
  *   - A push never names anyone; a subscription the push service says is gone is deleted.
  *   - The Monday email groups the week by Today and lane and counts the web finds.
  *   - The bell counts Today's moments; the briefing leads with them.
@@ -22,7 +24,7 @@ import { inspect } from "node:util";
 import { eq, like, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getDb } from "../src/db";
-import { errorEvents, orbitEmails, pushSubscriptions, radarOpportunities, radarRuns, rateLimitBuckets, recommendations, userSettings } from "../src/db/schema";
+import { cronRuns, errorEvents, orbitEmails, pushSubscriptions, radarOpportunities, radarRuns, rateLimitBuckets, recommendations, userSettings } from "../src/db/schema";
 import { getAppBaseUrl } from "../src/lib/app-url";
 import { mailLink } from "../src/lib/orbit-mail/links";
 import type { MailMessage } from "../src/lib/orbit-mail/resend";
@@ -95,12 +97,17 @@ run(async () => {
 
     const pushed: { endpoint: string; payload: { title: string; body: string; url: string } }[] = [];
     const push: PushTransport = async (target, payload) => {
-      if ([...unreachable].some((id) => payload.includes(id))) return { statusCode: 500 };
+      tried.push(target.endpoint);
+      const answer = [...answers].find(([u]) => target.endpoint.includes(u))?.[1];
+      if (answer === "none") throw new Error("no answer");
+      if (answer) return { statusCode: answer };
       pushed.push({ endpoint: target.endpoint, payload: JSON.parse(payload) });
       return { statusCode: target.endpoint.endsWith("/gone") ? 410 : 201 };
     };
-    /** Cards whose push no device takes for now. */
-    const unreachable = new Set<string>();
+    /** Every push handed over, whatever came of it. */
+    const tried: string[] = [];
+    /** People whose push service gives another answer than yes, or none at all. */
+    const answers = new Map<string, number | "none">();
     /** What Resend accepted. */
     const mails: MailMessage[] = [];
     /** Addresses Resend says no to for now, and ones it gives no answer about. */
@@ -287,7 +294,7 @@ run(async () => {
     await sameDayAt("02:30");
     t.check("Nepal, 8:15: the same wait", is(npt, "", 0) && (await claimed(npt)) === 0, JSON.stringify(got(npt)));
 
-    console.log("\nan alert is spent only when it reached someone");
+    console.log("\nan alert is spent once it is tried on a device, or its email went");
     const runAfter = (hours: number, mailer?: Mailer) => momentsAt(new Date(NOON.getTime() + hours * 3_600_000), mailer);
     /** Someone Monday's email never concerns, and whether a device can be pushed to. */
     const alertPerson = async (name: string, withPush: boolean, set: Partial<typeof userSettings.$inferInsert> = {}) => {
@@ -364,26 +371,35 @@ run(async () => {
     for (const hours of [1, 24]) await runAfter(hours);
     t.check("an email that may have gone out is never sent again", mailsTo(unsure).length === 0 && (await spentIs(unsure, 1, "1")), JSON.stringify(await spent(unsure)));
 
-    // Three cards and two a day. The second one's push fails, so only that one is given back.
-    const capped = await alertPerson("capped", true, { radarMomentEmailEnabled: 0 });
-    const cappedCards = [90, 80, 70].map((score, i) => card(capped, i + 1, "follow_up", "today", score));
-    const [c1, c2, c3] = await Promise.all(cappedCards);
-    const went = () => pushesTo(capped).map((p) => [c1, c2, c3].findIndex((c) => p.payload.url.includes(c!.id)) + 1).join();
-    unreachable.add(c2!.id);
+    // It may have arrived all the same, and every failed try brings the device closer to being dropped.
+    for (const [name, answer] of [["none", "none"], ["503", 503]] as const) {
+      const quiet = await alertPerson(`push-${name}`, true, { radarMomentEmailEnabled: 0 });
+      await card(quiet, 1, "follow_up", "today", 50);
+      answers.set(quiet, answer);
+      const once = await runAfter(0);
+      for (const hours of [1, 2, 3, 4]) await runAfter(hours);
+      const tries = tried.filter((endpoint) => endpoint.includes(quiet)).length;
+      const devices = await db.select().from(pushSubscriptions).where(eq(pushSubscriptions.userId, quiet));
+      t.check(`a push answered with ${name}: tried once, and the device is still there five runs later`, tries === 1 && devices.length === 1 && (await spentIs(quiet, 1, "1")), `${tries} tries, ${devices.length} devices, ${JSON.stringify(await spent(quiet))}`);
+      t.check("  and it counts as an alert", once.people === 1 && once.alerted === 1 && once.pushed === 0, JSON.stringify(once));
+      answers.delete(quiet);
+    }
+
+    const capped = await alertPerson("capped", false);
+    const three = [await card(capped, 1, "follow_up", "today", 90), await card(capped, 2, "follow_up", "today", 80), await card(capped, 3, "follow_up", "today", 70)];
+    refusing.add(`${capped}@example.com`);
     await runAfter(0);
-    t.check("a card whose own push fails is given back, and the other is not", went() === "1" && (await spentIs(capped, 1, "1")), `${went()} ${JSON.stringify(await spent(capped))}`);
-    unreachable.clear();
+    t.check("two alerts given back leave the day empty", await spentIs(capped, 0, "0"), JSON.stringify(await spent(capped)));
+    refusing.delete(`${capped}@example.com`);
     await runAfter(1);
     await runAfter(2);
-    t.check("  it goes the next hour, and two a day is still the most", went() === "1,2" && (await spentIs(capped, 2, "2")), `${went()} ${JSON.stringify(await spent(capped))}`);
+    t.check("  and two a day is still the most", names(capped, ...three) === "1+2" && (await spentIs(capped, 2, "2")), `${names(capped, ...three)} ${JSON.stringify(await spent(capped))}`);
     await runAfter(24);
-    t.check("  the third waits for the next day", went() === "1,2,3", went());
+    t.check("  the third waits for the next day", names(capped, ...three) === "1+2,3", names(capped, ...three));
 
-    // Whoever comes first by id has an account that breaks after their first push.
-    const breaks = await alertPerson("err-a", true, { radarMomentEmailEnabled: 0 });
-    const [b1, b2] = [await card(breaks, 1, "follow_up", "today", 90), await card(breaks, 2, "follow_up", "today", 50)];
-    const next = await alertPerson("err-b", true, { radarMomentEmailEnabled: 0 });
-    await card(next, 1, "follow_up", "today", 50);
+    // Two accounts that break after their first push: whichever comes first, the other is still tried.
+    const breaks = [await alertPerson("err-a", true, { radarMomentEmailEnabled: 0 }), await alertPerson("err-b", true, { radarMomentEmailEnabled: 0 })];
+    for (const u of breaks) for (const n of [1, 2]) await card(u, n, "follow_up", "today", 90 - n);
     /** Runs work that is meant to report something, and hands back the lines instead of printing them. */
     const logged = async <T>(work: () => Promise<T>): Promise<[T, string]> => {
       const real = console.error;
@@ -395,14 +411,27 @@ run(async () => {
         console.error = real;
       }
     };
-    await db.execute(sql.raw(`ALTER TABLE push_subscriptions ADD CONSTRAINT smoke_reach_breaks CHECK (user_id <> '${breaks}' OR last_success_at IS NULL)`));
+    await db.execute(sql.raw(`ALTER TABLE push_subscriptions ADD CONSTRAINT smoke_reach_breaks CHECK (user_id NOT IN ('${breaks.join("', '")}') OR last_success_at IS NULL)`));
     const [broken, brokenLog] = await logged(() => runAfter(0));
     await db.execute(sql`ALTER TABLE push_subscriptions DROP CONSTRAINT smoke_reach_breaks`);
-    t.check("one person's error doesn't stop the next", breaks < next && pushesTo(next).length === 1, JSON.stringify(broken));
-    t.check("  it is counted and reported, without what the error said", broken.failed === 2 && /job\.radar\.moments/.test(brokenLog) && !/smoke_reach_breaks|push\.example|Person /.test(brokenLog), brokenLog);
-    t.check("  the card whose push went is spent, and the one after it is given back", pushesTo(breaks).length === 1 && (await spentIs(breaks, 1, "1")), JSON.stringify(await spent(breaks)));
+    t.check("one person's error doesn't stop the next", breaks.every((u) => pushesTo(u).length === 1), JSON.stringify(broken));
+    t.check("  it is counted and reported, without what the error said", broken.failed === 3 && breaks.every((u) => brokenLog.includes(u)) && /job\.radar\.moments/.test(brokenLog) && !/smoke_reach_breaks|push\.example|Person /.test(brokenLog), brokenLog);
     await runAfter(1);
-    t.check("  so the next run sends that one, and never the first again", pushesTo(breaks).map((p) => (p.payload.url.includes(b1.id) ? 1 : p.payload.url.includes(b2.id) ? 2 : 0)).join() === "1,2");
+    t.check("  with a device nothing is given back", breaks.every((u) => pushesTo(u).length === 1) && (await spentIs(breaks[0]!, 2, "2")) && (await spentIs(breaks[1]!, 2, "2")), JSON.stringify(await spent(breaks[0]!)));
+
+    const dropped = await alertPerson("err-mail", false);
+    await card(dropped, 1, "follow_up", "today", 50);
+    await logged(() =>
+      runAfter(0, {
+        async send(job) {
+          if (job.userId === dropped) throw new RangeError("broke before anything went");
+          return mailerAt(NOON).send(job);
+        },
+      })
+    );
+    const unspent = await spent(dropped);
+    await runAfter(1);
+    t.check("  and without one everything is, so the next run emails it", unspent.cards === 0 && unspent.days === "0" && mailsTo(dropped).length === 1, JSON.stringify(unspent));
 
     // The buckets go while the email is being sent, so what was claimed can't be given back.
     const kept = await alertPerson("kept", false);
@@ -426,6 +455,12 @@ run(async () => {
     await Promise.all([runAfter(0), runAfter(0)]);
     await runAfter(1);
     t.check("two runs at once alert once for each card", pushesTo(twice).length === 2 && new Set(pushesTo(twice).map((p) => p.payload.url)).size === 2 && mailsTo(twice).length === 1, JSON.stringify(got(twice)));
+    const twiceMail = await alertPerson("twice-mail", false);
+    const pair = [await card(twiceMail, 1, "follow_up", "today", 90), await card(twiceMail, 2, "follow_up", "today", 50)];
+    await Promise.all([runAfter(0), runAfter(0)]);
+    for (const hours of [1, 24, 25]) await runAfter(hours);
+    // Each run can hold one of the two, and then the second one goes the next day.
+    t.check("  and without a device email each of them once", ["1+2", "1,2", "2,1"].includes(names(twiceMail, ...pair)), names(twiceMail, ...pair));
 
     // Two runs that hold different cards and meet at the day's limit.
     const meet = fakeUserId("reach-meet");
@@ -486,6 +521,62 @@ run(async () => {
     t.check("the briefing leads with Today", briefing.today === 3 && briefing.top.every((r) => r.bucket === "today"), briefing.top.map((r) => r.bucket).join());
     t.check("and counts the week by lane, finds included", briefing.lanes.followUp === 4 && briefing.lanes.connect === 1 && briefing.lanes.opportunities === 1, JSON.stringify(briefing.lanes));
     t.check("its headline says what won't keep", briefingHeadline(3) === "Three things won’t keep today" && briefingHeadline(0, 4) === "4 moves on this week’s plan");
+
+    console.log("\nwhen time runs out");
+    const pauseEveryone = () => db.update(userSettings).set({ radarPaused: 1 }).where(like(userSettings.userId, "%reach-%"));
+    await pauseEveryone();
+    // More people than one page holds.
+    const crowd = Array.from({ length: 205 }, () => fakeUserId("reach-crowd"));
+    users.push(...crowd);
+    await db.insert(userSettings).values(crowd.map((userId) => ({ userId, email: `${userId}@example.com`, radarDigestTz: "UTC", radarDigestEnabled: 0, radarEnabledAt: NOON })));
+    await db.insert(radarOpportunities).values(crowd.map((userId) => ({ userId, kind: "event" as const, title: "Crowd Meetup", startsAt: tomorrow, expiresAt: tomorrow, dedupeKey: "c1", ...scoreOpportunityFind({ kind: "event", startsAt: tomorrow, now: NOON }) })));
+    const orderAt = async (hours: number) => {
+      const order: string[] = [];
+      await runAfter(hours, { send: async (job) => (order.push(job.userId), { status: "failed", error: "refused", maybeSent: false }) });
+      return order;
+    };
+    const [firstOrder, secondOrder] = [await orderAt(0), await orderAt(1)];
+    t.check("a run reaches everyone once, over more than one page", [firstOrder, secondOrder].every((order) => order.length === crowd.length && new Set(order).size === crowd.length), `${firstOrder.length} ${secondOrder.length}`);
+    t.check("the next hour's run goes through them in another order", firstOrder.join() !== secondOrder.join());
+
+    // Eight people Resend refuses every hour, first by id, then one with a device and one without.
+    // Each try takes twenty minutes of an hour, by a clock that only tries move, so a run reaches
+    // three people however slow the machine is. Ids and dates are fixed, and with them the order.
+    await pauseEveryone();
+    const line = Array.from({ length: 10 }, (_, i) => `smoke_reach-line_${i}`);
+    users.push(...line);
+    await db.insert(userSettings).values(line.map((userId, i) => ({ userId, email: `${userId}@example.com`, radarDigestTz: "UTC", radarDigestEnabled: 0, radarEnabledAt: NOON, radarMomentEmailEnabled: i === 8 ? 0 : 1 })));
+    for (const [i, u] of line.entries()) {
+      await card(u, 1, "follow_up", "today", 50);
+      if (i < 8) refusing.add(`${u}@example.com`);
+    }
+    await db.insert(pushSubscriptions).values({ userId: line[8]!, endpoint: `https://push.example.com/${line[8]}/l`, p256dh: "BL", auth: "aL" });
+    const realClock = Date.now;
+    let taken = 0;
+    const slow = <A extends unknown[], R>(work: (...args: A) => Promise<R>) => (...args: A) => ((taken += 20 * 60_000), work(...args));
+    const reachedIn: (number | null)[] = [null, null];
+    const cutShort: boolean[] = [];
+    try {
+      Date.now = () => realClock() + taken;
+      for (let hour = 8; hour < 20; hour++) {
+        const at = new Date(Date.UTC(2031, 5, 4, hour, 30));
+        const mailer = mailerAt(at);
+        taken = 0;
+        cutShort.push((await sendRadarMoments(at, { push: slow(push), mailer: { send: slow((job) => mailer.send(job)) }, budgetMs: 60 * 60_000 })).budgetExhausted);
+        [pushesTo(line[8]!), mailsTo(line[9]!)].forEach((arrived, i) => (reachedIn[i] ??= arrived.length ? cutShort.length : null));
+      }
+    } finally {
+      Date.now = realClock;
+    }
+    t.check("people who are refused every hour don't use up every run", cutShort[0] === true && reachedIn.every((n) => n !== null && n <= 6), `with a device in run ${reachedIn[0]}, without in run ${reachedIn[1]}`);
+    t.check("  and nobody gets the same alert twice", pushesTo(line[8]!).length === 1 && mailsTo(line[9]!).length === 1);
+
+    await pauseEveryone();
+    process.env.CRON_SECRET = "smoke-radar-reach-not-real";
+    const { POST: radarRun } = await import("../src/app/api/radar/run/route");
+    const ran = await radarRun(new NextRequest("http://localhost/api/radar/run", { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }));
+    const [record] = await db.select().from(cronRuns).where(eq(cronRuns.job, "radar.run"));
+    t.check("the run's record says whether the alerts ran out of time", ran.status === 200 && (record?.stats as Record<string, unknown> | null)?.momentBudgetExhausted === false, JSON.stringify(record?.stats));
   } finally {
     await purgeUsers(db, users);
     await db.delete(rateLimitBuckets).where(like(rateLimitBuckets.bucket, "%reach-%"));
