@@ -352,6 +352,11 @@ async function aNewCity() {
   }
 
   console.log("\nWhere you turned it");
+  {
+    const early = start();
+    check("nowhere, before it knows your cities", early.scene.turned() === null, early.scene.turned());
+    early.scene.destroy();
+  }
   const { s } = await opened();
   check("nowhere, as it opened", s.scene.turned() === null, s.scene.turned());
   s.scene.zoomBy(1);

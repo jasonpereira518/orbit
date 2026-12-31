@@ -111,6 +111,12 @@ run(async () => {
   console.log("\nChanged since");
   const again = await done(saveCity(remy, "Austin, Texas"));
   await updateContactForUser(ME, remy, { location: "Denver, Colorado" }, { by: "user", skipRevalidate: true });
+  // An import may bring a whole paragraph, which no one can type here but Undo has to put back.
+  const essay = `Remote, ${"and sometimes elsewhere ".repeat(60)}`.trim();
+  const wordy = await add({ fullName: "Wes Long", location: essay });
+  const short = await done(saveCity(wordy, "Austin, Texas"));
+  check("however long it was", (await said(() => undoCity(wordy, short.text, short.before))) === "answered" && (await now(wordy)).location === essay);
+  await db.delete(contacts).where(eq(contacts.id, wordy));
   const late = await said(() => undoCity(remy, again.text, again.before));
   check("a newer edit is left alone", (await now(remy)).location === "Denver, Colorado" && late === "Their city has changed since, so there’s nothing to undo.", late);
   await done(undoCity(remy, "Denver, Colorado", again.before));

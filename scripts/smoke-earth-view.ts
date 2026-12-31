@@ -151,6 +151,37 @@ async function visits() {
   await settle();
 }
 
+/** Pressed, and gone again while the Constellation was still an outline, rendered by real React on a stand-in page. */
+async function goneWhileLoading() {
+  const [{ createElement }, { createRoot }, { ForgetEarth }, { default: GraphLoading }, { earthStart, getView, openEarthAt }] = await Promise.all([
+    import("react"),
+    import("react-dom/client"),
+    import("../src/components/graph/forget-earth"),
+    import("../src/app/(clerk)/(app)/(main)/graph/loading"),
+    import("../src/lib/earth/earth-visit"),
+  ]);
+  const ada = { id: "1", name: "Ada", title: null, company: null, typed: "Austin, Texas", avatarUrl: null };
+  const page = { nodeType: 1, nodeName: "DIV", tagName: "DIV", addEventListener() {}, removeEventListener() {}, ownerDocument: { nodeType: 9, addEventListener() {}, removeEventListener() {}, activeElement: null } };
+  Object.assign(window, { HTMLIFrameElement: class {}, document: { activeElement: null } });
+  const pause = () => new Promise((r) => setTimeout(r, 30));
+
+  console.log("\nGone while the Constellation was loading");
+  const outline = GraphLoading().props.children as { type: unknown }[];
+  check("the outline keeps watch", Array.isArray(outline) && outline.some((c) => c.type === ForgetEarth));
+  for (const [to, view, label] of [["/dashboard", "sky", "somewhere else: forgotten"], ["/graph", "earth", "the page itself: still on them"]] as const) {
+    go("/contacts/1");
+    openEarthAt("me", ada);
+    go("/graph");
+    const root = createRoot(page as never);
+    root.render(createElement(ForgetEarth));
+    await pause();
+    go(to);
+    root.unmount();
+    await pause();
+    check(label, getView() === view && (earthStart() !== null) === (view === "earth"), { view: getView(), start: earthStart() });
+  }
+}
+
 async function fromTheirPage() {
   const { arrive, earthStart, forgetEarthAt, getView, openEarthAt, setTourRunning, showView } = await import("../src/lib/earth/earth-visit");
   const ada = { id: "1", name: "Ada", title: null, company: null, typed: "Austin, Texas", avatarUrl: null };
@@ -247,7 +278,7 @@ function weight() {
   check("the browser never gets the city list or the database", !view.some(heavy), view.filter(heavy));
   check("the Earth's code is what this looked at", view.some((f) => f.endsWith("earth-painter.ts")) && view.some((f) => f.endsWith("camera.ts")));
   const link = unix(pulledIn("src/components/contacts/contact-city-link.tsx"));
-  check("someone's page doesn't load the Earth either", link.length > 3 && !link.some((f) => f.includes("/graph/") || heavy(f)), link);
+  check("someone's page doesn't load the Earth either", link.length > 3 && !link.some((f) => (f.includes("/graph/") && !f.endsWith("/forget-earth.tsx")) || heavy(f)), link);
   const places = readFileSync("src/components/graph/earth/earth-places.tsx", "utf8");
   check("the credit GeoNames asks for is there", /GeoNames/.test(places) && /CC BY 4\.0/.test(places));
   check("and NASA's", /NASA/.test(places));
@@ -255,6 +286,7 @@ function weight() {
 
 visits()
   .then(fromTheirPage)
+  .then(goneWhileLoading)
   .then(weight)
   .then(() => {
     if (failures) {

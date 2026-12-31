@@ -17,7 +17,8 @@ import { getDb } from "../src/db";
 import { contacts, userSettings } from "../src/db/schema";
 import { findOnEarth, getEarth, getEarthPeople } from "../src/actions/earth";
 import { MOST_FLYERS } from "../src/lib/earth/flight";
-import { EARTH_PAGE } from "../src/lib/earth/earth-types";
+import { nextPeople } from "../src/lib/earth/earth-pages";
+import { EARTH_PAGE, type EarthPerson } from "../src/lib/earth/earth-types";
 import { loadEarth, loadEarthPeople, searchEarth } from "../src/lib/earth/earth-data";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { TOUR_EXAMPLE_SOURCE } from "../src/lib/onboarding-examples/marker";
@@ -125,6 +126,31 @@ run(async () => {
   check("a city where you know nobody is empty", (await loadEarthPeople(ME, 0, 0)).people.length === 0);
   const mine = JSON.stringify([earth, first, second, none, await loadEarthPeople(ME, (await loadEarth(OTHER)).places.find((p) => p.name === "Tokyo")!.id, 0)]);
   check("asking for another account's city finds nobody of theirs", !mine.includes("Secret"));
+
+  console.log("\nMore of a list that changed since");
+  {
+    let on = Array.from({ length: 100 }, (_, i) => ({ id: String(i) }) as EarthPerson);
+    const read = async (page: number) => ({ people: on.slice(page * EARTH_PAGE, (page + 1) * EARTH_PAGE), more: on.length > (page + 1) * EARTH_PAGE });
+    let seen = (await read(0)).people;
+    const gone = new Set<string>();
+    const press = async () => {
+      const got = await nextPeople(read, seen, seen.filter((p) => !gone.has(p.id)).length);
+      seen = [...seen, ...got.people];
+      return got.more;
+    };
+    // Two given a city here, and one deleted somewhere this list never hears of.
+    for (const id of ["3", "7"]) gone.add(id);
+    on = on.filter((p) => !["3", "7", "11"].includes(p.id));
+    let presses = 1;
+    while ((await press()) && presses < 20) presses++;
+    const missed = on.filter((p) => !seen.some((s) => s.id === p.id)).map((p) => p.id);
+    check("the end is reached, and a press always brings someone", presses <= 4, { presses, seen: seen.length });
+    check("nobody is listed twice", new Set(seen.map((p) => p.id)).size === seen.length);
+    check("nobody is skipped for having been given a city", missed.length <= 1, missed);
+    // Sixty of them, and the page after is one that has moved up: all of it is here already.
+    const stuck = await nextPeople(read, on.slice(0, 60), 59);
+    check("a page of people already here is passed over", stuck.people[0]?.id === on[60].id, stuck.people[0]);
+  }
 
   console.log("\nWho lives where");
   const idsOf = async (userId: string) => new Map((await db.select({ id: contacts.id, name: contacts.fullName }).from(contacts).where(eq(contacts.userId, userId))).map((c) => [c.name, c.id]));

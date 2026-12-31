@@ -50,7 +50,7 @@ function offers(index: CityIndex, cities: City[], here: Here, most: number): Cit
 /** `here` is how many of this account's people are in each city. */
 export function suggestCities(index: CityIndex, typed: string, here: Here): CityOffers {
   const key = typed.length > MAX_TYPED ? "" : normalizePlace(typed);
-  if (!key) return { cities: [], wide: false };
+  if (!key) return { cities: [], wide: false, named: false };
 
   // "austin, te" says where after the comma, and "austin te" may.
   const [first, ...rest] = typed.split(/[,()]/).map(normalizePlace);
@@ -82,12 +82,18 @@ export function suggestCities(index: CityIndex, typed: string, here: Here): City
   // The city it reads as, once enough is typed to say so. "Bar" is a town, but it may become Barcelona.
   const sure = read && (inside ? inPlace(index, read, inside) : isNickname(key) || read.rank < BIG_CITY || said.some((s) => inPlace(index, read, s.inside)));
   if (read && (sure || found.size === 0)) inOrder.unshift(read);
+  // Three letters are still a beginning, but "Porto" is not Porto Alegre. One you know people in is the one you mean.
+  else if (read && exact.has(read) && key.length >= OTHER_NAMES_FROM) inOrder.unshift(inOrder.find((c) => exact.has(c) && here.has(c)) ?? read);
 
   const cities = offers(index, inOrder, here, CITY_OFFERS);
   // A town called just that is always there, however many larger ones only begin with it.
-  const [named] = offers(index, [...exact].sort((a, b) => a.rank - b.rank), here, 1);
-  if (named && !cities.some((c) => c.text === named.text)) cities.splice(CITY_OFFERS - 1, 1, named);
-  return { cities, wide: !read && isWide(index, key) };
+  const [namesake] = offers(index, [...exact].sort((a, b) => a.rank - b.rank), here, 1);
+  if (namesake && !cities.some((c) => c.text === namesake.text)) cities.splice(CITY_OFFERS - 1, 1, namesake);
+
+  // "Texas, USA" is as much a state as "Texas", and there is a Texas City in it.
+  const parts = [first, ...rest].filter(Boolean);
+  const wide = !read && (isWide(index, key) || parts.every((p) => isWide(index, p)) || said.some((s) => isWide(index, s.name) && isWide(index, s.inside)));
+  return { cities, wide, named: read !== null && cities[0]?.text === cityText(index, read) };
 }
 
 /** Where most of an account's people are: offered before anything is typed. */

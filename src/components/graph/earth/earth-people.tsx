@@ -10,8 +10,9 @@ import { EarthTimeThere } from "@/components/graph/earth/earth-time-there";
 import { IntentLink } from "@/components/ui/intent-link";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { nextPeople } from "@/lib/earth/earth-pages";
 import type { EarthPanel } from "@/lib/earth/earth-visit";
-import { EARTH_PAGE, type CityOffer, type CitySaved, type EarthData, type EarthPerson, type EarthSpotlight } from "@/lib/earth/earth-types";
+import { type CityOffer, type CitySaved, type EarthData, type EarthPerson, type EarthSpotlight } from "@/lib/earth/earth-types";
 import { cn } from "@/lib/utils";
 
 /** "1 person", "27 people". */
@@ -46,7 +47,7 @@ export function EarthPeopleList({
   /** On a phone, a box to type in gets the whole stage, so that the keyboard comes up below it. */
   narrow: boolean;
   onClose: () => void;
-  onOpenPerson: () => void;
+  onOpenPerson: (who: string) => void;
   /** Someone was given a city, or it was taken back (`added` false), and this is the Earth since then. */
   onMoved: (person: string, earth: EarthData, added: boolean) => void;
   className?: string;
@@ -59,6 +60,8 @@ export function EarthPeopleList({
   const { place, found } = panel;
   /** Whose box is open. */
   const [adding, setAdding] = useState<string | null>((place === null && panel.adding && found?.id) || null);
+  /** Theirs is on its way to their profile. Until it is there, the next box would close along with this one. */
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<ReadonlyMap<string, CitySaved>>(new Map());
   /** Whose Undo is on its way, or what came of it. */
   const [undoing, setUndoing] = useState<{ id: string; says?: string } | null>(null);
@@ -67,12 +70,11 @@ export function EarthPeopleList({
   const focusOn = useRef<string | null>(null);
 
   const load = useCallback(
-    (page: number, live: () => boolean) => {
-      getEarthPeople(place, page).then(
+    (seen: EarthPerson[], still: number, live: () => boolean) => {
+      nextPeople((page) => getEarthPeople(place, page), seen, still).then(
         (got) => {
           if (!live()) return;
-          // Someone can move up a page between two reads; nobody is listed twice.
-          setList((l) => [...l, ...got.people.filter((p) => !l.some((o) => o.id === p.id))]);
+          setList([...seen, ...got.people]);
           setMore(got.more);
           setState("idle");
         },
@@ -83,7 +85,7 @@ export function EarthPeopleList({
   );
   useEffect(() => {
     let live = true;
-    load(0, () => live);
+    load([], 0, () => live);
     // Not out of a box that opened with the list.
     if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true });
     return () => {
@@ -97,19 +99,25 @@ export function EarthPeopleList({
   }, [place, fullest]);
   useEffect(() => {
     if (!focusOn.current) return;
-    ref.current?.querySelector<HTMLElement>(`[data-city-of="${focusOn.current}"]`)?.focus();
+    // Only when what had it is gone. They may be in another box by now, and it would go to an Undo.
+    const now = document.activeElement;
+    if (!now || now === document.body || now === ref.current) ref.current?.querySelector<HTMLElement>(`[data-city-of="${focusOn.current}"]`)?.focus();
     focusOn.current = null;
   });
 
+  /** While someone is on their way in or out of the list, nobody can say which page is next. */
+  const moving = saving || (undoing !== null && !undoing.says);
   function loadMore() {
+    if (moving) return;
     setState("loading");
     // Whoever has a city by now is no longer counted among these, so the pages have moved up.
-    load(Math.floor(list.filter((p) => !saved.has(p.id)).length / EARTH_PAGE), () => ref.current !== null);
+    load(list, list.filter((p) => !saved.has(p.id)).length, () => ref.current !== null);
   }
   function added(who: EarthPerson, now: CitySaved) {
     focusOn.current = who.id;
+    setSaving(false);
     setAdding(null);
-    setUndoing(null);
+    setUndoing((u) => (u?.id === who.id ? null : u));
     setSaved((s) => new Map(s).set(who.id, now));
     onMoved(who.id, now.earth, true);
     fullest();
@@ -165,7 +173,7 @@ export function EarthPeopleList({
             return (
               <li key={p.id} className={cn("rounded-lg transition-colors", open ? "bg-white/6" : (now || p.id === found?.id) && "bg-night-gold/12")}>
                 <div className="flex items-center gap-1 pr-2">
-                  <IntentLink href={`/contacts/${p.id}`} onClick={onOpenPerson} className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5", EARTH_ROW)}>
+                  <IntentLink href={`/contacts/${p.id}`} onClick={() => onOpenPerson(p.id)} className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1.5", EARTH_ROW)}>
                     <ContactAvatar contactId={p.id} fullName={p.name} profileImageUrl={p.avatarUrl} size="sm" className="size-9 shrink-0" />
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium">{p.name}</span>
@@ -190,8 +198,9 @@ export function EarthPeopleList({
                         type="button"
                         data-city-of={p.id}
                         aria-label={`Add a city for ${p.name}`}
-                        onClick={() => setAdding(p.id)}
-                        className="tap-target relative h-7 shrink-0 rounded-full border border-night-gold/60 px-2.5 text-xs font-medium text-night-gold outline-none transition-colors hover:bg-night-gold/12 focus-visible:ring-2 focus-visible:ring-night-gold/70"
+                        aria-disabled={saving}
+                        onClick={() => !saving && setAdding(p.id)}
+                        className="aria-disabled:opacity-50 tap-target relative h-7 shrink-0 rounded-full border border-night-gold/60 px-2.5 text-xs font-medium text-night-gold outline-none transition-colors hover:bg-night-gold/12 focus-visible:ring-2 focus-visible:ring-night-gold/70"
                       >
                         Add city
                       </button>
@@ -207,6 +216,8 @@ export function EarthPeopleList({
                   <EarthAddCity
                     person={p}
                     full={full}
+                    saving={saving}
+                    onSaving={setSaving}
                     onSaved={(got) => added(p, got)}
                     onCancel={() => {
                       focusOn.current = p.id;
@@ -229,7 +240,7 @@ export function EarthPeopleList({
           </div>
         )}
         {(more && list.length > 0) || state === "failed" ? (
-          <LoadMoreButton className="mx-2 mt-2" pending={state === "loading"} failed={state === "failed"} onClick={loadMore} />
+          <LoadMoreButton className="mx-2 mt-2 aria-disabled:opacity-50" aria-disabled={moving} pending={state === "loading"} failed={state === "failed"} onClick={loadMore} />
         ) : null}
       </div>
     </section>

@@ -66,6 +66,25 @@ for (const typed of ["remote", "Remote", "zzzz", "", "   ", "!!!", "12345", "som
 for (const typed of ["Texas", "texas", "India", "north carolina", "UK", "TX"]) check(`${JSON.stringify(typed)} is a state or a country`, suggestCities(index, typed, NOBODY).wide, texts(typed));
 for (const typed of ["aus", "austin", "new york", "singapore", "nyc", "san"]) check(`${JSON.stringify(typed)} isn't`, !suggestCities(index, typed, NOBODY).wide);
 
+// How LinkedIn writes a state. A city that begins with it is only offered, and never picked for you.
+for (const typed of ["Texas, USA", "Texas, United States", "Texas, US", "Texas, TX", "texas usa", "Texas (USA)", "Colorado, United States", "Wales, UK", "Punjab, Pakistan"]) check(`${JSON.stringify(typed)} is still one`, suggestCities(index, typed, NOBODY).wide, texts(typed));
+for (const typed of ["Nevada, Missouri", "New York, USA", "Washington, DC", "Kansas City, Missouri", "Singapore, Singapore", "austin, tx"]) check(`${JSON.stringify(typed)} is a city`, !suggestCities(index, typed, NOBODY).wide && texts(typed).length > 0, texts(typed));
+const states = [...new Set(index.cities.filter((c) => c.country === "US").map((c) => index.regionName(c)!))];
+const taken = states.flatMap((s) => [s, `${s}, United States`, `${s}, USA`]).filter((s) => !suggestCities(index, s, NOBODY).wide && !matchPlace(index, s));
+check(`none of ${states.length} American states is taken for a city`, states.length > 50 && taken.length === 0, taken);
+
+console.log("\nA whole name is that city, and not a larger one that begins with it");
+for (const [typed, wanted] of Object.entries({ Porto: "Porto, Portugal", bath: "Bath, United Kingdom", Linz: "Linz, Austria", York: "York, United Kingdom", Jackson: "Jackson, Mississippi", Davis: "Davis, California", Ames: "Ames, Iowa" })) check(`${typed} → ${wanted}`, texts(typed)[0] === wanted, texts(typed));
+const large = index.cities.slice(0, 12_000).filter((c, i) => i % 40 === 0 && c.name.length > 3 && matchPlace(index, c.name));
+const other = large.filter((c) => {
+  const got = suggestCities(index, c.name, NOBODY);
+  return got.cities[0]?.text !== cityText(index, matchPlace(index, c.name)!) || !got.named;
+});
+check(`${large.length} city names, each typed in full`, large.length > 200 && other.length === 0, other.map((c) => c.name));
+check("yours comes before a larger namesake", texts("durham", new Map([[city("Durham, NC"), 6]]))[0] === "Durham, North Carolina", texts("durham", new Map([[city("Durham, NC"), 6]])));
+for (const typed of ["paris", "nyc", "reykjavik", "austin tx", "Paris, Texas"]) check(`${JSON.stringify(typed)} says which city`, suggestCities(index, typed, NOBODY).named);
+for (const typed of ["bar", "reykj", "aus", "texas", "zzzz", "san"]) check(`${JSON.stringify(typed)} doesn't yet`, !suggestCities(index, typed, NOBODY).named, texts(typed));
+
 console.log("\nA city called just what was typed is always there");
 for (const typed of ["bath", "nice", "cary", "bar", "reading"]) check(typed, offers(typed).some((c) => c.name.toLowerCase() === typed), texts(typed));
 

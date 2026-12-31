@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { findCities, saveCity } from "@/actions/earth";
 import { Input } from "@/components/ui/input";
 import type { CityOffer, CityOffers, CitySaved, EarthPerson } from "@/lib/earth/earth-types";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 const WAIT_MS = 150;
@@ -16,23 +17,49 @@ const look = (to: string): Promise<Answer> => findCities(to).then((found) => ({ 
  * Where someone lives: a few letters and a city to pick, or one of your fullest cities in one press.
  * Nothing is saved until a city is picked, and a state or a country is never picked for you.
  */
-export function EarthAddCity({ person, full, onSaved, onCancel }: { person: EarthPerson; full: CityOffer[]; onSaved: (saved: CitySaved) => void; onCancel: () => void }) {
+export function EarthAddCity({
+  person,
+  full,
+  saving,
+  onSaving,
+  onSaved,
+  onCancel,
+}: {
+  person: EarthPerson;
+  full: CityOffer[];
+  saving: boolean;
+  onSaving: (saving: boolean) => void;
+  onSaved: (saved: CitySaved) => void;
+  onCancel: () => void;
+}) {
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState<Answer | null>(null);
   /** The one the arrow keys or the mouse are on; null until they are used. */
   const [at, setAt] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
+  /** Enter was pressed on this before it had been looked up. */
+  const [asked, setAsked] = useState("");
   /** Known at once, and not on the next render: a second save would have Undo go back to the first. */
   const busy = useRef(false);
+  /** What the box says by now, or null once it is closed: an answer may come too late for either. */
+  const latest = useRef<string | null>("");
   const optionsRef = useRef<HTMLUListElement>(null);
   const id = useId();
   const wanted = text.trim();
 
   useEffect(() => {
+    latest.current = "";
+    return () => void (latest.current = null);
+  }, []);
+  useEffect(() => {
     if (!wanted) return;
     let live = true;
-    const wait = setTimeout(() => void look(wanted).then((a) => live && setAnswer(a), () => live && setError(LOST)), WAIT_MS);
+    const show = (a: Answer) => {
+      if (!live) return;
+      setAnswer(a);
+      setAt(null); // it was on a city of the last answer
+    };
+    const wait = setTimeout(() => void look(wanted).then(show, () => live && setError(LOST)), WAIT_MS);
     return () => {
       live = false;
       clearTimeout(wait);
@@ -43,7 +70,8 @@ export function EarthAddCity({ person, full, onSaved, onCancel }: { person: Eart
   const cities = wanted && answer ? answer.cities : [];
   const chosen = at ?? (answer?.wide ? -1 : 0);
   const nothing = Boolean(wanted) && answer?.to === wanted && cities.length === 0;
-  const message = error || (nothing ? UNKNOWN : "");
+  const looking = Boolean(wanted) && asked === wanted && answer?.to !== wanted && !error;
+  const message = error || (looking ? "Looking…" : nothing ? UNKNOWN : "");
   // The list these are in scrolls, and the last person's box opens below its edge.
   useEffect(() => {
     optionsRef.current?.scrollIntoView({ block: "nearest" }); // it answers with a promise, which isn't for React
@@ -52,23 +80,28 @@ export function EarthAddCity({ person, full, onSaved, onCancel }: { person: Eart
   async function save(city: CityOffer) {
     if (busy.current) return;
     busy.current = true;
-    setSaving(true);
+    onSaving(true);
     setError("");
     const saved = await saveCity(person.id, city.text).catch(() => null);
     if (saved?.ok) return onSaved(saved);
+    if (latest.current === null) return void toast.error(`${person.name}’s city didn’t save.`);
     busy.current = false;
-    setSaving(false);
+    onSaving(false);
     setError(saved?.error ?? "That didn’t save. Try again in a moment.");
   }
-  /** Enter can come before the letters have been looked up. */
+  /** Enter can come before the letters have been looked up. Then only a city typed in full is picked, and not one nobody has seen. */
   async function enter() {
     if (!wanted || saving) return;
     if (at !== null && cities[at]) return save(cities[at]);
-    const now = answer?.to === wanted ? answer : await look(wanted).catch(() => null);
+    const seen = answer?.to === wanted;
+    setAsked(wanted);
+    setError("");
+    const now = seen ? answer : await look(wanted).catch(() => null);
+    if (latest.current !== wanted) return; // cancelled, or something else typed, in the meantime
     if (!now) return setError(LOST);
     setAnswer(now);
     if (now.wide || !now.cities[0]) setError(UNKNOWN);
-    else await save(now.cities[0]);
+    else if (seen || now.named) await save(now.cities[0]);
   }
   function onKeyDown(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing) return;
@@ -98,7 +131,7 @@ export function EarthAddCity({ person, full, onSaved, onCancel }: { person: Eart
           aria-controls={`${id}-cities`}
           aria-activedescendant={cities[chosen] ? `${id}-${chosen}` : undefined}
           aria-describedby={`${id}-says`}
-          aria-busy={saving}
+          aria-busy={saving || looking}
           autoComplete="off"
           autoCapitalize="words"
           spellCheck={false}
@@ -109,6 +142,7 @@ export function EarthAddCity({ person, full, onSaved, onCancel }: { person: Eart
           readOnly={saving}
           onChange={(e) => {
             setText(e.target.value);
+            latest.current = e.target.value.trim();
             setAt(null);
             setError("");
           }}
@@ -159,7 +193,7 @@ export function EarthAddCity({ person, full, onSaved, onCancel }: { person: Eart
           </li>
         ))}
       </ul>
-      <p id={`${id}-says`} role={error ? "alert" : undefined} className={cn("mt-1.5 text-xs text-white/80", !message && "sr-only")}>
+      <p id={`${id}-says`} role={error ? "alert" : undefined} className={cn("mt-1.5 text-xs text-white/80", !message && "sr-only", looking && "animate-in fade-in-0 fill-mode-both delay-500")}>
         {message}
       </p>
       <p aria-live="polite" className="sr-only">

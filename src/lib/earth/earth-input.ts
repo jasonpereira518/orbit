@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { FIELD_SOURCE_TIER, type FieldSource } from "@/lib/contact-fields";
 import { MOST_FLYERS } from "@/lib/earth/flight";
+import { TEXT_LIMITS } from "@/lib/input/text";
 
 /** The people whose stars fly to their cities. */
 export const earthFlyersInputSchema = z.array(z.uuid()).max(MOST_FLYERS);
@@ -21,8 +22,8 @@ export const earthCityUndoInputSchema = z.strictObject({
   contactId: z.uuid(),
   text: city,
   before: z.strictObject({
-    // As long as a profile's own field may be.
-    location: z.string().max(200).nullable(),
+    // As long as an import may make it, which is longer than the form allows.
+    location: z.string().max(TEXT_LIMITS.shortParagraph).nullable(),
     stamp: z
       .strictObject({ s: z.enum(Object.keys(FIELD_SOURCE_TIER) as [FieldSource, ...FieldSource[]]), at: z.iso.datetime() })
       .nullable(),

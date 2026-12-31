@@ -71,6 +71,8 @@ export type CityOffers = {
   cities: CityOffer[];
   /** What was typed is a state or a country, so none of these is chosen for you. */
   wide: boolean;
+  /** The first is the city that was typed, and not one that only begins with it. */
+  named: boolean;
 };
 
 /** What a profile said before a city was picked, and who had said it: what Undo puts back. */

@@ -169,8 +169,8 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
   useEffect(() => {
     if (lit) scene.current?.lookAt(lit);
   }, [lit]);
-  // A ring around the last city added belongs to the list it was added in.
-  if (lit && place !== null) setLit(null);
+  // A ring around the last city added belongs to the list it was added in, and that may have closed first.
+  if (lit && panel?.place !== null) setLit(null);
 
   // Ctrl+F (⌘F) goes to the search on screen. The sky, still there underneath, listens for the
   // same keys, so this has to hear them first.
@@ -195,7 +195,6 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
   }
   function close() {
     setPanel(null);
-    setLit(null);
     // Focus was in the panel that is going; Places is where a keyboard picks up again.
     if (rootRef.current?.contains(document.activeElement)) placesRef.current?.focus({ preventScroll: true });
   }
@@ -203,7 +202,8 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
     setListOpen(false);
     setPanel({ place: p.id });
   };
-  const remember = () => leaveForPerson({ camera: scene.current?.view() ?? null, panel });
+  /** Back is to the list they were opened from. It is about whoever search found only if they are the one opened. */
+  const remember = (who: string) => leaveForPerson({ camera: scene.current?.view() ?? null, panel: panel?.found && panel.found.id !== who ? { place } : panel });
 
   const empty = data !== null && data.places.length === 0;
   const showPanel = panel !== null && data !== null && (place === null || open !== undefined);

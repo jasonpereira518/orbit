@@ -115,6 +115,122 @@ test("add a missing city from the Earth, and take it back", async ({ page }) => 
   await expect(rowOf(page, who)).toBeVisible();
 });
 
+/** Keeps what the page asks the server waiting, until `go`; with `cut`, the answer then never comes. */
+async function hold(page: Page, cut = false) {
+  let open = () => {};
+  const gate = new Promise<void>((done) => (open = done));
+  await page.route("**/graph", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await gate;
+    await (cut ? route.abort() : route.continue());
+  });
+  return open;
+}
+
+test("an answer that comes late changes nothing else", async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = String(Date.now()).slice(-6);
+  const [ada, bo] = [`Ada Slow ${run}`, `Bo Next ${run}`];
+  await ensureOnboarded(page);
+  await createContact(page, bo, "Remote");
+  await createContact(page, ada, "Remote");
+  await openAt(page, ada);
+  const add = (who: string) => rowOf(page, who).getByRole("button", { name: `Add a city for ${who}` });
+  const box = (who: string) => rowOf(page, who).getByRole("combobox");
+  const undo = (who: string) => rowOf(page, who).getByRole("button", { name: /^Undo/ });
+  const more = page.getByRole("button", { name: "Load more" });
+  await expect(async () => {
+    if (!(await add(bo).isVisible())) await more.click({ timeout: 500 });
+    await expect(add(bo)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  let saves = 0;
+  page.on("request", (r) => void (r.method() === "POST" && r.postData()?.includes("Iceland") && saves++));
+
+  // Enter, and then thinking better of it before the letters have been looked up.
+  await add(ada).click();
+  let go = await hold(page);
+  await box(ada).pressSequentially("reykjavik");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  go();
+  await page.waitForTimeout(2_000);
+  expect(saves, "nothing is saved after Cancel").toBe(0);
+  await add(ada).click();
+  go = await hold(page);
+  await box(ada).pressSequentially("reykjavik");
+  await page.keyboard.press("Enter");
+  await box(ada).pressSequentially(" or so");
+  go();
+  await page.waitForTimeout(2_000);
+  expect(saves, "nor once something else is typed").toBe(0);
+
+  // A few letters and Enter, before any city was on screen: shown, and not picked unseen.
+  await box(ada).fill("");
+  await box(ada).pressSequentially("reykj");
+  await page.keyboard.press("Enter");
+  await expect(rowOf(page, ada).getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+  await page.waitForTimeout(1_000);
+  expect(saves).toBe(0);
+
+  // While one is saved, the next person's box waits its turn.
+  go = await hold(page);
+  await page.keyboard.press("Enter");
+  await expect(rowOf(page, ada).getByText("Saving…")).toBeVisible();
+  await expect(add(bo)).toHaveAttribute("aria-disabled", "true");
+  await add(bo).click({ force: true });
+  await expect(box(bo)).toBeHidden();
+  go();
+  await expect(undo(ada)).toBeVisible();
+  await expect(add(bo)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(add(bo), "the hand is there already").toBeFocused();
+
+  // Typing on, while an Undo is on its way.
+  go = await hold(page);
+  await undo(ada).click();
+  await add(bo).click();
+  await box(bo).pressSequentially("por");
+  go();
+  await expect(add(ada)).toBeVisible();
+  await expect(box(bo), "the box you are in keeps the keyboard").toBeFocused();
+  await expect(box(bo)).toHaveValue("por");
+  await page.keyboard.press("Escape");
+
+  // Closing the list before a save fails still says so.
+  await add(bo).click();
+  await box(bo).fill("reykj");
+  await expect(rowOf(page, bo).getByRole("option").first()).toBeVisible();
+  go = await hold(page, true);
+  await page.keyboard.press("Enter");
+  await page.getByRole("region", { name: "No city yet" }).getByRole("button", { name: "Close" }).click();
+  go();
+  await expect(page.getByText(`${bo}’s city didn’t save.`)).toBeVisible();
+});
+
+test("Back from the next person returns to the list, not to the last city added", async ({ page }) => {
+  test.setTimeout(240_000);
+  const run = String(Date.now()).slice(-6);
+  const [first, next] = [`Ravi First ${run}`, `Sol Next ${run}`];
+  await ensureOnboarded(page);
+  await createContact(page, next, "Remote");
+  await createContact(page, first, "Remote");
+  await openAt(page, first);
+  const list = page.getByRole("region", { name: "No city yet" });
+  await rowOf(page, first).getByRole("button", { name: `Add a city for ${first}` }).click();
+  await rowOf(page, first).getByRole("combobox").pressSequentially("reykj");
+  await rowOf(page, first).getByRole("option", { name: /^Reykjavík/ }).click();
+  await expect(rowOf(page, first).getByRole("button", { name: /^Undo/ })).toBeVisible();
+  const link = list.getByRole("link", { name: new RegExp(next) });
+  await expect(async () => {
+    if (!(await link.isVisible())) await page.getByRole("button", { name: "Load more" }).click({ timeout: 500 });
+    await expect(link).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await link.click();
+  await expect(page).toHaveURL(/\/contacts\/[0-9a-f-]+$/, { timeout: 60_000 });
+  await expect(page.getByRole("heading", { level: 1, name: next })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("region", { name: /^No city yet$|^Reykjavík$/ })).toHaveAccessibleName("No city yet", { timeout: 60_000 });
+});
+
 test("on a phone, the box is above the keyboard and the page doesn't zoom", async ({ page }) => {
   const who = `Otto Lind ${String(Date.now()).slice(-6)}`;
   await page.setViewportSize({ width: 390, height: 780 });

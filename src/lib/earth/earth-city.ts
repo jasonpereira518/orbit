@@ -26,7 +26,7 @@ export async function loadCityOffers(userId: string, typed: string): Promise<Cit
   const here = new Map<City, number>(
     places.flatMap((p) => p.towns ?? [p]).map((t) => [index.cities[t.id < 0 ? -1 - t.id : t.id], t.count])
   );
-  return typed.trim() ? suggestCities(index, typed, here) : { cities: fullestCities(index, here), wide: false };
+  return typed.trim() ? suggestCities(index, typed, here) : { cities: fullestCities(index, here), wide: false, named: false };
 }
 
 export async function saveCityFor(userId: string, contactId: string, typed: string): Promise<CitySave> {

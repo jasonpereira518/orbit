@@ -687,7 +687,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     view: () => turning?.to ?? view,
     turned() {
       const at = turning?.to ?? view;
-      return homeView && same(at, homeView) ? null : at;
+      return !homeView || same(at, homeView) ? null : at;
     },
     go(to, crew, layers) {
       land(to);
