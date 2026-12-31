@@ -16,6 +16,7 @@ export const PERSONAL_KEY_PREFIXES = [
   "orbit:offline-queue:",
   "orbit:capture-handoff",
   "orbit:kept-notifications:",
+  // Nothing writes this one now. An older version kept an email's text here while a mailbox was connected.
   "orbit:chat-send-resume",
   "orbit:notified-ids",
 ] as const;

@@ -1,128 +1,42 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ensureOnboarded, radarOff, turnRadarOn, untilHydrated } from "./helpers";
+import {
+  addPerson,
+  calls,
+  composer,
+  ensureOnboarded,
+  everyDetail,
+  fitsPhone,
+  holdCalls,
+  messageIn,
+  openComposer,
+  press,
+  radarOff,
+  recorded,
+  recordLeaving,
+  reports,
+  STUB,
+  turnRadarOn,
+  typeAsCosmo,
+  untilHydrated,
+  type Recorded,
+  type RecordedWindow,
+} from "./helpers";
 
 // The composer (one window for email, LinkedIn and text). Nothing here can send: no mailbox is
 // connected, and the clipboard and window.open are stand-ins that only record what they were given.
 
-const STUB = `http://127.0.0.1:${process.env.E2E_AI_STUB_PORT ?? 3999}`;
-
-type Person = { name: string; email?: string; linkedin?: string; phone?: string; company?: string };
-type Recorded = { opened: string[]; copied: string[]; blockWindows: boolean; refuseCopy: boolean };
-type RecordedWindow = Window & { recorded: Recorded };
-
-/** How many drafts the model has been asked for so far. */
-const calls = async (page: Page) => ((await (await page.request.get(`${STUB}/calls`)).json()) as { drafts: number }).drafts;
 /** The next draft only: refuse it, or hold it for a while. */
 const nextDraft = (page: Page, what: { fail?: boolean; delay?: number }) => page.request.post(`${STUB}/next`, { data: what });
 
-const recorded = (page: Page) => page.evaluate(() => (window as unknown as RecordedWindow).recorded);
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
 
-/** Every text reported as leaving from here on, as the server is told of it. */
-function reports(page: Page): { aiText: string | null; finalText: string }[] {
-  const seen: { aiText: string | null; finalText: string }[] = [];
-  page.on("request", (request) => {
-    const data = request.postData();
-    if (data?.includes('"aiText"')) seen.push(...JSON.parse(data));
-  });
-  return seen;
-}
-
-/** Holds every server call that mentions `what`, until the function it returns is called. */
-async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
-  let release = () => {};
-  const held = new Promise<void>((done) => (release = done));
-  await page.route("**", async (route) => {
-    if (route.request().postData()?.includes(what)) await held;
-    await route.continue();
-  });
-  return async () => {
-    release();
-    await page.unrouteAll({ behavior: "wait" });
-  };
-}
-
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    const seen = { opened: [] as string[], copied: [] as string[], blockWindows: false, refuseCopy: false };
-    Object.assign(window, { recorded: seen });
-    window.open = (url) => {
-      if (seen.blockWindows) return null;
-      seen.opened.push(String(url));
-      return { opener: window } as unknown as Window;
-    };
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: {
-        writeText: async (text: string) => {
-          if (seen.refuseCopy) throw new Error("denied");
-          seen.copied.push(text);
-        },
-      },
-    });
-  });
+  await recordLeaving(page);
   await ensureOnboarded(page);
 });
 
-/** Adds someone with the details a case needs, and lands on their page. */
-async function addPerson(page: Page, person: Person): Promise<void> {
-  await page.goto("/contacts/new");
-  const create = page.getByRole("button", { name: "Add contact", exact: true });
-  const saved = (url: URL) => /^\/contacts\/(?!new$)[^/]+$/.test(url.pathname);
-  await untilHydrated(
-    async () => {
-      // A slow save can land after the check gave up: there is no form left to fill then.
-      if (saved(new URL(page.url()))) return;
-      // LinkedIn first: leaving that field looks the profile up, and the button waits for it.
-      if (person.linkedin) await page.getByLabel("LinkedIn URL").fill(person.linkedin, { timeout: 5_000 });
-      if (person.email) await page.getByLabel("Email", { exact: true }).fill(person.email);
-      if (person.phone) await page.getByLabel("Phone", { exact: true }).fill(person.phone);
-      if (person.company) await page.getByLabel("Company", { exact: true }).fill(person.company);
-      await page.getByLabel("Full name").fill(person.name);
-      await create.click({ timeout: 15_000 });
-    },
-    () => expect(page).toHaveURL(saved, { timeout: 45_000 })
-  );
-  await expect(page.getByRole("heading", { level: 1, name: person.name })).toBeVisible();
-}
-
-const composer = (page: Page, name: string) => page.getByRole("dialog", { name: `Message ${name}` });
-const messageIn = (box: Locator) => box.getByRole("textbox", { name: "Message", exact: true });
 const aboutIn = (box: Locator) => box.getByLabel("What’s this about?");
-const press = (box: Locator, name: string | RegExp) => box.getByRole("button", { name, exact: typeof name === "string" }).click();
-
-/** Puts text in the box as Cosmo's `type_into` does (voice-engine.tsx): not the person typing. */
-const typeAsCosmo = (message: Locator, text: string) =>
-  message.evaluate((el: HTMLTextAreaElement, value) => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-  }, text);
-
-/** Presses "Message" on the profile until the composer is ready to write in. */
-async function openComposer(page: Page, name: string): Promise<Locator> {
-  const box = composer(page, name);
-  await untilHydrated(
-    async () => {
-      if (await box.isVisible()) return;
-      await page.getByRole("button", { name: "Message", exact: true }).first().click({ timeout: 5_000 });
-    },
-    () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
-  );
-  return box;
-}
-
-/** Someone with every detail, all their own: a shared email or profile makes them the same contact. */
-const everyDetail = (name: string) => {
-  const slug = name.toLowerCase().replace(" ", ".");
-  const digits = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 10_000, 7);
-  return {
-    name,
-    email: `${slug}@example.com`,
-    linkedin: `https://www.linkedin.com/in/${slug.replace(".", "-")}-orbit`,
-    phone: `+1 555 010 ${String(digits).padStart(4, "0")}`,
-  };
-};
 
 test("opening the composer is free", async ({ page }) => {
   await addPerson(page, everyDetail("Opal Free"));
@@ -725,25 +639,6 @@ async function openStored(page: Page, name: string, voice: object): Promise<Loca
     () => expect(messageIn(box)).toHaveValue("The overnight draft", { timeout: 15_000 })
   );
   return box;
-}
-
-/** At 375px: nothing sticks out sideways, every button can be pressed, and the last one can be reached. */
-async function fitsPhone(page: Page, box: Locator): Promise<void> {
-  await page.setViewportSize({ width: 375, height: 812 });
-  // Its final width, a rem in from each side. On the way there it is wider, and hides what is too wide.
-  await expect.poll(async () => ((await box.boundingBox())?.width ?? 999) <= 343).toBe(true);
-  // Not a one-line field: a long topic scrolls inside it.
-  const wide = await box.evaluate((el) =>
-    [el, ...el.querySelectorAll("*:not(input)")]
-      .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.classList.contains("sr-only") && !e.classList.contains("truncate"))
-      .map((e) => `${e.tagName}.${e.className}`)
-  );
-  expect(wide).toEqual([]);
-  const short = await box.locator("button:visible").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.textContent));
-  expect(short).toEqual([]);
-  const send = box.getByRole("button", { name: /^(Open in Gmail|Copy and open LinkedIn)$/ });
-  await send.scrollIntoViewIfNeeded();
-  await expect(send).toBeInViewport({ ratio: 1 });
 }
 
 test("a draft says which messages it was modelled on, and shows them", async ({ page }) => {

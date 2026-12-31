@@ -57,6 +57,16 @@ export function withTimeout<T>(promise: PromiseLike<T>, ms: number, message?: st
   });
 }
 
+/** Runs what it is given one at a time, in the order asked. One that fails doesn't stop the next. */
+export function inTurn() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = last.then(fn, fn);
+    last = run;
+    return run;
+  };
+}
+
 /**
  * For code that is downloaded when something is pressed. `import()` alone can wait for minutes on
  * a connection that hangs, and whoever pressed would hear nothing. The download itself goes on, so

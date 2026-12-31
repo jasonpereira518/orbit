@@ -780,6 +780,8 @@ export async function completeFollowUpWithTouch(
     notes?: string;
     /** How the message in `notes` was written. */
     written?: Written;
+    /** The chat answer whose draft the message was. */
+    chatMessageId?: string;
   }
 ): Promise<{ ok: true; remindersClosed: number; snapshot: TouchSnapshot }> {
   const parsedId = parseInput(boundaryId, contactId, "reminders.completeFollowUpWithTouch");
@@ -794,6 +796,7 @@ export async function completeFollowUpWithTouch(
     channel: parsed.value?.channel ?? "note",
     notes: parsed.value?.notes,
     written: parsed.value?.written,
+    chatMessageId: parsed.value?.chatMessageId,
   });
   revalidateReminderPaths(parsedId.value);
   revalidatePathIfRequestScoped("/contacts");

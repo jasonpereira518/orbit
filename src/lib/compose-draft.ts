@@ -35,6 +35,20 @@ export function composeDraftKey(userId: string, contactId: string | null): strin
   return `${KEY_PREFIX}:${userId}:${contactId ?? "general"}`;
 }
 
+/**
+ * The record of a draft from a chat answer, used in place of the contact's id: what is being
+ * written to the same person elsewhere is another message. `draft` tells drafts in one answer apart.
+ * ponytail: past its week a record goes only when that draft is opened again. Sweep them if
+ * storage ever fills up.
+ */
+export function chatRecord(contactId: string, chat: { messageId: string; draft: string }): string {
+  return `chat:${chat.messageId}:${contactId}:${chat.draft}`;
+}
+
+/** The record a window's text is kept in. A chat draft has its own only when its answer can open it again. */
+export const recordOf = ({ contactId, chat }: { contactId: string | null; chat?: { messageId: string; draft?: string } }) =>
+  contactId && chat?.draft !== undefined ? chatRecord(contactId, { messageId: chat.messageId, draft: chat.draft }) : contactId;
+
 /** v1 held one email, flat. Read until it expires, so an unsent one survives the upgrade. */
 const v1Key = (key: string) => key.replace(":v2:", ":v1:");
 
@@ -140,14 +154,14 @@ export function writeComposeDraft(
   }
 }
 
-/** What a window opens over: a contact's own record, or a new message with the words of the person it was to. */
+/** What a window opens over: the `record` that `recordOf` names, or a new message with the words of the person it was to. */
 export function readUnsent(
   storage: Pick<Storage, "getItem" | "removeItem">,
   userId: string,
-  contactId: string | null
+  record: string | null
 ): ComposeDraft | null {
-  const draft = readComposeDraft(storage, composeDraftKey(userId, contactId));
-  if (contactId || !draft) return draft;
+  const draft = readComposeDraft(storage, composeDraftKey(userId, record));
+  if (record || !draft) return draft;
   const words = draft.lender && readComposeDraft(storage, composeDraftKey(userId, draft.lender.contactId))?.tabs;
   const whole = { ...draft, tabs: { email: draft.tabs.email, linkedin: words?.linkedin, sms: words?.sms } };
   // Sent from that person's own window since, so there is nothing to come back to.
@@ -164,12 +178,12 @@ export function readUnsent(
 export function keepHeld(
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
   userId: string,
-  contactId: string | null,
+  record: string | null,
   prev: Held,
   next: Held
 ): Held {
-  const key = composeDraftKey(userId, contactId);
-  if (contactId) {
+  const key = composeDraftKey(userId, record);
+  if (record) {
     writeComposeDraft(storage, key, toStored(next.tabs, next.people, next.channel));
     return next;
   }

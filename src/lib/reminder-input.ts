@@ -107,6 +107,7 @@ export const followUpTouchOptionsSchema = z
     channel: z.enum(FOLLOW_UP_TOUCH_CHANNELS).optional(),
     notes: z.string().max(ceiling(TEXT_LIMITS.rawNotes)).optional(),
     written: writtenInputSchema,
+    chatMessageId: boundaryId.optional(),
   })
   .optional();
 

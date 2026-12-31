@@ -750,7 +750,7 @@ type McpWriteFace = {
  * - every delete and removal: `delete_*`, `remove_tags`, `remove_goal`, `discard_meeting`,
  *   `dismiss_recommendation`, and `set_schools`, which replaces the whole list (MCP never removes
  *   anything — `smoke-mcp-server` holds that line);
- * - `draft_email`, which only opens Orbit's own send dialog, and every outreach write that touches
+ * - `draft_email`, which only opens Orbit's own composer, and every outreach write that touches
  *   a message (`update_outreach_draft`, `log_outreach_outcome`): their ids come from
  *   `list_outreach_messages`, which carries message bodies and so stays in chat;
  * - `log_recruiter`, which can add to the recruiter directory other accounts share;

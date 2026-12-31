@@ -20,11 +20,13 @@ import { requireUserId } from "../src/lib/auth";
 import { encrypt } from "../src/lib/crypto";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import "../src/lib/email/origin-registrations";
+import { registerOriginHooks } from "../src/lib/email/origins";
 import { cancelEmailSend, dispatchEmailSend, enqueueEmail, type EnqueueInput } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import { MailProviderError, type MailProvider } from "../src/lib/email/providers/types";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 import { purgeUserData } from "../src/lib/user-data";
+import { serverImportGraph } from "./lib/import-graph";
 
 const USER = "smoke-email-origins-user";
 let failures = 0;
@@ -186,6 +188,30 @@ async function recruiterSection() {
   }
 }
 
+async function cancelSection() {
+  console.log("cancelling");
+  const told: string[] = [];
+  registerOriginHooks("compose", {
+    async onCanceled(send) {
+      told.push(send.id);
+      throw new Error("the hook broke");
+    },
+  });
+  try {
+    await resetBucket();
+    const q = await enqueueEmail(USER, { to: ["maya@work.org"], subject: "Hi", bodyText: "Hey", origin: "compose", delayMs: 10_000 });
+    if (!q.ok) throw new Error(`enqueue refused: ${q.reason}`);
+    const results = [await cancelEmailSend(USER, q.id), await cancelEmailSend(USER, q.id)];
+    check("a cancel stands when its hook throws", results.join() === "canceled,canceled", results.join());
+    check("…and only the call that cancelled it tells the hook", told.join() === q.id, told.join());
+  } finally {
+    registerOriginHooks("compose", { onCanceled: undefined });
+  }
+  for (const entry of ["src/actions/email-sends.ts", "src/lib/voice/spoken-confirm.ts"]) {
+    check(`${entry} cancels with every origin's hooks loaded`, serverImportGraph(entry).has("src/lib/email/origin-registrations.ts"));
+  }
+}
+
 /** The compose page's own actions, which run as the signed-in person. */
 async function failedDraftSection() {
   console.log("a recruiter draft that failed to send");
@@ -272,6 +298,7 @@ async function main() {
     await followUpSection();
     await chatSection();
     await recruiterSection();
+    await cancelSection();
     await failedDraftSection();
   } finally {
     setProviderOverride("gmail", null);

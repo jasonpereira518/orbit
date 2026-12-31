@@ -120,6 +120,8 @@ async function main() {
       })
     );
 
+  const fine = { purpose: "p", subject: "s", body: "Hi Maya, how was the trip?" };
+
   console.log("The three buttons...");
   {
     const o = await revise("shorter", { purpose: "p", subject: "Changed", body: "Hi Maya, how is the new role?" });
@@ -207,6 +209,23 @@ async function main() {
     check("LinkedIn has no subject", o.value?.subject === "");
   }
 
+  console.log("\nA connection note...");
+  {
+    const long = { subject: "", body: `Hi Maya. ${"A line about the team. ".repeat(12)}` };
+    const over = `Hi Maya. ${"A line about the team. ".repeat(9)}`.trim();
+    const fits = "Hi Maya, I liked your talk on climbing walls. How is the team?";
+    const change = (note: boolean | undefined, answer: string) =>
+      attempt({ purpose: "p", body: answer }, () => draftComposeWithAi({ contactId: maya, channel: "linkedin", note, revise: { how: "shorter", ...long } }));
+    const short = await change(true, fits);
+    check("a change that fits 200 is kept, in one call", short.sent.length === 1 && short.value?.ok === true && short.value.body === fits, { calls: short.sent.length, got: short.value ?? said(short) });
+    const asked = await change(true, over);
+    check("one over 200 is asked for once more, and never again", over.length > 200 && over.length < 600 && asked.sent.length === 2 && asked.sent[1]!.user.includes("200-character limit"), { calls: asked.sent.length, over: over.length });
+    const message = await change(undefined, over);
+    check("the same text as a message is fine", message.sent.length === 1 && message.value?.ok === true && message.value.body === over, message.value ?? said(message));
+    const fromReminder = await attempt(fine, () => draftComposeWithAi({ contactId: maya, channel: "linkedin", note: true, reminderId: aboutMaya }));
+    check("a note for a reminder is a note too", fromReminder.sent[0]?.system.includes("a LinkedIn connection note, at most 200 characters") === true, said(fromReminder));
+  }
+
   console.log("\nA fresh call every time...");
   {
     const again = { reuse: true, channel: "sms" as const, meter: "compose" as const };
@@ -220,7 +239,6 @@ async function main() {
   }
 
   console.log("\nFrom a reminder...");
-  const fine = { purpose: "p", subject: "s", body: "Hi Maya, how was the trip?" };
   {
     const o = await attempt(fine, () =>
       generateFollowUpDraft(USER, aboutMaya, [], { contactId: maya, channel: "linkedin", intent: "She is back this week", meter: "compose" }));

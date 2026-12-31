@@ -11,9 +11,18 @@ export type ComposeChannel = (typeof COMPOSE_CHANNELS)[number];
  * `aiSubject` is the subject Orbit gave it, if any: one that differs is the person's own.
  * `handed` as in `Written`. Always true or false once put away, so text kept by a version that
  * didn't know can be told apart (`@/lib/compose-draft`). `voice` is what Orbit's draft of it was
- * modelled on, for the line under it: none once the text is handed in or was emptied.
+ * modelled on, for the line under it: none once the text is handed in or was emptied. `keep` marks
+ * text from a chat window that may be the person's and have no other copy: the device never drops it.
  */
-export type ComposeText = { subject: string; body: string; aiBody: string | null; aiSubject?: string; handed?: boolean; voice?: VoiceUsed };
+export type ComposeText = {
+  subject: string;
+  body: string;
+  aiBody: string | null;
+  aiSubject?: string;
+  handed?: boolean;
+  voice?: VoiceUsed;
+  keep?: boolean;
+};
 /**
  * How a text that is leaving was written, for telling the person's own words from Orbit's
  * (`@/lib/own-words-store`). `aiBody` is Orbit's last draft of it, null when Orbit drafted
@@ -31,12 +40,13 @@ export type VoiceMessage = { id: string; name: string; channel: ComposeChannel |
 /** The longest text a report of what was used takes (`recordDraftOutcome`). */
 export const USED_TEXT_MAX = 20_000;
 export type ComposePeople = { to: string[]; cc: string[]; bcc: string[] };
-/** Text as it is put away, on the device or set aside. `typed` is the undo step under it that outlives the window. */
-export type KeptText = ComposeText & { typed?: ComposeText };
+/** Text as it is put away, on the device or set aside. `typed` is the undo step under it that outlives the window, with any under that. */
+export type KeptText = ComposeText & { typed?: KeptText };
 /** `people` only on text set aside from another email, which goes back to its own recipients. */
 export type ComposeStep = KeptText & { people?: ComposePeople };
 export type ComposeTabs = Record<ComposeChannel, { now: ComposeText; undo: ComposeStep[] }>;
-export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string; voice?: VoiceUsed };
+/** `aiBody` is Orbit's own text when the person has changed it since. Left out, it is `body`. */
+export type StoredDraft = { channel: ComposeChannel; subject?: string; body: string; aiBody?: string | null; voice?: VoiceUsed };
 /** A saved person picked from the list in To, and the address they were picked by. */
 export type Picked = { email: string; contactId: string };
 /** What a window is writing: every tab's text, who the email is for, the open tab, and in a new message who was picked. */
@@ -84,13 +94,14 @@ export function copiedFrom<T extends ComposeText>(
   return isLongPart(part) ? { ...text, body: part, handed: !onlyTyped(text) } : null;
 }
 
-const textOf = ({ subject, body, aiBody, aiSubject, handed, voice }: ComposeStep): ComposeText => ({
+const textOf = ({ subject, body, aiBody, aiSubject, handed, voice, keep }: ComposeStep): ComposeText => ({
   subject,
   body,
   aiBody,
   ...(aiSubject && { aiSubject }),
   handed: Boolean(handed),
   ...(voice && { voice }),
+  ...(keep && { keep }),
 });
 const peopleOf = ({ to, cc, bcc }: ComposePeople): ComposePeople => ({ to, cc, bcc });
 
@@ -102,29 +113,35 @@ export const lenderOf = ({ picks, people }: Pick<Held, "picks" | "people">): Pic
 export const ownerOf = (contactId: string | null, held: Pick<Held, "picks" | "people">, channel: ComposeChannel) =>
   contactId ?? (channel === "email" ? null : lenderOf(held)?.contactId);
 
+const hasOwnWords = (t: ComposeText) => Boolean(t.body.trim()) && t.body !== t.aiBody;
+
 /**
- * The newest step of this text the person had a hand in: not one Orbit wrote and nobody touched.
- * One where only the subject is theirs comes second, as one step is kept and a subject must not
- * cost them their words, and only once that subject is off the screen.
+ * The steps of this text that outlive the window: any marked `keep`, and the newest one the person
+ * had a hand in, not one Orbit wrote and nobody touched. One where only the subject is theirs comes
+ * second, as a subject must not cost them their words, and only once that subject is off the screen.
  */
-function typedIn({ now, undo }: ComposeTabs[ComposeChannel]) {
+function typedIn({ now, undo }: ComposeTabs[ComposeChannel]): ComposeText[] {
   const steps = undo.filter((s) => !s.people);
-  return (
-    steps.findLast((s) => s.body.trim() && s.body !== s.aiBody) ??
-    steps.findLast((s) => hasOwnSubject(s) && s.subject !== now.subject)
-  );
+  const newest = steps.findLast(hasOwnWords) ?? steps.findLast((s) => hasOwnSubject(s) && s.subject !== now.subject);
+  return steps.filter((s) => s === newest || s.keep);
 }
 
-/** One email as a single step for its own people, or none when there is nothing in it. */
-function asStep(now: ComposeText | undefined, typed: ComposeText | undefined, people: ComposePeople): ComposeStep[] {
-  const [text, under] = [now, typed].flatMap((t) => (t && !isBlankText(t) ? [textOf(t)] : []));
-  return text ? [{ ...text, people: peopleOf(people), ...(under ? { typed: under } : {}) }] : [];
+/** Steps, oldest first, as one text with the others under it. None when all are blank. */
+const stack = (steps: ComposeText[]): KeptText | undefined =>
+  steps.reduce<KeptText | undefined>((under, s) => (isBlankText(s) ? under : { ...textOf(s), ...(under ? { typed: under } : {}) }), undefined);
+/** The other way round. */
+const unstack = (text: KeptText | undefined): ComposeText[] => (text ? [...unstack(text.typed), textOf(text)] : []);
+
+/** One email, its steps oldest first, as a single step for its own people, or none when there is nothing in it. */
+function asStep(steps: ComposeText[], people: ComposePeople): ComposeStep[] {
+  const text = stack(steps);
+  return text ? [{ ...text, people: peopleOf(people) }] : [];
 }
 
 /** The undo line once the email on screen joins those set aside. */
 const setAside = ({ now, undo }: ComposeTabs["email"], people: ComposePeople) => [
   ...undo.filter((s) => s.people),
-  ...asStep(now, typedIn({ now, undo }), people),
+  ...asStep([...typedIn({ now, undo }), now], people),
 ];
 
 export function openTabs({
@@ -133,6 +150,7 @@ export function openTabs({
   own,
   stored,
   draft,
+  storedWins,
 }: {
   channel: ComposeChannel;
   unsent: ComposeDraft | null;
@@ -140,33 +158,41 @@ export function openTabs({
   own?: { subject: string; body: string } | null;
   stored?: StoredDraft | null;
   draft: boolean;
+  /** `stored` can be changed where it came from, so it is newer than what the device kept of it. */
+  storedWins?: boolean;
 }): { tabs: ComposeTabs; picks: Picked[]; startedEarlier: boolean; shouldDraft: boolean } {
   // Content of its own is a new message to someone else, so the words it borrowed go back.
   const picks = !own && unsent?.lender ? [unsent.lender] : [];
   const tab = (c: ComposeChannel): ComposeTabs[ComposeChannel] => {
     const returned = own && unsent?.lender && c !== "email";
     const { typed, ...now }: KeptText = (!returned && unsent?.tabs[c]) || EMPTY;
-    return { now, undo: typed ? [textOf(typed)] : [] };
+    return { now, undo: unstack(typed) };
   };
   const tabs: ComposeTabs = { email: tab("email"), linkedin: tab("linkedin"), sms: tab("sms") };
   const { email } = tabs;
   // Below this email's own step, which Undo reaches first.
-  email.undo.unshift(...(unsent?.earlier ?? []).flatMap((e) => asStep(e, e.typed, e)));
+  email.undo.unshift(...(unsent?.earlier ?? []).flatMap((e) => asStep(unstack(e), e)));
 
   if (own) {
     // The same content again is the same email: kept aside, it would return after being sent.
-    const other = (t?: ComposeText) => (t?.subject === own.subject && t.body === own.body ? undefined : t);
-    email.undo = unsent ? setAside(email, unsent).flatMap((s) => asStep(other(s), other(s.typed), s.people!)) : [];
+    const other = (t: ComposeText) => t.subject !== own.subject || t.body !== own.body;
+    email.undo = unsent ? setAside(email, unsent).flatMap((s) => asStep(unstack(s).filter(other), s.people!)) : [];
     email.now = { subject: own.subject, body: own.body, aiBody: null, handed: true };
     return { tabs, picks, startedEarlier: false, shouldDraft: false };
   }
   const offered = stored?.channel === channel ? stored : null;
-  if (!isBlankText(tabs[channel].now)) {
-    return { tabs, picks, startedEarlier: draft || Boolean(offered), shouldDraft: false };
+  const { now, undo } = tabs[channel];
+  const isOffered = (t: ComposeText) => offered?.body.trim() === t.body.trim() && (offered.subject ?? now.subject) === t.subject;
+  if (!isBlankText(now)) {
+    if (!storedWins || !offered || isOffered(now)) return { tabs, picks, startedEarlier: !storedWins && (draft || Boolean(offered)), shouldDraft: false };
+    // Opened over, so none of it may go, but a second copy of the text on top would add a step each time.
+    tabs[channel].undo = undo.filter((s) => s.people || !isOffered(s)).concat(now).map((s) => (s.people ? s : { ...s, keep: true }));
   }
   if (offered) {
-    const { subject, body, voice } = offered;
-    tabs[channel].now = { subject: subject ?? "", body, aiBody: body, aiSubject: subject, voice };
+    // Newer text that comes without a subject keeps the one written here.
+    const had = storedWins ? now : EMPTY;
+    const { subject = had.subject, body, aiBody = body, voice } = offered;
+    tabs[channel].now = { subject, body, aiBody, aiSubject: offered.subject ?? had.aiSubject, voice, keep: storedWins };
   }
   return { tabs, picks, startedEarlier: false, shouldDraft: draft && !offered };
 }
@@ -204,11 +230,16 @@ export function replaceText(
   };
 }
 
-/** `current`: who the text on screen is for, so it can be set aside when Undo steps to another email. */
+/**
+ * `current`: who the text on screen is for, so it can be set aside when Undo steps to another email.
+ * `fixed` as for `canUndo`: what Undo steps to there is told to the answer, over the copy it had. So
+ * text the person had a hand in goes back under this one's other steps, and Undo comes round to it.
+ */
 export function undoText(
   tabs: ComposeTabs,
   channel: ComposeChannel,
-  current?: ComposePeople
+  current?: ComposePeople,
+  fixed = false
 ): { tabs: ComposeTabs; people: ComposePeople | null } {
   const { now, undo } = tabs[channel];
   const step = undo.at(-1);
@@ -216,11 +247,25 @@ export function undoText(
   const rest = undo.slice(0, -1);
   // Another email, not an earlier version of this one: this one takes its place in the line.
   if (step.people && current && !isBlankText(now)) rest.unshift({ ...textOf(now), people: peopleOf(current) });
-  if (step.typed) rest.push(step.typed);
+  const theirs = now.keep || hasOwnWords(now) || (hasOwnSubject(now) && now.subject !== step.subject);
+  if (fixed && !step.people && theirs && !isBlankText(now)) rest.splice(rest.findLastIndex((s) => s.people) + 1, 0, { ...textOf(now), keep: true });
+  rest.push(...unstack(step.typed));
   return {
     tabs: { ...tabs, [channel]: { now: textOf(step), undo: rest } },
     people: step.people ?? null,
   };
+}
+
+/** `fixed`: a window that writes to one person only, which can't step to an email set aside for its own people. */
+export const canUndo = ({ undo }: ComposeTabs[ComposeChannel], fixed: boolean) => undo.length > 0 && !(fixed && undo.at(-1)!.people);
+
+/**
+ * `held` as a window that writes to `people` only may hold it. An email for anyone else, which an
+ * Undo on another window's toast can bring, is set aside with its own people and doesn't show.
+ */
+export function holdTo(people: ComposePeople, held: Held): Held {
+  if (JSON.stringify(peopleOf(held.people)) === JSON.stringify(peopleOf(people))) return held;
+  return { ...held, people, tabs: { ...held.tabs, email: { now: EMPTY, undo: setAside(held.tabs.email, held.people) } } };
 }
 
 /** Undo of a send, or of "Marked as sent": that message is unsent text again, and so is anything written since. */
@@ -256,8 +301,8 @@ export function toStored(tabs: ComposeTabs, people: ComposePeople, channel: Comp
   const kept: ComposeDraft["tabs"] = {};
   for (const c of COMPOSE_CHANNELS) {
     const { now } = tabs[c];
-    const typed = typedIn(tabs[c]);
-    if (typed || !isBlankText(now)) kept[c] = { ...textOf(now), ...(typed ? { typed: textOf(typed) } : {}) };
+    const typed = stack(typedIn(tabs[c]));
+    if (typed || !isBlankText(now)) kept[c] = { ...textOf(now), ...(typed ? { typed } : {}) };
   }
   const back = kept.linkedin || kept.sms ? lender : undefined;
   if (lender) {

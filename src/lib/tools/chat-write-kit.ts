@@ -67,8 +67,8 @@ export type ChatWrite = {
   tierFor?(input: Record<string, unknown>): "auto" | "confirm";
   destructive?: boolean;
   /**
-   * The card opens a dialog instead of committing (`draft_email` opens the Gmail send dialog;
-   * its own Send is the only send). Never auto-applied.
+   * The card opens a dialog instead of committing (`draft_email` opens the composer, whose own
+   * Send is what sends). Never auto-applied.
    */
   opensDialog?: "gmail_send";
   /** Every id the input names, by kind; each must be in the turn's `ProposalScope`. */

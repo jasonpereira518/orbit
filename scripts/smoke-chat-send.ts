@@ -11,16 +11,17 @@
  * Local PGlite. Run: npx tsx scripts/smoke-chat-send.ts
  */
 import "./smoke/_env";
+import { run } from "./smoke/_env";
 // These actions go through `requireUserId()`. With no Clerk keys AND NODE_ENV=development,
 // that resolves to demo mode's `demo-user` — the identity seeded below.
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 (process.env as Record<string, string>).NODE_ENV = "development";
+import { isDeepStrictEqual } from "node:util";
 import { and, eq, like, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { chatMessages, chatThreads, contacts, emailSends, gmailConnections, interactions, rateLimitBuckets } from "../src/db/schema";
 import "../src/lib/email/origin-registrations";
-import { dispatchEmailSend } from "../src/lib/email/outbox";
 import { getSendCapability } from "../src/lib/email/sender";
 import { encrypt } from "../src/lib/crypto";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
@@ -30,11 +31,19 @@ import {
   checkContent,
   checkRecipient,
   contactIdFromSendKey,
+  isScheduledSend,
   isUuid,
 } from "../src/lib/chat-send";
 import { safeReturnPath } from "../src/lib/safe-return-path";
 import { getChatThread } from "../src/actions/chat";
+import { reopenProposedEmail } from "../src/actions/chat-actions";
 import { getChatSendContext, sendChatDraftViaGmail } from "../src/actions/chat-send";
+import { contactIdentities } from "../src/db/schema";
+import { editRequest } from "../src/lib/compose-events";
+import { listContactPendingSends, sendComposed, type ComposeInput } from "../src/lib/email/compose";
+import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
+import { createProposalSink } from "../src/lib/tools/chat-proposals";
+import { completeFollowUpWithTouch, undoFollowUpTouchAction } from "../src/actions/reminders";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
@@ -101,6 +110,10 @@ async function main() {
   check("a claim key round-trips", contactIdFromSendKey(chatSendExternalId(M, C), M) === C);
   check("another message's key does not match", contactIdFromSendKey(chatSendExternalId(M, C), "33333333-3333-4333-8333-333333333333") === null);
   check("a non-uuid tail is refused", contactIdFromSendKey(`chat-send:${M}:not-an-id`, M) === null);
+  const A = "abcdefab-1111-4111-8111-abcdefabcdef";
+  check("an upper-cased id cannot get a second key", chatSendExternalId(A.toUpperCase(), C) === chatSendExternalId(A, C) && chatSendExternalId(M, A.toUpperCase()) === chatSendExternalId(M, A));
+  const now = Date.now();
+  check("30 seconds is the line", !isScheduledSend(new Date(now + 10_000).toISOString(), now) && isScheduledSend(new Date(now + 120_000).toISOString(), now));
   check("isUuid", isUuid(M) && !isUuid("abc") && !isUuid(undefined));
 
   console.log("return paths");
@@ -262,14 +275,18 @@ async function main() {
   check("so a second click cannot mail them twice", !blocked.ok && blocked.reason === "already_sent" && sends.length === 1);
   // Gmail's rfc822msgid search finds nothing (the stub passes non-send URLs to the real fetch,
   // so stub the search too): the retry must then give up rather than resend blind.
-  const searchFetch = globalThis.fetch;
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes("/messages?q=")) return new Response("nope", { status: 500 });
-    return searchFetch(input, init);
-  }) as typeof fetch;
-  const second = await flush();
-  globalThis.fetch = searchFetch;
+  const flushBlind = async () => {
+    const searchFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.includes("/messages?q=")) return new Response("nope", { status: 500 });
+      return searchFetch(input, init);
+    }) as typeof fetch;
+    const outcomes = await flush();
+    globalThis.fetch = searchFetch;
+    return outcomes;
+  };
+  const second = await flushBlind();
   check("a retry that cannot check Sent gives up instead of resending", second.join() === "failed" && sends.length === 1, second.join());
   await reset();
   mode = "noid";
@@ -321,20 +338,203 @@ async function main() {
   const capped = await send();
   check("the daily cap stops a send", !capped.ok && capped.reason === "cap_reached" && sends.length === 0, JSON.stringify(capped));
 
+  console.log("from the composer");
+  await reset();
+  await db.delete(contactIdentities).where(eq(contactIdentities.userId, USER));
+  await db.insert(contactIdentities).values({ userId: USER, contactId: contact!.id, kind: "email", value: "ben@home.io" });
+  const compose = (over: Partial<ComposeInput> = {}) =>
+    sendComposed(USER, {
+      to: ["ben@acme-corp.io"],
+      cc: [],
+      bcc: [],
+      contactId: contact!.id,
+      chat: { messageId: msg!.id },
+      fromName: null,
+      subject: "Hello",
+      body: "Hi Ben, a quick call Thursday?",
+      ...over,
+    });
+  const outboxAfter = async (over: Partial<ComposeInput> = {}) => {
+    await reset();
+    const r = await compose(over);
+    if (!r.ok) throw new Error(r.message);
+    return (await outbox())[0]!;
+  };
+
+  const row = await outboxAfter();
+  check("a chat draft sent from the composer is queued as chat's", row.origin === "chat" && row.originRef === msg!.id && row.idempotencyKey === chatSendExternalId(msg!.id, contact!.id));
+  check("against the person it was written for", row.contactIds.join() === contact!.id);
+  check("with no subject it says Following up", (await outboxAfter({ subject: "" })).subject === "Following up");
+  await flush();
+  check("once sent, the thread shows it", Boolean((await getChatThread(thread.id!))!.sent[msg!.id]?.[contact!.id]));
+  const againComposed = await compose();
+  const viaVoice = await send();
+  check("sending it again is refused, from either path", !againComposed.ok && againComposed.reason === "chat_refused" && !viaVoice.ok && viaVoice.reason === "already_sent", JSON.stringify([againComposed, viaVoice]));
+
+  await reset();
+  const [first, twin] = await Promise.all([compose(), compose()]);
+  const loser = [first, twin].find((r) => !r.ok);
+  check("a double click queues once", (await outbox()).length === 1 && loser?.ok === false && loser.reason === "chat_refused" && /already sent/.test(loser.message), JSON.stringify([first, twin]));
+
+  await reset();
+  const refusedAs = async (label: string, message: RegExp, over: Partial<ComposeInput> = {}) => {
+    const r = await compose(over);
+    check(`${label} is refused`, !r.ok && r.reason === "chat_refused" && message.test(r.message) && (await outbox()).length === 0, JSON.stringify(r));
+  };
+  await refusedAs("another To", /address changed/, { to: ["someone@else.io"] });
+  await refusedAs("a second To", /only goes to/, { to: ["ben@acme-corp.io", "ben@home.io"] });
+  await refusedAs("a Cc", /only goes to/, { cc: ["ben@home.io"] });
+  await refusedAs("a Bcc", /only goes to/, { bcc: ["ben@home.io"] });
+  await refusedAs("a contact the answer never named", /isn’t available/, { contactId: other!.id, to: ["nr@acme-corp.io"] });
+  await refusedAs("no contact", /isn’t available/, { contactId: null });
+  await refusedAs("someone else’s message", /isn’t available/, { chat: { messageId: foreignMsg!.id } });
+  await db.update(contacts).set({ email: "ben@new-acme.io" }).where(eq(contacts.id, contact!.id));
+  await refusedAs("the contact’s address changed since", /address changed/);
+  await db.update(contacts).set({ email: null }).where(eq(contacts.id, contact!.id));
+  await refusedAs("the contact’s address removed", /address changed/);
+  await db.update(contacts).set({ email: "ben@acme-corp.io" }).where(eq(contacts.id, contact!.id));
+
+  check("a second saved address of theirs is fine", (await compose({ to: ["ben@home.io"] })).ok);
+  const plain = await outboxAfter({ chat: undefined });
+  check("without chat, origin is compose and nothing is keyed", plain.origin === "compose" && plain.idempotencyKey === null);
+  await db.delete(contactIdentities).where(eq(contactIdentities.userId, USER));
+
+  console.log("what became of it");
+  const sentIn = async () => (await getChatThread(thread!.id))!.sent[msg!.id]?.[contact!.id];
+  const waiting = await outboxAfter();
+  check("a chat email still waiting to go shows in its thread", (await sentIn()) === waiting.sendAt.toISOString());
+  const [pending] = await listContactPendingSends(USER, contact!.id);
+  check("a waiting chat email says which answer it is from", pending?.chatMessageId === msg!.id);
+  const [early] = await db
+    .insert(interactions)
+    .values({ userId: USER, contactId: contact!.id, interactionType: "email", source: "chat_send", externalId: waiting.idempotencyKey, interactionDate: new Date(Date.now() - 60_000) })
+    .returning();
+  check("a logged send wins over a waiting one", (await sentIn()) === early!.interactionDate.toISOString());
+  await db.delete(interactions).where(eq(interactions.id, early!.id));
+  await cancelEmailSend(USER, waiting.id);
+  check("and not once it is cancelled", (await sentIn()) === undefined);
+  const resent = await compose();
+  const [resentRow] = (await outbox()).filter((r) => r.status === "queued");
+  check("cancelled for Edit, it goes out again as that answer’s draft, and only once", resent.ok && resentRow?.originRef === msg!.id && !(await compose()).ok);
+
+  const markSent = async (channel: "email" | "linkedin_message", contactId = contact!.id) => {
+    const marked = await completeFollowUpWithTouch(contactId, { channel, notes: "Hi Ben", chatMessageId: msg!.id });
+    const logged = await db.query.interactions.findFirst({ where: eq(interactions.id, marked.snapshot.interactionId) });
+    return { ...marked, logged: logged! };
+  };
+  await reset();
+  const mark = await markSent("email");
+  check(
+    "an email marked as sent shows in the thread",
+    (await sentIn()) !== undefined && mark.logged.source === "chat_send" && mark.logged.externalId === chatSendExternalId(msg!.id, contact!.id)
+  );
+  check("then Orbit won’t send it as well", !(await compose()).ok && (await outbox()).length === 0);
+  const undone = await undoFollowUpTouchAction(mark.snapshot);
+  check("Undo of the mark brings the draft back", undone.restored && (await sentIn()) === undefined);
+  const linkedin = await markSent("linkedin_message");
+  check("a LinkedIn message marked as sent leaves the email draft unsent", (await sentIn()) === undefined && linkedin.logged.source === "follow_up");
+  const stranger = await markSent("email", other!.id);
+  check("an answer that never named them marks nothing in chat", stranger.logged.source === "follow_up" && stranger.logged.externalId === null);
+  await markSent("email");
+  const twice = await markSent("email");
+  check("marked twice, the second is an ordinary touch", twice.logged.source === "follow_up" && twice.logged.externalId === null);
+
+  console.log("the card that proposed it");
+  const sink = createProposalSink({ contacts: new Map([[contact!.id, "Ben Carter"], [other!.id, "Not Recommended"]]) });
+  sink.propose("create_reminder", { title: "Not an email" });
+  sink.propose("draft_email", { contactId: contact!.id, body: "Hi Ben" });
+  sink.propose("draft_email", { contactId: other!.id, body: "Hi there" });
+  sink.propose("draft_email", { contactId: contact!.id, body: "Hi Ben, or tea?" });
+  const allDone = sink.list().map((a) => ({ ...a, status: "done" as const }));
+  const withWaiting = (...cards: number[]) => allDone.map((a, i) => (cards.includes(i) ? { ...a, status: "proposed" as const } : a));
+  /** What is on record is by person, so an email that isn't going frees both of his. */
+  const benWaits = withWaiting(1, 3);
+  const answerOf = async (userId: string) =>
+    (await db.insert(chatMessages).values({ threadId: thread!.id, userId, role: "assistant", content: "x", proposedActions: allDone }).returning())[0]!.id;
+  const [cardMsg, theirCardMsg] = [await answerOf(USER), await answerOf("someone-else")];
+  const cardsAre = async (expected: unknown, id = cardMsg) => {
+    const now = (await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, id) }))!.proposedActions!;
+    // Key by key: jsonb keeps its own order inside an object, and the array's order is ours.
+    return isDeepStrictEqual(now, expected);
+  };
+  /** Ben's email from this answer, just queued, with every card in the answer done. */
+  const queuedFromCard = async () => {
+    await db.update(chatMessages).set({ proposedActions: allDone }).where(eq(chatMessages.id, cardMsg));
+    return outboxAfter({ chat: { messageId: cardMsg } });
+  };
+
+  let fromCard = await queuedFromCard();
+  check("cancelling the email puts his cards back to waiting, and no other card", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(benWaits)));
+  await db.update(chatMessages).set({ proposedActions: allDone }).where(eq(chatMessages.id, cardMsg));
+  check("cancelling it again changes nothing", (await cancelEmailSend(USER, fromCard.id)) === "canceled" && (await cardsAre(allDone)));
+  fromCard = await queuedFromCard();
+  await db
+    .update(chatMessages)
+    .set({ proposedActions: allDone.map((a, i) => (i === 1 ? { ...a, status: "committing" as const } : a)) })
+    .where(eq(chatMessages.id, cardMsg));
+  await cancelEmailSend(USER, fromCard.id);
+  check("a card whose marking died halfway waits again too", await cardsAre(benWaits));
+
+  await queuedFromCard();
+  mode = "http400";
+  check("an email Gmail refuses does the same", (await flush()).join() === "failed" && (await cardsAre(benWaits)));
+  await queuedFromCard();
+  mode = "network";
+  const unsure = [...(await flush()), ...(await flushBlind())].join();
+  check("one that may have gone leaves its card done", unsure === "retry,failed" && (await cardsAre(allDone)), unsure);
+  fromCard = await queuedFromCard();
+  mode = "network";
+  const retried = (await flush()).join();
+  const stopped = await cancelEmailSend(USER, fromCard.id);
+  check("and so does cancelling it before it is tried again", retried === "retry" && stopped === "maybe_sent" && (await cardsAre(allDone)), `${retried} ${stopped}`);
+
+  fromCard = await queuedFromCard();
+  await db.update(emailSends).set({ originRef: theirCardMsg }).where(eq(emailSends.id, fromCard.id));
+  await cancelEmailSend(USER, fromCard.id);
+  check("nobody else’s card is touched", (await cardsAre(allDone, theirCardMsg)) && (await cardsAre(allDone)));
+
+  const reopen = async (id = cardMsg) => (await reopenProposedEmail(id, allDone[1]!.id, contact!.id)).ok;
+  await queuedFromCard();
+  check("a card isn’t reopened while its email is waiting to go", !(await reopen()) && (await cardsAre(allDone)));
+  await flush();
+  check("nor once it has gone", !(await reopen()) && (await cardsAre(allDone)));
+  await reset();
+  const marked = await completeFollowUpWithTouch(contact!.id, { channel: "email", notes: "Hi Ben", chatMessageId: cardMsg });
+  check("nor while it is marked as sent", !(await reopen()) && (await cardsAre(allDone)));
+  await undoFollowUpTouchAction(marked.snapshot);
+  check("it is once the mark is undone, and his other card stays done", (await reopen()) && (await cardsAre(withWaiting(1))));
+  check("and a card already waiting is fine", (await reopen()) && (await cardsAre(withWaiting(1))));
+  await reopen(theirCardMsg);
+  check("someone else’s card stays as it is", await cardsAre(allDone, theirCardMsg));
+
+  console.log("an answer deleted while its email waits");
+  await queuedFromCard();
+  const [tied] = await listContactPendingSends(USER, contact!.id);
+  await db.delete(chatMessages).where(eq(chatMessages.id, cardMsg));
+  const [loose] = await listContactPendingSends(USER, contact!.id);
+  check("the waiting email stops naming it", tied?.chatMessageId === cardMsg && loose?.id === tied.id && loose.chatMessageId === null, JSON.stringify([tied, loose]));
+  await cancelEmailSend(USER, loose!.id);
+  const edited = await compose({ chat: editRequest(contact!.id, loose!).chat });
+  check("so Edit opens an email that can be sent", edited.ok, JSON.stringify(edited));
+
+  const long = await outboxAfter({ body: "x".repeat(4_001) });
+  check("an email over 4,000 characters goes out whole", long.origin === "chat" && long.bodyText.length === 4_001, String(long.bodyText.length));
+
   console.log("the source");
   const src = await import("node:fs").then((fs) => fs.readFileSync("src/actions/chat-send.ts", "utf8"));
   check("the action takes no recipient argument", !/\bto\??:\s*string/.test(src.slice(src.indexOf("export async function sendChatDraftViaGmail"), src.indexOf("}): Promise<ChatSendResult>"))));
   check("the send goes through the outbox, keyed per message and person", /enqueueEmail\(/.test(src) && /idempotencyKey: chatSendExternalId\(/.test(src) && !/sendGmailMessage/.test(src));
 
-  if (failures) {
-    console.error(`\n${failures} check(s) failed`);
-    process.exit(1);
-  }
+  if (failures) throw new Error(`${failures} check(s) failed`);
   console.log("\nAll chat send checks passed");
-  process.exit(0);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+// Every script of a run shares one database: the next one's drain would send what waits here, and
+// a script that connects its own Gmail for `demo-user` would find this one's in the way.
+run(() =>
+  main().finally(async () => {
+    const db = await getDb();
+    await db.delete(emailSends).where(eq(emailSends.userId, USER));
+    await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
+  })
+);

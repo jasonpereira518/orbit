@@ -21,6 +21,10 @@ import { chatMessages } from "@/db/schema";
 import { guardVoiceProposal } from "@/lib/voice/sessions";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { UserFacingError } from "@/lib/errors";
+import { parseInput } from "@/lib/action";
+import { saveProposedEmailEdit } from "@/lib/chat-draft-save";
+import { chatSendTarget, reopenProposedEmails } from "@/lib/chat-send-target";
+import { chatDraftBlockEditSchema, proposedEmailRefSchema, proposedEmailReopenSchema } from "@/lib/email/action-input";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
 import { chatWriteNamed, parseWriteInput, runUndo } from "@/lib/tools/chat-writes";
@@ -101,8 +105,8 @@ async function settle(
         sql`${chatMessages.proposedActions} = ${before}::jsonb`
       )
     );
-  // Best-effort: if this lost a race (should not happen — nothing else touches a `committing`
-  // row), the action is left `committing` rather than corrupted, and is visible as such.
+  // Best-effort: a save or a reopening of another card in the same answer can get in between. Then
+  // this one stays `committing`, and its card says "Working…" though the change itself was made.
 }
 
 const REASON_COPY: Record<ClaimFail["reason"], string> = {
@@ -188,6 +192,37 @@ export async function undoProposedAction(messageId: string, actionId: string): P
     await settle(userId, messageId, claimed.actions, claimed.index, { status: "done" });
     return { ok: false, reason: err instanceof Error ? err.message : "Couldn’t undo that — try again?" };
   }
+}
+
+/**
+ * Keep what the person made of a proposed email in the composer, on its card. Quiet on failure:
+ * the composer still has the text. No voice check, as for a dismissal: it confirms nothing.
+ */
+export async function saveProposedEmail(
+  messageId: string,
+  actionId: string,
+  edit: { subject?: string; body: string }
+): Promise<{ saved: false } | { saved: true; action: StoredProposedAction }> {
+  const ref = parseInput(proposedEmailRefSchema, { messageId, actionId }, "chat.saveProposedEmail.ref");
+  const text = parseInput(chatDraftBlockEditSchema, edit, "chat.saveProposedEmail");
+  if (!ref.ok || !text.ok) return { saved: false };
+  const userId = await requireUserForSurface("page.chat");
+  return saveProposedEmailEdit(userId, ref.value.messageId, ref.value.actionId, text.value);
+}
+
+/**
+ * An email that was sent, or marked as sent, was taken back: its card waits again. Not while an
+ * email from this answer to them is still on record as sent, such as one marked in another window.
+ * Any other change is reversed by `undoProposedAction`.
+ */
+export async function reopenProposedEmail(messageId: string, actionId: string, contactId: string): Promise<{ ok: boolean }> {
+  const ref = parseInput(proposedEmailReopenSchema, { messageId, actionId, contactId }, "chat.reopenProposedEmail");
+  if (!ref.ok) return { ok: false };
+  const userId = await requireUserForSurface("page.chat");
+  const target = await chatSendTarget(userId, ref.value.messageId, ref.value.contactId);
+  if (target?.sentAt) return { ok: false };
+  await reopenProposedEmails(userId, ref.value.messageId, ref.value.contactId, ref.value.actionId);
+  return { ok: true };
 }
 
 /**

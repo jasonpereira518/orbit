@@ -8,6 +8,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, reminders } from "@/db/schema";
+import { chatSendExternalId } from "@/lib/chat-send";
+import { chatSendTarget } from "@/lib/chat-send-target";
 import type { Written } from "@/lib/compose-text";
 import { deleteInteractionForUser, logInteractionForUser } from "@/lib/contact-writes";
 import { noteMessageLeft } from "@/lib/own-words-store";
@@ -23,8 +25,10 @@ import {
   type ClearFollowUpSnapshot,
 } from "@/lib/reminder-writes";
 
-/** The `source` of a logged touch, and how Undo knows the row is one it may delete. */
+/** The `source` of a logged touch. */
 const TOUCH_SOURCE = "follow_up";
+/** A chat draft's email marked as sent is logged as chat's own send, so its answer shows it. */
+const CHAT_SOURCE = "chat_send";
 
 /** What one "Mark as sent" changed, so an Undo can put exactly that back. */
 export type TouchSnapshot = {
@@ -39,7 +43,12 @@ export type TouchSnapshot = {
 export async function completeTouchForUser(
   userId: string,
   contactId: string,
-  { channel, notes, written }: { channel: FollowUpTouchChannel; notes?: string; written?: Written }
+  {
+    channel,
+    notes,
+    written,
+    chatMessageId,
+  }: { channel: FollowUpTouchChannel; notes?: string; written?: Written; chatMessageId?: string }
 ): Promise<{ remindersClosed: number; snapshot: TouchSnapshot }> {
   const db = await getDb();
   // Read before logging overwrites it. No such contact: `logInteractionForUser` refuses below.
@@ -49,6 +58,9 @@ export async function completeTouchForUser(
   });
   // Chat logs "you talked today" with no text, so there is nothing to judge.
   const ownWords = notes ? await noteMessageLeft(userId, notes, written) : false;
+  // Only the email is the answer's draft, and only while nothing has sent or queued it.
+  const chat = channel === "email" && chatMessageId ? await chatSendTarget(userId, chatMessageId, contactId) : null;
+  const claim = chat && !chat.sentAt ? chatSendExternalId(chatMessageId!, contactId) : null;
   // Stamped before the touch is logged, so the card's acted_at never postdates it.
   const at = new Date();
   const logged = await logInteractionForUser(
@@ -56,7 +68,8 @@ export async function completeTouchForUser(
     {
       contactId,
       interactionType: channel,
-      source: TOUCH_SOURCE,
+      source: claim ? CHAT_SOURCE : TOUCH_SOURCE,
+      externalId: claim ?? undefined,
       // Orbit only ever logs a follow-up the user sent, so this is always outbound. Set
       // explicitly rather than left NULL: NULL means "sender unknown" and would push the
       // contact onto the legacy volume fallback in constellation eligibility.
@@ -116,7 +129,7 @@ export async function undoTouchForUser(userId: string, s: TouchSnapshot): Promis
       eq(interactions.id, s.interactionId),
       eq(interactions.userId, userId),
       eq(interactions.contactId, contactId),
-      eq(interactions.source, TOUCH_SOURCE)
+      inArray(interactions.source, [TOUCH_SOURCE, CHAT_SOURCE])
     ),
     columns: { id: true },
   });

@@ -1,12 +1,14 @@
 "use client";
 
-import { AlertTriangle, Check, Copy, Loader2, Mail, UserPlus, X } from "lucide-react";
+import { AlertTriangle, Check, Copy, Loader2, Mail, MessageSquare, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type ComponentProps } from "react";
 
 import { saveChatDraftBlock } from "@/actions/chat";
 import { ChatButton, ChatCard, KindMark, PersonMark, SendEmailButton, SentLine, useCopied } from "@/components/chat/cards/chat-card";
+import { useChatThreadId } from "@/components/chat/chat-thread-context";
 import { PLAIN_FIELD } from "@/components/chat/draft-editor";
-import { GmailSendDialog } from "@/components/chat/gmail-send-dialog";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
@@ -19,6 +21,7 @@ import {
   noteStatusText,
   type DraftParts,
 } from "@/lib/chat-draft-block";
+import { openCompose } from "@/lib/compose-events";
 import { copiedFrom, type ComposeText } from "@/lib/compose-text";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -44,6 +47,9 @@ export function DraftBlock({
   draft,
   streaming,
   messageId,
+  question,
+  sentAt,
+  oneOfSeveral,
   onSaved,
   ...to
 }: {
@@ -52,11 +58,17 @@ export function DraftBlock({
   streaming: boolean;
   /** The saved answer this block lives in. Absent until it is saved: edits wait for it. */
   messageId?: string;
+  /** The question the answer was for: what the composer says the draft is about. */
+  question?: string;
+  /** When this email went to them, or is booked to, as the thread was loaded. */
+  sentAt?: string;
+  /** The answer holds more emails to them, so `sentAt` may be another one's. */
+  oneOfSeveral?: boolean;
   /** Told the text each time a save lands, so the message in memory matches what is stored. */
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
 } & Recipient) {
   if (streaming || !draft.closed) return <DraftPreview draft={draft} to={to} live={streaming} />;
-  return <DraftEditorBlock draft={draft} messageId={messageId} to={to} onSaved={onSaved} />;
+  return <DraftEditorBlock draft={draft} messageId={messageId} question={question} sentAt={sentAt} oneOfSeveral={oneOfSeveral} to={to} onSaved={onSaved} />;
 }
 
 function kindLabel(channel: DraftParts["channel"]) {
@@ -122,11 +134,17 @@ type SaveState = "idle" | "saving" | "saved" | "failed" | "empty";
 function DraftEditorBlock({
   draft,
   messageId,
+  question,
+  sentAt,
+  oneOfSeveral,
   to,
   onSaved,
 }: {
   draft: DraftSegment;
   messageId?: string;
+  question?: string;
+  sentAt?: string;
+  oneOfSeveral?: boolean;
   to: Recipient;
   onSaved?: (index: number, edit: { subject: string; body: string }) => void;
 }) {
@@ -138,10 +156,12 @@ function DraftEditorBlock({
   const [save, setSave] = useState<SaveState>("idle");
   const [copied, flashCopied] = useCopied();
   const [confirmCopy, setConfirmCopy] = useState(false);
-  const [sendOpen, setSendOpen] = useState(false);
-  const [sent, setSent] = useState<{ at: string; maybe: boolean } | null>(null);
-  // The block as the answer wrote it, compared with what is copied or sent (`recordDraftOutcome`).
-  const aiBody = useRef(draft.body);
+  const composeLive = useComposeLive();
+  const threadId = useChatThreadId();
+  const [sent, setSent] = useState<{ at: string; oneOfSeveral?: boolean } | null>(sentAt ? { at: sentAt, oneOfSeveral } : null);
+  // The block as the answer wrote it, or as the composer drafted it again, compared with what is
+  // copied or sent (`recordDraftOutcome`).
+  const aiBody = useRef<string | null>(draft.body);
   /** The text last reported as used. */
   const recorded = useRef<string | null>(null);
 
@@ -248,7 +268,41 @@ function DraftEditorBlock({
     }
   }
 
-  const canSend = email && Boolean(messageId && draft.contactId) && body.trim().length > 0;
+  const bodyMax = email ? DRAFT_MAX_CHARS : LINKEDIN_NOTE_STORE_MAX;
+
+  /** Opens at once with the text on screen. Its save goes along, and may land later or fail. */
+  function openInComposer() {
+    void flush();
+    openCompose({
+      contactId: draft.contactId,
+      channel: draft.channel,
+      stored: { channel: draft.channel, subject, body, aiBody: aiBody.current },
+      about: question,
+      chat: { messageId: messageId!, draft: String(draft.index) },
+      note: !email,
+      returnTo: threadId ? `/chat?thread=${encodeURIComponent(threadId)}` : "/chat",
+      // Saved through this answer's own refs, so it lands there even when the chat has left the page.
+      onKeep: (kept) => {
+        // Stored cut short, it would pass for the whole message. The composer still has all of it.
+        if (Array.from(kept.body).length > bodyMax) return;
+        aiBody.current = kept.aiBody;
+        setSubject(kept.subject);
+        setBody(kept.body);
+        edited(kept.subject, kept.body);
+        void flush();
+      },
+      // The composer has other tabs, and what left from one of those is not this draft.
+      onSent: (at, channel) => {
+        if (channel === draft.channel) setSent({ at });
+      },
+      onUndone: (channel) => {
+        if (channel === draft.channel) setSent(null);
+      },
+    });
+  }
+
+  const canOpen = composeLive && !sent && Boolean(messageId && draft.contactId) && body.trim().length > 0;
+  const opener = { onClick: openInComposer, onPointerEnter: preloadComposer, onFocus: preloadComposer };
   const status =
     save === "saving"
       ? "Saving…"
@@ -294,7 +348,7 @@ function DraftEditorBlock({
         <Textarea
           value={body}
           aria-label={email ? "Message" : "Note"}
-          maxLength={email ? DRAFT_MAX_CHARS : LINKEDIN_NOTE_STORE_MAX}
+          maxLength={bodyMax}
           aria-invalid={!email && note.over ? true : undefined}
           aria-describedby={email ? undefined : `${id}-count`}
           onChange={(e) => {
@@ -344,30 +398,20 @@ function DraftEditorBlock({
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        {canSend && !sent && <SendEmailButton onClick={() => void flush().then(() => setSendOpen(true))} />}
+        {canOpen &&
+          (email ? (
+            <SendEmailButton {...opener} />
+          ) : (
+            <ChatButton {...opener}>
+              <MessageSquare aria-hidden /> Open message
+            </ChatButton>
+          ))}
         <ChatButton onClick={() => void copy()}>
           {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
           {copied ? "Copied" : email ? "Copy email" : "Copy note"}
         </ChatButton>
-        {canSend && sent && <SentLine name={name} maybe={sent.maybe} />}
+        {sent && <SentLine name={name} {...sent} />}
       </div>
-
-      {canSend && (
-        <GmailSendDialog
-          open={sendOpen}
-          onOpenChange={setSendOpen}
-          messageId={messageId!}
-          contactId={draft.contactId!}
-          name={name ?? "them"}
-          body={body}
-          subject={subject}
-          onSent={(at, maybe) => {
-            setSent({ at, maybe });
-            recordUse(current());
-          }}
-          onUndone={() => setSent(null)}
-        />
-      )}
     </DraftCard>
   );
 }

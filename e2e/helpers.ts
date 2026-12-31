@@ -1,5 +1,11 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+type Person = { name: string; email?: string; linkedin?: string; phone?: string; company?: string };
+export type Recorded = { opened: string[]; copied: string[]; blockWindows: boolean; refuseCopy: boolean };
+export type RecordedWindow = Window & { recorded: Recorded };
+
+export const STUB = `http://127.0.0.1:${process.env.E2E_AI_STUB_PORT ?? 3999}`;
+
 /**
  * `next dev` compiles each route on first visit, so an action can land on the server-rendered
  * markup before React attaches and silently do nothing — a click that never navigates, a
@@ -140,4 +146,133 @@ export async function radarOff(page: Page) {
   await radarOn.click();
   // Switching off re-renders the page back to the Turn on screen.
   await expect(turnOn).toBeVisible({ timeout: 90_000 });
+}
+
+/** How many drafts the model has been asked for so far. */
+export const calls = async (page: Page) => ((await (await page.request.get(`${STUB}/calls`)).json()) as { drafts: number }).drafts;
+
+/** Stand-ins for the clipboard and `window.open` that only record what they were given (`recorded`). */
+export async function recordLeaving(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen = { opened: [] as string[], copied: [] as string[], blockWindows: false, refuseCopy: false };
+    Object.assign(window, { recorded: seen });
+    window.open = (url) => {
+      if (seen.blockWindows) return null;
+      seen.opened.push(String(url));
+      return { opener: window } as unknown as Window;
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          if (seen.refuseCopy) throw new Error("denied");
+          seen.copied.push(text);
+        },
+      },
+    });
+  });
+}
+
+export const recorded = (page: Page) => page.evaluate(() => (window as unknown as RecordedWindow).recorded);
+
+/** Every text reported as leaving from here on, as the server is told of it. */
+export function reports(page: Page): { aiText: string | null; finalText: string }[] {
+  const seen: { aiText: string | null; finalText: string }[] = [];
+  page.on("request", (request) => {
+    const data = request.postData();
+    if (data?.includes('"aiText"')) seen.push(...JSON.parse(data));
+  });
+  return seen;
+}
+
+/** Holds every server call that mentions `what`, or whose arguments match it, until the function it returns is called. */
+export async function holdCalls(page: Page, what: string | RegExp): Promise<() => Promise<void>> {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**", async (route) => {
+    const sent = route.request().postData() ?? "";
+    if (typeof what === "string" ? sent.includes(what) : what.test(sent)) await held;
+    await route.continue();
+  });
+  return async () => {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  };
+}
+
+/** Adds someone with the details a case needs, and lands on their page. */
+export async function addPerson(page: Page, person: Person): Promise<void> {
+  await page.goto("/contacts/new");
+  const create = page.getByRole("button", { name: "Add contact", exact: true });
+  const saved = (url: URL) => /^\/contacts\/(?!new$)[^/]+$/.test(url.pathname);
+  await untilHydrated(
+    async () => {
+      // A slow save can land after the check gave up: there is no form left to fill then.
+      if (saved(new URL(page.url()))) return;
+      // LinkedIn first: leaving that field looks the profile up, and the button waits for it.
+      if (person.linkedin) await page.getByLabel("LinkedIn URL").fill(person.linkedin, { timeout: 5_000 });
+      if (person.email) await page.getByLabel("Email", { exact: true }).fill(person.email);
+      if (person.phone) await page.getByLabel("Phone", { exact: true }).fill(person.phone);
+      if (person.company) await page.getByLabel("Company", { exact: true }).fill(person.company);
+      await page.getByLabel("Full name").fill(person.name);
+      await create.click({ timeout: 15_000 });
+    },
+    () => expect(page).toHaveURL(saved, { timeout: 45_000 })
+  );
+  await expect(page.getByRole("heading", { level: 1, name: person.name })).toBeVisible();
+}
+
+/** Someone with every detail, all their own: a shared email or profile makes them the same contact. */
+export const everyDetail = (name: string) => {
+  const slug = name.toLowerCase().replace(" ", ".");
+  const digits = [...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 10_000, 7);
+  return {
+    name,
+    email: `${slug}@example.com`,
+    linkedin: `https://www.linkedin.com/in/${slug.replace(".", "-")}-orbit`,
+    phone: `+1 555 010 ${String(digits).padStart(4, "0")}`,
+  };
+};
+
+export const composer = (page: Page, name: string) => page.getByRole("dialog", { name: `Message ${name}` });
+export const messageIn = (box: Locator) => box.getByRole("textbox", { name: "Message", exact: true });
+export const press = (box: Locator, name: string | RegExp) => box.getByRole("button", { name, exact: typeof name === "string" }).click();
+
+/** Puts text in the box as Cosmo's `type_into` does (voice-engine.tsx): not the person typing. */
+export const typeAsCosmo = (message: Locator, text: string) =>
+  message.evaluate((el: HTMLTextAreaElement, value) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, text);
+
+/** Presses "Message" on the profile until the composer is ready to write in. */
+export async function openComposer(page: Page, name: string): Promise<Locator> {
+  const box = composer(page, name);
+  await untilHydrated(
+    async () => {
+      if (await box.isVisible()) return;
+      await page.getByRole("button", { name: "Message", exact: true }).first().click({ timeout: 5_000 });
+    },
+    () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+  );
+  return box;
+}
+
+/** At 375px: nothing sticks out sideways, every button can be pressed, and the last one can be reached. */
+export async function fitsPhone(page: Page, box: Locator): Promise<void> {
+  await page.setViewportSize({ width: 375, height: 812 });
+  // Its final width, a rem in from each side. On the way there it is wider, and hides what is too wide.
+  await expect.poll(async () => ((await box.boundingBox())?.width ?? 999) <= 343).toBe(true);
+  // Not a one-line field: a long topic scrolls inside it.
+  const wide = await box.evaluate((el) =>
+    [el, ...el.querySelectorAll("*:not(input)")]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" && !e.classList.contains("sr-only") && !e.classList.contains("truncate"))
+      .map((e) => `${e.tagName}.${e.className}`)
+  );
+  expect(wide).toEqual([]);
+  const short = await box.locator("button:visible").evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().height < 44).map((el) => el.textContent));
+  expect(short).toEqual([]);
+  const send = box.getByRole("button", { name: /^(Open in Gmail|Copy and open LinkedIn)$/ });
+  await send.scrollIntoViewIfNeeded();
+  await expect(send).toBeInViewport({ ratio: 1 });
 }

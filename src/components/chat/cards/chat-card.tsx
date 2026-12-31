@@ -5,6 +5,9 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps, type Rea
 
 import { CompanyMark } from "@/components/recruiters/company-chip";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { isScheduledSend } from "@/lib/chat-send";
+import { formatDayTime } from "@/lib/dates";
+import { formatScheduled } from "@/lib/email/schedule-presets";
 import { cn } from "@/lib/utils";
 
 /** The one surface every chat card and panel sits on: the chat's own white, set apart by its border. */
@@ -216,13 +219,19 @@ export function SendEmailButton(props: Omit<ComponentProps<typeof ChatButton>, "
   );
 }
 
-/** What a draft's send button turns into once Gmail took it. */
-export function SentLine({ name, maybe, at }: { name?: string | null; maybe: boolean; at?: string }) {
+/**
+ * What a draft's send button turns into once it has gone, or is booked to. `oneOfSeveral`: the
+ * answer holds more emails to them, and what is on record doesn't say which of them this was.
+ */
+export function SentLine({ name, at, oneOfSeveral = false }: { name?: string | null; at?: string; oneOfSeveral?: boolean }) {
+  const when = at && !Number.isNaN(Date.parse(at)) ? new Date(at) : null;
+  const scheduled = when && isScheduledSend(at!);
   return (
     <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-      <Check className="size-4 text-primary" aria-hidden />
-      {maybe ? "May have been sent — check your Sent folder" : `Sent${name ? ` to ${name}` : ""}`}
-      {!maybe && at ? ` · ${at}` : null}
+      <Check className="size-4 shrink-0 text-primary" aria-hidden />
+      {scheduled
+        ? `${oneOfSeveral ? "An email from this answer is scheduled" : "Scheduled"} for ${formatScheduled(when, new Date()).replace(/^around /, "")}`
+        : `${oneOfSeveral ? "An email from this answer went" : "Sent"}${name ? ` to ${name}` : oneOfSeveral ? " out" : ""}${when ? ` · ${formatDayTime(when)}` : ""}`}
     </p>
   );
 }

@@ -3,17 +3,21 @@
  * (account-scoped keys, TTL, shape validation, storage that throws). Run: npx tsx scripts/smoke-compose-draft.ts
  */
 import {
+  chatRecord,
   clearComposeDraft,
   composeDraftKey,
   COMPOSE_DRAFT_TTL_MS,
   keepHeld,
   readComposeDraft,
   readUnsent,
+  recordOf,
   writeComposeDraft,
   type ComposeDraft,
 } from "../src/lib/compose-draft";
-import { clearTab, hasOwnSubject, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
+import { canUndo, clearTab, hasOwnSubject, holdTo, openTabs, ownerOf, putBack, replaceText, toStored, typeText, undoText, type Held } from "../src/lib/compose-text";
 import { isDeepStrictEqual } from "node:util";
+import { editRequest, type ComposeRequest } from "../src/lib/compose-events";
+import type { PendingSend } from "../src/lib/email/compose";
 import { forgetPreviousAccount } from "../src/lib/local-data-owner";
 
 function check(label: string, ok: boolean, detail?: string) {
@@ -398,6 +402,191 @@ check(
   check("a new message stored before this reads, without the words", open(null).now().tabs.email.now.body === "Mail" && open(null).words() === "");
   local.setItem(general, JSON.stringify({ ...to("gil@x.io"), channel: "email", tabs: { email: text("Mail") }, lender: { email: 5 }, savedAt: Date.now() }));
   check("a malformed person costs only itself", isDeepStrictEqual(readUnsent(local, "u1", null)?.lender, undefined) && open(null).now().tabs.email.now.body === "Mail");
+}
+// A draft from a chat answer: the answer's text is the newest, and it has a record of its own.
+{
+  const U = "u1";
+  const C = "c1";
+  const M = "m1";
+  const chat = { messageId: M, draft: "0" };
+  const ben = { to: ["ben@acme.example.com"], cc: [], bcc: [] };
+  const stored = { channel: "email" as const, subject: "Berlin", body: "Now", aiBody: "First" };
+  const kept = (now: ReturnType<typeof text>): ComposeDraft => ({ ...ben, channel: "sms", tabs: { email: now } });
+  const open = (unsent: ComposeDraft | null, over: { subject?: string; body?: string } = {}) =>
+    openTabs({ channel: "email", unsent, stored: { ...stored, ...over }, draft: false, storedWins: true });
+
+  const { tabs, startedEarlier, shouldDraft } = open(kept(text("Older", "Mine")));
+  const { now } = tabs.email;
+  check("the answer's text opens, with Orbit's own kept to compare", now.body === "Now" && now.aiBody === "First" && !startedEarlier && !shouldDraft);
+  check("an older copy on the device is one Undo away, not on screen", undoText(tabs, "email").tabs.email.now.body === "Older");
+  const same = open(kept(text(" Now\n", "Mine", "First")), { subject: undefined }).tabs.email;
+  check("the same text on the device keeps the device's subject and draft", same.now.subject === "Mine" && same.now.aiBody === "First" && same.undo.length === 0);
+  const redrafted = open(kept(text("Now", "Berlin", "Now"))).tabs.email;
+  check("…also when Orbit wrote it again in the composer", redrafted.now.aiBody === "Now" && redrafted.undo.length === 0);
+  const renamed = open(kept(text("Now", "Mine", "First"))).tabs.email;
+  check("a subject changed in the answer counts as a change", renamed.now.subject === "Berlin" && renamed.undo.at(-1)?.subject === "Mine");
+  const edited = open(kept(text("Older", "Mine")), { subject: undefined }).tabs.email;
+  check("when the answer has no subject of its own, the device's stays", edited.now.body === "Now" && edited.now.subject === "Mine" && hasOwnSubject(edited.now));
+  const first = open(null);
+  check("with nothing on the device it just opens", first.tabs.email.now.body === "Now" && first.tabs.email.undo.length === 0 && !first.startedEarlier);
+
+  const s = memory();
+  writeComposeDraft(s, composeDraftKey(U, C), kept(text("Half written")));
+  writeComposeDraft(s, composeDraftKey(U, chatRecord(C, chat)), kept(text("Chat")));
+  check("a chat draft and a half-written message to the same person are kept apart", readUnsent(s, U, chatRecord(C, chat))!.tabs.email!.body === "Chat" && readUnsent(s, U, C)!.tabs.email!.body === "Half written");
+  check("two drafts in one answer are kept apart", chatRecord(C, { ...chat, draft: "0" }) !== chatRecord(C, { ...chat, draft: "1" }));
+  check("a chat record names the answer, the person and the draft", recordOf({ contactId: C, chat }) === "chat:m1:c1:0");
+  s.setItem("orbit:owner", U);
+  check("signing out clears chat records too", forgetPreviousAccount("other", [s]) && s.length === 1);
+
+  const waiting: PendingSend = {
+    id: "s1", status: "queued", subject: "Berlin", to: ben.to, sendAt: "2026-12-29T09:00:00.000Z", failureKind: null, origin: "chat",
+    chatMessageId: null, bodyText: "Now", scheduledFor: "2026-12-29T09:00:00.000Z", retrying: false, attachments: [], replyKey: null,
+  };
+  check("Edit on a waiting chat email keeps its answer", editRequest(C, { ...waiting, chatMessageId: M }).chat?.messageId === M && editRequest(C, { ...waiting, chatMessageId: null }).chat === undefined);
+  const again = editRequest(C, { ...waiting, origin: "follow_up", replyKey: "copy:s1" });
+  check("…and Edit on any other brings what it always did", again.contactId === C && again.to === ben.to && again.subject === "Berlin" && again.body === "Now" && again.replyTo === "copy:s1" && again.origin === "follow_up" && editRequest(C, waiting).origin === undefined);
+
+  // The email is cancelled by then, so what Edit leaves behind goes where "Message" on their page finds it.
+  // That record may also hold emails set aside for other people, which a window to one person can't show.
+  const ada = { to: ["ada@x.example.com"], cc: ["bo@x.example.com"], bcc: [] };
+  const edit = editRequest(C, { ...waiting, chatMessageId: M });
+  let local = memory();
+  /** A window over the device, as the dialog runs one. */
+  const openWindow = (request: ComposeRequest) => {
+    const record = recordOf(request);
+    const unsent = readUnsent(local, U, record);
+    const own = request.body ? { subject: request.subject!, body: request.body } : null;
+    const fixed = Boolean(request.chat);
+    const { tabs, picks } = openTabs({ channel: "email", unsent, own, stored: request.stored, draft: false, storedWins: fixed });
+    let held: Held = { tabs, picks, people: own || !unsent ? ben : unsent, channel: "email" };
+    const change = (fn: (h: Held) => Held) => (held = keepHeld(local, U, record, held, fixed ? holdTo(held.people, fn(held)) : fn(held)));
+    if (own) change((h) => h);
+    return {
+      change,
+      type: (body: string) => change((h) => ({ ...h, tabs: typeText(h.tabs, "email", { body }) })),
+      undo: () => change((h) => { const back = undoText(h.tabs, "email", h.people, fixed); return { ...h, tabs: back.tabs, people: back.people ?? h.people }; }),
+      offersUndo: () => canUndo(held.tabs.email, fixed),
+      steps: () => held.tabs.email.undo.length,
+      body: () => held.tabs.email.now.body,
+      shows: () => `${held.tabs.email.now.body} > ${[held.people.to, held.people.cc].flat()}`,
+      /** Hands back what Undo on the toast does to the window that is up by then. */
+      send: () => {
+        const sent = { ...held.tabs.email.now, people: held.people };
+        change((h) => ({ ...h, tabs: clearTab(h.tabs, "email"), people: ben }));
+        return (up: { change: typeof change }) => void up.change((h) => ({ ...h, ...putBack(h, "email", sent) }));
+      },
+    };
+  };
+  const message = () => openWindow({ contactId: C });
+  const holding = (draft: ComposeDraft) => writeComposeDraft((local = memory()), composeDraftKey(U, C), draft);
+  const toBen = "ben@acme.example.com";
+  const toAda = "ada@x.example.com,bo@x.example.com";
+
+  check("Edit names no draft, so its text is in the person’s own record", recordOf(edit) === C && recordOf({ contactId: null }) === null);
+  openWindow(edit).type("Changed");
+  check("closed without sending, the edited text is what their ordinary window opens", message().shows() === `Changed > ${toBen}`, message().shows());
+
+  const forAda: ComposeDraft = { ...ada, channel: "email", tabs: { email: text("For Ada", "Hi") } };
+  holding(forAda);
+  const editing = openWindow(edit);
+  check("an email set aside for others is not offered under this person’s address", editing.shows() === `Now > ${toBen}` && !editing.offersUndo());
+  editing.type("Changed");
+  editing.change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  const own = editing.offersUndo();
+  editing.undo();
+  check("…while Undo still steps back through the edits, and stops above it", own && editing.shows() === `Changed > ${toBen}` && !editing.offersUndo());
+  const ordinary = message();
+  ordinary.undo();
+  check("…and the ordinary window still offers it, to its own people", ordinary.shows() === `For Ada > ${toAda}`, ordinary.shows());
+
+  holding(forAda);
+  const sending = openWindow(edit);
+  const takeBack = sending.send();
+  check("once the edit is sent, it is the draft again, to its own people", message().shows() === `For Ada > ${toAda}`, message().shows());
+  takeBack(sending);
+  const after = message();
+  const taken = after.shows();
+  after.undo();
+  check("taken back, the edit is on top and the other one still under it", taken === `Now > ${toBen}` && after.shows() === `For Ada > ${toAda}`, `${taken} / ${after.shows()}`);
+
+  holding({ ...ben, channel: "email", tabs: { email: text("Half written", "Hi") } });
+  const over = openWindow(edit);
+  check("a half-written message to the same person waits under the edit, and isn’t sent as the answer’s", over.shows() === `Now > ${toBen}` && !over.offersUndo());
+  over.send();
+  check("…and is still there once the edit is sent", message().shows() === `Half written > ${toBen}`, message().shows());
+
+  // Sent from the ordinary window just before, and taken back while the chat window is the one that is up.
+  holding(forAda);
+  const undoAda = message().send();
+  const up = openWindow(edit);
+  up.send();
+  undoAda(up);
+  check("an email to others taken back into a chat window doesn’t show there", up.shows() === ` > ${toBen}` && !up.offersUndo(), up.shows());
+  check("…and keeps its own people", message().shows() === `For Ada > ${toAda}`, message().shows());
+
+  // Undo in a chat window tells the answer what it stepped to, so what it left may have no other copy.
+  const older = text("Older, mine", "Berlin", "Draft one");
+  const oldest = text("Oldest, mine", "Berlin", "Draft zero");
+  const answer = (body: string, aiBody: string): ComposeRequest => ({ contactId: C, chat, stored: { channel: "email", subject: "Berlin", body, aiBody } });
+  const chatHolding = (email: NonNullable<ComposeDraft["tabs"]["email"]>) =>
+    writeComposeDraft((local = memory()), composeDraftKey(U, chatRecord(C, chat)), { ...ben, channel: "email", tabs: { email } });
+  const onDevice = (record: string) => {
+    const bodies: string[] = [];
+    for (let at = readUnsent(local, U, record)?.tabs.email; at; at = at.typed) bodies.push(at.body);
+    return bodies.sort().join(", ");
+  };
+  const three = "Newer, mine, Older, mine, Oldest, mine";
+  // After a reload the answer passes the text it saved as Orbit's too: it can't tell whose it is.
+  for (const [when, aiBody] of [["", "Draft one"], [", also after a reload", "Newer, mine"]]) {
+    chatHolding(older);
+    const two = openWindow(answer("Newer, mine", aiBody));
+    two.undo();
+    check(`Undo to the device’s copy leaves the answer’s text on the device${when}`, two.body() === "Older, mine" && onDevice(chatRecord(C, chat)) === "Newer, mine, Older, mine", onDevice(chatRecord(C, chat)));
+    two.undo();
+    check(`…and a second Undo brings it back${when}`, two.body() === "Newer, mine");
+
+    chatHolding({ ...older, typed: oldest });
+    let up = openWindow(answer("Newer, mine", aiBody));
+    const line = up.steps();
+    const seen = Array.from({ length: 7 }, () => {
+      up.undo();
+      const at = `${up.body()}: ${up.steps() === line && onDevice(chatRecord(C, chat)) === three}`;
+      // Closed there, once the answer has been told.
+      up = openWindow(answer(up.body(), up.body()));
+      return at;
+    });
+    check(`three texts go round and none is ever lost, however often it is pressed${when}`, isDeepStrictEqual(seen, [0, 1, 2, 3, 4, 5, 6].map((i) => `${["Older", "Oldest", "Newer"][i % 3]}, mine: true`)), seen.join(" | "));
+  }
+  // The answer folds blank lines when it saves, so its copy of one text differs from the device's.
+  chatHolding(text("One\n\n\nTwo", "Berlin", "Draft one"));
+  const tidied = Array.from({ length: 4 }, () => {
+    const again = openWindow(answer("One\n\nTwo", "One\n\nTwo"));
+    again.undo();
+    return `${again.body() === "One\n\n\nTwo"} ${again.steps()}`;
+  });
+  check("opening over the same text again and again adds no steps", isDeepStrictEqual(tidied, Array(4).fill("true 1")), tidied.join(" | "));
+  chatHolding({ ...older, typed: oldest });
+  openWindow(answer("Newer, mine", "Newer, mine")).type("Newest, mine");
+  check("typing over the answer’s text costs none of what was under it", onDevice(chatRecord(C, chat)) === "Newest, mine, Older, mine, Oldest, mine", onDevice(chatRecord(C, chat)));
+  local = memory();
+  openWindow(answer("Newer, mine", "Newer, mine")).change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  const shorter = openWindow(answer("Shorter", "Shorter"));
+  shorter.undo();
+  check("text a reloaded answer brought outlives the change Orbit made to it", shorter.body() === "Newer, mine", shorter.body());
+
+  holding(forAda);
+  const edits = openWindow(edit);
+  edits.type("Changed");
+  edits.change((h) => ({ ...h, tabs: replaceText(h.tabs, "email", { body: "Shorter" }) }));
+  edits.type("Shorter, mine");
+  const went = Array.from({ length: 5 }, () => (edits.undo(), `${edits.shows()} ${edits.steps()}`));
+  check("going round never reaches an email for others, or adds steps", isDeepStrictEqual(went, [0, 1, 2, 3, 4].map((i) => `${i % 2 ? "Shorter, mine" : "Changed"} > ${toBen} 2`)), went.join(" | "));
+
+  holding({ ...ben, channel: "email", tabs: { email: { ...older, typed: oldest } } });
+  const plain = message();
+  plain.undo();
+  check("in the ordinary window Undo is still one way, on the device too", plain.body() === "Oldest, mine" && plain.steps() === 0 && onDevice(C) === "Oldest, mine", onDevice(C));
 }
 // A different account signing in on the same browser (src/lib/local-data-owner.ts).
 {

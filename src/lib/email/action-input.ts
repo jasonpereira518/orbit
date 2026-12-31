@@ -1,8 +1,9 @@
 /**
  * The input boundary of the Server Actions that send mail or save a draft that will be sent:
  * Compose (`src/actions/email-compose.ts`), Send from chat (`src/actions/chat-send.ts`), a chat
- * draft block's edit (`saveChatDraftBlock` in `src/actions/chat.ts`) and the approval of a draft
- * an agent wrote (`src/actions/agent-sends.ts`).
+ * draft block's edit (`saveChatDraftBlock` in `src/actions/chat.ts`), a proposed email's
+ * (`saveProposedEmail` in `src/actions/chat-actions.ts`) and the approval of a draft an agent
+ * wrote (`src/actions/agent-sends.ts`).
  *
  * A Server Action is a public POST endpoint, so its arguments are whatever got posted. These
  * schemas are the SHAPE gate `parseInput(schema, …)` runs before an action does anything: the
@@ -15,7 +16,7 @@
  * `MAX_RECIPIENTS`), subject and body through `cleanMessage` and their caps ("That subject is
  * too long"), attachments through `verifyAttachmentRefs` (at most `MAX_ATTACHMENTS`, the user's
  * own uploads), a reply key through `resolveReplyTarget`, a chat send's recipient comes from the
- * contact record and never from the client, and an agent draft's recipient is the one on the
+ * contact record and never from the client (from the composer, To is only checked against it), and an agent draft's recipient is the one on the
  * stored draft. Ceilings here sit well above those caps, so only what no screen produces gets
  * the generic refusal.
  *
@@ -71,6 +72,8 @@ export const composeSendInputSchema = z
     /** The only origins a client may ask for; the rest are set server-side. */
     origin: z.enum(["compose", "follow_up"]).optional(),
     written: writtenInputSchema,
+    /** A draft from a chat answer: which answer. The server checks the rest against it. */
+    chat: z.object({ messageId: lookupId }).strict().optional(),
   })
   .strict();
 
@@ -79,6 +82,8 @@ export const composeDraftInputSchema = z
   .object({
     contactId: lookupId,
     channel: z.enum(COMPOSE_CHANNELS),
+    /** On LinkedIn, a connection note instead of a message. */
+    note: z.boolean().optional(),
     /** The opener's reason, a hint to the drafter. */
     about: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
     /** What the person typed. Only its first line, cut to 140 characters, is used (`normalizePurpose`). */
@@ -100,7 +105,7 @@ export const composeDraftInputSchema = z
 /** `getVoiceMessages`: the messages one draft was modelled on. */
 export const voiceMessageIdsSchema = z.array(z.string().uuid()).min(1).max(3);
 
-/** `sendChatDraftViaGmail`: which draft, for whom, and the address the dialog showed. */
+/** `sendChatDraftViaGmail`: which draft, for whom, and the address `getChatSendContext` gave. */
 export const chatSendInputSchema = z
   .object({
     messageId: lookupId,
@@ -112,13 +117,19 @@ export const chatSendInputSchema = z
   })
   .strict();
 
-/** `saveChatDraftBlock`: the edited text of one draft block in a saved answer. */
+/** `saveChatDraftBlock` and `saveProposedEmail`: the edited text of one draft in a saved answer. */
 export const chatDraftBlockEditSchema = z
   .object({
     subject: subject.optional(),
     body,
   })
   .strict();
+
+/** `saveProposedEmail`: which proposal, on which answer. */
+export const proposedEmailRefSchema = z.object({ messageId: z.string().uuid(), actionId: lookupId }).strict();
+
+/** `reopenProposedEmail`: which proposal, and to whom, as its send is recorded. */
+export const proposedEmailReopenSchema = proposedEmailRefSchema.extend({ contactId: z.string().uuid() });
 
 /** Which draft block in the answer; an answer holds a handful. */
 export const chatDraftBlockIndexSchema = z.number().int().min(0).max(1_000);

@@ -21,7 +21,9 @@ import { getDb } from "../src/db";
 import { chatMessages, chatThreads, contacts, interactions, reminders } from "../src/db/schema";
 import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink } from "../src/lib/tools/chat-proposals";
-import { commitProposedAction, dismissProposedAction } from "../src/actions/chat-actions";
+import { commitProposedAction, dismissProposedAction, reopenProposedEmail, saveProposedEmail } from "../src/actions/chat-actions";
+import { inTurn, sleep } from "../src/lib/async";
+import { DRAFT_MAX_CHARS } from "../src/lib/chat-draft";
 import { shortDayLabel, ymdInZone } from "../src/lib/reminder-due-bucket";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 
@@ -235,6 +237,75 @@ async function main() {
     check("the commit fails rather than throwing uncaught", res.ok === false);
     const row = await db2.query.chatMessages.findFirst({ where: eq(chatMessages.id, msg!.id) });
     check("the claim is released back to proposed, so a retry is possible", row?.proposedActions?.[0]?.status === "proposed");
+  }
+
+  console.log("an email worked on in the composer is kept on its card");
+  {
+    const seedEmail = async () => {
+      const { messageId: m, contactId, actions } = await seedMessage((cid) => [
+        ["draft_email", { contactId: cid, subject: "Coffee in May", body: "First words" }],
+        ["create_reminder", { title: "Not an email" }],
+      ]);
+      const [a, reminder] = actions.map((x) => x.id) as [string, string];
+      const stored = async (id = a) =>
+        (await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, m) }))!.proposedActions!.find((x) => x.id === id)!;
+      const save = (body: string, subject = "Coffee in June") => saveProposedEmail(m, a, { subject, body });
+      return { m, a, reminder, storedAction: stored, save, reopen: () => reopenProposedEmail(m, a, contactId) };
+    };
+
+    const { m, a, reminder, storedAction, save, reopen } = await seedEmail();
+    const saved = await save("New words");
+    check(
+      "an edited email is kept on its card, and its summary quotes the new words",
+      saved.saved && saved.action.args.input.body === "New words" && saved.action.preview.includes("New words") && saved.action.edited === true,
+      JSON.stringify(saved)
+    );
+    check("the summary still names the person", saved.saved && saved.action.preview.startsWith("Email Ada Lovelace: "), JSON.stringify(saved));
+    check("a spoken send would use the edited words", (await storedAction()).args.input.body === "New words");
+    check("and the edited subject", (await storedAction()).args.input.subject === "Coffee in June");
+    await save("New words", " ");
+    check("a cleared subject is left out, so the first one doesn't come back", !("subject" in (await storedAction()).args.input), JSON.stringify(await storedAction()));
+    check("a blank email is not stored", !(await save("  ")).saved && (await storedAction()).args.input.body === "New words");
+
+    await commitProposedAction(m, a);
+    const [theirThread] = await db.insert(chatThreads).values({ userId: "someone-else" }).returning();
+    const theirs = cards([["draft_email", { contactId: "00000000-0000-4000-8000-000000000001", body: "Their words" }]], {
+      contacts: new Map([["00000000-0000-4000-8000-000000000001", "Someone Else"]]),
+    });
+    const [theirMsg] = await db
+      .insert(chatMessages)
+      .values({ threadId: theirThread!.id, userId: "someone-else", role: "assistant", content: "x", proposedActions: theirs })
+      .returning();
+    const refused = [await save("Too late"), await saveProposedEmail(m, reminder, { body: "Not mine" }), await saveProposedEmail(theirMsg!.id, theirs[0]!.id, { body: "Not mine" })];
+    check("a card already done, another tool's card, and someone else's message are not touched", refused.every((r) => r.saved === false));
+    const theirRow = await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, theirMsg!.id) });
+    check(
+      "nothing of what was refused is stored",
+      (await storedAction()).args.input.body === "New words" && !("body" in (await storedAction(reminder)).args.input) && theirRow?.proposedActions?.[0]?.args.input.body === "Their words"
+    );
+
+    await commitProposedAction(m, reminder);
+    check("a sent email taken back is proposed again", (await reopen()).ok && (await storedAction()).status === "proposed");
+    check("with the words it was sent with", (await storedAction()).args.input.body === "New words" && (await storedAction()).edited === true);
+    check("a done reminder in the same answer isn't", (await storedAction(reminder)).status === "done");
+
+    const full = await seedEmail();
+    check(
+      "the longest email the card sends to be saved is the longest that is",
+      (await full.save("x".repeat(DRAFT_MAX_CHARS))).saved && !(await full.save("x".repeat(DRAFT_MAX_CHARS + 1))).saved
+    );
+
+    // What the card does with the composer's last edit and its "sent", which come in the same
+    // moment. Side by side, a save that is slower on its way finds the card already done, and
+    // the edit is lost.
+    const last = await seedEmail();
+    const inOrder = inTurn();
+    const slowSave = () => sleep(50).then(() => last.save("Last words"));
+    const [kept, sent] = await Promise.all([inOrder(slowSave), inOrder(() => commitProposedAction(last.m, last.a))]);
+    const both = await last.storedAction();
+    check("the last edit and the send, in the same moment, both land", kept.saved && sent.ok && both.args.input.body === "Last words" && both.status === "done", JSON.stringify({ kept, sent, both }));
+    const [failed, after] = await Promise.allSettled([inOrder(() => Promise.reject(new Error("offline"))), inOrder(last.reopen)]);
+    check("a call that fails doesn't stop the one after it", failed.status === "rejected" && after.status === "fulfilled" && after.value.ok, JSON.stringify(after));
   }
 
   if (failures) {

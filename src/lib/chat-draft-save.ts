@@ -3,6 +3,8 @@ import { getDb } from "@/db";
 import { chatMessages, contacts, type ChatRecommendation } from "@/db/schema";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import { draftBlocksIn, replaceDraftBlock } from "@/lib/chat-draft-block";
+import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
+import { SCOPE_KINDS, type ProposalScope } from "@/lib/tools/chat-write-kit";
 
 /**
  * Keep the draft a person is working on, on the answer it belongs to, so it survives a reload.
@@ -102,4 +104,66 @@ export async function saveDraftBlockEdit(
     if (updated.length === 0) return { saved: false };
   }
   return { saved: true, subject: after.subject, body: after.body };
+}
+
+/**
+ * Keep an edit to an email chat proposed (`draft_email`), on the card that proposed it: the
+ * stored input is what a reload, a spoken "send it" and the card's own sentence all read. Only
+ * while it is still waiting, and only text the tool itself would take (`parseWriteInput`), so
+ * nothing is stored cut short.
+ *
+ * Guarded like a proposed action's claim, so a save that meets a commit is refused, not merged.
+ */
+export async function saveProposedEmailEdit(
+  userId: string,
+  messageId: string,
+  actionId: string,
+  edit: { subject?: string; body: string }
+): Promise<{ saved: false } | { saved: true; action: StoredProposedAction }> {
+  if (!edit.body.trim()) return { saved: false };
+  // Loaded on demand: the ask bar puts this module in every page's server-action graph, and the
+  // catalog of chat writes is heavy.
+  const { chatWriteNamed, parseWriteInput } = await import("@/lib/tools/chat-writes");
+  const db = await getDb();
+  const row = await db.query.chatMessages.findFirst({
+    where: and(eq(chatMessages.id, messageId), eq(chatMessages.userId, userId), eq(chatMessages.role, "assistant")),
+    columns: { proposedActions: true },
+  });
+  const actions = row?.proposedActions ?? [];
+  const index = actions.findIndex((a) => a.id === actionId);
+  const current = actions[index];
+  const write = chatWriteNamed("draft_email");
+  if (!write || current?.args.tool !== write.name || current.status !== "proposed") return { saved: false };
+
+  // The tool takes no blank subject. Left out, a cleared one doesn't come back as the first proposed.
+  const { subject: _proposed, ...rest } = current.args.input;
+  const input = parseWriteInput(write, { ...rest, body: edit.body, ...(edit.subject?.trim() && { subject: edit.subject }) });
+  if (!input) return { saved: false };
+  const contact = await db.query.contacts.findFirst({
+    where: and(eq(contacts.id, input.contactId as string), eq(contacts.userId, userId)),
+    columns: { id: true, fullName: true },
+  });
+  const scope = {
+    ...Object.fromEntries(SCOPE_KINDS.map((kind) => [kind, new Map()])),
+    contacts: new Map(contact ? [[contact.id, contact.fullName]] : []),
+  } as unknown as ProposalScope;
+  const action: StoredProposedAction = {
+    ...current,
+    args: { ...current.args, input },
+    preview: write.preview(input, scope),
+    edited: true,
+  };
+
+  const updated = await db
+    .update(chatMessages)
+    .set({ proposedActions: actions.with(index, action) })
+    .where(
+      and(
+        eq(chatMessages.id, messageId),
+        eq(chatMessages.userId, userId),
+        sql`${chatMessages.proposedActions} = ${JSON.stringify(actions)}::jsonb`
+      )
+    )
+    .returning(); // bare: a field selector breaks over the Db union
+  return updated.length ? { saved: true, action } : { saved: false };
 }

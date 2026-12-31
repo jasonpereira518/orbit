@@ -975,9 +975,13 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
         setVoiceCall({ muted });
       },
       settleCard: (next) => {
+        const before = getVoiceCall().cards.find((c) => c.action.id === next.id)?.action.status;
         setVoiceCall({
           cards: getVoiceCall().cards.map((c) => (c.action.id === next.id ? { ...c, action: next } : c)),
         });
+        // Waiting still, or again: an email was edited, or taken back. Nothing was decided. Nor is
+        // there news in the status it had: a last edit can be saved after the email went.
+        if (next.status === "proposed" || next.status === before) return;
         const verb = next.status === "done" ? "confirmed and saved" : next.status === "undone" ? "undid" : next.status;
         const note = `The user ${verb} the change: ${next.preview}`;
         const controls = voiceControls.current;

@@ -44,10 +44,11 @@ function normalizeSubject(raw: unknown): string {
   return (raw.trim().split(/\r?\n/)[0] ?? "").replace(/^subject:\s*/i, "").trim().slice(0, 200);
 }
 
-/** Which house format a follow-up follows: the person knows the sender, so warm. */
-export function followUpKind(channel?: "email" | "linkedin" | "sms"): MessageKind {
+/** Which house format a follow-up follows: the person knows the sender, so warm. `note`: on LinkedIn, a connection note. */
+export function followUpKind(channel?: "email" | "linkedin" | "sms", note?: boolean): MessageKind {
   if (channel === "email") return "email_warm";
   if (channel === "sms") return "sms";
+  if (channel === "linkedin" && note) return "linkedin_note";
   // LinkedIn, or no channel named (copied into a DM or a text): a short direct message.
   return "linkedin_dm";
 }
@@ -261,6 +262,7 @@ type DraftInput = {
   userGoals: string[];
   reminderBlock?: string | null;
   channel?: "email" | "linkedin" | "sms";
+  note?: boolean;
   intent?: string | null;
   /** A verbatim override: when given, the draft serves it and returns it unchanged. */
   purpose?: string | null;
@@ -321,13 +323,14 @@ async function prepareDraft(input: DraftInput, said = ""): Promise<PreparedDraft
   const givenPurpose = normalizePurpose(input.purpose);
   const senderBlock = senderProfileBlock(senderBio);
 
+  const kind = followUpKind(channel, input.note);
   const channelLabel =
     channel === "email"
       ? "email"
       : channel === "sms"
         ? "SMS / text message"
         : channel === "linkedin"
-          ? "LinkedIn DM"
+          ? kind === "linkedin_note" ? "LinkedIn connection note" : "LinkedIn DM"
           : "LinkedIn DM, text, or short email";
 
   const intentBlock = input.intent?.trim()
@@ -354,7 +357,6 @@ async function prepareDraft(input: DraftInput, said = ""): Promise<PreparedDraft
     }
   }
 
-  const kind = followUpKind(channel);
   const email = kind === "email_warm";
   const habits = habitsOf(examples, to);
   // Real free times for a meeting ask, email only (a DM asks loosely).
@@ -555,6 +557,7 @@ export async function generateFollowUpDraft(
     purpose?: string | null;
     intent?: string | null;
     channel?: "email" | "linkedin" | "sms";
+    note?: boolean;
     reuse?: boolean;
     meter?: "draft" | "compose";
     revise?: Revise | null;
@@ -598,6 +601,7 @@ export async function generateFollowUpDraft(
     purpose: options?.purpose,
     intent: options?.intent,
     channel: options?.channel,
+    note: options?.note,
     reuse: options?.reuse,
     meter: options?.meter,
     revise: options?.revise,
@@ -611,6 +615,7 @@ export async function generateContactFollowUpDraft(
   userGoals: string[] = [],
   options?: {
     channel?: "email" | "linkedin" | "sms";
+    note?: boolean;
     intent?: string | null;
     purpose?: string | null;
     reuse?: boolean;
@@ -636,6 +641,7 @@ export async function generateContactFollowUpDraft(
     userGoals,
     reminderBlock: "Reminder: Warm follow-up from contact profile",
     channel: options?.channel,
+    note: options?.note,
     intent: options?.intent,
     purpose: options?.purpose,
     reuse: options?.reuse,

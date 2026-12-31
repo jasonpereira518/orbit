@@ -3,12 +3,12 @@
 import { AlertTriangle, Clock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { dismissFailedSendAction, retryFailedSendAction } from "@/actions/email-compose";
+import { dismissFailedSendAction, listContactPendingSendsAction, retryFailedSendAction } from "@/actions/email-compose";
 import { cancelEmailSendAction } from "@/actions/email-sends";
 import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { useHiddenSurfaces } from "@/components/layout/hidden-surfaces";
 import { Button } from "@/components/ui/button";
-import { openCompose } from "@/lib/compose-events";
+import { editRequest, openCompose } from "@/lib/compose-events";
 import type { PendingSend } from "@/lib/email/compose";
 import { formatScheduled } from "@/lib/email/schedule-presets";
 import { friendlyError } from "@/lib/errors";
@@ -67,17 +67,12 @@ export function PendingSends({
                   ? `Scheduled ${formatScheduled(new Date(s.scheduledFor), new Date())}`
                   : "Waiting to send";
         const files = s.attachments.length ? ` · ${s.attachments.length} ${s.attachments.length === 1 ? "file" : "files"}` : "";
-        const reopen = () =>
-          openCompose({
-            contactId,
-            to: s.to,
-            subject: s.subject,
-            body: s.bodyText,
-            attachments: s.attachments,
-            replyTo: s.replyKey ?? undefined,
-            // Still a follow-up, so sending it closes what it was written to close.
-            origin: s.origin === "follow_up" ? "follow_up" : undefined,
-          });
+        // The chat it came from can be deleted after this page read the list. Asked before the email
+        // is taken off its schedule, so a call that fails leaves it there.
+        const fresh = async () => (await listContactPendingSendsAction(contactId)).find((r) => r.id === s.id) ?? s;
+        // A send tied to its answer needs chat. Hidden, the email opens as an ordinary message.
+        const reopen = (now: PendingSend) =>
+          openCompose(editRequest(contactId, hidden.has("page.chat") ? { ...now, chatMessageId: null } : now));
         return (
           <div key={s.id} className="flex flex-wrap items-center gap-2 text-sm">
             {failed ? (
@@ -100,9 +95,10 @@ export function PendingSends({
                   disabled={pending}
                   onClick={() =>
                     act(async () => {
-                      // Take it off the schedule first: two copies must never be possible.
+                      const now = await fresh();
+                      // Off the schedule before it opens: two copies must never be possible.
                       const { result } = await cancelEmailSendAction(s.id, true);
-                      if (result === "canceled") reopen();
+                      if (result === "canceled") reopen(now);
                       else toast.message(result === "maybe_sent" ? TOAST_COPY.mayHaveSent : "Already sent");
                     })
                   }
@@ -157,8 +153,9 @@ export function PendingSends({
                   disabled={pending}
                   onClick={() =>
                     act(async () => {
+                      const now = await fresh();
                       await dismissFailedSendAction(s.id);
-                      reopen();
+                      reopen(now);
                     })
                   }
                 >

@@ -235,7 +235,7 @@ export async function cancelEmailSend(
   opts: { forEdit?: boolean } = {}
 ): Promise<CancelResult> {
   const db = await getDb();
-  const canceled = await db
+  const [canceled] = await db
     .update(emailSends)
     .set({ status: "canceled", updatedAt: new Date() })
     .where(
@@ -247,7 +247,12 @@ export async function cancelEmailSend(
       )
     )
     .returning();
-  if (canceled.length) return canceled[0].failureKind === "ambiguous" ? "maybe_sent" : "canceled";
+  if (canceled) {
+    await originHooks(canceled.origin)
+      .onCanceled?.(canceled)
+      .catch((err) => reportError(err, { where: `email.on-canceled.${canceled.origin}`, userId }));
+    return canceled.failureKind === "ambiguous" ? "maybe_sent" : "canceled";
+  }
   const existing = await db.query.emailSends.findFirst({
     where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
     columns: { status: true, failureKind: true },

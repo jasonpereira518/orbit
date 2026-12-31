@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
+  chatMessages,
   contactIdentities,
   contacts,
   emailSends,
@@ -10,7 +11,8 @@ import {
   type EmailOrigin,
 } from "@/db/schema";
 import { cleanMessage, DRAFT_MAX_CHARS } from "@/lib/chat-draft";
-import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND } from "@/lib/chat-send";
+import { DEFAULT_SEND_SUBJECT, SEND_SUBJECT_MAX, TOO_LONG_TO_SEND, chatSendExternalId } from "@/lib/chat-send";
+import { chatSendTarget } from "@/lib/chat-send-target";
 import { hasBlobTokenInEnv } from "@/lib/contact-avatar";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import type { ComposeChannel, Written } from "@/lib/compose-text";
@@ -207,6 +209,8 @@ export type ComposeInput = {
   origin?: "compose" | "follow_up";
   /** How the body was written. Omitted = nobody can say, so it never counts as their own words. */
   written?: Written;
+  /** A draft from this chat answer, for `contactId`. It is held to that answer's own checks. */
+  chat?: { messageId: string };
 };
 
 export type ComposeResult =
@@ -214,7 +218,7 @@ export type ComposeResult =
   | {
       ok: false;
       /** `invalid_input`: the action's shape gate refused the request before anything ran. */
-      reason: EnqueueRefusal | "empty_body" | "too_long" | "not_retryable" | "reply_gone" | "invalid_input";
+      reason: EnqueueRefusal | "empty_body" | "too_long" | "not_retryable" | "reply_gone" | "invalid_input" | "chat_refused";
       message: string;
     };
 
@@ -246,6 +250,27 @@ async function followUpName(userId: string, contactId: string | null, to: string
   return recipients.to.some((a) => emails.includes(a)) ? contact.preferredName || contact.fullName : null;
 }
 
+const CHAT_ALREADY_SENT = "This was already sent to them, or is on its way";
+
+/** Why this draft from chat may not be queued, or null when it may. */
+async function chatRefusal(userId: string, input: ComposeInput, messageId: string): Promise<string | null> {
+  if (input.to.length !== 1 || input.cc.length || input.bcc.length) {
+    return "A draft from chat only goes to the person it was written for";
+  }
+  const target = input.contactId ? await chatSendTarget(userId, messageId, input.contactId) : null;
+  if (!target) return "That answer isn’t available any more — copy your message and send it from their page";
+  const emails = await contactAddresses(userId, target.id, target.email);
+  if (!emails.includes(input.to[0].trim().toLowerCase())) {
+    return "Their email address changed since you opened this — close it and open the draft again";
+  }
+  if (target.sentAt) return CHAT_ALREADY_SENT;
+  // A draft Orbit Voice proposed obeys the voice kill switch. Loaded lazily: the voice session
+  // module stays out of the static graph of whatever sends mail.
+  const { guardVoiceProposal } = await import("@/lib/voice/sessions");
+  await guardVoiceProposal(userId, messageId);
+  return null;
+}
+
 /** Queue a composed email: cleaned, signed, sent after the undo window. */
 export async function sendComposed(userId: string, input: ComposeInput): Promise<ComposeResult> {
   const body = cleanMessage(input.body);
@@ -261,6 +286,11 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
   if (input.scheduledFor) {
     sendAt = new Date(input.scheduledFor);
     if (Number.isNaN(sendAt.getTime())) return { ok: false, reason: "bad_schedule", message: ENQUEUE_COPY.bad_schedule };
+  }
+  const { chat } = input;
+  if (chat) {
+    const message = await chatRefusal(userId, input, chat.messageId);
+    if (message) return { ok: false, reason: "chat_refused", message };
   }
   let reply: ResolvedReply | null = null;
   if (input.replyTo) {
@@ -284,7 +314,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     }
   }
   const { signature } = await loadEmailSettings(userId);
-  const followUp = input.origin === "follow_up" ? await followUpName(userId, input.contactId, input.to) : null;
+  const followUp = !chat && input.origin === "follow_up" ? await followUpName(userId, input.contactId, input.to) : null;
   // Asked while it is known how this was written, and never worth losing the send over.
   const ownWords = await wroteThis(userId, body, input.written).catch((err) => {
     reportError(err, { where: "email.own-words", userId, level: "warning" });
@@ -294,14 +324,20 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     to: input.to,
     cc: input.cc,
     bcc: input.bcc,
-    subject: reply ? replySubject(reply.subject) : subject || (followUp ? `Following up · ${followUp}` : ""),
+    subject: reply
+      ? replySubject(reply.subject)
+      : subject || (chat ? DEFAULT_SEND_SUBJECT : followUp ? `Following up · ${followUp}` : ""),
     bodyText: appendSignature(body, signature),
     inReplyToRfcId: reply?.rfcMessageId ?? null,
     inReplyToSendId: reply?.inReplyToSendId ?? null,
     threadId,
     fromName: input.fromName,
-    origin: followUp ? "follow_up" : "compose",
-    originRef: input.contactId,
+    origin: chat ? "chat" : followUp ? "follow_up" : "compose",
+    originRef: chat ? chat.messageId : input.contactId,
+    // Keyed as chat's own send is, so neither path can mail the same draft to them twice.
+    ...(chat && input.contactId
+      ? { idempotencyKey: chatSendExternalId(chat.messageId, input.contactId), contactIds: [input.contactId] }
+      : {}),
     aboutContactId: input.contactId,
     provider: input.provider,
     delayMs: UNDO_DELAY_MS,
@@ -309,7 +345,9 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     attachments: refs,
     ownWords,
   });
-  if (!queued.ok) return queued;
+  if (!queued.ok) {
+    return chat && queued.reason === "duplicate" ? { ok: false, reason: "chat_refused", message: CHAT_ALREADY_SENT } : queued;
+  }
   return { ok: true, sendId: queued.id, sendAt: queued.sendAt.toISOString(), to: queued.to, scheduled: Boolean(sendAt) };
 }
 
@@ -321,6 +359,8 @@ export type PendingSend = {
   sendAt: string;
   failureKind: EmailFailureKind | null;
   origin: EmailOrigin;
+  /** The chat answer this was drafted in, while there still is one. */
+  chatMessageId: string | null;
   bodyText: string;
   /** Set when this is a scheduled send (P4), not one waiting out its undo window or for a retry. */
   scheduledFor: string | null;
@@ -359,6 +399,15 @@ export async function listContactPendingSends(userId: string, contactId: string)
     )
     .orderBy(desc(emailSends.createdAt))
     .limit(10);
+  // An answer can be gone before its email is (a temporary chat is, once left), and a send tied to
+  // one that is gone is refused.
+  const answerIds = rows.flatMap((r) => (r.origin === "chat" && isUuid(r.originRef) ? [r.originRef] : []));
+  const answers = answerIds.length
+    ? await db.query.chatMessages.findMany({
+        where: and(eq(chatMessages.userId, userId), inArray(chatMessages.id, answerIds)),
+        columns: { id: true },
+      })
+    : [];
   return rows.map((r) => ({
     id: r.id,
     status: r.status as PendingSend["status"],
@@ -367,6 +416,7 @@ export async function listContactPendingSends(userId: string, contactId: string)
     sendAt: r.sendAt.toISOString(),
     failureKind: r.failureKind,
     origin: r.origin,
+    chatMessageId: answers.find((a) => a.id === r.originRef)?.id ?? null,
     bodyText: r.bodyText,
     scheduledFor:
       r.status === "queued" && r.attempts === 0 && r.sendAt.getTime() > r.createdAt.getTime() + UNDO_DELAY_MS + 5_000

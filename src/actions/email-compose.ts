@@ -53,6 +53,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
   }
   const input = parsed.value;
   const userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
+  if (input.chat) await requireUserForSurface("page.chat");
   const profile = await getCurrentUserProfile().catch(() => null);
   const result = await sendComposed(userId, {
     to: input.to,
@@ -69,6 +70,7 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
     replyTo: input.replyTo,
     origin: input.origin,
     written: input.written,
+    chat: input.chat,
   });
   // A scheduled send is the drain's to deliver; after() would sleep until then inside this action.
   if (result.ok && !result.scheduled) scheduleDispatch(result.sendId, new Date(result.sendAt));
@@ -84,6 +86,7 @@ type ComposeDraftResult = { ok: true; subject: string; body: string; purpose: st
 export async function draftComposeWithAi(rawInput: {
   contactId: string;
   channel: ComposeChannel;
+  note?: boolean;
   about?: string;
   purpose?: string;
   reminderId?: string;
@@ -96,7 +99,7 @@ export async function draftComposeWithAi(rawInput: {
     const refused: ComposeDraftResult = { ok: false, message: parsed.error };
     return refused;
   }
-  const { contactId, channel, about, purpose, reminderId, reuse, revise } = parsed.value;
+  const { contactId, channel, note, about, purpose, reminderId, reuse, revise } = parsed.value;
   const userId = await requireUserForReleasedSurface(COMPOSE_SURFACE_KEY);
   try {
     const [goals, writingInstructions] = await Promise.all([
@@ -105,7 +108,7 @@ export async function draftComposeWithAi(rawInput: {
     ]);
     // Learn how they write from their sent mail, or again once that is old, after the draft is on its way.
     deferStyleProfileBuild(userId);
-    const options = { channel, intent: about, purpose, reuse, revise, meter: "compose", writingInstructions } as const;
+    const options = { channel, note, intent: about, purpose, reuse, revise, meter: "compose", writingInstructions } as const;
     const draft = reminderId
       ? await generateFollowUpDraft(userId, reminderId, goals, { ...options, contactId })
       : await generateContactFollowUpDraft(userId, contactId, goals, options);
