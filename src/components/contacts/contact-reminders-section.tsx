@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
 import { Pencil } from "lucide-react";
 import { unchanged } from "@/lib/edit-draft";
@@ -38,7 +37,6 @@ export function ContactRemindersSection({
 }: {
   reminders: ContactReminder[];
 }) {
-  const router = useRouter();
   const [editing, setEditing] = useState<{ reminder: ContactReminder; note: string } | null>(null);
   const [pending, start] = useGuardedTransition();
 
@@ -58,7 +56,6 @@ export function ContactRemindersSection({
           await updateReminder(reminder.id, { description });
           toast.success(description ? "Note saved" : "Note cleared");
           setEditing((now) => (unchanged(now, editing) ? null : now));
-          router.refresh();
         },
       });
     });

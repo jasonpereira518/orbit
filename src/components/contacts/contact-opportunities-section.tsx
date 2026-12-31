@@ -158,7 +158,6 @@ export function ContactOpportunitiesSection({
       }
       toast.success(draft.id ? "Opportunity updated" : "Opportunity added");
       setDraft(null);
-      router.refresh();
     });
   }
 
@@ -169,7 +168,6 @@ export function ContactOpportunitiesSection({
         toast.error(res.error);
         return;
       }
-      router.refresh();
     });
   }
 
@@ -191,13 +189,13 @@ export function ContactOpportunitiesSection({
           label: "Undo",
           onClick: () => {
             void restoreOpportunity(deleted).then((restored) => {
-              if (!restored.ok) toast.error(restored.error);
+              if (restored.ok) return;
+              toast.error(restored.error);
               router.refresh();
             });
           },
         },
       });
-      router.refresh();
     });
   }
 

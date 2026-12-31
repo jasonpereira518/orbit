@@ -1,6 +1,21 @@
-import { requireUserId } from "@/lib/auth";
-import { requireEntitlement } from "@/lib/entitlements";
+import { requireAuthenticatedUser, requireUserId } from "@/lib/auth";
+import { entitlementsFromSettings, requireEntitlement, type DeniableFeature } from "@/lib/entitlements";
+import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { requirePlanForSurface, requireReleasedSurface, requireVisibleSurface } from "@/lib/surface-visibility";
+
+/**
+ * Auth plus "this account's plan has `feature`", from the one row the auth gate reads: in a
+ * Server Action `cache()` is a pass-through, so `requireEntitlement` would read it again.
+ *
+ * The row in hand can only say yes. Anything else goes to `requireEntitlement`, which still makes
+ * every refusal: its own read of the plan, the gate event, the wording, the `PaywallError`.
+ */
+async function requireUserWithFeature(feature: DeniableFeature, route: string): Promise<string> {
+  const { userId, settings } = await requireAuthenticatedUser();
+  const { features } = entitlementsFromSettings(userId, settings, await getEffectivePlanConfig());
+  if (features[feature] !== true) await requireEntitlement(userId, feature, { route });
+  return userId;
+}
 
 /**
  * Auth + plan + surface visibility in one call, so gated server actions keep the same
@@ -50,29 +65,24 @@ import { requirePlanForSurface, requireReleasedSurface, requireVisibleSurface } 
  * extension, imports and capture all share.
  */
 export async function requireOutreachUser(route = "action.outreach") {
-  const userId = await requireUserId();
-  await requireEntitlement(userId, "outreach", { route });
+  const userId = await requireUserWithFeature("outreach", route);
   await requireReleasedSurface(userId, "page.outreach");
   return userId;
 }
 
 export async function requireRecruitersUser(route = "action.recruiters") {
-  const userId = await requireUserId();
-  await requireEntitlement(userId, "recruiters", { route });
+  const userId = await requireUserWithFeature("recruiters", route);
   await requireVisibleSurface(userId, "page.recruiters");
   return userId;
 }
 
 export async function requireSyncUser(route = "action.sync") {
-  const userId = await requireUserId();
-  await requireEntitlement(userId, "sync", { route });
-  return userId;
+  return requireUserWithFeature("sync", route);
 }
 
 /** Meetings has its own page (`/meetings`) now: hiding or tier-locking it takes recording down. */
 export async function requireMeetingsUser(route = "action.meetings") {
-  const userId = await requireUserId();
-  await requireEntitlement(userId, "meetings", { route });
+  const userId = await requireUserWithFeature("meetings", route);
   await requireVisibleSurface(userId, "page.meetings");
   return userId;
 }

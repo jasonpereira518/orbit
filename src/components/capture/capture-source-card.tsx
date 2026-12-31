@@ -1,16 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { useHydrated } from "@/lib/use-hydrated";
 import { formatDayTime } from "@/lib/dates";
-import ReactMarkdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { CalendarDays, ChevronLeft, ChevronRight, Copy, Download, ExternalLink } from "lucide-react";
-import type { CaptureSourceKind } from "@/lib/note-batches";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { capturePhotoSrc } from "@/components/capture/capture-source-meta";
-import { safeChatHref } from "@/lib/safe-links";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -23,41 +19,6 @@ export type CaptureSourcePhoto = {
 
 /** Past this, the notes start collapsed — a long transcript would bury the results below. */
 const COLLAPSE_AT_CHARS = 700;
-
-/**
- * Typed notes can carry markdown now (the notes box has shortcuts for it), so they render.
- * Not `ChatMarkdown`: that one rewrites model output ("a. - b" into a list) and expands chat
- * directives, which would tidy a person's own notes. Same type scale as the plain text it
- * replaces — headings are emphasis here, not a size jump inside a small card.
- */
-const NOTES_MARKDOWN: Components = {
-  // `pre-line` keeps a single Enter as a line break, as the plain text did; markdown alone
-  // would run two jotted lines into one sentence.
-  p: ({ children }) => <p className="mb-2 whitespace-pre-line last:mb-0">{children}</p>,
-  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-  ul: ({ children }) => <ul className="mb-2 list-disc space-y-0.5 pl-5 last:mb-0">{children}</ul>,
-  ol: ({ children }) => <ol className="mb-2 list-decimal space-y-0.5 pl-5 last:mb-0">{children}</ol>,
-  h1: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-  h2: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-  h3: ({ children }) => <p className="mb-1 font-semibold">{children}</p>,
-  // The card clips overflow, so a long fenced line scrolls instead of being cut off.
-  pre: ({ children }) => <pre className="mb-2 overflow-x-auto last:mb-0">{children}</pre>,
-  code: ({ children }) => <code className="rounded bg-muted px-1 text-[0.9em]">{children}</code>,
-  // Notes are often pasted from mail or the web; a link goes through the same allowlist as
-  // chat's and opens out of the app, or stays text.
-  a: ({ href, children }) => {
-    const safe = safeChatHref(href);
-    if (!safe) return <span>{children}</span>;
-    return (
-      <a href={safe} target="_blank" rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" className="text-primary underline underline-offset-2">
-        {children}
-      </a>
-    );
-  },
-};
-/** Pasted markdown could point an image at any host, fetched the moment it renders. */
-const NO_IMAGES = ["img"];
-const REMARK_PLUGINS = [remarkGfm];
 
 /**
  * When a capture was saved, in the reader's own timezone, with its meta-row icon. Nothing until hydrated: the
@@ -80,23 +41,20 @@ export function CapturedAt({ iso }: { iso: string }) {
  *
  * The rest of the results page is what Orbit *made* of the notes. This is the thing to
  * check it against, which is why it sits first and why read text is shown exactly as it was
- * parsed rather than tidied (typed notes render their own markdown — see `NOTES_MARKDOWN`).
+ * parsed rather than tidied (typed notes render their own markdown: `typedNotes`).
  */
 export function CaptureSourceCard({
-  kinds,
+  typedNotes,
   sourceText,
   photos,
 }: {
-  kinds: CaptureSourceKind[];
+  /** `sourceText` with its markdown rendered (`CaptureNotesMarkdown`), or null to show it verbatim. */
+  typedNotes: ReactNode;
   sourceText: string;
   photos: CaptureSourcePhoto[];
 }) {
   const [expanded, setExpanded] = useState(sourceText.length <= COLLAPSE_AT_CHARS);
   const [viewing, setViewing] = useState<number | null>(null);
-  // Only typed notes are the person's own markdown. Everything else — photos, voice, imported
-  // mail, files, calendar bodies — is shown verbatim: it is the thing to check Orbit's reading
-  // against, and markdown would rewrite `> quotes`, `---` underlines and indents in it.
-  const readText = !(kinds.length > 0 && kinds.every((k) => k === "text"));
 
   const step = useCallback(
     (delta: number) =>
@@ -147,7 +105,7 @@ export function CaptureSourceCard({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-medium text-ink">
-            {readText ? "The text Orbit read" : "Your notes"}
+            {typedNotes ? "Your notes" : "The text Orbit read"}
           </h2>
           <Button variant="ghost" size="sm" onClick={copyNotes}>
             <Copy className="size-3.5" aria-hidden />
@@ -160,16 +118,12 @@ export function CaptureSourceCard({
             !expanded && "max-h-56"
           )}
         >
-          {readText ? (
+          {typedNotes ? (
+            <div className="text-sm leading-relaxed break-words text-foreground">{typedNotes}</div>
+          ) : (
             <p className="text-sm leading-relaxed break-words whitespace-pre-wrap text-foreground">
               {sourceText}
             </p>
-          ) : (
-            <div className="text-sm leading-relaxed break-words text-foreground">
-              <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={NOTES_MARKDOWN} disallowedElements={NO_IMAGES}>
-                {sourceText}
-              </ReactMarkdown>
-            </div>
           )}
           {!expanded && (
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-card to-transparent" />

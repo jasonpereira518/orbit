@@ -1,6 +1,6 @@
 "use client";
 
-import { refreshPulse } from "@/lib/app-pulse-store";
+import { refreshPulseSoon } from "@/lib/app-pulse-store";
 
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { usePathname, useRouter } from "next/navigation";
@@ -407,10 +407,20 @@ export function RemindersStage({
     }, DUR_MS.slow);
   }
 
-  const refresh = () => {
+  /**
+   * After an action went through, or its Undo did: the bell and nav counts only. The page is
+   * already fresh, because a revalidating action's response carries its new render
+   * (`smoke-no-double-render` pins both halves).
+   */
+  function refreshCounts() {
+    refreshPulseSoon();
+  }
+
+  /** After an action failed or was queued offline: nothing was re-rendered, so re-read the page. */
+  function resync() {
     router.refresh();
-    void refreshPulse(true);
-  };
+    refreshCounts();
+  }
 
   function leavesOnSnooze(ymd: string) {
     if (target.kind === "list") return false;
@@ -425,12 +435,12 @@ export function RemindersStage({
           run: () => markReminderDone(id),
           success: "Marked done",
           failure: "Couldn’t mark that done — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
           offline: { kind: "reminder.done", args: [id], subject: id },
           afterRetry: () => emitTourEvent("reminder.done"),
         });
-        refresh();
+        if (res === undefined) resync();
         if (res !== undefined) emitTourEvent("reminder.done");
         // Queued offline counts as done here: the row stays gone, and the sync on
         // reconnect makes it true.
@@ -445,11 +455,11 @@ export function RemindersStage({
         run: () => reopenDoneReminderAction(id),
         success: "Reopened",
         failure: "Couldn’t reopen that — try again?",
-        refresh,
+        refresh: refreshCounts,
         undo: (snap) => (snap ? () => markReminderDone(id) : null),
         replaces: [id],
       });
-      refresh();
+      if (res === undefined) resync();
       return res !== undefined;
     });
   }
@@ -461,11 +471,11 @@ export function RemindersStage({
           run: () => rescheduleReminderAction(id, ymd),
           success: `Snoozed until ${label}`,
           failure: "Couldn’t snooze that — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => unsnoozeReminderAction(snap) : null),
           offline: { kind: "reminder.reschedule", args: [id, ymd], subject: id },
         });
-        refresh();
+        if (res === undefined) resync();
         return res !== undefined || isQueuedOffline(id);
       })
     );
@@ -478,12 +488,12 @@ export function RemindersStage({
           run: () => deleteReminderAction(id),
           success: "Reminder deleted",
           failure: "Couldn’t delete that — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => restoreReminderAction(snap) : null),
           undone: "Reminder restored",
           replaces: [id],
         });
-        refresh();
+        if (res === undefined) resync();
         return res !== undefined;
       })
     );
@@ -500,12 +510,12 @@ export function RemindersStage({
         },
         success: (v) => success(v.count),
         failure: "Couldn’t update those — try again?",
-        refresh,
+        refresh: refreshCounts,
         undo: (v) => (v.count > 0 ? () => undoBulkReminderAction(v.snapshot) : null),
         replaces: ids,
       });
       setBusy(false);
-      refresh();
+      if (res === undefined) resync();
       return res !== undefined;
     });
   }
@@ -530,14 +540,15 @@ export function RemindersStage({
             ? `Snoozed ${plural(v.count)} until ${shortDayLabel(toYmd)}, ${v.left} left`
             : `Snoozed ${plural(v.count)} until ${shortDayLabel(toYmd)}`,
       failure: "Couldn’t snooze those — try again?",
-      refresh,
+      refresh: refreshCounts,
       undo: (v) => (v.count > 0 ? () => undoSnoozeOverdueFromNotes(v.undoToken) : null),
       // The server picks them, and not all of them are loaded here.
       replaces: "any",
-    }).finally(() => {
-      setBusy(false);
-      refresh();
-    });
+    })
+      .then((res) => {
+        if (res === undefined) resync();
+      })
+      .finally(() => setBusy(false));
   }
 
   function moveOne(id: string, listId: string) {

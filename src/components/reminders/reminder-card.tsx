@@ -4,7 +4,6 @@ import { PriorityChip } from "@/components/reminders/priority-chip";
 import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
   Mail,
@@ -118,7 +117,6 @@ export function ReminderCard({
 }) {
   const due = dueLabel(dueDate);
   const typeLabel = reminderTypeLabel(reminderType, noteBatchId);
-  const router = useRouter();
   const [moving, startMove] = useTransition();
   const [editing, setEditing] = useState(false);
   const composeLive = useComposeLive();
@@ -273,7 +271,6 @@ export function ReminderCard({
                       run: () => moveReminderToList(id, next),
                       success: nextName ? `Moved to ${nextName}` : "Moved",
                       failure: "Couldn’t move that reminder — try again?",
-                      refresh: () => router.refresh(),
                       // The prior list is already on the card, so the inverse is just
                       // a move back. Offered only when there was a list to return to.
                       undo: () =>

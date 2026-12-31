@@ -18,7 +18,7 @@ import { guardModelOutput } from "@/lib/ai-security";
 import { generateContactFollowUpDraft } from "@/lib/follow-up-drafts";
 import { reportUnlessQuiet } from "@/lib/report-error";
 import { draftIntent, type RadarDraft, type RadarReason, type RecommendationKind } from "@/lib/radar/types";
-import { runSettledPool } from "@/lib/sync-scheduler";
+import { runSettledPool } from "@/lib/async";
 import { deadlineReached } from "@/lib/time-budget";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";

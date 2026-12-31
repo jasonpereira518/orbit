@@ -11,7 +11,6 @@
  * fair with thirty booths, "three of these are on your list" is the whole answer.
  */
 import { useId, useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Star, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/ui/field";
@@ -52,7 +51,6 @@ export function TargetCompaniesSettings({
   initialCompanies: TargetCompanyRow[];
   initialSchools: string[];
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [name, setName] = useState("");
   const [priority, setPriority] = useState<TargetPriority>(2);
@@ -77,7 +75,6 @@ export function TargetCompaniesSettings({
       }
       setName("");
       toast.success(`${name.trim()} added`);
-      router.refresh();
     });
   }
 
@@ -87,7 +84,6 @@ export function TargetCompaniesSettings({
         run: () => deleteTargetCompany(company.id),
         success: `${company.name} removed`,
         failure: "Couldn’t remove that — try again?",
-        refresh: () => router.refresh(),
         undo: () => async () => {
           const result = await saveTargetCompany(company.name, company.priority, company.note);
           if (!result.ok) throw new Error(result.error);
@@ -103,7 +99,6 @@ export function TargetCompaniesSettings({
       try {
         await saveSchools([...initialSchools, school]);
         setSchool("");
-        router.refresh();
       } catch (error) {
         const message = friendlyError(error, "Couldn’t save that — try again?");
         toast.error(message);
@@ -115,7 +110,6 @@ export function TargetCompaniesSettings({
   function removeSchool(value: string) {
     start(async () => {
       await saveSchools(initialSchools.filter((item) => item !== value));
-      router.refresh();
     });
   }
 

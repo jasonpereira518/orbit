@@ -1,6 +1,6 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { downloaded, sleep, TimeoutError, withTimeout } from "./async";
+import { downloaded, runSettledPool, sleep, TimeoutError, withTimeout } from "./async";
 
 describe("sleep", () => {
   it("resolves after the delay", async () => {
@@ -30,6 +30,36 @@ describe("sleep", () => {
     } finally {
       mock.timers.reset();
     }
+  });
+});
+
+describe("runSettledPool", () => {
+  it("visits every item when one worker rejects, and resolves", async () => {
+    const seen: number[] = [];
+    await runSettledPool([1, 2, 3, 4, 5], 2, async (n) => {
+      seen.push(n);
+      if (n === 2) throw new Error("boom");
+    });
+    assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+  });
+
+  it("keeps `limit` items in flight, never more", async () => {
+    let inFlight = 0;
+    const depths: number[] = [];
+    await runSettledPool(Array.from({ length: 9 }), 3, async () => {
+      depths.push(++inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight--;
+    });
+    assert.equal(depths.length, 9);
+    assert.equal(Math.max(...depths), 3);
+  });
+
+  it("resolves for an empty list, and treats a limit below one as one", async () => {
+    await runSettledPool([], 4, async () => {});
+    const seen: string[] = [];
+    await runSettledPool(["a", "b"], 0, async (item) => void seen.push(item));
+    assert.deepEqual(seen, ["a", "b"]);
   });
 });
 

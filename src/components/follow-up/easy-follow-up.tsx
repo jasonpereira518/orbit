@@ -3,7 +3,6 @@
 import { formatDay } from "@/lib/dates";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { endReminderSaves, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
@@ -42,7 +41,6 @@ export function EasyFollowUp({
   /** Runs just before the composer opens, so a popover holding this can close first. */
   onFollowUpClick?: () => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useGuardedTransition();
   const [confirmClear, setConfirmClear] = useState(false);
   const composeLive = useComposeLive();
@@ -84,7 +82,6 @@ export function EasyFollowUp({
         } else {
           toast.success(`Follow-up set for ${days} ${days === 1 ? "day" : "days"} from now`);
         }
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, "Couldn’t set that follow-up — try again?"));
       }
@@ -195,7 +192,6 @@ export function EasyFollowUp({
                       } closed`
                     : "Follow-up cleared"
                 );
-                router.refresh();
               });
             }}
           >
