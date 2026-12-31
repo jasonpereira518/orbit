@@ -100,6 +100,9 @@ export const AI_OPERATIONS = {
   // scripts/eval-voice.ts --score only: Cosmo's prompt and orbit_tool, replayed on the account's
   // own model to compare Deepgram's think models. Never called by the product.
   "voice.eval": { label: "Cosmo test set (eval only)", tier: "user" },
+  // scripts/eval-draft-voice.ts only: a judge says which of two drafts is closer to how the
+  // person writes. Never called by the product.
+  "draft.eval": { label: "Draft voice test (eval only)", tier: "user" },
   "chat.refine": { label: "Chat: rewriting a draft", tier: "fast", thinking: "minimal" },
   "search.embed": { label: "Search indexing", tier: "embed" },
   "search.embed.batch": { label: "Search indexing (bulk)", tier: "embed", background: true },

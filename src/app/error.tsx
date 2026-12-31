@@ -7,17 +7,17 @@ import { ErrorFallback } from "@/components/error-fallback";
 
 export default function RootError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
   // `/`, not the dashboard: as with not-found.tsx, a root boundary ships in every page's
   // payload, the waitlist's included, so it names no app path.
   return (
     <ErrorFallback
       error={error}
-      retry={unstable_retry}
+      retry={retry}
       where="boundary.root"
       home={{ href: "/", label: "Back to the homepage" }}
     />

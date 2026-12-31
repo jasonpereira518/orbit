@@ -3,7 +3,7 @@
 import { ChevronDown, Copy, ExternalLink, Loader2, Paperclip, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { draftComposeWithAi, getComposeContextAction, searchRecipientsAction, sendComposedEmail } from "@/actions/email-compose";
 import { completeFollowUpWithTouch, undoFollowUpTouchAction } from "@/actions/reminders";
 import { recordDraftOutcome } from "@/actions/settings";
@@ -42,15 +42,19 @@ import type { ComposeRequest } from "@/lib/compose-events";
 import {
   clearTab,
   COMPOSE_CHANNELS,
+  copiedFrom,
   hasOwnSubject,
   isBlankText,
   lenderOf,
+  onlyTyped,
   openTabs,
   ownerOf,
   putBack,
   replaceText,
   typeText,
   undoText,
+  USED_TEXT_MAX,
+  writtenOf,
   type ComposeChannel,
   type ComposePeople,
   type ComposeText,
@@ -67,8 +71,8 @@ import type { Revise } from "@/lib/follow-up-drafts";
 import type { TouchSnapshot } from "@/lib/follow-up-touch";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { buildLinkedInUrl, buildSmsUrl } from "@/lib/outreach-channels";
-import { useGuardedTransition } from "@/lib/single-flight";
-import { toast } from "@/lib/toast";
+import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { cn } from "@/lib/utils";
@@ -170,14 +174,19 @@ export function ComposeDialog({
   });
   /** A send or "Mark as sent" under way: server work, so the window waits for it. */
   const [saving, startSave] = useGuardedTransition();
-  /** Text being copied or opened elsewhere. The question it ends in paints before this clears, so it never holds the window open. */
-  const [handing, startHandOff] = useGuardedTransition();
+  /**
+   * Text being copied or opened elsewhere. Not a transition: recording it is a server call that
+   * starts inside, and React would keep the window locked until that one has answered too.
+   */
+  const [handing, setHanding] = useState(false);
+  const handOnce = useSingleFlight();
   const sending = saving || handing;
   const fileInput = useRef<HTMLInputElement>(null);
   /** Tabs a draft was asked for in this window, and tabs with a call still out. */
   const drafted = useRef(new Set<ComposeChannel>());
   const inFlight = useRef(new Set<ComposeChannel>());
-  const recorded = useRef(new Set<string>());
+  /** The text last reported as used, per tab. */
+  const recorded = useRef<PerTab<string>>({});
 
   const hold = useCallback((next: Held) => {
     heldRef.current = next;
@@ -340,7 +349,7 @@ export function ComposeDialog({
     setOverAsked(false);
   }
 
-  function edit(patch: { subject?: string; body?: string }) {
+  function edit(patch: Parameters<typeof typeText>[2]) {
     // Their tab from here on: one that was only waiting to be offered must not take over mid-sentence.
     change((h) => ({ ...h, channel, tabs: typeText(h.tabs, channel, patch) }));
     settle(channel);
@@ -426,16 +435,19 @@ export function ComposeDialog({
     settle(channel);
   }
 
-  /** Orbit's draft next to what was used, to learn edits made again and again. Once per text. */
+  /**
+   * Orbit's draft next to what was used, to learn edits made again and again. Handed-in text has
+   * no draft to compare it with, and is only remembered as not theirs. Not twice in a row for one
+   * text, but again when it is back after another: what counts is the last that left.
+   */
   function recordUse(tab: ComposeChannel, used: ComposeText) {
-    const id = `${tab}\n${used.body}`;
-    if (!used.aiBody || recorded.current.has(id)) return;
-    recorded.current.add(id);
+    if (onlyTyped(used) || recorded.current[tab] === used.body) return;
+    recorded.current[tab] = used.body;
     void recordDraftOutcome({
       surface: request.origin === "follow_up" ? "follow_up" : "compose",
       kind: TAB[tab].learn,
-      aiText: used.aiBody,
-      finalText: used.body,
+      aiText: used.handed ? null : used.aiBody,
+      finalText: used.body.slice(0, USED_TEXT_MAX),
     }).catch(() => {});
   }
 
@@ -463,6 +475,12 @@ export function ComposeDialog({
 
   const current = () => ({ ...heldRef.current!.tabs[channel].now, people: heldRef.current!.people });
 
+  /** ⌘C and ⌘X in the message box. A cut is told before the words go, so both read them the same way. */
+  function onCopyOrCut(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const used = copiedFrom(current(), e.currentTarget);
+    if (used) recordUse(channel, used);
+  }
+
   function send(provider: MailboxId, scheduledFor?: Date) {
     const sent = current();
     setProblem(null);
@@ -478,6 +496,7 @@ export function ComposeDialog({
           scheduledFor: scheduledFor?.toISOString(),
           replyTo: replyTo ?? undefined,
           origin: request.origin,
+          written: writtenOf(sent),
         });
         if (!res.ok) {
           // The conversation went away: fall back to a new email, keeping what was written.
@@ -521,7 +540,14 @@ export function ComposeDialog({
   function handOff() {
     if (count.over && !overAsked) return setOverAsked(true);
     setOverAsked(false);
-    startHandOff(() => copyOrOpen(current()));
+    void handOnce.run(async () => {
+      setHanding(true);
+      try {
+        await copyOrOpen(current());
+      } finally {
+        setHanding(false);
+      }
+    });
   }
 
   async function copyOrOpen(used: ReturnType<typeof current>) {
@@ -531,6 +557,8 @@ export function ComposeDialog({
       const { url, copyBody } = windowLink(choice.id, { ...used.people, subject, body: used.body });
       if (copyBody) {
         if (!(await copyOrSelect(used.body))) return;
+        // On the clipboard it can go anywhere, whether or not the window opens.
+        recordUse(channel, used);
         toast.success("Message copied — it’s too long to fill in, so paste it there");
       }
       if (choice.id !== "open_mail") return openWindow(channel, used, url, choice.label.replace("Open in", "Open"));
@@ -542,6 +570,7 @@ export function ComposeDialog({
       return askIfSent(channel, used);
     }
     if (!(await copyOrSelect(used.body))) return;
+    recordUse(channel, used);
     toast.success(TOAST_COPY.copied);
     if (channel === "linkedin" && person?.linkedinUrl) openWindow(channel, used, buildLinkedInUrl(person.linkedinUrl), "Open LinkedIn");
     else askIfSent(channel, used);
@@ -553,11 +582,13 @@ export function ComposeDialog({
     const sent = current();
     setProblem(null);
     startSave(async () => {
+      endReminderSaves("any");
       try {
         const { remindersClosed: n, snapshot } = await completeFollowUpWithTouch(id, {
           // Copied with no address to send it to, so there is no knowing how it went out.
           channel: copies ? "note" : TAB[channel].touch,
           notes: sent.body.trim() || undefined,
+          written: writtenOf(sent),
         });
         const restore = finish(channel, sent);
         offerUndo(n ? `Marked as sent — ${n} ${n === 1 ? "reminder" : "reminders"} closed` : "Marked as sent", snapshot, restore);
@@ -781,7 +812,10 @@ export function ComposeDialog({
                   rows={9}
                   value={text.body}
                   readOnly={locked}
-                  onChange={(e) => edit({ body: e.target.value })}
+                  // A script's input is Cosmo writing here (`type_into`), or an extension: not the person typing.
+                  onChange={(e) => edit({ body: e.target.value, handed: !e.nativeEvent.isTrusted })}
+                  onCopy={onCopyOrCut}
+                  onCut={onCopyOrCut}
                   placeholder="Write your message…"
                   className={cn("min-h-40 resize-y border-0 px-0 shadow-none focus-visible:ring-0 dark:bg-transparent", busy[channel] && "opacity-60")}
                 />
@@ -897,7 +931,9 @@ export function ComposeDialog({
                     >
                       Not yet
                     </Button>
-                    <Button type="button" disabled={locked} onClick={markSent}>
+                    {/* It takes the place of the button just pressed, so the second click of a double-click
+                        lands on it. The keyboard counts 0. */}
+                    <Button type="button" disabled={locked} onClick={(e) => e.detail < 2 && markSent()}>
                       {sending && <Loader2 className="animate-spin" aria-hidden />}
                       Mark as sent
                     </Button>
@@ -996,6 +1032,7 @@ function offerUndo(message: string, snapshot: TouchSnapshot, restore: () => void
         // The toast takes a moment to leave, and its button with it.
         if (pressed) return;
         pressed = true;
+        endReminderSaves("any");
         undoFollowUpTouchAction(snapshot).then(
           ({ restored }) => {
             if (!restored) return void toast.message("That was already undone", { keep: false });

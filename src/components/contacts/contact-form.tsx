@@ -320,8 +320,14 @@ export function ContactForm({
             } else {
               // The detailed action says whether this made a new person or landed on one
               // already here, so the toast can tell the truth about which happened.
-              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
-              await queueWorkHistory(c.id, payload.linkedinUrl);
+              const url = payload.linkedinUrl?.trim();
+              const { contact: c, outcome } = await createContactDetailed(payload, {
+                typedName: true,
+                opensProfile: redirectOnSuccess,
+                // The same rule as `queueWorkHistory`, asked for with the save instead of in a
+                // second request the redirect would wait for.
+                lookUpWorkHistory: Boolean(url) && url !== initialLinkedInUrl.current,
+              });
               toast.success(outcome === "created" ? TOAST_COPY.contactAdded : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);

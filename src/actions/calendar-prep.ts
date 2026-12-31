@@ -19,7 +19,7 @@ export type MeetingPrep = {
 /** The prep card's "Show brief": the same facts the `meeting_context` chat tool reads, no model. */
 export async function getMeetingPrep(
   eventId: string
-): Promise<{ ok: true; prep: MeetingPrep | null } | { ok: false; error: string }> {
+): Promise<{ ok: true; prep: MeetingPrep | null } | { ok: false; error: string; ref?: string | null }> {
   try {
     const userId = await requireUserId();
     const id = z.string().uuid().parse(eventId);
@@ -37,14 +37,14 @@ export async function getMeetingPrep(
         : null,
     };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t load the meeting", "calendar.get-meeting-prep") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t load the meeting", "calendar.get-meeting-prep")) };
   }
 }
 
 /** "Talking points" on the prep card: AI on the user's key when there is one, by rule otherwise. */
 export async function getTalkingPoints(
   eventId: string
-): Promise<{ ok: true; result: TalkingPointsResult } | { ok: false; error: string }> {
+): Promise<{ ok: true; result: TalkingPointsResult } | { ok: false; error: string; ref?: string | null }> {
   try {
     const userId = await requireUserId();
     const id = z.string().uuid().parse(eventId);
@@ -52,7 +52,7 @@ export async function getTalkingPoints(
     if (!ctx) return { ok: false, error: "That meeting is no longer on your calendar" };
     return { ok: true, result: await generateTalkingPoints(userId, ctx) };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t write talking points", "calendar.get-talking-points") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t write talking points", "calendar.get-talking-points")) };
   }
 }
 
@@ -68,7 +68,7 @@ export async function lookUpGuest(
   email: string
 ): Promise<
   | { ok: true; profile: GuestBrief }
-  | { ok: false; error: string }
+  | { ok: false; error: string; ref?: string | null }
 > {
   try {
     const userId = await requireUserId();
@@ -79,7 +79,7 @@ export async function lookUpGuest(
     if (res.status === "refused") return { ok: false, error: res.message };
     return { ok: false, error: LOOKUP_COPY[res.status] };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t look them up", "calendar.look-up-guest") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t look them up", "calendar.look-up-guest")) };
   }
 }
 
@@ -88,13 +88,13 @@ export async function lookUpGuest(
  * way Find people's "Save to Orbit" does. Takes the brief's key, never its content, and only
  * this account's cached brief can be read — so nothing the client sends is written as fact.
  */
-export async function addGuestFromBrief(key: string): Promise<{ ok: true; contactId: string } | { ok: false; error: string }> {
+export async function addGuestFromBrief(key: string): Promise<{ ok: true; contactId: string } | { ok: false; error: string; ref?: string | null }> {
   try {
     const userId = await requireUserId();
     const saved = await saveResearchedPersonForUser(userId, z.string().regex(/^[0-9a-f]{64}$/).parse(key));
     if (!saved) return { ok: false, error: "That lookup has expired — look them up again to add them" };
     return { ok: true, contactId: saved.contactId };
   } catch (err) {
-    return { ok: false, error: await actionFailure(err, "Couldn’t add them", "calendar.add-guest") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t add them", "calendar.add-guest")) };
   }
 }

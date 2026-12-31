@@ -226,7 +226,7 @@ async function main() {
   const dir = mkdtempSync(join(tmpdir(), "orbit-latency-ops-"));
   const pass = (name: string, latency: number) => {
     const file = join(dir, `${name}.json`);
-    const res = spawnSync("npx", ["tsx", process.argv[1], "--child", "--child-out", file, ...args], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, ORBIT_SIM_DB_LATENCY_MS: latency ? String(latency) : "" } });
+    const res = spawnSync(process.execPath, ["--import", "tsx", process.argv[1], "--child", "--child-out", file, ...args], { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, ORBIT_SIM_DB_LATENCY_MS: latency ? String(latency) : "" } });
     if (res.status !== 0) throw new Error(`${name} pass failed`);
     return JSON.parse(readFileSync(file, "utf8")) as Record<string, Record<string, unknown>>;
   };

@@ -1,0 +1,28 @@
+capture-first-click, final: 26 requests. Milliseconds from the action.
+
+   47    96   █                                                             script    /_next/static/chunks/3-7gs5-zb1qja.js
+   47    97   █                                                             script    /_next/static/chunks/3cfs6r-w_uvdx.js
+   47    97   █                                                             script    /_next/static/chunks/0f7g-zyqmggn6.js
+   47    97   █                                                             script    /_next/static/chunks/1ynxvnstptb0_.js
+   48    98   █                                                             script    /_next/static/chunks/0gy8d4lgep2b_.js
+   48    99   █                                                             script    /_next/static/chunks/2rzmatod_63nj.js
+   48   158   ██                                                            page data /capture
+  141   188     █                                                           script    /_next/static/chunks/1rk23lvax220v.js
+  141   188     █                                                           script    /_next/static/chunks/43xahoyt2bptz.js
+  141   190     █                                                           script    /_next/static/chunks/2s6946qlw934h.js
+  141   190     █                                                           script    /_next/static/chunks/3pm-ico97vkxm.js
+  141   190     █                                                           script    /_next/static/chunks/10ii16lfoo21f.js
+  141   192     █                                                           script    /_next/static/chunks/2hr7-d4lb8bu3.js
+  141   192     █                                                           script    /_next/static/chunks/1qpsb0zqejfuf.js
+  251   283       █                                                         image     /brand/art/comet-body-light-md.webp
+  251   283       █                                                         image     /brand/art/comet-ion-light-md.webp
+  251   283       █                                                         image     /brand/art/comet-dust-light-md.webp
+  251   293       █                                                         ping      /api/p/v
+  256   310       █                                                         page data /dashboard
+  258   309       █                                                         ping      /api/p/v
+  273   324        █                                                        ping      /api/p/v
+  273   324        █                                                        ping      /api/p/v
+  572   730              ███                                                fetch     /api/meetings/candidates
+ 1894  2003                                          ██                     action    /capture
+ 2531  2703                                                        ████     action    /capture
+ 2765  2830                                                             █   action    /capture

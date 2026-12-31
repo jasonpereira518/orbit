@@ -863,6 +863,29 @@ async function main() {
     .from(interactions)
     .where(eq(interactions.userId, USER));
   check("two messages logged per thread", (logged?.value ?? 0) === 22, `rows ${logged?.value}`);
+  const met = await db4.query.contacts.findFirst({
+    where: and(eq(contacts.userId, USER), eq(contacts.linkedinUrl, "https://www.linkedin.com/in/msg-person-0")),
+  });
+  check("they were met at the first message", met?.dateMet?.toISOString() === "2024-03-01T10:00:00.000Z", String(met?.dateMet?.toISOString()));
+  check("…and last spoken to at the newest", met?.lastInteractionAt?.toISOString() === "2024-03-02T10:00:00.000Z", String(met?.lastInteractionAt?.toISOString()));
+
+  // LinkedIn lists the newest conversation first, and one person can have several.
+  const talk = (key: string, sentAt: string) => ({
+    ...threads[0],
+    conversationId: `twice-${key}`,
+    fullName: "Two Talks",
+    linkedinUrl: "https://www.linkedin.com/in/two-talks",
+    messages: [{ id: `twice-${key}`, body: "hello", sentAt }],
+  });
+  id = await seedJob([talk("new", "2025-06-01T10:00:00Z"), talk("old", "2021-01-01T10:00:00Z")], "linkedin_messages");
+  await runJob(id);
+  const twoTalks = () => db4.query.contacts.findFirst({ where: and(eq(contacts.userId, USER), eq(contacts.linkedinUrl, "https://www.linkedin.com/in/two-talks")) });
+  check("two conversations: met at the first message of the older one", (await twoTalks())?.dateMet?.toISOString() === "2021-01-01T10:00:00.000Z", String((await twoTalks())?.dateMet?.toISOString()));
+  await db4.update(contacts).set({ dateMet: new Date("2020-05-05T12:00:00Z") }).where(eq(contacts.linkedinUrl, "https://www.linkedin.com/in/two-talks"));
+  id = await seedJob([talk("older", "2019-01-01T10:00:00Z")], "linkedin_messages");
+  await runJob(id);
+  check("a met date the person typed is never moved", (await twoTalks())?.dateMet?.toISOString() === "2020-05-05T12:00:00.000Z", String((await twoTalks())?.dateMet?.toISOString()));
+  await db4.delete(contacts).where(eq(contacts.linkedinUrl, "https://www.linkedin.com/in/two-talks"));
 
   // Re-importing the same export must merge the people and log nothing twice.
   id = await seedJob(threads, "linkedin_messages");

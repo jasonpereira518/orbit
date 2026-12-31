@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { imports } from "@/db/schema";
 import { isImportId } from "@/lib/imports/import-ids";
+import { splitReference } from "@/lib/errors";
 
 export type ImportJobStatus = {
   id: string;
@@ -12,6 +13,8 @@ export type ImportJobStatus = {
   contactsUpdated: number;
   duplicatesFound: number;
   errorMessage: string | null;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  errorRef: string | null;
   /**
    * The engine's own counters (`ImportStats.interactionsLogged`/`remindersCreated` —
    * see `src/db/schema.ts`) for how many interaction/reminder rows this job's bulk inserts
@@ -51,6 +54,7 @@ export async function readImportJobStatus(userId: string, importId: string): Pro
     where: and(eq(imports.id, importId), eq(imports.userId, userId)),
   });
   if (!row) return null;
+  const failed = splitReference(row.errorMessage);
 
   return {
     id: row.id,
@@ -60,7 +64,8 @@ export async function readImportJobStatus(userId: string, importId: string): Pro
     contactsCreated: row.contactsCreated ?? 0,
     contactsUpdated: row.contactsUpdated ?? 0,
     duplicatesFound: row.duplicatesFound ?? 0,
-    errorMessage: row.errorMessage,
+    errorMessage: failed.message || null,
+    errorRef: failed.ref,
     interactionsLogged: row.stats?.interactionsLogged ?? 0,
     remindersCreated: row.stats?.remindersCreated ?? 0,
     failedRows: row.stats?.failedRows ?? 0,

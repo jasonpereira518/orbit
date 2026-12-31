@@ -275,6 +275,8 @@ export const NOTION_SURFACE_KEY = "feature.notion";
 export const COSMO_SURFACE_KEY = "feature.cosmo";
 /** Reading more of a LinkedIn export (docs/superpowers/specs/2026-11-15-linkedin-deep-read-design.md). */
 export const LINKEDIN_DEEP_READ_SURFACE_KEY = "feature.linkedin-deep-read";
+/** Drafting from the person's own past messages (docs/superpowers/specs/2026-12-22-one-composer-design.md). */
+export const VOICE_EXAMPLES_SURFACE_KEY = "feature.voice-examples";
 const FEATURES: Surface[] = [
   {
     key: COMPOSE_SURFACE_KEY,
@@ -338,6 +340,14 @@ const FEATURES: Surface[] = [
     kind: "feature",
     label: "LinkedIn deep read",
     description: "Reads more of a LinkedIn export: your full history, how you met people, and who you are closest to.",
+  },
+  {
+    key: VOICE_EXAMPLES_SURFACE_KEY,
+    kind: "feature",
+    label: "Writing examples",
+    description: "Drafts follow messages you wrote yourself, and Orbit records which sent messages were in your own words.",
+    // Until the voice test passes. Once a person's recording has started, hiding this doesn't stop it.
+    comingSoon: true,
   },
 ];
 

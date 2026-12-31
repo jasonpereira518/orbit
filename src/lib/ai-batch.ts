@@ -217,6 +217,8 @@ const openaiAdapter: Adapter = {
 
   async cleanup(grant, job) {
     const client = await openaiClient(grant);
+    // A stale batch may still be running; one that already ended refuses the cancel, harmlessly.
+    await client.batches.cancel(job.providerBatchId).catch(() => null);
     const batch = await client.batches.retrieve(job.providerBatchId).catch(() => null);
     for (const id of [job.providerMeta?.inputFileId, batch?.output_file_id, batch?.error_file_id]) {
       if (id) await client.files.delete(id).catch(() => null);
@@ -273,7 +275,12 @@ const anthropicAdapter: Adapter = {
   },
 
   async cleanup(grant, job) {
-    await (await anthropicClient(grant)).messages.batches.delete(job.providerBatchId);
+    const client = await anthropicClient(grant);
+    // Only an ended batch can be deleted, so a stale one is cancelled first (a harmless error
+    // for one that already ended). One still winding down refuses the delete, which the caller
+    // reports; Anthropic then removes it on its own schedule.
+    await client.messages.batches.cancel(job.providerBatchId).catch(() => null);
+    await client.messages.batches.delete(job.providerBatchId);
   },
 };
 
@@ -400,8 +407,9 @@ export async function listPendingBatchJobs(limit = 25): Promise<AiBatchJobRow[]>
  */
 export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
   let result: AdapterPoll;
+  let grant: AiGrant | null = null;
   try {
-    const grant = (await resolveAiAccess(job.userId)).batchReader(job);
+    grant = (await resolveAiAccess(job.userId)).batchReader(job);
     if (!grant) {
       // The key that submitted this is gone. Nothing can read the batch, so stop holding the
       // work hostage to it.
@@ -413,7 +421,7 @@ export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
     const message = err instanceof Error ? err.message : String(err);
     const ageHours = (Date.now() - job.createdAt.getTime()) / 3_600_000;
     if (ageHours > BATCH_STALE_HOURS) {
-      await settleBatchJob(job, "failed", message);
+      await failBatchJob(job, grant, message);
       return { state: "failed", reason: message };
     }
     reportError(err, { where: "job.ai-batch.poll", userId: job.userId, level: "warning", extra: { operation: job.operation } });
@@ -423,14 +431,14 @@ export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
   if (result.state === "pending") {
     const ageHours = (Date.now() - job.createdAt.getTime()) / 3_600_000;
     if (ageHours > BATCH_STALE_HOURS) {
-      await settleBatchJob(job, "failed", `Still unfinished after ${Math.round(ageHours)}h`);
+      await failBatchJob(job, grant, `Still unfinished after ${Math.round(ageHours)}h`);
       return { state: "failed", reason: "expired" };
     }
     return result;
   }
 
   if (result.state === "failed") {
-    await settleBatchJob(job, "failed", result.reason);
+    await failBatchJob(job, grant, result.reason);
     return result;
   }
 
@@ -465,6 +473,25 @@ export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
   return { ...result, attempts };
 }
 
+/**
+ * Settles a batch that failed or went stale, and removes what the provider still holds of it.
+ *
+ * Only the success path used to clean up, so a failed or expired batch left the person's
+ * prompts (recruiter email bodies, LinkedIn timelines, conversation digests) in the
+ * provider's batch storage for its own retention window (privacy audit F-07). A failure with
+ * no usable key (it is gone, or could not be looked up) still cannot reach it; that one is
+ * left to that window.
+ */
+async function failBatchJob(job: AiBatchJobRow, grant: AiGrant | null, reason: string): Promise<void> {
+  await settleBatchJob(job, "failed", reason);
+  if (!grant) return;
+  try {
+    await ADAPTERS[job.provider].cleanup(grant, job);
+  } catch (err) {
+    reportError(err, { where: "job.ai-batch.cleanup", userId: job.userId, level: "warning", extra: { operation: job.operation } });
+  }
+}
+
 /** Marks a batch done once its results have been written back, and tidies up at the provider. */
 export async function finishBatchJob(job: AiBatchJobRow): Promise<void> {
   await settleBatchJob(job, "applied", null);
@@ -484,9 +511,16 @@ export async function settleBatchJob(
   errorMessage: string | null
 ): Promise<void> {
   const db = await getDb();
+  // What its drafts were held against (`RadarDraftBatchItem.avoid`) is hashed from the person's
+  // messages, and of no use once the job is over.
+  const { items } = job.payload;
+  const payload =
+    job.operation === "radar.draft" && Array.isArray(items)
+      ? { ...job.payload, items: items.map((item: object) => ({ ...item, avoid: undefined })) }
+      : undefined;
   await db
     .update(aiBatchJobs)
-    .set({ status, errorMessage, completedAt: new Date(), updatedAt: new Date() })
+    .set({ status, errorMessage, payload, completedAt: new Date(), updatedAt: new Date() })
     .where(eq(aiBatchJobs.id, job.id));
   // Its results have settled (or never will): the reservation goes.
   await releaseHold(job.userId, `batch:${job.id}`).catch(() => {});

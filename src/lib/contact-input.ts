@@ -316,8 +316,15 @@ const clientContactShape = {
 export const clientContactInputSchema = z.object(clientContactShape).strict();
 /** `updateContact`: any subset, the same keys. */
 export const clientContactPatchSchema = z.object(clientContactShape).partial().strict();
-/** `createContact`'s second argument. */
-export const createContactOptsSchema = z.object({ typedName: z.boolean().optional() }).strict().optional();
+/** `createContact`'s second argument; the fields are documented on `CreateContactOpts`. */
+export const createContactOptsSchema = z
+  .object({
+    typedName: z.boolean().optional(),
+    opensProfile: z.boolean().optional(),
+    lookUpWorkHistory: z.boolean().optional(),
+  })
+  .strict()
+  .optional();
 /** `reviewContactName`: the name typed over a "?" guess, or nothing to confirm the guess. */
 export const contactNameReviewSchema = z
   .object({ firstName: boundaryText, lastName: boundaryText })

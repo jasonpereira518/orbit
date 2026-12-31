@@ -346,11 +346,20 @@ function CompPlanDialog({
           plan: choice === "none" ? null : choice,
           reason: DEFAULT_REASON,
         });
-        toast.success(
-          choice === "none"
-            ? `Comp removed — now on ${PLAN_LABELS[result.plan]}`
-            : `Comped ${PLAN_LABELS[result.plan]}`
-        );
+        const comped = `Comped ${PLAN_LABELS[result.plan]}`;
+        if (result.subscription === "error") {
+          toast.warning(`${comped} — but a subscription may still be charging them; check in Stripe`);
+        } else {
+          toast.success(
+            choice === "none"
+              ? `Comp removed — now on ${PLAN_LABELS[result.plan]}`
+              : result.subscription === "scheduled"
+                ? `${comped} — their subscription won’t renew`
+                : result.subscription === "canceled"
+                  ? `${comped} — their unpaid subscription is canceled`
+                  : comped
+          );
+        }
         onOpenChange(false);
         router.refresh();
       } catch (err) {
@@ -450,7 +459,9 @@ function CompPlanDialog({
         <p className="text-xs text-muted-foreground">
           {choice === "lifetime" || (choice === "none" && currentPlan === "lifetime")
             ? "Next you review what happens to the account and its subscription. Nothing changes until you confirm there."
-            : "Takes effect immediately. A comp overrides all real billing state, with no expiry."}
+            : choice === "none"
+              ? "Takes effect immediately. A subscription the comp set to end is not restarted."
+              : "Takes effect immediately. A comp overrides all real billing state, with no expiry. A live subscription is set to end at its period end, with no refund; one whose last payment didn’t go through is canceled now."}
         </p>
 
         <DialogFooter>

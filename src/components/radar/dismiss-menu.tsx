@@ -30,7 +30,7 @@ export function DismissMenu({
         aria-label={label}
         title="Hide this"
         disabled={disabled}
-        className="tap-target inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-ink disabled:opacity-50"
+        className="tap-target inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.95] disabled:opacity-50 [@media(hover:hover)]:hover:bg-muted [@media(hover:hover)]:hover:text-ink"
       >
         <X className="size-4" aria-hidden />
       </DropdownMenuTrigger>

@@ -1,6 +1,6 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { sleep, TimeoutError, withTimeout } from "./async";
+import { downloaded, runSettledPool, sleep, TimeoutError, withTimeout } from "./async";
 
 describe("sleep", () => {
   it("resolves after the delay", async () => {
@@ -30,6 +30,36 @@ describe("sleep", () => {
     } finally {
       mock.timers.reset();
     }
+  });
+});
+
+describe("runSettledPool", () => {
+  it("visits every item when one worker rejects, and resolves", async () => {
+    const seen: number[] = [];
+    await runSettledPool([1, 2, 3, 4, 5], 2, async (n) => {
+      seen.push(n);
+      if (n === 2) throw new Error("boom");
+    });
+    assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+  });
+
+  it("keeps `limit` items in flight, never more", async () => {
+    let inFlight = 0;
+    const depths: number[] = [];
+    await runSettledPool(Array.from({ length: 9 }), 3, async () => {
+      depths.push(++inFlight);
+      await new Promise((resolve) => setImmediate(resolve));
+      inFlight--;
+    });
+    assert.equal(depths.length, 9);
+    assert.equal(Math.max(...depths), 3);
+  });
+
+  it("resolves for an empty list, and treats a limit below one as one", async () => {
+    await runSettledPool([], 4, async () => {});
+    const seen: string[] = [];
+    await runSettledPool(["a", "b"], 0, async (item) => void seen.push(item));
+    assert.deepEqual(seen, ["a", "b"]);
   });
 });
 
@@ -80,6 +110,25 @@ describe("withTimeout", () => {
       const p = withTimeout(new Promise(() => {}), 5);
       mock.timers.tick(5);
       await assert.rejects(p, { message: "timed out" });
+    } finally {
+      mock.timers.reset();
+    }
+  });
+});
+
+describe("downloaded", () => {
+  it("gives up on code that hasn’t come in fifteen seconds", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const outcome: unknown[] = [];
+      const p = downloaded(new Promise(() => {})).catch((e) => outcome.push(e));
+      mock.timers.tick(14_999);
+      await Promise.resolve();
+      assert.equal(outcome.length, 0);
+      mock.timers.tick(1);
+      await p;
+      assert.ok(outcome[0] instanceof TimeoutError);
+      assert.equal(await downloaded(Promise.resolve(7)), 7);
     } finally {
       mock.timers.reset();
     }

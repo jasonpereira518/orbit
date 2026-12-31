@@ -131,6 +131,16 @@ async function main() {
   const huge = await uploadCaptureMedia({ sourceKind: "messy", files: [textFile("huge", CAPTURE_REQUEST_FILE_BYTES + MB)] });
   check("one file bigger than a request is refused by name, before sending", !huge.ok && huge.status === 413 && huge.error.includes("huge.txt"), JSON.stringify(huge));
 
+  // The code of the server's report, which the pop-up hands to Tell Jason.
+  const answer = (body: object) => {
+    globalThis.fetch = (async () => Response.json(body, { status: 422 })) as typeof fetch;
+    return uploadCaptureMedia({ sourceKind: "messy", files: [textFile("one", 10)] }).finally(() => { globalThis.fetch = realFetch; });
+  };
+  const broke = await answer({ error: "Couldn’t read that file", ref: "a1b2c3d4" });
+  check("a failed upload keeps its code beside the words", !broke.ok && broke.error === "Couldn’t read that file" && broke.ref === "a1b2c3d4", JSON.stringify(broke));
+  const refused = await answer({ error: "Add your AI API key in Settings to use this", ref: null });
+  check("and a refusal has none", !refused.ok && refused.ref === null, JSON.stringify(refused));
+
   console.log("an upload abandoned part-way");
   const stranded = await createCaptureJob(USER, { sourceKind: "messy", status: "ingesting" });
   const phone = await createCaptureJob(USER, { sourceKind: "phone", status: "ingesting" });

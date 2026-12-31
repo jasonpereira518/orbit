@@ -21,6 +21,8 @@
     "coverage:merge": "tsx scripts/coverage-merge.ts",
     "perf:pages": "tsx scripts/smoke-page-budgets.ts",
     "perf:bundle": "node scripts/check-bundle-budget.mjs",
+    "perf:journeys": "node scripts/dev/perf/journeys/suite.mjs",
+    "perf:journeys:report": "node scripts/dev/perf/journeys/report.mjs",
     "analyze": "next experimental-analyze",
     "db:setup": "tsx scripts/setup-db.ts",
     "db:migrate": "tsx scripts/migrate.ts",

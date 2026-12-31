@@ -14,9 +14,9 @@
  *   UnauthorizedError (and held)          401  { error }
  *   RequestRefusedError                   403 / 415                 see `same-origin.ts`
  *   anything else                         500  { error, ref }       `reportedFailure`: the
- *                                                                   caller's fallback plus a
- *                                                                   reference, never the raw
- *                                                                   message
+ *                                                                   caller's fallback, with a
+ *                                                                   reference beside it, never
+ *                                                                   the raw message
  *
  * The body is `{ error: string }` because that is what every browser caller of these routes
  * already reads (`res.json().error`); a 500 adds `ref`, which several already did. The public
@@ -115,7 +115,7 @@ function json(status: number, body: Record<string, unknown>, retryAfterSec?: num
 /**
  * The response for any error a route handler caught. Recognised errors answer with their
  * status and Orbit's own words; anything else is reported and answers `faultStatus` (500)
- * with the fallback and a reference only.
+ * with the fallback and, beside it, a reference.
  */
 export function routeError(err: unknown, opts: RouteErrorOptions): NextResponse {
   const known = classifyRouteError(err);

@@ -6,8 +6,8 @@ import { reportedFailure } from "@/lib/report-error";
  *
  * An action that returns `{ ok: false, error }` answers the browser with a 200: nothing in
  * the network tab, nothing in Sentry, and the only trace a `console.error` that Vercel keeps
- * for an hour. These report the real error (with the account id) and hand back copy that
- * carries a reference the person can quote.
+ * for an hour. These report the real error (with the account id) and hand back copy with,
+ * beside it, a code that finds the report.
  *
  * The account id is re-read here because most actions resolve it inside the `try` whose
  * `catch` this is. `requireUserId` is request-cached, so this costs nothing when the
@@ -22,13 +22,16 @@ async function currentUserId(): Promise<string | null> {
   }
 }
 
-/** Copy for a failure returned as data: `fallback` plus a reference, or the person's own fix. */
+/** A failure returned as data: the words to show and, beside them, the code of its report. */
+export type ActionFailure = { error: string; ref: string | null };
+
+/** `fallback` and a code for a fault, or the person's own fix, which has none unless it came with one. */
 export async function actionFailure(
   err: unknown,
   fallback: string,
   where: string,
   extra?: Record<string, unknown>
-): Promise<string> {
+): Promise<ActionFailure> {
   const userId = await currentUserId();
-  return reportedFailure(err, fallback, { where: `action.${where}`, userId, extra }).error;
+  return reportedFailure(err, fallback, { where: `action.${where}`, userId, extra });
 }

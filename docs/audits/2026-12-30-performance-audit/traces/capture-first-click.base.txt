@@ -1,0 +1,29 @@
+capture-first-click, base: 27 requests. Milliseconds from the action.
+
+   62   109   █                                                             script    /_next/static/chunks/3-7gs5-zb1qja.js
+   62   110   █                                                             script    /_next/static/chunks/2p91278ly6p9s.js
+   63   111   █                                                             script    /_next/static/chunks/1r7e8s4uotazt.js
+   63   111   █                                                             script    /_next/static/chunks/0ts0vdstk13up.js
+   63   111   █                                                             script    /_next/static/chunks/0ds6qg0p_xcqw.js
+   63   113   █                                                             script    /_next/static/chunks/37leoaj60x_-t.js
+   63   169   ██                                                            page data /capture
+  154   204     █                                                           script    /_next/static/chunks/3me6e-bhwzogs.js
+  154   205     █                                                           script    /_next/static/chunks/1882t1b7m9jh-.js
+  154   206     █                                                           script    /_next/static/chunks/2b1rxnlr-u1_m.js
+  154   206     █                                                           script    /_next/static/chunks/15p5ph40fvvfq.js
+  154   207     █                                                           script    /_next/static/chunks/1fz3muvoez6jh.js
+  155   205     █                                                           script    /_next/static/chunks/43xahoyt2bptz.js
+  155   207     █                                                           script    /_next/static/chunks/2qy0e1qhee2w6.js
+  228   272      █                                                          script    /_next/static/chunks/2k7bgw57ttqa_.js
+  242   294       █                                                         ping      /api/p/v
+  247   295       █                                                         page data /dashboard
+  249   295       █                                                         ping      /api/p/v
+  265   308       █                                                         ping      /api/p/v
+  271   324       █                                                         ping      /api/p/v
+  545   593            █                                                    image     /brand/art/comet-body-light-md.webp
+  545   593            █                                                    image     /brand/art/comet-ion-light-md.webp
+  545   593            █                                                    image     /brand/art/comet-dust-light-md.webp
+  576   780             ████                                                fetch     /api/meetings/candidates
+ 1675  1774                                  ██                             action    /capture
+ 2526  2698                                                  ███            action    /capture
+ 3059  3136                                                             █   action    /capture

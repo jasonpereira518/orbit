@@ -95,6 +95,19 @@ async function main() {
   r = await rows(A);
   check("a thread that turns irrelevant loses its event", r.events.length === 0);
 
+  console.log("\nA rejection read by rule");
+  await upsertThreadResult(A, base({ threadId: "t4", decision: "classify" }));
+  const t4 = (await rows(A)).threads.find((t) => t.threadId === "t4")!;
+  await db.insert(emailEvents).values({
+    userId: A, threadRowId: t4.id, source: "ai", kind: "process_update", company: "Stripe", stage: "screening",
+    occurredAt: new Date("2026-09-30T12:00:00Z"), summary: "Recruiter screen", confidence: 0.9, asks: ["Pick a time to talk"],
+  });
+  const ai = async () => (await rows(A)).events.find((e) => e.threadRowId === t4.id && e.source === "ai");
+  await upsertThreadResult(A, base({ threadId: "t4", lastMessageId: "m2" }));
+  check("another mail read by rule leaves what they asked for", (await ai())?.asks.length === 1);
+  await upsertThreadResult(A, base({ threadId: "t4", lastMessageId: "m3", event: { ...base({}).event!, stage: "rejected", summary: "Rejected — Stripe" } }));
+  check("once they say no, nothing is asked of you any more, and the stage before is kept", (await ai())?.asks.length === 0 && (await ai())?.stage === "screening", JSON.stringify(await ai()));
+
   console.log("\nKnown versions");
   const known = await knownThreadVersions(A, ["t1", "t2", "nope"]);
   check("returns the stored last message ids", known.get("t1") === "m3" && known.get("t2") === "m1");

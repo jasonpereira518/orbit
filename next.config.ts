@@ -144,11 +144,22 @@ const nextConfig: NextConfig = {
         },
       }
     : {}),
+  // The photo encoder gets back the `sharp` excluded above. The exclude also stops the tracer
+  // from reading `sharp`, so it never sees what `sharp` itself imports: every package it needs
+  // must be named here. `detect-libc` was missing at first, and no photo was ever encoded.
+  // scripts/smoke-avatar-encode.ts fails when this list is not enough.
+  //
   // The ticket-image route reads its fonts and the planet art from disk at request time;
   // without this the deploy bundle omits them and the route 500s only in production.
   outputFileTracingIncludes: {
     ...(process.env.VERCEL
-      ? { "/api/avatars/encode": ["./node_modules/sharp/**/*", "./node_modules/@img/**/*"] }
+      ? {
+          "/api/avatars/encode": [
+            "./node_modules/sharp/**/*",
+            "./node_modules/@img/**/*",
+            "./node_modules/detect-libc/**/*",
+          ],
+        }
       : {}),
     "/api/interest-list/ticket-image": [
       "./src/app/api/interest-list/ticket-image/fonts/*",

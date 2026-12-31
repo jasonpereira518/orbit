@@ -22,24 +22,38 @@ export const AVATAR_ENCODE_MAX_INPUT_BYTES = 5_000_000;
  */
 export const AVATAR_PX = 384;
 
+/** `sharp` ran and could not decode these bytes: a bad photo, not a broken encoder. */
+export class UndecodableImageError extends Error {
+  constructor(options?: ErrorOptions) {
+    super("The image could not be decoded", options);
+    // `contact-avatar.ts` knows it by this name.
+    this.name = "UndecodableImageError";
+  }
+}
+
 /**
  * Resize/compress to a small square JPEG.
  * LinkedIn CDN photos are often >180KB — we used to drop those entirely.
  *
  * Decoding is strict on purpose (sharp's default `failOn: "warning"`): a photo cut off
  * mid-download throws here instead of decoding to a half-grey picture. Do not loosen it.
+ *
+ * Throws `UndecodableImageError` for a bad photo. Any other error means the encoder itself is
+ * broken, so `sharp` is loaded outside the `try`: when it was inside, a deploy that shipped
+ * without all of `sharp` looked like every photo being bad, and nothing reported it.
  */
 export async function encodeAvatarJpeg(buf: Buffer): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  let out: Buffer;
   try {
-    const sharp = (await import("sharp")).default;
-    const out = await sharp(buf)
+    out = await sharp(buf)
       .rotate()
       .resize(AVATAR_PX, AVATAR_PX, { fit: "cover", withoutEnlargement: true })
       .jpeg({ quality: 85, mozjpeg: true })
       .toBuffer();
-    if (out.byteLength === 0) throw new Error("sharp produced no output");
-    return out;
   } catch (err) {
-    throw new Error("The image could not be decoded", { cause: err });
+    throw new UndecodableImageError({ cause: err });
   }
+  if (out.byteLength === 0) throw new Error("sharp produced no output");
+  return out;
 }

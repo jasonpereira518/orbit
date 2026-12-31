@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { toast } from "sonner";
 import {
   Clock,
   Loader2,
@@ -16,6 +15,7 @@ import { useLivePoll } from "@/components/admin/use-live-poll";
 import { triggerGlobalContactUpkeepAction } from "@/actions/admin";
 import type { GlobalUpkeepMetrics } from "@/lib/admin-contact-upkeep";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
 export function ContactUpkeepPanel({

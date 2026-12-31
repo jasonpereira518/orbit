@@ -285,6 +285,10 @@ const ALLOWLIST: Record<string, string> = {
     "cascade and has no fallthrough default: every other provider, openrouter included, " +
     "simply renders no notice — correctly, since EMBEDDING_MODELS.openrouter is a real " +
     "embedding route (openai/text-embedding-3-small).",
+  "src/components/settings/provider-card.tsx::ProviderCard::gemini": "the standalone notice that Google may " +
+    "use what is sent on a free-tier Gemini key, which is about Google's own API terms. It is " +
+    "not a cascade and has no fallthrough default: every other provider, openrouter included, " +
+    "simply renders no notice.",
 };
 
 function checkExhaustiveness() {
