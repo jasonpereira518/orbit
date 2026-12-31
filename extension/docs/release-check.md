@@ -5,7 +5,7 @@ with a copy of that release [loaded by hand](../README.md#loading-a-copy-by-hand
 The order keeps tab changes few, so go top to bottom. If something is not as
 written, stop and fix it before you release.
 
-It saves real things to the account you use: a note, a follow-up date, one new
+It saves real things to the account you use: two notes, a follow-up date, one new
 contact, an event with its guests, LinkedIn photos of people you already have, and
 posts of theirs in Radar. Nothing is sent to anyone.
 
@@ -20,7 +20,7 @@ posts of theirs in Radar. Nothing is sent to anyone.
 - [ ] `chrome://extensions` shows the new version on Orbit's card, with no errors.
 - [ ] You are signed in to Orbit in this Chrome, and the panel's Settings show your
       account. If they don't, check the
-      [two lists the copy's ID must be in](../README.md#loading-a-copy-by-hand).
+      [two lists that can keep the copy out](../README.md#loading-a-copy-by-hand).
 - [ ] You have a second Orbit account to switch to later.
 - [ ] In the panel's Settings, every site under "Read these sites without asking"
       is off.
@@ -156,8 +156,9 @@ posts of theirs in Radar. Nothing is sent to anyone.
 ## 9. Signing out and in
 
 The panel can be about a minute late to notice that you signed out: until then it
-holds a pass that is still good. A sign-in it may not notice by itself at all. A click
-on the icon, or **I've signed in**, makes it look again.
+holds a pass that is still good. A sign-in it doesn't notice by itself. A click on the
+icon, or **I've signed in**, makes it look, and neither touches what you have typed.
+Closing the panel and opening it again always works, but that drops it.
 
 - [ ] Sign out of Orbit in another tab, and come back to someone you know. Within
       about a minute the panel says "Sign in to use Orbit here". The band keeps the
@@ -171,6 +172,13 @@ on the icon, or **I've signed in**, makes it look again.
 - [ ] Sign out, and wait until the panel says so. Press **Sign in to Orbit**, sign in
       as the first account, and this time press **I've signed in**. Its people are
       back.
+- [ ] Beside someone you know, press **Note** and type half a sentence. Sign out in
+      another tab and come back. Within about a minute a strip says "Signed out —
+      sign in, then click the Orbit icon again to save this", and the text is still
+      there.
+- [ ] Sign in again as the same account in that other tab, come back and click the
+      icon. The strip goes and the text is as you left it. Press **Save note**: in
+      Orbit the note is on the person you typed it about.
 
 ## 10. The update notice
 
@@ -188,7 +196,7 @@ has it. To see it, set `EXTENSION_CONTRACT_VERSION` in
 
 ## After
 
-- [ ] In Orbit, delete the test contact, the note and any event you made for this,
+- [ ] In Orbit, delete the test contact, the notes and any event you made for this,
       and put back the dates you changed. Guests saved to an event go with it. The
       photos and the Radar posts stay with the contacts they belong to: Orbit has no
       button to remove one.

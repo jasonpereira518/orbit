@@ -80,13 +80,15 @@ with made-up people.
 3. In `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose `dist/`, or a copy of it somewhere no cleanup will touch.
 4. The ID on Orbit's card should be `fejfkcfknmjojkmemacbgnddnmjgcmbo`. Two lists
-   must have it, as `chrome-extension://<id>`, or nobody can use the panel signed in:
+   can keep it from being used signed in. Both take it as `chrome-extension://<id>`:
    - **Clerk's allowed origins:** `allowed_origins` on the production instance, set
-     through Clerk's Backend API. Without it Clerk refuses the panel, which says
-     "Orbit can't be reached".
-   - **`EXTENSION_ORIGIN`** in the app's production environment. Without it Orbit
-     refuses the session, and beside someone's page the panel asks you to sign in
-     though you already are.
+     through Clerk's Backend API. The ID must be there. Without it Clerk refuses the
+     panel, which says "Orbit can't be reached".
+   - **`EXTENSION_ORIGIN`** in the app's production environment. If it is set without
+     this ID, Orbit refuses the session, and beside someone's page the panel asks you
+     to sign in though you already are. Not set at all, it refuses nobody. Setting it
+     replaces the check for every sign-in to Orbit, not only the panel's: first read
+     [what else must be right](#pinning-the-extension-id).
 
    The first can be checked from outside. This answers `origin_invalid` if the ID
    is missing, and 200 if it is there:
@@ -98,8 +100,9 @@ with made-up people.
    Don't use `/v1/environment` for it: that answer is cached, and is the same 200
    for any ID.
 5. Sign in to Orbit in the same Chrome, then click the Orbit icon. The panel uses
-   that session. One that was already open may not notice the sign-in by itself, but
-   the click makes it look again, and so does **I've signed in**.
+   that session. One that was already open doesn't notice a sign-in by itself. The
+   click makes it look, and so does **I've signed in**, and neither touches what you
+   have typed. Closing the panel and opening it again always works, but that drops it.
 
 A copy loaded this way never updates itself. Put the new files in the same folder
 and press the reload arrow on Orbit's card.
@@ -122,9 +125,9 @@ points at localhost, and `npm run zip` checks the result again before packaging.
 ### Pinning the extension ID
 
 Chrome works out an extension's ID from a public key. Without one, a copy loaded
-by hand gets an ID from the path of its folder. The ID matters because the server
-only accepts a session from the extension whose address is in
-`EXTENSION_ORIGIN`, and that is an exact match.
+by hand gets an ID from the path of its folder. The ID matters because Clerk refuses
+an extension whose address isn't in its allowed origins. Once `EXTENSION_ORIGIN` is
+set, so does the server, and that is an exact match.
 
 - **A copy loaded by hand** has a fixed ID. `VITE_EXTENSION_KEY` in
   `.env.production` is the public key, and it goes into `dist/manifest.json`.
@@ -195,12 +198,14 @@ Home, and asks for a click. (The exception is a tab at Clerk's own address, whic
 the panel needs for signing in: it would read that one without a click.)
 
 If you have typed something and not saved it, the panel stays with it when the
-tab changes, says another page is waiting, and moves on once you save or discard.
+tab changes, says another page is waiting, and moves on once you save or discard. If
+you are signed out meanwhile, it stays too: sign in again, click the icon, and save.
 
 ### What happens then
 
 1. **The page is read,** in the browser. The name and photo go straight into the
-   band at the top. With nobody signed in it stops here, and nothing is sent.
+   band at the top. With nobody signed in it stops here, and nothing of the page is
+   sent. The click only makes the panel ask Clerk whether you have signed in since.
 2. **`/resolve`** says whether you know them. It is a database lookup with no AI.
    The first answer waits only for that and for `/me` (who is signed in, kept for
    five minutes). `/parse` goes out beside them, and nothing waits for it: AI
@@ -231,7 +236,8 @@ none of the page's text:
 
 - **LinkedIn's list pages:** My Network, with your connections, and the people
   search. (Text you have selected is still sent.)
-- **Luma and Partiful event pages:** the guests.
+- **An event's public page on Luma or Partiful:** the guests. Other pages there, such
+  as the one where you manage your event, send their text like any other page.
 
 Only **Save** on a guest list sends Orbit the guests (400 at most), and **Log** on
 your connections the people you ticked.
