@@ -29,7 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
-import { reportAndContinue, reportError, theirRefusal } from "@/lib/report-error";
+import { reportError, reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -1953,7 +1953,10 @@ ${PERSON_FIELD_RULES}`,
     );
     const missing = foundList.flatMap((f, j) => (f ? [] : [j]));
     if (missing.length > 0) {
-      const again = await callDetails(missing.map((j) => batch[j])).catch(reportAndContinue({ where: "capture.parse.missing-details", userId }, []));
+      const again = await callDetails(missing.map((j) => batch[j])).catch((err) => {
+        reportUnlessQuiet(err, { where: "capture.parse.missing-details", userId });
+        return [];
+      });
       matchDetailResults(missing.map((j) => batch[j].name), again).forEach((m, k) => {
         if (m !== null) foundList[missing[k]] = again[m];
       });
