@@ -76,6 +76,7 @@ test("the preview line is the headline, then enough invisible filler that no app
 
 test("the headline is text on a solid color, and only the tall header has the sunrise", () => {
   assert.match(html, /<td class="sky"[^>]*bgcolor="#050a1c"[\s\S]*?Your week on Radar/);
+  assert.match(html, /<td class="sky"[^>]*style="background-color:#050a1c;/);
   const short = renderMail(sample, { header: "short", link }).html;
   assert.ok(html.includes("mail-sunrise-1.jpg") && !short.includes("mail-sunrise-1.jpg"));
   assert.match(short, /<h1[^>]*font-size:26px/);

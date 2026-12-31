@@ -658,13 +658,16 @@ async function drawSunrise(px: Float32Array, to: string) {
     .toFile(to);
 }
 
-/** A few faint stars on the header's colour, the background of the cell that holds the headline. */
+/**
+ * A few faint stars on nothing, laid over the colour of the cell that holds the headline. They are
+ * see-through because Gmail on iPhone is reported to turn light text dark in dark mode and leave
+ * pictures alone: on a dark picture that headline could not be read.
+ */
 async function drawStars(to: string) {
   const width = 620;
   const height = 260;
   const star = [0xe6, 0xee, 0xff];
-  const data = Buffer.alloc(width * height * 3);
-  for (let i = 0; i < data.length; i++) data[i] = MAIL_NIGHT[i % 3];
+  const alpha = new Float32Array(width * height);
   const { next } = stream(620);
   for (let k = 0; k < 70; k++) {
     const x = next() * width;
@@ -675,14 +678,14 @@ async function drawStars(to: string) {
       for (let X = max(0, Math.floor(x - 2)); X < min(width, x + 2); X++) {
         // How much of this pixel the dot covers, so a dot this small still comes out round.
         const cover = clamp(r + 0.5 - hypot(X + 0.5 - x, Y + 0.5 - y)) * level;
-        for (let c = 0; c < 3; c++) {
-          const at = (Y * width + X) * 3 + c;
-          data[at] = round(lerp(data[at], star[c], cover));
-        }
+        const at = Y * width + X;
+        alpha[at] = lerp(alpha[at], 1, cover);
       }
     }
   }
-  await sharp(data, { raw: { width, height, channels: 3 } }).png({ compressionLevel: 9 }).toFile(to);
+  const data = Buffer.alloc(width * height * 4);
+  alpha.forEach((a, i) => a > 0 && data.set([...star, round(a * 255)], i * 4));
+  await sharp(data, { raw: { width, height, channels: 4 } }).png({ compressionLevel: 9 }).toFile(to);
 }
 
 /** Both of the email header's pictures, under the names the email asks for. */

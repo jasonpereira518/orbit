@@ -24,3 +24,13 @@ test("the stars are the size of the header's background and weigh next to nothin
   assert.deepEqual({ width, height }, { width: 620, height: 260 });
   assert.ok(statSync(STARS).size < 20_000);
 });
+
+test("the stars are see-through, so the headline sits on whatever color a mail app gives the cell", async () => {
+  const stars = sharp(STARS);
+  assert.equal((await stars.metadata()).hasAlpha, true);
+  const alpha = await stars.extractChannel("alpha").raw().toBuffer();
+  const at = (x: number, y: number) => alpha[y * 620 + x];
+  assert.deepEqual([at(0, 0), at(619, 0), at(0, 259), at(619, 259)], [0, 0, 0, 0]);
+  assert.ok(alpha.some((a) => a > 0), "there are stars");
+  assert.ok(alpha.filter((a) => a === 0).length > alpha.length * 0.95, "and little else");
+});

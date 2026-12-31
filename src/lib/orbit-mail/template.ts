@@ -9,6 +9,8 @@
  *    600px table around the email, Georgia, and the header's solid color.
  *  - Gmail can drop a whole `style` attribute or block for one `url()` in it. So the stars are
  *    the cell's `background` attribute, and the font has a block of its own.
+ *  - Some apps change an email's colors in dark mode and leave its pictures alone. So the stars
+ *    are see-through, and the headline always sits on the cell's color, whatever that becomes.
  *
  * Nothing here reaches the database, so previews and tests can use it too.
  */
