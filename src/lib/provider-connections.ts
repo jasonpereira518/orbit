@@ -26,8 +26,9 @@ export type SyncProvider = "google" | "microsoft" | "apple";
 
 /**
  * Table name per provider. A plain string map rather than Drizzle table objects because
- * every statement below is raw SQL: the claim needs `UPDATE ... WHERE id IN (SELECT ...)`,
- * which the query builder cannot express, and mixing the two styles for one concern reads
+ * every statement below is raw SQL: the claim needs a materialised CTE with
+ * `FOR UPDATE SKIP LOCKED` feeding an `UPDATE ... FROM`, which the query builder cannot
+ * express, and mixing the two styles for one concern reads
  * worse than committing to one.
  *
  * Values are interpolated with `sql.raw`, so they must never come from user input. They are
@@ -106,18 +107,29 @@ export async function claimDueConnections(
   const leaseCutoff = new Date(now.getTime() - SYNC_LEASE_MS);
 
   const claimed = await db.execute(sql`
-    UPDATE ${table}
+    -- MATERIALIZED CTE with FOR UPDATE SKIP LOCKED, and the claim predicate repeated on the
+    -- UPDATE: concurrent claimers (a tick, a self-continuation, a post-connect kick) can no
+    -- longer take the same rows, and LIMIT means n rows (an IN-subquery may be re-run per
+    -- outer row). Same pattern as connectors/outbox.ts.
+    WITH due AS MATERIALIZED (
+      SELECT id FROM ${table}
+       WHERE status = 'active'
+         AND next_sync_at IS NOT NULL
+         AND next_sync_at <= ${now}
+         AND (sync_status IS DISTINCT FROM 'syncing' OR sync_started_at < ${leaseCutoff})
+       ORDER BY next_sync_at
+       LIMIT ${limit}
+       FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${table} AS t
        SET sync_status = 'syncing', sync_started_at = ${now}, updated_at = ${now}
-     WHERE id IN (
-       SELECT id FROM ${table}
-        WHERE status = 'active'
-          AND next_sync_at IS NOT NULL
-          AND next_sync_at <= ${now}
-          AND (sync_status IS DISTINCT FROM 'syncing' OR sync_started_at < ${leaseCutoff})
-        ORDER BY next_sync_at
-        LIMIT ${limit}
-     )
-    RETURNING id, user_id, email_address, scopes, sync_cursor, sync_failures
+      FROM due
+     WHERE t.id = due.id
+       AND t.status = 'active'
+       AND t.next_sync_at IS NOT NULL
+       AND t.next_sync_at <= ${now}
+       AND (t.sync_status IS DISTINCT FROM 'syncing' OR t.sync_started_at < ${leaseCutoff})
+    RETURNING t.id, t.user_id, t.email_address, t.scopes, t.sync_cursor, t.sync_failures
   `);
 
   return rowsOf<ClaimRow>(claimed).map((row) => ({

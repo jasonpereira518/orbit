@@ -85,23 +85,33 @@ export async function claimDueEnrichments(
 
   return rowsOf<{ id: string; user_id: string; url: string; enrich_attempts: number }>(
     await db.execute(sql`
-      UPDATE events SET enrich_due_at = ${lease}, updated_at = now()
-       WHERE id IN (
-         SELECT e.id FROM events e
-          WHERE e.enrich_due_at IS NOT NULL
-            AND e.enrich_due_at <= ${now}
-            AND ${attendedEventFilter()}
-            AND e.url IS NOT NULL
-            AND e.enrich_attempts < ${MAX_ATTEMPTS}
-          ORDER BY
-            (e.starts_at IS NOT NULL
-              AND e.starts_at BETWEEN ${now}::timestamptz - interval '3 days'
-                                  AND ${now}::timestamptz + interval '30 days') DESC,
-            e.starts_at DESC NULLS LAST,
-            e.id
-          LIMIT ${limit}
-       )
-      RETURNING id, user_id, url, enrich_attempts
+      -- MATERIALIZED CTE with FOR UPDATE SKIP LOCKED, and the claim predicate repeated on the
+      -- UPDATE: concurrent claimers (a tick, a self-continuation, a post-connect kick) can no
+      -- longer take the same rows, and LIMIT means n rows (an IN-subquery may be re-run per
+      -- outer row). Same pattern as connectors/outbox.ts.
+      -- Only the due time is repeated on the UPDATE: it is what a concurrent claimer moves.
+      WITH due AS MATERIALIZED (
+        SELECT e.id FROM events e
+         WHERE e.enrich_due_at IS NOT NULL
+           AND e.enrich_due_at <= ${now}
+           AND ${attendedEventFilter()}
+           AND e.url IS NOT NULL
+           AND e.enrich_attempts < ${MAX_ATTEMPTS}
+         ORDER BY
+           (e.starts_at IS NOT NULL
+             AND e.starts_at BETWEEN ${now}::timestamptz - interval '3 days'
+                                 AND ${now}::timestamptz + interval '30 days') DESC,
+           e.starts_at DESC NULLS LAST,
+           e.id
+         LIMIT ${limit}
+         FOR UPDATE OF e SKIP LOCKED
+      )
+      UPDATE events AS t SET enrich_due_at = ${lease}, updated_at = now()
+        FROM due
+       WHERE t.id = due.id
+         AND t.enrich_due_at IS NOT NULL
+         AND t.enrich_due_at <= ${now}
+      RETURNING t.id, t.user_id, t.url, t.enrich_attempts
     `)
   ).map((row) => ({
     id: row.id,
