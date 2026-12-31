@@ -24,7 +24,7 @@ export function EarthShare({ data, scene }: { data: EarthData; scene: RefObject<
         <Share className="size-4" aria-hidden />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent showCloseButton={false} overlayClassName="bg-night-sky/70" className="dark gap-3 rounded-2xl border border-white/15 bg-[#0b1322] text-white ring-0 sm:max-w-[26rem]">
+        <DialogContent showCloseButton={false} overlayClassName="bg-night-sky/70" className="dark gap-3 rounded-2xl border border-white/15 bg-night-raised text-white ring-0 sm:max-w-[26rem]">
           <Picture data={data} scene={scene} />
         </DialogContent>
       </Dialog>

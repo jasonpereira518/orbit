@@ -84,7 +84,7 @@ export function EarthAddCity({
     setError("");
     const saved = await saveCity(person.id, city.text).catch(() => null);
     if (saved?.ok) return onSaved(saved);
-    if (latest.current === null) return void toast.error(`${person.name}’s city didn’t save.`);
+    if (latest.current === null) return void toast.error(`${person.name}’s city didn’t save`);
     busy.current = false;
     onSaving(false);
     setError(saved?.error ?? "That didn’t save. Try again in a moment.");

@@ -203,7 +203,7 @@ test("an answer that comes late changes nothing else", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.getByRole("region", { name: "No city yet" }).getByRole("button", { name: "Close" }).click();
   go();
-  await expect(page.getByText(`${bo}’s city didn’t save.`)).toBeVisible();
+  await expect(page.getByText(`${bo}’s city didn’t save`)).toBeVisible();
 });
 
 test("Back from the next person returns to the list, not to the last city added", async ({ page }) => {
