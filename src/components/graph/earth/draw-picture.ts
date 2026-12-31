@@ -68,6 +68,12 @@ export async function drawPicture(data: EarthData, turned: View | null, fonts: F
     ctx.translate(0, top);
     drawStars(ctx, pictureStage.w, pictureStage.h);
     ctx.drawImage(map, 0, 0, pictureStage.w, pictureStage.h);
+    // Under the lights, so the southern ones are as bright as the rest.
+    const dark = ctx.createLinearGradient(0, pictureStage.h - 130, 0, pictureStage.h);
+    dark.addColorStop(0, `${EARTH_DARK}00`);
+    dark.addColorStop(1, `${EARTH_DARK}e6`);
+    ctx.fillStyle = dark;
+    ctx.fillRect(0, pictureStage.h - 130, w, 130);
     drawCities(ctx, data.places, view, earth, sun, fonts.names);
     ctx.restore();
     drawWords(ctx, lines, fonts);
@@ -143,12 +149,6 @@ function write(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
 
 function drawWords(ctx: CanvasRenderingContext2D, lines: [string, string], fonts: Fonts) {
   const { w, h } = PICTURE;
-  const dark = ctx.createLinearGradient(0, h - 130, 0, h);
-  dark.addColorStop(0, `${EARTH_DARK}00`);
-  dark.addColorStop(1, `${EARTH_DARK}e6`);
-  ctx.fillStyle = dark;
-  ctx.fillRect(0, h - 130, w, 130);
-
   // Both lines the same size, and smaller for a very big number.
   const big = 58;
   const font = (px: number) => `400 ${px}px ${fonts.words}`;

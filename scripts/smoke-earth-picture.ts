@@ -50,7 +50,8 @@ function canvas(): Canvas {
         measureText: (text: string) => ({ width: wide(text, String(plain.font)), fontBoundingBoxAscent: 13, fontBoundingBoxDescent: 3 }),
         createRadialGradient: () => ({ addColorStop() {} }),
         createLinearGradient: () => ({ addColorStop() {} }),
-        drawImage: (what: Canvas) => void (what.width !== 128 && c.steps.push("map")),
+        drawImage: (what: Canvas) => void c.steps.push(what.width === 128 ? "light" : "map"),
+        fillRect: () => void c.steps.push("fill"),
         fillText: (text: string, x: number, y: number) => {
           if (plain.shadowOffsetX) return; // only the shadow lands on the picture
           const w = wide(text, String(plain.font));
@@ -109,20 +110,28 @@ async function main() {
   console.log("\nWhere it looks");
   const start = opening(US, pictureStage);
   const over = (v: View) => US.filter((p) => inFrame(see(earthAt(v, pictureStage), p), pictureStage)).length;
-  check("over the most people, if you never turned it", JSON.stringify(pictureView(US, null)) === JSON.stringify(start));
+  const own = pictureView(US, null);
+  check("over the most people, if you never turned it", over(own) >= over(start), [over(own), over(start)]);
+  const at = US.map((p) => see(earthAt(own, pictureStage), p));
+  const [left, right, top, bottom] = [Math.min(...at.map((p) => p.x)), Math.max(...at.map((p) => p.x)), Math.min(...at.map((p) => p.y)), Math.max(...at.map((p) => p.y))];
+  check("with them in the middle, clear of the words at the bottom", Math.abs(left + right - 540) < 40 && top > 200 && bottom < 470, { left, right, top, bottom });
+  const far = city(9, "Sydney", -33.9, 151.2, 1);
+  check("one person on the other side of the world doesn't move it", JSON.stringify(pictureView([...US, far], null)) === JSON.stringify(own));
+  check("nor does it matter if everyone is in one place", inFrame(see(earthAt(pictureView([far], null), pictureStage), far), pictureStage));
   const mine = { lat: 38, lon: -90, zoom: 4.4 };
   check("where you turned it, from low orbit", JSON.stringify(pictureView(US, mine)) === JSON.stringify({ ...mine, zoom: LOW_ORBIT }) && over(pictureView(US, mine)) > 0, pictureView(US, mine));
-  check("unless there is nobody there", JSON.stringify(pictureView(US, { lat: -20, lon: 130, zoom: 1 })) === JSON.stringify(start));
+  check("unless there is nobody there", JSON.stringify(pictureView(US, { lat: -20, lon: 130, zoom: 1 })) === JSON.stringify(own));
 
   console.log("\nThe picture");
   const a = await make(US);
   check("a PNG, 1080 by 1350", a.type === "image/png" && a.width === 1080 && a.height === 1350, [a.type, a.width, a.height]);
   check("with the Earth on it, once", a.steps.filter((s) => s === "map").length === 1, a.steps);
-  check("looking where it should", Math.abs(a.look.lon - start.lon) < 0.01, a.look);
+  check("looking where it should", Math.abs(a.look.lon - own.lon) < 0.01, a.look);
   const texts = a.words.map((w) => w.text.trim());
   const allowed = new Set(["43 people,", "6 cities", "Orbit", "Map: NASA", ...US.flatMap((p) => [p.name, String(p.count)])]);
   check("no word but the headline, cities, counts, Orbit and the credit", texts.every((t) => allowed.has(t)), texts);
   check("and all of those", ["43 people,", "6 cities", "Orbit", "Map: NASA", "Raleigh area", "27"].every((t) => texts.includes(t)), texts);
+  check("the lights are drawn over the dark at the bottom, and not under it", a.steps.lastIndexOf("fill") < a.steps.indexOf("light"), a.steps);
   check("the graphics card is given back", graphics.lost === 1, graphics.lost);
 
   const inside = (w: Word) => w.x >= 20 && w.x + w.w <= PICTURE.w - 20 && w.y > 20 && w.y < PICTURE.h - 10;

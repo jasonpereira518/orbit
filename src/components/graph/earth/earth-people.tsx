@@ -139,7 +139,7 @@ export function EarthPeopleList({
         e.stopPropagation();
         onClose();
       }}
-      className={cn("dark flex flex-col border-white/12 bg-night-surface/95 text-white outline-none", className, narrow && "transition-[height] duration-base ease-house", narrow && adding && "h-full rounded-t-none border-t-0")}
+      className={cn("dark flex flex-col border-white/12 bg-night-surface/95 text-white outline-none", className, narrow && "transition-[height] duration-base ease-house", narrow && adding && "h-full rounded-t-none border-t-0 bg-night-surface")}
     >
       <header className="flex items-start justify-between gap-3 px-4 pb-2 pt-3.5">
         <div className="min-w-0">
