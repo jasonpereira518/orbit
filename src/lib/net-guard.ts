@@ -6,8 +6,8 @@
  * the webhook tables, and `scripts/run-smoke.ts` fails any `pure`-tier smoke script that
  * reaches `../src/db`. A second consumer arrived (fetching a user-supplied event page in
  * `src/lib/events/fetch-page.ts`) whose test has no business booting a database, so the guard
- * lives here, importing only `node:dns`, `node:net` and the `undici` agent used to pin a
- * request to the addresses it just vetted.
+ * lives here, importing only `node:dns` and `node:net`. The `undici` agent that pins a request
+ * to the addresses it just vetted loads with the first request that needs one.
  *
  * There must stay exactly ONE copy of this logic. Two copies is how one of them quietly stops
  * blocking something the other still does.
@@ -15,7 +15,6 @@
 import { lookup } from "node:dns/promises";
 import type { LookupFunction } from "node:net";
 import { isIPv6 } from "node:net";
-import { Agent } from "undici";
 
 /**
  * Whether an IP literal is somewhere Orbit must never be made to talk to.
@@ -178,6 +177,8 @@ export async function pinDeliverable(url: string): Promise<{
     callback(null, wanted[0].address, wanted[0].family);
   };
 
+  // Not a static import: nearly every signed-in page loads this module, and few pin a request.
+  const { Agent } = await import("undici");
   const agent = new Agent({ connect: { lookup: lookupPinned } });
   return { init: { dispatcher: agent }, close: () => agent.close() };
 }

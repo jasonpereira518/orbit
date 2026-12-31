@@ -11,13 +11,14 @@ import { deleteAvatarBlobs } from "@/lib/avatar-blob";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { purgeEmailAttachmentsForUser } from "@/lib/email/attachments";
 import { deleteElevenDictionary } from "@/lib/voice/pronunciation";
-import { and, asc, eq, getTableName, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableName, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { INBOX_IGNORED_CONTEXT } from "@/lib/email-intel/types";
 import { getDb, rowsOf } from "@/db";
 import {
   draftEdits,
+  draftFingerprints,
   actionItems,
   aiSuggestions,
   apiIdempotencyKeys,
@@ -50,6 +51,7 @@ import {
   connectorConnections,
   connectorOutbox,
   contactBriefs,
+  contactOpportunities,
   emailSends,
   contactEmbeddings,
   memoryChunks,
@@ -262,7 +264,8 @@ type CategoryStep = {
    * cannot be counted here, and are left out rather than approximated.
    */
   counts: PgTable[];
-  run: (db: Db, userId: string) => Promise<void>;
+  /** `contactsToo`: this purge deletes the contacts as well, so tidying them first is wasted work. */
+  run: (db: Db, userId: string, contactsToo: boolean) => Promise<void>;
 };
 
 const STEPS: Record<DataCategory, CategoryStep> = {
@@ -356,7 +359,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       ignoredPeople,
       cloudNoteFiles,
     ],
-    run: async (db, userId) => {
+    run: async (db, userId, contactsToo) => {
       // Capture photos before the batches they belong to. The rows WOULD cascade from
       // `note_batches`, but an unattached photo (a capture that was never saved) has no
       // batch to cascade from, and the Blob objects behind all of them have no foreign key
@@ -381,6 +384,23 @@ const STEPS: Record<DataCategory, CategoryStep> = {
         .where(eq(meetingTranscriptSegments.userId, userId));
       await db.delete(meetingSessions).where(eq(meetingSessions.userId, userId));
       await db.delete(interactions).where(eq(interactions.userId, userId));
+      if (!contactsToo) {
+        // What those left on each person, which nothing cascades to: the summary, brief and
+        // digest written from them, the day you last spoke, and the passages and embeddings
+        // that quote them. Search is rebuilt from what remains.
+        await db
+          .update(contacts)
+          .set({ aiSummary: null, lastInteractionAt: null, embeddingStaleAt: new Date() })
+          .where(eq(contacts.userId, userId));
+        await db.delete(contactBriefs).where(eq(contactBriefs.userId, userId));
+        await db.delete(relationshipDigests).where(eq(relationshipDigests.userId, userId));
+        await db.delete(memoryChunks).where(and(eq(memoryChunks.userId, userId), ne(memoryChunks.sourceKind, "email_event")));
+        await db.delete(contactEmbeddings).where(eq(contactEmbeddings.userId, userId));
+      }
+      // Opportunities and reminders are kept, but not the sentence of the note they came from.
+      await db.update(contactOpportunities).set({ sourceExcerpt: null }).where(eq(contactOpportunities.userId, userId));
+      await db.update(reminders).set({ sourceExcerpt: null }).where(and(eq(reminders.userId, userId), isNotNull(reminders.sourceExcerpt)));
+      await db.update(suggestedReminders).set({ sourceExcerpt: "" }).where(eq(suggestedReminders.userId, userId));
       // Short-lived by construction — claimed on pickup, swept on expiry — but a scan
       // started minutes before the account was deleted would otherwise leave a live grant
       // and a transcript of the user's notes behind it.
@@ -398,12 +418,16 @@ const STEPS: Record<DataCategory, CategoryStep> = {
   reminders: {
     exports: [own(reminders), own(reminderLists), own(suggestedReminders)],
     counts: [reminders, reminderLists, suggestedReminders],
-    run: async (db, userId) => {
+    run: async (db, userId, contactsToo) => {
       // Before `reminders` (and before `contacts`, further down): its FKs are `set null`,
       // so deleting those first would rewrite these rows on the way to deleting them anyway.
       await db.delete(suggestedReminders).where(eq(suggestedReminders.userId, userId));
       await db.delete(reminders).where(eq(reminders.userId, userId));
       await db.delete(reminderLists).where(eq(reminderLists.userId, userId));
+      // The follow-up date lives on the contact as well, and it alone keeps them due.
+      if (!contactsToo) {
+        await db.update(contacts).set({ nextFollowUpAt: null, followUpStatus: "none" }).where(eq(contacts.userId, userId));
+      }
     },
   },
   imports: {
@@ -795,7 +819,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   preferences: {
-    exports: [own(userSettings), own(draftEdits)],
+    exports: [own(userSettings), own(draftEdits), own(draftFingerprints)],
     counts: [],
     run: async () => {
       // Handled by `purgeUserSettings` at the end of `purgeUserData`, not here: what survives
@@ -934,6 +958,9 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
   // Orbit's drafts next to what was sent (`@/lib/draft-edits`): learned writing preferences, and
   // messages to other people, so they always go with the preferences, kept settings or not.
   await db.delete(draftEdits).where(eq(draftEdits.userId, userId));
+  // What Orbit remembers of messages that weren't in their own words. `own_words_since` goes with
+  // the settings row below, so recording starts over instead of trusting what is gone.
+  await db.delete(draftFingerprints).where(eq(draftFingerprints.userId, userId));
   const preserved = keepSettings
     ? await db.query.userSettings.findFirst({
         where: eq(userSettings.userId, userId),
@@ -973,7 +1000,7 @@ const PURGE_RUN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 /** Keys a `billing_events.detail` writer could have filled with something personal. */
 const BILLING_DETAIL_PERSONAL_KEYS = ["email", "name", "customerEmail", "customerName", "targetUserId", "userId", "ip"] as const;
 
-async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSettings: boolean) {
+async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSettings: boolean, contactsToo: boolean) {
   if (key === "billing") {
     // Billing rows are the accounting record (finance keeps them), so they are anonymised:
     // the account id goes, and so does any personal field a writer put in `detail`. Stripe
@@ -1037,7 +1064,7 @@ async function runPurgeStep(db: Db, userId: string, key: PurgeStepKey, keepSetti
     await purgeUserSettings(db, userId, keepSettings);
     return;
   }
-  await STEPS[key].run(db, userId);
+  await STEPS[key].run(db, userId, contactsToo);
 }
 
 async function executePurgeRun(db: Db, run: DataPurgeRunRow): Promise<PurgeOutcome> {
@@ -1046,7 +1073,7 @@ async function executePurgeRun(db: Db, run: DataPurgeRunRow): Promise<PurgeOutco
   for (const key of plan) {
     if (done.has(key)) continue;
     try {
-      await runPurgeStep(db, run.targetUserId, key, run.keepSettings);
+      await runPurgeStep(db, run.targetUserId, key, run.keepSettings, plan.includes("contacts"));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await db

@@ -827,7 +827,6 @@ function ContactPanelBody({
         {followUpOpen && (
           <EasyFollowUp
             contactId={id}
-            contactName={data.preferredName || data.fullName}
             nextFollowUpAt={data.nextFollowUpAt}
             className="w-full rounded-xl border border-white/80 bg-white/60 dark:border-white/10 dark:bg-white/[0.04] p-3"
             onScheduled={(dueDate) => {

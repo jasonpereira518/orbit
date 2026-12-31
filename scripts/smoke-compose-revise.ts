@@ -248,6 +248,7 @@ async function main() {
     const changed = await attempt({ purpose: "p", subject: "s", body: "Hi Maya, how is work?" }, () =>
       draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "shorter", ...now } }));
     check("a change comes back", changed.value?.ok === true && changed.value.body === "Hi Maya, how is work?" && changed.value.subject === now.subject, changed.value ?? said(changed));
+    check("...with what was used, which is nothing while the switch is off", changed.value?.ok === true && changed.value.voice === null, changed.value);
     const no = await attempt({ purpose: "p", subject: "s", body: `${now.body} More.` }, () =>
       draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "shorter", ...now } }));
     check("a refused change says the text is as it was", no.value?.ok === false && no.value.message === REFUSED, no.value ?? said(no));

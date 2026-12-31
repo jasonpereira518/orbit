@@ -16,7 +16,7 @@ import {
   type AudienceFilters,
   type OutreachSequenceStep,
 } from "@/db/schema";
-import { logInteraction } from "@/actions/contacts";
+import { logInteractionForUser } from "@/lib/contact-writes";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { listActiveGoalTexts } from "@/actions/goals";
 import {
@@ -46,7 +46,7 @@ import {
   prospectSearchStatus,
 } from "@/lib/outreach-quality";
 import { sendOutreachMessage, get5HourSendQuota, type OutreachSendProvider, type OutreachThread } from "@/lib/outreach-send";
-import { interpolateMailMerge } from "@/lib/outreach-types";
+import { interpolateMailMerge, outreachInteractionExternalId } from "@/lib/outreach-types";
 import { searchPeopleWithBrightData, getEffectiveBrightDataConfig, type PeopleSearchCriteria, type BrightDataCandidate } from "@/lib/brightdata";
 import { getOutreachFlowSuggestions } from "@/lib/outreach-suggestions";
 import { runCampaignDeepSearch } from "@/lib/campaign-deep-search";
@@ -1122,17 +1122,20 @@ export async function updateOutreachMessage(rawInput: {
 }
 
 async function maybeLogOutreachInteraction(
+  userId: string,
   prospect: {
     contactId: string | null;
     campaignId: string;
   },
   channel: OutreachChannel,
   body: string,
-  action: string
+  action: string,
+  externalId?: string
 ) {
   if (!prospect.contactId) return;
 
-  await logInteraction({
+  await logInteractionForUser(userId, {
+    externalId,
     contactId: prospect.contactId,
     interactionType: "outreach",
     source: `outreach:${channel}`,
@@ -1188,6 +1191,7 @@ export async function markMessageAction(rawInput: {
       .where(eq(outreachProspects.id, message.prospectId));
 
     await maybeLogOutreachInteraction(
+      userId,
       {
         contactId: message.prospect.contactId,
         campaignId: message.prospect.campaignId,
@@ -1576,13 +1580,15 @@ async function sendOutreachMessageNow(messageId: string) {
       .where(eq(outreachProspects.id, message.prospectId));
 
     await maybeLogOutreachInteraction(
+      userId,
       {
         contactId: message.prospect.contactId,
         campaignId: message.prospect.campaignId,
       },
       channel,
       message.body,
-      "sent"
+      "sent",
+      outreachInteractionExternalId(message.id)
     );
 
     await scheduleNextFollowUpIfNeeded({

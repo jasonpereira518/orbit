@@ -63,6 +63,7 @@ async function seed() {
     // The calendar feed token is not, and must not outlive the account.
     geminiApiKeyEncrypted: "ciphertext",
     calendarFeedToken: "feed-token",
+    ownWordsSince: new Date(),
   });
 
   const [company] = await db
@@ -625,6 +626,7 @@ async function seed() {
     aiText: "Hi Ada, good to see you.",
     finalText: "Hey Ada, good to see you.",
   });
+  await db.insert(schema.draftFingerprints).values({ userId: USER, textHash: "0".repeat(16), runs: ["1".repeat(16)] });
   await db.insert(schema.contactChanges).values({
     userId: USER,
     contactId: contact.id,
@@ -979,6 +981,10 @@ async function main() {
   check(
     "...but the calendar feed token cleared",
     settingsAfterPurge?.calendarFeedToken === null
+  );
+  check(
+    "...and own-words recording back to not started, as its fingerprints are gone",
+    settingsAfterPurge?.ownWordsSince === null
   );
   await ledgerDb
     .delete(schema.userSettings)

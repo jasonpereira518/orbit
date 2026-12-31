@@ -27,7 +27,7 @@ export type SentPrompt = { system: string; user: string; dated?: boolean };
  * The leading "Today is …" line (`promptNow`) changes every day, so the goldens hold the
  * prompt without it; `dated` records that it was there.
  */
-const NOW_LINE = /^Today is [^\n]*\n\n?/;
+export const NOW_LINE = /^Today is [^\n]*\n\n?/;
 export type CaseResults = Record<string, SentPrompt>;
 
 /** What the stubbed model answers, valid for every one of the four operations. */

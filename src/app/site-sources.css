@@ -211,6 +211,7 @@
 @source "../lib/credits/ledger.ts";
 @source "../lib/crypto-rewrap.ts";
 @source "../lib/crypto.ts";
+@source "../lib/cursor.ts";
 @source "../lib/dates.ts";
 @source "../lib/decisions/catalog.ts";
 @source "../lib/decisions/duplicates.ts";

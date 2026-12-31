@@ -68,7 +68,6 @@ const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join
 /** Words read off a result that no code ever comes with, by file and the expression itself. */
 const NEVER_CODED = new Map<string, string>([
   ["src/components/chat/chat-panel.tsx oauth.message", "fixed words for the reason in the address after Gmail’s sign-in"],
-  ["src/components/follow-up/follow-up-draft-sheet.tsx res.message", "why the outbox won’t take an email, which stores no code"],
   ["src/components/outreach/bulk-action-bar.tsx quality.blocking[0].message", "what is wrong with a draft, for the person to fix"],
   ["src/components/outreach/campaign-workspace.tsx latest.message", "written by the search itself, which stores no code"],
 ]);

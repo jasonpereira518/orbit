@@ -10,7 +10,6 @@
  * Errors reuse `drive.ts`'s typed classes for both providers, so the capture path maps one set
  * of failures to sentences.
  */
-import JSZip from "jszip";
 import {
   DRIVE_EXPORT_MAX_CHARS,
   DriveFileTooLargeError,
@@ -315,6 +314,7 @@ function decodeXmlEntities(text: string): string {
 export async function docxToText(data: ArrayBuffer | Uint8Array): Promise<string> {
   if (data.byteLength > MAX_ONEDRIVE_BYTES) throw new DriveFileTooLargeError();
 
+  const { default: JSZip } = await import("jszip");
   const zip = await JSZip.loadAsync(data);
   if (Object.keys(zip.files).length > DOCX_MAX_ENTRIES) throw new DriveFileTooLargeError();
 

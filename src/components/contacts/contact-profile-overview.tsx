@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useGuardedTransition } from "@/lib/single-flight";
 
 import { formatLastTouch } from "@/lib/relative-date";
@@ -63,7 +62,6 @@ export function ContactProfileOverview({
   /** "Fit with your goals", rendered by the page under "Who they are". */
   goalFit?: React.ReactNode;
 }) {
-  const router = useRouter();
   const [pending, start] = useGuardedTransition();
 
   const recencyLabel = lastTouchAt
@@ -92,7 +90,6 @@ export function ContactProfileOverview({
                     const res = await regenerateContactSummary(contactId);
                     if (res.aiError) toast.failure({ error: res.aiError, ref: res.ref });
                     else toast.success("Summary updated");
-                    router.refresh();
                   } catch (err) {
                     toast.error(
                       friendlyError(err, TOAST_COPY.summaryFailed)
@@ -283,7 +280,6 @@ export function ContactProfileOverview({
                                 // The server's no, which it would only say again.
                                 if (!ok) throw new UserFacingError(TOAST_COPY.relationshipKindFailed);
                                 toast.success(TOAST_COPY.relationshipKindRemoved);
-                                router.refresh();
                               },
                             });
                           })

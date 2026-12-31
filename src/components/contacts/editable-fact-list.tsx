@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { useRouter } from "next/navigation";
 import { Check, Pencil, Plus, X } from "lucide-react";
 import { unchanged } from "@/lib/edit-draft";
 import { runEdit, toast } from "@/lib/toast";
@@ -48,7 +47,6 @@ export function EditableFactList({
   addLabel: string;
   items: string[];
 }) {
-  const router = useRouter();
   /** The lines being edited, or null when the list is only being read. */
   const [draft, setDraft] = useState<string[] | null>(null);
   const [pending, start] = useGuardedTransition();
@@ -72,7 +70,6 @@ export function EditableFactList({
           await updateContact(contactId, { [field]: next });
           setDraft((now) => (unchanged(now, draft) ? null : now));
           toast.success(`${title} saved`);
-          router.refresh();
         },
       });
     });

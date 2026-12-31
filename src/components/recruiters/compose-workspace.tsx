@@ -51,7 +51,8 @@ export function ComposeWorkspace({
   const [intent, setIntent] = useState(intents[0]?.value ?? "set_up_chat");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [selectedDrafts, setSelectedDrafts] = useState<Set<string>>(
-    new Set(initialDrafts.map((d) => d.id))
+    // One that failed before is resent only when it is picked again.
+    new Set(initialDrafts.filter((d) => d.status !== "failed").map((d) => d.id))
   );
 
   // Drafting leans on the private Gmail summary, and sending needs somewhere to send to.
@@ -72,6 +73,16 @@ export function ComposeWorkspace({
     setDrafts((prev) =>
       prev.map((d) => (d.id === id ? { ...d, ...patch } : d))
     );
+  }
+
+  function discard(ids: string[]) {
+    start(async () => {
+      await discardRecruiterDrafts(ids);
+      setDrafts((prev) => prev.filter((d) => !ids.includes(d.id)));
+      setSelectedDrafts((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      toast.success(ids.length === 1 ? "Draft discarded" : "Drafts discarded");
+      router.refresh();
+    });
   }
 
   if (drafts.length === 0) {
@@ -222,15 +233,7 @@ export function ComposeWorkspace({
           <Button
             variant="outline"
             disabled={pending}
-            onClick={() =>
-              start(async () => {
-                await discardRecruiterDrafts(drafts.map((d) => d.id));
-                setDrafts([]);
-                setSelectedDrafts(new Set());
-                toast.success("Drafts discarded");
-                router.refresh();
-              })
-            }
+            onClick={() => discard(drafts.map((d) => d.id))}
           >
             <Trash2 className="mr-1.5 h-4 w-4" />
             Discard all
@@ -258,8 +261,11 @@ export function ComposeWorkspace({
                   for (const f of result.failed) {
                     toast.error(f.error);
                   }
+                  const errors = new Map(result.failed.filter((f) => !f.retrying).map((f) => [f.id, f.error]));
                   setDrafts((prev) =>
-                    prev.filter((d) => !selectedDrafts.has(d.id))
+                    prev
+                      .filter((d) => !selectedDrafts.has(d.id) || errors.has(d.id))
+                      .map((d) => ({ ...d, errorMessage: errors.get(d.id) ?? d.errorMessage }))
                   );
                   setSelectedDrafts(new Set());
                   router.refresh();
@@ -307,7 +313,17 @@ export function ComposeWorkspace({
                   {d.recruiterFirm ? `${d.recruiterFirm} · ` : ""}
                   {d.recruiterEmail}
                 </p>
+                {d.errorMessage && <p className="mt-1 text-sm text-destructive">{d.errorMessage}</p>}
               </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={pending}
+                aria-label={`Discard draft to ${d.recruiterName}`}
+                onClick={() => discard([d.id])}
+              >
+                <Trash2 />
+              </Button>
             </div>
 
             <div className="space-y-1.5">

@@ -78,8 +78,8 @@ deployment newer than the last drop. Three more things a rollback does not undo:
   secret rotated since** (`CRON_SECRET`, webhook secrets, managed AI keys). Re-check them.
 - Data written by the newer build's migration (the identity backfill, confident duplicate merges)
   stays.
-- A build older than schema 267 can write email into a description or a project that is still
-  marked as made without it, and connected assistants may read those. After rolling back past 267
+- A build older than schema 268 can write email into a description or a project that is still
+  marked as made without it, and connected assistants may read those. After rolling back past 268
   and forward again, run `UPDATE contact_briefs SET mail_free = NULL;` and
   `UPDATE user_projects SET mail_in_input = NULL WHERE mail_in_input = 0;`. Where there is email,
   unmarked ones are held for assistants until Orbit writes them again. Leave the projects marked 1:
@@ -380,7 +380,7 @@ the delivery detail when it happened.
 |---|---|
 | `CRON_SECRET` | Update Vercel AND the GitHub `ops` workflow secret. |
 | `CLERK_WEBHOOK_SIGNING_SECRET`, `STRIPE_WEBHOOK_SECRET` | Roll in the dashboard, paste into Vercel, redeploy. |
-| `ENCRYPTION_SECRET` | In Vercel (Production and Preview): set `ENCRYPTION_SECRET_PREVIOUS` to the current value and `ENCRYPTION_SECRET` to a new 32+ character one, then redeploy. Both are accepted from then on: stored keys and tokens are re-encrypted under the new secret as they are read, and unsubscribe links, OAuth states and rate-limit keys made with the old one keep verifying. Leave `ENCRYPTION_SECRET_PREVIOUS` set until rows that are rarely read have been touched (weeks, not days); removing it makes anything still under the old secret unreadable and old unsubscribe links stop working. |
+| `ENCRYPTION_SECRET` | In Vercel (Production and Preview): set `ENCRYPTION_SECRET_PREVIOUS` to the current value and `ENCRYPTION_SECRET` to a new 32+ character one, then redeploy. Both are accepted from then on: stored keys and tokens are re-encrypted under the new secret as they are read, and unsubscribe links, OAuth states and rate-limit keys made with the old one keep verifying. Leave `ENCRYPTION_SECRET_PREVIOUS` set until rows that are rarely read have been touched (weeks, not days); removing it makes anything still under the old secret unreadable and old unsubscribe links stop working. Draft fingerprints (`draft_fingerprints`) can’t be re-hashed, so from then on the older ones match nothing and a draft from before the change can count as the person’s own words if it is imported from LinkedIn later. |
 
 ## Restore the database
 

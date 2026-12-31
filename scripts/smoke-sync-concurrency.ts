@@ -9,7 +9,8 @@ import { run } from "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { oldestDueAgeMs } from "../src/lib/provider-connections";
-import { CONNECTIONS_PER_RUN, SYNC_CONCURRENCY, runSettledPool, runSyncPass, type SyncDeps } from "../src/lib/sync-scheduler";
+import { runSettledPool } from "../src/lib/async";
+import { CONNECTIONS_PER_RUN, SYNC_CONCURRENCY, runSyncPass, type SyncDeps } from "../src/lib/sync-scheduler";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {

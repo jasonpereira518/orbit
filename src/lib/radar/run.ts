@@ -63,7 +63,7 @@ import { openRadarAi } from "@/lib/radar/explain";
 import { radarNoteKey } from "@/lib/radar/why-prompt";
 import { loadRelationshipContexts, relationshipFactLines, type RelationshipContext } from "@/lib/relationship-context";
 import { reportError, reportUnlessQuiet } from "@/lib/report-error";
-import { runSettledPool } from "@/lib/sync-scheduler";
+import { runSettledPool } from "@/lib/async";
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
 import { focusFromCareerProfile } from "@/lib/career-profile-server";
 import { resolvePlan } from "@/lib/entitlements";

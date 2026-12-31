@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import type { RadarDismissReason } from "@/lib/radar/types";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
@@ -35,11 +34,9 @@ const settle = () => sleep(prefersReducedMotion() ? 0 : COLLAPSE_MS);
  * refresh removes the card), and on the first frame of a card brought back by Undo.
  */
 export function useRecommendationActions(rec: { id: string; contactName: string }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(() => restored.has(rec.id));
-  const [draftOpen, setDraftOpen] = useState(false);
 
   useEffect(() => {
     if (!entering) return;
@@ -63,18 +60,14 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
           failure: "Couldn’t do that — try again?",
           undo: () => async () => {
             restored.add(rec.id);
-            const out = await restoreRecommendation(rec.id);
-            router.refresh();
-            return out;
+            return restoreRecommendation(rec.id);
           },
         }),
         settle(),
       ]);
       if (result === undefined) {
         setExiting(false);
-        return;
       }
-      router.refresh();
     });
 
   const schedule = (days: 3 | 7 | 14) =>
@@ -89,7 +82,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
           return;
         }
         toast.success(days === 7 ? "Follow-up set for a week from now" : `Follow-up set for ${days} days from now`);
-        router.refresh();
       } catch (err) {
         setExiting(false);
         toast.error(friendlyError(err, "Couldn’t schedule that follow-up — try again?"));
@@ -99,8 +91,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   return {
     pending,
     collapsed: exiting || entering,
-    draftOpen,
-    setDraftOpen,
     schedule,
     /** Onto the person's own calendar; nobody is emailed. Without access, the consent screen, then back here. */
     confirmInvite: (overrides?: { startTime?: string; title?: string; agenda?: string }) =>
@@ -116,9 +106,9 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
         }
         return res;
       }, "Added to your calendar"),
-    /** Fold the card away for an email sent from its sheet; the send resolves it server-side. */
+    /** Fold the card away for a message sent from the composer; the send resolves it server-side. */
     hide: () => setExiting(true),
-    /** Undo took the email back: the card is still live. */
+    /** Undo took the message back: the card is still live. */
     unhide: () => setExiting(false),
     snooze: (length: "1w" | "1m") =>
       resolve(() => snoozeRecommendation(rec.id, length), length === "1w" ? "Snoozed for a week" : "Snoozed for a month"),

@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import { runToastAction, toast } from "@/lib/toast";
@@ -15,7 +14,6 @@ import { SettingsSection } from "@/components/settings/settings-section";
 import { OrbitArt } from "@/components/brand/orbit-art";
 
 export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
-  const router = useRouter();
   const [goals, setGoals] = useState(initialGoals);
   const [text, setText] = useState("");
   // Shown under the field, and the field is marked invalid, until the next attempt.
@@ -51,7 +49,6 @@ export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
                     },
                     success: "Goal removed",
                     failure: "Couldn’t remove that goal — try again?",
-                    refresh: () => router.refresh(),
                     undo: (snapshot) =>
                       snapshot
                         ? async () => {
@@ -81,7 +78,6 @@ export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
                   prev.map((item) => (item.id === g.id ? { ...item, progress: progress.trim() || null } : item))
                 );
                 toast.success("Progress updated");
-                router.refresh();
               }}
             />
           ))}
@@ -106,7 +102,6 @@ export function GoalsSettings({ initialGoals }: { initialGoals: UserGoal[] }) {
               setGoals((prev) => [res.value, ...prev]);
               setText("");
               toast.success("Goal added");
-              router.refresh();
             } catch (err) {
               const message = friendlyError(err, "Couldn’t add that goal — try again?");
               toast.error(message);

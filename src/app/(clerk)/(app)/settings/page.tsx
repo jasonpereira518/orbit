@@ -17,6 +17,7 @@ import { NotificationSettings } from "@/components/settings/notification-setting
 import { RadarDigestSetting } from "@/components/settings/radar-digest-setting";
 import { MeetingNudgeSetting } from "@/components/settings/meeting-nudge-setting";
 import { PlanSettings } from "@/components/settings/plan-settings";
+import { isStillBilled } from "@/lib/entitlements";
 import {
   AboutYouSettings,
   AccountSettings,
@@ -215,6 +216,7 @@ export default async function SettingsPage({
             demoAccount={planOverview.demoAccount}
             config={planOverview.planConfig}
             speech={speechAllowances}
+            billed={isStillBilled(settingsRow)}
           />
         </Section>
       </Group>

@@ -464,6 +464,37 @@ async function main() {
     check("an impossible date is refused, not rolled into March", refused);
   }
 
+  /* ----------------------- snoozing a to-do that is not the follow-up leaves it */
+
+  {
+    const { contact, reminder, originalDue } = await seedReminder("Alexis Moreno");
+    const separate = new Date(originalDue.getTime() + 86_400_000);
+    await db.update(reminders).set({ title: "Send Alexis the deck", dueDate: separate }).where(eq(reminders.id, reminder.id));
+    const clock = async () => (await db.query.contacts.findFirst({ where: eq(contacts.id, contact.id) }))!;
+    const snap = await snoozeReminder(USER, reminder.id, 7);
+    check("snoozing a separate to-do leaves the follow-up date alone", ms((await clock()).nextFollowUpAt) === ms(originalDue), String((await clock()).nextFollowUpAt));
+    await unsnoozeReminder(USER, snap!);
+    check("…and so does its Undo", ms((await clock()).nextFollowUpAt) === ms(originalDue));
+    for (const title of ["Follow up after Design sync", "Follow up with Alexis Moreno about the intro"]) {
+      await db.update(reminders).set({ title, dueDate: separate }).where(eq(reminders.id, reminder.id));
+      await snoozeReminder(USER, reminder.id, 7);
+      check(`…and so does "${title}"`, ms((await clock()).nextFollowUpAt) === ms(originalDue), String((await clock()).nextFollowUpAt));
+    }
+
+    // Completing the follow-up cleared the date, so reopening it puts one back, whatever it is called.
+    await db.update(reminders).set({ title: "Ask Alexis about the role", dueDate: originalDue }).where(eq(reminders.id, reminder.id));
+    await completeReminder(USER, reminder.id);
+    check("completing the follow-up clears the date", (await clock()).nextFollowUpAt === null);
+    const reopened = await snoozeReminder(USER, reminder.id, 7);
+    check("…and snoozing it after that books it again", ms((await clock()).nextFollowUpAt) === Date.parse(reopened!.snoozedTo), String((await clock()).nextFollowUpAt));
+
+    await db.update(reminders).set({ title: "Send Alexis the deck" }).where(eq(reminders.id, reminder.id));
+    await db.update(contacts).set({ nextFollowUpAt: null, followUpStatus: "none" }).where(eq(contacts.id, contact.id));
+    await snoozeReminder(USER, reminder.id, 7);
+    const none = await clock();
+    check("snoozing one never books a follow-up", none.nextFollowUpAt === null && none.followUpStatus === "none", JSON.stringify([none.nextFollowUpAt, none.followUpStatus]));
+  }
+
   /* ------------------------------------------ bulk: one Undo reverses the lot */
 
   {

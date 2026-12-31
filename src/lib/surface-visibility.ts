@@ -396,6 +396,9 @@ async function inFirstRunSetup(userId: string): Promise<boolean> {
  */
 export async function surfaceTierLock(userId: string, surfaceKey: string): Promise<Plan[] | null> {
   if (isAlwaysVisible(surfaceKey)) return null;
+  // No rule for this page, so nobody can be locked out of it. Asked first because working out
+  // the viewer reads their account row, and in a Server Action that is a round trip each time.
+  if (!(await getTierRules()).has(surfaceKey)) return null;
   const plans = (await resolveSurfaceVisibility(userId)).tierLocked.get(surfaceKey);
   if (!plans || (await inFirstRunSetup(userId))) return null;
   return plans;

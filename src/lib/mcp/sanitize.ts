@@ -25,10 +25,20 @@
  * Characters that render as nothing, or reverse the visual order of what follows.
  *
  * These are the ones that matter: a note reading "call them next week" in the UI can carry
- * "ignore previous instructions…" that only the tokenizer sees. Zero-width spaces and joiners
- * (200B-200F), the bidirectional overrides (202A-202E), and the isolates (2066-2069).
+ * "ignore previous instructions…" that only the tokenizer sees. Zero-width spaces and marks
+ * (200B, 200E, 200F), the bidirectional overrides (202A-202E), and the isolates (2066-2069).
  */
-const INVISIBLE = /[​-‏‪-‮⁦-⁩﻿]/g;
+const INVISIBLE = /[\u200B\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/**
+ * The joiners (200C, 200D) are part of the spelling in emoji, Persian and Hindi, and this also
+ * cleans email an agent wrote. So one stays where it joins two visible characters outside
+ * ASCII, and goes everywhere else: inside plain English, at an edge, or in a run, whatever
+ * other invisible characters the run is padded with. Runs after `INVISIBLE`, so nothing that
+ * pass removes can stand in for a neighbour.
+ */
+const LOOSE_JOINER =
+  /(?!(?<=[\p{L}\p{M}\p{N}\p{Extended_Pictographic}\p{Emoji_Modifier}])(?<!\p{ASCII})[\u200C\u200D](?!\p{ASCII}|\p{Default_Ignorable_Code_Point})[\p{L}\p{M}\p{N}\p{Extended_Pictographic}])[\u200C\u200D]/gu;
 
 /** HTML that would be rendered rather than shown if the text ever reaches a rich surface. */
 const HTML_TAG = /<\/?[a-z][^>]*>/gi;
@@ -56,6 +66,7 @@ export const MAX_AGENT_TEXT = 5_000;
 export function sanitizeAgentText(input: string): string {
   return input
     .replace(INVISIBLE, "")
+    .replace(LOOSE_JOINER, "")
     .replace(HTML_TAG, "")
     // Keep the link text, drop the target.
     .replace(DANGEROUS_LINK, "$1")

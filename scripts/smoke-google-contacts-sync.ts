@@ -173,6 +173,30 @@ run(async () => {
     check("the reason names both capabilities", (row.sync_error ?? "").includes("contacts"), String(row.sync_error));
   }
 
+  console.log("\na connection an expired token switched off comes back by itself");
+  {
+    const db = await getDb();
+    const switchOff = async (user: string, error: string, status = "error") => {
+      const id = await seed(user, `${CALENDAR} ${CONTACTS}`, { contacts: { syncToken: "stale" } });
+      await db.execute(sql`
+        UPDATE gmail_connections SET next_sync_at = NULL, sync_failures = 6, sync_status = ${status}, sync_error = ${error}
+         WHERE id = ${id}`);
+      return id;
+    };
+    await isolate([]);
+    const expired = 'Google People 400: {"error":{"code":400,"message":"Sync token is expired. Clear local cache and retry call without the sync token."';
+    const id = await switchOff("gc-expired-off", expired);
+    const other = await switchOff("gc-other-off", "Google People 403: forbidden");
+    const paused = await switchOff("gc-paused-off", expired, "paused");
+    const { deps } = depsFor([{ people: [], nextSyncToken: "c4", nextPageToken: null }]);
+    const stats = await runSyncPass({ deps });
+    check("it is the only one that syncs", stats.synced === 1, JSON.stringify({ synced: stats.synced }));
+    const row = await readRow(id);
+    check("it is armed again, with no error", row.next_sync_at !== null && !row.sync_error, JSON.stringify(row));
+    check("one that broke for another reason stays off", (await readRow(other)).next_sync_at === null);
+    check("one the person paused stays paused", (await readRow(paused)).next_sync_at === null);
+  }
+
   const db = await getDb();
   await db.execute(sql`DELETE FROM gmail_connections WHERE user_id LIKE 'gc-%'`);
 

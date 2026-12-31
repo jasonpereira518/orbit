@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   writing_instructions text,
   writing_style_profile text,
   writing_style_profile_updated_at timestamptz,
+  writing_style_profile_auto boolean NOT NULL DEFAULT false,
+  own_words_since timestamptz,
   writing_edit_lessons text,
   writing_edit_lessons_updated_at timestamptz,
   email_signature_text text,
@@ -352,6 +354,7 @@ CREATE TABLE IF NOT EXISTS interactions (
   action_items jsonb DEFAULT '[]',
   sentiment text,
   direction text,
+  own_words boolean,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS reminder_lists (
@@ -2080,6 +2083,7 @@ CREATE TABLE IF NOT EXISTS email_sends (
   in_reply_to_rfc_id text,
   attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
   dismissed_at timestamptz,
+  own_words boolean,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -2121,6 +2125,14 @@ CREATE TABLE IF NOT EXISTS draft_edits (
   learned_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS draft_edits_user_idx ON draft_edits(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS draft_fingerprints (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  text_hash text NOT NULL,
+  runs text[] NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS draft_fingerprints_user_text_uidx ON draft_fingerprints(user_id, text_hash);
 CREATE TABLE IF NOT EXISTS contact_changes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3323,6 +3335,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
 // this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
 // Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
+// 265 = own words (voice engine plan, Task 2): draft_fingerprints (hashes of messages that were not
+// in the person's own words), interactions.own_words, email_sends.own_words,
+// user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
+// ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
 // 267 = contact_briefs.mail_free (the description was written without anything read out of email,
 // so a connected assistant may read it), user_projects.mail_in_input (the same question about a
 // project) and contacts.merge_undone (this contact's description may be from another's mail). The
@@ -3330,7 +3346,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // restores a contact and a brief that have no such key. Also assistant_connections: one row for
 // each OAuth client or API key an assistant has used. Scanned every remote ref on
 // Dec 30 2026: main holds 263, the highest branch 266.
-export const SCHEMA_VERSION = 267;
+// 268 = the same DDL as 265 and 267 together. The branch that holds 267 was built without 265's
+// tables, so a database stamped 267 by it must run once more. Scanned every ref on Dec 31 2026:
+// main holds 265, the highest branch 267.
+export const SCHEMA_VERSION = 268;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -4983,6 +5002,11 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "outreach_messages", "ai_body", "text");
   await ensureColumn(client, "user_settings", "writing_edit_lessons", "text");
   await ensureColumn(client, "user_settings", "writing_edit_lessons_updated_at", "timestamptz");
+  // v265: telling the person's own words from Orbit's drafts (draft_fingerprints is in the DDL above).
+  await ensureColumn(client, "interactions", "own_words", "boolean");
+  await ensureColumn(client, "email_sends", "own_words", "boolean");
+  await ensureColumn(client, "user_settings", "own_words_since", "timestamptz");
+  await ensureColumn(client, "user_settings", "writing_style_profile_auto", "boolean NOT NULL DEFAULT false");
   await ensureColumn(client, "recommendations", "base_score", "integer");
   await ensureColumn(client, "recommendations", "ai_delta", "integer");
   await ensureColumn(client, "recommendations", "ai_angle", "text");
@@ -5985,6 +6009,12 @@ const alters = [
   // Schema v244: the writing style profile learned from sent mail.
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile text`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile_updated_at timestamptz`,
+  // Schema v265: telling the person's own words from Orbit's drafts (draft_fingerprints is in the
+  // DDL template). After email_sends above, which older databases get from this list.
+  `ALTER TABLE interactions ADD COLUMN IF NOT EXISTS own_words boolean`,
+  `ALTER TABLE email_sends ADD COLUMN IF NOT EXISTS own_words boolean`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS own_words_since timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile_auto boolean NOT NULL DEFAULT false`,
   // Schema v147: the relationship engine. Tables are in the template; these are the columns
   // it adds to tables that older databases already have.
   `ALTER TABLE action_items ADD COLUMN IF NOT EXISTS owed_by text`,

@@ -63,6 +63,7 @@ function fakeStripe(subs: Stripe.Subscription[]) {
   const calls = {
     list: [] as string[],
     update: [] as Array<{ id: string; params: Stripe.SubscriptionUpdateParams }>,
+    cancel: [] as string[],
     portal: [] as Stripe.BillingPortal.SessionCreateParams[],
   };
   const state = { subs: [...subs], updateError: null as unknown };
@@ -83,6 +84,11 @@ function fakeStripe(subs: Stripe.Subscription[]) {
         if (params.cancel_at === "") next.cancel_at = null;
         state.subs = state.subs.map((s) => (s.id === id ? next : s));
         return next;
+      },
+      cancel: async (id: string) => {
+        calls.cancel.push(id);
+        state.subs = state.subs.map((s) => (s.id === id ? { ...s, status: "canceled" as const } : s));
+        return state.subs.find((s) => s.id === id)!;
       },
       portal: async (params: Stripe.BillingPortal.SessionCreateParams) => {
         calls.portal.push(params);
@@ -230,21 +236,46 @@ run(async () => {
     check("the admin is shown what will happen first",
       preview.kind === "ends_at_period_end" && preview.periodEnd === PERIOD_END && preview.plan === "orbit",
       JSON.stringify(preview));
-    const r = await sm.endSubscriptionForLifetime(SUBSCRIBER, { stripe: f.stripe });
+    const r = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: f.stripe });
     check("sets cancel_at_period_end, never cancels now",
       r === "scheduled" && f.calls.update.length === 1 && f.calls.update[0].id === "sub_smoke" &&
         f.calls.update[0].params.cancel_at_period_end === true, JSON.stringify(f.calls.update));
     check("leaves another product's subscription alone", !f.calls.update.some((c) => c.id === "sub_other_product"));
-    await sm.endSubscriptionForLifetime(SUBSCRIBER, { stripe: f.stripe });
+    await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: f.stripe });
     check("idempotent: a subscription already ending is left as it is", f.calls.update.length === 1);
     check("an account with no Stripe customer is fine",
-      (await sm.endSubscriptionForLifetime(FREE, { stripe: fakeStripe([fakeSub()]).stripe })) === "none");
+      (await sm.endSubscriptionForGrant(FREE, { stripe: fakeStripe([fakeSub()]).stripe })) === "none");
     check("and the preview says nothing will change",
       (await sm.lifetimeGrantSubscriptionEffect(FREE, { stripe: fakeStripe([fakeSub()]).stripe })).kind === "none");
     const failing = fakeStripe([fakeSub()]);
     failing.state.updateError = new Error("boom");
     check("never throws: the grant already landed",
-      (await sm.endSubscriptionForLifetime(SUBSCRIBER, { stripe: failing.stripe })) === "error");
+      (await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: failing.stripe })) === "error");
+
+    // Nothing was paid for this period, and Stripe may still retry the open invoice: only an
+    // immediate cancel stops that.
+    for (const status of ["past_due", "unpaid", "incomplete"] as const) {
+      const owing = fakeStripe([
+        fakeSub({ id: "sub_owing", status } as never),
+        fakeSub({ id: "sub_other_owing", status, metadata: { orbit_plan: "something_else" } } as never),
+      ]);
+      const shown = await sm.lifetimeGrantSubscriptionEffect(SUBSCRIBER, { stripe: owing.stripe });
+      const ended = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: owing.stripe });
+      check(`a subscription that is ${status} is canceled now, and the preview says so`,
+        shown.kind === "canceled_now" && ended === "canceled" &&
+          JSON.stringify(owing.calls.cancel) === '["sub_owing"]' && owing.calls.update.length === 0,
+        JSON.stringify({ shown, ended, calls: owing.calls }));
+    }
+    const two = fakeStripe([fakeSub(), fakeSub({ id: "sub_second" } as never)]);
+    const update = two.stripe.update;
+    const partly = await sm.endSubscriptionForGrant(SUBSCRIBER, {
+      stripe: { ...two.stripe, update: async (id, params) => { if (id === "sub_smoke") throw new Error("boom"); return update(id, params); } },
+    });
+    check("one that Stripe refuses does not stop the next, and the admin still hears of it",
+      partly === "error" && two.calls.update.map((c) => c.id).join() === "sub_second", JSON.stringify({ partly, calls: two.calls }));
+    const over = fakeStripe([fakeSub({ status: "canceled" } as never), fakeSub({ status: "incomplete_expired" } as never)]);
+    check("one that is already over is left alone",
+      (await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: over.stripe })) === "none" && over.calls.cancel.length + over.calls.update.length === 0);
   }
 
   console.log("\nOne plan at a time");
@@ -254,9 +285,33 @@ run(async () => {
     const ent = await getEntitlements(SUBSCRIBER);
     check("Lifetime plus a leftover live subscription resolves to Lifetime alone",
       ent.plan === "lifetime" && ent.source === "lifetime" && ent.canBuyCreditPacks === false, JSON.stringify(ent));
-    const f = fakeStripe([fakeSub()]);
-    const r = await sm.cancelSubscription(SUBSCRIBER, { stripe: f.stripe });
-    check("and the card no longer treats it as a subscription", !r.ok && f.calls.list.length === 0);
+    // The plan is theirs whatever happens to the subscription, but Stripe goes on charging for
+    // it, so the person paying has to be able to see it and stop it.
+    for (const [who, grant] of [
+      ["Lifetime", { lifetimePurchasedAt: new Date(), compedPlan: null }],
+      ["a granted Max plan", { lifetimePurchasedAt: null, compedPlan: "max" as const }],
+    ] as const) {
+      await db.update(userSettings).set(grant).where(eq(userSettings.userId, SUBSCRIBER));
+      const f = fakeStripe([fakeSub()]);
+      const seen = await sm.getSubscriptionDetails(SUBSCRIBER, { stripe: f.stripe });
+      check(`${who}: a subscription still being charged is shown`, seen.ok && seen.subscription.plan === "orbit", JSON.stringify(seen));
+      const sw = await sm.createPlanSwitchUrl(SUBSCRIBER, "max", { stripe: f.stripe });
+      check(`${who}: it cannot be switched, which would change the price and nothing else`, !sw.ok && f.calls.portal.length === 0, JSON.stringify(sw));
+      const ending = fakeStripe([fakeSub({ cancel_at_period_end: true })]);
+      const back = await sm.resumeSubscription(SUBSCRIBER, { stripe: ending.stripe });
+      check(`${who}: once canceled, an old tab cannot start the charges again`, !back.ok && ending.calls.update.length === 0, JSON.stringify(back));
+      const r = await sm.cancelSubscription(SUBSCRIBER, { stripe: f.stripe });
+      check(`${who}: and it can be canceled`, r.ok && r.subscription.cancelAtPeriodEnd && f.calls.update[0]?.id === "sub_smoke", JSON.stringify(r));
+    }
+    const { isStillBilled } = await import("../src/lib/entitlements");
+    const paying = { subscriptionPlan: "orbit", subscriptionStatus: "active", subscriptionPeriodEnd: new Date(Date.now() + 86_400_000), stripeCustomerId: "cus_x" } as const;
+    check("Settings shows the subscription while it is charged", isStillBilled(paying, new Date()) && isStillBilled({ ...paying, subscriptionStatus: "past_due" }, new Date()));
+    check("and not once Stripe has ended it early, with paid days left", !isStillBilled({ ...paying, subscriptionStatus: "canceled" }, new Date()));
+    check("nor for an account Stripe has never seen", !isStillBilled({ ...paying, stripeCustomerId: null }, new Date()));
+    await db.update(userSettings).set({ subscriptionStatus: "canceled", subscriptionPeriodEnd: new Date(Date.now() - 86_400_000) }).where(eq(userSettings.userId, SUBSCRIBER));
+    const over = fakeStripe([fakeSub()]);
+    const gone = await sm.cancelSubscription(SUBSCRIBER, { stripe: over.stripe });
+    check("once it has ended there is nothing to manage, and Stripe is not asked", !gone.ok && over.calls.list.length === 0);
   }
 
   check("copy follows the house voice",

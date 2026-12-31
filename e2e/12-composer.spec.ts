@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { ensureOnboarded, untilHydrated } from "./helpers";
+import { ensureOnboarded, radarOff, turnRadarOn, untilHydrated } from "./helpers";
 
 // The composer (one window for email, LinkedIn and text). Nothing here can send: no mailbox is
 // connected, and the clipboard and window.open are stand-ins that only record what they were given.
@@ -18,6 +18,16 @@ const nextDraft = (page: Page, what: { fail?: boolean; delay?: number }) => page
 const recorded = (page: Page) => page.evaluate(() => (window as unknown as RecordedWindow).recorded);
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
+
+/** Every text reported as leaving from here on, as the server is told of it. */
+function reports(page: Page): { aiText: string | null; finalText: string }[] {
+  const seen: { aiText: string | null; finalText: string }[] = [];
+  page.on("request", (request) => {
+    const data = request.postData();
+    if (data?.includes('"aiText"')) seen.push(...JSON.parse(data));
+  });
+  return seen;
+}
 
 /** Holds every server call that mentions `what`, until the function it returns is called. */
 async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
@@ -297,6 +307,141 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
   expect(opened).toEqual(["https://www.linkedin.com/in/lior-linked-orbit"]);
 });
 
+test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Cleo Copied"));
+  const box = await openComposer(page, "Cleo Copied");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+
+  // Typed from scratch: nothing Orbit wrote is leaving.
+  await message.fill("Hi Cleo, are you still up for lunch with us on Friday?");
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await press(box, "Copy and open LinkedIn");
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toEqual([]);
+
+  await message.fill("");
+  await box.getByRole("button", { name: /^Draft (it|again)$/ }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const draft = await message.inputValue();
+  const part = draft.slice(draft.indexOf("stub"));
+  await message.focus();
+  await message.evaluate((el: HTMLTextAreaElement, from) => el.setSelectionRange(from, el.value.length), draft.indexOf(part));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: part }]);
+
+  // All of it is the message: Orbit's draft goes with it, and the button has nothing to add.
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await expect.poll(() => reported.length).toBe(2);
+  expect(reported[1]).toMatchObject({ aiText: draft, finalText: draft });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(2);
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(2);
+
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(3);
+  await page.waitForTimeout(500);
+  expect(reported.slice(2)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+
+  await message.fill(`${draft} Lunch then?`);
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+x");
+  await expect(message).toHaveValue("");
+  await expect.poll(() => reported.slice(3)).toMatchObject([{ aiText: draft, finalText: `${draft} Lunch then?` }]);
+
+  // Copied, then the window is blocked: it can be pasted anywhere already. The link adds nothing.
+  await refuse(page, { blockWindows: true });
+  await message.fill(`${draft} Dinner?`);
+  await press(box, "Copy and open LinkedIn");
+  const link = box.getByRole("link", { name: "Open LinkedIn" });
+  await expect(link).toBeVisible();
+  await expect.poll(() => reported.slice(4)).toMatchObject([{ aiText: draft, finalText: `${draft} Dinner?` }]);
+  await link.evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+  await link.click();
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(5);
+
+  // Back to words that left before: they are the last to leave now, so they are told again.
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(5)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+});
+
+test("an email too long to fill in is reported once copied, even if its window is blocked", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Lena Long"));
+  const box = await openComposer(page, "Lena Long");
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const draft = await messageIn(box).inputValue();
+  const long = `${draft} ${"And more. ".repeat(900)}`.trim();
+  await messageIn(box).fill(long);
+  await refuse(page, { blockWindows: true });
+  await press(box, "Open in Gmail");
+  await expect(box.getByRole("link", { name: "Open Gmail" })).toBeVisible();
+  expect((await recorded(page)).copied).toEqual([long]);
+  await expect.poll(() => reported).toMatchObject([{ aiText: draft, finalText: long }]);
+});
+
+test("words Cosmo types into the box are not taken for the person’s own", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Tess Typed"));
+  const box = await openComposer(page, "Tess Typed");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+  // As Cosmo's `type_into` does it (voice-engine.tsx).
+  await message.evaluate((el: HTMLTextAreaElement) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "Hi Tess, how is the new role?");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role?" }]);
+
+  // Typing on after Cosmo doesn't make it theirs.
+  await press(box, "Not yet");
+  await message.pressSequentially(" Lunch?");
+  await expect(message).toHaveValue("Hi Tess, how is the new role? Lunch?");
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(1)).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role? Lunch?" }]);
+});
+
+test("the box is free as soon as the text is copied or its window is open, however slow recording it is", async ({ page }) => {
+  await addPerson(page, everyDetail("Slow Record"));
+  const box = await openComposer(page, "Slow Record");
+  const message = messageIn(box);
+  const ways = [["LinkedIn", "Copy and open LinkedIn"], ["Email", "Open in Gmail"]] as const;
+  // Before anything is held: Next sends one server call at a time, so a draft would wait too.
+  await box.getByRole("tab", { name: ways[0][0] }).click();
+  await press(box, "Draft it");
+  await expect(message).toHaveValue(/stub draft/);
+  await box.getByRole("tab", { name: ways[1][0] }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const release = await holdCalls(page, '"aiText"');
+  const reported = reports(page);
+  for (const [tab, button] of [...ways].reverse()) {
+    await box.getByRole("tab", { name: tab }).click();
+    const draft = await message.inputValue();
+    await press(box, button);
+    await press(box, "Not yet");
+    await expect(message).toBeEditable({ timeout: 3_000 });
+    await message.press("ControlOrMeta+End");
+    await message.pressSequentially(" Lunch?");
+    await expect(message).toHaveValue(`${draft} Lunch?`);
+    await expect(box.getByRole("button", { name: button })).toBeEnabled();
+  }
+  // The first is still waiting for its answer, or this proved nothing.
+  expect(reported).toHaveLength(1);
+  await release();
+  await expect.poll(() => reported.length).toBe(2);
+});
+
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {
   await addPerson(page, everyDetail("Mara Marked"));
   await untilHydrated(
@@ -327,6 +472,30 @@ test("mark as sent logs the message, and Undo takes all of it back", async ({ pa
   await expect(messageIn(box)).toHaveValue("Hi Mara, congrats on the launch.");
   await box.getByRole("tab", { name: "Email" }).click();
   await expect(messageIn(box)).toHaveValue("An email I am still writing");
+});
+
+test("a double-click on Copy asks whether it was sent, and marks nothing", async ({ page }, { repeatEachIndex }) => {
+  // Its own person on every repeat: the database is shared, and the count below is of their rows.
+  const name = `Dunja Double ${repeatEachIndex}`;
+  await addPerson(page, { name, email: `dunja.double${repeatEachIndex}@example.com` });
+  await untilHydrated(
+    () => page.getByRole("button", { name: "3d", exact: true }).click({ timeout: 5_000 }),
+    () => expect(page.getByText(/^Due /).first()).toBeVisible({ timeout: 15_000 })
+  );
+  const box = await openComposer(page, name);
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Hi Dunja, congrats on the launch.");
+  // "Mark as sent" takes the place of the button, so the second click lands on it.
+  await box.getByRole("button", { name: "Copy message" }).dblclick();
+  // Long enough for a marking to close the window.
+  await page.waitForTimeout(5_000);
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" })).toHaveCount(0);
+  // The keyboard still answers at once, and finds the reminder open and nothing logged before it.
+  await expect(box.getByRole("button", { name: "Mark as sent" })).toBeEnabled();
+  await box.getByRole("button", { name: "Mark as sent" }).press("Enter");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent — 1 reminder closed" })).toBeVisible();
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 60_000 });
 });
 
 test("a tab with nothing saved says so and still drafts", async ({ page }) => {
@@ -809,4 +978,242 @@ test("reaching out to a related person opens the composer in place of the sheet"
   await expect(messageIn(box)).toHaveValue(/stub draft/);
   await expect(sheet).toHaveCount(0);
   await expect(aboutIn(box)).toHaveValue("Ask Rhea Related for an intro or insight related to Sid Subject");
+});
+
+test("Radar’s cards open the composer without drafting, and close once sent", async ({ page }) => {
+  test.setTimeout(360_000);
+  await addPerson(page, { ...everyDetail("Rory Stored"), company: "Quillworks" });
+  const stored = new URL(page.url()).pathname.split("/").pop()!;
+  await addPerson(page, everyDetail("Bea Blank"));
+  const blank = new URL(page.url()).pathname.split("/").pop()!;
+  await radarOff(page);
+  try {
+    // The first plan is built before cards are seeded, or the build would retire them.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await turnRadarOn(page);
+    await expect(page.getByRole("button", { name: "Settings" })).toBeVisible({ timeout: 90_000 });
+    await expect(page.getByText("Building your first plan")).toHaveCount(0, { timeout: 90_000 });
+    const seed = async (data: object) =>
+      ((await (await page.request.post("/api/e2e/seed-radar-card", { data, headers: { origin: new URL(page.url()).origin } })).json()) as { id: string }).id;
+    // Stored before drafts kept a subject.
+    const storedCard = await seed({
+      contactId: stored,
+      reason: { code: "job_change", label: "Rory started at Quillworks" },
+      draft: { channel: "email", body: "The overnight draft" },
+    });
+    const blankCard = await seed({ contactId: blank, reason: { code: "dormant", label: "You haven’t spoken in a while" } });
+    await page.goto("/radar");
+    const before = await calls(page);
+    const open = async (card: string, button: string, name: string) => {
+      const box = composer(page, name);
+      await untilHydrated(
+        async () => {
+          if (await box.isVisible()) return;
+          await page.locator(`#radar-card-${card}`).getByRole("button", { name: button }).click({ timeout: 5_000 });
+        },
+        () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+      );
+      return box;
+    };
+
+    const ready = await open(storedCard, "Review draft", "Rory Stored");
+    await expect(messageIn(ready)).toHaveValue("The overnight draft");
+    await expect(ready.getByLabel("Subject")).toHaveValue("Congrats on Quillworks");
+    await expect(ready.getByText("From Radar: Rory started at Quillworks")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ready).toHaveCount(0);
+
+    const box = await open(blankCard, "Draft message", "Bea Blank");
+    await expect(box.getByText("From Radar: You haven’t spoken in a while")).toBeVisible();
+    await expect(aboutIn(box)).toHaveValue("Reach out: You haven’t spoken in a while");
+    await expect(messageIn(box)).toHaveValue("");
+    await page.waitForTimeout(1_000);
+    expect(await calls(page)).toBe(before);
+
+    await box.getByRole("tab", { name: "LinkedIn" }).click();
+    await messageIn(box).fill("Hi Bea, it has been a while.");
+    await press(box, "Copy and open LinkedIn");
+    await press(box, "Mark as sent");
+    const live = page.locator(`#radar-card-${blankCard}.opacity-100`);
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" });
+    await expect(live).toHaveCount(0);
+    await toast.hover();
+    await toast.getByRole("button", { name: "Undo" }).click();
+    await expect(live).toHaveCount(1, { timeout: 60_000 });
+  } finally {
+    await radarOff(page);
+  }
+});
+
+/** Presses `button` until the composer for `name` is up: an early click lands before React does. */
+async function pressUntilOpen(page: Page, button: Locator, name: string | RegExp): Promise<Locator> {
+  const box = page.getByRole("dialog", { name });
+  await untilHydrated(
+    async () => {
+      if (await box.isVisible()) return;
+      await button.click({ timeout: 5_000 });
+    },
+    () => expect(messageIn(box)).toBeVisible({ timeout: 15_000 })
+  );
+  return box;
+}
+
+/** The composer opened by "Follow up": nothing drafted, and focus is in it. */
+async function openedFree(page: Page, box: Locator, before: number): Promise<void> {
+  // Past a closing popover's focus return, which must not take focus back out of the window.
+  await page.waitForTimeout(1_000);
+  // The first empty field: whoever an earlier case left due may have no address.
+  const to = box.getByLabel("To", { exact: true });
+  const nobody = (await to.count()) > 0 && (await box.getByRole("button", { name: /^Remove .+@/ }).count()) === 0;
+  await expect(nobody ? to : aboutIn(box)).toBeFocused();
+  await expect(box.getByText(/^Follow-up due /)).toBeVisible();
+  await expect(messageIn(box)).toHaveValue("");
+  expect(await calls(page)).toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+}
+
+/** Writes a reminder about a saved person, as their own: from the reminders page. */
+async function addReminder(page: Page, title: string, person: string): Promise<void> {
+  await page.goto("/reminders");
+  const titleInput = page.getByPlaceholder("Call Alex about intro");
+  await untilHydrated(
+    async () => {
+      if (!(await titleInput.isVisible())) await page.getByRole("button", { name: "New reminder" }).first().click({ timeout: 5_000 });
+    },
+    () => expect(titleInput).toBeVisible({ timeout: 5_000 })
+  );
+  await titleInput.fill(title);
+  await page.getByRole("button", { name: "Contact", exact: true }).click();
+  await page.getByRole("combobox", { name: "Search people" }).fill(person);
+  await page.getByRole("option", { name: person }).click();
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  await expect(titleInput).toHaveCount(0);
+}
+
+test("Follow up in a list opens the composer without drafting", async ({ page }) => {
+  test.setTimeout(360_000);
+  const name = "Lina Listed";
+  await addPerson(page, everyDetail(name));
+  await untilHydrated(
+    () => page.locator("#follow-up").getByRole("button", { name: "3d", exact: true }).click({ timeout: 5_000 }),
+    () => expect(page.locator("#follow-up").getByText(/^Due /)).toBeVisible({ timeout: 10_000 })
+  );
+  const before = await calls(page);
+  // `openedFree` accepts an empty To, which for someone with an address would be a fault.
+  const chip = (box: Locator) => box.getByRole("button", { name: "Remove lina.listed@example.com" });
+
+  await page.goto("/contacts");
+  const popover = page.getByText("Easy follow-up", { exact: true });
+  const trigger = page.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: /^Follow-up due / });
+  await untilHydrated(
+    async () => {
+      if (!(await popover.isVisible())) await trigger.click({ timeout: 5_000 });
+    },
+    () => expect(popover).toBeVisible({ timeout: 5_000 })
+  );
+  const listed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
+  await expect(popover).toHaveCount(0);
+  await expect(chip(listed)).toBeVisible();
+  await openedFree(page, listed, before);
+  // Back where the press came from, though the popover that held the button is gone.
+  await expect(trigger).toBeFocused();
+
+  await page.goto("/graph");
+  const star = page.locator(".react-flow__node-contact").filter({ hasText: name });
+  const showAll = page.getByRole("button", { name: /^Show all \d+/ });
+  await expect(async () => {
+    if (await showAll.isVisible()) await showAll.click();
+    await expect(star).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 90_000 });
+  const schedule = page.getByRole("button", { name: "Schedule follow-up" });
+  await expect(async () => {
+    if (!(await schedule.isVisible())) await star.click({ timeout: 3_000 });
+    await expect(schedule).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 60_000 });
+  await schedule.click();
+  const graphed = await pressUntilOpen(page, page.getByRole("button", { name: "Follow up", exact: true }), `Message ${name}`);
+  await expect(chip(graphed)).toBeVisible();
+  await openedFree(page, graphed, before);
+});
+
+test("the dashboard’s follow-ups and reminders open the composer", async ({ page }) => {
+  test.setTimeout(360_000);
+  // The card shows three, and the specs before this one leave more than that behind.
+  expect((await page.request.post("/api/e2e/seed-reminders", { data: { overdueFromNotes: 0 } })).ok()).toBe(true);
+  await addPerson(page, everyDetail("Dash Board"));
+  // Only someone met gets a follow-up booked for now, which is what this card lists.
+  const notes = page.getByRole("combobox", { name: "Notes" });
+  await untilHydrated(
+    async () => {
+      if (!(await notes.isVisible())) await page.getByRole("button", { name: "Log interaction" }).click({ timeout: 5_000 });
+    },
+    () => expect(notes).toBeVisible({ timeout: 5_000 })
+  );
+  await notes.fill("Caught up with Dash Board over coffee.");
+  await page.getByRole("dialog").getByRole("button", { name: "Log interaction" }).click();
+  await expect(notes).toHaveCount(0, { timeout: 60_000 });
+
+  await page.goto("/dashboard");
+  const followUp = page.getByRole("button", { name: "Follow up", exact: true }).first();
+  await untilHydrated(
+    async () => {
+      if (!(await followUp.isVisible())) await page.getByRole("button", { name: /^Generate (follow-ups|more)$/ }).click({ timeout: 5_000 });
+    },
+    () => expect(followUp).toBeVisible({ timeout: 30_000 })
+  );
+  const before = await calls(page);
+  // Whoever is first: others may be due too, so the window has to be for the row pressed.
+  const row = followUp.locator("xpath=ancestor::div[.//a[starts-with(@href, '/contacts/')]][1]");
+  const due = await row.locator("a p").first().innerText();
+  await openedFree(page, await pressUntilOpen(page, followUp, `Message ${due}`), before);
+
+  // The card leaves out what Orbit booked for someone in that list, so this one is their own.
+  await addReminder(page, "Ask Dash about Friday", "Dash Board");
+  await page.goto("/dashboard");
+  const card = page.locator("#reminders");
+  const drafted = await pressUntilOpen(page, card.getByRole("button", { name: "Draft follow-up" }).first(), "Message Dash Board");
+  await expect(drafted.getByText("From your reminder “Ask Dash about Friday”")).toBeVisible();
+  await expect(messageIn(drafted)).toHaveValue(/stub draft/);
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+});
+
+test("Draft follow-up writes one draft for its reminder, never over unsent text", async ({ page }) => {
+  test.setTimeout(360_000);
+  const name = "Ada Asked";
+  const title = "Ask Ada about the role on LinkedIn";
+  await addPerson(page, everyDetail(name));
+  await addReminder(page, title, name);
+
+  const draft = page.getByRole("button", { name: "Draft follow-up" });
+  await untilHydrated(
+    async () => {
+      if (!(await draft.isVisible())) await page.getByText(title, { exact: true }).first().click({ timeout: 5_000 });
+    },
+    () => expect(draft).toBeVisible({ timeout: 10_000 })
+  );
+  const before = await calls(page);
+  let box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(box.getByRole("tab", { name: "LinkedIn" })).toHaveAttribute("aria-selected", "true");
+  await expect(box.getByText(`From your reminder “${title}”`)).toBeVisible();
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const written = await messageIn(box).inputValue();
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+
+  box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(messageIn(box)).toHaveValue(written);
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
+
+  // Unsent words of their own stay put.
+  await messageIn(box).fill("Words of my own");
+  await page.keyboard.press("Escape");
+  await expect(box).toHaveCount(0);
+  box = await pressUntilOpen(page, draft, `Message ${name}`);
+  await expect(messageIn(box)).toHaveValue("Words of my own");
+  await expect(box.getByText("You started this earlier")).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(await calls(page)).toBe(before + 1);
 });

@@ -30,7 +30,7 @@ import {
   pendingMemoryChunkCount,
   runEmbeddingBackfill,
 } from "../src/lib/embedding-backfill";
-import { buildMemoryChunks, syncMemoryChunks, syncMemoryChunksMany } from "../src/lib/memory-chunks";
+import { buildMemoryChunks, memorySourceHash, syncMemoryChunks, syncMemoryChunksMany } from "../src/lib/memory-chunks";
 import { usersWithPendingMemoryWork } from "../src/lib/memory-backfill";
 import { searchMemories } from "../src/lib/memory-search";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -70,12 +70,19 @@ const stubEmbed: typeof createEmbeddingsBatch = async (_userId, texts) => {
 };
 
 async function seedChunks(userId: string, contactId: string, sourceId: string, text: string) {
+  const occurredAt = new Date("2026-03-12T10:00:00Z");
+  // The note itself, and its hash: the sweep drops a passage whose note does not exist, and
+  // re-cuts one whose hash does not match.
+  const note = { userId, contactId, rawNotes: text, interactionType: "note", interactionDate: occurredAt };
+  const db = await getDb();
+  await db.insert(interactions).values({ id: sourceId, ...note }).onConflictDoUpdate({ target: interactions.id, set: note });
   await syncMemoryChunks(userId, {
     sourceKind: "interaction",
     sourceId,
+    sourceHash: memorySourceHash({ text, occurredAt, interactionType: "note", contactId }),
     drafts: buildMemoryChunks({
       text,
-      occurredAt: new Date("2026-03-12T10:00:00Z"),
+      occurredAt,
       kindLabel: "Note",
       contactId,
       contactName: null,

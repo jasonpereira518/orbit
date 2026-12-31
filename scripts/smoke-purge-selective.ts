@@ -337,6 +337,41 @@ async function main() {
     (await countFor("target_companies")) === 0
   );
 
+  console.log("\nWhat a note or a reminder left on the person goes with it");
+  await reset();
+  const theContact = async () => (await db.query.contacts.findFirst({ where: eq(schema.contacts.userId, USER) }))!;
+  const adaId = (await theContact()).id;
+  const [note] = await db.select().from(schema.interactions).where(eq(schema.interactions.userId, USER));
+  await db
+    .update(schema.contacts)
+    .set({ aiSummary: "Going through a divorce.", lastInteractionAt: new Date("2026-12-01T00:00:00Z"), nextFollowUpAt: new Date(), followUpStatus: "pending" })
+    .where(eq(schema.contacts.id, adaId));
+  await db.insert(schema.relationshipDigests).values({ userId: USER, contactId: adaId, summary: "Going through a divorce." });
+  const passage = { userId: USER, contactId: adaId, content: "private", contentHash: "h" };
+  await db.insert(schema.memoryChunks).values([
+    { ...passage, sourceKind: "interaction", sourceId: note!.id },
+    { ...passage, sourceKind: "email_event", sourceId: crypto.randomUUID() },
+  ]);
+  await db.insert(schema.contactEmbeddings).values({ ...passage, sourceType: "contact", embedding: [0] });
+  await db.insert(schema.contactBriefs).values({ contactId: adaId, userId: USER, standing: "Going through a divorce." });
+  const quote = { userId: USER, contactId: adaId, sourceExcerpt: "She said she is getting divorced" };
+  await db.insert(schema.contactOpportunities).values({ ...quote, kind: "referral", label: "Intro to Stripe", sourceInteractionId: note!.id });
+  await purgeUserData(USER, { only: ["reminders"] });
+  await db.insert(schema.reminders).values({ ...quote, title: "Send Ada the deck", dueDate: new Date() });
+  const noReminders = await theContact();
+  check("a deleted follow-up is no longer due", noReminders.nextFollowUpAt === null && noReminders.followUpStatus === "none", JSON.stringify([noReminders.nextFollowUpAt, noReminders.followUpStatus]));
+  check("...and the notes are untouched by it", noReminders.aiSummary !== null && (await countFor("relationship_digests")) === 1);
+  await purgeUserData(USER, { only: ["notes"] });
+  const noNotes = await theContact();
+  check("deleted notes leave no summary of them", noNotes.aiSummary === null && (await countFor("relationship_digests")) === 0, String(noNotes.aiSummary));
+  check("...nor the brief written from them", (await countFor("contact_briefs")) === 0);
+  const [deal] = await db.select().from(schema.contactOpportunities).where(eq(schema.contactOpportunities.userId, USER));
+  const [todo] = await db.select().from(schema.reminders).where(eq(schema.reminders.userId, USER));
+  check("...and the opportunity and reminder they led to stay, without the quote", deal?.label === "Intro to Stripe" && deal.sourceExcerpt === null && todo?.title === "Send Ada the deck" && todo.sourceExcerpt === null, JSON.stringify([deal?.sourceExcerpt, todo?.sourceExcerpt]));
+  check("...and no last conversation", noNotes.lastInteractionAt === null, String(noNotes.lastInteractionAt));
+  const passagesLeft = await db.select().from(schema.memoryChunks).where(eq(schema.memoryChunks.userId, USER));
+  check("...and nothing of them to search, only what came from mail", passagesLeft.length === 1 && passagesLeft[0]!.sourceKind === "email_event" && (await countFor("contact_embeddings")) === 0, JSON.stringify(passagesLeft.map((p) => p.sourceKind)));
+
   console.log("\nTables folded in by a later merge stay in their own category");
   // A fresh seed, not a continuation of the block above: that block already ran a
   // `contacts` purge, which (via `implies`) already emptied the `notes` step this block
