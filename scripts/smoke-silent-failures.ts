@@ -16,6 +16,8 @@ import { run } from "./smoke/_env";
 
 import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
+import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "../src/db";
 import {
   calendarEvents,
@@ -51,7 +53,7 @@ import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { friendlyError } from "../src/lib/errors";
-import { saveUserError } from "../src/lib/user-errors/save";
+import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 
@@ -75,6 +77,13 @@ let afterwards: () => Promise<unknown> = async () => {};
   if (jar.broken) throw new Error("smoke refused");
   return { get: (name: string) => (jar.cookies.has(name) ? { value: jar.cookies.get(name) } : undefined), set: () => {}, delete: () => {} };
 };
+
+/** The part of a drawn page that was given `prop`. */
+function partOf(node: ReactNode, prop: string): ReactElement<Record<string, unknown>> | undefined {
+  if (!isValidElement<Record<string, unknown>>(node)) return undefined;
+  if (prop in node.props) return node;
+  return Children.toArray(node.props.children as ReactNode).map((child) => partOf(child, prop)).find(Boolean);
+}
 
 // Node can't read a stylesheet, and nothing here looks at a class name.
 nodeRequire.extensions[".css"] = (module) => { module.exports = {}; };
@@ -1280,6 +1289,35 @@ run(async () => {
     const [row] = await db.select().from(userErrors).where(sql`${ref ?? ""} = any(${userErrors.codes})`);
     const found = failed === 8 && row?.userId === USER && row.count === 1 && row.words === "That didn’t send — try again?";
     t.check(`${name} that breaks for everyone is saved once, and its code finds it`, found, found ? "" : JSON.stringify({ ref, failed, row, saves: saves.length, thrown: String(thrown) }));
+  }
+
+  const guestList = "a guest list that can't be read, twice";
+  if (!only || guestList.includes(only)) {
+    const saves: Promise<void>[] = [];
+    setErrorSaver((e) => void saves.push(saveUserError(e)));
+    await db.execute(sql`alter table event_attendees rename to event_attendees_away`);
+    const drawn: ReactElement<{ code?: string }>[] = [];
+    await quietly(async () => {
+      for (let i = 0; i < 2; i++) {
+        const page = await EventDetailPage({ params: Promise.resolve({ id: event!.id }) });
+        const list = partOf(page, "matchesPromise")!;
+        drawn.push(await (list.type as (props: unknown) => Promise<ReactElement<{ code?: string }>>)(list.props));
+      }
+    });
+    await db.execute(sql`alter table event_attendees_away rename to event_attendees`);
+    await Promise.all(saves);
+    const rows = () => db.select().from(userErrors).where(eq(userErrors.place, "page.event.get-roster"));
+    const before = await rows();
+    const once = before.length === 1 && before[0]!.userId === USER && before[0]!.count === 2;
+    t.check(`${guestList}, is one row for whoever opened it`, once, once ? "" : JSON.stringify(before));
+    const code = drawn[1]!.props.code ?? "";
+    const html = renderToStaticMarkup(drawn[1]);
+    t.check("...the page says so, and keeps the code to itself", code.length === 8 && html.includes("The guest list could not be loaded just now") && !html.includes(code), `${code} ${html}`);
+    // What the browser posts once it has drawn the sentence.
+    await saveErrorRead({ code, words: before[0]?.words ?? "", page: `/events/${event!.id}`, userId: USER });
+    const after = await rows();
+    const read = after.length === 1 && !before[0]?.seen && after[0]!.seen;
+    t.check("...and is marked as read under that code, in the same row", read, read ? "" : JSON.stringify(after));
   }
 
   {
