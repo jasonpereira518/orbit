@@ -154,8 +154,8 @@ Deploy the app again after changing `EXTENSION_ORIGIN` or
 
 `dist/` looks large for what the panel does. Two deliberate reasons:
 `@clerk/chrome-extension` always emits Clerk's full UI as lazy-loaded chunks
-(the panel uses only `ClerkProvider` and `useAuth`, so they are never fetched,
-but they ship in the package), and sourcemaps are included on purpose: the Chrome
+(the panel uses only `ClerkProvider`, `useAuth` and `useClerk`, so they are never
+fetched, but they ship in the package), and sourcemaps are included on purpose: the Chrome
 Web Store forbids *obfuscation*, not minification, and maps let a reviewer read
 exactly what runs. Swapping to Clerk's headless client would shed the chunks but
 lose the `syncHost` session sharing.
@@ -200,6 +200,9 @@ the panel needs for signing in: it would read that one without a click.)
 If you have typed something and not saved it, the panel stays with it when the
 tab changes, says another page is waiting, and moves on once you save or discard. If
 you are signed out meanwhile, it stays too: sign in again, click the icon, and save.
+If another account signs in instead, the text and the page it is about are put out of
+sight. A line says there is unsaved text from another account, and offers only
+**Discard**. When the first account is back, everything is as it was.
 
 ### What happens then
 

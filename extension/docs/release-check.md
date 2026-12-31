@@ -176,8 +176,13 @@ Closing the panel and opening it again always works, but that drops it.
       another tab and come back. Within about a minute a strip says "Signed out —
       sign in, then click the Orbit icon again to save this", and the text is still
       there.
-- [ ] Sign in again as the same account in that other tab, come back and click the
-      icon. The strip goes and the text is as you left it. Press **Save note**: in
+- [ ] Sign in as the second account in that other tab, come back and click the icon.
+      The band says Orbit, with nobody in it. All there is below it is a strip:
+      "Unsaved text from another Orbit account — sign in to that one to save it", with
+      **Discard**. Don't press it.
+- [ ] Sign out again and wait for the "Signed out" strip: the text is back. Sign in as
+      the first account, come back and click the icon. The strip goes, and the person
+      and the text are as you left them. Press **Save note**: in the first account's
       Orbit the note is on the person you typed it about.
 
 ## 10. The update notice
