@@ -9,6 +9,8 @@
  *     leaves `orbit_attr` alone; signup writes both, once;
  *   - Resend engagement: delivered / opened / clicked land on the matching outreach send,
  *     idempotently, earliest time winning;
+ *   - Resend feedback on Orbit's own mail: delivery, bounce and complaint reach `orbit_emails`,
+ *     and a permanent bounce, complaint or suppression blocks the address;
  *   - `search_performed` is sampled to one per user per surface per 10 seconds.
  *
  * Run: npx tsx scripts/smoke-tracking-events.ts
@@ -17,10 +19,21 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { createHmac, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { NextRequest, type NextFetchEvent, type NextResponse } from "next/server";
 import { getDb } from "../src/db";
-import { outreachCampaigns, outreachMessages, outreachProspects, pageViews, productEvents, userSettings } from "../src/db/schema";
+import {
+  mailBlockedAddresses,
+  orbitEmails,
+  outreachCampaigns,
+  outreachMessages,
+  outreachProspects,
+  pageViews,
+  productEvents,
+  userSettings,
+  webhookDeliveries,
+} from "../src/db/schema";
+import { addressBlocked, addressHashes } from "../src/lib/orbit-mail/blocked";
 import { MAX_VITAL_MS, recordVitals } from "../src/lib/page-views";
 import { ATTRIBUTION_COOKIE, LAST_TOUCH_COOKIE, parseAttribution, parseLastTouch } from "../src/lib/attribution-parse";
 import { recordFirstTouch } from "../src/lib/attribution";
@@ -212,6 +225,60 @@ run(async () => {
   t.check("an earlier event arriving late wins (first timestamp wins)", (await msg())?.openedAt?.toISOString() === T0);
 
   t.check("an event for an email Orbit has no send for is still a 200", (await deliver("email.opened", `re_${randomUUID()}`, T1)).status === 200);
+
+  // --- Resend feedback on Orbit's own mail --------------------------------------------------
+  console.log("\nOrbit's own mail");
+  const addresses = ["a@x.test", "b@x.test", "c@x.test", "d@x.test"];
+  const clearMail = async () => {
+    await db.delete(orbitEmails).where(eq(orbitEmails.userId, user));
+    await db.delete(mailBlockedAddresses).where(inArray(mailBlockedAddresses.addressHash, addresses.flatMap(addressHashes)));
+  };
+  await clearMail();
+  await db.insert(orbitEmails).values(
+    ["re_1", "re_2", "re_3"].map((resendId) => ({ userId: user, mail: "credits", mailGroup: 3, occasion: resendId, localDay: "2031-03-03", resendId }))
+  );
+  const mailRow = async (resendId: string) =>
+    (await db.select().from(orbitEmails).where(eq(orbitEmails.resendId, resendId)))[0];
+  /** Posts one event and returns how the delivery log filed it. */
+  const post = async (event: { type: string; data: Record<string, unknown> }) => {
+    const body = JSON.stringify(event);
+    const id = `msg_${randomUUID()}`;
+    const ts = String(Math.floor(Date.now() / 1000));
+    const sig = createHmac("sha256", KEY).update(`${id}.${ts}.${body}`).digest("base64");
+    const res = await resend(
+      new Request("http://localhost/api/webhooks/resend", {
+        method: "POST",
+        headers: { "content-type": "application/json", "svix-id": id, "svix-timestamp": ts, "svix-signature": `v1,${sig}` },
+        body,
+      }) as never
+    );
+    const [logged] = await db.select().from(webhookDeliveries).where(eq(webhookDeliveries.eventId, id));
+    return `${res.status} ${logged?.outcome} ${logged?.reason}`;
+  };
+  const filed = (label: string, got: string, want: string) => t.check(label, got === want, got);
+
+  filed("a delivery of Orbit's own email is handled", await post({ type: "email.delivered", data: { email_id: "re_1", to: ["a@x.test"] } }), "200 handled null");
+  t.check("delivery reaches Orbit's own record", (await mailRow("re_1")).deliveredAt !== null);
+  await post({ type: "email.opened", data: { email_id: "re_1", to: ["a@x.test"] } });
+  await post({ type: "email.clicked", data: { email_id: "re_1", to: ["a@x.test"] } });
+  const opened = await mailRow("re_1");
+  t.check("opens and clicks are not tracked for Orbit's own mail", opened.cameBackAt === null && opened.bouncedAt === null && opened.complainedAt === null);
+
+  await post({ type: "email.bounced", data: { email_id: "re_1", to: ["a@x.test"], bounce: { type: "Transient" } } });
+  t.check("a full mailbox blocks nothing", (await addressBlocked("a@x.test")) === null && (await mailRow("re_1")).bouncedAt === null);
+  filed("a dead address is handled", await post({ type: "email.bounced", data: { email_id: "re_1", to: ["a@x.test"], bounce: { type: "Permanent" } } }), "200 handled null");
+  t.check("a dead one is blocked", (await addressBlocked("a@x.test")) === "bounced" && (await mailRow("re_1")).bouncedAt !== null);
+  await post({ type: "email.complained", data: { email_id: "re_2", to: ["b@x.test"] } });
+  t.check("so is a complaint", (await addressBlocked("b@x.test")) === "complained" && (await mailRow("re_2")).complainedAt !== null);
+  filed("a suppression is handled", await post({ type: "email.suppressed", data: { email_id: "re_3", to: ["c@x.test"] } }), "200 handled null");
+  t.check("and an address Resend already refuses", (await addressBlocked("c@x.test")) === "bounced" && (await mailRow("re_3")).bouncedAt !== null);
+
+  filed("a suppression of mail Orbit has no row for is still handled", await post({ type: "email.suppressed", data: { email_id: "re_none", to: ["d@x.test"] } }), "200 handled null");
+  t.check("…and blocks the address", (await addressBlocked("d@x.test")) === "bounced");
+  filed("a suppression with nobody on it is ignored", await post({ type: "email.suppressed", data: { email_id: "re_none" } }), "200 ignored no_recipient");
+  filed("a bounce matching nothing keeps today's reason", await post({ type: "email.bounced", data: { email_id: "re_none", to: ["d@x.test"] } }), "200 handled not_on_list");
+  filed("so does a delivery matching nothing", await post({ type: "email.delivered", data: { email_id: "re_none", to: ["d@x.test"] } }), "200 handled no_matching_send");
+  await clearMail();
   delete process.env.RESEND_WEBHOOK_SECRET;
 
   // --- search sampling ----------------------------------------------------------------------

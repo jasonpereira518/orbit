@@ -2,7 +2,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { getDb } from "@/db";
 import { interestListSignups, outreachMessages } from "@/db/schema";
+import { blockAddress } from "@/lib/orbit-mail/blocked";
+import { noteDelivery } from "@/lib/orbit-mail/record";
 import {
+  blockReasonOf,
   engagementOf,
   eventTimeOf,
   recipientsOf,
@@ -22,30 +25,38 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * Delivery feedback from Resend: hard bounces and spam complaints take the address off the
- * interest list automatically; `email.delivered`, `email.opened` and `email.clicked` stamp
- * `delivered_at` / `opened_at` / `clicked_at` on the send they belong to.
+ * Delivery feedback from Resend, for three kinds of mail.
  *
- * ENGAGEMENT MATCHES ON RESEND'S EMAIL ID, not the address: an address receives many emails,
- * and only the id says which one was opened. The one table that keeps that id is
- * `outreach_messages.delivery_id` (outreach email sent through Resend). `email_sends` never
- * holds one — every row there goes out through the person's own Gmail or Outlook — and the
- * waitlist and broadcast mail does not store it, so their events match nothing and are
+ * ORBIT'S OWN. A complaint, a permanent bounce or `email.suppressed` blocks the address for
+ * every email Orbit sends (`orbit-mail/blocked.ts`), and delivery, bounce and complaint are
+ * stamped on the `orbit_emails` row. A temporary bounce does neither. Orbit does not track
+ * opens or clicks on its own mail, so those never touch that table.
+ *
+ * THE INTEREST LIST. A permanent bounce or a complaint takes the address off it, by writing the
+ * SAME `unsubscribed_at` that the recipient's one-click link and the operator console both
+ * write, so there stays exactly one condition deciding who is on it.
+ *
+ * OUTREACH. `email.delivered`, `email.opened` and `email.clicked` stamp `delivered_at` /
+ * `opened_at` / `clicked_at` on the send they belong to.
+ *
+ * DELIVERY AND ENGAGEMENT MATCH ON RESEND'S EMAIL ID, not the address: an address receives many
+ * emails, and only the id says which one an event is about. `orbit_emails.resend_id` and
+ * `outreach_messages.delivery_id` (outreach email sent through Resend) keep it. `email_sends`
+ * never holds one (every row there goes out through the person's own Gmail or Outlook) and the
+ * interest list and broadcast mail do not store it, so their events match nothing and are
  * recorded as `no_matching_send`. Each column keeps the EARLIEST time seen (`least`), so a
  * redelivered or out-of-order event cannot move it.
  *
  * WHY THIS MATTERS MORE THAN IT LOOKS. Without it a dead address is mailed forever and a
- * spam complaint changes nothing — and those two signals are exactly what mailbox providers
+ * spam complaint changes nothing, and those two signals are exactly what mailbox providers
  * score a sending domain on. A domain that keeps hitting non-existent addresses stops
  * reaching the live ones, so this is what protects every other email in the product,
  * including the ones that are not marketing at all.
  *
- * It suppresses by writing the SAME `unsubscribed_at` that the recipient's one-click link
- * and the operator console both write, so there stays exactly one condition deciding who is
- * mailable rather than three sources of truth to reconcile.
- *
- * NOTE: the event types below must also be enabled on this endpoint in the Resend
- * dashboard — handling them in code alone is not enough.
+ * NOTE: the event types must also be enabled on this endpoint in the Resend dashboard, since
+ * handling them in code alone is not enough: `email.delivered`, `email.bounced`,
+ * `email.complained` and `email.suppressed`, plus `email.opened` and `email.clicked` for
+ * Outreach.
  */
 export async function POST(req: NextRequest) {
   const started = Date.now();
@@ -115,10 +126,22 @@ export async function POST(req: NextRequest) {
   let reason: string | null = WEBHOOK_REASONS.unhandledType;
   let suppressed = 0;
   let engaged = 0;
+  let recorded = 0;
   const recipients = recipientsOf(event);
   const engagement = engagementOf(event);
+  const blockReason = blockReasonOf(event);
+  const delivery = blockReason ?? (event.type === "email.delivered" ? "delivered" : null);
 
   try {
+    // Blocking comes first, so a failure further on can't lose it: the 500 makes Resend retry,
+    // and everything here is safe to run twice.
+    if (blockReason) {
+      for (const email of recipients) await blockAddress(email, blockReason);
+    }
+    if (delivery && event.data?.email_id) {
+      recorded = await noteDelivery(event.data.email_id, delivery, eventTimeOf(event));
+    }
+
     if (shouldSuppress(event)) {
       if (recipients.length === 0) {
         reason = "no_recipient";
@@ -158,6 +181,20 @@ export async function POST(req: NextRequest) {
         outcome = "handled";
         reason = engaged > 0 ? null : "no_matching_send";
       }
+    } else if (blockReason) {
+      // Only `email.suppressed` gets here, and the block above is all there is to do for it.
+      if (recipients.length === 0) {
+        reason = "no_recipient";
+      } else {
+        outcome = "handled";
+        reason = null;
+      }
+    }
+
+    // A match in Orbit's own record counts, whatever the other tables said.
+    if (recorded > 0) {
+      outcome = "handled";
+      reason = null;
     }
   } catch (err) {
     await recordWebhookDelivery({
@@ -185,6 +222,7 @@ export async function POST(req: NextRequest) {
       recipients,
       suppressed,
       engaged,
+      recorded,
       bounceType: event.data?.bounce?.type ?? null,
     },
     durationMs: Date.now() - started,

@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { safeEqual } from "@/lib/crypto";
+import type { BlockReason } from "@/lib/orbit-mail/blocked";
 
 /**
  * Standard Webhooks signature verification, as used by Resend (and by Svix, which is where
@@ -99,12 +100,6 @@ export function recipientsOf(event: ResendEvent): string[] {
     .filter((address): address is string => Boolean(address));
 }
 
-/**
- * Whether this event should take the address off the list.
- *
- * Soft bounces are deliberately excluded. A full mailbox clears; suppressing on one would
- * silently lose a real subscriber to a temporary condition.
- */
 /** The engagement column a Resend event stamps on its send, or null for any other type. */
 export function engagementOf(event: ResendEvent): "deliveredAt" | "openedAt" | "clickedAt" | null {
   switch (event.type) {
@@ -125,6 +120,12 @@ export function eventTimeOf(event: ResendEvent, now = new Date()): Date {
   return at && Number.isFinite(at.getTime()) && at.getTime() <= now.getTime() + 5 * 60_000 ? at : now;
 }
 
+/**
+ * Whether this event should take the address off the list.
+ *
+ * Soft bounces are deliberately excluded. A full mailbox clears; suppressing on one would
+ * silently lose a real subscriber to a temporary condition.
+ */
 export function shouldSuppress(event: ResendEvent): boolean {
   if (event.type === "email.complained") return true;
   if (event.type !== "email.bounced") return false;
@@ -132,4 +133,15 @@ export function shouldSuppress(event: ResendEvent): boolean {
   // Absent bounce metadata is treated as hard: Resend does not always populate it, and a
   // bounce we cannot classify is safer suppressed than retried forever.
   return kind === undefined || kind === "hard" || kind === "permanent";
+}
+
+/**
+ * Why this event should stop every email Orbit sends to its recipients, or null when it
+ * shouldn't. Wider than `shouldSuppress` by one type: `email.suppressed` is Resend itself
+ * refusing an address already on its own list, so there is no use in trying it again.
+ */
+export function blockReasonOf(event: ResendEvent): BlockReason | null {
+  if (event.type === "email.suppressed") return "bounced";
+  if (!shouldSuppress(event)) return null;
+  return event.type === "email.complained" ? "complained" : "bounced";
 }
