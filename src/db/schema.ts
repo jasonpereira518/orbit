@@ -14,6 +14,7 @@ import {
   bigint,
 } from "drizzle-orm/pg-core";
 import type { VoiceConfig, VoiceHealthMap, VoiceProvider } from "@/lib/voice/config";
+import type { MailId, MailMode } from "@/lib/orbit-mail/catalogue";
 import { relations, sql } from "drizzle-orm";
 import type {
   ContactSignalKind,
@@ -6083,7 +6084,7 @@ export const siteSettings = pgTable("site_settings", {
   orbitVoiceConfig: jsonb("orbit_voice_config").$type<VoiceConfig>(),
   orbitVoiceHealth: jsonb("orbit_voice_health").$type<VoiceHealthMap>(),
   /** Orbit's own emails: who each one is switched on for, by email id. Absent = its default. */
-  mailModes: jsonb("mail_modes").$type<Record<string, string>>(),
+  mailModes: jsonb("mail_modes").$type<Partial<Record<MailId, MailMode>>>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   /** The admin who last changed it. Kept for the audit trail's benefit, not read by the app. */
   updatedBy: text("updated_by"),

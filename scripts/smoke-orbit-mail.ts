@@ -6,7 +6,8 @@ import "./smoke/_env";
 
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb, reconcileSchema } from "../src/db";
-import { mailBlockedAddresses, orbitEmails, userSettings } from "../src/db/schema";
+import { adminAuditLog, mailBlockedAddresses, orbitEmails, siteSettings, userSettings } from "../src/db/schema";
+import { getMailModes, setMailMode } from "../src/lib/orbit-mail/modes";
 import { runRetentionSweeps } from "../src/lib/retention";
 import { purgeUserData } from "../src/lib/user-data";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -17,6 +18,7 @@ import { fakeUserId, purgeUsers } from "./smoke/factories";
 const t = checker();
 const A = fakeUserId("orbit-mail-a");
 const B = fakeUserId("orbit-mail-b");
+const ADMIN = fakeUserId("orbit-mail-admin");
 const HASH = "smoke-orbit-mail-h1";
 const now = new Date();
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
@@ -41,6 +43,7 @@ async function cleanup() {
   const db = await getDb();
   await db.delete(orbitEmails).where(inArray(orbitEmails.userId, [A, B]));
   await db.delete(mailBlockedAddresses).where(eq(mailBlockedAddresses.addressHash, HASH));
+  await db.delete(adminAuditLog).where(eq(adminAuditLog.adminUserId, ADMIN));
   await purgeUsers(db, [A, B]);
 }
 
@@ -108,6 +111,50 @@ async function seededOnce() {
   t.check("an account made after the merge is not seeded", (await settingsOf(B)).lastUsedAt === null);
 }
 
+/** Who each email is on for: the list's own answer until an operator saves another. */
+async function switches() {
+  const db = await getDb();
+  const saved = async () => {
+    const [site] = await db.select({ mailModes: siteSettings.mailModes }).from(siteSettings).where(eq(siteSettings.id, 1));
+    return site;
+  };
+  const before = await saved();
+  const put = (mailModes: Record<string, string> | null) =>
+    db.execute(sql`
+      INSERT INTO site_settings (id, mail_modes) VALUES (1, ${mailModes && JSON.stringify(mailModes)}::jsonb)
+      ON CONFLICT (id) DO UPDATE SET mail_modes = excluded.mail_modes`);
+  await put(null);
+
+  t.check("emails that exist today start on for everyone", (await getMailModes()).credits === "everyone");
+  t.check("new ones start with operators only", (await getMailModes()).welcome === "operators");
+
+  await setMailMode(ADMIN, "credits", "off");
+  await setMailMode(ADMIN, "radar_monday", "operators");
+  const modes = await getMailModes();
+  t.check("setting one leaves the others", modes.credits === "off" && modes.radar_monday === "operators" && modes.radar_same_day === "everyone");
+
+  const audit = await db.select().from(adminAuditLog).where(eq(adminAuditLog.adminUserId, ADMIN));
+  const detail = audit.find((entry) => (entry.detail as { mail?: string }).mail === "credits");
+  t.check(
+    "a change is audited with what it was",
+    detail?.action === "mail.mode" && detail.detail?.from === "everyone" && detail.detail?.to === "off"
+  );
+
+  await t.rejects("only a live email has a switch", () => setMailMode(ADMIN, "receipt", "everyone"));
+
+  await put(null);
+  await Promise.all([setMailMode(ADMIN, "credits", "off"), setMailMode(ADMIN, "radar_same_day", "operators")]);
+  const both = await getMailModes();
+  t.check("two changes made at once both survive", both.credits === "off" && both.radar_same_day === "operators");
+
+  await put({ credits: "sometimes", nonsense: "off" });
+  const junk = await getMailModes();
+  t.check("an unknown saved mode is not trusted", junk.credits === "everyone");
+  t.check("nor an unknown saved email", !("nonsense" in junk));
+
+  await put(before?.mailModes ?? null);
+}
+
 run(async () => {
   await cleanup();
   await ensureUserSettings(A);
@@ -115,6 +162,7 @@ run(async () => {
   await oneAnOccasionAndOneADay();
   await keptAndDeleted();
   await seededOnce();
+  await switches();
   await cleanup();
   t.done("orbit mail smoke");
 });
