@@ -158,7 +158,7 @@ export default async function SettingsPage({
   if (!visibility.hidden.has(COSMO_SURFACE_KEY)) {
     // Lazy, like everywhere voice/minutes is used: it stays out of other pages' graphs.
     const { voiceMinutes } = await import("@/lib/voice/minutes");
-    const cosmo = await voiceMinutes(userId).catch(reportAndContinue({ where: "page.settings.voice-minutes" }, null));
+    const cosmo = await voiceMinutes(userId).catch(reportAndContinue({ where: "page.settings.voice-minutes", userId }, null));
     if (cosmo)
       speechAllowances.assistant = {
         limit: cosmo.limit,

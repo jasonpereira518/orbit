@@ -170,7 +170,7 @@ export async function loadRadarPage(userId: string): Promise<RadarPageData> {
   const steering = state?.steering ?? {};
   // Read only for an account that opted in, so everyone else pays nothing for it. A failure
   // here must never cost the page its cards.
-  const inboxPeople = state?.email_intel === 1 ? await loadInboxPeople(userId, now).catch(reportAndContinue({ where: "page.radar.load-inbox-people" }, [])) : [];
+  const inboxPeople = state?.email_intel === 1 ? await loadInboxPeople(userId, now).catch(reportAndContinue({ where: "page.radar.load-inbox-people", userId }, [])) : [];
   return {
     recommendations,
     lastRunAt: toDate(state?.last_run_at),

@@ -328,7 +328,7 @@ run(async () => {
     try {
       const input = { campaignId: campaign!.id, messageIds: await messages(prospect!.id, ways.map(() => channel)) };
       const sent = kind === "mail-merge" ? await bulkSendMailMergeAction(input) : await bulkSendOutreach({ ...input, ignoreWarnings: true });
-      return "results" in sent ? { ...sent, said: sent.results.map((r) => r.error) } : sent;
+      return { ...sent, said: sent.results?.map((r) => r.error) };
     } finally {
       TwilioRequests.prototype.request = request;
       gmailProvider.send = send;
@@ -483,6 +483,18 @@ run(async () => {
       place: "page.contact.merged-into",
       reportedOnly: true,
     },
+    ...([
+      ["action_items", "list-open-action-items"],
+      ["contact_opportunities", "list-opportunities-for-contact"],
+      ["contact_briefs", "get-contact-brief"],
+    ] as const).map(([table, read]): Case => ({
+      name: `a person's page without ${table.replaceAll("_", " ")}`,
+      away: [table],
+      call: async () => isValidElement(await ContactPage({ params: Promise.resolve({ id: ada!.id }) })) && "a page",
+      words: "a page",
+      place: `page.contact.${read}`,
+      reportedOnly: true,
+    })),
     {
       name: "a rewrite the AI provider broke on",
       service: providerDown,

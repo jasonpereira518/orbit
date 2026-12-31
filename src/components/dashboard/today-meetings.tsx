@@ -113,7 +113,7 @@ export async function TodayMeetingsSection({ now }: { now: Date }) {
     isValidTimeZone(browserTz) ? browserTz : userTimeZone(userId),
     // In progress counts (the read is by overlap); a day at most 24h ahead, cut to the local day below.
     listUpcomingEvents(userId, { from: now, to: new Date(now.getTime() + 86_400_000), limit: 30 }),
-    orbitMeetings(userId, now).catch(reportAndContinue({ where: "page.dashboard.orbit-meetings" }, [])),
+    orbitMeetings(userId, now).catch(reportAndContinue({ where: "page.dashboard.orbit-meetings", userId }, [])),
   ]);
   const today = ymdInZone(now, tz);
   const shown = events

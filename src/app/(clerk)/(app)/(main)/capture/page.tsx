@@ -161,9 +161,9 @@ export default async function CapturePage({
   // "Add a note" after a meeting (the "How did it go?" card): the attendees, the day and the
   // kind of interaction are known, so the parse starts from them instead of guessing.
   const event =
-    params.event && /^[0-9a-f-]{36}$/i.test(params.event) ? await findEventById(userId, params.event).catch(reportAndContinue({ where: "page.capture.find-event-by-id" }, null)) : null;
+    params.event && /^[0-9a-f-]{36}$/i.test(params.event) ? await findEventById(userId, params.event).catch(reportAndContinue({ where: "page.capture.find-event-by-id", userId }, null)) : null;
   const initialMeeting = params.eventId
-    ? await eventDebrief(userId, params.eventId, params.attendees).catch(reportAndContinue({ where: "page.capture.event-debrief" }, null))
+    ? await eventDebrief(userId, params.eventId, params.attendees).catch(reportAndContinue({ where: "page.capture.event-debrief", userId }, null))
     : event
     ? {
         notes: `Notes from “${event.title || "the meeting"}”${
