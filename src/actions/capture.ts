@@ -55,6 +55,7 @@ import {
 } from "@/lib/meeting-sessions";
 import type { NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
+import { reportAndContinue } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
 import {
@@ -290,7 +291,9 @@ export async function confirmBulkCapture(
   // After the save, not inside it: a photo is a record of where the notes came from, and a
   // failure to claim one must not roll back contacts and reminders the person just reviewed.
   if (batch.photoIds?.length) {
-    await attachCapturePhotos(userId, out.batchId, batch.photoIds).catch(() => 0);
+    await attachCapturePhotos(userId, out.batchId, batch.photoIds).catch(
+      reportAndContinue({ where: "action.capture.attach-photos", userId }, 0)
+    );
   }
 
   if (batch.meeting) {

@@ -24,6 +24,7 @@ import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { gmailProvider } from "@/lib/email/providers/gmail";
 import { outlookProvider } from "@/lib/email/providers/outlook";
 import { newRfcMessageId } from "@/lib/email/mime";
+import { reportAndContinue } from "@/lib/report-error";
 
 export type { OutreachSendProvider, FiveHourQuota };
 export { interpolateMailMerge };
@@ -304,8 +305,8 @@ export async function sendOutreachMessage(input: {
     if (!config.resendApiKey) {
       // If user has connected Gmail or Outlook, hint at that!
       const [gmailIdent, outlookIdent] = await Promise.all([
-        gmailProvider.identity(input.userId).catch(() => null),
-        outlookProvider.identity(input.userId).catch(() => null),
+        gmailProvider.identity(input.userId).catch(reportAndContinue({ where: "outreach.send.gmail-identity", userId: input.userId }, null)),
+        outlookProvider.identity(input.userId).catch(reportAndContinue({ where: "outreach.send.outlook-identity", userId: input.userId }, null)),
       ]);
       if (gmailIdent) return viaGmail(gmailIdent.email);
       if (outlookIdent) return viaOutlook(outlookIdent.email);

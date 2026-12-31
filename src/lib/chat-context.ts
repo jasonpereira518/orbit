@@ -73,6 +73,7 @@ import { isoDay } from "@/lib/suggested-reminder-utils";
 import { offersNoLongerStanding } from "@/lib/stale-offers";
 import { hybridSearchContacts, type RankedContact } from "@/lib/hybrid-search";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
+import { reportAndContinue } from "@/lib/report-error";
 import { loadRecruitersForChat } from "@/actions/recruiters";
 import { loadWritingInstructions, writingInstructionsFromRow } from "@/lib/writing-instructions-store";
 import { sanitizeDraft } from "@/lib/chat-draft";
@@ -924,7 +925,7 @@ export async function prepareChatContext(
       // relevance-ranked top-K cannot supply. Never fatal.
       // Runs for every question, but only worth reporting when it actually names an org.
       findOrgRosters(userId, q)
-        .catch(() => [] as OrgRoster[])
+        .catch(reportAndContinue({ where: "chat.context.rosters", userId }, [] as OrgRoster[]))
         // Only rosters the question is ABOUT — an org name used as an ordinary word, or
         // named in passing, no longer attaches an "authoritative" roster (decision model).
         .then((matched) => deciderP.then((decider) => gateRosters(decider, q, matched)))
@@ -948,7 +949,7 @@ export async function prepareChatContext(
               isSurfaceLive(userId, "page.radar").catch(() => false),
             ])
               .then(([cohort, radar]) => getAttentionBrief(userId, cohort?.interactedIds, { radar }))
-              .catch(() => null)
+              .catch(reportAndContinue({ where: "chat.context.attention", userId }, null))
               .then((brief) => {
                 const overdueRefs = brief
                   ? toRefs(
@@ -971,7 +972,7 @@ export async function prepareChatContext(
         : Promise.resolve(null)),
       // The same queue as one line, for every other question — see `renderAttentionLite`.
       // Never fatal, and never carries an instruction to act on it.
-      renderAttentionLite(userId).catch(() => null),
+      renderAttentionLite(userId).catch(reportAndContinue({ where: "chat.context.attention", userId }, null)),
       routeP.then((route) =>
       route.recruiters
         ? (() => {
@@ -994,7 +995,7 @@ export async function prepareChatContext(
           ? (() => {
               steps.start("calendar", "Checking your calendar");
               return loadChatCalendar(userId, parsed, route.availability, new Date(), tz, { recentPast: true })
-                .catch(() => null)
+                .catch(reportAndContinue({ where: "chat.context.calendar", userId }, null))
                 .then((cal) => {
                   const refs = cal?.people.length ? toRefs(cal.people, "contact") : undefined;
                   steps.done("calendar", {
@@ -1010,7 +1011,7 @@ export async function prepareChatContext(
             // is never told they have "no meetings".
             loadChatCalendar(userId, null, false, new Date(), tz, { recentPast: true })
               .then((cal) => (cal.eventCount > 0 ? cal : null))
-              .catch(() => null)
+              .catch(reportAndContinue({ where: "chat.context.calendar", userId }, null))
       ),
       // Depends on ids the client already resolved, so it needs neither the question nor
       // the search. Never fatal: a question with a dead attachment is still a question.
@@ -1018,7 +1019,7 @@ export async function prepareChatContext(
         ? (() => {
             steps.start("attached", `Reading ${plural(attachedIds.length, "person", "people")} you named`);
             return loadAttachedPeople(userId, attachedIds)
-              .catch(() => [] as AttachedPerson[])
+              .catch(reportAndContinue({ where: "chat.context.attached", userId }, [] as AttachedPerson[]))
               .then((people) => {
                 const namedRefs = toRefs(
                   people.map((p) => ({ id: p.id, name: p.name })),

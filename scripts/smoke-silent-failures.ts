@@ -26,9 +26,11 @@ import {
   feedback,
   feedbackMessages,
   gmailConnections,
+  noteBatches,
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
+  recommendations,
   recruiters,
   reminders,
   userRecruiterLinks,
@@ -38,6 +40,8 @@ import { encrypt } from "../src/lib/crypto";
 import { signOAuthState } from "../src/lib/connectors/oauth";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { OPENROUTER_STATE_COOKIE, encodeState } from "../src/lib/openrouter-oauth";
+import { noteParseSchema } from "../src/lib/ai";
+import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
@@ -71,12 +75,26 @@ nodeRequire.extensions[".css"] = (module) => { module.exports = {}; };
 
 const chatActions = nodeRequire("../src/actions/chat-actions") as typeof import("../src/actions/chat-actions");
 const { createChatThread, refineChatDraft } = nodeRequire("../src/actions/chat") as typeof import("../src/actions/chat");
+const { prepareChatContext } = nodeRequire("../src/lib/chat-context") as typeof import("../src/lib/chat-context");
+const { factLane, filterLane, personLane } = nodeRequire("../src/lib/chat-lanes") as typeof import("../src/lib/chat-lanes");
+const { getAttentionBrief, renderAttentionLite } = nodeRequire("../src/lib/chat-attention") as typeof import("../src/lib/chat-attention");
+const { executorFor } = nodeRequire("../src/lib/tools/chat-executor") as typeof import("../src/lib/tools/chat-executor");
+const { DAILY_BRIEFING_TOOL } = nodeRequire("../src/lib/voice/tools") as typeof import("../src/lib/voice/tools");
+const { NULL_STEPS } = nodeRequire("../src/lib/chat-steps") as typeof import("../src/lib/chat-steps");
+const { searchMemories } = nodeRequire("../src/lib/memory-search") as typeof import("../src/lib/memory-search");
+const { runCaptureParse } = nodeRequire("../src/lib/capture-parse") as typeof import("../src/lib/capture-parse");
+const { attachmentPrefixFor, setAttachmentBlobClientForTests } = nodeRequire("../src/lib/email/attachments") as typeof import("../src/lib/email/attachments");
+const { sendComposed } = nodeRequire("../src/lib/email/compose") as typeof import("../src/lib/email/compose");
+const { loadKnowledgeDossier } = nodeRequire("../src/lib/knowledge-dossier") as typeof import("../src/lib/knowledge-dossier");
+const { loadKnowledgeTimeline } = nodeRequire("../src/lib/knowledge-timeline") as typeof import("../src/lib/knowledge-timeline");
+const { generateTalkingPoints } = nodeRequire("../src/lib/meeting-talking-points") as typeof import("../src/lib/meeting-talking-points");
+const { trackRadarOpportunityForUser } = nodeRequire("../src/lib/radar/plays") as typeof import("../src/lib/radar/plays");
 const { rateContacts, refreshContactsFromLinkedIn } = nodeRequire("../src/actions/contacts") as typeof import("../src/actions/contacts");
 const { checkDriveReadiness } = nodeRequire("../src/actions/drive") as typeof import("../src/actions/drive");
 const { sendFeedbackMessage } = nodeRequire("../src/actions/feedback") as typeof import("../src/actions/feedback");
 const { startGmailRecruiterScan } = nodeRequire("../src/actions/gmail") as typeof import("../src/actions/gmail");
 const { generateRecruiterDrafts } = nodeRequire("../src/actions/recruiter-messages") as typeof import("../src/actions/recruiter-messages");
-const { ingestCaptureMedia } = nodeRequire("../src/actions/capture") as typeof import("../src/actions/capture");
+const { confirmBulkCapture, ingestCaptureMedia, listCaptureHistory } = nodeRequire("../src/actions/capture") as typeof import("../src/actions/capture");
 const { CaptureHistory } = nodeRequire("../src/components/capture/capture-history") as typeof import("../src/components/capture/capture-history");
 const { DossierPane } = nodeRequire("../src/components/knowledge/dossier-pane") as typeof import("../src/components/knowledge/dossier-pane");
 const { default: EventDetailPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/events/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/events/[id]/page");
@@ -90,8 +108,8 @@ const { runCampaignDeepSearch } = nodeRequire("../src/lib/campaign-deep-search")
 const { rollBackApplied } = nodeRequire("../src/lib/chat-auto-apply") as typeof import("../src/lib/chat-auto-apply");
 const { lookUpSelfForUser } = nodeRequire("../src/lib/about-you-server") as typeof import("../src/lib/about-you-server");
 const { ORBIT_TOOLS } = nodeRequire("../src/lib/tools/definitions") as typeof import("../src/lib/tools/definitions");
-const { bulkSendMailMergeAction, generateDueFollowUps, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
-const { refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
+const { bulkSendMailMergeAction, generateDueFollowUps, getOutreachSendQuotaAction, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
+const { fetchRadar, refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
 const { AiAccess } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
 
@@ -699,6 +717,199 @@ run(async () => {
     }
   );
 
+  // What an answer was put together without: the person reads the rest as if it were all there.
+  const parsed = { semanticQuery: "", filters: {}, expansionTerms: [], shape: "fact" as const };
+  const upload = { pathname: `${attachmentPrefixFor(USER)}1/notes.pdf`, filename: "notes.pdf" };
+  const sendWith = (refusal: Error) => async () => {
+    await db.update(gmailConnections).set({ status: "active" }).where(eq(gmailConnections.userId, USER));
+    setAttachmentBlobClientForTests({ head: async () => { throw refusal; } } as never);
+    try {
+      return await sendComposed(USER, { to: ["ada@example.com"], cc: [], bcc: [], subject: "Hello", body: "Hi", contactId: null, fromName: null, attachments: [upload] });
+    } finally {
+      setAttachmentBlobClientForTests(null);
+    }
+  };
+  cases.push(
+    {
+      name: "an attachment the file storage couldn't look up",
+      call: sendWith(new Error("Vercel Blob: This service is temporarily unavailable")),
+      words: "One of those files isn’t available — attach it again",
+      place: "email.attachments",
+      cause: /temporarily unavailable/,
+    },
+    {
+      name: "an attachment that is gone",
+      call: sendWith(new Error("Vercel Blob: The requested blob does not exist")),
+      words: "One of those files isn’t available — attach it again",
+    },
+    {
+      name: "a page of the capture history without what is still being read",
+      away: ["capture_jobs"],
+      call: async () => {
+        // With a saved note in the list, the page itself needs the table that is away.
+        await db.delete(noteBatches).where(eq(noteBatches.userId, USER));
+        return `${(await listCaptureHistory()).pending.length} pending`;
+      },
+      words: "0 pending",
+      place: "capture.history-pending",
+      reportedOnly: true,
+    },
+    {
+      name: "a note read without its dates",
+      service: (url, body) => (!/openai/.test(url) ? null : body.includes("You extract dated commitments") ? providerDown(url) : chatReply(JSON.stringify({ people: [{ name: "Joan Clarke", company: "Hut Eight" }] }))),
+      call: async () => (await runCaptureParse(USER, "Met Joan Clarke of Hut Eight. Call her on Friday.", null, { goals: [], engines: { jev: null, llm: null } })).items.map((i) => i.parsed.name),
+      words: "Joan Clarke",
+      place: "capture.dates",
+      reportedOnly: true,
+    },
+    {
+      name: "a note saved without the photo it came from",
+      away: ["capture_photos"],
+      call: async () => {
+        const saved = await confirmBulkCapture(
+          [{ notes: "Met Joan Clarke", parsed: noteParseSchema.parse({ name: "Joan Clarke" }), mergeContactId: null, createReminder: false, relationshipScore: 3, closenessChosen: false, tagNames: [], followUpDays: 30, interactionDate: null, interactionType: "meeting" }],
+          { sourceHash: hashSourceNote("Met Joan Clarke"), sourceText: "Met Joan Clarke", anchorIso: new Date().toISOString(), anchorBasis: "note", entryPoint: "capture", seedContactId: null, commitments: [], mentions: [], skipped: { relative: 0, unverifiable: 0, past: 0 }, photoIds: ["00000000-0000-4000-8000-00000000abcd"], sources: ["photos"], meeting: null } as never
+        );
+        return `${saved.created} saved`;
+      },
+      words: "1 saved",
+      place: "action.capture.attach-photos",
+      reportedOnly: true,
+    },
+    {
+      name: "radar without its network numbers",
+      away: ["companies"],
+      call: async () => (await fetchRadar()).networkStats,
+      words: "null",
+      place: "action.radar.network-stats",
+      reportedOnly: true,
+    },
+    {
+      name: "outreach's mailboxes that couldn't be read",
+      away: ["outlook_connections"],
+      call: async () => ((await getOutreachSendQuotaAction()).providers.outlook.connected ? "connected" : "not connected"),
+      words: "not connected",
+      place: "action.outreach.outlook-identity",
+      reportedOnly: true,
+    },
+    {
+      name: "a radar card tracked without its follow-up",
+      refuse: ["reminders"],
+      call: async () => {
+        const [suggestion] = await db
+          .insert(recommendations)
+          .values({
+            userId: USER, contactId: grace!.id, kind: "warm_path", score: 70, bucket: "today",
+            reasons: [{ code: "goal_fit", label: "Works on engines", points: 10 }],
+            expiresAt: new Date(Date.now() + 86_400_000), inputsHash: "smoke",
+          } as never)
+          .returning();
+        return trackRadarOpportunityForUser(USER, { source: "recommendation", id: suggestion!.id });
+      },
+      words: "Opportunity tracked",
+      place: "radar.track.follow-up",
+      reportedOnly: true,
+    },
+    {
+      name: "talking points while the AI is down",
+      service: providerDown,
+      call: () =>
+        generateTalkingPoints(USER, {
+          event: { title: "Coffee", agenda: null }, people: [{ contactId: ada!.id, name: "Ada Lovelace", dueBefore: ["Send the deck"], fromNotes: [] }], lastTime: null, notInOrbit: [],
+        } as never),
+      words: "facts",
+      place: "prep.talking-points",
+      reportedOnly: true,
+    },
+    {
+      name: "a person's history on the knowledge page",
+      away: ["interactions"],
+      call: async () => `${(await loadKnowledgeTimeline(USER, ada!.id)).items.length} moments`,
+      words: "0 moments",
+      place: "knowledge.timeline",
+      reportedOnly: true,
+    },
+    {
+      name: "a person's tags on the knowledge page",
+      away: ["contact_tags"],
+      call: async () => (await loadKnowledgeDossier(USER, ada!.id))?.contact.fullName,
+      words: "Ada Lovelace",
+      place: "knowledge.dossier.tags",
+      reportedOnly: true,
+    },
+    {
+      name: "notes the search couldn't read",
+      away: ["memory_chunks"],
+      call: () => searchMemories(USER, { query: "engines" }),
+      words: "[]",
+      place: "search.notes",
+      reportedOnly: true,
+    },
+    {
+      name: "a list chat couldn't read",
+      away: ["contacts"],
+      call: () => filterLane(USER, { ...parsed, shape: "list", filters: { companies: ["Engines"] } }, NULL_STEPS),
+      words: "null",
+      place: "chat.lane.list",
+      reportedOnly: true,
+    },
+    {
+      name: "a name chat couldn't look up",
+      away: ["contacts"],
+      call: () => personLane(USER, { ...parsed, shape: "person", person: "Ada" }, NULL_STEPS),
+      words: "null",
+      place: "chat.lane.person",
+      reportedOnly: true,
+    },
+    {
+      name: "meetings chat couldn't search",
+      away: ["meeting_sessions"],
+      call: async () => (await factLane(USER, "Who builds engines?", parsed, { embedding: null, person: null }, NULL_STEPS)).passages,
+      words: "[]",
+      place: "chat.lane.meetings",
+      reportedOnly: true,
+    },
+    {
+      name: "a lookup of chat's that broke",
+      away: ["reminders"],
+      call: () => executorFor(USER, [...ORBIT_TOOLS])({ id: "1", name: "list_reminders", args: {} } as never).catch(() => "the model hears of it"),
+      words: "the model hears of it",
+      place: "chat.tool.list_reminders",
+      reportedOnly: true,
+    },
+    {
+      name: "chat's overdue people without Radar's",
+      away: ["recommendations"],
+      call: async () => `${(await getAttentionBrief(USER, undefined, { radar: true })).suggestions.length} suggestions`,
+      words: "0 suggestions",
+      place: "chat.context.radar",
+      reportedOnly: true,
+    },
+    {
+      name: "a spoken briefing without the meetings",
+      away: ["calendar_events"],
+      call: () => DAILY_BRIEFING_TOOL.run(USER, { day: "2030-01-04" } as never, {} as never),
+      words: "couldn't be read just now",
+      place: "voice.daily-briefing.meetings",
+      reportedOnly: true,
+    },
+    ...(
+      [
+        ["reminders", "reminders"],
+        ["action_items", "commitments"],
+        ["events", "events"],
+        ["calendar_events", "calendar"],
+      ] as const
+    ).map(([table, read]) => ({
+      name: `a chat answered without its ${read}`,
+      away: [table],
+      call: async () => (await prepareChatContext(USER, "Who builds engines?", {})).q,
+      words: "Who builds engines?",
+      place: `chat.context.${read}`,
+      reportedOnly: true as const,
+    }))
+  );
+
   const kept: ErrorToSave[] = [];
   setErrorSaver((e) => kept.push(e));
   await db.execute(sql`create or replace function smoke_refuse() returns trigger as $$ begin raise exception 'smoke refused'; end $$ language plpgsql`);
@@ -767,6 +978,13 @@ run(async () => {
     await db.execute(sql`alter table chat_threads_away rename to chat_threads`);
     const cause = (thrown as Error | undefined)?.cause;
     t.check("a chat that couldn't start is thrown with what broke behind it", /chat_threads/.test(`${cause} ${(cause as Error | undefined)?.cause}`), String(thrown));
+  }
+
+  {
+    await db.execute(sql`alter table contacts rename to contacts_away`);
+    const { answer } = await quietly(() => renderAttentionLite(USER));
+    await db.execute(sql`alter table contacts_away rename to contacts`);
+    t.check("chat isn't told that nobody is overdue when nobody could look", answer === undefined, String(answer));
   }
 
   const typo = await quietly(() => assertDeliverable("https://nothing.invalid/hook"));

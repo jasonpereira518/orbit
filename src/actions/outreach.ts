@@ -78,7 +78,7 @@ import { asActionResult, classifyAiError, UserFacingError } from "@/lib/errors";
 import { logMessageOutcomeForUser, updateOutreachDraftForUser } from "@/lib/outreach-writes";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure, currentUserId } from "@/lib/action-failure";
-import { GoneError, reportUnlessQuiet } from "@/lib/report-error";
+import { GoneError, reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import {
@@ -2047,8 +2047,8 @@ export async function getOutreachSendQuotaAction() {
   const userId = await requireOutreachUser();
   const [quota, gmailIdent, outlookIdent] = await Promise.all([
     get5HourSendQuota(userId),
-    gmailProvider.identity(userId).catch(() => null),
-    outlookProvider.identity(userId).catch(() => null),
+    gmailProvider.identity(userId).catch(reportAndContinue({ where: "action.outreach.gmail-identity", userId }, null)),
+    outlookProvider.identity(userId).catch(reportAndContinue({ where: "action.outreach.outlook-identity", userId }, null)),
   ]);
 
   return {

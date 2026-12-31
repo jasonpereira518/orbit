@@ -504,6 +504,7 @@ export function ComposeDialog({
           // The conversation went away: fall back to a new email, keeping what was written.
           if (res.reason === "reply_gone") setReplyKey(null);
           setProblem(res.message);
+          plainErrorRead({ error: res.message, ref: res.ref });
           return;
         }
         const restore = finish("email", sent);

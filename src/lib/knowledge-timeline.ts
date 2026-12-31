@@ -9,6 +9,7 @@ import {
   type KnowledgeTimeline,
   type KnowledgeTimelineItem,
 } from "@/lib/knowledge-timeline-types";
+import { reportAndContinue } from "@/lib/report-error";
 
 /**
  * Everything that happened with one person, newest first: the messages, notes and meetings
@@ -45,8 +46,8 @@ export async function loadKnowledgeTimeline(
       .orderBy(desc(interactions.interactionDate), asc(interactions.sameDayOrder))
       // One extra row says whether there is more, without counting anything.
       .limit(KNOWLEDGE_TIMELINE_LIMIT + 1)
-      .catch(() => []),
-    listEventsTogetherForContact(userId, contactId, 20).catch(() => []),
+      .catch(reportAndContinue({ where: "knowledge.timeline", userId }, [])),
+    listEventsTogetherForContact(userId, contactId, 20).catch(reportAndContinue({ where: "knowledge.timeline.events", userId }, [])),
   ]);
 
   const truncated = rows.length > KNOWLEDGE_TIMELINE_LIMIT;

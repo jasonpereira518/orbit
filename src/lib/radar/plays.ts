@@ -17,6 +17,7 @@ import type { RadarPlayState, RadarSteering } from "@/lib/radar/types";
 import { scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { isLinkedInProfileUrl } from "@/lib/contact-input";
+import { reportAndContinue } from "@/lib/report-error";
 
 const DAY_MS = 86_400_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -117,7 +118,9 @@ export async function advanceDoubleOptInIntroForUser(
   };
 
   if (step === "awaiting_opt_in") {
-    await scheduleContactFollowUpForUser(userId, rec.contactId, 4, { origin: "suggestion" }).catch(() => undefined);
+    await scheduleContactFollowUpForUser(userId, rec.contactId, 4, { origin: "suggestion" }).catch(
+      reportAndContinue({ where: "radar.intro.follow-up", userId }, undefined)
+    );
     await db
       .update(recommendations)
       .set({
@@ -202,7 +205,9 @@ export async function trackRadarOpportunityForUser(
       })
       .onConflictDoNothing({ target: [contactOpportunities.userId, contactOpportunities.itemHash] });
 
-    await scheduleContactFollowUpForUser(userId, rec.contactId, dueDays, { origin: "suggestion" }).catch(() => undefined);
+    await scheduleContactFollowUpForUser(userId, rec.contactId, dueDays, { origin: "suggestion" }).catch(
+      reportAndContinue({ where: "radar.track.follow-up", userId }, undefined)
+    );
     await db
       .update(recommendations)
       .set({ status: "accepted", actedAt: now, resolvedAt: now, updatedAt: now })

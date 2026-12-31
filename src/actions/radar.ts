@@ -11,6 +11,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { parseInput } from "@/lib/action";
 import { actionFailure } from "@/lib/action-failure";
+import { reportAndContinue } from "@/lib/report-error";
 import {
   confirmCalendarInviteSchema,
   pushSubscriptionSchema,
@@ -82,7 +83,7 @@ export async function fetchRadar(): Promise<{ page: RadarPageData; networkStats:
   const { getNetworkStats } = await import("@/lib/network-stats");
   const [page, networkStats] = await Promise.all([
     loadRadarPage(userId),
-    getNetworkStats(userId).catch(() => null),
+    getNetworkStats(userId).catch(reportAndContinue({ where: "action.radar.network-stats", userId }, null)),
   ]);
   const shown = page.recommendations.map((r) => r.id);
   const shownFinds = page.opportunities.map((o) => o.id);

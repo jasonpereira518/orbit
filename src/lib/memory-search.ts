@@ -24,6 +24,7 @@ import { cosineSimilarity } from "@/lib/ai";
 import { RRF_K, SEMANTIC_SIMILARITY_FLOOR } from "@/lib/hybrid-search";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { contentTokens } from "@/lib/search-tokens";
+import { reportAndContinue } from "@/lib/report-error";
 
 export type MemoryArmName = "lexical" | "semantic";
 
@@ -192,9 +193,9 @@ export async function searchMemories(
   const armLimit = Math.max(limit * ARM_MULTIPLIER, 20);
 
   const [lexical, semantic] = await Promise.all([
-    lexicalArm(userId, options, armLimit).catch(() => []),
+    lexicalArm(userId, options, armLimit).catch(reportAndContinue({ where: "search.notes", userId }, [])),
     options.embedding
-      ? semanticArm(userId, options.embedding, options, armLimit).catch(() => [])
+      ? semanticArm(userId, options.embedding, options, armLimit).catch(reportAndContinue({ where: "search.notes-meaning", userId }, []))
       : Promise.resolve<string[]>([]),
   ]);
 

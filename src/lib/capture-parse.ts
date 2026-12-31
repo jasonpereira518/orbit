@@ -39,6 +39,7 @@ import {
   type DuplicateSubject,
 } from "@/lib/duplicates";
 import { UserFacingError } from "@/lib/errors";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { resolvePastedLinkedInProfiles } from "@/lib/linkedin-capture";
 import {
   extractLinkedInProfileRefs,
@@ -303,9 +304,10 @@ export async function runCaptureParse(
       knownPeople: seedPeople.map((p) => p.name).filter(Boolean) as string[],
       engines: enginesP,
       background: opts.background,
-    }).catch(
-      () => ({ commitments: [], cadences: [] })
-    ),
+    }).catch((err) => {
+      reportUnlessQuiet(err, { where: "capture.dates", userId });
+      return { commitments: [], cadences: [] };
+    }),
     getDb().then((db) =>
       db.query.contacts.findMany({
         where: eq(contacts.userId, userId),

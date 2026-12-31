@@ -12,6 +12,7 @@ import { recordAiSecurityEvent } from "@/lib/ai-security";
 import type { ChatContext } from "@/lib/chat-context";
 import { plural } from "@/lib/chat-steps";
 import { sanitizeProfileLine } from "@/lib/contact-profile-format";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { releasedToolsFor } from "@/lib/tools/released";
 import { ORBIT_TOOLS } from "@/lib/tools/definitions";
 import { isToolError, runTool, toolsFor, type OrbitTool } from "@/lib/tools/registry";
@@ -258,6 +259,10 @@ export function executorFor(
         if (reason === "invalid_args") return;
         void recordAiSecurityEvent({ kind: "tool_refused", userId, surface, detail: { tool: name, reason } });
       },
+    }).catch((err) => {
+      // The model answers around it, so nothing the person reads would show it.
+      reportUnlessQuiet(err, { where: `chat.tool.${tool.name}`, userId });
+      throw err;
     });
     return { ok: !isToolError(result), result };
   };

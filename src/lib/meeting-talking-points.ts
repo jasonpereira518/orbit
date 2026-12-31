@@ -18,6 +18,7 @@ import { cachedCompleteJson } from "@/lib/ai-result-cache";
 import { parseAiJson, userCanUseAi } from "@/lib/ai";
 import { fenceUntrusted, UNTRUSTED_DATA_RULES } from "@/lib/ai-security";
 import { getRecentMoveLines } from "@/lib/job-changes";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
 import type { getMeetingContext } from "@/lib/meeting-context";
 
@@ -241,8 +242,9 @@ export async function generateTalkingPoints(
     );
     const points = parseTalkingPoints(parseAiJson(raw), facts);
     return points.length ? { points, source: "ai" } : fallback;
-  } catch {
+  } catch (err) {
     // A refused or failed model call still leaves the user something to say.
+    reportUnlessQuiet(err, { where: "prep.talking-points", userId });
     return fallback;
   }
 }

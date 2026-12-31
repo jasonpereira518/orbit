@@ -70,6 +70,8 @@ export type AttachmentFailure = {
   ok: false;
   reason: "too_many" | "too_large" | "blocked_type" | "not_found";
   message: string;
+  /** The code of what broke, when the file may well be there. */
+  ref?: string;
 };
 
 function mb(bytes: number) {
@@ -104,8 +106,10 @@ export async function verifyAttachmentRefs(
     let meta: Awaited<ReturnType<BlobClient["head"]>>;
     try {
       meta = await client.head(pathname);
-    } catch {
-      return { ok: false, reason: "not_found", message: NOT_AVAILABLE };
+    } catch (err) {
+      const gone = /does not exist/.test(String(err));
+      const ref = gone ? undefined : reportError(err, { where: "email.attachments", userId, words: NOT_AVAILABLE });
+      return { ok: false, reason: "not_found", message: NOT_AVAILABLE, ref };
     }
     // Only the composer's own (private) uploads are attachments; see the sweep below.
     if (isPublicBlobUrl(meta.url)) return { ok: false, reason: "not_found", message: NOT_AVAILABLE };
