@@ -1,7 +1,7 @@
 import { and, eq, getTableColumns } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { getDb } from "@/db";
-import { decryptWithStatus, encrypt } from "@/lib/crypto";
+import { decryptWithStatus, encrypt, noteDecryptFailure } from "@/lib/crypto";
 
 /**
  * Lazy re-encryption on read (audit L-06).
@@ -58,6 +58,7 @@ export async function decryptAndRewrap(
   try {
     result = decryptWithStatus(stored);
   } catch {
+    noteDecryptFailure();
     return null;
   }
   if (result.stale && target.id) {
