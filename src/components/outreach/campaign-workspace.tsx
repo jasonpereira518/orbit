@@ -275,7 +275,7 @@ export function CampaignWorkspace({
         });
         const res = await searchProspects(campaign.id);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         const result = res.value;

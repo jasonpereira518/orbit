@@ -1,7 +1,9 @@
 "use client";
 
+import { useMeetingFlow } from "@/components/capture/meeting-session";
 import { ErrorFallback } from "@/components/error-fallback";
 import { resetConstellationModules } from "@/components/graph/constellation-modules";
+import { useVoiceDock } from "@/lib/voice/dock-store";
 
 /**
  * The constellation's own error boundary, so its retry can do what the group's cannot.
@@ -12,20 +14,26 @@ import { resetConstellationModules } from "@/components/graph/constellation-modu
  */
 export default function GraphError({
   error,
-  unstable_retry,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry: () => void;
+  retry: () => void;
 }) {
+  // Trying again can load the whole page anew, which would end either of these.
+  const meeting = useMeetingFlow()?.busy ?? false;
+  const call = useVoiceDock().call !== null;
+
   return (
     <ErrorFallback
       error={error}
       where="boundary.graph"
       retry={() => {
         resetConstellationModules();
-        unstable_retry();
+        retry();
       }}
       home={{ href: "/dashboard", label: "Go to dashboard" }}
+      reassure
+      busy={meeting || call}
     />
   );
 }

@@ -36,8 +36,10 @@ const LAYOUT = "src/app/(clerk)/(app)/layout.tsx";
  * and `names/compare.ts`, all pure, +3 → 112.
  * Dec 26 2026: `radar/digest.ts` (here for the time zone and the Radar switch) scores web finds
  * by how close they are now, with `radar/opportunity-score.ts` (imports only drizzle), +1 → 113.
+ * Dec 30 2026: `errors.ts` keeps an error's code beside its words with `error-ref.ts` (25 lines,
+ * no imports, does nothing on the server), +1 → 114.
  */
-const LAYOUT_MAX_FILES = 113;
+const LAYOUT_MAX_FILES = 114;
 /** Modules that must never load on every page: heavy, and needed only by specific actions. */
 const LAYOUT_BANNED = [
   "src/lib/ai.ts",

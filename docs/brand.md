@@ -197,3 +197,21 @@ The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` 
 - A field that is missing or wrong says so under the field (`Field` with `error`), not in a toast. A save the server refused, or a problem not tied to one field, is a `FormError` by the button or a toast.
 - Notes save on their own, after a pause in typing and on leaving the box, and say "Saving…" then "Saved". No Save button.
 - Where a create or edit opens: a dialog for a few fields, a sheet for a longer form beside its list, a page for a whole new record. New forms follow this; the existing ones stay where they open.
+
+## Errors
+
+- One main button. Pick the first that fits:
+
+  | Situation | Button | Example |
+  |---|---|---|
+  | The person can fix it | The fix itself, in its own words | Reconnect Google · Choose another file · Open AI settings |
+  | It may work next time | Try again, which really does it again | Couldn’t save your note |
+  | Neither | Tell Jason | Checkout didn’t open |
+
+- Two lines, written as one "What — then what" and split at the first " — ": what didn’t happen, then what it means for the person.
+- A second line that only says "try again" is dropped beside a Try again button. Anywhere else it reads "It may work if you try again". One that says when ("Try again in a moment") stays.
+- Never in the words: codes, vendor internals, setting names, "server", "deployment", "endpoint", "payload", "hex", "invalid". Naming a service the person connected (Google, Notion) is fine. `scripts/smoke-toast-copy.ts` fails on a code, a setting name or one of those words, in toasts and in what actions hand back. Admin screens and API answers may stay technical.
+- A failure an action hands back is shown with `toast.failure(result)`, which keeps its code out of the words and with the report.
+- A save that is safe to repeat (an edit, finishing or snoozing a reminder) goes through `runEdit`, which offers Try again.
+- `retry` is never given to anything that creates, sends or charges: if the first try landed and only the answer was lost, a second makes two.
+- On an error card, red is only the dot. A form field that is wrong keeps its red line under it.

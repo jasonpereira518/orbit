@@ -23,7 +23,7 @@ export async function rotateWebhookEndpointSecret(userId: string, endpointId: st
     .set({ secretEncrypted: encrypt(secret), updatedAt: new Date() })
     .where(and(eq(webhookEndpoints.id, endpointId), eq(webhookEndpoints.userId, userId)))
     .returning();
-  if (rows.length === 0) return { ok: false, message: "No such endpoint" };
+  if (rows.length === 0) return { ok: false, message: "Couldn’t find that webhook — reload the page" };
   await recordAccountAudit({ userId, action: "webhook.secret_rotate", resourceType: "webhook_endpoint", resourceId: endpointId });
   return { ok: true, secret };
 }
