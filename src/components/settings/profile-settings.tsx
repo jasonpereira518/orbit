@@ -4,7 +4,7 @@ import { genderAvatarSrc, guessGenderFromFirstName } from "@/lib/guess-gender";
 import { useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { formatDay } from "@/lib/dates";
-import { SignOutButton, UserButton } from "@clerk/nextjs";
+import { SignOutButton, UserButton, useClerk } from "@clerk/nextjs";
 import { clerkAppearance } from "@/lib/clerk-appearance";
 import Link from "next/link";
 import type { CareerProfile } from "@/db/schema";
@@ -140,6 +140,24 @@ type SocialLinks = {
   website: string;
 };
 
+/**
+ * Clerk's account window, where the address is changed. Its own component because `useClerk`
+ * only runs inside Clerk's provider, and the card also renders in demo mode without it.
+ */
+function ManageAccountButton() {
+  const clerk = useClerk();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => clerk.openUserProfile({ appearance: clerkAppearance })}
+    >
+      Manage account
+    </Button>
+  );
+}
+
 /** Who is signed in, and the way out. */
 export function AccountSettings({
   profile,
@@ -172,18 +190,23 @@ export function AccountSettings({
               className="h-12 w-12 rounded-full border border-border/60 bg-muted object-cover"
             />
           )}
-          <div className="min-w-0 flex-1">
+          {/* The basis is what sends the buttons to their own row on a phone, rather than
+              squeezing the address beside them. */}
+          <div className="min-w-0 flex-1 basis-48 break-words">
             <p className="font-medium text-ink">{profile.name}</p>
             {profile.email && (
               <p className="text-sm text-muted-foreground">{profile.email}</p>
             )}
           </div>
           {clerkEnabled && (
-            <SignOutButton>
-              <Button type="button" variant="outline" size="sm">
-                Sign out
-              </Button>
-            </SignOutButton>
+            <div className="flex flex-wrap gap-2">
+              <ManageAccountButton />
+              <SignOutButton>
+                <Button type="button" variant="outline" size="sm">
+                  Sign out
+                </Button>
+              </SignOutButton>
+            </div>
           )}
         </div>
       ) : (

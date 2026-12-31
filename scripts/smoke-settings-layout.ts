@@ -257,6 +257,31 @@ for (const section of SETTINGS_SECTIONS.filter((s) => s.group !== "integrations"
   check(`page.tsx renders ${section.id}`, page.includes(`"${section.id}"`));
 }
 
+console.log("\nchanging your email");
+// The bell's alert for a blocked address sends people to `#settings-profile`. The address is
+// changed in Clerk's account window, so the card there has to open it in plain words: the menu
+// behind the photo is not somewhere anybody would look.
+check(
+  "settings-profile holds the Account card",
+  /<Section id="settings-profile"[^>]*>\s*<AccountSettings\b/.test(page)
+);
+const profileSource = readFileSync("src/components/settings/profile-settings.tsx", "utf8");
+const accountCard = profileSource.slice(
+  profileSource.indexOf("export function AccountSettings("),
+  profileSource.indexOf("export function AboutYouSettings(")
+);
+// Only with Clerk on: `useClerk` throws outside its provider, which demo mode does not mount.
+check(
+  "the Account card has the button, only with Clerk on",
+  /\{clerkEnabled && \([\s\S]*?<ManageAccountButton \/>[\s\S]*?<SignOutButton>/.test(accountCard)
+);
+check(
+  "the button is “Manage account” and opens Clerk’s account window",
+  /function ManageAccountButton\(\)[\s\S]*?openUserProfile\(\{ appearance: clerkAppearance \}\)[\s\S]*?Manage account\s*<\/Button>/.test(
+    profileSource
+  )
+);
+
 console.log("\nthe dialog renders every page");
 // A page listed in `INTEGRATION_TABS` gets a nav row and a panel whichever way `Panel` is
 // written; what it does not get, without a `case` of its own, is anything inside that panel.
