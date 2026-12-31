@@ -95,14 +95,14 @@ function pageGateChecks() {
 
 /**
  * The composer renders nothing while Compose is hidden or unreleased, so a button that opens it
- * must be hidden too: every file that calls `openCompose` has to ask.
+ * must be hidden too: every file that calls `openCompose`, or a wrapper of Radar's or the reminders' around it, has to ask.
  */
 function composeGateChecks() {
   console.log("\nevery way into the composer asks if Compose is on");
   const callers = readdirSync("src", { recursive: true, encoding: "utf8" })
     .filter((f) => /\.tsx?$/.test(f) && f !== "lib/compose-events.ts")
     .map((f) => ({ file: f, source: readFileSync(path.join("src", f), "utf8") }))
-    .filter((f) => f.source.includes("openCompose("));
+    .filter((f) => f.source.includes("openCompose(") || f.source.includes("openRecommendationDraft(") || f.source.includes("openReminderDraft("));
   check("the callers are found at all", callers.length >= 5, String(callers.length));
   for (const { file, source } of callers) {
     // Cosmo asks for the window and tells the caller when it didn't open.
