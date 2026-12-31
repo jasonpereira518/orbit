@@ -783,8 +783,8 @@ export function toAccountAlerts(findings: HealthFinding[]): AccountAlert[] {
           title: "Orbit can’t email you",
           body:
             f.data.reason === "complained"
-              ? "An email from Orbit was marked as spam, so we stopped sending them, receipts included. Change your address to get them again."
-              : "Your email address turned our mail away, so receipts and alerts can’t reach you. Change it to get them again.",
+              ? "An email from Orbit was marked as spam, so we stopped sending them. Change your address to get them again."
+              : "Your email address turned our mail away, so Orbit’s emails can’t reach you. Change it to get them again.",
           cta: { label: "Change your email", href: "/settings#settings-profile", external: false },
           // Nobody can be locked out of their account details, so there is nothing to gate on.
           surfaceKey: null,

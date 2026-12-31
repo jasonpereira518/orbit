@@ -313,7 +313,7 @@ async function main() {
   check("8c the button says what to do", bounced?.cta?.label === "Change your email");
   check(
     "8c the bounce copy",
-    bounced?.body === "Your email address turned our mail away, so receipts and alerts can’t reach you. Change it to get them again.",
+    bounced?.body === "Your email address turned our mail away, so Orbit’s emails can’t reach you. Change it to get them again.",
     bounced?.body ?? undefined
   );
   // Compared as the engine compares it: trimmed and case-folded.
@@ -328,7 +328,7 @@ async function main() {
   const complained = await blockedAlert();
   check(
     "8c the spam-complaint copy",
-    complained?.body === "An email from Orbit was marked as spam, so we stopped sending them, receipts included. Change your address to get them again.",
+    complained?.body === "An email from Orbit was marked as spam, so we stopped sending them. Change your address to get them again.",
     complained?.body ?? undefined
   );
   // A dismissal is stored by id, so a second address that fails must not inherit the first one's.
