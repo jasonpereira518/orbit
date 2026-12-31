@@ -104,7 +104,7 @@ export function CalendarSubscribePanel({
                   selfEmail: selfEmail.trim() || undefined,
                 });
                 if (!result.ok) {
-                  toast.error(result.error);
+                  toast.failure(result);
                   return;
                 }
                 const res = result.value;

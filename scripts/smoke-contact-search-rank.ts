@@ -137,13 +137,25 @@ run(async () => {
   found = await find("n\u00fa");
   check("an accented surname is found by its start", JSON.stringify(found) === JSON.stringify(["Chlo\u00e9 N\u00fa\u00f1ez"]), JSON.stringify(found));
 
+  // Most people type names without their accents, and some address books store them that way.
+  await db.insert(contacts).values([
+    { userId: U, fullName: "S\u00f8ren \u0141ukasik" },
+    { userId: U, fullName: "Andre Lefevre", company: "Nestl\u00e9" },
+  ]);
+  for (const [q, name] of [["nunez", "Chlo\u00e9 N\u00fa\u00f1ez"], ["Chloe", "Chlo\u00e9 N\u00fa\u00f1ez"], ["chloe nun", "Chlo\u00e9 N\u00fa\u00f1ez"], ["Chloe Nunes", "Chlo\u00e9 N\u00fa\u00f1ez"], ["Soren", "S\u00f8ren \u0141ukasik"], ["lukas", "S\u00f8ren \u0141ukasik"], ["Andr\u00e9 Lef\u00e8vre", "Andre Lefevre"], ["nestle", "Andre Lefevre"]]) {
+    found = await find(q);
+    check(`"${q}" finds ${name}`, JSON.stringify(found) === JSON.stringify([name]), JSON.stringify(found));
+    const [best] = await hybridSearchContacts(U, { query: q });
+    check(`and so does a full search`, best?.fullName === name, best?.fullName);
+  }
+
   for (const wild of ["%on", "d_n", "do%", "(", "-", ".*", "don|ach", "[a-z]+", "\\"]) {
     found = await find(wild);
     check(`pattern characters are literal ("${wild}")`, found.length === 0, JSON.stringify(found));
   }
 
   const everyone = await db.select({ fullName: contacts.fullName, preferredName: contacts.preferredName }).from(contacts).where(eq(contacts.userId, U));
-  for (const q of ["Don", "do", "jan", "jane", "sim", "simmons", "mal", "o'mal", "mary j", "n\u00fa", "ez", "%on", "(", "d"]) {
+  for (const q of ["Don", "do", "jan", "jane", "sim", "simmons", "mal", "o'mal", "mary j", "n\u00fa", "nu", "nunez", "chloe", "soren", "ukasik", "ez", "%on", "(", "d"]) {
     const sqlTiers = await db
       .select({ fullName: contacts.fullName, tier: nameMatchTierSql(q) })
       .from(contacts)

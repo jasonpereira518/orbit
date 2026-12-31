@@ -7,12 +7,13 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, isUniqueViolation } from "@/db";
+import { removeCalendarMeeting } from "@/lib/calendar-write";
 import { recommendationFeedback, recommendations } from "@/db/schema";
 import { scheduleEmailEventReminder } from "@/lib/email-intel/reminders";
 import { scheduleContactFollowUpForUser } from "@/lib/reminder-writes";
 import { restoreJobChangeCongratsForUser, settleJobChangeCongratsForUser } from "@/lib/job-changes";
 import { recordFeedback } from "@/lib/radar/store";
-import { LIVE_RECOMMENDATION_STATUSES, type RadarDismissReason } from "@/lib/radar/types";
+import { LIVE_RECOMMENDATION_STATUSES, type RadarCalendarInvite, type RadarDismissReason } from "@/lib/radar/types";
 
 const DAY_MS = 86_400_000;
 
@@ -101,26 +102,39 @@ export async function neverForContactForUser(userId: string, id: string) {
 }
 
 /**
- * Undo for dismiss, snooze and "not for this person": the card comes back as it was, and
- * the feedback that would have suppressed it is removed. `restored: false` when a newer card
- * about the same person and kind already took its place.
+ * Undo for dismiss, snooze, "not for this person" and "Add to calendar": the card comes back as
+ * it was, and the feedback it left is removed. `restored: false` when a newer card about the same
+ * person and kind already took its place.
+ *
+ * The meeting it put on the calendar goes first, and throws when it can't: a card brought back
+ * with its event still there would add a second one.
  */
 export async function restoreRecommendationForUser(userId: string, id: string) {
   const db = await getDb();
   const [rec] = await db
-    .select({ contactId: recommendations.contactId, status: recommendations.status })
+    .select({ contactId: recommendations.contactId, status: recommendations.status, invite: recommendations.suggestedCalendarInvite })
     .from(recommendations)
     .where(and(eq(recommendations.id, id), eq(recommendations.userId, userId)))
     .limit(1);
   if (!rec || rec.status === "pending") return { restored: rec?.status === "pending" };
+  const { calendarEventKey, ...invite } = rec.invite ?? {};
+  if (calendarEventKey) {
+    if (!(await removeCalendarMeeting(userId, calendarEventKey))) throw new Error("No calendar Orbit may take that off");
+    await db
+      .update(recommendations)
+      .set({ suggestedCalendarInvite: { ...invite, status: "suggested" } as RadarCalendarInvite })
+      .where(and(eq(recommendations.id, id), eq(recommendations.userId, userId)));
+  }
   try {
     await db
       .update(recommendations)
       .set({ status: "pending", snoozedUntil: null, resolvedAt: null, actedAt: null, updatedAt: new Date() })
       .where(and(eq(recommendations.id, id), eq(recommendations.userId, userId)));
-  } catch {
-    // The live unique index: a later run already raised this person again.
-    return { restored: false };
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    // The live unique index: a later run already raised this person again, and that card stands.
+    // A meeting is off the calendar all the same, which is what was asked for.
+    if (!calendarEventKey) return { restored: false };
   }
   await db
     .delete(recommendationFeedback)
@@ -128,7 +142,7 @@ export async function restoreRecommendationForUser(userId: string, id: string) {
       and(
         eq(recommendationFeedback.userId, userId),
         eq(recommendationFeedback.recommendationId, id),
-        inArray(recommendationFeedback.action, ["dismissed", "snoozed", "never"])
+        inArray(recommendationFeedback.action, ["accepted", "dismissed", "snoozed", "never"])
       )
     );
   return { restored: true };

@@ -239,6 +239,8 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
           bringBack(itemId);
           return undoClearContactFollowUpAction(res.snapshot);
         },
+        // It closes every reminder about them, which only the server can list.
+        replaces: "any",
       }).then((res) => (res === undefined ? bringBack(itemId) : undefined))
     );
   }
@@ -536,6 +538,7 @@ function IconDisc({ children }: { children: React.ReactNode }) {
   );
 }
 const ICON_BTN = "size-7 shrink-0 text-muted-foreground";
+const ROW_ACTION = "h-6 shrink-0 px-2 text-xs";
 
 /**
  * A toast that timed out before it was dealt with. The icon carries the tone: a failure
@@ -544,7 +547,8 @@ const ICON_BTN = "size-7 shrink-0 text-muted-foreground";
  * The action button appears only while its callback is still in memory. After a
  * reload the entry survives (it is mirrored to localStorage) but the closure
  * does not, so the row states what happened without offering a button that
- * could not do anything. See `lib/kept-notifications.ts`.
+ * could not do anything. One that only goes to a page is a link and stays.
+ * See `lib/kept-notifications.ts`.
  */
 function KeptRow({
   entry,
@@ -555,8 +559,10 @@ function KeptRow({
   onAct: () => void;
   onDismiss: () => void;
 }) {
-  const actionable = !!entry.actionLabel && hasLiveAction(entry.id);
-  const detail = `${formatDistanceToNow(entry.at, { addSuffix: true })}${entry.description ? ` · ${entry.description}` : ""}`;
+  // A link needs no live callback, so it is still there after a reload.
+  const actionable = !!entry.actionLabel && (!!entry.href || hasLiveAction(entry.id));
+  // The time comes last, so it is what a phone cuts when there isn't room for both.
+  const detail = [entry.description, formatDistanceToNow(entry.at, { addSuffix: true })].filter(Boolean).join(" · ");
 
   return (
     <div className={ROW}>
@@ -568,20 +574,24 @@ function KeptRow({
         )}
       </IconDisc>
       <RowBubble lines={[entry.title, detail]} render={<div className="min-w-0 flex-1" />}>
-        <p className="truncate text-sm font-medium text-ink">{entry.title}</p>
-        <p className="mt-0.5 truncate text-xs text-muted-foreground">{detail}</p>
+        {/* Two lines each: beside a button on a phone, one line cuts the words that matter. */}
+        <p className="line-clamp-2 break-words text-sm font-medium text-ink">{entry.title}</p>
+        <p className="mt-0.5 line-clamp-2 break-words text-xs text-muted-foreground">{detail}</p>
       </RowBubble>
-      {actionable && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-6 shrink-0 px-2 text-xs"
-          onClick={onAct}
-        >
-          {entry.actionLabel}
-        </Button>
-      )}
+      {actionable &&
+        (entry.href ? (
+          <Link
+            href={entry.href}
+            onClick={onAct}
+            className={cn(buttonVariants({ variant: "outline", size: "sm" }), ROW_ACTION)}
+          >
+            {entry.actionLabel}
+          </Link>
+        ) : (
+          <Button type="button" size="sm" variant="outline" className={ROW_ACTION} onClick={onAct}>
+            {entry.actionLabel}
+          </Button>
+        ))}
       <Button
         type="button"
         size="icon"

@@ -15,6 +15,7 @@ import { and, count, eq, inArray, sql, lte, type AnyColumn, type SQL } from "dri
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getDb, rowsOf } from "@/db";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { notTourExample } from "@/lib/onboarding-examples/sql";
 import {
   buildMemoryChunks,
@@ -22,7 +23,6 @@ import {
   memorySourceHash,
   syncMemoryChunks,
 } from "@/lib/memory-chunks";
-import { countsAsTouch } from "@/lib/interaction-provenance";
 import { interactionTypeLabel } from "@/lib/interaction-types";
 import { FACT_LIST_CAP, mergeFactList } from "@/lib/fact-lists";
 import type { NameGuess } from "@/lib/contact-name-guess";
@@ -58,15 +58,18 @@ import {
   type CompanyResolver,
 } from "@/lib/companies";
 import { isMetContext } from "@/lib/met-context";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
-import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact } from "@/lib/contact-identity";
+import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
 import { identityKeysFor } from "@/lib/duplicates";
 import { normalizeBlueskyHandle, normalizeMastodonAcct } from "@/lib/social-handles";
 import {
   rebuildContactEmbedding,
   rebuildContactEmbeddingsBatch,
 } from "@/lib/search";
+import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import {
   cleanContactFreeText,
   normalizeContactInput,
@@ -335,6 +338,8 @@ export type LogInteractionInput = {
   direction?: "in" | "out" | null;
   /** `rawNotes` is a message in the person's own words (`@/lib/own-words-store`). Only the server decides it. */
   ownWords?: boolean;
+  /** The same words are logged on other people too, so they do not say whose offer they take back. */
+  forSeveralPeople?: boolean;
 };
 
 /** Thrown when a write targets a contact the user does not own (or that no longer exists). */
@@ -666,6 +671,7 @@ export async function createContactForUser(
       embeddingStaleAt: now,
     })
     .returning();
+  contactCountChanged(userId);
 
   // The headroom check above is read-then-write: thirty concurrent creates at 499 of 500
   // all saw room for one and all inserted (audit M-13). Settled here, after the insert, by
@@ -683,6 +689,7 @@ export async function createContactForUser(
     );
     if (Number(rank) > entitlements.contactLimit) {
       await db.delete(contacts).where(and(eq(contacts.id, contact.id), eq(contacts.userId, userId)));
+      contactCountChanged(userId);
       const { plan, contactLimit } = entitlements;
       await recordGateHit({ userId, feature: "contacts", plan, context: { contactLimit, raced: true } });
       throw new PaywallError(
@@ -704,7 +711,8 @@ export async function createContactForUser(
   // out of this file). Callers that need to act on a lost claim go through
   // `resolveOrCreateContact`, which re-claims and reads the answer. Claiming is idempotent,
   // so doing it twice costs a statement and changes nothing.
-  const owners = await claimIdentities(userId, contact.id, identityKeysFor(input), input.source);
+  const keys = await withoutOthersPhone(userId, contact.fullName, identityKeysFor(input));
+  const owners = await claimIdentities(userId, contact.id, keys, input.source);
   const incumbent = owners.find((o) => o.contactId !== contact.id);
 
   // Just inserted, so there are no tags to clear first — see `attachTags`.
@@ -976,6 +984,7 @@ export async function createContactsBulkForUser(
   }));
 
   const created = await db.insert(contacts).values(values).returning();
+  contactCountChanged(userId);
 
   // Claim identifiers for the whole batch in ONE statement.
   //
@@ -1285,7 +1294,7 @@ export async function bulkMergeContactsForUser(
  * and deduplicated in JavaScript first (`mergeFactList(null, incoming)`), so the SQL only has
  * to union two clean lists.
  */
-function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
+export function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
   const clean = mergeFactList(null, incoming);
   const norm = (v: SQL) => sql`lower(regexp_replace(btrim(${v}), '[[:space:]]+', ' ', 'g'))`;
   return sql`(
@@ -1573,6 +1582,46 @@ export async function updateContactForUser(
   return contact;
 }
 
+/**
+ * What `last_interaction_at` becomes once a touch is dated `when`: the LATEST of that, the
+ * touches already logged and the stored date, so writing up March's coffee does not undo
+ * yesterday's call. Two stored dates are no touch at all and are left out: the stamp every
+ * create writes (`metAt ?? now`), or the first note about someone added today could never say
+ * when you really spoke; and a synced meeting that is still to come. `movedFrom` is the date a
+ * corrected note used to have: a stored date that came from it goes too.
+ */
+function lastTouchWith(userId: string, contactId: string, when: Date | null, movedFrom?: Date): SQL {
+  return sql`greatest(
+               ${when?.toISOString() ?? null}::timestamptz,
+               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
+                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
+                                                              and ${contacts.createdAt} + interval '5 minutes'
+                     and ${contacts.lastInteractionAt} is distinct from ${movedFrom?.toISOString() ?? null}::timestamptz
+                    then ${contacts.lastInteractionAt} end,
+               (select max(${interactions.interactionDate}) from ${interactions}
+                 where ${interactions.userId} = ${userId}
+                   and ${interactions.contactId} = ${contactId}
+                   and ${countsAsTouch()} and ${hasHappened()})
+             )`;
+}
+
+/**
+ * After a logged note's date was corrected (the row already holds the new one, and `from` is what
+ * it was): last touch and closeness follow. A date still to come counts for nothing, and where no
+ * touch is left that has happened it goes back to the stamp a create writes, which means none yet.
+ */
+export async function moveLastTouch(userId: string, contactId: string, from: Date) {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      lastInteractionAt: sql`coalesce(${lastTouchWith(userId, contactId, null, from)}, ${contacts.createdAt})`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
+  await scoreAfterWrite(userId, contactId);
+}
+
 export async function logInteractionForUser(
   userId: string,
   input: LogInteractionInput,
@@ -1613,7 +1662,7 @@ export async function logInteractionForUser(
   const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
     await db.execute(sql`
       update ${contacts}
-         set last_interaction_at = ${when.toISOString()}::timestamptz,
+         set last_interaction_at = ${lastTouchWith(userId, input.contactId, when)},
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}
@@ -1653,6 +1702,14 @@ export async function logInteractionForUser(
   if (input.actionItems?.length) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, row.id, input.contactId, row.actionItems ?? []);
+  }
+
+  // A capture does this itself, so its Undo knows what to put back (`saveNoteBatch`). What the
+  // person sent is their own words, not a note about somebody.
+  if (!input.noteBatchId && !input.forSeveralPeople && input.direction !== "out") {
+    await takeBackOffers(userId, { contactId: input.contactId, note: row.rawNotes, noteDate: when }).catch(
+      reportAndContinue({ where: "job.stale-offers.note", userId }, [])
+    );
   }
 
   if ((input.rawNotes || input.aiSummary) && !options?.skipEmbedding) {
@@ -1771,8 +1828,7 @@ export async function deleteInteractionForUser(
 
   const existing = await db.query.interactions.findFirst({
     where: and(eq(interactions.id, interactionId), eq(interactions.userId, userId)),
-    // Existence and the owning contact are all that is read — not the note body.
-    columns: { contactId: true },
+    columns: { contactId: true, rawNotes: true, interactionDate: true, createdAt: true },
   });
   if (!existing) throw new Error("Interaction not found");
   const contactId = existing.contactId;
@@ -1780,6 +1836,9 @@ export async function deleteInteractionForUser(
   await db
     .delete(interactions)
     .where(and(eq(interactions.id, interactionId), eq(interactions.userId, userId)));
+  await giveBackOffers(userId, { contactId, note: existing.rawNotes, noteDate: existing.interactionDate, savedAt: existing.createdAt }).catch(
+    reportAndContinue({ where: "job.stale-offers.delete", userId }, undefined)
+  );
 
   // `memory_chunks.source_id` is a plain uuid with no foreign key — deliberately, so the
   // table can index things that are not interactions — so nothing cascades here. Left to the

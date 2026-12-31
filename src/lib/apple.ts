@@ -24,7 +24,7 @@ import { deleteCalendarSourcesForProvider, setSourceEnabled } from "@/lib/calend
 import { deriveConnectionHealth, type ConnectionHealth } from "@/lib/connection-status";
 import { encrypt } from "@/lib/crypto";
 import { decryptAndRewrapStrict } from "@/lib/crypto-rewrap";
-import { UserFacingError, withReference } from "@/lib/errors";
+import { UserFacingError } from "@/lib/errors";
 import { reportError } from "@/lib/report-error";
 
 export type AppleConnectionStatus = {
@@ -167,7 +167,7 @@ export async function connectAppleAccount(
     // Never the password: `extra` only ever carries the ids/counts pattern the rest of the
     // app uses, and `reportError` itself drops any key that merely LOOKS like a secret.
     const ref = reportError(err, { where: "lib.apple.connect", userId });
-    throw new UserFacingError(withReference(UNREACHABLE_MESSAGE, ref));
+    throw new UserFacingError(UNREACHABLE_MESSAGE, { ref });
   }
 
   if (calendars.length === 0) {

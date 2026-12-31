@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { aiSuggestions, contacts } from "@/db/schema";
 import { CONTEXT_CODES as RADAR_CONTEXT_CODES } from "@/lib/radar/score";
 import { listPendingRecommendations } from "@/lib/radar/store";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * The "who needs attention" half of chat grounding.
@@ -168,7 +169,7 @@ export async function getAttentionBrief(
   const radarContactIds = new Set(radarRows.map((r) => r.contactId));
 
   return {
-    overdue: overdueRows.map((c) => ({
+    overdue: (await withShownLastTouch(userId, overdueRows)).map((c) => ({
       id: c.id,
       name: c.preferredName || c.fullName,
       title: c.title,

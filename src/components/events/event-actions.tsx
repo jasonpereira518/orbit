@@ -48,7 +48,7 @@ export function EventActions({ event }: { event: EditableEvent }) {
       try {
         const result = await previewResync(event.id);
         if (!result.ok) {
-          toast.error(result.error);
+          toast.failure(result);
           return;
         }
         if (result.changes.length === 0) {
@@ -69,7 +69,7 @@ export function EventActions({ event }: { event: EditableEvent }) {
         const result = await resyncEvent(event.id);
         setChanges(null);
         if (!result.ok) {
-          toast.error(result.error ?? "Couldn’t refresh from that page — try again?");
+          toast.failure({ error: result.error ?? "Couldn’t refresh from that page — try again?" });
           return;
         }
         toast.success("Refreshed from the event page");

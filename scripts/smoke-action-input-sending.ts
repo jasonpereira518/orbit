@@ -36,7 +36,15 @@ process.env.ORBIT_DEMO_DATA = "off";
 import { createRequire } from "node:module";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { chatMessages, emailSends, recruiterMessages, recruiters, userRecruiterLinks } from "../src/db/schema";
+import {
+  chatMessages,
+  emailSends,
+  gmailConnections,
+  outlookConnections,
+  recruiterMessages,
+  recruiters,
+  userRecruiterLinks,
+} from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { approveAgentDraft } from "../src/actions/agent-sends";
 import { sendChatDraftViaGmail } from "../src/actions/chat-send";
@@ -46,11 +54,16 @@ import { updateRecruiterDraft } from "../src/actions/recruiter-messages";
 import { logRecruiter, updateMyLink } from "../src/actions/recruiters";
 import { startOpenRouterConnect } from "../src/actions/openrouter";
 
-// `after()` only works inside a request; run its callback inline. The real module object (not an
-// ESM namespace): the app reads the property at call time.
+// `after()` only works inside a request; run its callback inline, and keep hold of it: work one
+// call leaves behind must finish before the next is judged, or it is blamed on that one. The real
+// module object (not an ESM namespace): the app reads the property at call time.
+const pending: Promise<unknown>[] = [];
 (createRequire(__filename)("next/server") as { after: (fn: () => unknown) => void }).after = (fn) => {
-  void Promise.resolve(typeof fn === "function" ? fn() : fn).catch(() => {});
+  pending.push(Promise.resolve(typeof fn === "function" ? fn() : fn).catch(() => {}));
 };
+async function settle() {
+  while (pending.length) await Promise.all(pending.splice(0));
+}
 (createRequire(__filename)("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
 
 // No call in this smoke may leave the machine.
@@ -80,8 +93,9 @@ console.warn = (...args: unknown[]) => {
   warnings.push(String(args[0]));
 };
 
-/** Everything these actions could change for this user, as one comparable string. */
+/** Everything these actions could change for this user, background work included, as one comparable string. */
 async function state() {
+  await settle();
   const db = await getDb();
   const [r, l, m, s, c] = await Promise.all([
     db
@@ -199,6 +213,9 @@ const UUID_B = "00000000-0000-4000-8000-00000000000b";
 
 async function main() {
   const db = await getDb();
+  // The suite shares one database, and `smoke-chat-send` leaves this user a mailbox.
+  await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
+  await db.delete(outlookConnections).where(eq(outlookConnections.userId, USER));
 
   // ── logRecruiter ── (positive control first: it writes the rows the next actions edit)
   const logged = await logRecruiter({

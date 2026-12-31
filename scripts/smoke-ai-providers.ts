@@ -168,7 +168,7 @@ for (const p of SELECTABLE_AI_PROVIDERS) {
 // become unreachable to an account still stored on it — LEGACY_MODEL_MAP is how those
 // accounts land somewhere that works. And a map target has to actually be one of today's
 // live presets, or the migration just trades one broken id for another.
-for (const deadId of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "claude-opus-4"]) {
+for (const deadId of ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "claude-opus-4", "claude-sonnet-4-5", "claude-opus-4-5"]) {
   check(`${deadId} (removed from PROVIDER_MODELS) has a LEGACY_MODEL_MAP entry`, deadId in LEGACY_MODEL_MAP);
 }
 check(

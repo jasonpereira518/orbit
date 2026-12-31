@@ -232,7 +232,8 @@ test("Cosmo starts from any page, survives navigation and resumes the day's thre
     ? await page.locator(".cosmo-idle").getAttribute("data-nudge")
     : null;
   if (shownNudge) {
-    // A dismissed nudge stays gone for the day on this device.
+    // The chip waits for a hover. A dismissed nudge stays gone for the day on this device.
+    await orb.hover();
     const label = await chip.getByRole("button").first().textContent();
     await chip.getByRole("button", { name: /^Dismiss:/ }).click();
     await expect(page.getByRole("button", { name: `Dismiss: ${label}` })).toHaveCount(0);

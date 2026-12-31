@@ -31,8 +31,9 @@ export type IntroPath = {
   introducerName: string;
   introducerTier: "inner" | "mid" | "outer";
   relationshipScore: number;
-  /** e.g. "Worked together at Stripe (2021-2023)" or "Co-attended 2 AI Demo Days" */
+  /** e.g. "Colleagues at Stripe (2021-2023)" or "Both at the same event" */
   relationshipContext: string;
+  /** "high": they are known to have worked together. "medium": they may know each other. */
   introFeasibility: "high" | "medium";
   profileImageUrl?: string | null;
   linkedinUrl?: string | null;

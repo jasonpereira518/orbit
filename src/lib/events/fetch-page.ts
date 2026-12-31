@@ -37,6 +37,7 @@ import { parseEventPage, type EventPageDetails } from "@/lib/events/parse-page";
 export {
   ALLOWED_CONTENT_TYPES,
   EventPageError,
+  eventPageWords,
   MAX_HTML_BYTES,
   MAX_REDIRECT_HOPS,
   type FetchPageDeps,

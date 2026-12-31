@@ -31,6 +31,7 @@ import {
 import { internalFetch } from "@/lib/internal-auth";
 import { trackCaptureDiscarded, trackCaptureFailed } from "@/lib/capture-events";
 import { reportError } from "@/lib/report-error";
+import { splitReference } from "@/lib/errors";
 
 export type CaptureJobRow = typeof captureJobs.$inferSelect;
 
@@ -81,11 +82,14 @@ export type CaptureJobView = {
   decisions: CaptureDecisions;
   noteBatchId: string | null;
   error: string | null;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  ref: string | null;
   createdAt: string;
   updatedAt: string;
 };
 
 export function toCaptureJobView(row: Omit<CaptureJobRow, "sourceText">): CaptureJobView {
+  const failed = splitReference(row.error);
   return {
     id: row.id,
     status: row.status,
@@ -104,7 +108,8 @@ export function toCaptureJobView(row: Omit<CaptureJobRow, "sourceText">): Captur
     result: row.result ?? null,
     decisions: row.decisions ?? {},
     noteBatchId: row.noteBatchId,
-    error: row.error,
+    error: failed.message || null,
+    ref: failed.ref,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -821,6 +826,7 @@ export async function discardCaptureJobRow(
     // Stop pressed on a half-uploaded job is still the person discarding it; the id is the
     // dedupe key, so a repeated press is one event.
     trackCaptureDiscarded(rows[0], rows[0].result?.items?.length ?? 0);
+    await moveUploadParts(rows[0], ["merged", "failed"], "discarded");
     return true;
   }
   if (opts.tombstone) {
@@ -853,7 +859,23 @@ export async function restoreCaptureJobRow(userId: string, id: string): Promise<
       )
     )
     .returning();
+  if (row) await moveUploadParts(row, ["discarded"], "merged");
   return row ?? null;
+}
+
+/**
+ * The files of a multi-file upload share the fate of the one job they are reviewed as. Left at
+ * `merged`, a thrown-away upload still counted as captured and its files were refused for good.
+ * A file already saved is a capture of its own and stays.
+ */
+async function moveUploadParts(row: CaptureJobRow, from: CaptureJobStatus[], to: CaptureJobStatus): Promise<void> {
+  const parts = row.result?.parts;
+  if (!parts?.length) return;
+  const db = await getDb();
+  await db
+    .update(captureJobs)
+    .set({ status: to, updatedAt: new Date() })
+    .where(and(eq(captureJobs.userId, row.userId), inArray(captureJobs.id, parts), inArray(captureJobs.status, from)));
 }
 
 // ---------------------------------------------------------------------------------------

@@ -59,9 +59,9 @@ import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideCaptureChecks, decideMentions, decideMergeTargets } from "@/lib/decisions/capture";
 import { resolveMentionsWithPicks, type MentionCandidate } from "@/lib/mention-resolution";
 import type { MentionPick } from "@/lib/mentions/mention-picks";
-import { dropSamePhraseRepeats, planNameKey, type PreviewMention } from "@/lib/note-batches";
+import { dropSamePhraseRepeats, planNameKey, whoIsNamed, type PreviewMention } from "@/lib/note-batches";
 import { hashSourceNote, isoDay, isoDayToLocalNoon } from "@/lib/suggested-reminder-utils";
-import { emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
+import { duePhrasePassed, emptyOpportunityResult, resolveDuePhrase, validateOpportunities } from "@/lib/opportunity-extract";
 import { emptyImpliedResult, validateImpliedNextSteps } from "@/lib/implied-next-steps";
 import {
   MAX_PERSONAL_DETAILS,
@@ -219,7 +219,8 @@ export async function runCaptureParse(
   }
 
   // Auto-detect pasted ICS / email forwards when caller didn't supply hints.
-  const detected = normalizePastedCaptureText(notes);
+  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
+  const detected = await normalizePastedCaptureText(notes, timeZone);
 
   // URLs sitting inside real notes: resolve them first so the model attaches a role and
   // company to the right person instead of guessing from a slug, or leaving the URL as
@@ -266,7 +267,6 @@ export async function runCaptureParse(
   ]);
   // The user's day, not the server's (UTC): relative phrases, the year of "March 3", and
   // which dates are already past are all read against it.
-  const timeZone = opts.timeZone ?? (await viewerTimeZone(userId));
   const today = userDayAnchor(timeZone, opts.now ?? new Date());
   const mergedHints: CaptureParseHints = {
     eventDate: hints?.eventDate || detected.hints.eventDate || null,
@@ -382,10 +382,12 @@ export async function runCaptureParse(
       return [];
     }
   })();
-  const cadenceByName = new Map(
-    cadences
-      .filter((c) => c.personName)
-      .map((c) => [c.personName!.trim().toLowerCase(), c])
+  /** By card: this pass may say "Priya" where the people pass said "Priya Raman". */
+  const cadenceByCard = new Map(
+    cadences.flatMap((c) => {
+      const hits = whoIsNamed(participants.map((p) => p.name), c.personName);
+      return hits.length === 1 ? [[hits[0], c] as const] : [];
+    })
   );
   // A cadence stated with nobody named belongs to the only person in the note; with several
   // people it is ambiguous, and guessing would retune the wrong relationship.
@@ -536,8 +538,7 @@ export async function runCaptureParse(
       })),
       impliedSteps: impliedResult.steps,
       cadence: (() => {
-        const named = parsed.name ? cadenceByName.get(parsed.name.trim().toLowerCase()) : undefined;
-        const c = named ?? (participants.length === 1 ? unnamedCadence : null);
+        const c = cadenceByCard.get(index) ?? (participants.length === 1 ? unnamedCadence : null);
         return c ? { days: c.days, phrase: c.rawPhrase, sourceExcerpt: c.sourceExcerpt } : null;
       })(),
       duplicates: toCardDuplicates(duplicates),
@@ -633,6 +634,12 @@ export async function runCaptureParse(
     throw new UserFacingError(NO_PEOPLE_OR_DATES_MESSAGE);
   }
 
+  // A dated line names people as its sentence does ("Priya"); its reminder says who by the card.
+  const cardName = (name: string | null) => {
+    const hits = whoIsNamed(items.map((item) => item.parsed.name), name);
+    return hits.length === 1 ? items[hits[0]].parsed.name : name;
+  };
+
   const sourceHash = hashSourceNote(corpus);
   const suggestedReminders: SuggestedReminderPreview[] = commitmentResult.commitments.map(
     (c, index) => {
@@ -657,7 +664,7 @@ export async function runCaptureParse(
         rawDatePhrase: c.rawDatePhrase,
         dueDateIso: isoDay(c.dueDate),
         yearInferred: c.yearInferred,
-        personName: c.personName,
+        personName: cardName(c.personName),
         actionKind: c.actionKind,
         confidenceScore: c.confidenceScore,
         sourceExcerpt: c.sourceExcerpt,
@@ -687,6 +694,7 @@ export async function runCaptureParse(
       });
       const timing = resolveSmartFollowUpTiming({
         anchorDate: anchor,
+        today,
         noteContext: `${step.rationale} ${step.sourceExcerpt}`,
         category: scoring.category,
         priority: scoring.priority,
@@ -734,6 +742,7 @@ export async function runCaptureParse(
       (promise, promiseIndex) => {
         const title = promiseReminderTitle(promise, item.parsed.name);
         const resolved = promise.due_phrase ? resolveDuePhrase(promise.due_phrase, { today, anchor }) : null;
+        const passed = Boolean(promise.due_phrase) && duePhrasePassed(promise.due_phrase!, { today, anchor });
         const scoring = scoreReminderImportance({
           title,
           sourceExcerpt: promise.source_excerpt,
@@ -743,6 +752,7 @@ export async function runCaptureParse(
         });
         const timing = resolveSmartFollowUpTiming({
           anchorDate: anchor,
+          today,
           rawDatePhrase: promise.due_phrase,
           resolvedDueDate: resolved,
           noteContext: promise.source_excerpt,
@@ -766,8 +776,9 @@ export async function runCaptureParse(
             reminderType: "ai_suggested",
             contactId: item.suggestedMergeId,
           }),
-          // What you owe arrives ticked; chasing what they owe is offered, not assumed.
-          confidenceScore: promise.direction === "you_owe" ? 75 : 55,
+          // What you owe arrives ticked; chasing what they owe is offered, not assumed. So is a
+          // promise whose own deadline has gone: it may be long done, and its day is Orbit's guess.
+          confidenceScore: promise.direction === "you_owe" && !passed ? 75 : 55,
           sourceExcerpt: promise.source_excerpt,
           dateBasis: resolved ? ("absolute" as const) : ("vague" as const),
           anchorIso: isoDay(anchor),
@@ -776,7 +787,7 @@ export async function runCaptureParse(
           priority: scoring.priority,
           category: scoring.category,
           importanceReason: scoring.importanceReason,
-          timingRationale: timing.timingRationale,
+          timingRationale: passed ? "The day in the note has passed" : timing.timingRationale,
         };
       }
     )

@@ -20,13 +20,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Entry JS, gzipped KB, for any non-admin route. Set at 400 when the heaviest was
- * /contacts/[id] at 382. Raised to 405 on 2026-12-14: main had crept to exactly 400 on
- * /capture/[batchId], and the sidebar's account row, close button and rail tooltips (about
- * 1 KB in the shared shell) took it to 401. The headroom is for that, not an invitation:
- * /capture/[batchId] is the page to trim, and this should come back down when it is.
+ * Entry JS, gzipped KB, for any non-admin route. Tightened back from 405 to 400 after
+ * trimming the shared app shell (heaviest route: /capture/[batchId] at 398 KB gz, down
+ * from 404). Keep lowering this as routes shrink toward 300 KB.
  */
-const MAX_ROUTE_JS_GZ_KB = 405;
+const MAX_ROUTE_JS_GZ_KB = 400;
 /** The marketing pages ship no app shell. Today's heaviest: /pricing at 181. */
 const MAX_MARKETING_JS_GZ_KB = 200;
 const MARKETING = new Set(["/", "/pricing", "/upgrade", "/interest"]);

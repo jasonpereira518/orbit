@@ -283,7 +283,8 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
 
   await refuse(page, { refuseCopy: true });
   await press(box, "Copy and open LinkedIn");
-  await expect(page.getByText("Couldn’t copy — select it and copy by hand").first()).toBeVisible();
+  const failed = page.locator("[data-sonner-toast]").filter({ hasText: "Couldn’t copy" });
+  await expect(failed.getByText("Select it and copy by hand")).toBeVisible();
   expect((await recorded(page)).opened).toEqual([]);
   await expect(box.getByText("Did you send it?")).toHaveCount(0);
   expect(await messageIn(box).evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(

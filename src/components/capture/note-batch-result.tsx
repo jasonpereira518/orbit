@@ -1,17 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import dynamic from "next/dynamic";
 import { ArrowRight, BellRing, CalendarDays, Check, MoreHorizontal, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { deleteContact } from "@/actions/contacts";
 import { deleteNoteBatch, dismissNoteReminder, undoNoteBatch } from "@/actions/note-batches";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { NoteBatchResult } from "@/lib/note-batches";
 import type { ReminderActionKind } from "@/db/schema";
-import { ReminderFormDialog } from "@/components/reminders/reminder-form-dialog";
 import { MeetingSummaryCard } from "@/components/capture/meeting-summary-card";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,12 @@ import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { CONTACT_DELETE_EXPLAINER } from "@/lib/contact-delete-copy";
 
+/** The form, its date picker and people search load the first time someone edits a reminder. */
+const ReminderFormDialog = dynamic(
+  () => import("@/components/reminders/reminder-form-dialog").then((m) => m.ReminderFormDialog),
+  { ssr: false }
+);
+
 export type NoteBatchReminderDetail = {
   description: string | null;
   actionKind: ReminderActionKind | null;
@@ -37,8 +43,8 @@ export type NoteBatchReminderDetail = {
 const BASIS_LABEL: Record<string, string> = {
   absolute: "date in your notes",
   relative: "counted from",
-  vague: "no date given — default 2 weeks from",
-  window: "follow-up window from",
+  vague: "no date given",
+  window: "default follow-up window",
 };
 const ANCHOR_LABEL: Record<string, string> = {
   note: "the date in your notes",
@@ -97,6 +103,7 @@ function NoteBatchActions({
 
   function undo() {
     start(async () => {
+      endReminderSaves("any");
       try {
         const out = await undoNoteBatch(batchId);
         onUndone();
@@ -110,6 +117,7 @@ function NoteBatchActions({
 
   function deleteCapture() {
     start(async () => {
+      endReminderSaves("any");
       try {
         await deleteNoteBatch(batchId);
         toast.success("Capture deleted");
@@ -199,6 +207,7 @@ export function NoteBatchResultView({
 
   function dismiss(id: string) {
     start(async () => {
+      endReminderSaves([id]);
       try {
         await dismissNoteReminder(id);
         setLocal((s) => ({ ...s, [id]: "dismissed" }));
@@ -409,7 +418,7 @@ export function NoteBatchResultView({
                         <CalendarDays aria-hidden /> {r.dueIso}
                       </Badge>
                       <span>{name(r.contactId)}</span>
-                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]} {anchorIso}</span>}
+                      {r.dateBasis !== "absolute" && <span>· {BASIS_LABEL[r.dateBasis]}{r.dateBasis === "relative" && ` ${anchorIso}`}</span>}
                       {r.rawDatePhrase && <span>· &ldquo;{r.rawDatePhrase}&rdquo;</span>}
                     </p>
                   </div>

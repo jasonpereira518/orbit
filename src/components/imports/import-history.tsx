@@ -63,7 +63,6 @@ export type { ImportHistoryItem };
 import {
   classifyImportError,
   describeImportFailure,
-  splitReference,
   type ImportFailureCode,
 } from "@/lib/import-errors";
 import { ImportUndoButton } from "@/components/imports/import-finish-card";
@@ -223,7 +222,7 @@ export function ImportHistory({
   useImperativeHandle(ref, () => ({ open }), [open]);
 
   return (
-    <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-6">
+    <section className="space-y-4 panel p-6">
       <div>
         <h2 className="text-lg font-medium text-ink">Import history</h2>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -372,7 +371,6 @@ export function ImportDetailBody({
     item.status === "failed"
       ? describeImportFailure(failureCodeOf(item))
       : null;
-  const ref = splitReference(item.errorMessage).ref;
   const undone = undoneLine(item.stats);
 
   return (
@@ -497,12 +495,6 @@ export function ImportDetailBody({
             ) : null}
           </div>
         ) : null}
-
-        {ref ? (
-          <p className="text-[0.7rem] text-muted-foreground">
-            Reference {ref} — quote this if you ask us about it
-          </p>
-        ) : null}
       </div>
     </>
   );
@@ -576,7 +568,7 @@ function ExportFiles({ importId }: { importId: string }) {
               startDelete(async () => {
                 const res = await deleteLinkedInExportFiles(importId);
                 if ("error" in res) {
-                  toast.error(res.error);
+                  toast.failure(res);
                   return;
                 }
                 setFiles([]);

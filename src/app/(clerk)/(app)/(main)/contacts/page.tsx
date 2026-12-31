@@ -5,7 +5,8 @@ import type { ContactSort, ContactsSearchEnrichment } from "@/lib/contacts-page"
 import { Copy, Plus } from "lucide-react";
 import { listContactLetters, listContactSchoolOptions } from "@/actions/contacts";
 import { requireUserId } from "@/lib/auth";
-import { enrichContactsSearch, listContactsPage } from "@/lib/contacts-page-query";
+import { ENRICHMENT_EMBED_TIMEOUT_MS, startContactRanking, type RankRun } from "@/lib/contact-ranking";
+import { enrichContactsSearch, lexicalPageRef, listContactsPage } from "@/lib/contacts-page-query";
 import {
   CONTACTS_PAGE_SIZE,
   isContactSort,
@@ -90,15 +91,27 @@ export default async function ContactsPage({
   // history, their labels, the final order and the exact count — is computed beside it and
   // streams in the same response as a promise: `ContactsList` folds it in when it lands and
   // the subtitle swaps "Showing matches" for the count. No second request, nothing removed.
+  // When nobody matches every word literally, the first paint is the first answer of the ranking
+  // that is running for the enrichment anyway, rather than an empty list.
   const userIdPromise = requireUserId();
+  // One run for both, which the enrichment starts. Started ahead of the page, its statements would
+  // hold up the page's own on a database with one connection.
+  const q = params.q?.trim() ?? "";
+  let run: RankRun | undefined;
+  const ranking = (userId: string) =>
+    (run ??= startContactRanking(userId, q, 80, { embedTimeoutMs: ENRICHMENT_EMBED_TIMEOUT_MS }));
   const pagePromise = userIdPromise.then((userId) =>
     // One page, not the whole network. Filtering, searching and ordering all happen in
     // Postgres now, so this costs the same whether the user knows 50 people or 50,000.
-    listContactsPage(userId, { ...filters, limit: CONTACTS_PAGE_SIZE }, { search: "lexical" })
+    listContactsPage(
+      userId,
+      { ...filters, limit: CONTACTS_PAGE_SIZE },
+      { search: "lexical", instant: () => ranking(userId).instant }
+    )
   );
   // Same condition as the page's own `searchPending`: a first page of 3+ characters.
   const enrichmentPromise: Promise<ContactsSearchEnrichment | null> | null =
-    (params.q?.trim().length ?? 0) >= 3
+    q.length >= 3
       ? userIdPromise
           .then((userId) =>
             enrichContactsSearch(
@@ -106,7 +119,8 @@ export default async function ContactsPage({
               { ...filters, limit: CONTACTS_PAGE_SIZE },
               {
                 // Built from the lexical page rather than re-running the literal search.
-                lexicalPage: pagePromise.then((p) => ({ ids: p.items.map((i) => i.id), overflow: p.lexicalOverflow ?? false })),
+                lexicalPage: pagePromise.then(lexicalPageRef),
+                rank: () => ranking(userId).final,
               }
             )
           )
