@@ -18,6 +18,7 @@ import { getDb } from "@/db";
 import { contactIdentities, contacts } from "@/db/schema";
 import {
   addIdentityToIndex,
+  clearlyDifferentPeople,
   identityKeysFor,
   type DuplicateIndex,
   type DuplicateSubject,
@@ -64,6 +65,35 @@ export async function findIdentityOwners(
     key: { kind: r.kind, value: r.value },
     contactId: r.contactId,
   }));
+}
+
+/**
+ * `keys` without a phone number that already belongs to someone with a clearly different full
+ * name. An office line sits on many people's cards, but `contact_identities` gives a number
+ * one owner, so claiming it for the second person merged them into the first. The number stays
+ * on the new contact's own record; only the identity claim is dropped.
+ */
+export async function withoutOthersPhone(
+  userId: string,
+  fullName: string | null | undefined,
+  keys: IdentityKey[]
+): Promise<IdentityKey[]> {
+  const phone = keys.find((k) => k.kind === "phone_e164");
+  if (!phone || !fullName) return keys;
+  const db = await getDb();
+  const [holder] = await db
+    .select({ fullName: contacts.fullName })
+    .from(contactIdentities)
+    .innerJoin(contacts, eq(contacts.id, contactIdentities.contactId))
+    .where(
+      and(
+        eq(contactIdentities.userId, userId),
+        eq(contactIdentities.kind, "phone_e164"),
+        eq(contactIdentities.value, phone.value)
+      )
+    )
+    .limit(1);
+  return holder && clearlyDifferentPeople(fullName, holder.fullName) ? keys.filter((k) => k !== phone) : keys;
 }
 
 /**

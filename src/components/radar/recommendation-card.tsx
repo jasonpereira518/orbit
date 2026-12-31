@@ -21,10 +21,8 @@ import {
 } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
-import {
-  FollowUpDraftSheetLazy,
-  preloadFollowUpDraftSheet,
-} from "@/components/follow-up/follow-up-draft-sheet-lazy";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -37,6 +35,7 @@ import {
 import { IntentLink } from "@/components/ui/intent-link";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { advanceDoubleOptInIntro, explainRecommendationAction, trackRadarOpportunity } from "@/actions/radar";
+import { openCompose } from "@/lib/compose-events";
 import { friendlyError } from "@/lib/errors";
 import { aiDenialFromMessage } from "@/lib/ai-access-copy";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
@@ -87,9 +86,9 @@ export type RecommendationCardData = {
   aiNote: RadarAiNote | null;
   /** The AI rerank's one-line "why now". Shown only when there is no fuller note. */
   aiAngle?: string | null;
-  /** A message Radar wrote overnight. The sheet opens with it, no model call. */
+  /** A message Radar wrote overnight. The composer opens with it, no model call. */
   draft?: RadarDraft | null;
-  /** Suggested calendar invite for 1-click execution */
+  /** The meeting "Add to calendar" puts on the user's own calendar */
   suggestedCalendarInvite?: RadarCalendarInvite | null;
   secondaryContactId?: string | null;
   secondaryContactName?: string | null;
@@ -252,7 +251,7 @@ export function RecommendationCard({
 }) {
   const router = useRouter();
   const actions = useRecommendationActions(rec);
-  const { draftOpen, setDraftOpen } = actions;
+  const composeLive = useComposeLive();
   const [writing, start] = useTransition();
   const [playPending, startPlay] = useTransition();
   const pending = actions.pending || writing || playPending;
@@ -674,26 +673,28 @@ export function RecommendationCard({
                       className="h-8 gap-1.5"
                       disabled={pending}
                       onClick={() => actions.confirmInvite({ startTime: activeCalSlot.startTime })}
-                      title={`Send calendar invite for ${activeCalSlot.label}`}
+                      title={`Puts ${activeCalSlot.label} on your calendar. ${rec.contactName} isn’t emailed.`}
                     >
                       <CalendarPlus className="size-3.5" aria-hidden />
-                      Send invite
+                      Add to calendar
                     </Button>
                   )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={hasCalInvite ? "outline" : "default"}
-                    {...tourAnchor("radar.draft")}
-                    className={cn("h-8", hasCalInvite && "bg-card/85")}
-                    disabled={pending}
-                    onPointerEnter={preloadFollowUpDraftSheet}
-                    onFocus={preloadFollowUpDraftSheet}
-                    onClick={() => setDraftOpen(true)}
-                  >
-                    <PenLine className="size-3.5" aria-hidden />
-                    {draftLabel}
-                  </Button>
+                  {composeLive && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={hasCalInvite ? "outline" : "default"}
+                      {...tourAnchor("radar.draft")}
+                      className={cn("h-8", hasCalInvite && "bg-card/85")}
+                      disabled={pending}
+                      onPointerEnter={preloadComposer}
+                      onFocus={preloadComposer}
+                      onClick={() => openRecommendationDraft(rec, actions)}
+                    >
+                      <PenLine className="size-3.5" aria-hidden />
+                      {draftLabel}
+                    </Button>
+                  )}
                   {!hasCalInvite && (
                     <DropdownMenu>
                       <DropdownMenuTrigger className={cn(triggerClass, "bg-card/85")} disabled={pending} aria-label={`Schedule a follow-up with ${rec.contactName}`}>
@@ -762,7 +763,6 @@ export function RecommendationCard({
               </div>
             </div>
           </div>
-          {draftOpen && <RecommendationDraftSheet rec={rec} actions={actions} />}
         </article>
       </div>
     </div>
@@ -776,35 +776,26 @@ function formatSlotShort(iso: string): string {
 }
 
 /**
- * The draft sheet as a card opens it: told why the card exists, so a fallback draft or a
- * Regenerate is about that and not a generic follow-up. A new job reads as a congratulation.
- * A sent email folds the card away (the send retires it server-side once it goes out), and
- * the toast's Undo brings it back.
+ * The composer as a card opens it: told why the card exists, so a draft asked for there is about
+ * that and not a generic follow-up. It never drafts on open. A sent message folds the card away
+ * (the send retires it server-side once it goes out), and Undo brings it back.
  */
-export function RecommendationDraftSheet({
-  rec,
-  actions,
-}: {
-  rec: RecommendationCardData;
-  actions: ReturnType<typeof useRecommendationActions>;
-}) {
-  const congrats = leadReason(rec.reasons)?.code === JOB_MOVE_CODE;
-  const firstName = rec.contactName.split(/\s+/)[0] || rec.contactName;
-  return (
-    <FollowUpDraftSheetLazy
-      open={actions.draftOpen}
-      onOpenChange={actions.setDraftOpen}
-      contactId={rec.contactId}
-      contactName={rec.contactName}
-      initialDraft={rec.draft?.body}
-      intent={draftIntent(rec)}
-      onSent={actions.hide}
-      onUndone={actions.unhide}
-      {...(congrats && {
-        title: `Congratulate ${firstName}`,
-        description: "A short note on the new role, then send it or mark it sent.",
-        subject: rec.company ? `Congrats on ${rec.company}` : "Congrats on the new role",
-      })}
-    />
-  );
+export function openRecommendationDraft(
+  rec: RecommendationCardData,
+  actions: Pick<ReturnType<typeof useRecommendationActions>, "hide" | "unhide">
+): void {
+  const lead = leadReason(rec.reasons);
+  // A new job reads as a congratulation. For a draft stored without a subject of its own.
+  const congratsSubject =
+    lead?.code !== JOB_MOVE_CODE ? undefined : rec.company ? `Congrats on ${rec.company}` : "Congrats on the new role";
+  openCompose({
+    contactId: rec.contactId,
+    origin: "follow_up",
+    reason: `From Radar: ${lead?.label ?? "worth a message"}`,
+    // Never the reason itself: `draftIntent` swaps text written from someone's email for fixed words.
+    about: draftIntent(rec),
+    stored: rec.draft ? { ...rec.draft, subject: rec.draft.subject ?? congratsSubject } : undefined,
+    onSent: actions.hide,
+    onUndone: actions.unhide,
+  });
 }

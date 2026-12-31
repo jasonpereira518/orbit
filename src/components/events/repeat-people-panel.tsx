@@ -23,7 +23,7 @@ export function RepeatPeoplePanel({ people }: { people: RepeatPerson[] }) {
   if (people.length === 0) return null;
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <h2 className="flex items-center gap-2 font-medium text-ink">
         <Users className="size-4 text-muted-foreground" aria-hidden />
         People you keep seeing

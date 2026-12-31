@@ -1,13 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
 import { Check, Loader2, Plus, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
 import { setConstellationPin } from "@/actions/contacts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { friendlyError } from "@/lib/errors";
+import { runEdit } from "@/lib/toast";
 
 type Pin = "in" | "out" | null;
 
@@ -34,24 +32,26 @@ export function ConstellationPinButton({
   /** Whether the automatic rule admits them — what `null` currently resolves to. */
   substantive: boolean;
 }) {
-  const router = useRouter();
   const [current, setCurrent] = useState<Pin>(pin);
+  /** The last one that saved: what is on screen may only have been tried. */
+  const saved = useRef<Pin>(pin);
   const [pending, start] = useTransition();
 
   const onChart = current === "in" || (current === null && substantive);
 
   function set(next: Pin) {
-    const previous = current;
-    setCurrent(next);
-    start(async () => {
-      try {
+    // Outside `start`, or React would hold the change back until the save is done.
+    const saving = runEdit({
+      key: `contact:${contactId}:pin`,
+      failure: "Couldn’t change that — try again?",
+      save: async () => {
+        setCurrent(next);
         await setConstellationPin(contactId, next);
-        router.refresh();
-      } catch (err) {
-        setCurrent(previous);
-        toast.error(friendlyError(err, "Couldn’t change that — try again?"));
-      }
+        saved.current = next;
+      },
+      onFailure: () => setCurrent(saved.current),
     });
+    start(async () => void (await saving));
   }
 
   return (

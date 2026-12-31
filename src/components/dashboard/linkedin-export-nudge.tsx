@@ -49,7 +49,7 @@ export function LinkedInExportNudge({ email }: { email: string | null }) {
   return (
     <section
       aria-label="LinkedIn export"
-      className="reveal-mount flex flex-col gap-3 rounded-2xl border border-border/70 bg-card px-4 py-3 sm:flex-row sm:items-center"
+      className="reveal-mount flex flex-col gap-3 panel px-4 py-3 sm:flex-row sm:items-center"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-primary">

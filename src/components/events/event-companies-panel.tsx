@@ -72,7 +72,7 @@ export function EventCompaniesPanel({
     start(async () => {
       const result = await addTargetCompanyFromEvent(eventId, name, 2);
       if (!result.ok) {
-        toast.error(result.error ?? "Couldn’t add that to your targets");
+        toast.failure({ error: result.error ?? "Couldn’t add that to your targets" });
         return;
       }
       toast.success(`${name} is on your target list`);
@@ -88,7 +88,7 @@ export function EventCompaniesPanel({
   }
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="flex items-center gap-2 font-medium text-ink">

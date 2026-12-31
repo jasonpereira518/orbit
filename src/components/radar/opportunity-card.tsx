@@ -7,10 +7,12 @@ import { useRouter } from "next/navigation";
 import { differenceInCalendarDays, format } from "date-fns";
 import { ArrowRight, BookmarkPlus, Briefcase, CalendarDays, ChevronDown, MessageSquare, Trophy, UserPlus } from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
-import { FollowUpDraftSheetLazy, preloadFollowUpDraftSheet } from "@/components/follow-up/follow-up-draft-sheet-lazy";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
 import { bentoCardStyle, bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
 import { DismissMenu } from "@/components/radar/dismiss-menu";
 import { ProofChips } from "@/components/radar/proof-chips";
+import { isDayOnly } from "@/lib/radar/find-day";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -21,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { dismissRadarOpportunity, saveRadarOpportunity, trackRadarOpportunity } from "@/actions/radar";
 import { companyBrandColor } from "@/lib/company-brand";
+import { openCompose } from "@/lib/compose-events";
 import { friendlyError } from "@/lib/errors";
 import { parsePersonTitle } from "@/lib/radar/person-title";
 import type { IntroducerCandidate, OpportunityView } from "@/lib/radar/opportunity-actions";
@@ -46,7 +49,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
   const [gone, setGone] = useState(false);
   const introList: IntroducerCandidate[] = find.introducers?.length ? find.introducers : find.introducer ? [find.introducer] : [];
   const [chosenIntro, setChosenIntro] = useState<IntroducerCandidate | null>(introList[0] ?? null);
-  const [askOpen, setAskOpen] = useState(false);
+  const composeLive = useComposeLive();
 
   const run = (work: () => Promise<{ ok: boolean; message?: string }>, fallback: string) =>
     start(async () => {
@@ -103,6 +106,16 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
   const askOrbitPrompt = encodeURIComponent(
     `Evaluate how to act on this ${find.kind}: "${person ? person.fullName : find.title}"${find.why ? ` — ${find.why}` : ""}`
   );
+
+  const askForIntro = (contactId: string) => {
+    if (!person) return;
+    openCompose({
+      contactId,
+      origin: "follow_up",
+      reason: `For an intro to ${person.fullName}`,
+      about: `Ask for an introduction to ${person.fullName}${person.company ? ` at ${person.company}` : ""}. Short and easy to say no to.`,
+    });
+  };
 
   return (
     <div
@@ -191,7 +204,6 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                   )}
                 </div>
               </div>
-
               {find.why && <p className="mt-2.5 text-[0.875rem] leading-relaxed text-ink/85">{find.why}</p>}
               <ProofChips evidence={find.evidence} />
             </div>
@@ -215,7 +227,9 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-ink">Upcoming event</p>
-                      <p className="truncate text-xs text-muted-foreground tabular-nums">{formatDayTime(starts)}</p>
+                      <p className="truncate text-xs text-muted-foreground tabular-nums">
+                        {isDayOnly(starts) ? formatDay(starts, { timeZone: "UTC" }) : formatDayTime(starts)}
+                      </p>
                     </div>
                   </div>
                 ) : person && activeIntro ? (
@@ -276,7 +290,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 border-t border-border/40 pt-2.5 pointer-coarse:gap-2">
-                {person && activeIntro && (
+                {composeLive && person && activeIntro && (
                   introList.length > 1 ? (
                     <div className="inline-flex items-center">
                       <Button
@@ -284,11 +298,11 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                         size="sm"
                         className="h-8 rounded-r-none pr-2"
                         disabled={pending}
-                        onPointerEnter={preloadFollowUpDraftSheet}
-                        onFocus={preloadFollowUpDraftSheet}
+                        onPointerEnter={preloadComposer}
+                        onFocus={preloadComposer}
                         onClick={() => {
                           setChosenIntro(activeIntro);
-                          setAskOpen(true);
+                          askForIntro(activeIntro.contactId);
                         }}
                       >
                         Ask {introFirst}
@@ -308,7 +322,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                               key={intro.contactId}
                               onClick={() => {
                                 setChosenIntro(intro);
-                                setAskOpen(true);
+                                askForIntro(intro.contactId);
                               }}
                             >
                               Ask {intro.name}
@@ -323,9 +337,9 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
                       size="sm"
                       className="h-8"
                       disabled={pending}
-                      onPointerEnter={preloadFollowUpDraftSheet}
-                      onFocus={preloadFollowUpDraftSheet}
-                      onClick={() => setAskOpen(true)}
+                      onPointerEnter={preloadComposer}
+                      onFocus={preloadComposer}
+                      onClick={() => askForIntro(activeIntro.contactId)}
                     >
                       Ask {introFirst}
                     </Button>
@@ -355,17 +369,6 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
               </div>
             </div>
           </div>
-          {askOpen && person && activeIntro && (
-            <FollowUpDraftSheetLazy
-              open={askOpen}
-              onOpenChange={setAskOpen}
-              contactId={activeIntro.contactId}
-              contactName={activeIntro.name}
-              intent={`Ask for an introduction to ${person.fullName}${person.company ? ` at ${person.company}` : ""}. Short and easy to say no to.`}
-              title={`Ask ${introFirst} for an intro`}
-              description={`A short note asking for an introduction to ${person.fullName}.`}
-            />
-          )}
         </article>
       </div>
     </div>

@@ -3,6 +3,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { RadarDismissReason } from "@/lib/radar/types";
+import { startGmailOAuth } from "@/actions/gmail";
+import { startOutlookOAuth } from "@/actions/outlook";
 import {
   confirmCalendarInvite,
   dismissRecommendation,
@@ -11,8 +13,8 @@ import {
   scheduleFromRecommendation,
   snoozeRecommendation,
 } from "@/actions/radar";
-import { friendlyError } from "@/lib/errors";
-import { runToastAction, toast } from "@/lib/toast";
+import { friendlyError, UserFacingError } from "@/lib/errors";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import { sleep } from "@/lib/async";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
@@ -37,7 +39,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const [pending, start] = useTransition();
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(() => restored.has(rec.id));
-  const [draftOpen, setDraftOpen] = useState(false);
 
   useEffect(() => {
     if (!entering) return;
@@ -54,7 +55,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
         runToastAction({
           run: async () => {
             const out = await run();
-            if (!out.ok) throw new Error(out.message ?? "Couldn’t do that — try again?");
+            if (!out.ok) throw new UserFacingError(out.message ?? "Couldn’t do that — try again?");
             return out;
           },
           success,
@@ -78,6 +79,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const schedule = (days: 3 | 7 | 14) =>
     start(async () => {
       setExiting(true);
+      endReminderSaves("any");
       try {
         const [result] = await Promise.all([scheduleFromRecommendation(rec.id, days), settle()]);
         if (!result.ok) {
@@ -96,20 +98,24 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   return {
     pending,
     collapsed: exiting || entering,
-    draftOpen,
-    setDraftOpen,
     schedule,
+    /** Onto the person's own calendar; nobody is emailed. Without access, the consent screen, then back here. */
     confirmInvite: (overrides?: { startTime?: string; title?: string; agenda?: string }) =>
-      resolve(
-        async () => {
-          const res = await confirmCalendarInvite(rec.id, overrides);
-          return res;
-        },
-        "Calendar invite confirmed and added"
-      ),
-    /** Fold the card away for an email sent from its sheet; the send resolves it server-side. */
+      resolve(async () => {
+        const res = await confirmCalendarInvite(rec.id, overrides);
+        if (!res.ok && res.grant) {
+          const returnTo = `${window.location.pathname}${window.location.search}`;
+          const { url } =
+            res.grant === "microsoft"
+              ? await startOutlookOAuth({ purposes: ["calendar_write"], returnTo })
+              : await startGmailOAuth({ purpose: "calendar_write", returnTo });
+          window.location.href = url;
+        }
+        return res;
+      }, "Added to your calendar"),
+    /** Fold the card away for a message sent from the composer; the send resolves it server-side. */
     hide: () => setExiting(true),
-    /** Undo took the email back: the card is still live. */
+    /** Undo took the message back: the card is still live. */
     unhide: () => setExiting(false),
     snooze: (length: "1w" | "1m") =>
       resolve(() => snoozeRecommendation(rec.id, length), length === "1w" ? "Snoozed for a week" : "Snoozed for a month"),

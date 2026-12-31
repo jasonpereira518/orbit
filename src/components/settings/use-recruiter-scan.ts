@@ -271,7 +271,10 @@ export function useRecruiterScan(
             );
           } else if (next.status === "failed") {
             // The stored scan error can be a raw Gmail/Graph API body.
-            toast.error(friendlyError(next.errorMessage, "The scan didn’t finish — try again?"));
+            toast.failure({
+              error: friendlyError(next.errorMessage, "The scan didn’t finish — try again?"),
+              ref: next.errorRef,
+            });
           }
           router.refresh();
         }

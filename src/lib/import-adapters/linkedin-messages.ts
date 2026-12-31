@@ -60,6 +60,8 @@ function messageDateRange(payload: LinkedInMessageThreadRowPayload): {
  * so the repeat is a genuine no-op either way.
  */
 export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayload> = {
+  // LinkedIn starts another conversation for every InMail and group, so one person has several.
+  samePersonPaths: [["linkedinUrl"]],
   identity(payload) {
     // Today's importer skips a conversation with no resolvable LinkedIn profile URL —
     // `startLinkedInMessagesImport` only ever produces rows like that when called directly
@@ -86,14 +88,13 @@ export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayl
       metContext: "online",
       tagNames: ["linkedin", "messages"],
       // Real conversation history, not import time: closeness scoring reads both
-      // firstInteractionAt (relationship age) and lastInteractionAt (recency), and
-      // `contactInsertValues` derives lastInteractionAt from `dateMet` on create — see its
-      // comment. Importing a five-year-old conversation with both left at "now" would score
-      // it as brand new. `earliest ?? undefined` (not `null`) so a conversation with no
-      // parseable dates falls back through `dateMet` the same way the create path already
-      // does for every other importer, rather than forcing `now` directly.
+      // firstInteractionAt (relationship age) and lastInteractionAt (recency). Importing a
+      // five-year-old conversation with both left at "now" would score it as brand new.
+      // `?? undefined` (not `null`) so a conversation with no parseable dates falls back the
+      // way the create path already does for every other importer.
       firstInteractionAt: earliest ?? undefined,
-      dateMet: latest ? latest.toISOString() : undefined,
+      lastInteractionAt: latest ?? undefined,
+      dateMet: earliest?.toISOString(),
     };
   },
 
@@ -106,9 +107,9 @@ export const linkedinMessagesAdapter: ImportAdapter<LinkedInMessageThreadRowPayl
       source: "linkedin_messages",
       howMet: HOW_MET_LABEL.linkedinMessages,
       metContext: "online",
-      // `date_met` still only fills in if unset (COALESCE) — harmless here since create
-      // already populated it, kept for parity with the LinkedIn connections adapter.
-      dateMet: latest ? latest.toISOString() : undefined,
+      // Fills `date_met` if unset, or moves it back when this conversation is older than the one
+      // that created them (see `bulkMergeContactsForUser`).
+      dateMet: earliest?.toISOString(),
       // `firstInteractionAt`/`lastInteractionAt` WIDEN on merge (LEAST/GREATEST in
       // `bulkMergeContactsForUser` — see its doc comment), not COALESCE-set-once. This is
       // the fix for the real regression the old per-row importer didn't have: re-exporting

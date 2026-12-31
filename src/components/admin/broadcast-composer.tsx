@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { toast } from "sonner";
 import { Eye, Send, TestTube2 } from "lucide-react";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import {
@@ -11,6 +10,7 @@ import {
 import { BODY_MAX, SUBJECT_MAX } from "@/lib/broadcast-limits";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 /**

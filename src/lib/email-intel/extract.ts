@@ -101,17 +101,24 @@ export function renderMessages(messages: EmailIntelMessage[]): string {
     .join("\n\n");
 }
 
-/** An ISO date, or a phrase `resolveRelativeDate` understands. Vague phrases are not dates. */
-function resolvePhrase(phrase: string | null | undefined, anchor: Date): Date | null {
-  const raw = (phrase ?? "").trim().toLowerCase().replace(/^(by|on|before|until)\s+/, "");
+/** Rules that name a stretch of days. */
+const WINDOW_RULES = new Set(["month", "this-week", "this-month"]);
+
+/**
+ * An ISO date, or a phrase `resolveRelativeDate` understands. Vague phrases are not dates. The
+ * grammar only looks ahead, so a window is a deadline (`due`) but not the day something happened:
+ * "you applied in September", written in December, would be next September.
+ */
+function resolvePhrase(phrase: string | null | undefined, anchor: Date, due = false): Date | null {
+  const raw = (phrase ?? "").trim().toLowerCase();
   if (!raw) return null;
-  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const iso = raw.match(/^(?:(?:by|on|before|until)\s+)?(\d{4})-(\d{2})-(\d{2})$/);
   if (iso) {
     const d = new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
     return Number.isNaN(d.getTime()) ? null : atLocalNoon(d);
   }
   const resolved = resolveRelativeDate(raw, anchor);
-  return resolved && resolved.basis !== "vague" ? resolved.date : null;
+  return resolved && resolved.basis !== "vague" && (due || !WINDOW_RULES.has(resolved.rule)) ? resolved.date : null;
 }
 
 export type ValidationContext = {
@@ -215,7 +222,7 @@ export function validateExtraction(
       summary,
       evidenceQuote: quote,
       occurredAt: resolvePhrase(e.date_phrase, ctx.anchor) ?? ctx.anchor,
-      dueAt: resolvePhrase(e.due_phrase, ctx.anchor),
+      dueAt: resolvePhrase(e.due_phrase, ctx.anchor, true),
       confidence,
       people,
       asks,

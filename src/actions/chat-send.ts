@@ -37,6 +37,7 @@ import {
   checkRecipient,
   chatSendExternalId,
   isUuid,
+  TOO_LONG_TO_SEND,
 } from "@/lib/chat-send";
 
 export type ChatSendReason =
@@ -218,7 +219,7 @@ export async function sendChatDraftViaGmail(input: {
   if (!recipient.ok) return fail(recipient.reason === "placeholder" ? "placeholder" : recipient.reason);
   if (recipient.email.toLowerCase() !== (input.shownTo ?? "").trim().toLowerCase()) return fail("changed_recipient");
   const content = checkContent({ subject: input.subject, body: input.body });
-  if (!content.ok) return fail("invalid");
+  if (!content.ok) return { ...fail("invalid"), ...(content.reason === "body_too_long" ? { message: TOO_LONG_TO_SEND } : {}) };
 
   const profile = await getCurrentUserProfile().catch(() => null);
   const queued = await enqueueEmail(userId, {

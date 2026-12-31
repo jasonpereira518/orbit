@@ -30,6 +30,7 @@ import { managedKeysConfigured } from "@/lib/ai-access";
 import type { Entitlements, Plan, PlanSource } from "@/lib/entitlements";
 import { assertRevealable } from "@/lib/admin-redaction";
 import { maxDate, num, toDate } from "@/lib/admin-metrics";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
  * Read-only inspection of one account, for operator support.
@@ -896,7 +897,7 @@ export async function getAdminContactDetail(
     ...INTERACTION_SENSITIVE_QUALIFIED,
   ]);
 
-  const record = await db.query.contacts.findFirst({
+  const found = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: {
       ...CONTACT_BASE_COLUMNS,
@@ -913,6 +914,7 @@ export async function getAdminContactDetail(
       updatedAt: true,
     },
   });
+  const [record] = await withShownLastTouch(userId, found ? [found] : []);
   if (!record) return null;
 
   const [interactionRows, presence, reminderAgg, tagAgg, embeddingAgg] =

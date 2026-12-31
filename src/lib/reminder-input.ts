@@ -21,6 +21,8 @@
  */
 import { z } from "zod";
 import type { ReminderActionKind } from "@/db/schema";
+import { boundaryId } from "@/lib/contact-input";
+import { writtenInputSchema } from "@/lib/email/action-input";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { REMINDER_ACTION_KINDS } from "@/lib/reminder-action-kind";
 import { REMINDER_SOURCES, REMINDER_VIEWS } from "@/lib/reminders-page";
@@ -39,6 +41,7 @@ const MAX_CLOSED_ACTION_ITEMS = 500;
 
 /** The channels "I sent it" can log. */
 export const FOLLOW_UP_TOUCH_CHANNELS = ["email", "linkedin_message", "note"] as const;
+export type FollowUpTouchChannel = (typeof FOLLOW_UP_TOUCH_CHANNELS)[number];
 
 /** Twice the stored cap: past the writer's truncation, so only absurd payloads are refused. */
 const ceiling = (cap: number) => cap * 2;
@@ -103,6 +106,7 @@ export const followUpTouchOptionsSchema = z
   .strictObject({
     channel: z.enum(FOLLOW_UP_TOUCH_CHANNELS).optional(),
     notes: z.string().max(ceiling(TEXT_LIMITS.rawNotes)).optional(),
+    written: writtenInputSchema,
   })
   .optional();
 
@@ -143,22 +147,25 @@ export const snoozeSnapshotSchema = z.strictObject({
   previousCompletedAt: isoInstant.nullable().optional(),
 });
 
+const clearedFollowUpSchema = z
+  .strictObject({
+    contactId: id,
+    previousNextFollowUpAt: isoInstant,
+    previousFollowUpStatus: status.nullable(),
+  })
+  .optional();
+
 export const completionSnapshotSchema = z.strictObject({
   reminderId: id,
   previousStatus: status,
   closedActionItemIds: z.array(id).max(MAX_CLOSED_ACTION_ITEMS),
-  clearedFollowUp: z
-    .strictObject({
-      contactId: id,
-      previousNextFollowUpAt: isoInstant,
-      previousFollowUpStatus: status.nullable(),
-    })
-    .optional(),
+  clearedFollowUp: clearedFollowUpSchema,
 });
 
 export const dismissSnapshotSchema = z.strictObject({
   reminderId: id,
   previousStatus: status,
+  clearedFollowUp: clearedFollowUpSchema,
 });
 
 export const clearFollowUpSnapshotSchema = z.strictObject({
@@ -166,6 +173,17 @@ export const clearFollowUpSnapshotSchema = z.strictObject({
   previousNextFollowUpAt: isoInstant.nullable(),
   previousFollowUpStatus: status.nullable(),
   completions: z.array(completionSnapshotSchema).max(BULK_REMINDER_LIMIT),
+});
+
+/** Undo for "Mark as sent" (`TouchSnapshot`). Its ids go straight into uuid comparisons. */
+export const touchSnapshotSchema = z.strictObject({
+  interactionId: boundaryId,
+  previousLastInteractionAt: isoInstant.nullable(),
+  reachedOut: z.strictObject({
+    recommendationIds: z.array(boundaryId).max(BULK_REMINDER_LIMIT),
+    suggestionIds: z.array(boundaryId).max(BULK_REMINDER_LIMIT),
+  }),
+  cleared: clearFollowUpSnapshotSchema.extend({ contactId: boundaryId }),
 });
 
 export const bulkReminderIdsSchema = z.array(id).max(BULK_IDS_CEILING);

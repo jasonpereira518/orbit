@@ -116,6 +116,20 @@ async function main() {
       threw = err;
     }
     check("410 raises PeopleSyncTokenExpiredError", threw instanceof PeopleSyncTokenExpiredError);
+
+    const failWith = async (reason: string, syncToken: string | null) => {
+      const message = reason === "EXPIRED_SYNC_TOKEN" ? "Sync token is expired." : "Request contains an invalid argument.";
+      const body = { error: { code: 400, message, details: [{ reason }] } };
+      try {
+        await fetchContactsPage({ accessToken: "at", cursor: { syncToken }, fetchImpl: stubFetch(body, 400).impl });
+      } catch (err) {
+        return err;
+      }
+    };
+    check("so does the 400 the People API sends for it", (await failWith("EXPIRED_SYNC_TOKEN", "stale")) instanceof PeopleSyncTokenExpiredError);
+    check("any other 400 is still a failure", !((await failWith("INVALID_ARGUMENT", "stale")) instanceof PeopleSyncTokenExpiredError));
+    // The scheduler starts over on this error, so with no token to drop it would never stop.
+    check("so is one with no token to expire", !((await failWith("EXPIRED_SYNC_TOKEN", null)) instanceof PeopleSyncTokenExpiredError));
   }
 
   console.log("\na page token survives a budget stop");

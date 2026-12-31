@@ -659,7 +659,7 @@ function AutopilotDid({
   );
 }
 
-/** One card at a time across both people and opportunity finds. `j`/`k` move instantly; the card answers `s`, `d`, `z`, `x`. */
+/** One card at a time across both people and opportunity finds. */
 function FocusDeck({
   items,
   index,
@@ -726,7 +726,6 @@ function FocusDeck({
           />
         </div>
       </div>
-
       <div>
         {current.kind === "rec" ? (
           <RecommendationCard key={current.id} rec={current.rec} aiAvailable={aiAvailable} showAiPrompt={inToday} priority={inToday} />

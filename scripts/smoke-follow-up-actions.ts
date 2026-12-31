@@ -144,6 +144,47 @@ async function main() {
     `got ${daysFromToday(afterReschedule?.dueDate)}`
   );
 
+  /* -------------------------- a follow-up is never booked by moving some other reminder */
+
+  const remind = async (contactId: string, title: string, reminderType: string, days: number) =>
+    (
+      await db
+        .insert(reminders)
+        .values({ userId: USER, contactId, title, reminderType, dueDate: new Date(Date.now() + days * 86_400_000), status: "pending", createdBy: "user" })
+        .returning()
+    )[0]!;
+  for (const [how, schedule] of [
+    ["a preset", (id: string) => scheduleContactFollowUp(id, 14)],
+    ["a picked date", (id: string) => scheduleContactFollowUpAt(id, new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10))],
+  ] as const) {
+    const dueIn = async (id: string) => daysFromToday((await db.query.reminders.findFirst({ where: eq(reminders.id, id) }))?.dueDate);
+    const pendingFor = (contactId: string) => db.query.reminders.findMany({ where: and(eq(reminders.contactId, contactId), eq(reminders.status, "pending")) });
+
+    const meeting = await seedContact(`Prep ${how}`, 1);
+    const prep = await remind(meeting.id, "Prep for Board call", "pre_meeting", 1);
+    await schedule(meeting.id);
+    check(`${how} leaves meeting prep where it is`, (await dueIn(prep.id)) === 1, `due in ${await dueIn(prep.id)} days`);
+    check("  and books a follow-up of its own", (await pendingFor(meeting.id)).some((r) => r.id !== prep.id && daysFromToday(r.dueDate) === 14));
+
+    const coffee = await seedContact(`Coffee ${how}`, 1);
+    const [met] = await db.update(reminders).set({ actionKind: "meet" }).where(eq(reminders.id, (await remind(coffee.id, "Coffee together", "manual", 2)).id)).returning();
+    await schedule(coffee.id);
+    check(`${how} leaves a coffee you booked where it is`, (await dueIn(met!.id)) === 2, `due in ${await dueIn(met!.id)} days`);
+
+    const both = await seedContact(`Both ${how}`, 1);
+    const written = await remind(both.id, HANDWRITTEN, "note_action", 2);
+    const followUp = await remind(both.id, `Follow up with ${both.fullName}`, "manual", 3);
+    await schedule(both.id);
+    check(`${how} moves the follow-up, not the reminder you wrote`, (await dueIn(written.id)) === 2 && (await dueIn(followUp.id)) === 14, `${await dueIn(written.id)} / ${await dueIn(followUp.id)}`);
+    check("  and adds nothing", (await pendingFor(both.id)).length === 2);
+
+    const several = await seedContact(`Several ${how}`, 1);
+    const one = await remind(several.id, "Send the deck", "note_action", 2);
+    const two = await remind(several.id, "Intro them to Sam", "note_action", 4);
+    await schedule(several.id);
+    check(`${how} guesses at neither of two reminders you wrote`, (await dueIn(one.id)) === 2 && (await dueIn(two.id)) === 4 && (await pendingFor(several.id)).length === 3, `${await dueIn(one.id)} / ${await dueIn(two.id)}`);
+  }
+
   /* ------------------------------------- preset and snooze agree on what "7 days" means */
 
   const viaSnooze = await seedContact("David Kim", 2);
@@ -271,10 +312,9 @@ async function main() {
     `got ${clearedEmpty.remindersClosed}`
   );
 
-  // LinkedIn has no send API: "Mark sent on LinkedIn" (`completeFollowUpWithTouch`) is how
-  // that message is recorded, and it must close the Radar card and the congratulations nudge
-  // just as a sent email does. The action itself logs through `logInteraction`, whose
-  // revalidatePath needs a request, so the shared step it ends with is what runs here.
+  // LinkedIn has no send API: "Mark as sent" (`completeFollowUpWithTouch`) is how that
+  // message is recorded, and it must close the Radar card and the congratulations nudge just
+  // as a sent email does. Both go through this shared step, so the step is what runs here.
   const onLinkedIn = await seedContact("Priya LinkedIn", 1);
   const [card] = await db
     .insert(recommendations)

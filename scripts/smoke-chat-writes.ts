@@ -27,12 +27,16 @@ import {
   interactions,
   reminders,
   tags,
+  userSettings,
 } from "../src/db/schema";
+import { ensureUserSettings } from "../src/lib/user-settings";
+import { mock } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { commitProposedAction, undoProposedAction } from "../src/actions/chat-actions";
 import { updateContactForUser } from "../src/lib/contact-writes";
 import type { StoredProposedAction } from "../src/lib/chat-proposed-actions";
 import { createProposalSink, MAX_PROPOSALS, proposerTools } from "../src/lib/tools/chat-proposals";
-import { CHAT_WRITES } from "../src/lib/tools/chat-writes";
+import { CHAT_WRITES, parseWriteInput, runUndo } from "../src/lib/tools/chat-writes";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { isToolError, runTool, toolsFor } from "../src/lib/tools/registry";
 
@@ -153,6 +157,28 @@ async function main() {
     );
     await undoProposedAction(message.id, c.id);
     const back = await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) });
+    // Two more changes to the same person, then the OLDER one is undone.
+    const write = CHAT_WRITES.find((w) => w.name === "update_contact")!;
+    const older = await write.commit(USER, { contactId: ada.id, notes_append: "Likes tea" }, { messageId: message.id, actionId: "older" });
+    const newer = await write.commit(USER, { contactId: ada.id, notes_append: "Met at Config" }, { messageId: message.id, actionId: "newer" });
+    await runUndo(USER, older.undo!);
+    const kept = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes ?? "";
+    check("…undoing an older change keeps the notes added since", !kept.includes("Likes tea") && kept.includes("Met at Config") && kept.startsWith("Met at the Royal Society."), JSON.stringify(kept));
+    await runUndo(USER, newer.undo!);
+    const none = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+    check("…and undoing the newer one leaves what was there first", none === "Met at the Royal Society.", JSON.stringify(none));
+    const undoTea = { tool: "restore_contact_fields" as const, input: { contactId: ada.id, fields: {}, notesAdded: "[2026-12-26] Likes tea" } };
+    for (const [how, before, after] of [
+      ["a newer paragraph that starts the same way", "First.\n\n[2026-12-26] Likes tea\n\n[2026-12-26] Likes tea and coffee", "First.\n\n[2026-12-26] Likes tea and coffee"],
+      ["a paragraph edited since", "First.\n\n[2026-12-26] Likes tea with milk", "First.\n\n[2026-12-26] Likes tea with milk"],
+    ] as const) {
+      await updateContactForUser(USER, ada.id, { notes: before }, { skipRevalidate: true });
+      await runUndo(USER, undoTea);
+      const left = (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes;
+      check(`…undo leaves alone ${how}`, left === after, JSON.stringify(left));
+    }
+    await runUndo(USER, { tool: "restore_contact_fields", input: { contactId: ada.id, fields: { title: null, notes: "Met at the Royal Society." } } });
+    check("…a card saved before this still puts its notes back", (await db.query.contacts.findFirst({ where: eq(contacts.id, ada.id) }))?.notes === "Met at the Royal Society.");
     check("…undo restores the previous title and notes", (back?.title ?? "") === "" && back?.notes === "Met at the Royal Society.", JSON.stringify({ title: back?.title, notes: back?.notes }));
   }
   {
@@ -184,6 +210,29 @@ async function main() {
     check("create_reminder: no date links to Anytime", (await hrefFor()) === "/reminders?view=anytime");
     check("…due today links to Today", (await hrefFor(today)) === "/reminders");
     check("…due later links to Upcoming", (await hrefFor(later)) === "/reminders?view=upcoming");
+
+    // 8 PM on December 28 in New York is already the 29th in UTC, so "today" is 25 hours old there.
+    await ensureUserSettings(USER);
+    await db.update(userSettings).set({ radarDigestTz: "America/New_York" }).where(eq(userSettings.userId, USER));
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-29T01:00:00Z") });
+    try {
+      const dueFor = async (due_date: string) => {
+        const out = await write.commit(USER, { title: "Send Ada the deck", due_date }, { messageId: "m", actionId: "a" });
+        return (await db.query.reminders.findFirst({ where: eq(reminders.id, out.resultId!) }))?.dueDate?.toISOString() ?? null;
+      };
+      check("…due today, asked in the evening in New York, keeps its date", (await dueFor("2026-12-28")) === "2026-12-28T00:00:00.000Z", String(await dueFor("2026-12-28")));
+      check("…a year from today is allowed", (await dueFor("2027-12-28")) === "2027-12-28T00:00:00.000Z");
+      for (const out of ["2028-06-01", "2026-12-20", "whenever"]) {
+        const err = await dueFor(out).then((v) => `saved with ${v}`, (e: Error) => e.message);
+        check(`…“${out}” is refused, not saved with no date`, err === "That date is outside the next year", err);
+      }
+      check("…a date that is not one never becomes a card", ["none", "tonight", "tomorrow"].every((d) => parseWriteInput(write, { title: "Call Ada", due_date: d }) === null));
+      check("…while a day, a time and no date all do", ["2026-12-30", "2026-12-30T15:00", "2026-12-30T20:00:00.000Z", ""].every((d) => parseWriteInput(write, { title: "Call Ada", due_date: d }) !== null));
+      check("…and the card says the date it was given", write.preview({ title: "Renew the lease", due_date: "2028-06-01" }, sink.scope).endsWith("by 2028-06-01"));
+    } finally {
+      mock.timers.reset();
+      await db.update(userSettings).set({ radarDigestTz: null }).where(eq(userSettings.userId, USER));
+    }
   }
   {
     const c = byTool("snooze_reminder");
@@ -213,6 +262,8 @@ async function main() {
     const c = byTool("create_event");
     const res = await commitProposedAction(message.id, c.id);
     const row = res.ok && res.resultId ? await db.query.events.findFirst({ where: eq(events.id, res.resultId) }) : undefined;
+    const day = cards.find((x) => x.id === c.id)!.args.input as { starts_on: string };
+    check("create_event: a day is stored as the add dialog stores one", row?.startsAt?.toISOString() === `${day.starts_on}T00:00:00.000Z`, row?.startsAt?.toISOString());
     check("create_event: the event exists, and no link was taken", row?.title === "Founders mixer" && row.city === "London" && !row.url);
     await undoProposedAction(message.id, c.id);
     check("…undo removes it", !(row ? await db.query.events.findFirst({ where: eq(events.id, row.id) }) : undefined));
@@ -301,6 +352,44 @@ async function main() {
     await commitProposedAction(m3.id, card("delete_event").id);
     check("delete_event: gone", !(await db.query.events.findFirst({ where: eq(events.id, party.id) })));
     check("…the other contacts untouched", Boolean(await db.query.contacts.findFirst({ where: and(eq(contacts.id, ada.id), eq(contacts.userId, USER)) })));
+  }
+
+  console.log("\nUndoing a tag change leaves every other tag change alone");
+  {
+    const tagNames = async () =>
+      (await db.select({ name: tags.name }).from(contactTags).innerJoin(tags, eq(tags.id, contactTags.tagId)).where(eq(contactTags.contactId, ada.id))).map((r) => r.name).sort().join();
+    const tagCard = (id: string, tool: string, names: string[], over: Partial<StoredProposedAction> = {}): StoredProposedAction => ({
+      id, args: { kind: "tool", tool, input: { contactId: ada.id, tags: names } }, preview: id, status: "proposed", ...over,
+    });
+    await updateContactForUser(USER, ada.id, { tagNames: ["alum"] }, { skipRevalidate: true });
+    const [m] = await db
+      .insert(chatMessages)
+      .values({
+        threadId: thread.id, userId: USER, role: "assistant", content: "x",
+        proposedActions: [
+          tagCard("t-first", "add_tags", ["dinner", "Alum"]),
+          tagCard("t-second", "add_tags", ["board"]),
+          tagCard("t-remove", "remove_tags", ["alum"]),
+          // Saved before an undo knew which tags were its own: the whole earlier list is all it has.
+          tagCard("t-legacy", "add_tags", ["old"], { status: "done", undo: { tool: "restore_tags", input: { contactId: ada.id, tags: ["alum"] } } }),
+        ],
+      })
+      .returning();
+    const first = await commitProposedAction(m.id, "t-first");
+    const saved = ((await db.query.chatMessages.findFirst({ where: eq(chatMessages.id, m.id) }))?.proposedActions ?? []).find((x) => x.id === "t-first");
+    check("a commit hands back the undo it stored, so the card offers it without a reload", first.ok && Boolean(first.undo) && isDeepStrictEqual(first.undo, saved?.undo), JSON.stringify(first));
+    check("…and where its View goes", first.ok && first.href === `/contacts/${ada.id}`);
+    await commitProposedAction(m.id, "t-second");
+    await undoProposedAction(m.id, "t-first");
+    check("undoing the older change keeps the newer tag, and one they already had", (await tagNames()) === "alum,board", await tagNames());
+    await undoProposedAction(m.id, "t-second");
+    check("undoing the newer one does not bring the older back", (await tagNames()) === "alum", await tagNames());
+    await commitProposedAction(m.id, "t-remove");
+    await updateContactForUser(USER, ada.id, { tagNames: ["by-hand"] }, { skipRevalidate: true });
+    await undoProposedAction(m.id, "t-remove");
+    check("undoing a removal keeps a tag added by hand since", (await tagNames()) === "alum,by-hand", await tagNames());
+    await undoProposedAction(m.id, "t-legacy");
+    check("a card saved before this still undoes to its stored list", (await tagNames()) === "alum", await tagNames());
   }
 
   console.log("\nThe fences");

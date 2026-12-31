@@ -3,7 +3,6 @@
 import { forwardRef, useEffect, useRef, type ReactNode } from "react";
 import { motion, useScroll, useTransform } from "motion/react";
 import { scrub01 } from "@/lib/motion";
-import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 import { LandingSolarSystem } from "@/components/landing/landing-visuals";
 import { useHeroSplit } from "@/components/landing/use-is-lg";
@@ -33,6 +32,10 @@ const RING_LABELS = [
  * reduced-motion CSS clamp nor MotionConfig touches them — this component
  * is the single reduced-motion gate for the scene: reduced ⇒ no pin, no
  * bindings, static composition with the claim as a normal flow section.
+ *
+ * The bindings wait for `reduced`, but the layout is CSS (`motion-reduce:`), so
+ * the server's HTML already has its final height. It used to shrink once React
+ * ran, which left anyone who followed a link to a section too far down the page.
  */
 export const HeroPin = forwardRef<
   HTMLElement,
@@ -155,13 +158,10 @@ export const HeroPin = forwardRef<
   }
 
   return (
-    <section ref={setWrapRef} className={reduced ? "relative" : "relative h-[260svh]"}>
+    <section ref={setWrapRef} className="relative h-[260svh] motion-reduce:h-auto">
       <div
         ref={frameRef}
-        className={cn(
-          "flex flex-col",
-          reduced ? "min-h-svh" : "sticky top-0 h-svh overflow-hidden"
-        )}
+        className="sticky top-0 flex h-svh flex-col overflow-hidden motion-reduce:static motion-reduce:h-auto motion-reduce:min-h-svh motion-reduce:overflow-visible"
       >
         {/* Fixed header overlays the hero; reserve its height so copy/grid
          * stay vertically centered where they were when the header lived here. */}
@@ -171,8 +171,9 @@ export const HeroPin = forwardRef<
           * which read as a top-heavy hero with dead space under the system. */}
         <div className="relative z-10 flex min-h-0 flex-1 flex-col justify-center px-8 py-4 md:px-10 md:pb-10 md:pt-4">
           <div className="mx-auto grid w-full max-w-6xl items-center gap-4 sm:gap-6 md:-translate-y-6 md:gap-10 hero-split:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] hero-split:gap-12">
+            {/* Above the planets, which cross behind the words on the way back from sign-in. */}
             <motion.div
-              className="max-w-3xl"
+              className="relative z-[1] max-w-3xl"
               style={
                 reduced
                   ? undefined
@@ -231,7 +232,7 @@ export const HeroPin = forwardRef<
         {!reduced && (
           <motion.div
             ref={claimRef}
-            className="pointer-events-none absolute inset-x-0 top-[max(9svh,5.5rem)] z-20 px-8 text-center md:px-6"
+            className="pointer-events-none absolute inset-x-0 top-[max(9svh,5.5rem)] z-20 px-8 text-center motion-reduce:hidden md:px-6"
             style={{ opacity: claimOpacity, y: claimY }}
           >
             <div className="mx-auto max-w-2xl">{claim}</div>
@@ -239,11 +240,9 @@ export const HeroPin = forwardRef<
         )}
       </div>
 
-      {reduced && (
-        <div className="relative z-10 px-8 py-24 text-center md:px-10">
-          <div className="mx-auto max-w-2xl">{claim}</div>
-        </div>
-      )}
+      <div className="relative z-10 hidden px-8 py-24 text-center motion-reduce:block md:px-10">
+        <div className="mx-auto max-w-2xl">{claim}</div>
+      </div>
     </section>
   );
 });

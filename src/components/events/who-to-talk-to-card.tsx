@@ -45,7 +45,7 @@ export function WhoToTalkToCard({
       try {
         const result = await explainAttendee(eventId, attendeeId);
         if (!result.ok) {
-          toast.error(result.error ?? "Couldn’t write that just now");
+          toast.failure({ error: result.error ?? "Couldn’t write that just now" });
           return;
         }
         setNotes((prev) => ({
@@ -59,7 +59,7 @@ export function WhoToTalkToCard({
   }
 
   return (
-    <div className="rounded-2xl border border-border/70 bg-card p-5">
+    <div className="panel p-5">
       <h2 className="flex items-center gap-2 font-medium text-ink">
         <Users className="size-4 text-muted-foreground" aria-hidden />
         {data.when === "upcoming" ? "Before you go" : "Worth following up"}

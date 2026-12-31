@@ -914,9 +914,14 @@ export { CONTEXT_CODES };
  * The run's final list: best first, at most `perKind` of any kind, at most `pending` total.
  * Ties break on kind priority, then contact id, so the order is total and repeatable.
  */
-export function rankPicks<T extends RadarPick>(picks: readonly T[], caps: { pending: number; perKind: number } = RADAR_CAPS): T[] {
+export function rankPicks<T extends RadarPick>(
+  picks: readonly T[],
+  caps: { pending: number; perKind: number } = RADAR_CAPS,
+  /** What a pick is ranked on. The slate passes a score that favours a card already shown. */
+  scoreOf: (pick: T) => number = (pick) => pick.score
+): T[] {
   const sorted = [...picks].sort(
-    (a, b) => b.score - a.score || KIND_PRIORITY[b.kind] - KIND_PRIORITY[a.kind] || a.contactId.localeCompare(b.contactId)
+    (a, b) => scoreOf(b) - scoreOf(a) || KIND_PRIORITY[b.kind] - KIND_PRIORITY[a.kind] || a.contactId.localeCompare(b.contactId)
   );
   const perKind = new Map<RecommendationKind, number>();
   const out: T[] = [];

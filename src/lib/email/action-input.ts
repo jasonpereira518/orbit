@@ -12,7 +12,7 @@
  *
  * Value-level rules stay where they were and still run after this, with the messages a person
  * can act on: every recipient goes through `normalizeRecipients` (one mailbox each, at most
- * `MAX_RECIPIENTS`), subject and body through `sanitizeDraft` and their caps ("That subject is
+ * `MAX_RECIPIENTS`), subject and body through `cleanMessage` and their caps ("That subject is
  * too long"), attachments through `verifyAttachmentRefs` (at most `MAX_ATTACHMENTS`, the user's
  * own uploads), a reply key through `resolveReplyTarget`, a chat send's recipient comes from the
  * contact record and never from the client, and an agent draft's recipient is the one on the
@@ -22,6 +22,7 @@
  * Pure (zod, constants and types only), so smoke tests can import it without a database.
  */
 import { z } from "zod";
+import { COMPOSE_CHANNELS } from "@/lib/compose-text";
 import type { MailboxId } from "@/lib/email/sender";
 import { TEXT_LIMITS } from "@/lib/input/text";
 
@@ -43,6 +44,12 @@ const addressList = z.array(address).max(100);
 /** A row id the server looks up and checks belongs to the caller. */
 const lookupId = z.string().max(100);
 
+/**
+ * How a text that is leaving was written (`Written`). Left out, nobody can say. `aiBody` may not
+ * be: without it the text would pass for one Orbit drafted nothing of.
+ */
+export const writtenInputSchema = z.object({ aiBody: body.nullable(), handed: z.boolean().optional() }).strict().optional();
+
 /** `sendComposedEmail`: the composer's To/CC/BCC, subject, body and send options. */
 export const composeSendInputSchema = z
   .object({
@@ -61,6 +68,32 @@ export const composeSendInputSchema = z
     scheduledFor: z.string().max(64).optional(),
     /** A reply key from the compose context; one longer than this was never a real one. */
     replyTo: z.string().max(600).optional(),
+    /** The only origins a client may ask for; the rest are set server-side. */
+    origin: z.enum(["compose", "follow_up"]).optional(),
+    written: writtenInputSchema,
+  })
+  .strict();
+
+/** `draftComposeWithAi`: who and which tab, what it is about, and the change to the text on screen. */
+export const composeDraftInputSchema = z
+  .object({
+    contactId: lookupId,
+    channel: z.enum(COMPOSE_CHANNELS),
+    /** The opener's reason, a hint to the drafter. */
+    about: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
+    /** What the person typed. Only its first line, cut to 140 characters, is used (`normalizePurpose`). */
+    purpose: z.string().max(TEXT_LIMITS.shortParagraph).optional(),
+    reminderId: lookupId.optional(),
+    reuse: z.boolean().optional(),
+    revise: z
+      .object({
+        how: z.enum(["shorter", "warmer", "direct", "custom"]),
+        instruction: z.string().max(500).optional(),
+        subject,
+        body,
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

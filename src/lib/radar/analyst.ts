@@ -5,7 +5,10 @@ import { getDb, rowsOf } from "@/db";
 import { recommendations } from "@/db/schema";
 import { submitAiBatch, type BatchOutcome, type BatchRequest } from "@/lib/ai-batch";
 import { cleanSingleLine, fenceUntrusted, guardModelOutput, recordAiSecurityEvent } from "@/lib/ai-security";
+import type { VoiceUsed } from "@/lib/compose-text";
+import type { Avoid } from "@/lib/draft-examples";
 import {
+  CopiedDraftError,
   buildContactFollowUpDraftPrompt,
   finalizeFollowUpDraft,
 } from "@/lib/follow-up-drafts";
@@ -19,6 +22,7 @@ import {
   type RecommendationKind,
 } from "@/lib/radar/types";
 import { isMoment } from "@/lib/radar/week";
+import { reportError } from "@/lib/report-error";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 
@@ -27,6 +31,11 @@ const WHY_MAX = 180;
 const OPENER_MAX = 240;
 const DRAFT_MAX = 2_000;
 const SCORE_DELTA_CAP = 20;
+
+/** The cards worth asking about: the best few, not the first few the rules happened to reach. */
+export function topForAnalyst<T extends { score: number }>(picks: readonly T[]): T[] {
+  return [...picks].sort((a, b) => b.score - a.score).slice(0, ANALYST_BATCH_MAX_CARDS);
+}
 
 export type AnalystCandidateInput = {
   contactId: string;
@@ -69,6 +78,12 @@ export type RadarDraftBatchItem = {
   customId: string;
   channel: "email" | "linkedin" | "sms" | null;
   email: boolean;
+  // The rest is optional: jobs queued before each was added still apply.
+  /** For the email sign-off; null when they sign off their own way. */
+  senderFullName?: string | null;
+  /** What the reply must not repeat from the examples it was asked with. Hashes, never their text. */
+  avoid?: Avoid;
+  voice?: VoiceUsed;
 };
 
 export type RadarDraftBatchPayload = {
@@ -220,15 +235,17 @@ function isImminentPrepPick(
 }
 
 /**
- * Enqueues a `radar.analyst` batch job for the top candidates in this Radar run. Returns the
- * batch job ID if submitted, or null if skipped/unavailable.
+ * Enqueues a `radar.analyst` batch job for the top candidates in this Radar run, or returns null
+ * if skipped/unavailable. Rows already live are stamped with the dossier's hash here; the caller
+ * must write the returned hash onto the rows it is about to insert, or their notes, matched by
+ * that hash when the batch comes back, are thrown away.
  */
 export async function submitRadarAnalystBatch(
   userId: string,
   candidates: readonly AnalystCandidateInput[],
   goals: readonly string[],
   now: Date
-): Promise<string | null> {
+): Promise<{ jobId: string; dossierHash: string } | null> {
   if (candidates.length === 0) return null;
   const slice = candidates.slice(0, ANALYST_BATCH_MAX_CARDS);
   const prompt = buildAnalystBatchPrompt(slice, goals, now);
@@ -268,7 +285,7 @@ export async function submitRadarAnalystBatch(
         )
       );
   }
-  return jobId;
+  return { jobId, dossierHash: prompt.dossierHash };
 }
 
 /**
@@ -406,6 +423,9 @@ export async function submitRadarDraftBatch(
         customId,
         channel: built.channel,
         email: built.email,
+        senderFullName: built.senderFullName,
+        avoid: built.avoid,
+        voice: built.voice,
       });
     } catch {
       // Skip contacts missing data or prompt build errors
@@ -422,7 +442,9 @@ export async function submitRadarDraftBatch(
 }
 
 /**
- * Applies finished `radar.draft` batch outcomes onto matching `recommendations` rows.
+ * Applies finished `radar.draft` batch outcomes onto matching `recommendations` rows. A card whose
+ * draft is dropped has none until somebody clicks for it, so how many were is reported, once per
+ * batch: numbers only, since the replies are written from people's messages and notes.
  */
 export async function applyRadarDraftBatch(
   userId: string,
@@ -433,16 +455,22 @@ export async function applyRadarDraftBatch(
   const outcomeById = new Map(outcomes.map((o) => [o.customId, o.text]));
   const db = await getDb();
   let applied = 0;
+  const dropped = { copied: 0, unreadable: 0, unsaved: 0 };
 
   for (const item of payload.items) {
     const raw = outcomeById.get(item.customId);
+    // No reply at all: the ledger has it as a failed request.
     if (!raw) continue;
+    let lost: keyof typeof dropped = "unreadable";
     try {
       const finalized = await finalizeFollowUpDraft(userId, item.contactId, raw, {
         contactName: item.contactName,
         channel: item.channel,
         email: item.email,
         operation: "radar.draft",
+        senderFullName: item.senderFullName,
+        avoid: item.avoid,
+        voice: item.voice,
       });
       const guarded = guardModelOutput((finalized.body ?? "").trim());
       if (guarded.findings.length) {
@@ -454,15 +482,22 @@ export async function applyRadarDraftBatch(
         });
       }
       const body = guarded.text.slice(0, DRAFT_MAX).trim();
-      if (!body) continue;
+      if (!body) {
+        dropped.unreadable++;
+        continue;
+      }
+      const subject = guardModelOutput((finalized.subject ?? "").trim()).text.slice(0, DRAFT_MAX).trim();
 
       const draft: RadarDraft = {
+        ...(item.channel === "email" && subject ? { subject } : {}),
         body,
         channel: item.channel ?? "linkedin",
         inputsHash: item.inputsHash,
         generatedAt: now.toISOString(),
+        voice: finalized.voice,
       };
 
+      lost = "unsaved";
       const updated = await db
         .update(recommendations)
         .set({ draft, updatedAt: now })
@@ -477,9 +512,14 @@ export async function applyRadarDraftBatch(
         .returning();
 
       if (updated.length > 0) applied++;
-    } catch {
-      // Ignore invalid or unparseable model draft items
+    } catch (err) {
+      // One bad draft must not cost the others theirs.
+      dropped[err instanceof CopiedDraftError ? "copied" : lost]++;
     }
+  }
+  if (dropped.copied || dropped.unreadable || dropped.unsaved) {
+    // Never the errors themselves: they can quote the reply.
+    reportError(new Error("Some batch drafts were dropped"), { where: "job.radar.draft-batch", userId, level: "warning", extra: dropped });
   }
   return applied;
 }

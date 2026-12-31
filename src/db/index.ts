@@ -10,7 +10,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "./schema";
 import { formatVectorLiteral } from "@/lib/pgvector";
 import { noteQuery } from "@/lib/query-counter";
-import { RELATED_SQL_LOWER } from "@/lib/related-contacts";
+import { RELATED_SQL_LOWER } from "@/lib/related-contacts-sql";
 import { AI_DERIVED_SOURCE, EXCHANGE_TOUCH_TYPES, MEETING_TOUCH_TYPES, NOTE_TOUCH_TYPES, sqlList } from "@/lib/touch-kinds";
 import { sha256Hex } from "@/lib/crypto";
 import { randomUUID } from "node:crypto";
@@ -56,6 +56,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
   writing_instructions text,
   writing_style_profile text,
   writing_style_profile_updated_at timestamptz,
+  writing_style_profile_auto boolean NOT NULL DEFAULT false,
+  own_words_since timestamptz,
   writing_edit_lessons text,
   writing_edit_lessons_updated_at timestamptz,
   email_signature_text text,
@@ -202,6 +204,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   profile_image_url text,
   profile_image_checked_at timestamp,
   profile_image_source text,
+  profile_image_due_at timestamptz,
+  profile_image_misses integer NOT NULL DEFAULT 0,
   relationship_score integer NOT NULL DEFAULT 2,
   priority_level integer NOT NULL DEFAULT 0,
   source text,
@@ -348,6 +352,7 @@ CREATE TABLE IF NOT EXISTS interactions (
   action_items jsonb DEFAULT '[]',
   sentiment text,
   direction text,
+  own_words boolean,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS reminder_lists (
@@ -925,6 +930,8 @@ CREATE TABLE IF NOT EXISTS chat_threads (
   stopped_turn_id text,
   pending_steer jsonb,
   pinned_at timestamptz,
+  archived_at timestamptz,
+  temporary_until timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -1737,18 +1744,24 @@ CREATE TABLE IF NOT EXISTS linkedin_avatars (
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
 CREATE INDEX IF NOT EXISTS linkedin_avatars_resolved_at_idx ON linkedin_avatars(resolved_at);
+CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS email_avatars (
   email_hash text PRIMARY KEY,
   image_url text,
   source text NOT NULL,
   resolved_at timestamptz NOT NULL DEFAULT now(),
+  next_check_at timestamptz,
+  check_misses integer NOT NULL DEFAULT 0,
   blocked_at timestamptz,
   blocked_by text
 );
+CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL;
 CREATE TABLE IF NOT EXISTS public_work_history (
   slug text PRIMARY KEY,
   answer jsonb,
@@ -2054,6 +2067,7 @@ CREATE TABLE IF NOT EXISTS email_sends (
   in_reply_to_rfc_id text,
   attachments jsonb NOT NULL DEFAULT '[]'::jsonb,
   dismissed_at timestamptz,
+  own_words boolean,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
@@ -2095,6 +2109,14 @@ CREATE TABLE IF NOT EXISTS draft_edits (
   learned_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS draft_edits_user_idx ON draft_edits(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS draft_fingerprints (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  text_hash text NOT NULL,
+  runs text[] NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS draft_fingerprints_user_text_uidx ON draft_fingerprints(user_id, text_hash);
 CREATE TABLE IF NOT EXISTS contact_changes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3290,7 +3312,18 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // focus refetch compares instead of re-reading the network. Built as 259; renumbered to 261 on
 // Dec 20 2026 before merging. Scanned every remote ref that day: main holds 258, open branches
 // hold 259 (claude/privacy-cancel-billing-on-delete) and 260 (claude/privacy-deletion-tombstones).
-export const SCHEMA_VERSION = 261;
+// 262 = avatar refresh cadence & exponential miss backoff: contacts.profile_image_due_at /
+// profile_image_misses, linkedin_avatars / email_avatars next_check_at / check_misses, plus
+// partial due indexes.
+// 263 = chat_threads.archived_at (a chat archived out of the history list) and
+// chat_threads.temporary_until (a temporary chat, never listed and deleted when left or once
+// this passes). Built as 252 on Dec 6, renumbered to 263 on Dec 21 2026 when main reached 262.
+// Scanned every remote ref that day: main holds 262, open branches hold 259 and 260.
+// 265 = own words (voice engine plan, Task 2): draft_fingerprints (hashes of messages that were not
+// in the person's own words), interactions.own_words, email_sends.own_words,
+// user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
+// ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
+export const SCHEMA_VERSION = 265;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -3834,6 +3867,9 @@ export const SCALE_DDL: string[] = [
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pending_steer jsonb`,
   // v215: pinned conversations. See `pinThread`.
   `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
+  // v263: archived and temporary chats. See `archiveThread` and `TEMPORARY_CHAT_MS`.
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS archived_at timestamptz`,
+  `ALTER TABLE chat_threads ADD COLUMN IF NOT EXISTS temporary_until timestamptz`,
   // v216: files attached to a chat question. See `@/lib/chat-attachments`.
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments jsonb`,
   `ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS client_turn_id text`,
@@ -3965,12 +4001,11 @@ export const SCALE_DDL: string[] = [
      ON contact_profiles(user_id, contact_id)`,
   `CREATE INDEX IF NOT EXISTS contact_experiences_contact_idx
      ON contact_experiences(user_id, contact_id, sort_index)`,
-  // "Who has ever worked at X". Read by experienceArm in src/lib/hybrid-search.ts -- but
+  // "Who has ever worked at X". Read by wordsArm in src/lib/search-words-arm.ts -- but
   // for its LEADING COLUMN ONLY: EXPLAIN over 60k rows across 120 tenants shows a bitmap
   // index scan whose Index Cond is user_id alone, scoping the scan to one tenant, after
-  // which the organization patterns are applied as a post-index filter. The arm ORs
-  // word-boundary patterns (leading wildcard, unindexable) with its exact/prefix tiers,
-  // and that disjunction is what stops the second column from being used.
+  // which the organization patterns are applied as a post-index filter. They start with a
+  // wildcard, and that is what stops the second column from being used.
   //
   // It is NOT read by experienceExists in filterCondition, despite an earlier comment here
   // saying so: Postgres hashes that correlated subquery into a SubPlan and seq-scans
@@ -4941,6 +4976,11 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "outreach_messages", "ai_body", "text");
   await ensureColumn(client, "user_settings", "writing_edit_lessons", "text");
   await ensureColumn(client, "user_settings", "writing_edit_lessons_updated_at", "timestamptz");
+  // v265: telling the person's own words from Orbit's drafts (draft_fingerprints is in the DDL above).
+  await ensureColumn(client, "interactions", "own_words", "boolean");
+  await ensureColumn(client, "email_sends", "own_words", "boolean");
+  await ensureColumn(client, "user_settings", "own_words_since", "timestamptz");
+  await ensureColumn(client, "user_settings", "writing_style_profile_auto", "boolean NOT NULL DEFAULT false");
   await ensureColumn(client, "recommendations", "base_score", "integer");
   await ensureColumn(client, "recommendations", "ai_delta", "integer");
   await ensureColumn(client, "recommendations", "ai_angle", "text");
@@ -5039,6 +5079,12 @@ export function rowsOf<T>(result: unknown): T[] {
   return ((result as { rows?: T[] } | null)?.rows ?? []);
 }
 
+/** Postgres unique_violation, as either driver (PGlite, Neon) surfaces it, cause included. */
+export function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: string; cause?: { code?: string } } | null;
+  return e?.code === "23505" || e?.cause?.code === "23505";
+}
+
 export function isPgvectorAvailable() {
   return Boolean(globalForDb.orbitPgvector);
 }
@@ -5072,12 +5118,14 @@ export function neonClient() {
  * search just falls back for that row.
  */
 export async function backfillEmbeddingVectors(
-  sql: ReturnType<typeof neon>,
-  limit = 500
+  sql: Pick<ReturnType<typeof neon>, "query">,
+  limit = 500,
+  /** Spliced in as an identifier, so a closed union: the two tables that have the column. */
+  table: "contact_embeddings" | "memory_chunks" = "contact_embeddings"
 ) {
   const result = await sql.query(
     `SELECT id, embedding
-     FROM contact_embeddings
+     FROM ${table}
      WHERE embedding_vector IS NULL
        AND embedding IS NOT NULL
      LIMIT ${Number(limit) || 500}`
@@ -5101,7 +5149,7 @@ export async function backfillEmbeddingVectors(
     .join(", ");
   try {
     await sql.query(
-      `UPDATE contact_embeddings AS ce
+      `UPDATE ${table} AS ce
        SET embedding_vector = v.vec
        FROM (VALUES ${tuples}) AS v(id, vec)
        WHERE ce.id = v.id`,
@@ -5120,7 +5168,7 @@ export async function backfillEmbeddingVectors(
     try {
       const literal = formatVectorLiteral(row.embedding);
       await sql.query(
-        `UPDATE contact_embeddings
+        `UPDATE ${table}
          SET embedding_vector = $1::vector
          WHERE id = $2`,
         [literal, row.id]
@@ -5935,6 +5983,12 @@ const alters = [
   // Schema v244: the writing style profile learned from sent mail.
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile text`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile_updated_at timestamptz`,
+  // Schema v265: telling the person's own words from Orbit's drafts (draft_fingerprints is in the
+  // DDL template). After email_sends above, which older databases get from this list.
+  `ALTER TABLE interactions ADD COLUMN IF NOT EXISTS own_words boolean`,
+  `ALTER TABLE email_sends ADD COLUMN IF NOT EXISTS own_words boolean`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS own_words_since timestamptz`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS writing_style_profile_auto boolean NOT NULL DEFAULT false`,
   // Schema v147: the relationship engine. Tables are in the template; these are the columns
   // it adds to tables that older databases already have.
   `ALTER TABLE action_items ADD COLUMN IF NOT EXISTS owed_by text`,
@@ -6037,6 +6091,20 @@ const alters = [
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS needs jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE relationship_digests ADD COLUMN IF NOT EXISTS offers jsonb NOT NULL DEFAULT '[]'::jsonb`,
   `ALTER TABLE recommendations ADD COLUMN IF NOT EXISTS dossier_hash text`,
+  // Schema v262: avatar refresh cadence, exponential miss backoff, and partial due indexes.
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_due_at timestamptz`,
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS profile_image_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS contacts_avatar_due_idx ON contacts(user_id, profile_image_due_at) WHERE profile_image_source IS DISTINCT FROM 'upload'`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE linkedin_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS linkedin_avatars_next_check_idx ON linkedin_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS next_check_at timestamptz`,
+  `ALTER TABLE email_avatars ADD COLUMN IF NOT EXISTS check_misses integer NOT NULL DEFAULT 0`,
+  `CREATE INDEX IF NOT EXISTS email_avatars_next_check_idx ON email_avatars(next_check_at) WHERE blocked_at IS NULL`,
+  // One-time seed of due dates for already-checked rows (NULL remains "due immediately").
+  `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
+  `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
 ];
 
 /**

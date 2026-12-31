@@ -23,7 +23,7 @@ import { assembleCaptureCorpus, runCaptureJobById } from "@/lib/capture-job-runn
 import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 import { sanitizeMentionPicks, type MentionPick } from "@/lib/mentions/mention-picks";
 import type { CaptureJobSource } from "@/lib/capture/types";
-import { isMissingAiApiKeyError, MISSING_AI_API_KEY_MESSAGE } from "@/lib/errors";
+import { isMissingAiApiKeyError, MISSING_AI_API_KEY_MESSAGE, withReference } from "@/lib/errors";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { reportAndContinue, reportedFailure } from "@/lib/report-error";
@@ -287,7 +287,8 @@ export async function POST(request: Request) {
           userId,
           extra: { jobId: job.id, sourceKind },
         });
-    await failCaptureJob(job.id, failure.error).catch(
+    // A row has no column for the code, so it rides in the words; readers take it off.
+    await failCaptureJob(job.id, withReference(failure.error, failure.ref)).catch(
       reportAndContinue({ where: "route.capture-jobs.fail-job", userId, extra: { jobId: job.id } }, undefined)
     );
     return NextResponse.json(

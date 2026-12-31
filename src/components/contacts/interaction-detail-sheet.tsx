@@ -1,8 +1,8 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useCallback, useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { DatePickerButton } from "@/components/ui/date-picker";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
 import { format } from "date-fns";
@@ -18,7 +18,8 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { unchanged } from "@/lib/edit-draft";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import {
   deleteInteraction,
   getInteractionDetail,
@@ -89,6 +90,9 @@ export type InteractionPreview = {
   interactionDate: Date | string;
 };
 
+/** The edit form, and the interaction its fields came from. */
+type Draft = { id: string; type: string; date: string; summary: string; notes: string };
+
 export function InteractionDetailSheet({
   interactionId,
   preview,
@@ -108,31 +112,36 @@ export function InteractionDetailSheet({
   onStep: (direction: -1 | 1) => void;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [detail, setDetail] = useState<InteractionDetail | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const editingId = draft?.id ?? null;
   // Derived, like `loading`: the form is open only on the interaction its fields were seeded
   // from. Stepping away, or the sheet losing its row under a refresh, closes it with no
   // effect to keep in step, and Save can only write to the id the fields came from.
-  const editing = editTarget(editingId, interactionId) !== null;
+  const form = editTarget(editingId, interactionId) ? draft : null;
+  const editing = form !== null;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
 
-  const [formType, setFormType] = useState("note");
-  const [formDate, setFormDate] = useState("");
-  const [formSummary, setFormSummary] = useState("");
-  const [formNotes, setFormNotes] = useState("");
+  // What is open now. Try again on an edit can work, and load, long after: by then this may be
+  // another interaction, or a form with something newer in it.
+  const now = useRef({ interactionId, editing });
+  useEffect(() => {
+    now.current = { interactionId, editing };
+  });
 
   const load = useCallback(
     async (id: string) => {
       try {
-        setDetail(await getInteractionDetail(id));
+        const loaded = await getInteractionDetail(id);
+        if (now.current.interactionId === id) setDetail(loaded);
       } catch (err) {
+        if (now.current.interactionId !== id) return;
         toast.error(
           friendlyError(err, "Couldn’t load this interaction — try again?")
         );
-        onOpenChange(false);
+        if (!now.current.editing) onOpenChange(false);
       }
     },
     [onOpenChange]
@@ -150,7 +159,7 @@ export function InteractionDetailSheet({
   /** Closing resets here rather than in an effect, so reopening never flashes stale detail. */
   function close() {
     setDetail(null);
-    setEditingId(null);
+    setDraft(null);
     setConfirmOpen(false);
     setChecked(new Set());
     onOpenChange(false);
@@ -159,31 +168,36 @@ export function InteractionDetailSheet({
   function beginEdit() {
     // The footer still shows while the next interaction loads; don't seed from the old one.
     if (!detail || detail.id !== interactionId) return;
-    setFormType(normalizeInteractionType(detail.interactionType));
-    setFormDate(format(new Date(detail.interactionDate), "yyyy-MM-dd"));
-    setFormSummary((detail.aiSummary || "").trim());
-    setFormNotes((detail.rawNotes || "").trim());
-    setEditingId(detail.id);
+    setDraft({
+      id: detail.id,
+      type: normalizeInteractionType(detail.interactionType),
+      date: format(new Date(detail.interactionDate), "yyyy-MM-dd"),
+      summary: (detail.aiSummary || "").trim(),
+      notes: (detail.rawNotes || "").trim(),
+    });
   }
 
   function saveEdit() {
-    const id = editTarget(editingId, interactionId);
-    if (!id) return;
+    if (!form || !detail) return;
+    // Only a day that was changed: sent back as it stood, it would move the note to noon.
+    // Decided now, not in `save`: Try again can run after the note was loaded anew.
+    const moved = form.date !== format(new Date(detail.interactionDate), "yyyy-MM-dd");
     start(async () => {
-      try {
-        await updateInteraction(id, {
-          interactionType: formType,
-          interactionDate: formDate,
-          aiSummary: formSummary.trim(),
-          rawNotes: formNotes.trim(),
-        });
-        toast.success("Interaction updated");
-        setEditingId(null);
-        await load(id);
-        router.refresh();
-      } catch (err) {
-        toast.error(friendlyError(err, TOAST_COPY.saveFailed));
-      }
+      await runEdit({
+        key: `interaction:${form.id}`,
+        failure: TOAST_COPY.saveFailed,
+        save: async () => {
+          await updateInteraction(form.id, {
+            interactionType: form.type,
+            ...(moved ? { interactionDate: form.date } : {}),
+            aiSummary: form.summary.trim(),
+            rawNotes: form.notes.trim(),
+          });
+          toast.success("Interaction updated");
+          setDraft((current) => (unchanged(current, form) ? null : current));
+          await load(form.id);
+        },
+      });
     });
   }
 
@@ -194,7 +208,6 @@ export function InteractionDetailSheet({
         await resummarizeInteraction(detail.id);
         toast.success("Summary refreshed");
         await load(detail.id);
-        router.refresh();
       } catch (err) {
         toast.error(
           friendlyError(err, "Couldn’t summarize those notes — try again?")
@@ -211,7 +224,6 @@ export function InteractionDetailSheet({
         await deleteInteraction(detail.id);
         toast.success("Interaction deleted");
         close();
-        router.refresh();
       } catch (err) {
         toast.error(friendlyError(err, TOAST_COPY.deleteFailed));
       }
@@ -219,22 +231,24 @@ export function InteractionDetailSheet({
   }
 
   function toggleItem(id: string) {
-    setChecked((prev) => new Set(prev).add(id));
-    start(async () => {
-      try {
+    // Outside `start`, or React would hold the check back until the save is done.
+    const saving = runEdit({
+      key: `action-item:${id}`,
+      failure: "Couldn’t update that action item — try again?",
+      save: async () => {
+        setChecked((prev) => new Set(prev).add(id));
+        // The reminder that came with it, if any, is done too.
+        endReminderSaves("any");
         await setActionItemStatus(id, "done");
-        router.refresh();
-      } catch (err) {
+      },
+      onFailure: () =>
         setChecked((prev) => {
           const next = new Set(prev);
           next.delete(id);
           return next;
-        });
-        toast.error(
-          friendlyError(err, "Couldn’t update that action item — try again?")
-        );
-      }
+        }),
     });
+    start(async () => void (await saving));
   }
 
   // Read off the spec at the point of use: binding a lookup's result to a capitalized
@@ -321,7 +335,7 @@ export function InteractionDetailSheet({
           </div>
         ) : !detail ? (
           <div className="flex-1" />
-        ) : editing ? (
+        ) : form ? (
           <div className="flex-1 space-y-4 overflow-y-auto px-4 pb-2">
             <div className="space-y-2">
               <Label id="interaction-edit-type-label">Type</Label>
@@ -332,13 +346,13 @@ export function InteractionDetailSheet({
               >
                 {SELECTABLE_INTERACTION_TYPES.map((t) => {
                   const fam = interactionFamilySpec(t.value);
-                  const on = t.value === formType;
+                  const on = t.value === form.type;
                   return (
                     <button
                       key={t.value}
                       type="button"
                       aria-pressed={on}
-                      onClick={() => setFormType(t.value)}
+                      onClick={() => setDraft({ ...form, type: t.value })}
                       className={cn(
                         "flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-xs transition-colors",
                         on
@@ -361,19 +375,19 @@ export function InteractionDetailSheet({
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-interaction-date">Date</Label>
-              <Input
+              <DatePickerButton
                 id="edit-interaction-date"
-                type="date"
-                value={formDate}
-                onChange={(e) => setFormDate(e.target.value)}
+                className="w-full justify-start font-normal"
+                value={form.date || null}
+                onSelect={(date) => setDraft({ ...form, date })}
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-interaction-summary">Summary</Label>
               <Input
                 id="edit-interaction-summary"
-                value={formSummary}
-                onChange={(e) => setFormSummary(e.target.value)}
+                value={form.summary}
+                onChange={(e) => setDraft({ ...form, summary: e.target.value })}
               />
             </div>
             <div className="space-y-2">
@@ -381,8 +395,8 @@ export function InteractionDetailSheet({
               <Textarea
                 id="edit-interaction-notes"
                 rows={8}
-                value={formNotes}
-                onChange={(e) => setFormNotes(e.target.value)}
+                value={form.notes}
+                onChange={(e) => setDraft({ ...form, notes: e.target.value })}
               />
             </div>
           </div>
@@ -553,7 +567,7 @@ export function InteractionDetailSheet({
                   size="sm"
                   variant="ghost"
                   disabled={pending}
-                  onClick={() => setEditingId(null)}
+                  onClick={() => setDraft(null)}
                 >
                   Cancel
                 </Button>

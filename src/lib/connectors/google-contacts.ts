@@ -27,7 +27,8 @@
  * 2. **Sending `syncToken` with parameters the first fetch used.** The People API rejects a
  *    `syncToken` combined with `sortOrder` (400 FAILED_PRECONDITION). Anything that shapes
  *    the first full read belongs to that read alone.
- * 3. **Treating a 410 as a failure.** An expired `syncToken` is a normal lifecycle event —
+ * 3. **Treating an expired token as a failure.** The People API answers one with a 400 whose
+ *    reason is `EXPIRED_SYNC_TOKEN` (Calendar uses 410). It is a normal lifecycle event —
  *    Google expires them on its own schedule, and the docs say roughly seven days. It means
  *    "start over", not "this connection is broken"; counting it as a failure would walk a
  *    healthy connection up the backoff ladder and eventually disarm it.
@@ -61,7 +62,7 @@ const PAGE_SIZE = 1000;
 /** Raised for an expired `syncToken`. Callers must reset the cursor, NOT count a failure. */
 export class PeopleSyncTokenExpiredError extends Error {
   constructor() {
-    super("Google People syncToken expired (410) — full resync required");
+    super("Google People syncToken expired — full resync required");
     this.name = "PeopleSyncTokenExpiredError";
   }
 }
@@ -195,6 +196,8 @@ export async function fetchContactsPage(
   if (res.status === 410) throw new PeopleSyncTokenExpiredError();
   if (!res.ok) {
     const body = await res.text().catch(() => "");
+    // The caller starts over on this error, so only when there is a token to drop.
+    if (cursor?.syncToken && /EXPIRED_SYNC_TOKEN|sync token is expired/i.test(body)) throw new PeopleSyncTokenExpiredError();
     throw new Error(`Google People ${res.status}: ${body.slice(0, 200)}`);
   }
 

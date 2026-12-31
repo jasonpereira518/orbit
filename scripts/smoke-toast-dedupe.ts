@@ -20,6 +20,7 @@ g.localStorage = {
   removeItem: (k: string) => void store.delete(k),
 };
 g.window = { addEventListener() {}, removeEventListener() {} };
+g.document = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
 
 import { toast as sonnerToast } from "sonner";
 import { toast } from "../src/lib/toast";

@@ -71,6 +71,7 @@ async function main() {
   const forcedRes = await generateContactFollowUpDraft(CASE_USER, contactId, [], { purpose: given });
   check("a given purpose is used verbatim in the prompt", forced.system.includes(`The purpose of this message is: ${given}. Use it as given.`));
   check("a given purpose is returned exactly", forcedRes.purpose === given, forcedRes.purpose);
+  check("with the writing examples switched off, nothing is said to be used", forcedRes.voice === null, JSON.stringify(forcedRes.voice));
 
   // The channel comes from the user's words, then the history, when the caller names none.
   const asked = await only(() => generateContactFollowUpDraft(CASE_USER, contactId, [], { intent: "Email her about the London office" }));

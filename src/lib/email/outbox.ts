@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
-import { getDb, rowsOf } from "@/db";
+import { getDb, isUniqueViolation, rowsOf } from "@/db";
 import {
   emailSends,
   gmailConnections,
@@ -30,6 +30,7 @@ import { normalizeRecipients } from "@/lib/email/recipients";
 import { countEmailRecipientsToday, resolveSender, type MailboxId } from "@/lib/email/sender";
 import { getEntitlements } from "@/lib/entitlements";
 import { markOutlookNeedsReauth } from "@/lib/outlook";
+import { keepFingerprint } from "@/lib/own-words-store";
 import { consumeBucket, isRateLimitedError, RATE_LIMITS } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
 import { track } from "@/lib/product-events";
@@ -46,7 +47,9 @@ import { eventId } from "@/lib/product-event-ids";
  *   2. Every settle write is guarded on `claimed_by`, so a dispatcher whose lease lapsed
  *      mid-send cannot overwrite the one that re-claimed the row.
  *   3. A retry of a send that may have reached the provider looks for its fixed Message-ID
- *      in Sent before sending again, and gives up rather than guess when it can't look.
+ *      in Sent before sending again, and gives up rather than guess when it can't look. An
+ *      attempt that never settled is one of those: its function may have died after the
+ *      provider took the email.
  */
 
 export type EnqueueRefusal =
@@ -107,6 +110,8 @@ export type EnqueueInput = {
   inReplyToSendId?: string | null;
   /** Skip the lookup when the caller already knows (e.g. a contact-page send). */
   contactIds?: string[];
+  /** The person it was written to, for the lookup above. Checked there to be this user's. */
+  aboutContactId?: string | null;
   /**
    * False when the caller already charged the burst bucket for a whole batch (recruiter
    * sends): a batch the person approved at once is one action, not twenty. The daily cap
@@ -122,6 +127,8 @@ export type EnqueueInput = {
   attachments?: EmailAttachmentRef[];
   /** Send at this time instead of after `delayMs` (a scheduled send, P4). */
   sendAt?: Date;
+  /** Whether the body is in the person's own words, as `wroteThis` says it. Omitted = not known to be. */
+  ownWords?: boolean | null;
 };
 
 export type EnqueueResult =
@@ -129,11 +136,6 @@ export type EnqueueResult =
   | { ok: false; reason: EnqueueRefusal; message: string };
 
 const refuse = (reason: EnqueueRefusal): EnqueueResult => ({ ok: false, reason, message: ENQUEUE_COPY[reason] });
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } } | null;
-  return e?.code === "23505" || e?.cause?.code === "23505";
-}
 
 function cleanSubject(subject: string): string {
   const one = subject.replace(/\s+/g, " ").trim();
@@ -171,7 +173,8 @@ export async function enqueueEmail(userId: string, input: EnqueueInput): Promise
   const [ent, used] = await Promise.all([getEntitlements(userId), countEmailRecipientsToday(userId)]);
   if (used + recipients.all.length > EMAIL_RECIPIENT_DAILY_CAP[ent.plan]) return refuse("cap_reached");
 
-  const contactIds = input.contactIds ?? (await resolveRecipientContacts(userId, recipients.all));
+  const about = input.aboutContactId ? { contactId: input.aboutContactId, to: recipients.to } : undefined;
+  const contactIds = input.contactIds ?? (await resolveRecipientContacts(userId, recipients.all, about));
   const db = await getDb();
   try {
     const [row] = await db
@@ -198,6 +201,7 @@ export async function enqueueEmail(userId: string, input: EnqueueInput): Promise
         providerThreadId: input.threadId ?? null,
         inReplyToRfcId: input.inReplyToRfcId ?? null,
         inReplyToSendId: input.inReplyToSendId ?? null,
+        ownWords: input.ownWords ?? null,
       })
       .returning(); // bare: a field selector breaks over the Db union
     return { ok: true, id: row.id, sendAt: row.sendAt, to: recipients.to, provider: sender.provider };
@@ -218,23 +222,38 @@ export async function chargeEmailBurst(userId: string): Promise<EnqueueResult | 
   }
 }
 
-/** Undo. Only a row nobody has claimed yet can be canceled. */
+export type CancelResult = "canceled" | "maybe_sent" | "already_sent" | "not_found";
+
+/**
+ * Undo. Only a row nobody has claimed yet can be canceled. `maybe_sent` is a row whose earlier
+ * attempt may have reached them: it stops, but nothing may say that nothing went out. `forEdit`
+ * leaves such a row alone, because its text sent again would be a second copy.
+ */
 export async function cancelEmailSend(
   userId: string,
-  id: string
-): Promise<"canceled" | "already_sent" | "not_found"> {
+  id: string,
+  opts: { forEdit?: boolean } = {}
+): Promise<CancelResult> {
   const db = await getDb();
   const canceled = await db
     .update(emailSends)
     .set({ status: "canceled", updatedAt: new Date() })
-    .where(and(eq(emailSends.id, id), eq(emailSends.userId, userId), eq(emailSends.status, "queued")))
+    .where(
+      and(
+        eq(emailSends.id, id),
+        eq(emailSends.userId, userId),
+        eq(emailSends.status, "queued"),
+        opts.forEdit ? sql`${emailSends.failureKind} IS DISTINCT FROM 'ambiguous'` : undefined
+      )
+    )
     .returning();
-  if (canceled.length) return "canceled";
+  if (canceled.length) return canceled[0].failureKind === "ambiguous" ? "maybe_sent" : "canceled";
   const existing = await db.query.emailSends.findFirst({
     where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, failureKind: true },
   });
   if (!existing) return "not_found";
+  if (existing.failureKind === "ambiguous") return "maybe_sent";
   // Idempotent: a second cancel (Undo after Edit already took it off the schedule) is not "sent".
   return existing.status === "canceled" ? "canceled" : "already_sent";
 }
@@ -264,6 +283,8 @@ export type DispatchOutcome = "sent" | "retry" | "failed" | "not_due" | "not_cla
 export async function dispatchEmailSend(id: string, opts: { worker?: string } = {}): Promise<DispatchOutcome> {
   const db = await getDb();
   const worker = opts.worker ?? randomUUID();
+  // SET reads the row as it was, so `status` in the CASE is what it was claimed from: `sending`
+  // is an attempt that never settled. This is the only place that still knows.
   const claimed = rowsOf<{ id: string }>(
     await db.execute(sql`
       UPDATE email_sends
@@ -271,6 +292,7 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
              claimed_by = ${worker}::uuid,
              lease_until = now() + (${EMAIL_LEASE_SECONDS}::double precision * interval '1 second'),
              attempts = attempts + 1,
+             failure_kind = CASE WHEN status = 'sending' THEN 'ambiguous' ELSE failure_kind END,
              updated_at = now()
        WHERE id = ${id}::uuid
          AND send_at <= now()
@@ -298,6 +320,11 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
     if (prior && prior !== "unknown") return settleSent(send, worker, prior);
     if (prior === "unknown" && send.failureKind === "ambiguous") {
       return settleFailed(send, worker, "ambiguous", "May have sent — no read access to check Sent");
+    }
+    // Past the limit only when earlier attempts never settled: each one took its function down
+    // with it. Trying again would do the same, on every run, ahead of everyone else's mail.
+    if (send.attempts > MAX_EMAIL_ATTEMPTS) {
+      return settleFailed(send, worker, "exhausted", "Every attempt was cut off");
     }
   }
 
@@ -353,6 +380,12 @@ async function settleSent(send: EmailSendRecord, worker: string, result: SendRes
     .returning();
   const done = settled[0];
   if (!done) return "not_claimable";
+  // Only now that it has gone: an undone send never reached anyone.
+  if (!done.ownWords) {
+    await keepFingerprint(done.userId, done.bodyText, done.ownWords === false).catch((err) =>
+      reportError(err, { where: "email.keep-fingerprint", userId: done.userId, level: "warning" })
+    );
+  }
   const hooks = originHooks(done.origin);
   for (const contactId of done.contactIds) {
     // Logged at send time, never at enqueue: an undone send is not a touch.
@@ -367,6 +400,7 @@ async function settleSent(send: EmailSendRecord, worker: string, result: SendRes
         interactionDate: done.sentAt ?? new Date(),
         rawNotes: done.bodyText,
         aiSummary: `Emailed: ${done.subject}`,
+        ownWords: done.ownWords ?? false,
       },
       { skipRevalidate: true }
     ).catch((err) => reportError(err, { where: "email.log-interaction", userId: done.userId, level: "warning" }));
@@ -468,7 +502,8 @@ export async function hasDueEmailSends(): Promise<boolean> {
 /**
  * The backstop. `after()` dispatches interactive sends; this catches everything it didn't —
  * a recycled function, a retry, a lapsed lease, and (P4) scheduled sends. Runs from the
- * ten-minute ops workflow. Rows go oldest-due first, one at a time, within the budget.
+ * half-hourly tick (`src/lib/schedules.ts`). Rows go oldest-due first, one at a time, within
+ * the budget.
  */
 export async function drainEmailSends(opts: { budgetMs: number; max: number }) {
   const db = await getDb();

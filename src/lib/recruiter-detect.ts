@@ -7,6 +7,7 @@
  * knows about Gmail's or Graph's wire shapes — it only reads generic from/subject/snippet
  * strings, which both providers' scan processors normalize their headers into first.
  */
+import { publicEmailDomain } from "@/lib/closeness-evidence";
 import { nameFromEmail } from "@/lib/names/from-identifier";
 import { formatPersonName } from "@/lib/names/parse";
 
@@ -64,7 +65,7 @@ export function firmFromEmail(email: string): string | null {
   let i = labels.length - 2;
   if (i > 0 && labels[labels.length - 1].length === 2 && SECOND_LEVEL_LABELS.has(labels[i])) i -= 1;
   const base = labels[i];
-  if (!base || FREE_MAIL_LABELS.has(base)) return null;
+  if (!base || FREE_MAIL_LABELS.has(base) || publicEmailDomain(labels.join("."))) return null;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 
@@ -107,14 +108,18 @@ export function isRealHumanName(name: string | null | undefined): { valid: boole
     }
   }
 
-  // Must consist of at least two words (First and Last name)
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length < 2) {
+  // At least two words (first and last name), not counting initials ("Sarah J. Miller"), titles
+  // or suffixes.
+  const words = trimmed
+    .replace(/^((dr|mr|mrs|ms|mx|prof)\.? )+/i, "")
+    .replace(/,? (jr|sr|ii|iii|iv)\.?$/i, "")
+    .split(" ")
+    .filter((t) => !/^(\p{L}|(\p{L}\.)+)$/u.test(t));
+  if (words.length < 2) {
     return { valid: false, reason: "Requires at least a first and last name" };
   }
 
-  // Each token must have at least one valid letter character
-  if (!tokens.every((t) => /^[\p{L}'-]+$/u.test(t) && t.length >= 2)) {
+  if (!words.every((t) => /^[\p{L}'’-]{2,}$/u.test(t))) {
     return { valid: false, reason: "Tokens must be valid alphabetic name parts of at least 2 characters" };
   }
 

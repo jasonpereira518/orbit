@@ -22,7 +22,7 @@ export function MeetingNotesEditor({ sessionId, initial }: { sessionId: string; 
     const res = await saveMeetingNotes(sessionId, value);
     if (!res.ok) {
       setStatus("idle");
-      toast.error(res.error);
+      toast.failure(res);
       return;
     }
     saved.current = value;

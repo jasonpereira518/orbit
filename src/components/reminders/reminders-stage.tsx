@@ -64,6 +64,7 @@ import { UserFacingError } from "@/lib/errors";
 import { isQueuedOffline } from "@/lib/offline-queue-store";
 import { runToastAction } from "@/lib/toast";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
+import { PageHeader } from "@/components/layout/page-header";
 import type { TriageCommand } from "@/lib/triage-keys";
 import { cn } from "@/lib/utils";
 
@@ -427,6 +428,7 @@ export function RemindersStage({
           refresh,
           undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
           offline: { kind: "reminder.done", args: [id], subject: id },
+          afterRetry: () => emitTourEvent("reminder.done"),
         });
         refresh();
         if (res !== undefined) emitTourEvent("reminder.done");
@@ -445,6 +447,7 @@ export function RemindersStage({
         failure: "Couldn’t reopen that — try again?",
         refresh,
         undo: (snap) => (snap ? () => markReminderDone(id) : null),
+        replaces: [id],
       });
       refresh();
       return res !== undefined;
@@ -478,6 +481,7 @@ export function RemindersStage({
           refresh,
           undo: (snap) => (snap ? () => restoreReminderAction(snap) : null),
           undone: "Reminder restored",
+          replaces: [id],
         });
         refresh();
         return res !== undefined;
@@ -498,6 +502,7 @@ export function RemindersStage({
         failure: "Couldn’t update those — try again?",
         refresh,
         undo: (v) => (v.count > 0 ? () => undoBulkReminderAction(v.snapshot) : null),
+        replaces: ids,
       });
       setBusy(false);
       refresh();
@@ -527,6 +532,8 @@ export function RemindersStage({
       failure: "Couldn’t snooze those — try again?",
       refresh,
       undo: (v) => (v.count > 0 ? () => undoSnoozeOverdueFromNotes(v.undoToken) : null),
+      // The server picks them, and not all of them are loaded here.
+      replaces: "any",
     }).finally(() => {
       setBusy(false);
       refresh();
@@ -697,13 +704,12 @@ export function RemindersStage({
 
   return (
     <div ref={stageRef} data-fill-route className="flex min-h-0 flex-1 flex-col gap-4">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {/* Calendar sync lives at the foot of the rail now, with its status. */}
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">Reminders</h1>
-        <div className="flex items-center gap-1">
-          <RemindersShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />
-        </div>
-      </header>
+      {/* Calendar sync lives at the foot of the rail now, with its status. */}
+      <PageHeader
+        className="shrink-0"
+        title="Reminders"
+        actions={<RemindersShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />}
+      />
 
       <div className="flex min-h-0 flex-1 gap-4 xl:gap-5">
         <aside className="hidden w-52 shrink-0 overflow-y-auto overscroll-contain pb-4 lg:block">

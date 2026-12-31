@@ -13,6 +13,8 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { aiSuggestions, contactCareerMoves, contacts, interactions } from "../src/db/schema";
 import type { IncomingExperience } from "../src/lib/contact-profile";
+import { employerKey } from "../src/lib/company-family";
+import { diffPageAgainstContact } from "../src/lib/extension/resolve";
 import { isLoggedTouch } from "../src/lib/interaction-provenance";
 import {
   detectJobChanges,
@@ -54,6 +56,9 @@ function snap(organization: string, extra: Partial<SnapshotRole> = {}): Snapshot
   return { organization, title: "PM", startYear: 2020, startMonth: 1, isCurrent: true, ...extra };
 }
 
+const pageDiff = (page: { company: string }, saved: { company: string }) =>
+  diffPageAgainstContact(page as Parameters<typeof diffPageAgainstContact>[0], { title: null, location: null, ...saved });
+
 function baseline(roles: SnapshotRole[], recentlyLeft: string[] = []): JobBaseline {
   return { hasBaseline: true, roles, recentlyLeft: new Set(recentlyLeft) };
 }
@@ -80,12 +85,41 @@ function detection() {
   const banks = detectJobChanges(baseline([snap("Bank of America")]), [role("Bank of Montreal", { startYear: 2026 })]);
   check("Bank of America → Bank of Montreal IS a move", banks.length === 1 && banks[0]?.kind === "joined", JSON.stringify(banks));
 
+  for (const [mine, web] of [["Ramp", "Ramp, Inc."], ["Acme Corp", "Acme"], ["Retool Inc", "Retool"], ["Hooli LLC", "Hooli, L.L.C."], ["a16z", "Andreessen Horowitz"], ["YC", "Y Combinator"], ["Canva", "Canva Pty Ltd"], ["Klarna AB", "Klarna"], ["Danone S.A.", "Danone"], ["楽天", "楽天株式会社"], ["Яндекс", "ООО Яндекс"]]) {
+    const same = detectJobChanges(baseline([snap(mine)]), [role(web, { startYear: null })]);
+    check(`${mine} → ${web} is the same employer`, same.length === 0, JSON.stringify(same));
+    check(`  and the extension does not call it a change`, pageDiff({ company: web }, { company: mine }).length === 0, JSON.stringify(pageDiff({ company: web }, { company: mine })));
+  }
+  const bain = detectJobChanges(baseline([snap("Bain & Company")]), [role("Bain Capital", { startYear: 2026 })]);
+  check("Bain & Company → Bain Capital IS a move", bain[0]?.kind === "joined", JSON.stringify(bain));
+  check("the extension still reports a real change", pageDiff({ company: "Ramp" }, { company: "Stripe" })[0]?.to === "Ramp");
+  check("a dash or a blank names no employer", employerKey("-") === "" && employerKey("  ") === "");
+  check("  and one between names with no Latin letters", pageDiff({ company: "楽天" }, { company: "東芝" }).length === 1);
+
   const promo = detectJobChanges(baseline([snap("Stripe", { title: "PM" })]), [role("Stripe, Inc.", { title: "Senior PM" })]);
   check("a new title at the same employer is a title change", promo.length === 1 && promo[0]?.kind === "title_change", JSON.stringify(promo));
   check(
     "…and the same title spelled differently is not",
     detectJobChanges(baseline([snap("Stripe", { title: "Sr. PM" })]), [role("Stripe", { title: "sr pm" })]).length === 0
   );
+
+  const titled = (stored: string[], now: string[]) =>
+    detectJobChanges(baseline(stored.map((title) => snap("Stripe", { title }))), now.map((title) => role("Stripe", { title })));
+  check("two titles held at once, found again, are no change", titled(["Co-Founder", "CEO"], ["Co-Founder", "CEO"]).length === 0, JSON.stringify(titled(["Co-Founder", "CEO"], ["Co-Founder", "CEO"])));
+  check("  whichever is listed first", titled(["CEO", "Co-Founder"], ["Co-Founder", "CEO"]).length === 0);
+  const swapped = titled(["Co-Founder", "CEO"], ["Co-Founder", "Chairman"]);
+  check("  and a new one is a change from the one it replaced", swapped.length === 1 && swapped[0]?.fromTitle === "CEO", JSON.stringify(swapped));
+  const found = (startYear: number | null) => detectJobChanges(baseline([snap("Tidal", { title: "Co-Founder" })]), [role("Tidal", { title: "Co-Founder" }), role("Tidal", { title: "CEO", startYear, startMonth: 9 })], new Date(2026, 9, 7));
+  check("a second title found beside the one they still hold is no news", found(null).length === 0 && found(2023).length === 0, JSON.stringify(found(2023)));
+  check("  unless it has just begun", found(2026)[0]?.kind === "title_change");
+  const untitled = detectJobChanges(baseline([snap("Stripe"), snap("Stripe", { title: null })]), [role("Stripe", { title: "Director of Product" })]);
+  check("a role saved with no title hides no promotion", untitled.length === 1 && untitled[0]?.fromTitle === "PM", JSON.stringify(untitled));
+  for (const [mine, web] of [["PM", "Product Manager"], ["Senior PM", "Sr. Product Manager"], ["VP of Engineering", "Vice President, Engineering"], ["CEO", "Chief Executive Officer"], ["Cofounder & CTO", "Co-Founder and Chief Technology Officer"]]) {
+    check(`${mine} and ${web} are one title`, titled([mine], [web]).length === 0 && titled([web], [mine]).length === 0, JSON.stringify(titled([mine], [web])));
+  }
+  for (const [was, is] of [["Product Manager", "Program Manager"], ["VP of Sales", "SVP of Sales"], ["PM", "Director of Product"]]) {
+    check(`${was} to ${is} is a change`, titled([was], [is]).length === 1);
+  }
 
   const first = detectJobChanges({ hasBaseline: false, roles: [], recentlyLeft: new Set() }, [role("Ramp")]);
   check("a first-ever capture is not a move", first.length === 0);
@@ -210,6 +244,32 @@ async function recording() {
     .where(and(eq(aiSuggestions.userId, USER), eq(aiSuggestions.suggestionType, JOB_CHANGE_SUGGESTION_TYPE)));
   check("a move found years late is still logged", lateLog.length === 1);
   check("…but not offered as a congratulations", lateNudge.length === 1, String(lateNudge.length));
+
+  // A board seat on top of the day job: news, but not where they work.
+  const [advisor] = await db
+    .insert(contacts)
+    .values({ userId: USER, fullName: "Side Role", linkedinUrl: "https://www.linkedin.com/in/side-role", company: "Stripe", title: "PM" })
+    .returning();
+  const started = { startYear: now.getFullYear(), startMonth: now.getMonth() + 1 };
+  const dayJob = role("Stripe", { title: "PM" });
+  const jobOf = async () => {
+    const row = await db.query.contacts.findFirst({ where: eq(contacts.id, advisor!.id) });
+    return `${row?.title} at ${row?.company}`;
+  };
+  await researchContactWorkHistory(USER, advisor!.id, { researcher: answer([role("Tiny Startup", { title: "Advisor", ...started }), dayJob]), now });
+  const sideLog = await db.select().from(contactCareerMoves).where(eq(contactCareerMoves.contactId, advisor!.id));
+  check("a role taken on alongside the main job is logged", sideLog.length === 1 && sideLog[0]?.toOrg === "Tiny Startup", JSON.stringify(sideLog));
+  check("…and leaves the main job where it was", (await jobOf()) === "PM at Stripe", await jobOf());
+  const sideOpener = await recentMoveAsFieldChanges(USER, advisor!.id);
+  check("…so the extension does not congratulate them on changing company", sideOpener.length === 0, JSON.stringify(sideOpener));
+  await researchContactWorkHistory(USER, advisor!.id, { researcher: answer([role("Tiny Startup", { title: "Board Member", ...started }), dayJob]), now, force: true });
+  check("…as does a new title at the side role", (await jobOf()) === "PM at Stripe", await jobOf());
+  await researchContactWorkHistory(USER, advisor!.id, {
+    researcher: answer([role("Tiny Startup", { title: "Board Member", ...started }), role("Stripe", { title: "Director" })]),
+    now,
+    force: true,
+  });
+  check("…while a promotion at the main job still shows", (await jobOf()) === "Director at Stripe", await jobOf());
 
   // No baseline at all: the first history fills title/company without calling it a move.
   const [blank] = await db

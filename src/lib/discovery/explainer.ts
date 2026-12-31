@@ -33,12 +33,17 @@ export function synthesizeExplanation(input: ExplainerInput): ExplainerOutput {
 
   const candidateRoleDesc = [candidate.title, candidate.company].filter(Boolean).join(" at ");
 
+  // Two people who were in the same place may never have met: only a known overlap is "warm".
+  const warm = introPath?.introFeasibility === "high";
+
   // 1. Determine Primary Hook
   let primaryWhy = "";
   if (introPath && matchedProjects.length > 0) {
-    primaryWhy = `${candidateRoleDesc || candidate.fullName} aligns with your project "${matchedProjects[0].projectTitle}"; warm intro available via ${introPath.introducerName}.`;
+    primaryWhy = `${candidateRoleDesc || candidate.fullName} aligns with your project "${matchedProjects[0].projectTitle}"; ${warm ? `warm intro available via ${introPath.introducerName}` : `${introPath.introducerName} may know them`}.`;
   } else if (introPath) {
-    primaryWhy = `Warm introduction available via ${introPath.introducerName} (${introPath.relationshipContext}).`;
+    primaryWhy = warm
+      ? `Warm introduction available via ${introPath.introducerName} (${introPath.relationshipContext}).`
+      : `${introPath.introducerName} may know them (${introPath.relationshipContext}).`;
   } else if (eventOverlap && eventOverlap.upcomingSharedEvent) {
     primaryWhy = `Both attending upcoming "${eventOverlap.upcomingSharedEvent}".`;
   } else if (eventOverlap && eventOverlap.coAttendedCount > 0) {
@@ -62,8 +67,8 @@ export function synthesizeExplanation(input: ExplainerInput): ExplainerOutput {
 
   // 3. Formulate Suggested Opener
   let suggestedOpener = "";
-  if (introPath) {
-    suggestedOpener = `Mentioned by ${introPath.introducerName} — saw your work on ${candidate.company || "projects"} and would love to connect.`;
+  if (introPath && warm) {
+    suggestedOpener = `I think we both know ${introPath.introducerName}. Saw your work${candidate.company ? ` at ${candidate.company}` : ""} and would love to connect.`;
   } else if (eventOverlap && eventOverlap.upcomingSharedEvent) {
     suggestedOpener = `Looking forward to ${eventOverlap.upcomingSharedEvent}! Saw you'll be there and would love to say hello.`;
   } else if (eventOverlap && eventOverlap.sharedEventNames.length > 0) {

@@ -45,6 +45,7 @@ import {
   snoozeReminderAction,
   undoBulkReminderAction,
   undoClearContactFollowUpAction,
+  undoFollowUpTouchAction,
   unsnoozeReminderAction,
   updateReminder,
   updateReminderList,
@@ -266,6 +267,27 @@ async function main() {
   const restored = await restoreReminderAction(deleted!);
   check("restoreReminderAction: well-formed snapshot restores", restored.restored === true, restored);
 
+  // Deleting a contact's follow-up also clears their clock, and the undo carries it back through
+  // the same checks: an extra field here used to be enough to refuse the whole undo.
+  {
+    const due = new Date("2027-01-15T12:00:00.000Z");
+    const [dana] = await db.insert(contacts).values({ userId: USER, fullName: "Dana Booked", nextFollowUpAt: due, followUpStatus: "pending" }).returning();
+    const [own] = await db.insert(reminders).values({ userId: USER, contactId: dana.id, title: "Follow up with Dana", dueDate: due, status: "pending" }).returning();
+    const clock = async () => (await db.query.contacts.findFirst({ where: eq(contacts.id, dana.id) }))?.nextFollowUpAt?.toISOString() ?? null;
+    const gone = await deleteReminderAction(own.id);
+    check("deleteReminderAction: a contact's follow-up clears their clock", (await clock()) === null, await clock());
+    await malformed("restoreReminderAction(clearedFollowUp: bad date)", "undo", () =>
+      restoreReminderAction({ ...gone!, clearedFollowUp: { contactId: dana.id, previousNextFollowUpAt: "soon", previousFollowUpStatus: "pending" } } as never));
+    const back = await restoreReminderAction(gone!);
+    check("restoreReminderAction: puts the clock back", back.restored === true && (await clock()) === due.toISOString(), await clock());
+    const bulk = await bulkReminderAction([own.id], { op: "delete" });
+    check("bulkReminderAction(delete): clears the clock too", (await clock()) === null, await clock());
+    if (bulk.ok) await undoBulkReminderAction(bulk.value.snapshot);
+    check("undoBulkReminderAction(delete): puts the clock back", (await clock()) === due.toISOString(), await clock());
+    await db.delete(contacts).where(eq(contacts.id, dana.id));
+    await db.delete(reminders).where(eq(reminders.id, own.id));
+  }
+
   // ── bulkReminderAction → undoBulkReminderAction ──
   const second = await createReminder({ title: "Second one" });
   await malformed("bulkReminderAction(ids: string)", "result", () =>
@@ -317,9 +339,13 @@ async function main() {
     completeFollowUpWithTouch(contact.id, { channel: "carrier_pigeon" } as never));
   await malformed("completeFollowUpWithTouch(notes: 1 MB)", "throws", () =>
     completeFollowUpWithTouch(contact.id, { channel: "note", notes: huge(1_000_000) }));
+  await malformed("completeFollowUpWithTouch(written without aiBody)", "throws", () =>
+    completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Hi", written: {} } as never));
   await malformed("completeFollowUpWithTouch(options: string)", "throws", () =>
     completeFollowUpWithTouch(contact.id, "email" as never));
-  const touched = await completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Sent the deck" });
+  await malformed("completeFollowUpWithTouch(contactId: not a uuid)", "throws", () =>
+    completeFollowUpWithTouch("not-a-uuid", { channel: "note" }));
+  const touched = await completeFollowUpWithTouch(contact.id, { channel: "email", notes: "Sent the deck", written: { aiBody: null, handed: false } });
   const logged = await db
     .select({ id: interactions.id })
     .from(interactions)
@@ -330,6 +356,28 @@ async function main() {
   });
   const noOptions = await completeFollowUpWithTouch(contact.id);
   check("completeFollowUpWithTouch: no options still works (defaults to a note)", noOptions.ok === true, noOptions);
+
+  // ── undoFollowUpTouchAction ──
+  const snap = touched.snapshot;
+  await malformed("undoFollowUpTouchAction(extra key)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, userId: "x" } as never));
+  await malformed("undoFollowUpTouchAction(extra key in cleared)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, userId: "x" } } as never));
+  await malformed("undoFollowUpTouchAction(interactionId: not a uuid)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, interactionId: "not-a-uuid" }));
+  await malformed("undoFollowUpTouchAction(cleared.contactId: not a uuid)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, contactId: "not-a-uuid" } }));
+  await malformed("undoFollowUpTouchAction(previousLastInteractionAt: bad date)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, previousLastInteractionAt: "soon" }));
+  await malformed("undoFollowUpTouchAction(201 card ids)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, reachedOut: { ...snap.reachedOut, recommendationIds: Array(201).fill(contact.id) } }));
+  await malformed("undoFollowUpTouchAction(reachedOut missing)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, reachedOut: undefined } as never));
+  await malformed("undoFollowUpTouchAction(a status the app never writes)", "undo", () =>
+    undoFollowUpTouchAction({ ...snap, cleared: { ...snap.cleared, previousFollowUpStatus: "exploded" } }));
+  const untouched = await undoFollowUpTouchAction(snap);
+  const left = await db.select({ id: interactions.id }).from(interactions).where(eq(interactions.id, snap.interactionId));
+  check("undoFollowUpTouchAction: well-formed snapshot restores", untouched.restored === true && left.length === 0, untouched);
 
   console.error = realError;
   console.warn = realWarn;
