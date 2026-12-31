@@ -190,6 +190,10 @@ async function counted() {
   await db.insert(userErrors).values(row(NOBODY, "nobodys", HOUR, { codes: [`nobodys-${tag}`], page: null, words: null }));
   const nobodys = await detailsOf(`nobodys-${tag}`);
   t.check("one nobody is known for: no people, not the admin's, no page or words", nobodys?.times === 1 && nobodys.people === 0 && nobodys.yours === 0 && nobodys.page === null && nobodys.words === null, JSON.stringify(nobodys));
+
+  await db.insert(userErrors).values(row(ADMIN, "unknown page", HOUR, { codes: [`unknown-${tag}`], page: "/unknown" }));
+  const unknown = await detailsOf(`unknown-${tag}`);
+  t.check("a page Orbit has no pattern for is left out", unknown?.times === 1 && unknown.page === null, JSON.stringify(unknown));
 }
 
 async function whichRow() {

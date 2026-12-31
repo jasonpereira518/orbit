@@ -9,7 +9,7 @@
  */
 import { downloaded } from "@/lib/async";
 import { isOffline } from "@/lib/connectivity-store";
-import { takeRef } from "@/lib/error-ref";
+import { takeRef, takeThrown } from "@/lib/error-ref";
 import {
   DATABASE_OUTAGE_MESSAGE,
   OFFLINE_MESSAGE,
@@ -28,6 +28,8 @@ export type Problem = {
   /** The caller's own second line. When given, `words` is not split. */
   detail?: string;
   ref?: string | null;
+  /** What was thrown, for an admin's Details. Left out, it is what `friendlyError` held for these words. Never sent. */
+  thrown?: string | null;
   /** The caller's own button. */
   fix?: { label: string; onPress: (event?: unknown) => void };
   /** Do it again: resolves when it worked, rejects when it didn't. */
@@ -159,7 +161,7 @@ const sendToJason: typeof tellJason = async (problem) => {
 
 export function createErrorCard(problem: Problem, send: typeof tellJason = sendToJason): ErrorCard {
   // What the card is about now. A retry can fail a different way, which replaces it.
-  let subject = withoutCode(problem);
+  let subject = withoutCode({ ...problem, thrown: problem.thrown ?? takeThrown(problem.words) });
   let view = firstView(subject);
   const listeners = new Set<() => void>();
 
@@ -184,16 +186,17 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
     // Off before comparing, or the same failure with a code on it reads as a new one.
     const { message: words, ref: stored } = splitReference(said);
     const ref = takeRef(said) || stored;
+    const thrown = takeThrown(said);
 
     if (words !== subject.words && words !== TIMEOUT_MESSAGE) {
       // No retry and none of the first failure's own lines: this is news of its own.
-      subject = { words, ref, report: subject.report };
+      subject = { words, ref, thrown, report: subject.report };
       show(firstView(subject));
       return;
     }
 
     // With no new code the first one stays: it still points at the same action.
-    if (ref) subject = { ...subject, ref };
+    subject = { ...subject, ref: ref || subject.ref, thrown };
     const button = tellButton(subject);
     show({
       phase: "still",

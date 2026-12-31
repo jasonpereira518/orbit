@@ -5,6 +5,7 @@
 import { and, desc, eq, gt, max, min, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userErrors } from "@/db/schema";
+import { UNKNOWN_ROUTE } from "@/lib/analytics-routes";
 
 const DAY_MS = 86_400_000;
 /** As long as rows are kept. */
@@ -13,6 +14,7 @@ const DETAILS_DAYS = 30;
 export type ErrorDetails = {
   cause: string;
   place: string;
+  /** Null also for one that has no pattern, as in the admin console: the place says more. */
   page: string | null;
   words: string | null;
   fixable: boolean;
@@ -61,5 +63,6 @@ export async function errorDetails(code: string, viewer: string): Promise<ErrorD
     .where(and(recent, eq(userErrors.problem, problem)));
   // The cleanup may have taken the last of them in between.
   if (!all?.firstAt || !all.lastAt) return null;
-  return { ...shown, ...all, firstAt: all.firstAt.toISOString(), lastAt: all.lastAt.toISOString() };
+  const page = shown.page === UNKNOWN_ROUTE ? null : shown.page;
+  return { ...shown, page, ...all, firstAt: all.firstAt.toISOString(), lastAt: all.lastAt.toISOString() };
 }

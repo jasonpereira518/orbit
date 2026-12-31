@@ -76,8 +76,11 @@ function plant(id: string, exports: Record<string, unknown>) {
 
 /** The code behind a press on Tell Jason, which is downloaded then: does it come? */
 let download: "comes" | "fails" | "hangs" = "comes";
+/** How often the code behind Details, an admin's alone, was asked for. */
+let detailsAsked = 0;
 registerHooks({
   resolve(id, context, next) {
+    if (id === "@/components/admin/error-details") detailsAsked++;
     if (id !== "@/lib/error-card" || download === "comes") return next(id, context);
     if (download === "fails") throw new Error("Loading chunk 7 failed.");
     return { url: "data:text/javascript,await new Promise(() => {})", format: "module", shortCircuit: true };
@@ -99,6 +102,7 @@ const { AppRouterContext } = nodeRequire("next/dist/shared/lib/app-router-contex
 const { PathnameContext } = nodeRequire("next/dist/shared/lib/hooks-client-context.shared-runtime") as typeof import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const { DATABASE_OUTAGE_DIGEST } = nodeRequire("../src/lib/errors") as typeof import("../src/lib/errors");
 const { setFeedbackWidgetMounted, takeFeedbackOpenRequest } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
+const { setAdminViewer } = nodeRequire("../src/lib/admin-viewer") as typeof import("../src/lib/admin-viewer");
 const { openVoice, closeVoice } = nodeRequire("../src/lib/voice/dock-store") as typeof import("../src/lib/voice/dock-store");
 
 let failures = 0;
@@ -575,6 +579,71 @@ async function tellJason() {
   setFeedbackWidgetMounted(false);
 }
 
+async function details() {
+  console.log("Details, for an admin");
+  setFeedbackWidgetMounted(true);
+  const line = () => find("[data-slot=error-details]");
+  const toggle = () => line()?.querySelector("button") ?? null;
+  const says = () => (line()?.textContent ?? "").replace("DetailsOnly admins see this", "");
+  const pressLine = async () => {
+    toggle()!.dispatchEvent(Object.assign(new page.window.Event("click", { bubbles: true, cancelable: true }), { button: 0 }) as unknown as Event);
+    await settle();
+  };
+  const lookups: string[] = [];
+  let reply: () => Response | Promise<Response> = () => Response.json({ found: false });
+  const fail = async (...answers: Answer[]) => {
+    await open(APP, answers.length ? answers : [server(), server()]);
+    await pass(1_000);
+    lookups.length = 0;
+    const rest = g.fetch as (url: string, init?: unknown) => Promise<Response>;
+    g.fetch = async (url: string, init?: unknown) => {
+      if (!String(url).startsWith("/api/admin/")) return rest(url, init);
+      lookups.push(url);
+      return reply();
+    };
+  };
+
+  await fail();
+  const plain = (container as Element).innerHTML;
+  check("nobody else has the line, or downloads its code", line() === null && detailsAsked === 0, { plain, detailsAsked });
+
+  setAdminViewer(true);
+  await skeletonOver();
+  await fail();
+  check("it is under the buttons, closed, and the rest is what it was", (line()?.textContent ?? "") === "DetailsOnly admins see this" && (container as Element).innerHTML.replace(line()!.outerHTML, "") === plain, (container as Element).innerHTML);
+  check("…outside what is read out, and nothing is asked yet", line()?.closest("[role=alert]") === null && line()?.getAttribute("aria-live") === "off" && lookups.length === 0, lookups);
+  await pressLine();
+  check("open, it asks by the digest and says what it hears",
+    lookups.join() === `/api/admin/error-details?code=${DIGEST}` && says() === "No record of this one. The browser says: Error: An error occurred in the Server Components render.Copy", { lookups, says: says() });
+  check("…with no code on screen", !said().includes(DIGEST), said());
+
+  reply = () => new Promise<Response>(() => {});
+  await fail();
+  await pressLine();
+  check("while the answer is out it says so", says() === "Loading…", says());
+  await pass(15_000);
+  check("…but not for good", says().startsWith("Couldn’t load the details. The browser says: Error: "), says());
+
+  await fail(server(DATABASE_OUTAGE_DIGEST));
+  await pressLine();
+  check("in an outage nothing was saved, so nothing is asked", lookups.length === 0 && says().startsWith("No record of this one. "), { lookups, says: says() });
+  for (const [thrown, says_] of [
+    [new TypeError("Failed to fetch"), "No record of this one. The browser says: TypeError: Failed to fetchCopy"],
+    ["boom", "No record of this one. The browser says: boomCopy"],
+    [null, "No record of this oneCopy"],
+    [undefined, "No record of this oneCopy"],
+    [{}, "No record of this oneCopy"],
+  ] as const) {
+    await fail(() => thrown);
+    await pressLine();
+    check(`${thrown instanceof Error ? thrown.name : JSON.stringify(thrown)}: it has only what the browser knows`, lookups.length === 0 && says() === says_, { lookups, says: says() });
+  }
+  setAdminViewer(false);
+  await settle();
+  check("it goes when the admin looks at the app as a user", line() === null, said());
+  setFeedbackWidgetMounted(false);
+}
+
 async function everyBoundary() {
   console.log("every boundary");
   check("the root layout has the screen, or each boundary brings its own copy to every page (12 KB)", readFileSync("src/app/layout.tsx", "utf8").includes("<SharedErrorScreen />"));
@@ -647,6 +716,7 @@ async function main() {
   await heldBack();
   await unchanged();
   await tellJason();
+  await details();
   await everyBoundary();
   unmount();
   check("React has nothing to say about any of it", complaints.length === 0, complaints);

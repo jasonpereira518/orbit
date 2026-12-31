@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { AdminDetails } from "@/components/ui/admin-details";
 import { buttonVariants } from "@/components/ui/button";
 import { downloaded } from "@/lib/async";
 import { getConnectivity, onReconnect, retryConnectionNow, useConnectivity } from "@/lib/connectivity-store";
 import { createExternalStore, type ExternalStore } from "@/lib/create-external-store";
-import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError } from "@/lib/errors";
+import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError, thrownText } from "@/lib/errors";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { useQuietRetry } from "@/lib/quiet-retry";
 import { cn } from "@/lib/utils";
@@ -183,6 +184,15 @@ export function ErrorFallback({
         </Link>
         {canTell && <TellJason showing={showing} digest={error?.digest} hadFocus={tellHadFocus} />}
       </div>
+      {/* No height of its own, or opening it would move the centered screen under the pointer. So
+          it brings the room that a page leaves for the bar at the bottom. */}
+      <AdminDetails
+        // Nothing is saved while the database is down, so there is nothing to ask for.
+        code={(!outage && error?.digest) || null}
+        words={title}
+        thrown={thrownText(error)}
+        className="relative top-4 -mt-4 h-0 items-center self-stretch *:shrink-0 after:h-[calc(var(--orbit-bottom-nav)+5rem)] after:w-px after:shrink-0"
+      />
     </div>
   );
 }

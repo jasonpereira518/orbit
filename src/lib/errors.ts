@@ -3,7 +3,7 @@ import {
   MANAGED_LIMIT_MESSAGES,
   MANAGED_PROVIDER_FAILURE_MESSAGE,
 } from "@/lib/ai-access-copy";
-import { rememberRef, takeRef } from "@/lib/error-ref";
+import { rememberRef, rememberThrown } from "@/lib/error-ref";
 import { saveRefusal } from "@/lib/user-errors/hook";
 
 /**
@@ -578,14 +578,21 @@ export function isNetworkError(err: unknown): boolean {
  * things that override it are the few worth saying more specifically: Orbit's own
  * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout, a database outage.
  *
- * The words never carry a code. One that came with the error is held for them (`error-ref.ts`).
+ * The words never carry a code. One that came with the error is held for them, and so is what was
+ * thrown, for an admin (`error-ref.ts`).
  */
 export function friendlyError(err: unknown, fallback: string): string {
   const { words, ref } = explainFailure(err, fallback);
-  // An error with no code must not leave an earlier one's code waiting under the same words.
-  if (ref) rememberRef(words, ref);
-  else takeRef(words);
+  rememberRef(words, ref ?? null);
+  rememberThrown(words, thrownText(err));
   return words;
+}
+
+/** The error in its own words, for the Details line that only an admin has. The code is never on screen. */
+export function thrownText(err: unknown): string | null {
+  const { message } = splitReference(rawMessage(err));
+  const text = err instanceof Error ? [err.name, message].filter(Boolean).join(": ") : message;
+  return text.slice(0, 500) || null;
 }
 
 function explainFailure(err: unknown, fallback: string): { words: string; ref?: string | null } {

@@ -14,6 +14,7 @@ import {
   TIMEOUT_MESSAGE,
   UserFacingError,
   aiFixFor,
+  friendlyError,
 } from "@/lib/errors";
 import type { TellResult } from "@/lib/tell-jason";
 import { installBrowser } from "@/lib/test-support/external-store-harness";
@@ -466,6 +467,40 @@ describe("Tell Jason", () => {
     const card = createErrorCard({ words: "Couldn’t open that" }, send);
     await Promise.all([card.press(), card.press()]);
     assert.equal(sent.length, 1);
+  });
+});
+
+describe("what was thrown", () => {
+  const boom = () => new TypeError("x is undefined");
+
+  it("comes with the words, for an admin", () => {
+    const card = createErrorCard({ words: friendlyError(boom(), "Couldn’t open that") });
+    assert.equal(card.problem.thrown, "TypeError: x is undefined");
+    assert.equal(createErrorCard({ words: "Couldn’t open that" }).problem.thrown, null);
+  });
+
+  it("is the second failure’s once it fails again", async () => {
+    const { run } = failing(new RangeError("too deep"));
+    const words = friendlyError(boom(), "Couldn’t save that");
+    const card = createErrorCard({ words, ref: "a1b2c3d4", retry: run });
+    await card.press();
+    assert.equal(card.view().phase, "still");
+    assert.equal(card.problem.thrown, "RangeError: too deep");
+    assert.equal(card.problem.ref, "a1b2c3d4");
+  });
+
+  it("is also the second failure’s when that says something else", async () => {
+    const { run } = failing(new UserFacingError("That file is too big"));
+    const card = createErrorCard({ words: friendlyError(boom(), "Couldn’t save that"), retry: run });
+    await card.press();
+    assert.equal(card.problem.words, "That file is too big");
+    assert.equal(card.problem.thrown, "UserFacingError: That file is too big");
+  });
+
+  it("is never sent to Jason", async () => {
+    const { sent, send } = recorder();
+    await createErrorCard({ words: friendlyError(boom(), "Couldn’t open that") }, send).press();
+    assert.deepEqual(sent, [{ words: "Couldn’t open that", ref: null }]);
   });
 });
 

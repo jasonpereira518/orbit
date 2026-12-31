@@ -50,6 +50,7 @@ import { createElement, isValidElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { toast as sonnerToast } from "sonner";
 import { ErrorCardBody, InlineError } from "../src/components/ui/error-card";
+import { setAdminViewer } from "../src/lib/admin-viewer";
 import { createErrorCard, type ErrorCard } from "../src/lib/error-card";
 import { MISSING_AI_API_KEY_MESSAGE, OFFLINE_MESSAGE, UserFacingError, friendlyError } from "../src/lib/errors";
 import { setFeedbackWidgetMounted, takeFeedbackOpenRequest } from "../src/lib/feedback-events";
@@ -60,8 +61,15 @@ import { toast } from "../src/lib/toast";
 /** The code behind a press on Tell Jason, which is downloaded then: does it come, and how often was it asked for? */
 let download: "comes" | "fails" | "hangs" = "fails";
 let asked = 0;
+/** And the code behind Details, which is an admin's alone. */
+let detailsDownload: "comes" | "fails" = "fails";
+let detailsAsked = 0;
 registerHooks({
   resolve(id, context, next) {
+    if (id === "@/components/admin/error-details") {
+      detailsAsked++;
+      if (detailsDownload === "fails") throw new Error("Loading chunk 8 failed.");
+    }
     if (id !== "@/lib/tell-jason") return next(id, context);
     asked++;
     if (download === "fails") throw new Error("Loading chunk 7 failed.");
@@ -630,34 +638,32 @@ async function tellingFromTheBell() {
   setFeedbackWidgetMounted(false);
 }
 
-async function drawing() {
-  const main = page.document.querySelector("main")!;
-  const mounted: { unmount(): void }[] = [];
-  async function draw(element: ReactElement) {
-    for (const root of mounted.splice(0)) root.unmount();
-    await wait();
-    const host = page.document.createElement("div");
-    main.replaceChildren(host);
-    const root = createRoot(host as unknown as Element, { onUncaughtError: (err) => check("it draws", false, err) });
-    mounted.push(root);
-    root.render(element);
-    await wait(20);
-    return {
-      text: () => host.textContent,
-      button: () => host.querySelector("button"),
-      link: () => host.querySelector("a"),
-      host,
-      async press(cancel = false) {
-        const target = host.querySelector("button") ?? host.querySelector("a");
-        const event = new page.window.Event("click", { bubbles: true, cancelable: true });
-        Object.assign(event, { button: 0 });
-        if (cancel) event.preventDefault();
-        target!.dispatchEvent(event);
-        await wait(20);
-      },
-    };
-  }
+const mounted: { unmount(): void }[] = [];
+async function draw(element: ReactElement) {
+  for (const root of mounted.splice(0)) root.unmount();
+  await wait();
+  const host = page.document.createElement("div");
+  page.document.querySelector("main")!.replaceChildren(host);
+  const root = createRoot(host as unknown as Element, { onUncaughtError: (err) => check("it draws", false, err) });
+  mounted.push(root);
+  root.render(element);
+  await wait(20);
+  return {
+    text: () => host.textContent,
+    button: () => host.querySelector("button"),
+    link: () => host.querySelector("a"),
+    host,
+    async press(cancel = false, target = host.querySelector("button") ?? host.querySelector("a")) {
+      const event = new page.window.Event("click", { bubbles: true, cancelable: true });
+      Object.assign(event, { button: 0 });
+      if (cancel) event.preventDefault();
+      target!.dispatchEvent(event);
+      await wait(20);
+    },
+  };
+}
 
+async function drawing() {
   console.log("one button, all the way through");
   const job = pending();
   const failing = createErrorCard({ words: "Couldn’t save that — try again?", retry: job.retry });
@@ -723,7 +729,7 @@ async function drawing() {
 
   console.log("beside a form");
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open — you haven’t been charged" }, signedIn: true, className: "text-center" }));
-  check("the same two lines and button, read out", view.text() === "Checkout didn’t openYou haven’t been chargedTell Jason" && view.host.querySelector("[role=alert].text-center") !== null, view.text());
+  check("the same two lines and button, read out", view.text() === "Checkout didn’t openYou haven’t been chargedTell Jason" && view.host.querySelector(".text-center [role=alert]") !== null, view.text());
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" }, signedIn: true, layout: "center" }));
   check("under a full-width button it is centered, with a Tell Jason as wide", view.host.querySelector("[data-slot=error-card].text-center") !== null && / w-full /.test(` ${view.button()?.className} `), view.button()?.className);
   view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open" } }));
@@ -789,8 +795,168 @@ async function drawing() {
   check("…and where nothing goes out the card is the same", view.text() === "Couldn’t save that", view.text());
   beacons = true;
   await reads();
+}
 
-  for (const root of mounted) root.unmount();
+/** The line that only an admin gets, and what opening it says. */
+async function details() {
+  console.log("Details");
+  setFeedbackWidgetMounted(false);
+  const lookups: string[] = [];
+  let reply: () => Response | Promise<Response> = () => Response.json({ found: false });
+  g.fetch = async (url: string) => { lookups.push(url); return reply(); };
+  let view: Awaited<ReturnType<typeof draw>>;
+  const line = () => view.host.querySelector("[data-slot=error-details]");
+  const toggle = () => line()?.querySelector("button") ?? null;
+  const says = () => (line()?.textContent ?? "").replace("DetailsOnly admins see this", "");
+  const pressLine = () => view.press(false, toggle()!);
+  /** The pop-up that is up, as sonner would draw it. */
+  const drawn = () => draw(last().message as ReactElement);
+  const thrown = (words: string) => friendlyError(new TypeError("x is undefined"), words);
+  const FOUND = {
+    cause: "TypeError: cannot read “id” of undefined", place: "action.contacts.save", page: "/contacts/[id]", words: "Couldn’t save that",
+    fixable: false, times: 12, people: 3, yours: 0, firstAt: "2026-12-30T10:00:00.000Z", lastAt: "2026-12-31T10:00:00.000Z",
+  };
+  await wait(20);
+  told.length = 0;
+
+  reset();
+  toast.failure({ error: "Couldn’t save that", ref: "a1b2c3d4" });
+  view = await drawn();
+  const plain = view.host.innerHTML;
+  check("nobody but an admin has the line", view.text() === "Couldn’t save that" && line() === null, plain);
+  check("…asks the server anything, or downloads its code", lookups.length === 0 && detailsAsked === 0, { lookups, detailsAsked });
+
+  await draw(createElement("i"));
+  setAdminViewer(true);
+  await wait(20);
+  check("its code is fetched as soon as an admin is known, so it is there for the first error", detailsAsked > 0, detailsAsked);
+  // A copy of its own, because the line remembers that its code didn't come.
+  const nodeRequire = createRequire(__filename);
+  const file = nodeRequire.resolve("../src/components/ui/admin-details.tsx");
+  const own = nodeRequire.cache[file];
+  delete nodeRequire.cache[file];
+  const { AdminDetails } = nodeRequire(file) as typeof import("../src/components/ui/admin-details");
+  nodeRequire.cache[file] = own;
+  view = await draw(createElement(AdminDetails, { code: "a1b2c3d4", words: "Couldn’t save that", thrown: null, className: "" }));
+  check("if it doesn’t come there is nothing, and nothing breaks", view.text() === "", view.host.innerHTML);
+  detailsDownload = "comes";
+
+  reset();
+  reply = () => Response.json({ found: true, details: FOUND });
+  toast.failure({ error: "Couldn’t save that", ref: "a1b2c3d4" });
+  view = await drawn();
+  // As long as its code takes, the first time.
+  for (let i = 0; i < 400 && !line(); i++) await wait(10);
+  check("an admin has it, closed", says() === "" && line() !== null && toggle()?.getAttribute("aria-expanded") === "false" && lookups.length === 0, view.host.innerHTML);
+  check("under the card, which is what it was to the letter", view.host.innerHTML.startsWith(plain) && view.host.lastElementChild === line(), view.host.innerHTML);
+  check("no screen reader is told of it", line()?.getAttribute("aria-live") === "off");
+  check("a pop-up with it closed leaves like any other", last().data.duration === 10_000, last().data.duration);
+
+  await pressLine();
+  check("opening it asks the server once, by the code", lookups.join() === "/api/admin/error-details?code=a1b2c3d4", lookups);
+  check("then what happened, where, and to whom",
+    says() === "TypeError: cannot read “id” of undefinedaction.contacts.save on /contacts/[id]3 other people, 12 times in 30 daysCopyOpen in Errors", says());
+  check("…said to be open", toggle()?.getAttribute("aria-expanded") === "true" && [...line()!.querySelectorAll("[id]")].some((el) => el.id === toggle()?.getAttribute("aria-controls")));
+  check("…with the way to the page about it", view.link()?.getAttribute("href") === "/admin/health/errors?code=a1b2c3d4", view.link()?.getAttribute("href"));
+  check("…and no code on screen", !view.text()?.includes("a1b2c3d4"), view.text());
+  // Not `Infinity`: sonner would then take the time it was open off the ten seconds after.
+  const stays = () => last().data.duration === 2 ** 31 - 1;
+  check("a pop-up with it open stays", stays(), last().data.duration);
+
+  let copied = "";
+  Object.assign(browser, { clipboard: { writeText: async (text: string) => { copied = text; } } });
+  const button = (label: string) => [...line()!.querySelectorAll("button")].find((b) => b.textContent === label) ?? null;
+  await view.press(false, button("Copy"));
+  check("Copy takes all of it, with the code", button("Copied") !== null &&
+    copied === "Couldn’t save that\nTypeError: cannot read “id” of undefined\naction.contacts.save on /contacts/[id]\n3 other people, 12 times in 30 days\nCode a1b2c3d4", copied);
+
+  await pressLine();
+  check("closing it gives the pop-up its ten seconds back", says() === "" && last().data.duration === 10_000, last().data.duration);
+  await pressLine();
+  check("…and it isn’t asked for again", lookups.length === 1 && says().startsWith("TypeError") && stays(), lookups);
+  closeByHand();
+  const before = calls.length;
+  await wait(AFTER_EXIT);
+  check("closed by hand it goes, open or not", calls.length === before && onScreen.length === 0, calls.length - before);
+
+  console.log("…when there is little to say");
+  const LOST = "Couldn’t load the details";
+  for (const [how, answer, start] of [
+    ["no record", () => Response.json({ found: false }), "No record of this one"],
+    ["a 404", () => new Response("Not found", { status: 404 }), LOST],
+    ["a 500", () => Response.json({ error: LOST }, { status: 500 }), LOST],
+    ["no connection", () => Promise.reject(new TypeError("Failed to fetch")), LOST],
+    ["a page instead of an answer", () => new Response("<html></html>"), LOST],
+  ] as const) {
+    reset();
+    lookups.length = 0;
+    reply = answer;
+    toast.error(thrown("Couldn’t open that"), { ref: "b1b2c3d4" });
+    view = await drawn();
+    await pressLine();
+    check(`${how}: it says so, with what the browser knows`, says() === `${start}. The browser says: TypeError: x is undefinedCopy`, says());
+    await pressLine();
+    await pressLine();
+    check("…and asks again only if it got no answer", lookups.length === (how === "no record" ? 1 : 2), lookups);
+
+    toast.failure({ error: "Couldn’t close that", ref: "c1b2c3d4" });
+    view = await drawn();
+    await pressLine();
+    check("…or in one line, when that is nothing", says() === `${start}Copy`, says());
+  }
+  reset();
+  lookups.length = 0;
+  toast.error(thrown("Couldn’t open that"));
+  view = await drawn();
+  await pressLine();
+  check("an error with no code has nothing to ask for", lookups.length === 0 && says() === "No record of this one. The browser says: TypeError: x is undefinedCopy", { lookups, says: says() });
+
+  console.log("…and it is open");
+  reset();
+  reply = () => Response.json({ found: true, details: FOUND });
+  const busy = pending();
+  toast.error("Couldn’t save that", { ref: "a1b2c3d4", retry: busy.retry });
+  view = await drawn();
+  await pressLine();
+  void card().press();
+  busy.fails(Object.assign(new UserFacingError("That file is too big"), { ref: "d1b2c3d4" }));
+  await wait();
+  lookups.length = 0;
+  view = await drawn();
+  await pressLine();
+  check("a second failure is looked up by its own code", lookups.join() === "/api/admin/error-details?code=d1b2c3d4", lookups);
+
+  reset();
+  toast.error(OFFLINE_MESSAGE);
+  view = await drawn();
+  await pressLine();
+  page.window.dispatchEvent(new page.window.Event("online"));
+  await wait(20);
+  check("being back online doesn’t take the card away", dismissed.length === 0, dismissed);
+  await pressLine();
+  timeOut();
+
+  reset();
+  const works = pending();
+  toast.error("Couldn’t save that", { retry: works.retry });
+  view = await drawn();
+  await pressLine();
+  void card().press();
+  works.works();
+  await wait();
+  check("a Try again that works does", dismissed.length === 1, dismissed);
+
+  console.log("…beside a form");
+  view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open", ref: "a1b2c3d4" }, className: "text-center" }));
+  check("it is under the card, outside what is read out", view.host.querySelector("[role=alert]")?.textContent === "Checkout didn’t open" && line() !== null && line()?.closest("[role=alert]") === null, view.host.innerHTML);
+  setAdminViewer(false);
+  await wait(20);
+  check("and goes when the admin looks at the app as a user", line() === null, view.host.innerHTML);
+  view = await draw(createElement(InlineError, { problem: { words: "Checkout didn’t open", ref: "a1b2c3d4" }, admin: true }));
+  check("where only the server knows who is looking, its word is enough", line() !== null, view.host.innerHTML);
+
+  const out = JSON.stringify([await Promise.all(told.map(({ body }) => body)), [...saved.values()]]);
+  check("what was thrown never leaves the browser, or stays in it", !out.includes("x is undefined"), out);
 }
 
 /** The pop-up asks every second and a half how the phone is doing, and hears of a failure each time. */
@@ -909,6 +1075,8 @@ async function main() {
   await scanningFromThePhone();
   await extractingFromThePopUp();
   await drawing();
+  await details();
+  for (const root of mounted) root.unmount();
   console.log(failures === 0 ? "\nALL PASS" : `\n${failures} FAILURE(S)`);
   process.exit(failures === 0 ? 0 : 1);
 }

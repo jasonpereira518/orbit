@@ -214,4 +214,5 @@ The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` 
 - A failure an action hands back is shown with `toast.failure(result)`, which keeps its code out of the words and with the report.
 - A save that is safe to repeat (an edit, finishing or snoozing a reminder) goes through `runEdit`, which offers Try again.
 - `retry` is never given to anything that creates, sends or charges: if the first try landed and only the answer was lost, a second makes two.
+- What really happened stands only behind Details, a quiet line under the error that only an admin has. It never moves the row above it, and a code isn’t on screen there either.
 - On an error card, red is only the dot. A form field that is wrong keeps its red line under it.

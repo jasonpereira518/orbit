@@ -1,6 +1,8 @@
 import "../../scripts/smoke/_env";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { after, describe, it } from "node:test";
+import { useAdminViewer } from "@/lib/admin-viewer";
 import * as mod from "@/lib/app-pulse-store";
 import { captureStore, installBrowser } from "@/lib/test-support/external-store-harness";
 
@@ -84,5 +86,42 @@ describe("app-pulse-store", () => {
     assert.equal(fired, 1);
     assert.equal(store.getSnapshot().loading, true);
     off();
+  });
+});
+
+describe("who is looking", () => {
+  /** The store again, with a server that answers. */
+  const nodeRequire = createRequire(__filename);
+  const load = (getAppPulse: () => Promise<unknown>): typeof mod => {
+    const action = nodeRequire.resolve("../actions/app-pulse.ts");
+    nodeRequire.cache[action] = { id: action, loaded: true, exports: { getAppPulse } } as unknown as NodeJS.Module;
+    delete nodeRequire.cache[nodeRequire.resolve("./app-pulse-store.ts")];
+    return nodeRequire("./app-pulse-store.ts");
+  };
+  const admin = captureStore<boolean>(useAdminViewer);
+
+  it("is an admin once the pulse says so, and nobody after the shell has gone", async () => {
+    let canOpenAdmin = true;
+    const pulse = load(async () => ({ panel: { canOpenAdmin }, radarNew: 0 }));
+    const { subscribe } = captureStore<mod.PulseSnapshot>(pulse.useAppPulse);
+    assert.equal(admin.getSnapshot(), false);
+    const off = subscribe(() => {});
+    await pulse.refreshPulse();
+    assert.equal(admin.getSnapshot(), true);
+    assert.equal(admin.getServerSnapshot(), false);
+    canOpenAdmin = false; // viewing the app as a user
+    await pulse.refreshPulse(true);
+    assert.equal(admin.getSnapshot(), false);
+    canOpenAdmin = true;
+    await pulse.refreshPulse(true);
+    off();
+    assert.equal(admin.getSnapshot(), false);
+  });
+
+  it("is nobody when the answer comes after the shell has gone", async () => {
+    const pulse = load(async () => ({ panel: { canOpenAdmin: true }, radarNew: 0 }));
+    captureStore<mod.PulseSnapshot>(pulse.useAppPulse).subscribe(() => {})();
+    await pulse.refreshPulse();
+    assert.equal(admin.getSnapshot(), false);
   });
 });

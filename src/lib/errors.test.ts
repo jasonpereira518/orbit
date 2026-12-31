@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { takeRef } from "@/lib/error-ref";
+import { takeRef, takeThrown } from "@/lib/error-ref";
 import {
   ReauthRequiredError,
   UserFacingError,
@@ -93,6 +93,27 @@ describe("codes stay out of the words", () => {
   it("holds a UserFacingError’s code under its own message", () => {
     friendlyError(new UserFacingError("Try later", { ref: "a1b2c3d4" }), "x");
     assert.equal(takeRef("Try later"), "a1b2c3d4");
+  });
+
+  it("holds what was thrown for an admin, whatever it was", () => {
+    const said = (err: unknown) => takeThrown(friendlyError(err, "Couldn’t save that"));
+    assert.equal(said(new TypeError("x is undefined")), "TypeError: x is undefined");
+    assert.equal(said("boom"), "boom");
+    assert.equal(said({ message: "boom" }), "boom");
+    assert.equal(said(new Error("")), "Error");
+    for (const nothing of [null, undefined, {}, ""]) assert.equal(said(nothing), null);
+    assert.equal(said(new Error("a".repeat(2_000)))?.length, 500);
+  });
+
+  it("keeps the code out of it", () => {
+    const words = friendlyError(new UserFacingError("Try later (ref a1b2c3d4)"), "x");
+    assert.equal(takeThrown(words), "UserFacingError: Try later");
+  });
+
+  it("does not lend what one error threw to the next one with the same words", () => {
+    friendlyError(new Error("boom"), "Couldn’t save that");
+    friendlyError(null, "Couldn’t save that");
+    assert.equal(takeThrown("Couldn’t save that"), null);
   });
 
   it("strips the code from words stored with one", () => {

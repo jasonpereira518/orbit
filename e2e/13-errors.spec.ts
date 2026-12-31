@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { createContact, ensureOnboarded } from "./helpers";
 
 // A save that fails says so on a quiet card, with one thing to do about it: Try again, and
@@ -37,6 +37,19 @@ async function expectNoCodes(page: Page) {
   for (const text of await cards(page).allInnerTexts()) {
     expect(text).not.toMatch(/\(ref|Reference|TypeError/);
   }
+}
+
+/** Where the icon, the words and the button are in their card. */
+async function rowOf(card: Locator) {
+  // Sonner slides a card in and grows it to its height. Only a card at rest says where things are.
+  await expect.poll(() => card.evaluate((li) => li.getAnimations({ subtree: true }).length)).toBe(0);
+  return card.evaluate((li) => {
+    const top = li.getBoundingClientRect().top;
+    return ["[data-icon]", '[data-slot="error-card-words"]', '[data-slot="error-card"] button'].map((part) => {
+      const { x, y, width, height } = li.querySelector(part)!.getBoundingClientRect();
+      return [x, y - top, width, height].map((n) => Math.round(n * 10) / 10);
+    });
+  });
 }
 
 /** A contact of this run's own: every spec shares one account, and a retry shares it too. */
@@ -103,4 +116,40 @@ test("a save that fails twice can be told to Jason", async ({ page }) => {
 
   const sent = (await cadenceReports(page)).filter((href) => !before.includes(href));
   expect(sent).toHaveLength(1);
+});
+
+test("only an admin gets Details, and it leaves the row above it alone", async ({ page, context, baseURL }) => {
+  await ensureOnboarded(page);
+  await ownContact(page, "Nora Quillby");
+  await failCadenceSaves(page, 30, 2);
+  const lookups: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/admin/error-details")) lookups.push(request.url());
+  });
+  const card = cards(page).filter({ hasText: "save that cadence" });
+  const details = card.getByRole("button", { name: /^Details/ });
+
+  // The account here is an admin's. Viewing as a user, it gets what a user gets.
+  await context.addCookies([{ name: "orbit_view_as_user", value: "1", url: baseURL! }]);
+  await page.reload();
+  await page.getByRole("button", { name: "Monthly", exact: true }).click();
+  await expect(card).toBeVisible();
+  const row = await rowOf(card);
+  await expect(details).toHaveCount(0);
+
+  await context.clearCookies({ name: "orbit_view_as_user" });
+  await page.reload();
+  await page.getByRole("button", { name: "Monthly", exact: true }).click();
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  expect(await rowOf(card)).toEqual(row);
+  const middles = row.map(([, y, , height]) => y + height / 2);
+  for (const middle of middles) expect(Math.abs(middle - middles[0])).toBeLessThanOrEqual(0.5);
+
+  // The save was failed at the browser's edge, so it has no code to ask the server about.
+  await details.press("Enter");
+  await expect(details).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByText(/^No record of this one\. The browser says: .*cannot read properties/)).toBeVisible();
+  expect(await rowOf(card)).toEqual(row);
+  expect(lookups).toHaveLength(0);
+  for (const text of await cards(page).allInnerTexts()) expect(text).not.toContain("a1b2c3d4");
 });

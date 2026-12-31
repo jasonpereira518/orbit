@@ -15,6 +15,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { setAdminViewer } from "@/lib/admin-viewer";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,6 +38,7 @@ export function AdminShell({
   hiddenSurfaceCount = 0,
   unresolvedFeedbackCount = 0,
   ycMode = false,
+  viewingAsUser = false,
 }: {
   children: React.ReactNode;
   adminEmail?: string | null;
@@ -49,6 +51,8 @@ export function AdminShell({
   hiddenSurfaceCount?: number;
   unresolvedFeedbackCount?: number;
   ycMode?: boolean;
+  /** Looking at the app as a user, who has no Details on an error. */
+  viewingAsUser?: boolean;
 }) {
   const pathname = usePathname();
   const navItems = ycMode ? ADMIN_YC_NAV : ADMIN_NAV;
@@ -61,6 +65,12 @@ export function AdminShell({
   useEffect(() => {
     setDrawerOpen(false);
   }, [pathname]);
+
+  // In the app the pulse says this, and it isn't read here.
+  useEffect(() => {
+    setAdminViewer(!viewingAsUser);
+    return () => setAdminViewer(false);
+  }, [viewingAsUser]);
 
   return (
     // Cream is intentional and load-bearing: the console stays on the light paper even

@@ -238,6 +238,11 @@ const ERROR_MS = 10_000;
 /** How long "Jason knows" stays: there is nothing in it to act on. */
 const SENT_MS = 4_000;
 /**
+ * How long one with its Details open stays: as long as a timer can run. Without a timer, which is
+ * what `Infinity` gets, sonner takes the time spent reading off the ten seconds that come after.
+ */
+const READING_MS = 2 ** 31 - 1;
+/**
  * Sonner takes 200ms to let a closed toast go, and one sent again under its id before then goes
  * with it.
  */
@@ -251,7 +256,8 @@ let timesBack = 0;
 
 /** The card that says Orbit can't be reached is no longer true. */
 function backOnline() {
-  if (!liveCards.has(offlineId)) return;
+  const live = liveCards.get(offlineId);
+  if (!live || live.reading) return;
   dismiss(offlineId);
   offlineId = `orbit-offline-${++timesBack}`;
 }
@@ -273,6 +279,8 @@ type LiveCard = {
   up: boolean;
   /** Replaced, or taken down by code. */
   calledOff: boolean;
+  /** An admin has its Details open, so it doesn't leave by itself. */
+  reading: boolean;
 };
 
 /** The cards on screen, and those closed while a press on them was still running. */
@@ -336,7 +344,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     }
     callOff(id);
   }
-  const live: LiveCard = { card, up: false, calledOff: false };
+  const live: LiveCard = { card, up: false, calledOff: false, reading: false };
 
   const close = () => {
     if (id !== undefined) dismiss(id);
@@ -345,8 +353,12 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     // Sonner lets go a frame after it is asked to, and a toast sent again in that frame stays.
     if (live.up && !live.calledOff) draw();
   };
+  const onDetails = (open: boolean) => {
+    live.reading = open;
+    remeasure();
+  };
   const left = (then: ExternalToast["onDismiss"]): ExternalToast["onDismiss"] => (t) => {
-    live.up = false;
+    live.up = live.reading = false;
     // Kept while something is running: it may yet bring the card back.
     if (!isBusy(card.view().phase)) liveCards.delete(t.id);
     then?.(t);
@@ -392,12 +404,18 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       onDismiss: left(data.onDismiss),
     };
     id = withKeep(kept, options, (d) =>
-      sonnerToast.error(errorCardContent(card, remeasure, close), {
+      sonnerToast.error(errorCardContent(card, remeasure, close, onDetails), {
         ...d,
         id,
         description: undefined,
         action: undefined,
-        duration: isBusy(phase) ? Infinity : phase === "sent" ? SENT_MS : (data.duration ?? ERROR_MS),
+        duration: live.reading
+          ? READING_MS
+          : isBusy(phase)
+            ? Infinity
+            : phase === "sent"
+              ? SENT_MS
+              : (data.duration ?? ERROR_MS),
       })
     );
     liveCards.set(id, live);
