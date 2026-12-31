@@ -6,7 +6,7 @@ and an idea that is built or dropped keeps its own.
 
 Sizes are estimates: S small, M medium, L large. Last checked against the code December 31, 2026.
 
-**So far:** 6 built, 2 waiting to merge, 17 open, 3 held for a page redesign, 1 dropped.
+**So far:** 6 built, 5 waiting to merge, 14 open, 3 held for a page redesign, 1 dropped.
 
 ## Pick from these
 
@@ -24,10 +24,7 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 | 21 | Your year in Orbit | L |
 | 22 | Meeting summary wait: that meeting's star trails draw themselves | S |
 | 23 | Past meetings: a tiny star trail on each recorded one | S |
-| 24 | Earth: add a missing city from the "no city yet" list | S |
-| 25 | Earth: save it as a picture | S |
 | 26 | Earth: upcoming events in a second color | M |
-| 28 | Contact page: tap their city to see it on the Earth | S |
 | 29 | Talking again with someone who had gone quiet: their star lights up | M |
 
 ## The first list: December 22
@@ -86,8 +83,8 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 
 | # | Where | Before | The idea | Size | Status |
 |---|---|---|---|---|---|
-| 24 | Earth, "people have no city yet" | The list only opens their profile | Add the missing city right there | S | Open |
-| 25 | Earth | It only lives in Orbit | Save your Earth as a picture to share | S | Open |
+| 24 | Earth, "people have no city yet" | The list only opens their profile | Add the missing city right there | S | **Built, waiting to merge**, #942 |
+| 25 | Earth | It only lives in Orbit | Save your Earth as a picture to share | S | **Built, waiting to merge**, #942 |
 | 26 | Earth | Only people have lights | Upcoming events, in a second color | M | Open |
 
 ### December 30
@@ -100,7 +97,7 @@ Sizes are estimates: S small, M medium, L large. Last checked against the code D
 
 | # | Where | Before | The idea | Size | Status |
 |---|---|---|---|---|---|
-| 28 | Contact page, their city | Plain text | Tap it, and the Earth opens turned to that city | S | Open, needs #942 merged |
+| 28 | Contact page, their city | Plain text | Tap it, and the Earth opens turned to that city | S | **Built, waiting to merge**, #942 |
 | 29 | Logging a conversation with someone who had gone quiet | A small "Logged" message, the same as for anyone | Their dim star lights up again | M | Open |
 
 ## Built outside this list

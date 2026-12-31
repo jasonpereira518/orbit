@@ -111,6 +111,8 @@ The Constellation's other view (`src/components/graph/earth/`; the rules are in 
 - One light per city, brighter with more people: a gold bead with a bright middle and a thin dark rim, drawn as shapes so it is sharp at any size. Towns within 75 km share one, named after the largest: "Raleigh area". Close up it comes apart into its towns. With hundreds of cities every light gets smaller, so they stay apart.
 - When names would touch, the city with fewer people loses its name, never its light. The Places list always has every city.
 - A place that is only a state, a country or "Remote" gets no light. Those people are counted under "no city yet", because a light in the wrong city is worse than none.
+- Their city can be added right there, from a list of real cities. Orbit never guesses one: "Texas" is turned away, not taken for Texas City. The person moves off the list, their light comes on, and Undo puts back what was there.
+- The city under someone's name on their own page opens the Earth turned to it, with them first in the list. If Orbit can't place them, it opens on "No city yet" with their box ready.
 - Gold lines go from your own city to the others, faint until you open one. No city of your own, no lines.
 - Gold lights are only ever people you know. At night the world's real city lights show too, in a dim blue that never competes. In daylight a gold light sits on a small pool of shade, so it still stands out.
 - The sun is where it really is, for the date as well as the hour, and moves once a minute. Dusk is a warm band between the two. Close up, each name says what time it is there, and an open city says whether that is day, night, sunrise or sunset.
@@ -121,6 +123,7 @@ The Constellation's other view (`src/components/graph/earth/`; the rules are in 
 - The map is NASA's: Blue Marble by day and Black Marble by night, cut into squares in `public/graph/earth-2/` by `scripts/brand/cut-earth-map.ts` (it says where to get the originals). Browsers keep these for a year, so a changed map needs a new number in that folder's name.
 - Closer up, NASA's free map service has two finer levels. Closest of all, the land is the European Space Agency's, twice as fine again, laid over NASA's: its colors are pulled toward NASA's and the sea stays NASA's, so only the detail changes. City lights are always NASA's.
 - Both are passed on by Orbit (`src/app/earth-tiles/`), so neither learns who is looking or at what. When one doesn't answer, the softer map under it shows instead. Europe's server is slow and turns people away when rushed, so Orbit asks it for three squares at a time.
+- **Share picture** (`src/lib/earth/earth-picture.ts` and `draw-picture.ts`): 1080 × 1350, your totals large over the horizon, day or night as it is, with your cities in the middle of the ground. City names and counts only, never a person, and no lines from your own city, since those would show where you live. It is made on the device and sent nowhere. NASA's map only, so "Map: NASA" is the whole credit and has to stay.
 - The city list is GeoNames, free to use with credit (CC BY 4.0). The credit sits at the foot of the Places list, with NASA's and ESA's, and has to stay.
 
 ## Meetings
