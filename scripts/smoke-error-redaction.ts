@@ -42,25 +42,33 @@ const NOTE = "Coffee with Priya Raman (priya.raman@example.test, +1 415 555 0134
 const SENSITIVE = ["Priya Raman", "415 555 0134", "interviewing at Stripe", "priya.raman@example.test"];
 const leaks = (text: string) => SENSITIVE.filter((s) => text.includes(s));
 
-function failedInsert() {
+/** Every line after the first is one that Sentry's parser takes for a call in the stack. */
+const LONG_NOTE = `Lunch with Priya Raman
+She told me what the offer from Stripe was (more than here)
+------
+    at Priya's desk (/home/priya/salary.js:3:14)
+and that her manager must not hear of it`;
+const longLeaks = (text: string) => ["Priya", "the offer", "more than here", "------", "salary", "her manager"].filter((s) => text.includes(s));
+
+function failedInsert(note = NOTE) {
   // What the driver throws for a unique violation: the offending value sits in `detail`.
   const pg = Object.assign(new Error('duplicate key value violates unique constraint "memory_chunks_pkey"'), {
     code: "23505",
-    detail: `Key (content)=(${NOTE}) already exists.`,
+    detail: `Key (content)=(${note}) already exists.`,
   });
-  return new DrizzleQueryError('insert into "memory_chunks" ("user_id", "content") values ($1, $2)', ["user_2smoke", NOTE], pg);
+  return new DrizzleQueryError('insert into "memory_chunks" ("user_id", "content") values ($1, $2)', ["user_2smoke", note], pg);
 }
 
 /** What Neon's driver throws. Every field that Postgres can quote the row in does. */
-function driverError() {
+function driverError(note = NOTE) {
   return Object.assign(new Error('duplicate key value violates unique constraint "memory_chunks_pkey"'), {
     name: "NeonDbError",
     severity: "ERROR",
     code: "23505",
-    detail: `Key (content)=(${NOTE}) already exists.`,
-    hint: `Change "${NOTE}".`,
-    internalQuery: `select check_note('${NOTE}')`,
-    where: `SQL statement "select check_note('${NOTE}')"`,
+    detail: `Key (content)=(${note}) already exists.`,
+    hint: `Change "${note}".`,
+    internalQuery: `select check_note('${note}')`,
+    where: `SQL statement "select check_note('${note}')"`,
     schema: "public",
     table: "memory_chunks",
     column: "content",
@@ -184,13 +192,23 @@ async function main() {
   console.log("\nThe log (reportError)");
   const logged: string[] = [];
   // What Sentry is handed, and the event it makes of that before any scrubbing. Without the lines
-  // of source around an error: those of this file have the note in them. Nothing is sent.
+  // of source around an error, and without what was printed: this file has the note in both.
+  // Nothing is sent.
   const handed: string[] = [];
+  /** The same events as they would leave, scrubbed. */
+  const sent: Sentry.ErrorEvent[] = [];
+  const arrived = async (count: number) => {
+    for (let tries = 0; sent.length < count && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+  };
   process.env.SENTRY_DSN = "https://public@sentry.invalid/0";
   Sentry.init({
     dsn: process.env.SENTRY_DSN,
-    integrations: (defaults) => defaults.filter((integration) => integration.name !== "ContextLines"),
-    beforeSend: (made, hint) => (handed.push(everything([hint.originalException, made])), null),
+    integrations: (defaults) => defaults.filter((integration) => !["ContextLines", "Console"].includes(integration.name)),
+    beforeSend: (made, hint) => {
+      handed.push(everything([hint.originalException, made]));
+      sent.push(scrubSentryEvent(made));
+      return null;
+    },
   });
   const realError = console.error;
   console.error = (...args: unknown[]) => {
@@ -202,7 +220,7 @@ async function main() {
     reportError(driver, { where: "smoke.error-redaction" });
     reportError(grouped, { where: "smoke.error-redaction" });
     // Sentry is imported on the first report.
-    for (let tries = 0; handed.length < 4 && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+    await arrived(4);
   } finally {
     console.error = realError;
   }
@@ -215,6 +233,37 @@ async function main() {
   check("Sentry is handed all four", handed.length === 4, `${handed.length}`);
   check("...without the values", leaks(handed.join("\n")).length === 0, leaks(handed.join("\n")).join(", "));
 
+  console.log("\nUncaught, in Sentry (reportRequestError)");
+  const request = { path: "/api/calendar/feedtokensecret123", method: "GET", headers: {} };
+  const route = { routerKind: "App Router", routePath: "/api/calendar/[token]", routeType: "route", revalidateReason: undefined, renderSource: undefined, renderType: undefined } as never;
+  for (const [label, uncaught] of [
+    ["a failed query", failedInsert(LONG_NOTE)],
+    ["the driver's own error", driverError(LONG_NOTE)],
+  ] as const) {
+    const n = sent.length;
+    await reportRequestError(Object.assign(uncaught, { digest: "2718281828" }), request, route);
+    await arrived(n + 1);
+    check(`${label}: nothing of the note is in the event`, sent.length === n + 1 && longLeaks(everything(sent[n])).length === 0, longLeaks(everything(sent[n])).join(", "));
+    check("...or in what Sentry was handed", longLeaks(handed[n] ?? "Priya").length === 0);
+    check("...the digest and the route are still tags", sent[n]?.tags?.digest === "2718281828" && sent[n]?.tags?.where === "route:/api/calendar/[token]");
+  }
+
+  // The SDK listens for these itself, so nothing of Orbit's sees the error before it does.
+  console.log("\nA rejection nobody handled, in Sentry");
+  for (const [label, rejected] of [
+    ["a failed query", failedInsert(LONG_NOTE)],
+    ["one that caused another error", wrapped(failedInsert(LONG_NOTE), 1)],
+  ] as const) {
+    const n = sent.length;
+    void Promise.reject(rejected);
+    await arrived(n + 1);
+    const values = sent[n]?.exception?.values ?? [];
+    const failed = values.find((value) => value.value?.startsWith("Failed query: "));
+    check(`${label} arrives by the SDK's own listener`, sent[n]?.extra?.unhandledPromiseRejection === true && Boolean(failed));
+    check("...with nothing of the note", longLeaks(everything(sent[n])).length === 0, longLeaks(everything(sent[n])).join(", "));
+    check("...and with its real frames, down to the newest", failed?.stacktrace?.frames?.at(-1)?.function === "failedInsert", failed?.stacktrace?.frames?.at(-1)?.function);
+  }
+
   console.log("\nerror_events");
   await recordErrorEvent({ source: "smoke", kind: "smoke.redaction", message: err.message });
   const db = await getDb();
@@ -224,13 +273,7 @@ async function main() {
   console.log("\nSlack");
   process.env.SLACK_OPS_WEBHOOK_URL = "https://hooks.slack.invalid/smoke";
   delete process.env.SENTRY_DSN;
-  const unhandled = await slackBodies(() =>
-    reportRequestError(
-      err,
-      { path: "/api/calendar/feedtokensecret123", method: "GET", headers: {} },
-      { routerKind: "App Router", routePath: "/api/calendar/[token]", routeType: "route", revalidateReason: undefined, renderSource: undefined, renderType: undefined } as never
-    )
-  );
+  const unhandled = await slackBodies(() => reportRequestError(err, request, route));
   check("the unhandled-error post went out", unhandled.length === 1);
   check("...without the statement's values", leaks(unhandled.join("")).length === 0, unhandled.join("").slice(0, 300));
   check("...or the calendar-feed token in the path", !unhandled.join("").includes("feedtokensecret123"));

@@ -251,7 +251,7 @@ type Scrubbable = {
   contexts?: Record<string, Record<string, unknown> | undefined>;
   transaction?: string;
   message?: string;
-  exception?: { values?: Array<{ value?: string }> };
+  exception?: { values?: Array<{ value?: string; stacktrace?: { frames?: unknown[] } }> };
   extra?: Record<string, unknown>;
   breadcrumbs?: Array<{ data?: Record<string, unknown> | undefined; message?: string }>;
   spans?: Array<{ description?: string; data?: Record<string, unknown> }>;
@@ -280,6 +280,17 @@ export function scrubTraceName(trace: { transaction?: string }): void {
   if (trace.transaction) trace.transaction = scrubAddress(trace.transaction);
 }
 
+/**
+ * A stack starts with the message, and the SDK takes a line of that for a call too when it has
+ * "at " in it, as in "what she said". Those are the newest frames, so they come last. The pattern
+ * finds every line that the SDK would (a rule of dashes, one it takes webpack's "(error: " out of)
+ * and some that it would not: better to lose a real frame than to keep one of these.
+ */
+function dropMessageFrames(frames: unknown[], message: string): void {
+  const lines = message.split("\n").slice(1).filter((line) => /at |\(error: |^\s*-{4}/.test(line));
+  if (lines.length) frames.splice(-lines.length);
+}
+
 /** For `beforeSend` and `beforeSendTransaction`. Mutates and returns the event. */
 export function scrubSentryEvent<T extends Scrubbable>(event: T): T {
   if (event.request) scrubRequest(event.request);
@@ -294,7 +305,11 @@ export function scrubSentryEvent<T extends Scrubbable>(event: T): T {
   if (event.transaction) event.transaction = scrubAddress(event.transaction);
   if (event.message) event.message = scrubText(event.message);
   for (const ex of event.exception?.values ?? []) {
-    if (ex.value) ex.value = scrubText(ex.value);
+    if (!ex.value) continue;
+    const value = scrubText(ex.value);
+    // What had to go from the message is in its frames as well.
+    if (value !== ex.value && ex.stacktrace?.frames) dropMessageFrames(ex.stacktrace.frames, ex.value);
+    ex.value = value;
   }
   for (const [key, value] of Object.entries(event.extra ?? {})) {
     event.extra![key] = scrubDeep(value);
