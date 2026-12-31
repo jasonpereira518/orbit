@@ -281,6 +281,30 @@ run(async () => {
   );
   check("a malformed cursor is a 400, not a crash", badCursor.status === 400, String(badCursor.status));
 
+  // A bulk import stamps every row with one instant, to the microsecond.
+  await db.execute(sql`
+    INSERT INTO contacts (user_id, full_name, created_at)
+    SELECT ${USER}, 'Bulk ' || n, '2026-09-05 12:00:00.123456+00'::timestamptz FROM generate_series(1, 12) n
+  `);
+  const [{ total }] = rowsOf<{ total: number }>(await db.execute(sql`SELECT count(*)::int AS total FROM contacts WHERE user_id = ${USER}`));
+  const walked: string[] = [];
+  let next: string | null = "";
+  for (let i = 0; i < 20 && next !== null; i++) {
+    const res = await contactsGet(
+      new Request(`https://orbit.test/api/v1/contacts?limit=5${next ? `&cursor=${encodeURIComponent(next)}` : ""}`, {
+        headers: { authorization: `Bearer ${key.token}` },
+      })
+    );
+    const data = ((await res.json()) as Envelope).data as { contacts: { id: string }[]; nextCursor: string | null };
+    walked.push(...data.contacts.map((c) => c.id));
+    next = data.nextCursor;
+  }
+  check(
+    "paging reaches everyone, including people imported in the same instant",
+    walked.length === Number(total) && new Set(walked).size === walked.length,
+    `${walked.length} of ${total}`
+  );
+
   // --- Registering a webhook rejects an unreachable target, with a usable message -------------------
   for (const [url, why] of [
     ["http://example.com/hook", "http://"],

@@ -20,6 +20,7 @@
 import { asc, desc, sql, type SQL } from "drizzle-orm";
 import { contacts } from "@/db/schema";
 import type { ContactSort } from "@/lib/contacts-page";
+import { isCursorTime } from "@/lib/cursor";
 import { isUuid } from "@/lib/input/ids";
 
 export type ContactsCursor =
@@ -36,12 +37,10 @@ type CursorRow = {
   sortKey: string | null;
   fullName: string;
   closeness: number | null;
-  updatedAt: Date;
-  lastInteractionAt: Date | null;
+  updatedAtText: string | null;
+  lastInteractionAtText: string | null;
   nameTier: number;
 };
-
-const validIso = (v: unknown) => typeof v === "string" && v.length <= 40 && !Number.isNaN(new Date(v).getTime());
 
 export function encodeContactsCursor(cursor: ContactsCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
@@ -55,15 +54,15 @@ export function decodeContactsCursor(raw: string | undefined, sort: ContactSort,
     // way round), describes a position that does not exist in this ordering.
     if (!parsed || parsed.s !== sort) return null;
     if (searching !== (typeof parsed.t === "number")) return null;
-    // Every field reaches SQL: `id` through a `::uuid` cast, `u`/`lt` through `new Date()`
-    // (an Invalid Date throws inside the driver), `c`/`t` as numbers. A tampered or stale
-    // cursor with a bad field was a 500; it now means "start from the top".
+    // Every field reaches SQL: `id` through a `::uuid` cast, `u`/`lt` through a
+    // `::timestamptz` one, `c`/`t` as numbers. A tampered or stale cursor with a bad field was
+    // a 500; it now means "start from the top".
     if (!isUuid(parsed.id)) return null;
     if (parsed.t !== undefined && !Number.isFinite(parsed.t)) return null;
     if (parsed.s === "name" && (typeof parsed.k !== "string" || typeof parsed.n !== "string")) return null;
     if (parsed.s === "closeness" && parsed.c !== null && !Number.isFinite(parsed.c)) return null;
-    if (parsed.s === "recent" && !validIso(parsed.u)) return null;
-    if (parsed.s === "last_touch" && parsed.lt !== null && !validIso(parsed.lt)) return null;
+    if (parsed.s === "recent" && !isCursorTime(parsed.u)) return null;
+    if (parsed.s === "last_touch" && parsed.lt !== null && !isCursorTime(parsed.lt)) return null;
     return parsed as ContactsCursor;
   } catch {
     return null;
@@ -120,7 +119,7 @@ function sortCondition(cursor: ContactsCursor): SQL {
     return sql`(${contacts.closeness} is null and ${contacts.id} < ${cursor.id}::uuid)`;
   }
   if (cursor.s === "recent") {
-    return sql`(${contacts.updatedAt}, ${contacts.id}) < (${new Date(cursor.u)}, ${cursor.id}::uuid)`;
+    return sql`(${contacts.updatedAt}, ${contacts.id}) < (${cursor.u}::timestamptz, ${cursor.id}::uuid)`;
   }
   if (cursor.s === "last_touch") {
     // NULLS LAST has two phases, and a plain row-value comparison cannot express either:
@@ -131,7 +130,7 @@ function sortCondition(cursor: ContactsCursor): SQL {
     // row, since those all sort after the dated ones.
     if (cursor.lt !== null) {
       return sql`(
-        (${contacts.lastInteractionAt}, ${contacts.id}) < (${new Date(cursor.lt)}, ${cursor.id}::uuid)
+        (${contacts.lastInteractionAt}, ${contacts.id}) < (${cursor.lt}::timestamptz, ${cursor.id}::uuid)
         or ${contacts.lastInteractionAt} is null
       )`;
     }
@@ -153,14 +152,7 @@ export function contactsCursorCondition(cursor: ContactsCursor, tier: SQL<number
 export function contactsCursorFor(sort: ContactSort, row: CursorRow, searching: boolean): ContactsCursor {
   const t = searching ? { t: Number(row.nameTier) } : {};
   if (sort === "closeness") return { s: "closeness", c: row.closeness ?? null, id: row.id, ...t };
-  if (sort === "recent") return { s: "recent", u: new Date(row.updatedAt).toISOString(), id: row.id, ...t };
-  if (sort === "last_touch") {
-    return {
-      s: "last_touch",
-      lt: row.lastInteractionAt ? new Date(row.lastInteractionAt).toISOString() : null,
-      id: row.id,
-      ...t,
-    };
-  }
+  if (sort === "recent") return { s: "recent", u: row.updatedAtText ?? new Date(0).toISOString(), id: row.id, ...t };
+  if (sort === "last_touch") return { s: "last_touch", lt: row.lastInteractionAtText, id: row.id, ...t };
   return { s: "name", k: row.sortKey ?? "", n: row.fullName, id: row.id, ...t };
 }

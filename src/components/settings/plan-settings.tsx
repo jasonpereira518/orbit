@@ -210,6 +210,7 @@ export function PlanSettings({
   demoAccount,
   config,
   speech,
+  billed,
 }: {
   /** The effective plan table, so the name, tagline and benefits follow an admin's plan rules. */
   config?: Record<Plan, PlanConfig>;
@@ -219,9 +220,15 @@ export function PlanSettings({
   demoAccount: DemoAccountReason | null;
   /** Voice transcription this month — Orbit's own allowance, never the person's key. */
   speech: SpeechAllowances;
+  /** A subscription is still running, even when the plan itself was granted. */
+  billed: boolean;
 }) {
   const copy = planCopy(entitlements.plan, config);
-  const note = SOURCE_NOTE[entitlements.source];
+  const subscribed = entitlements.source === "subscription";
+  const note =
+    entitlements.source === "comp" && billed
+      ? "Granted to you directly. The subscription you had before is below."
+      : SOURCE_NOTE[entitlements.source];
   const isFree = entitlements.plan === "free";
   const accent = TIER_ACCENT[entitlements.plan];
 
@@ -358,10 +365,10 @@ export function PlanSettings({
           )}
         </div>
 
-        {entitlements.source === "subscription" && (
+        {(subscribed || billed) && (
           <div className="border-t border-border/60 pt-4">
             <h4 className="mb-3 text-sm font-medium text-ink">Your subscription</h4>
-            <SubscriptionManager />
+            <SubscriptionManager granted={!subscribed} />
           </div>
         )}
 
