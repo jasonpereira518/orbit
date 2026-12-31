@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "../src/db";
 import { ipBucketKey } from "../src/lib/client-ip";
-import { RATE_LIMITS, RATE_LIMIT_BUCKET_RETENTION_MS, RateLimitedError, bucketCount, consumeBucket, pruneRateLimitBuckets } from "../src/lib/rate-limit";
+import { RATE_LIMITS, RATE_LIMIT_BUCKET_RETENTION_MS, RateLimitedError, bucketCount, consumeBucket, giveBackToBucket, pruneRateLimitBuckets } from "../src/lib/rate-limit";
 import { forgetManagedAiPause } from "../src/lib/ai-access";
 import { usageRow } from "../src/lib/usage-events";
 import { usageEvents } from "../src/db/schema";
@@ -81,6 +81,17 @@ async function main() {
   await new Promise((r) => setTimeout(r, 1200));
   const after = await consumeBucket("smoke.expiry", KEY, { limit: 1, windowSec: 1 });
   check("after the window the budget resets", after.remaining === 0);
+
+  console.log("\nGiving units back...");
+  const daily = { limit: 3, windowSec: 60 };
+  await consumeBucket("smoke.back", KEY, daily, 3);
+  await giveBackToBucket("smoke.back", KEY, 1);
+  check("one of three given back leaves two", (await bucketCount("smoke.back", KEY, daily)) === 2);
+  check("…and it can be used again", (await consumeBucket("smoke.back", KEY, daily)).remaining === 0);
+  await giveBackToBucket("smoke.back", KEY, 9);
+  check("giving back more than was used stops at zero", (await bucketCount("smoke.back", KEY, daily)) === 0 && (await consumeBucket("smoke.back", KEY, daily)).remaining === 2);
+  await giveBackToBucket("smoke.back", `${KEY}-never`, 1);
+  check("a bucket never used is left alone", (await bucketCount("smoke.back", `${KEY}-never`, daily)) === 0);
 
   console.log("Addresses are never stored...");
   const ip = "203.0.113.7";

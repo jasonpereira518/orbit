@@ -548,7 +548,13 @@ async function neverASecondCopy() {
   const credit = job("credits", A);
   // Refused at 10:00 and taken back at 10:10, which is when the key in use was first tried.
   const created = at("10:10").getTime();
-  for (const time of ["10:00", "10:10", "10:20", "10:30"]) t.eq(await keyed.why(credit, at(time)), "failed");
+  const doubts: string[] = [];
+  for (const time of ["10:00", "10:10", "10:20", "10:30"]) {
+    keyed.clock.now = at(time);
+    const outcome = await keyed.mailer.send(credit);
+    doubts.push(`${outcome.status} ${outcome.status === "failed" && outcome.maybeSent}`);
+  }
+  t.eq(doubts.join(), "failed false,failed true,failed true,failed true", "a failure says whether this try or an earlier one may have gone out");
   t.eq(await keyed.why(credit, at("10:40")), "sent");
   const keys = answers.delivered.map((message) => message.key);
   t.check("a refused one gets a new key", keys[0] !== keys[1]);
@@ -567,10 +573,13 @@ async function neverASecondCopy() {
   ];
   for (const [nothing, ends] of nothingToSay) {
     const lost = fakeResend(LOST);
-    const { why } = testMailer({ deliver: lost.deliver });
+    const { mailer, why, clock } = testMailer({ deliver: lost.deliver });
     const card = (build?: MailJob["build"]) => job("radar_same_day", A, DAY, build ? { build } : {});
     t.eq(await why(card(), at("10:00")), "failed");
-    t.eq(await why(card(nothing), at("11:00")), ends);
+    clock.now = at("11:00");
+    const second = await mailer.send(card(nothing));
+    t.eq(second.status === "skipped" ? second.why : second.status, ends);
+    if (second.status === "failed") t.check("an email that can't be written may still have gone out before", second.maybeSent);
     t.eq(await why(job("radar_monday", A, "2031-W10"), at("12:00")), "day_taken", "the day stays used by an email that may have gone out");
     t.eq(await why(card(), at("12:00")), "sent");
     t.check("and what goes at noon has the key of the one at 10:00", lost.delivered.length === 2 && lost.delivered[0].key === lost.delivered[1].key);
@@ -695,6 +704,7 @@ async function whenThingsBreak() {
     thrown.status === "failed" && thrown.error.includes("TypeError") && !secret.test(thrown.error),
     JSON.stringify(thrown)
   );
+  t.check("and it certainly didn't go out", thrown.status === "failed" && !thrown.maybeSent);
   t.check("its occasion and its day stay free", (await mailRows(A)).length === 0);
   await mailer.send(job("radar_same_day", B, DAY, { build: breaks }));
   t.check("the same failure is reported once a run", reported.length === 1 && reported[0].from === "orbit" && reported[0].userId === A && !secret.test(reported[0].error));
@@ -740,7 +750,7 @@ async function whenThingsBreak() {
 
     const down = testMailer();
     const outcome = await down.mailer.send(job("credits", B));
-    t.check("a database that is down is a failure, not a throw", outcome.status === "failed" && !/orbit_emails|insert/i.test(outcome.error), JSON.stringify(outcome));
+    t.check("a database that is down is a failure, not a throw", outcome.status === "failed" && !outcome.maybeSent && !/orbit_emails|insert/i.test(outcome.error), JSON.stringify(outcome));
     t.check("and is Orbit's", down.reported.length === 1 && down.reported[0].from === "orbit");
   } finally {
     await back();

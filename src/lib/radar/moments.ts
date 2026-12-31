@@ -8,6 +8,9 @@
  *   - At most `RADAR_ALERTS_PER_DAY` cards a local day, and never twice for the same card.
  *     Both are rate buckets, spent BEFORE anything is sent: a run that dies loses an alert
  *     rather than repeating one.
+ *   - An alert stays spent only if it reached the person, or may have: its push arrived on a
+ *     device, or it was in an email that went or may have gone. Any other is given back, for a
+ *     later run to try. Someone nothing could reach right now is passed over.
  *   - Only in the person's waking hours (`RADAR_MOMENT_WINDOW`, their own time zone), so the
  *     5am pass that finds a moment does not buzz anyone's phone at 5am.
  *   - The email: at most one a local day, only with the person's switch on. The engine
@@ -19,13 +22,14 @@
  *     the next run, push included.
  *   - Nothing names anyone where a lock screen could show it: the push says what kind of
  *     moment it is; the email subject only counts.
+ *   - One person's error is reported and counted, and the run goes on to the next.
  *
  * Driven by the hourly Radar route (`/api/radar/run`), after the pass. That route stands down
  * entirely while Radar is hidden or coming soon, so these do too.
  */
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
-import { bucketCount, consumeBucket } from "@/lib/rate-limit";
+import { bucketCount, consumeBucket, giveBackToBucket, isRateLimitedError, releaseBucket, type BucketPolicy } from "@/lib/rate-limit";
 import { sendPushToUser, type PushPayload, type PushTransport } from "@/lib/push";
 import { mailConfigured } from "@/lib/orbit-mail/resend";
 import { createMailer, type Mailer } from "@/lib/orbit-mail/send";
@@ -140,6 +144,7 @@ type Candidate = {
   last_day: string | null;
   monday_on: number;
   last_week: string | null;
+  has_push: boolean;
 };
 
 async function candidates(after: string, now: Date): Promise<Candidate[]> {
@@ -148,7 +153,8 @@ async function candidates(after: string, now: Date): Promise<Candidate[]> {
     await db.execute(sql`
       SELECT s.user_id, s.email, coalesce(s.radar_digest_tz, 'UTC') AS tz,
              s.radar_moment_email_enabled AS email_on, s.radar_moment_last_day AS last_day,
-             s.radar_digest_enabled AS monday_on, s.radar_digest_last_week AS last_week
+             s.radar_digest_enabled AS monday_on, s.radar_digest_last_week AS last_week,
+             EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = s.user_id) AS has_push
         FROM user_settings s
        WHERE s.radar_enabled_at IS NOT NULL
          AND s.radar_paused = 0
@@ -184,25 +190,71 @@ function mondayStillToCome(person: Candidate, now: Date): boolean {
 }
 
 /**
+ * Reports what went wrong for one person, in fixed words and the error's class: its own message
+ * can quote a whole row, address and all.
+ */
+function reportFor(userId: string, what: string, err: unknown): void {
+  const kind = err instanceof Error ? err.constructor.name : typeof err;
+  reportError(new Error(`${what} (${kind}).`), { where: "job.radar.moments", userId });
+}
+
+/** Counts one alert, or says there was no room for it. It is counted either way. */
+async function take(scope: string, key: string, policy: BucketPolicy): Promise<boolean> {
+  try {
+    await consumeBucket(scope, key, policy);
+    return true;
+  } catch (err) {
+    if (isRateLimitedError(err)) return false;
+    throw err;
+  }
+}
+
+/**
+ * Gives back alerts that reached nobody, so that a later run can send them. Only for cards this
+ * run holds: no other run can have taken those, so none can be alerting about them. `days` is how
+ * many of them the day counted. A failure is only reported, and the alerts stay spent.
+ */
+async function giveBack(userId: string, ymd: string, cards: readonly MomentCard[], days = cards.length): Promise<void> {
+  try {
+    for (const card of cards) await releaseBucket(RADAR_ALERT_CARD_SCOPE, `${userId}:${card.id}`);
+    if (days > 0) await giveBackToBucket(RADAR_ALERT_DAY_SCOPE, `${userId}:${ymd}`, days);
+  } catch (err) {
+    reportFor(userId, "A same-day alert that reached nobody could not be given back", err);
+  }
+}
+
+/**
  * The cards this run may alert about for one person: not alerted before, and within what is
- * left of today's allowance. Spends both buckets for each card it returns.
+ * left of today's allowance. Both buckets are spent for each card it returns, and for no other,
+ * also when it throws.
  */
 export async function claimMomentCards(userId: string, ymd: string, cards: readonly MomentCard[]): Promise<MomentCard[]> {
   const dayKey = `${userId}:${ymd}`;
   let room = RADAR_ALERTS_PER_DAY - (await bucketCount(RADAR_ALERT_DAY_SCOPE, dayKey, DAY_POLICY));
   const picked: MomentCard[] = [];
-  for (const card of cards) {
-    if (room <= 0) break;
-    if ((await bucketCount(RADAR_ALERT_CARD_SCOPE, `${userId}:${card.id}`, CARD_POLICY)) > 0) continue;
-    try {
-      await consumeBucket(RADAR_ALERT_CARD_SCOPE, `${userId}:${card.id}`, CARD_POLICY);
-      await consumeBucket(RADAR_ALERT_DAY_SCOPE, dayKey, DAY_POLICY);
-    } catch {
-      // A bucket already full (another run got here first): this card is not ours to send.
-      continue;
+  try {
+    for (const card of cards) {
+      if (room <= 0) break;
+      const cardKey = `${userId}:${card.id}`;
+      if ((await bucketCount(RADAR_ALERT_CARD_SCOPE, cardKey, CARD_POLICY)) > 0) continue;
+      // Another run got here first, so this card is not ours to send, or to give back.
+      if (!(await take(RADAR_ALERT_CARD_SCOPE, cardKey, CARD_POLICY))) continue;
+      const fits = await take(RADAR_ALERT_DAY_SCOPE, dayKey, DAY_POLICY).catch(async (err) => {
+        // Whether the day counted it is unknown, and taking off too much would let a third one out.
+        await giveBack(userId, ymd, [card], 0);
+        throw err;
+      });
+      if (!fits) {
+        // Another run has used up the day in the meantime.
+        await giveBack(userId, ymd, [card]);
+        break;
+      }
+      picked.push(card);
+      room--;
     }
-    picked.push(card);
-    room--;
+  } catch (err) {
+    await giveBack(userId, ymd, picked);
+    throw err;
   }
   return picked;
 }
@@ -216,12 +268,76 @@ async function markDaySent(userId: string, ymd: string): Promise<void> {
        WHERE user_id = ${userId} AND (radar_moment_last_day IS NULL OR radar_moment_last_day < ${ymd})
     `);
   } catch (err) {
-    const kind = err instanceof Error ? err.constructor.name : typeof err;
-    reportError(new Error(`A same-day email's mark could not be saved (${kind}).`), { where: "job.radar.moments", userId });
+    reportFor(userId, "A same-day email's mark could not be saved", err);
   }
 }
 
-export type RadarMomentStats = { people: number; alerted: number; pushed: number; emailed: number; failed: number; budgetExhausted: boolean };
+export type RadarMomentStats = {
+  /** People told about at least one card, and the cards they were told about. */
+  people: number;
+  alerted: number;
+  pushed: number;
+  emailed: number;
+  /** Emails that didn't go, and people whose alerts broke off with an error. */
+  failed: number;
+  budgetExhausted: boolean;
+};
+
+/** One person's part of a run. Whatever it claims and tells nobody about, it gives back. */
+async function alertPerson(
+  person: Candidate,
+  now: Date,
+  { mailer, push }: { mailer: Mailer | null; push?: PushTransport },
+  stats: RadarMomentStats
+): Promise<void> {
+  const userId = person.user_id;
+  const clock = localClock(now, person.tz);
+  if (clock.hour < RADAR_MOMENT_WINDOW.fromHour || clock.hour >= RADAR_MOMENT_WINDOW.toHour) return;
+  const canEmail = mailer !== null && Boolean(person.email?.trim()) && person.email_on === 1 && person.last_day !== clock.ymd;
+  if (!person.has_push && !canEmail) return;
+  // Only one of the two emails goes in a day, and Monday's comes first. The push waits too: it
+  // would spend its card, and the email that goes when Monday's doesn't would be without it.
+  if (mailer && mondayStillToCome(person, now)) return;
+
+  const cards = await claimMomentCards(userId, clock.ymd, await loadTodayCards(userId, now));
+  if (cards.length === 0) return;
+  const told = new Set<string>();
+  try {
+    for (const card of cards) {
+      // Told until the answer says otherwise: an error can come after a device already has it.
+      told.add(card.id);
+      const { sent } = await sendPushToUser(userId, momentPushText(card), push);
+      if (sent === 0) told.delete(card.id);
+      stats.pushed += sent;
+    }
+    if (!canEmail) return;
+    const outcome = await mailer.send({
+      mail: "radar_same_day",
+      userId,
+      occasion: clock.ymd,
+      timeZone: person.tz,
+      build: async (link) => {
+        const alerted = new Set(cards.map((c) => c.id));
+        const waiting = (await loadTodayCards(userId, now)).filter((c) => alerted.has(c.id));
+        if (waiting.length === 0) return null;
+        return buildRadarMomentEmail(waiting, { link, turnOffUrl: radarMomentUnsubscribeUrl(userId) });
+      },
+    });
+    if (outcome.status === "sent") stats.emailed++;
+    else if (outcome.status === "failed") stats.failed++;
+    // Skipped, whatever the reason, means these cards were in no email.
+    if (outcome.status === "sent" || (outcome.status === "failed" && outcome.maybeSent)) {
+      for (const card of cards) told.add(card.id);
+    }
+    if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
+      await markDaySent(userId, clock.ymd);
+    }
+  } finally {
+    await giveBack(userId, clock.ymd, cards.filter((card) => !told.has(card.id)));
+    if (told.size > 0) stats.people++;
+    stats.alerted += told.size;
+  }
+}
 
 export async function sendRadarMoments(
   now: Date = new Date(),
@@ -240,36 +356,11 @@ export async function sendRadarMoments(
         stats.budgetExhausted = true;
         return stats;
       }
-      const clock = localClock(now, person.tz);
-      if (clock.hour < RADAR_MOMENT_WINDOW.fromHour || clock.hour >= RADAR_MOMENT_WINDOW.toHour) continue;
-      // Only one of the two emails goes in a day, and Monday's comes first. The whole pass waits,
-      // because a card claimed now would have spent its alert with no email to follow.
-      if (mailer && mondayStillToCome(person, now)) continue;
-      const cards = await claimMomentCards(person.user_id, clock.ymd, await loadTodayCards(person.user_id, now));
-      if (cards.length === 0) continue;
-      stats.people++;
-      stats.alerted += cards.length;
-      for (const card of cards) {
-        const r = await sendPushToUser(person.user_id, momentPushText(card), opts.push);
-        stats.pushed += r.sent;
-      }
-      if (!mailer || !person.email?.trim() || person.email_on !== 1 || person.last_day === clock.ymd) continue;
-      const outcome = await mailer.send({
-        mail: "radar_same_day",
-        userId: person.user_id,
-        occasion: clock.ymd,
-        timeZone: person.tz,
-        build: async (link) => {
-          const alerted = new Set(cards.map((c) => c.id));
-          const waiting = (await loadTodayCards(person.user_id, now)).filter((c) => alerted.has(c.id));
-          if (waiting.length === 0) return null;
-          return buildRadarMomentEmail(waiting, { link, turnOffUrl: radarMomentUnsubscribeUrl(person.user_id) });
-        },
-      });
-      if (outcome.status === "sent") stats.emailed++;
-      else if (outcome.status === "failed") stats.failed++;
-      if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
-        await markDaySent(person.user_id, clock.ymd);
+      try {
+        await alertPerson(person, now, { mailer, push: opts.push }, stats);
+      } catch (err) {
+        stats.failed++;
+        reportFor(person.user_id, "Same-day alerts broke off for one person", err);
       }
     }
     if (batch.length < BATCH) break;

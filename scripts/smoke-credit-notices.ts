@@ -11,6 +11,7 @@
  *  - Moving to the engine tells nobody twice: the old marks are read and still written, and a
  *    mark that could not be saved never costs a second email.
  *  - A blocked address, or a level that stopped being true before the send, gets nothing.
+ *  - An account that breaks doesn't keep the ones after it from their email.
  *  - Unsubscribe links are signed, verified, turn the email off and are counted on it.
  *
  * Run: npx tsx scripts/smoke-credit-notices.ts
@@ -43,6 +44,7 @@ const MOVED = `${P}moved`;
 const STUCK = `${P}stuck`;
 const DOWN = `${P}down`;
 const UNSURE = `${P}unsure`;
+const AFTER = `${P}after`;
 const DAY = 86_400_000;
 
 run(async () => {
@@ -59,7 +61,7 @@ run(async () => {
   check("all used is 100", notices.noticeLevelFor(2_000_000, 0) === 100 && notices.noticeLevelFor(2_000_000, -5) === 100);
 
   const db = await getDb();
-  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK, DOWN, UNSURE];
+  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK, DOWN, UNSURE, AFTER];
   const reset = async () => {
     await db.delete(schema.creditGrants).where(inArray(schema.creditGrants.userId, users));
     await db.delete(schema.orbitEmails).where(inArray(schema.orbitEmails.userId, users));
@@ -268,6 +270,16 @@ run(async () => {
   await runOnce();
   check("the next run that can save the mark does, without a second email",
     (await settingsOf(STUCK)).creditNoticeLevel === 80 && to(STUCK).length === 1);
+
+  console.log("\nOne account that breaks");
+  await db.insert(schema.userSettings).values(pro(AFTER));
+  await db.insert(schema.creditGrants).values(allowance(AFTER, 180));
+  const [good] = (await notices.loadCreditNoticeCandidates(now)).filter((c) => c.user_id === AFTER);
+  const [around, aroundLog] = await logged(() =>
+    notices.sendCreditNotices({ mailer, now, candidates: [{ ...good, user_id: LOW, period_start: "not a date" }, good] })
+  );
+  check("the ones after it still get theirs", around.sent === 1 && around.failed === 1 && to(AFTER).length === 1, around);
+  check("…and it is reported in fixed words", /job\.credits\.notices/.test(aroundLog) && /RangeError/.test(aroundLog) && !/Invalid time value/.test(aroundLog), aroundLog);
 
   console.log("\nResend refuses for more than a day");
   await db.insert(schema.userSettings).values([pro(DOWN), pro(UNSURE)]);

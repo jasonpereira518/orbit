@@ -52,7 +52,8 @@ export type MailSkip =
 export type MailOutcome =
   | { status: "sent" }
   | { status: "skipped"; why: MailSkip }
-  | { status: "failed"; error: string };
+  /** maybeSent: this try, or an earlier one for the same email, may have gone out all the same. */
+  | { status: "failed"; error: string; maybeSent: boolean };
 
 export type MailJob = {
   mail: MailId;
@@ -149,7 +150,7 @@ export function createMailer(
   const inTurn = oneAtATime(opts.gapMs ?? SEND_GAP_MS);
   const reported = new Set<string>();
 
-  async function fail(job: MailJob, from: "resend" | "orbit", error: string): Promise<MailOutcome> {
+  async function reportOnce(job: MailJob, from: "resend" | "orbit", error: string): Promise<void> {
     // When Resend is down every send fails, each perhaps in its own words, so that is one line
     // for the run. What fails on Orbit's side can differ from one person to the next.
     const line = from === "resend" ? from : error;
@@ -161,7 +162,11 @@ export function createMailer(
         // The log must never become the failure.
       }
     }
-    return { status: "failed", error };
+  }
+
+  async function fail(job: MailJob, from: "resend" | "orbit", error: string, maybeSent: boolean): Promise<MailOutcome> {
+    await reportOnce(job, from, error);
+    return { status: "failed", error, maybeSent };
   }
 
   /** Writes to the record. What became of the email is already decided, so a failure is only reported. */
@@ -169,7 +174,7 @@ export function createMailer(
     try {
       await write;
     } catch (err) {
-      await fail(job, "orbit", describe("What became of an email could not be saved", err));
+      await reportOnce(job, "orbit", describe("What became of an email could not be saved", err));
     }
   }
 
@@ -201,7 +206,7 @@ export function createMailer(
       built = await job.build((path) => mailLink(claim.id, path));
     } catch (err) {
       await letGo();
-      return fail(job, "orbit", describe("An email could not be built", err));
+      return fail(job, "orbit", describe("An email could not be built", err), claim.maybeSent);
     }
     if (!built) {
       await letGo();
@@ -227,8 +232,9 @@ export function createMailer(
       await save(job, markSent(claim.id, result.id, clock()));
       return { status: "sent" };
     }
-    await save(job, markFailed(claim.id, result.refused && !claim.maybeSent));
-    return fail(job, "resend", withoutAddresses(result.error, to));
+    const nothingWent = result.refused && !claim.maybeSent;
+    await save(job, markFailed(claim.id, nothingWent));
+    return fail(job, "resend", withoutAddresses(result.error, to), !nothingWent);
   }
 
   return {
@@ -236,7 +242,8 @@ export function createMailer(
       try {
         return await attempt(job);
       } catch (err) {
-        return fail(job, "orbit", describe("An email could not be checked or claimed", err));
+        // Only the steps before Resend can throw, so nothing went out.
+        return fail(job, "orbit", describe("An email could not be checked or claimed", err), false);
       }
     },
   };

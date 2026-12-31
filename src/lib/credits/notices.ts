@@ -222,15 +222,14 @@ async function markTold(userId: string, periodStart: Date, level: NoticeLevel): 
          AND (credit_notice_period_start IS DISTINCT FROM ${periodStart} OR credit_notice_level < ${level})
     `);
   } catch (err) {
-    // Fixed words and the error's class: a database error's own message can quote the whole row,
-    // address and all.
-    const kind = err instanceof Error ? err.constructor.name : typeof err;
-    reportError(new Error(`A credit notice mark could not be saved (${kind}).`), {
-      where: "job.credits.notices",
-      userId,
-      extra: { level },
-    });
+    reportFor(userId, "A credit notice mark could not be saved", err, { level });
   }
+}
+
+/** In fixed words and the error's class: its own message can quote a whole row, address and all. */
+function reportFor(userId: string, what: string, err: unknown, extra?: Record<string, unknown>): void {
+  const kind = err instanceof Error ? err.constructor.name : typeof err;
+  reportError(new Error(`${what} (${kind}).`), { where: "job.credits.notices", userId, extra });
 }
 
 /**
@@ -272,9 +271,34 @@ async function writeCreditNotice(
   );
 }
 
+/** One account's part of a run, and how it ended. */
+async function noticeAccount(c: Candidate, mailer: Mailer, now: Date): Promise<"sent" | "skipped" | "failed"> {
+  const periodStart = new Date(c.period_start);
+  const level = noticeLevelFor(Number(c.granted), Number(c.remaining));
+  const sameCycle = c.last_period !== null && new Date(c.last_period).getTime() === periodStart.getTime();
+  if (level === 0 || (sameCycle && Number(c.last_level) >= level)) return "skipped";
+  // Only Pro and Max hear about credits by email. Free (in-app only, by design) and Lifetime
+  // (no packs to offer) see the in-app notice.
+  const ent = await getEntitlements(c.user_id);
+  if (!ent.canUseHostedAi || !ent.canBuyCreditPacks || ent.plan === "free") return "skipped";
+  const outcome = await mailer.send({
+    mail: "credits",
+    userId: c.user_id,
+    occasion: `${periodStart.toISOString()}:${level}`,
+    build: (link) => writeCreditNotice({ userId: c.user_id, plan: ent.plan, periodStart, level }, link, now),
+  });
+  // "Already sent" also covers one that may have gone out and is too old to try again, and
+  // marking that one too takes the account off the list. A refused one never answers it.
+  if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
+    await markTold(c.user_id, periodStart, level);
+  }
+  return outcome.status;
+}
+
 /**
  * One run: every account whose current allowance has crossed a level it has not been emailed
- * for this cycle. `mailer` and `now` are injectable for the smoke.
+ * for this cycle. One account's error is reported and counted, and the run goes on. `mailer`
+ * and `now` are injectable for the smoke.
  */
 export async function sendCreditNotices(
   opts: { mailer?: Mailer; now?: Date; limit?: number; candidates?: Candidate[] } = {}
@@ -286,33 +310,11 @@ export async function sendCreditNotices(
 
   const stats: CreditNoticeStats = { candidates: candidates.length, sent: 0, skipped: 0, failed: 0 };
   for (const c of candidates) {
-    const periodStart = new Date(c.period_start);
-    const level = noticeLevelFor(Number(c.granted), Number(c.remaining));
-    const sameCycle = c.last_period !== null && new Date(c.last_period).getTime() === periodStart.getTime();
-    if (level === 0 || (sameCycle && Number(c.last_level) >= level)) {
-      stats.skipped++;
-      continue;
-    }
-    // Only Pro and Max hear about credits by email. Free (in-app only, by design) and Lifetime
-    // (no packs to offer) see the in-app notice.
-    const ent = await getEntitlements(c.user_id);
-    if (!ent.canUseHostedAi || !ent.canBuyCreditPacks || ent.plan === "free") {
-      stats.skipped++;
-      continue;
-    }
-    const outcome = await mailer.send({
-      mail: "credits",
-      userId: c.user_id,
-      occasion: `${periodStart.toISOString()}:${level}`,
-      build: (link) => writeCreditNotice({ userId: c.user_id, plan: ent.plan, periodStart, level }, link, now),
-    });
-    if (outcome.status === "sent") stats.sent++;
-    else if (outcome.status === "failed") stats.failed++;
-    else stats.skipped++;
-    // "Already sent" also covers one that may have gone out and is too old to try again, and
-    // marking that one too takes the account off the list. A refused one never answers it.
-    if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
-      await markTold(c.user_id, periodStart, level);
+    try {
+      stats[await noticeAccount(c, mailer, now)]++;
+    } catch (err) {
+      stats.failed++;
+      reportFor(c.user_id, "A credit notice broke off for one account", err);
     }
   }
   return stats;

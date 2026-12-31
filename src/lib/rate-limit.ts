@@ -626,6 +626,18 @@ export async function releaseBucket(scope: string, key: string): Promise<void> {
 }
 
 /**
+ * Take back units `consumeBucket` counted for something that then didn't happen, and leave the
+ * rest of the count as it is. Never goes below zero.
+ */
+export async function giveBackToBucket(scope: string, key: string, units: number): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(rateLimitBuckets)
+    .set({ count: sql`greatest(${rateLimitBuckets.count} - ${units}, 0)` })
+    .where(eq(rateLimitBuckets.bucket, `${scope}:${key}`));
+}
+
+/**
  * What `scope:key` has counted in its live window, without counting anything. Zero for a
  * bucket never hit or whose window has expired — the same reset `consumeBucket` applies.
  */
