@@ -32,6 +32,10 @@ import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
  *   gateEventsDays, extensionUsageDays, speechUsageDays
  *                                  whole rows. `extension_usage` is one rolling-window row per
  *                                  person, judged by when it was last used.
+ *   draftFingerprintsDays          `draft_fingerprints` rows, by `created_at`, which is when the
+ *                                  text last left. A month longer than a message can be old and
+ *                                  still be a style example, so no message outlives the
+ *                                  fingerprint that says it was Orbit's.
  */
 export const RETENTION = {
   cronRunsDays: 90,
@@ -44,6 +48,7 @@ export const RETENTION = {
   gateEventsDays: 180,
   extensionUsageDays: 180,
   speechUsageDays: 180,
+  draftFingerprintsDays: 760,
 } as const;
 
 export type RetentionWindows = { [K in keyof typeof RETENTION]: number };
@@ -92,6 +97,7 @@ export type RetentionStats = {
   gateEventsPruned: number;
   extensionUsagePruned: number;
   speechUsagePruned: number;
+  draftFingerprintsPruned: number;
 };
 
 /**
@@ -180,6 +186,9 @@ export async function runRetentionSweeps(
     deleteOlderThan("extension_usage", "user_id", "coalesce(last_seen_at, window_started_at)", cutoff(now, w.extensionUsageDays))
   );
   const speechUsagePruned = await drain(deleteOlderThan("speech_usage", "id", "created_at", cutoff(now, w.speechUsageDays)));
+  const draftFingerprintsPruned = await drain(
+    deleteOlderThan("draft_fingerprints", "id", "created_at", cutoff(now, w.draftFingerprintsDays))
+  );
 
   return {
     cronRunsPruned,
@@ -192,5 +201,6 @@ export async function runRetentionSweeps(
     gateEventsPruned,
     extensionUsagePruned,
     speechUsagePruned,
+    draftFingerprintsPruned,
   };
 }

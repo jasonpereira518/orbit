@@ -56,3 +56,31 @@ export function withTimeout<T>(promise: PromiseLike<T>, ms: number, message?: st
     );
   });
 }
+
+/**
+ * Runs `worker` over `items` with at most `limit` in flight, settling every item — the
+ * Promise.allSettled guarantee without starting them all at once. Never rejects.
+ */
+export async function runSettledPool<T>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<void>
+): Promise<void> {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (next < items.length) {
+      const item = items[next++];
+      await worker(item).catch(() => undefined);
+    }
+  });
+  await Promise.allSettled(lanes);
+}
+
+/**
+ * For code that is downloaded when something is pressed. `import()` alone can wait for minutes on
+ * a connection that hangs, and whoever pressed would hear nothing. The download itself goes on, so
+ * the next press may find it there.
+ */
+export function downloaded<T>(code: Promise<T>): Promise<T> {
+  return withTimeout(code, 15_000);
+}

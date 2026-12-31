@@ -101,7 +101,7 @@ export function ContactsFileImport() {
    */
   async function preview(text: string, name: string) {
     const res = await previewContactsFile(text, name);
-    if ("error" in res) throw new UserFacingError(res.error);
+    if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
     applyPreview(res);
   }
 

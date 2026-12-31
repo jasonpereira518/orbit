@@ -704,8 +704,13 @@ export async function downloadImageBytes(
  */
 const AVATAR_ENCODE_TIMEOUT_MS = 8_000;
 
-/** The bytes are not an image the encoder can decode — the caller keeps them as they are. */
-class UndecodableImageError extends Error {}
+/**
+ * The bytes are not an image the encoder can decode — the caller keeps them as they are.
+ * Matched by name: off Vercel it is `avatar-encode.ts`'s own class that is thrown.
+ */
+class UndecodableImageError extends Error {
+  name = "UndecodableImageError";
+}
 
 /** The encoder route itself failed — not the same thing as an image it cannot decode. */
 class AvatarEncoderUnavailableError extends Error {
@@ -767,9 +772,9 @@ async function encodeAvatar(
     }
     return { buf: out, contentType: "image/jpeg" };
   } catch (err) {
-    // A broken encoder is a fault, and unlike an undecodable image it would otherwise store
-    // full-size photos everywhere with nothing to say so. Report it, then degrade.
-    if (err instanceof AvatarEncoderUnavailableError) {
+    // Anything but an undecodable image is a broken encoder: a fault that would otherwise
+    // store full-size photos everywhere with nothing to say so. Report it, then degrade.
+    if (!(err instanceof Error && err.name === "UndecodableImageError")) {
       reportError(err, { where: "avatar.encode", level: "warning" });
     }
     // Fall back to raw bytes when the image can't be encoded (rare formats).

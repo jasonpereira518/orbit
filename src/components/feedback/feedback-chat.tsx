@@ -84,7 +84,7 @@ export function FeedbackChat({
       const result = await sendFeedbackMessage(thread.id, text, screenshots);
       drop();
       if (!result.ok) {
-        toast.error(result.message);
+        toast.error(result.message, { report: false });
         setBody(text);
         return;
       }

@@ -4,8 +4,8 @@ import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
-import { requireUserId } from "@/lib/auth";
-import { getEntitlements } from "@/lib/entitlements";
+import { requireAuthenticatedUser, requireUserId } from "@/lib/auth";
+import { entitlementsFromSettings, getEntitlements } from "@/lib/entitlements";
 import { getCreditBalance, type CreditBalance } from "@/lib/credits/ledger";
 import { equivalentsFor, measuredActionCosts, type ActionKey } from "@/lib/credits/equivalents";
 import type { Plan } from "@/lib/plans/plan-config";
@@ -29,12 +29,13 @@ export type CreditsOverview = {
  * now, so this is null only for a plan with no allowance and no pack credits at all.
  */
 export async function getCreditsOverview(): Promise<CreditsOverview | null> {
-  const userId = await requireUserId();
-  const { plan } = await getEntitlements(userId);
-  const db = await getDb();
-  const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
-  const balance = await getCreditBalance(userId, plan, row);
-  const monthlyCredits = (await getEffectivePlanConfig())[plan].monthlyCredits ?? 0;
+  // The row the auth gate read is passed on: `cache()` is a pass-through in a Server Action, so
+  // looking the account up again is a round trip each time.
+  const { userId, settings } = await requireAuthenticatedUser();
+  const planConfig = await getEffectivePlanConfig();
+  const { plan } = entitlementsFromSettings(userId, settings, planConfig);
+  const balance = await getCreditBalance(userId, plan, settings);
+  const monthlyCredits = planConfig[plan].monthlyCredits ?? 0;
   if (!monthlyCredits && balance.packRemaining === 0) return null;
   const equivalents = monthlyCredits ? equivalentsFor(balance.spendable, await measuredActionCosts()) : [];
   return {
@@ -42,8 +43,8 @@ export async function getCreditsOverview(): Promise<CreditsOverview | null> {
     monthlyCredits,
     balance,
     equivalents,
-    showMaxNudge: plan === "orbit" && balance.packsThisCycle >= 2 && !row?.maxNudgeSeenAt,
-    creditEmailEnabled: (row?.creditEmailEnabled ?? 1) === 1,
+    showMaxNudge: plan === "orbit" && balance.packsThisCycle >= 2 && !settings.maxNudgeSeenAt,
+    creditEmailEnabled: settings.creditEmailEnabled === 1,
   };
 }
 
@@ -52,14 +53,12 @@ export async function getCreditsOverview(): Promise<CreditsOverview | null> {
  * any other plan, or when the account runs on its own key (credits are not what it spends).
  */
 export async function getFreeCreditsLeft(): Promise<number | null> {
-  const userId = await requireUserId();
-  const { plan } = await getEntitlements(userId);
+  const { userId, settings } = await requireAuthenticatedUser();
+  const { plan } = entitlementsFromSettings(userId, settings, await getEffectivePlanConfig());
   if (plan !== "free") return null;
-  const db = await getDb();
-  const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
-  const ownKey = Boolean(row?.geminiApiKeyEncrypted || row?.openaiApiKeyEncrypted || row?.anthropicApiKeyEncrypted || row?.openrouterApiKeyEncrypted);
-  if (ownKey && row?.aiKeyPreference !== "included") return null;
-  const balance = await getCreditBalance(userId, plan, row, new Date(), { ensure: false });
+  const ownKey = Boolean(settings.geminiApiKeyEncrypted || settings.openaiApiKeyEncrypted || settings.anthropicApiKeyEncrypted || settings.openrouterApiKeyEncrypted);
+  if (ownKey && settings.aiKeyPreference !== "included") return null;
+  const balance = await getCreditBalance(userId, plan, settings, new Date(), { ensure: false });
   return Math.floor(balance.spendable / 10_000);
 }
 

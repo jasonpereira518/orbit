@@ -95,6 +95,10 @@ async function main() {
   check("an over-long body is refused, never sent cut off", (() => { const r = checkContent({ body: "x".repeat(6000) }); return !r.ok && r.reason === "body_too_long"; })());
   check("the body is cleaned of invisible characters", (() => { const r = checkContent({ body: `Hi${String.fromCharCode(0x200b, 0)}there` }); return r.ok && r.body === "Hithere"; })());
 
+  // The joiners are invisible but not junk: they build 👩‍💻 out of two emoji, and Persian and
+  // Hindi words are misspelled without them.
+  check("a joined emoji, a Persian word and a Hindi one arrive as typed", (() => { const body = "\u{1F469}\u200D\u{1F4BB} \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u0930\u094D\u200D\u092F"; const r = checkContent({ subject: body, body }); return r.ok && r.body === body && r.subject === body; })());
+
   console.log("keys and classification");
   const M = "11111111-1111-4111-8111-111111111111";
   const C = "22222222-2222-4222-8222-222222222222";

@@ -1,6 +1,6 @@
 /**
  * Learning the changes a user keeps making to Orbit's drafts (`src/lib/draft-edits.ts`):
- * what counts as an edit, the newest-30 cap, the off switch, when a learning pass is due, what
+ * what counts as an edit, one pair per draft however often it leaves, the newest-30 cap, the off switch, when a learning pass is due, what
  * a pass stores (stubbed model), and that drafts are then told the rules.
  *
  * Local PGlite, stubbed Gemini. Run: npx tsx scripts/smoke-draft-edits.ts
@@ -86,10 +86,26 @@ async function main() {
   await db.insert(userSettings).values({ userId: USER, aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") });
   const pair = { surface: "chat" as const, kind: "email" as const, aiText: AI, finalText: EDITED };
   check("an unedited draft is not kept", (await recordDraftEdit(USER, { ...pair, finalText: AI })) === false && (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length === 0);
+  check("text nobody can compare with a draft is not kept", (await recordDraftEdit(USER, { ...pair, aiText: null })) === false && (await db.select().from(draftEdits).where(eq(draftEdits.userId, USER))).length === 0);
+  /** Another draft of Orbit's, edited the same way. */
+  const draft = (n: number | string) => ({ ...pair, aiText: `${AI} ${n}` });
+  const pairs = () => db.select().from(draftEdits).where(eq(draftEdits.userId, USER));
   check("1st edit: kept, not due yet", (await recordDraftEdit(USER, pair)) === false);
-  check("2nd edit: not due yet", (await recordDraftEdit(USER, pair)) === false);
-  check("3rd edit: a learning pass is due", (await recordDraftEdit(USER, pair)) === true);
-  for (let i = 0; i < DRAFT_EDITS_KEPT + 5; i++) await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} ${i}` });
+
+  // Copied twice with a change between, then sent: three reports of one draft.
+  check("the same draft leaving again is no 2nd edit", (await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} See you!` })) === false);
+  check("...nor a 3rd, so nothing is due", (await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} Bring Ana.` })) === false);
+  const [one, ...more] = await pairs();
+  check("one draft leaves one pair, with the last text that left", one?.finalText === `${EDITED} Bring Ana.` && more.length === 0, String(more.length + 1));
+  await recordDraftEdit("smoke-draft-edits-other", pair);
+  check("somebody else's draft in the same words is theirs", (await pairs()).length === 1);
+  await db.delete(draftEdits).where(eq(draftEdits.userId, "smoke-draft-edits-other"));
+  check("sent as Orbit wrote it after all: no edit left to learn", (await recordDraftEdit(USER, { ...pair, finalText: AI })) === false && (await pairs()).length === 0);
+
+  await recordDraftEdit(USER, draft(1));
+  check("a 2nd draft edited: not due yet", (await recordDraftEdit(USER, draft(2))) === false);
+  check("a 3rd: a learning pass is due", (await recordDraftEdit(USER, draft(3))) === true);
+  for (let i = 0; i < DRAFT_EDITS_KEPT + 5; i++) await recordDraftEdit(USER, { ...draft(`kept ${i}`), finalText: `${EDITED} ${i}` });
   const kept = await db.select().from(draftEdits).where(eq(draftEdits.userId, USER));
   check(`only the newest ${DRAFT_EDITS_KEPT} are kept`, kept.length === DRAFT_EDITS_KEPT, String(kept.length));
   check("and they are the newest", kept.some((r) => r.finalText.endsWith(` ${DRAFT_EDITS_KEPT + 4}`)) && !kept.some((r) => r.finalText === EDITED));
@@ -102,9 +118,9 @@ async function main() {
   check("unsupported rules dropped", !/Seen only twice|do not exist|same pair/.test(learned ?? ""));
   const after = await db.select().from(draftEdits).where(eq(draftEdits.userId, USER));
   check("every pair read is marked learned", after.every((r) => r.learnedAt instanceof Date));
-  check("the next edit is not due on its own (a pass just ran)", (await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} new` })) === false);
+  check("the next edit is not due on its own (a pass just ran)", (await recordDraftEdit(USER, { ...draft("new"), finalText: `${EDITED} new` })) === false);
   await db.update(userSettings).set({ writingEditLessonsUpdatedAt: new Date(Date.now() - 25 * 3_600_000) }).where(eq(userSettings.userId, USER));
-  check("a straggler is due once the last pass is a day old", (await recordDraftEdit(USER, { ...pair, finalText: `${EDITED} later` })) === true);
+  check("a straggler is due once the last pass is a day old", (await recordDraftEdit(USER, { ...draft("later"), finalText: `${EDITED} later` })) === true);
   check("drafts are told the rules", ((await loadWritingInstructions(USER)) ?? "").includes("- Use Hey instead of Hi"));
 
   console.log("\nturned off");

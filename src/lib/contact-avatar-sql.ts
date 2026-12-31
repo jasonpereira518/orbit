@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { contacts } from "@/db/schema";
 import { AVATAR_NO_VERSION, NO_PHOTO_PREFIX } from "@/lib/contact-avatar-url";
+import { cursorTimeSql } from "@/lib/cursor";
 
 /** A contact's LinkedIn URL must be on a linkedin.com host before it may show a shared photo. */
 export const LINKEDIN_HOST_RE = "^(https?://)?([a-z0-9-]+\\.)*linkedin\\.com/";
@@ -106,5 +107,7 @@ export const contactsListSelection = {
   nextFollowUpAt: contacts.nextFollowUpAt,
   lastInteractionAt: contacts.lastInteractionAt,
   sortKey: contacts.sortKey,
-  updatedAt: contacts.updatedAt,
+  /** For the page cursor only (`contactsCursorFor`). */
+  updatedAtText: cursorTimeSql(contacts.updatedAt),
+  lastInteractionAtText: cursorTimeSql(contacts.lastInteractionAt),
 };

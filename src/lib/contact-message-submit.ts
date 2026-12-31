@@ -9,7 +9,6 @@ import {
   type ContactInput,
   type ContactResult,
 } from "@/lib/contact-message";
-import { withReference } from "@/lib/errors";
 import { RATE_LIMITS, consumeIpBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
 
@@ -85,10 +84,8 @@ export async function submitContactMessageCore(
     const ref = reportError(err, { where: "action.contact.limiter", extra: { topic } });
     return {
       ok: false,
-      message: withReference(
-        "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
-        ref
-      ),
+      message: "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
+      ref,
     };
   }
 
@@ -115,20 +112,16 @@ export async function submitContactMessageCore(
       );
       return {
         ok: false,
-        message: withReference(
-          "The message couldn't be delivered. Please try again, or reach out via jasonpereira.live",
-          ref
-        ),
+        message: "The message couldn't be delivered. Please try again, or reach out via jasonpereira.live",
+        ref,
       };
     }
   } catch (err) {
     const ref = reportError(err, { where: "action.contact.send", extra: { topic } });
     return {
       ok: false,
-      message: withReference(
-        "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
-        ref
-      ),
+      message: "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
+      ref,
     };
   }
   return { ok: true };

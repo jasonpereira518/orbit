@@ -29,6 +29,7 @@ import { mergeContacts, unmergeContacts } from "../src/lib/contact-merge";
 import {
   backfillMemoryChunks,
   pruneOrphanedMemoryChunks,
+  usersWithPendingMemoryWork,
   reindexInteractionPassages,
 } from "../src/lib/memory-backfill";
 import { searchMemories } from "../src/lib/memory-search";
@@ -455,6 +456,29 @@ async function main() {
     "and the sweep then has nothing to do",
     (await backfillMemoryChunks(USER)).indexed === 0
   );
+
+  // --- clearing a note's text takes its passages with it -----------------------------------------
+
+  // Two ways the text can go: through the write path, and (for rows blanked before that was
+  // fixed) found by the nightly sweep. Whitespace is as empty as nothing.
+  for (const [how, blank] of [["write path", ""], ["nightly sweep", "  \n"]] as const) {
+    const cleared = await logNoteInteractionForUser(
+      USER,
+      { contactId: sam.id, interactionType: "note", rawNotes: "Sam's salary at the bakery is a secret.", interactionDate: new Date("2026-05-02T09:00:00Z"), externalId: `smoke-cleared:${how}` },
+      { skipRevalidate: true }
+    );
+    check(`(${how}) the note is findable before`, (await searchMemories(USER, { query: "bakery" })).length > 0);
+    await db.execute(sql`update interactions set raw_notes = ${blank} where id = ${cleared.row.id}::uuid and user_id = ${USER}`);
+    if (blank === "") await reindexInteractionPassages(USER, cleared.row.id);
+    else {
+      check("the cron picks an account whose only work is a passage to drop", (await usersWithPendingMemoryWork(500, async () => false)).includes(USER));
+      const cleaned = await backfillMemoryChunks(USER);
+      check("and a note with no text is not counted as waiting", cleaned.remaining === 0, JSON.stringify(cleaned));
+    }
+    const left = await searchMemories(USER, { query: "bakery" });
+    check(`(${how}) once its text is cleared it is no longer quotable`, left.length === 0, left[0]?.snippet);
+    await deleteInteractionForUser(USER, cleared.row.id, { skipRevalidate: true });
+  }
 
   // --- deleting a note takes its passages with it ------------------------------------------------
 

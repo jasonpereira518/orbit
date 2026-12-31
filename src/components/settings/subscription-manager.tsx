@@ -3,7 +3,6 @@
 import { formatDay } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import {
   cancelSubscription,
   getSubscriptionOverview,
@@ -24,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { PLAN_LABELS, type PurchasablePlan } from "@/lib/plans/plan-config";
 import { useViewerPlan } from "@/components/viewer-plan";
 import { SURVEY_DEFINITIONS } from "@/lib/surveys";
@@ -56,8 +56,11 @@ function day(seconds: number | null) {
  *
  * Reads the subscription from Stripe on mount rather than from the page, so the settings
  * page never waits on Stripe, and so a cancellation made in the portal shows up here.
+ *
+ * `granted`: their plan is Lifetime or was given to them, so this subscription is only what they
+ * still pay. It can be canceled and nothing else: no switch, no resume, and no plan to lose.
  */
-export function SubscriptionManager() {
+export function SubscriptionManager({ granted }: { granted: boolean }) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [flow, setFlow] = useState<Flow>(null);
@@ -122,17 +125,23 @@ export function SubscriptionManager() {
       {sub.cancelAtPeriodEnd ? (
         <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/40 p-3">
           <p className="text-sm text-muted-foreground">
-            Your subscription is canceled. You keep {PLAN_LABELS[sub.plan]}{endsOn ? ` until ${endsOn}` : " until the end of this period"},
-            then the account moves to Free.
+            {granted ? (
+              "Your subscription is canceled. Your plan stays as it is."
+            ) : (
+              <>
+                Your subscription is canceled. You keep {PLAN_LABELS[sub.plan]}{endsOn ? ` until ${endsOn}` : " until the end of this period"},
+                then the account moves to Free.
+              </>
+            )}
           </p>
           <div className="flex flex-wrap gap-3">
-            <ResumeButton onResumed={applied} />
+            {!granted && <ResumeButton onResumed={applied} />}
             <ManageBillingButton />
           </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <SwitchPlanButton target={other} />
+          {!granted && <SwitchPlanButton target={other} />}
           <ManageBillingButton />
           <Button
             size="sm"
@@ -150,6 +159,7 @@ export function SubscriptionManager() {
         onOpenChange={(open) => setFlow(open ? "cancel" : null)}
         endsOn={endsOn}
         planLabel={PLAN_LABELS[sub.plan]}
+        granted={granted}
         onCanceled={applied}
       />
     </div>
@@ -209,7 +219,7 @@ function SwitchPlanButton({ target }: { target: PurchasablePlan }) {
               window.location.href = result.url;
               return;
             }
-            toast.error(result.error);
+            toast.failure(result);
           } catch (err) {
             toast.error(friendlyError(err, UNAVAILABLE));
           }
@@ -233,7 +243,7 @@ function ResumeButton({ onResumed }: { onResumed: (sub: SubscriptionDetails) => 
           try {
             const result = await resumeSubscription();
             if (!result.ok) {
-              toast.error(result.error);
+              toast.failure(result);
               return;
             }
             onResumed(result.subscription);
@@ -255,12 +265,14 @@ function CancelDialog({
   onOpenChange,
   endsOn,
   planLabel,
+  granted,
   onCanceled,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   endsOn: string | null;
   planLabel: string;
+  granted: boolean;
   onCanceled: (sub: SubscriptionDetails) => void;
 }) {
   const [pending, start] = useTransition();
@@ -297,13 +309,20 @@ function CancelDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Cancel {planLabel}?</DialogTitle>
+          <DialogTitle>{granted ? "Cancel your subscription?" : `Cancel ${planLabel}?`}</DialogTitle>
           <DialogDescription>
-            You won’t be charged again. {planLabel} stays on {endsOn ? `until ${endsOn}` : "until the end of the period you’ve paid for"},
-            then your account moves to Free.
+            You won’t be charged again.{" "}
+            {granted ? (
+              "Your plan stays as it is."
+            ) : (
+              <>
+                {planLabel} stays on {endsOn ? `until ${endsOn}` : "until the end of the period you’ve paid for"}, then your
+                account moves to Free.
+              </>
+            )}
           </DialogDescription>
         </DialogHeader>
-        <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <ul hidden={granted} className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>Every contact, note and reminder stays exactly where it is.</li>
           <li>
             {freeLimit === null
@@ -345,7 +364,7 @@ function CancelDialog({
         )}
         <DialogFooter className="gap-2 sm:gap-2">
           <Button variant="ghost" size="sm" disabled={pending} onClick={() => onOpenChange(false)}>
-            Keep {planLabel}
+            {granted ? "Keep subscription" : `Keep ${planLabel}`}
           </Button>
           <Button
             variant="destructive"
@@ -364,7 +383,9 @@ function CancelDialog({
                   onCanceled(result.subscription);
                   onOpenChange(false);
                   toast.success(
-                    endsOn ? `Subscription canceled — ${planLabel} stays on until ${endsOn}` : "Subscription canceled"
+                    endsOn && !granted
+                      ? `Subscription canceled — ${planLabel} stays on until ${endsOn}`
+                      : "Subscription canceled"
                   );
                 } catch (err) {
                   setError(friendlyError(err, UNAVAILABLE));

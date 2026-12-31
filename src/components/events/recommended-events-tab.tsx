@@ -77,7 +77,7 @@ export function RecommendedEventsTab({
       error: friendlyError(err, "Couldn’t bring it back"),
     }));
     if (!undone.ok) {
-      toast.error(undone.error);
+      toast.failure(undone);
       return;
     }
     setHidden(rec.id, false);
@@ -89,7 +89,7 @@ export function RecommendedEventsTab({
     const result = await dismissRecommendedEvent(rec.id).catch((err: unknown) => ({ ok: false as const, error: friendlyError(err, "Couldn’t hide that suggestion") }));
     if (!result.ok) {
       setHidden(rec.id, false);
-      toast.error(result.error);
+      toast.failure(result);
       return;
     }
     toast.success(`Removed “${rec.title}” from recommendations`, {

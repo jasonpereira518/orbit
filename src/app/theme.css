@@ -471,6 +471,10 @@
   );
   --orbit-corner-right: 0.75rem;
 
+  /* The toasts and the job widget are one column, so they share both edges. Wide enough for an
+     error's icon, a short line and its button to sit side by side. */
+  --orbit-corner-width: min(24rem, calc(100vw - 1.5rem));
+
   /* Raised by pages that put a primary action in this corner, so a toast can
      never cover it — see `lib/corner-clearance.ts`. Set on <html>, because the
      toaster is portalled to <body> and a wrapper override would never reach it. */
@@ -498,9 +502,14 @@
      by `cosmo/cosmo-root.tsx`. 0px when Cosmo is off or hidden. */
   --orbit-cosmo-height: 0px;
 
-  /* Where the job widget starts: above Cosmo. */
-  --orbit-stack-bottom: calc(
-    var(--orbit-corner-bottom) + var(--orbit-cosmo-height)
+  /* How far the Capture circle stands above the tab bar's band (1.125rem) and 4px to spare.
+     0 where there is no bar. */
+  --orbit-capture-rise: 1.375rem;
+
+  /* Where the job widget starts: above Cosmo, and on phones clear of the Capture circle. */
+  --orbit-stack-bottom: max(
+    calc(var(--orbit-corner-bottom) + var(--orbit-cosmo-height)),
+    calc(var(--orbit-bottom-nav) + var(--orbit-capture-rise))
   );
 
   /* Toasts stack ABOVE the job widget, never on it. */
@@ -540,6 +549,7 @@
     --orbit-toast-right: calc(var(--orbit-corner-right) + var(--orbit-corner-shift));
     /* The nav is `md:hidden`, so there is no band to avoid. */
     --orbit-bottom-nav: 0px;
+    --orbit-capture-rise: 0px;
   }
 }
 
@@ -3199,7 +3209,7 @@ html [data-sonner-toaster] {
    as the icon chip and the rail, so the control reads as part of the toast
    rather than as body text. `--toast-accent` is set per type on the toast
    itself and inherits; `default` toasts set none and fall back to the app
-   accent. Set from `maybeExpandableDescription` in lib/toast.tsx. */
+   accent. Set from `maybeExpandableDescription` in ui/toast-content.tsx. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-expander {
   color: var(--toast-accent, var(--primary));
 }
@@ -3214,18 +3224,43 @@ html [data-sonner-toaster] {
 
    `.orbit-toast-kept` is set per-toast from `lib/toast.tsx`, on exactly the
    toasts that get recorded, so the two outcomes look different. One more class
-   than the plain exit rules below, so it wins. */
+   than the plain exit rules below, so it wins.
+
+   An error closed by hand is not recorded, so it must not look as if it is, and
+   takes the plain exit. That is one being hovered (a hovered pop-up never times
+   out) or whose close button has focus. Focus elsewhere in a card doesn't stop
+   sonner's timer, so that card can still leave by itself and be recorded. */
 [data-sonner-toaster]
-  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"]:not(
+    [data-type="error"]:is(:hover, :has([data-close-button]:focus))
+  ) {
   --y: translate(1.5rem, -2.25rem) scale(0.92);
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Still a distinct exit, but without the travel: fade in place. */
-  [data-sonner-toaster] li.orbit-toast.orbit-toast-kept[data-removed="true"] {
+  /* Still a distinct exit, but without the travel: fade in place. The same selector
+     as the flight above, so that coming later it wins. */
+  [data-sonner-toaster]
+    li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"]:not(
+      [data-type="error"]:is(:hover, :has([data-close-button]:focus))
+    ) {
     --y: translateY(0) scale(0.98);
   }
+}
+
+/* Sonner paints the close button black in dark, from an unlayered rule that no class can beat,
+   so it is restated here for both themes: clear at rest, the accent under the pointer. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button]:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-foreground);
 }
 
 /* The content column scrolls once a message outgrows `max-h-40`. Keep that
@@ -3307,7 +3342,8 @@ html [data-sonner-toaster] {
  * `--toast-accent` is set per type by the `success`/`error`/`warning`/`info`
  * entries in the Toaster's `classNames`. `data-type="default"` (the dozen
  * `toast.message` call sites) sets none, and gets neither chip nor rail — that
- * is the quiet variant, and it should stay quiet. */
+ * is the quiet variant, and it should stay quiet. An error sets none either: see
+ * "Errors" below. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-icon {
   color: var(--toast-accent, var(--muted-foreground));
   background: color-mix(
@@ -3327,10 +3363,9 @@ html [data-sonner-toaster] {
  *
  * The rail runs down the left edge rather than across the top because in a
  * collapsed stack the toasts behind are clipped to the front one's height: their
- * icons are hidden, their left edge is not. That is what makes an error sitting
- * behind a success readable at a glance. `data-type="default"` (the dozen
- * `toast.message` call sites) never sets `--toast-accent`, so its rail resolves
- * to transparent and the quiet variant stays quiet. */
+ * icons are hidden, their left edge is not. `data-type="default"` (the dozen
+ * `toast.message` call sites) and errors never set `--toast-accent`, so their rail
+ * resolves to transparent and they stay quiet. */
 [data-sonner-toaster] li.orbit-toast {
   --orbit-toast-rail: inset 2px 0 0 0 var(--toast-accent, transparent);
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
@@ -3347,6 +3382,98 @@ html [data-sonner-toaster] {
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, #ffffff 12%, transparent);
   --orbit-toast-elevation:
     inset 0 1px 0 0 rgb(255 255 255 / 0.07), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+/* ── Errors: quiet cards ──
+ *
+ * No red edge and no red words. An error is a neutral square with what it is about, a small
+ * red dot on its corner, two plain lines and one button. The dot is decoration, the words
+ * carry the meaning. `components/ui/error-card.tsx` draws the words and the button.
+ *
+ * One row: the square, the words and the button share a center line, however many lines the
+ * words take. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] {
+  align-items: center;
+  padding: 0.75rem;
+  border-radius: 1rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon {
+  position: relative;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-top: 0;
+  border-radius: 10px;
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--destructive);
+  /* Lifts it off the square. */
+  box-shadow: 0 0 0 2px var(--popover);
+}
+
+/* Jason has it now, so the dot stops asking for attention. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"]:has([data-slot="error-card"][data-phase="sent"]) .orbit-toast-icon::after {
+  background: var(--success);
+}
+
+/* The button has the right side, so the close button sits on the card's corner instead of in a
+   lane of its own. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button] {
+  top: -0.5rem;
+  right: -0.5rem;
+  border-radius: 9999px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 2px 6px -1px rgb(26 28 26 / 0.18);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button]:hover {
+  background: var(--accent);
+}
+
+/* A finger gets more to hit, away from the card so it never covers the button. */
+@media (pointer: coarse) {
+  [data-sonner-toaster] li.orbit-toast[data-type="error"] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.625rem 0 0;
+  }
+}
+
+/* For the few errors sent as plain words. A card sizes its own two lines. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-title] {
+  font-size: 0.875rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-description] {
+  line-height: 1.1875rem;
+}
+
+/* The words scroll, not the whole column, so an opened message can't push the button out of
+   reach and the column can't cut off the button's focus ring. */
+[data-sonner-toaster] li.orbit-toast [data-content]:has([data-slot="error-card"]) {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-sonner-toaster] li.orbit-toast [data-slot="error-card-words"] {
+  max-height: 11rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
 }
 
 /* Hover lifts by shadow and hairline only, never by transform — `transform`
@@ -4578,4 +4705,63 @@ html[data-motion="reduce"] input:is(.fill-wash, .fill-wash-alt) {
 .constellation-reflowing .react-flow__edges {
   opacity: 0;
   transition: opacity var(--transition-duration-fast) ease-in;
+}
+
+/* Radar sticky briefing bar: honour reduced transparency. */
+@media (prefers-reduced-transparency: reduce) {
+  .radar-briefing-bar {
+    background-color: var(--background);
+    backdrop-filter: none;
+  }
+}
+
+/* Radar first-run concentric ping (pure transform/opacity; disabled under reduced motion). */
+@keyframes radar-ring-expand {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
+  }
+}
+.radar-ring-pulse {
+  animation: radar-ring-expand 2.2s var(--ease-house) infinite;
+}
+.radar-ring-pulse-delayed {
+  animation-delay: 1.1s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .radar-ring-pulse,
+  .radar-ring-pulse-delayed {
+    animation: none;
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+}
+:where([data-motion="reduce"]) .radar-ring-pulse,
+:where([data-motion="reduce"]) .radar-ring-pulse-delayed {
+  animation: none;
+  opacity: 0.25;
+  transform: scale(0.8);
+}
+
+/* Radar bespoke card outlines: matches Orbit's flat rounded-2xl card language with a quiet
+ * per-card company/kind tint (--card-accent) so each card reads as its own without loud glows. */
+.radar-bento-card {
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklab, var(--card-accent, var(--foreground)) 16%, var(--border));
+  background-color: var(--card);
+  transition:
+    border-color var(--transition-duration-fast) var(--ease-house),
+    background-color var(--transition-duration-fast) var(--ease-house);
+}
+@media (hover: hover) {
+  .radar-bento-card:hover {
+    border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 30%, var(--border));
+  }
+}
+.radar-bento-divider {
+  border-color: color-mix(in oklab, var(--card-accent, var(--foreground)) 11%, var(--border));
 }

@@ -5,8 +5,9 @@ import { recordAdminAction } from "@/lib/admin-operations";
 import { resolvePlan } from "@/lib/entitlements";
 import type { Plan } from "@/lib/plans/plan-config";
 import {
-  endSubscriptionForLifetime,
+  endSubscriptionForGrant,
   lifetimeGrantSubscriptionEffect,
+  type GrantSubscriptionResult,
   type LifetimeSubscriptionEffect,
   type SubscriptionStripe,
 } from "@/lib/subscription-management";
@@ -31,6 +32,51 @@ export type LifetimePreview = {
 
 type Deps = { stripe?: SubscriptionStripe };
 
+/**
+ * Comp Pro or Max, or take the comp away (`null`): the body of `setCompAction`.
+ *
+ * The audit write is deliberately awaited rather than deferred to `after()`: an unlogged
+ * privileged mutation is worse than a slow one. `comped_plan` outranks every real billing
+ * signal in `resolvePlan`, has no expiry, and no webhook will ever correct it — and
+ * `updated_at` is bumped by a dozen unrelated writers, so this table is the only record
+ * that the change happened.
+ *
+ * A comp ends a live subscription as Lifetime does, or they would go on paying for a plan they
+ * no longer use. Taking the comp away does not restart it.
+ */
+export async function setComp(
+  adminUserId: string,
+  input: { targetUserId: string; plan: "orbit" | "max" | null; reason: string },
+  deps: Deps = {}
+): Promise<{ ok: true; plan: Plan; subscription: GrantSubscriptionResult }> {
+  const reason = input.reason.trim();
+  if (!reason) throw new Error("A reason is required.");
+  if (input.plan !== null && input.plan !== "orbit" && input.plan !== "max") {
+    throw new Error("Comp Pro or Max here; Lifetime has its own Grant action.");
+  }
+
+  const db = await getDb();
+  const before = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, input.targetUserId),
+    columns: { compedPlan: true },
+  });
+  if (!before) throw new Error("No such account.");
+
+  const row = await setCompedPlan(input.targetUserId, input.plan, { note: reason, adminUserId });
+  const subscription = input.plan ? await endSubscriptionForGrant(input.targetUserId, deps) : "none";
+
+  await recordAdminAction({
+    adminUserId,
+    action: input.plan ? "comp.grant" : "comp.revoke",
+    targetUserId: input.targetUserId,
+    detail: { from: before.compedPlan ?? null, to: input.plan, ...(input.plan ? { subscription } : {}) },
+    reason,
+  });
+  // Resolved from the returned row, NOT from getEntitlements(): that helper is a React
+  // cache() memo and may still hold the pre-write value within this same request.
+  return { ok: true, plan: resolvePlan(row).plan, subscription };
+}
+
 export async function previewLifetime(targetUserId: string, deps: Deps = {}): Promise<LifetimePreview> {
   const db = await getDb();
   const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, targetUserId) });
@@ -46,14 +92,15 @@ export async function previewLifetime(targetUserId: string, deps: Deps = {}): Pr
 
 /**
  * One plan at a time: a live subscription is set to end at the close of the period already
- * paid for — no refund, no proration, no further charge. The audit row records what
+ * paid for (or canceled now, if its last payment never went through) — no refund, no proration,
+ * no further charge. The audit row records what
  * happened to it, including a Stripe failure the admin then has to fix by hand.
  */
 export async function grantLifetime(
   adminUserId: string,
   input: { targetUserId: string; reason: string },
   deps: Deps = {}
-): Promise<{ ok: true; subscription: "scheduled" | "none" | "error" }> {
+): Promise<{ ok: true; subscription: GrantSubscriptionResult }> {
   const reason = input.reason.trim() || "Granted from the admin console";
   const db = await getDb();
   const before = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, input.targetUserId) });
@@ -61,7 +108,7 @@ export async function grantLifetime(
   const fromPlan = resolvePlan(before).plan;
 
   await setCompedPlan(input.targetUserId, "lifetime", { note: reason, adminUserId });
-  const subscription = await endSubscriptionForLifetime(input.targetUserId, deps);
+  const subscription = await endSubscriptionForGrant(input.targetUserId, deps);
 
   await recordAdminAction({
     adminUserId,

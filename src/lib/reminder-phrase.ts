@@ -40,12 +40,17 @@ const TRIGGERS: Array<{ re: RegExp; keep?: boolean }> = [
 ];
 
 const WEEKDAY_RE = `(?:${WEEKDAYS.join("|")}|${Object.keys(WEEKDAY_SHORT).join("|")})`;
-const MONTH_RE = `(?:${MONTHS.join("|")})[a-z]*\\.?`;
+/** The names people write, whole: any word that merely starts like one ("Maria", "decks") is not a month. */
+const MONTH_RE =
+  "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\b\\.?";
 const NUM_WORDS: Readonly<Record<string, number>> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
 
-/** A date phrase, as one alternation; the named groups say which kind matched. */
+/**
+ * A date phrase, as one alternation; the named groups say which kind matched. `\b` only knows
+ * ASCII, so on its own it finds "mar" in "María" and in "Ómar": no letter may touch either end.
+ */
 const DATE_RE = new RegExp(
-  [
+  `(?<![\\p{L}\\p{M}])(?:${[
     `\\b(?<iso>\\d{4}-\\d{2}-\\d{2})\\b`,
     `\\b(?<slash>\\d{1,2}\\/\\d{1,2})(?:\\/\\d{2,4})?\\b`,
     `\\b(?<monthday>(?:${MONTH_RE})\\s+\\d{1,2}(?:st|nd|rd|th)?)\\b`,
@@ -55,8 +60,8 @@ const DATE_RE = new RegExp(
     `\\bnext\\s+(?<nextspan>week|month)\\b`,
     `\\b(?<rel>today|tonight|tomorrow|tmrw|tmr)\\b`,
     `\\b(?<day>${WEEKDAY_RE})\\b`,
-  ].join("|"),
-  "gi"
+  ].join("|")})(?![\\p{L}\\p{M}])`,
+  "giu"
 );
 
 const iso = (d: Date) => format(d, "yyyy-MM-dd");

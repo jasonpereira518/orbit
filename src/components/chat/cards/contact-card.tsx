@@ -121,7 +121,7 @@ export const PersonRow = memo(function PersonRow({
         setSubject(result.subject);
         saveDraft?.(result.body);
         setMode("draft");
-      } else toast.error(result.error);
+      } else toast.failure(result);
     } catch (err) {
       toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
     } finally {

@@ -79,7 +79,7 @@ export async function advanceDoubleOptInIntroForUser(
   step: RadarPlayState["step"],
   now: Date = new Date()
 ): Promise<{ ok: true; playState: RadarPlayState } | { ok: false; message: string }> {
-  if (!UUID_RE.test(recommendationId)) return { ok: false, message: "Invalid recommendation" };
+  if (!UUID_RE.test(recommendationId)) return { ok: false, message: "That’s no longer here — reload the page" };
   const db = await getDb();
   const [rec] = await db
     .select({
@@ -170,7 +170,7 @@ export async function trackRadarOpportunityForUser(
   input: { source: "recommendation" | "opportunity"; id: string; dueDays?: number },
   now: Date = new Date()
 ): Promise<{ ok: true; contactId: string; message: string; href: string } | { ok: false; message: string }> {
-  if (!UUID_RE.test(input.id)) return { ok: false, message: "Invalid item" };
+  if (!UUID_RE.test(input.id)) return { ok: false, message: "That’s no longer here — reload the page" };
   const db = await getDb();
   const dueDays = typeof input.dueDays === "number" ? Math.max(1, Math.min(60, Math.round(input.dueDays))) : 7;
   const dueDate = new Date(now.getTime() + dueDays * DAY_MS);

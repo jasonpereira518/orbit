@@ -86,8 +86,8 @@ export function WebhookSettings() {
   function describeVerification(error: string | null | undefined) {
     const status = error?.match(/^Endpoint answered HTTP (\d{3})$/)?.[1];
     return status
-      ? `your endpoint answered HTTP ${status}`
-      : "your endpoint didn’t respond";
+      ? `your webhook address answered HTTP ${status}`
+      : "your webhook address didn’t respond";
   }
 
   function onCreate() {

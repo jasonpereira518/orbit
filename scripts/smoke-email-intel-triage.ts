@@ -113,6 +113,41 @@ const unmatched = assessThread(
 );
 check("automated mail with no stage rule has no event", unmatched.decision === "ats_rule" && unmatched.event === null);
 
+console.log("\nA later mail the rules cannot read");
+const receipt = msg({
+  id: "g1",
+  from: "Stripe Recruiting <no-reply@us.greenhouse-mail.io>",
+  subject: "Your application to Stripe",
+  snippet: "Thank you for applying to the Backend Engineer role. We have received your application.",
+});
+const scheduling = assessThread(
+  thread(receipt, { ...receipt, id: "g2", snippet: "Hi, please pick a time to talk with our recruiter using the link below.", internalDate: Date.now() + 1000 }),
+  ME
+);
+check("the stage already read is kept", scheduling.event?.stage === "applied" && scheduling.event.company === "Stripe", JSON.stringify(scheduling.event));
+check("and the new mail goes to the classifier", scheduling.decision === "classify" && scheduling.lastMessageId === "g2", scheduling.decision);
+const closed = assessThread(
+  thread(msg({ from: "Ramp <no-reply@ashbyhq.com>", subject: "Your Ramp application", snippet: "The Backend role has now closed. Our recruiter wishes you well." })),
+  ME
+);
+check("a hiring platform's first mail with no stage by rule goes to the classifier", closed.decision === "classify" && closed.event === null, JSON.stringify(closed));
+const bank = (id: string, snippet: string, after: number) =>
+  msg({ id, from: "Chase <no-reply@chase.com>", subject: "Your application", snippet, internalDate: Date.now() + after });
+const cardOpened = assessThread(
+  thread(
+    bank("b1", "We have received your application.", 0),
+    bank("b2", "Your Sapphire credit card is approved.", 1000),
+    bank("b3", "Set up online access to your new account.", 2000)
+  ),
+  ME
+);
+check("a bank's thread stays no hiring event as more mail arrives", cardOpened.event === null && cardOpened.decision === "ats_rule", JSON.stringify(cardOpened));
+const wasRead = assessThread(
+  thread(receipt, { ...receipt, id: "g3", snippet: "Unfortunately we will not be moving forward.", internalDate: Date.now() + 1000 }),
+  ME
+);
+check("a later mail the rules can read is still read by rule", wasRead.decision === "ats_rule" && wasRead.event?.stage === "rejected", JSON.stringify(wasRead.event));
+
 console.log("\nHuman threads");
 const recruiter = assessThread(
   thread(

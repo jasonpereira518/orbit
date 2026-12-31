@@ -206,14 +206,14 @@ async function previewOne(d: Detected): Promise<PreviewOutcome> {
 
     if (isYouTarget(d.target)) {
       const res = await previewLinkedInYou(d.target, text);
-      if ("error" in res) throw new UserFacingError(res.error);
+      if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
       const ids = res.fields.filter((f) => f.defaultOn).map((f) => f.key);
       return { ok: true, people: [], ids, text, fileName, fields: res.fields };
     }
     if (d.target === "linkedin_connections") {
       // Parsed here and checked in chunks: no ceiling on the export's size.
       const res = await previewConnections(text);
-      if ("error" in res) throw new UserFacingError(res.error);
+      if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
       const people = res.people.map(connectionToReviewPerson);
       // Everyone, people already in Orbit included: the export is their own current record, and
       // a merge only updates what Orbit guessed, never what you typed (`@/lib/contact-fields`).
@@ -221,13 +221,13 @@ async function previewOne(d: Detected): Promise<PreviewOutcome> {
     }
     if (d.target === "linkedin_messages") {
       const res = await previewLinkedInMessagesCsv(text);
-      if ("error" in res) throw new UserFacingError(res.error);
+      if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
       const people = res.people.map(messageThreadToReviewPerson);
       return { ok: true, people, ids: unrepeated(people), text, fileName };
     }
     if (d.target === "contacts_file") {
       const res = await previewContactsFile(text, fileName);
-      if ("error" in res) throw new UserFacingError(res.error);
+      if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
       const people = res.people.map(contactsFileToReviewPerson);
       return { ok: true, people, ids: unrepeated(people), text, fileName };
     }
@@ -238,7 +238,7 @@ async function previewOne(d: Detected): Promise<PreviewOutcome> {
       text,
     });
     if ("error" in res)
-      throw new UserFacingError((res as { error: string }).error);
+      throw new UserFacingError((res as { error: string }).error, { ref: (res as { ref?: string | null }).ref });
     return { ok: true, people: [], ids: ["calendar"], text, fileName };
   } catch (err) {
     return { ok: false, error: friendlyError(err, IMPORT_COPY.previewFailed) };

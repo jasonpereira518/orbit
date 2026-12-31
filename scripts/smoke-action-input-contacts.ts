@@ -162,6 +162,40 @@ async function main() {
   const detailed = await createContactDetailed(formPayload("Grace Hopper"), { typedName: true });
   check("createContactDetailed: the contact form's payload works", detailed.outcome === "created" && Boolean(detailed.contact.id), detailed.outcome);
 
+  // --- a new contact is saved without waiting for anyone else's server --------------------
+  // Every outside request hangs until released. A save that waited for one would time out here.
+  const realFetch = globalThis.fetch;
+  const saveWhileOthersHang = async (name: string, opts: Parameters<typeof createContactDetailed>[1]) => {
+    const asked: string[] = [];
+    let release = () => {};
+    const released = new Promise<void>((r) => (release = r));
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      asked.push(String(input instanceof Request ? input.url : input));
+      await released;
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    try {
+      const slug = name.toLowerCase().replace(/\W+/g, "-");
+      const save = createContactDetailed({ fullName: name, email: `${slug}@example.com`, linkedinUrl: `https://www.linkedin.com/in/${slug}` }, opts);
+      const saved = await Promise.race([save, new Promise<null>((r) => setTimeout(() => r(null), 2_000).unref())]);
+      release();
+      await save;
+      await settle();
+      return { saved: Boolean(saved?.contact.id), history: asked.filter((u) => u.includes("/api/work-history/research")).length, photo: asked.filter((u) => !u.includes("/api/")).length };
+    } finally {
+      release();
+      globalThis.fetch = realFetch;
+    }
+  };
+  const elsewhere = await saveWhileOthersHang("Radia Perlman", undefined);
+  check("createContactDetailed: saved while the photo sources hang", elsewhere.saved, elsewhere);
+  check("createContactDetailed: the photo is still looked up, after the save", elsewhere.photo > 0, elsewhere);
+  check("createContactDetailed: no work-history search unless asked", elsewhere.history === 0, elsewhere);
+  const fromForm = await saveWhileOthersHang("Barbara Liskov", { typedName: true, opensProfile: true, lookUpWorkHistory: true });
+  check("createContactDetailed: the form's save does not wait either", fromForm.saved, fromForm);
+  check("createContactDetailed: the profile looks the photo up, not the save as well", fromForm.photo === 0, fromForm);
+  check("createContactDetailed: the form's work-history search is asked for once", fromForm.history === 1, fromForm);
+
   await refused("createContact(entitlements)", "throws", () =>
     createContact({ fullName: "Mallory", entitlements: { contactLimit: null } } as never));
   await refused("createContact(nameGuess)", "throws", () =>
