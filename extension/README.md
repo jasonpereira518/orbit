@@ -1,162 +1,258 @@
 # Orbit browser extension
 
-Click the Orbit icon on someone's profile and the panel answers three questions:
-**do I already know this person, what do I know about them, and what should I
-say?**
+Click the Orbit icon beside someone's page and a side panel answers three
+questions: **do I already know this person, what do I know about them, and what
+should I say?** Beside any other page it shows Home: what's due today, the
+people you touched lately, and a search for anyone in your orbit.
 
-This is a separate project from the Next app — its own `package.json` and
-lockfile, deliberately not an npm workspace, so `npm ci` at the repo root (which
-is what Vercel runs) never pulls Vite and `@crxjs` into the deployment.
+This is a separate project from the Next app, with its own `package.json` and
+lockfile. It is deliberately not an npm workspace, so `npm ci` at the repo root
+(which is what Vercel runs) never pulls Vite and `@crxjs` into the deployment.
 
 ## Setup
 
 ```bash
-cp .env.example .env      # then fill in the values below
 npm install
 npm run build
 ```
 
-Load `dist/` via `chrome://extensions` → Developer mode → **Load unpacked**.
+`npm run build` always builds for the live app: it reads `.env.production`,
+which is committed. See [Loading a copy by hand](#loading-a-copy-by-hand) for
+what to do with the result.
+
+To work on the panel against a local Orbit:
+
+```bash
+cp .env.example .env      # then fill in the values below
+npm run build:inject      # the script that reads pages; again after changing src/inject
+npm run dev
+```
 
 ### `dev` and `build` write to the same `dist/`
 
-This trips everyone once. `npm run dev` does **not** bundle the panel — it
-writes a `dist/` whose panel page loads from the Vite dev server, so the panel
-only works while that server is running. Stop the server (or run `dev` and then
-walk away) and clicking the icon gives:
+This trips everyone once. `npm run dev` does **not** bundle the panel. It writes
+a `dist/` whose panel page loads from the Vite dev server, so the panel only
+works while that server is running. Stop the server and clicking the icon gives:
 
 > Cannot connect to http://localhost:5173/src/panel/index.html. Make sure Vite
 > is running, then reload the extension.
 
-That is not a broken build — it's the dev shim with nothing behind it. Fix:
-
-```bash
-npm run build     # overwrite dist/ with a real, self-contained bundle
-```
-
-then hit **Reload** on the extension card in `chrome://extensions`.
-
-So: `npm run dev` while you're iterating on the panel (keep it running),
-`npm run build` whenever you actually want to *use* the extension.
-
-## Production build & release
-
-Everything a store build needs lives in the committed `.env.production`
-(nothing in it is secret — see the file's header). `vite build` runs in
-production mode, which reads it and swaps in the live app URL, `pk_live_` key,
-and production Clerk host; `manifest.config.ts` refuses the build outright if
-any of those is missing or still pointing at localhost, and `npm run zip`
-re-checks the emitted manifest before packaging.
-
-```bash
-npm run zip    # build + verify + release/orbit-<version>.zip
-```
-
-Bump `version` in `package.json` (plain x.y.z) before each store upload; the
-manifest and the zip name both derive from it.
-
-Server-side prerequisites (Vercel env, production only — preview hosts are
-dynamic and can't be allowlisted): `EXTENSION_ORIGIN=chrome-extension://<id>`.
-The web app's own origin is re-added automatically from `APP_BASE_URL` /
-the Vercel production domain, so keep that accurate.
-
-### Bundle size, for the curious reviewer
-
-`dist/` looks large for what the panel does. Two deliberate reasons:
-`@clerk/chrome-extension` always emits Clerk's full UI as lazy-loaded chunks
-(they are never fetched at runtime — the panel uses only `ClerkProvider` and
-`useAuth` — but they ship in the package), and sourcemaps are included on
-purpose: the Chrome Web Store forbids *obfuscation*, not minification, and maps
-let a reviewer read exactly what runs. Swapping to Clerk's headless client
-would shed the chunks but forfeit the `syncHost` session-sharing flow; a
-follow-up, not a launch risk.
+That is not a broken build. It's the dev version with nothing behind it. Run
+`npm run build` to overwrite `dist/` with a self-contained one, then press the
+reload arrow on Orbit's card in `chrome://extensions`.
 
 ### Environment
 
 | Variable | Purpose |
 | --- | --- |
-| `VITE_ORBIT_APP_URL` | The Orbit deployment to talk to. Also becomes the extension's only site host permission. |
-| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk key for that same deployment — the extension shares the web app's session via `syncHost`. |
-| `VITE_ORBIT_DEV_SECRET` | Local dev only. Sent as `x-orbit-dev-secret` so the popup can talk to a dev server that has no Clerk session. Must match `EXTENSION_DEV_SECRET` in the app. |
-| `VITE_EXTENSION_KEY` | Base64 public key that pins the extension ID (see below). |
+| `VITE_ORBIT_APP_URL` | The Orbit deployment to talk to. Also becomes a host permission. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk key for that same deployment. The extension shares the web app's session via `syncHost`. |
+| `VITE_CLERK_FRONTEND_API` | Clerk's address for that deployment. Required for production builds, and also a host permission: without it sign-in never completes. |
+| `VITE_EXTENSION_KEY` | Public key that pins the extension ID (see [Pinning the extension ID](#pinning-the-extension-id)). |
+| `VITE_ORBIT_DEV_SECRET` | `npm run dev` only. Sent as `x-orbit-dev-secret` so the panel can talk to a dev server that has no Clerk session. Must match `EXTENSION_DEV_SECRET` in the app. |
 
-The app side needs `EXTENSION_ORIGIN=chrome-extension://<id>` so Clerk will
-accept a session presented from the extension.
+## Checks
+
+| Command | Checks |
+| --- | --- |
+| `npm test` | The panel, its state and the click handler, with no browser and no server |
+| `npm run typecheck` / `npm run lint` | The usual |
+| `npm run e2e` | What one click may read, in real Chrome |
+| [`docs/release-check.md`](docs/release-check.md) | What only a person in real Chrome can see, before every release |
+
+`npm run e2e` builds into `dist-e2e/` and needs Google Chrome. It opens a second
+Chrome with an empty profile, off to the side of the screen, and never signs in
+or talks to an Orbit server. Set `CHROME_PATH` if Chrome isn't in the usual macOS
+place. [`docs/permission-spike.md`](docs/permission-spike.md) has the
+measurements behind it.
+
+`npm run preview:design` shows every screen side by side on an ordinary web page,
+with made-up people.
+
+## Loading a copy by hand
+
+1. **The server comes first.** The panel needs an Orbit that has the routes it
+   calls (`src/app/api/extension/`), so deploy the app before you load a panel
+   that uses new ones. To see whether they are live, open
+   `<app>/api/extension/home` in a private window: "Not signed in to Orbit" means
+   yes, a "not found" page means not yet.
+2. `npm run build`.
+3. In `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
+   choose `dist/`, or a copy of it somewhere no cleanup will touch.
+4. The ID on Orbit's card should be `fejfkcfknmjojkmemacbgnddnmjgcmbo`.
+5. Sign in to Orbit in the same Chrome. The panel uses that session.
+
+A copy loaded this way never updates itself. Put the new files in the same folder
+and press the reload arrow on Orbit's card.
+
+## Release
+
+Everything a store build needs is in `.env.production`. Nothing in it is secret
+(see its header). `manifest.config.ts` refuses the build if a value is missing or
+points at localhost, and `npm run zip` checks the result again before packaging.
+
+1. Bump the version, plain x.y.z, in `package.json` and its lockfile:
+   `npm version <x.y.z> --no-git-tag-version`. The manifest and the zip's name
+   both come from it.
+2. If the wire contract changed, deploy the app first.
+3. Go through [`docs/release-check.md`](docs/release-check.md) with a copy loaded
+   by hand.
+4. `npm run zip` writes `release/orbit-<version>.zip`, which is what the Chrome
+   Web Store takes.
 
 ### Pinning the extension ID
 
-Chrome derives the extension ID from a public key, and an unpacked load
-generates a fresh one each time — so the ID drifts, and `EXTENSION_ORIGIN` is an
-exact-match allowlist entry. Generate a keypair once, put the base64 public key
-in `VITE_EXTENSION_KEY`, and keep the `.pem` out of git (already gitignored):
+Chrome works out an extension's ID from a public key. Without one, a copy loaded
+by hand gets an ID from the path of its folder. The ID matters because the server
+only accepts a session from the extension whose address is in
+`EXTENSION_ORIGIN`, and that is an exact match.
 
-```bash
-openssl genrsa 2048 > key.pem
-openssl rsa -in key.pem -pubout -outform DER | base64 | tr -d '\n'
-```
+- **A copy loaded by hand** has a fixed ID. `VITE_EXTENSION_KEY` in
+  `.env.production` is the public key, and it goes into `dist/manifest.json`.
+- **The store will give a different one.** It takes no `key` in the manifest, so
+  the zip leaves it out. Keeping this ID would need the matching private key,
+  `key.pem`, and that is lost.
+
+So after the first upload, and before anyone is sent to the store version, these
+must follow the new ID:
+
+| Where | What |
+| --- | --- |
+| `VITE_EXTENSION_KEY` in `.env.production` | The item's public key, from the store's dashboard. Copies loaded by hand then get the store's ID too. |
+| `EXTENSION_ORIGIN` in the app's production environment | `chrome-extension://<new id>`. It takes a comma-separated list, so the old ID can stay while copies of it are in use. Setting it replaces Clerk's own origin check for every sign-in to Orbit: keep `APP_BASE_URL` right, and don't set it on previews. |
+| Clerk's allowed origins | `chrome-extension://<new id>` |
+
+`NEXT_PUBLIC_EXTENSION_URL` in the app is the store page's address. Until it is
+set, Orbit sends nobody to the store, so set it last.
+
+### Bundle size, for the curious reviewer
+
+`dist/` looks large for what the panel does. Two deliberate reasons:
+`@clerk/chrome-extension` always emits Clerk's full UI as lazy-loaded chunks
+(the panel uses only `ClerkProvider` and `useAuth`, so they are never fetched,
+but they ship in the package), and sourcemaps are included on purpose: the Chrome
+Web Store forbids *obfuscation*, not minification, and maps let a reviewer read
+exactly what runs. Swapping to Clerk's headless client would shed the chunks but
+lose the `syncHost` session sharing.
 
 ## Architecture
 
 ```
-popup (React + Clerk) ──fetch──► <app>/api/extension/*
+click on the icon ──► service worker: opens the panel, notes which tab was clicked
+
+side panel (React + Clerk) ──fetch──► <app>/api/extension/*
   └─ chrome.scripting.executeScript
        └─ inject/extract.js (IIFE, no deps)
             └─ site adapter → PageContext
 ```
 
-**Two phases per open.** Identity first: canonical URL → `/resolve` → a slug
-lookup, no AI, no parsing. That alone powers the known-contact state, which is
-the common case for an established user. Only when that finds nothing does the
-page text matter, and it rode along in the same request so there's no second
-round trip.
+The panel stays open while you browse, one per window. The service worker holds
+no state and reads nothing.
+
+### When it reads a page
+
+Only while the panel is open, only the tab beside it, and only when one of these
+is true:
+
+- **You clicked the icon on that tab,** or pressed its shortcut (`⇧⌘O`, or
+  `Ctrl+Shift+O`; Chrome lets people change it). This works on any page Chrome
+  lets extensions read. It lasts until the tab leaves that site, so the panel
+  keeps up as you move from page to page there.
+- **The site is switched on** in the panel's Settings. The panel then reads each
+  page there as you arrive, with no click. The choices are LinkedIn, X, Gmail,
+  GitHub, Luma and Partiful. All are off to begin with, Chrome asks before one
+  goes on, and the same switch turns it off.
+
+Beside any other tab Chrome doesn't even say what the page is. The panel shows
+Home, and asks for a click.
+
+If you have typed something and not saved it, the panel stays with it when the
+tab changes, says another page is waiting, and moves on once you save or discard.
+
+### What happens then
+
+1. **The page is read,** in the browser. The name and photo go straight into the
+   band at the top. With nobody signed in it stops here, and nothing is sent.
+2. **`/resolve`** says whether you know them. It is a database lookup with no AI.
+   The first answer waits only for that and for `/me` (who is signed in, kept for
+   five minutes). `/parse` goes out beside them, and nothing waits for it: AI
+   reads the page's text into fields the page's own markup didn't give.
+3. **`/starters`** replaces the first suggestions of what to say with AI-written
+   ones, for accounts with AI on.
 
 **The URL is more durable than any DOM node.** If every selector in the LinkedIn
-adapter breaks, `/in/<slug>` still resolves a known contact and the panel
-degrades to "we know who this is, we just can't show their headline."
+adapter breaks, `/in/<slug>` still finds a known contact, and the panel falls
+back to "we know who this is, we just can't show their headline."
+
+### What it does on a page, and what it sends
+
+It reads what the browser has already drawn. It adds nothing to the page, opens
+no other page, and doesn't expand "see more" or turn pages. A page that was still
+loading when you clicked is read once more when it finishes.
+
+There is one exception, and it has its own button: **Sync connection photos**, on
+LinkedIn's connections list, scrolls that list and presses "Show more results"
+until it reaches the end or you press Stop.
+
+When you are signed in, each read sends Orbit the page's address, the details it
+found, and up to 10,000 characters of the page's text (or of what you have
+selected). That text isn't stored. What is stored is what you save, and the AI's
+answers, which are reused for a week when the same page is read again.
+
+On LinkedIn two more things happen:
+
+- **Photos.** Each read also sends the profile photos already on screen, at most
+  50, with the profile each belongs to. Orbit uses them only for people already
+  in your contacts.
+- **Posts in the feed** are read only when you press **Scan this page for people
+  I know**. The authors' profile links go to Orbit first, and then only the posts
+  by people you know.
 
 ### Permissions
 
-`activeTab` + on-demand injection, not declared content scripts. `activeTab`
-grants access to the current tab only, and only after a toolbar click, so
-installing shows **no** "read your data on linkedin.com" warning — and the
-extension structurally cannot fetch any site in the background, because it holds
-no host permission for one.
+| Permission | Why |
+| --- | --- |
+| `activeTab`, `scripting` | Read the tab you clicked the icon on, and no other. |
+| `sidePanel` | The panel. |
+| `storage` | Clerk's session cache, a marker that the extension was just installed, and passing a click from the service worker to the panel. |
+| `cookies` | Clerk's `syncHost` reads Orbit's own session cookie. It reaches only the hosts below. |
+| Host permissions | The Orbit app and Clerk. |
+| Optional host permissions | The sites in Settings. Asked for one at a time, when you turn a switch on. |
 
-`optional_host_permissions` are declared but never requested. Declaring costs no
-install-time warning and lets a future always-on mode ask at runtime rather than
-shipping a permission bump that re-prompts every existing user.
-
-### What it deliberately does not do
-
-No navigation, no programmatic clicks, no expanding "see more", no auto-scroll,
-no pagination, no "add all" on list pages, no background fetching, and never any
-injected UI on the host page. Every extraction is one read of what the user's own
-browser already rendered, because they clicked the icon.
-
-Page text is never persisted — it's model input only. The raw blob is never
-cached locally either.
+There are no declared content scripts, so installing shows no "read your data on
+linkedin.com" warning. The optional sites add none either: Chrome asks about each
+one when it is turned on.
 
 ## Keeping in sync with the app
 
-Two files mirror app logic and will fail silently if they drift:
+These mirror something elsewhere. Only the tokens have a check that catches it if
+they drift:
 
-- `src/inject/dom/url.ts` — `linkedinSlug` and `xHandle` must stay
-  byte-identical to `src/lib/duplicates.ts`. If they diverge, the extension
-  reports "new to your orbit" for someone the user has known for years.
-- `src/styles/tokens.css` — generated from the app's `theme.css`.
-  `npm run tokens:sync` regenerates; `npm run check:tokens` runs on every build
-  and fails on drift.
+- `linkedinSlug` and `xHandle` in `src/inject/dom/url.ts` must give the same
+  answers as `linkedinSlug` and `normalizeXHandle` in the app's
+  `src/lib/duplicates.ts`. If they don't, the extension says "new to your orbit"
+  about someone the user has known for years.
+- `src/styles/tokens.css` is generated from the app's `src/app/theme.css`.
+  `npm run tokens:sync` regenerates it. `npm run check:tokens` runs in every
+  build and fails if it has drifted.
+- `KNOWN_SITES` in `src/lib/permissions.ts` and `optional_host_permissions` in
+  `manifest.config.ts` must list the same sites.
 
-The wire contract is imported directly from the app as types only
-(`@contract` → `src/lib/extension/contract.ts`), so it erases at build time and
-nothing from the Next app reaches the bundle.
+The wire contract is imported straight from the app (`@contract` is
+`src/lib/extension/contract.ts`). It is types, which disappear in the build, and
+one number: `EXTENSION_CONTRACT_VERSION`. Raise it when the panel needs something
+new from the server. A copy built with a lower number than the server's shows "A
+newer Orbit extension is ready".
 
 ## Scripts
 
 | Command | Does |
 | --- | --- |
-| `npm run dev` | Vite dev server with popup HMR |
-| `npm run build` | Token drift check, then the injected IIFE, then the popup |
+| `npm run dev` | Vite dev server; the panel updates as you edit |
+| `npm run build` | Token check, then the script that reads pages, then the panel, into `dist/` |
+| `npm test` | Unit tests |
+| `npm run e2e` | Builds `dist-e2e/` and runs the permission checks in real Chrome |
 | `npm run typecheck` / `npm run lint` | The usual |
+| `npm run preview:design` | Every screen on one web page, with made-up people |
 | `npm run tokens:sync` | Regenerate `tokens.css` from the app |
-| `npm run zip` | Build and package `release/orbit-<version>.zip` |
+| `npm run zip` | Build, check and package `release/orbit-<version>.zip` |
