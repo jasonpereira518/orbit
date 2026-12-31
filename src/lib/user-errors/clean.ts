@@ -1,0 +1,216 @@
+/**
+ * What an error may say once it is saved for Jason to read. The privacy page promises that no
+ * note, name or address is saved with it.
+ *
+ * Two layers keep that. This one hides what can be recognised: a failed statement's values,
+ * anything in quotes, addresses, numbers that could be a phone's, keys. It can't tell a name in
+ * no quotes from any other word, so the other layer is that Orbit's own errors never put a
+ * person's content in their message.
+ */
+import { createHash } from "node:crypto";
+import { splitReference } from "@/lib/errors";
+import { API_HOST, scrubText } from "@/lib/sentry-scrub";
+
+const CAUSE_MAX = 500;
+const WORDS_MAX = 200;
+/** Enough to tell which statement it was, and to leave room for the driver's reason. */
+const SQL_MAX = 120;
+/** How much of a message is read at all. Every pattern here and in `scrubText` runs on this much. */
+const READ_MAX = 2_000;
+const MAX_CAUSES = 3;
+/** Shorter than any cleaned text that was cut, however much `problemKey` takes out of it. */
+const KEY_MAX = 250;
+
+const HIDDEN = "“…”";
+const FAILED_QUERY = "Failed query: ";
+
+const CLOSES: Record<string, string> = { "“": "”", "‘": "’", "”": "”", "’": "’", '"': '"', "'": "'", "`": "`" };
+const WORD = /[\p{L}\p{M}\p{N}_]/u;
+const BEFORE_OPENING = /[\s([{<=:,;/|+&—-]/;
+const AFTER_CLOSING = /[\s)\]}>,.;:!?…]/;
+
+const isWord = (char: string | undefined) => char !== undefined && WORD.test(char);
+
+/** `isn’t`, and the one after a closed quote: `“Ada”’s`. */
+function isApostrophe(text: string, i: number): boolean {
+  if (text[i] !== "'" && text[i] !== "’") return false;
+  if (isWord(text[i - 1])) return isWord(text[i + 1]);
+  return i > 0 && !/\s/.test(text[i - 1]) && text[i + 1] === "s" && !isWord(text[i + 2]);
+}
+
+function opensQuote(text: string, i: number): boolean {
+  const mark = text[i];
+  if (!(mark in CLOSES) || isApostrophe(text, i)) return false;
+  // `the users' list`, and a closing mark whose opening one isn't here.
+  if (mark === "'" || mark === "’" || mark === "”") return !isWord(text[i - 1]);
+  return true;
+}
+
+/** Whether a mark that opens and closes alike looks, from what is around it, like it opens. */
+function looksOpening(text: string, i: number): boolean {
+  const next = text[i + 1];
+  if (next === undefined || AFTER_CLOSING.test(next)) return false;
+  return i === 0 || BEFORE_OPENING.test(text[i - 1]) || (isWord(next) && !isWord(text[i - 1]));
+}
+
+/**
+ * Where the quote that opens at `start` ends, or -1. Its own kind of mark may be inside it, in
+ * pairs (`"Ada "the great" Lovelace"`) or alone (`'the users' notes'`): of two marks that could
+ * both close it the later one does, since a few words too many are better than a name too few.
+ */
+function endOfQuote(text: string, start: number): number {
+  const open = text[start];
+  const close = CLOSES[open];
+  let depth = 1;
+  let end = -1;
+  for (let i = start + 1; i < text.length; i++) {
+    const char = text[i];
+    if ((char !== open && char !== close) || isApostrophe(text, i)) continue;
+    const opens = open === close ? looksOpening(text, i) : char === open;
+    if (end !== -1) {
+      if (opens) return end;
+      end = i;
+    } else if (opens) {
+      depth++;
+    } else if (--depth === 0) {
+      end = i;
+    }
+  }
+  return end;
+}
+
+/** `contacts_user_email_uidx` and `c.user_id`, but not `ada_lovelace_cv.pdf`. */
+const IDENTIFIER = /^[A-Za-z0-9_.]*_[A-Za-z0-9_]*$/;
+const PLAIN_NAME = /^[A-Za-z0-9_.]+$/;
+const NAMES_CODE = /\b(?:column|relation|constraint|table|index|property|reading|module|function)\s+$/i;
+
+/** Every quoted value as `“…”`. With `keepCode`, one that names a part of the code or the database stays. */
+function hideQuoted(text: string, keepCode: boolean): string {
+  let out = "";
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (!opensQuote(text, i)) continue;
+    const end = endOfQuote(text, i);
+    if (end === -1) return out + text.slice(from, i) + HIDDEN;
+    const value = text.slice(i + 1, end);
+    const isCode =
+      keepCode &&
+      (IDENTIFIER.test(value) || (PLAIN_NAME.test(value) && NAMES_CODE.test(text.slice(Math.max(0, i - 20), i))));
+    out += text.slice(from, i) + (isCode ? text.slice(i, end + 1) : HIDDEN);
+    from = end + 1;
+    i = end;
+  }
+  return out + text.slice(from);
+}
+
+/** In SQL single quotes hold text, and double quotes a name from the schema. */
+function hideSqlText(sql: string): string {
+  return sql.replace(/'(?:[^']|'')*(?:'|$)|"([^"]*)(?:"|$)/g, (whole, name?: string) =>
+    name !== undefined && PLAIN_NAME.test(name) ? whole : HIDDEN
+  );
+}
+
+/** JSON.parse quotes the text around the fault, whose own quotes can't be told from its. */
+const JSON_EXCERPT = /Unexpected token [\s\S]{1,80}? is not valid JSON/g;
+/** `scrubText` knows ASCII addresses only, and leaves the "jos" of one that starts "josé". */
+const EMAIL = /[^\s"“”‘’`<>()[\],;:=/]{0,64}(?:\[email\]|(?:@|%40)(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,})/gu;
+/** With a scheme, with a path, on a common ending, or where a network error names its host. */
+const ADDRESS =
+  /(?:\b[a-z][a-z\d+.-]{1,20}:\/\/|\bwww\.)[^\s"“”<>]*[^\s"“”<>.,;:!?)]|\b(?:[\w-]{1,63}\.){1,8}(?:[a-z]{2,}\/[^\s"“”<>]*[^\s"“”<>.,;:!?)]|(?:com|org|net|edu|gov)\b)|(?<=\b(?:ENOTFOUND|EAI_AGAIN|address:) )[^\s,;)]+/gi;
+/** Longer than any id of Orbit's or a provider's that is worth reading. */
+const LONG_RUN = /[\w~-]{40,}/g;
+/** Seven digits or more, however they are grouped. An id and a date, which also look so, stay. */
+const NUMBER =
+  /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![\w.])(?:\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[\d:.]*Z?)?(?![\d-])|([+(]{0,2}\d(?:[\s()./\u2010-\u2015-]{0,3}\d){6,})(?!\w))/gi;
+
+/** What a person could be found by, in no quotes. `scrubText` leaves these to an error that helps. */
+function hideBare(text: string): string {
+  return text
+    .replace(EMAIL, "[email]")
+    .replace(ADDRESS, (address) => {
+      const host = address.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").replace(/[/:?#][\s\S]*$/, "");
+      return API_HOST.test(host) ? address : "[address]";
+    })
+    .replace(LONG_RUN, (run) => (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) ? "[token]" : run))
+    .replace(NUMBER, (whole, phone?: string) => (phone === undefined ? whole : "[number]"));
+}
+
+/** The start of a text, without the half of a word that the cut leaves: it could be half an address. */
+function shorten(text: string): string {
+  if (text.length <= READ_MAX) return text;
+  const start = text.slice(0, READ_MAX);
+  const lastGap = Math.max(start.lastIndexOf(" "), start.lastIndexOf("\n"));
+  return lastGap > 0 ? start.slice(0, lastGap) : start;
+}
+
+/** On one line. The database takes no NUL, and no half of an emoji. */
+const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+const cut = (text: string, max: number) => text.slice(0, max).toWellFormed();
+
+function cleanMessage(message: string): string {
+  const text = scrubText(shorten(message));
+  const at = text.indexOf(FAILED_QUERY);
+  const own = hideQuoted((at === -1 ? text : text.slice(0, at)).replace(JSON_EXCERPT, `Unexpected token ${HIDDEN} is not valid JSON`), true);
+  if (at === -1) return oneLine(hideBare(own));
+  const sql = oneLine(hideBare(hideSqlText(text.slice(at + FAILED_QUERY.length).split("\nparams: ")[0])));
+  return oneLine(`${hideBare(own)} ${FAILED_QUERY}${sql.length > SQL_MAX ? `${sql.slice(0, SQL_MAX)}…` : sql}`);
+}
+
+const SHORT_CODE = /^[\w.-]{1,40}$/;
+
+/** `AggregateError (code ECONNREFUSED)`: the only two fields worth having, when they are what they should be. */
+function withFacts(name: string, thrown: object): string {
+  const facts = ["code", "status"].flatMap((field) => {
+    const value: unknown = Reflect.get(thrown, field);
+    return typeof value === "number" || (typeof value === "string" && SHORT_CODE.test(value)) ? [`${field} ${value}`] : [];
+  });
+  return facts.length ? `${name} (${facts.join(", ")})` : name;
+}
+
+function describeLink(link: unknown): string {
+  if (link instanceof Error) {
+    const name = SHORT_CODE.test(link.name) ? link.name : "Error";
+    const message = cleanMessage(String(link.message));
+    return message ? `${name}: ${message}` : withFacts(name, link);
+  }
+  if (typeof link === "function" || (typeof link === "object" && link !== null)) {
+    return withFacts(Object.getPrototypeOf(link)?.constructor?.name || "Object", link);
+  }
+  return cleanMessage(String(link)) || typeof link;
+}
+
+/**
+ * `Name: message`, then ` ← Name: message` for each of three causes. Of an error only the name and
+ * the message are read, so what a driver puts in its other fields (`redactDbError`) stays behind.
+ */
+export function cleanCause(err: unknown): string {
+  const links: unknown[] = [err];
+  while (links.length <= MAX_CAUSES) {
+    const last = links[links.length - 1];
+    const cause = last instanceof Error ? last.cause : undefined;
+    if (cause === undefined || cause === null || links.includes(cause)) break;
+    links.push(cause);
+  }
+  return cut(links.map(describeLink).join(" ← "), CAUSE_MAX);
+}
+
+/** The words a person read. They never quote a part of the code, so everything in quotes goes. */
+export function plainWords(words: string): string {
+  const { message } = splitReference(oneLine(scrubText(shorten(words))));
+  return cut(oneLine(hideBare(hideQuoted(message, false))), WORDS_MAX);
+}
+
+const IDS_AND_NUMBERS =
+  /\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
+
+/**
+ * The same for every time one problem happens. `cause` comes from `cleanCause`. One that filled its
+ * space was cut where the length of its ids and numbers put the end, so only its start counts.
+ */
+export function problemKey(place: string, cause: string): string {
+  const shape = cause.slice(0, CAUSE_MAX).replace(IDS_AND_NUMBERS, "#");
+  return createHash("sha256")
+    .update(JSON.stringify([place, cause.length < CAUSE_MAX ? shape : shape.slice(0, KEY_MAX)]))
+    .digest("hex")
+    .slice(0, 16);
+}

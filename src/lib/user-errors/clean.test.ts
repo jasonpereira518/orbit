@@ -1,0 +1,276 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { cleanCause, plainWords, problemKey } from "./clean";
+
+const NOTE = "Lunch with Priya Raman, who wants to leave Stripe";
+const PERSONAL = ["Priya", "Raman", "Stripe", "Ada", "Lovelace", "example", "555"];
+
+function holdsNothingPersonal(text: string) {
+  assert.deepEqual(PERSONAL.filter((word) => text.includes(word)), [], text);
+}
+
+function named(name: string, message: string, cause?: unknown): Error {
+  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { name });
+}
+
+/** What Neon's driver throws under Drizzle's error. */
+function driverError(message = 'duplicate key value violates unique constraint "contacts_user_email_uidx"') {
+  return Object.assign(named("NeonDbError", message), { code: "23505", detail: `Key (note)=(${NOTE}) already exists.` });
+}
+
+describe("cleanCause", () => {
+  it("keeps the name and the message", () => {
+    assert.equal(cleanCause(new TypeError("fetch failed")), "TypeError: fetch failed");
+  });
+
+  it("hides a note, a name and an email address in quotes", () => {
+    holdsNothingPersonal(cleanCause(new Error(`Could not save "${NOTE}" for 'Ada Lovelace' at "ada@example.com"`)));
+    assert.equal(cleanCause(new Error("No match for `Ada Lovelace`, “Ada” or ‘Ada’")), "Error: No match for “…”, “…” or “…”");
+  });
+
+  it("hides them as the values of a failed query, and keeps the driver's reason", () => {
+    const sql = `insert into "contacts" ("id", "user_id", "full_name") values ($1, $2, $3) returning ${"x".repeat(400)}`;
+    const cause = cleanCause(new DrizzleQueryError(sql, [NOTE, "Ada Lovelace", "ada@example.com"], driverError()));
+    holdsNothingPersonal(cause);
+    assert.equal(
+      cause,
+      `Error: Failed query: ${sql.slice(0, 120)}… ← NeonDbError: duplicate key value violates unique constraint "contacts_user_email_uidx"`
+    );
+  });
+
+  it("reads a failed query inside another message", () => {
+    const query = new DrizzleQueryError(`select "id" from "contacts" where "full_name" = $1`, [NOTE], driverError());
+    const cause = cleanCause(new Error(`Sync stopped: ${query.message}`));
+    assert.equal(cause, `Error: Sync stopped: Failed query: select "id" from "contacts" where "full_name" = $1`);
+  });
+
+  it("hides the text in a query's SQL and keeps the names of its columns", () => {
+    const sql = `update "notes" set "body" = 'Ada''s "secret" note', "x" = '' where "Ada Lovelace" = $1 and "kind" = 'Priya`;
+    assert.equal(
+      cleanCause(new Error(`Failed query: ${sql}`)),
+      `Error: Failed query: update "notes" set "body" = “…”, "x" = “…” where “…” = $1 and "kind" = “…”`
+    );
+  });
+
+  it("leaves out the fields a driver puts the row in", () => {
+    assert.equal(
+      cleanCause(driverError()),
+      'NeonDbError: duplicate key value violates unique constraint "contacts_user_email_uidx"'
+    );
+  });
+
+  it("keeps the names of things in the code", () => {
+    for (const message of [
+      "Cannot read properties of undefined (reading 'fullName')",
+      'violates unique constraint "contacts_user_email_uidx"',
+      'null value in column "email" of relation "contacts" violates not-null constraint',
+      "Set `GOOGLE_CLIENT_ID` first",
+    ]) {
+      assert.equal(cleanCause(new Error(message)), `Error: ${message}`);
+    }
+  });
+
+  it("does not take a file's name for the name of a column", () => {
+    assert.equal(cleanCause(new Error('Could not open "ada_lovelace_cv.pdf"')), "Error: Could not open “…”");
+  });
+
+  it("takes no apostrophe for a quote", () => {
+    for (const message of [
+      "Couldn't reach it, and it isn't there",
+      "The users' list didn’t load, and the others’ did",
+      "Orbit’s and Ada's",
+    ]) {
+      assert.equal(cleanCause(new Error(message)), `Error: ${message}`);
+    }
+    assert.equal(cleanCause(new Error("It isn't in 'Ada's notes' or “Priya”'s list")), "Error: It isn't in “…” or “…”'s list");
+  });
+
+  it("hides a value over several lines, with other quotes and its own kind inside", () => {
+    for (const value of [
+      `"Lunch\nwith 'Priya' and “Ada”"`,
+      `'Lunch with "Priya"\n\nand Ada'`,
+      `“Ada said “hello” to Priya”`,
+      `"Ada "the great" Lovelace"`,
+      `'the users' notes about Ada'`,
+      `"a 5" photo of Ada"`,
+    ]) {
+      assert.equal(cleanCause(new Error(`Could not save ${value} now`)), "Error: Could not save “…” now");
+    }
+  });
+
+  it("hides the rest of a message whose quote never closes", () => {
+    assert.equal(cleanCause(new Error(`Could not save "Lunch with Ada, isn't it`)), "Error: Could not save “…”");
+    assert.equal(cleanCause(new Error("Could not save “Lunch with Ada and 'Priya'")), "Error: Could not save “…”");
+    assert.equal(cleanCause(new Error(`Could not save "Ada`, { cause: new Error("socket closed") })), "Error: Could not save “…” ← Error: socket closed");
+  });
+
+  it("hides the piece of the text that JSON.parse quotes", () => {
+    for (const text of ["Ada Lovelace", '{"name": "Ada" Lovelace, "x": 1, "y": 2}', '["Priya", "Ada" "Raman"]']) {
+      let thrown: unknown;
+      try {
+        JSON.parse(text);
+      } catch (err) {
+        thrown = err;
+      }
+      holdsNothingPersonal(cleanCause(thrown));
+    }
+  });
+
+  it("hides email addresses, phone numbers, web addresses and tokens in no quotes", () => {
+    for (const personal of [
+      "ada.lovelace@example.com",
+      "josé.ruiz@example.com",
+      "ada%40example.com",
+      "+1 (415) 555-0134",
+      "4155550134",
+      "415.555.0134",
+      "020 7946 0958",
+      "https://www.linkedin.com/in/ada-lovelace",
+      "https://ada-lovelace.example/notes/private?share=1",
+      "webcal://p01.icloud.com/published/2/Ada",
+      "www.adalovelace.com",
+      "linkedin.com/in/ada-lovelace",
+      "adalovelace.com",
+      "ya29.a0AfB_byC1dEfGh2IjKlMn3OpQrSt4UvWxYz5AbCdEfGhIjKl",
+    ]) {
+      const cause = cleanCause(new Error(`Could not reach ${personal} in time`));
+      assert.match(cause, /^Error: Could not reach (?:\S*\[(?:email|number|address|token|redacted)\]) in time$/, personal);
+      assert.doesNotMatch(cause, /ada|jos|415|7946|icloud/i, personal);
+    }
+    assert.equal(cleanCause(new Error("getaddrinfo ENOTFOUND ada.example")), "Error: getaddrinfo ENOTFOUND [address]");
+  });
+
+  it("keeps ids, dates, statuses, versions and services", () => {
+    for (const message of [
+      "Contact 12345678-1234-4123-8123-123456789012 not found after 3 tries",
+      "Sync of user_2abCdEfGhIjKlMnOpQrStUvWxYz1 answered HTTP 502",
+      "No row for 2026-12-31 at 2026-12-31T10:20:30.123Z",
+      "connect ECONNREFUSED 127.0.0.1:5432",
+      "getaddrinfo ENOTFOUND api.notion.com",
+      "err.message is not a function in node_modules/next/dist/server.js",
+      "gemini-2.5-flash and/or application/json",
+    ]) {
+      assert.equal(cleanCause(new Error(message)), `Error: ${message}`);
+    }
+  });
+
+  it("follows three causes and stops at a loop", () => {
+    const chain = named("A", "one", named("B", "two", named("C", "three", named("D", "four", named("E", "five")))));
+    assert.equal(cleanCause(chain), "A: one ← B: two ← C: three ← D: four");
+    const loop = named("A", "one");
+    loop.cause = named("B", "two", loop);
+    assert.equal(cleanCause(loop), "A: one ← B: two");
+    assert.equal(cleanCause(new Error("one", { cause: "about 'Ada'" })), "Error: one ← about “…”");
+    assert.equal(cleanCause(new Error("one", { cause: null })), "Error: one");
+  });
+
+  it("says what was thrown when it is no error, and none of its fields but two", () => {
+    assert.equal(cleanCause("text about 'Ada'"), "text about “…”");
+    assert.equal(cleanCause({ code: 5 }), "Object (code 5)");
+    assert.equal(cleanCause({ code: "rate_limited", status: 429, message: NOTE }), "Object (code rate_limited, status 429)");
+    assert.equal(cleanCause({ code: "Ada Lovelace", status: { note: NOTE } }), "Object");
+    assert.equal(cleanCause(new Response(NOTE, { status: 503 })), "Response (status 503)");
+    assert.equal(cleanCause(Object.create(null)), "Object");
+    assert.equal(cleanCause(new DrizzleQueryError("select 1", [NOTE], { code: "23505", detail: NOTE } as never)), "Error: Failed query: select 1 ← Object (code 23505)");
+    assert.equal(cleanCause(undefined), "undefined");
+    assert.equal(cleanCause(null), "null");
+    assert.equal(cleanCause(404), "404");
+  });
+
+  it("names an error that has no message, with its code", () => {
+    assert.equal(cleanCause(new RangeError("")), "RangeError");
+    assert.equal(cleanCause(Object.assign(new AggregateError([]), { code: "ECONNREFUSED" })), "AggregateError (code ECONNREFUSED)");
+  });
+
+  it("stores nothing the database refuses", () => {
+    assert.equal(cleanCause(new Error("a\u0000b\n\n\tc")), "Error: a b c");
+    assert.ok(cleanCause(new Error(`x${"😀".repeat(600)}`)).isWellFormed());
+    assert.ok(plainWords("😀".repeat(300)).isWellFormed());
+  });
+
+  it("answers in 1 to 500 characters, and fast", () => {
+    const million = 1_000_000;
+    const started = performance.now();
+    for (const thrown of [undefined, null, "text", { code: 5 }, new Error(), new Error("x".repeat(million))]) {
+      const { length } = cleanCause(thrown);
+      assert.ok(length >= 1 && length <= 500, String(length));
+    }
+    assert.ok(performance.now() - started < 100, `${performance.now() - started} ms`);
+  });
+
+  it("stays fast on text made to slow a pattern down", () => {
+    for (const piece of ["Failed query: ", "Failed query: '", "\"", "'", "“", "a'", " '", "{\"", "1 ", "a.", "a@", "a_", "http://", "Unexpected token ", " ", "(ref ", "%3F", "cookie="]) {
+      const text = piece.repeat(Math.ceil(1_000_000 / piece.length));
+      const started = performance.now();
+      cleanCause(new Error(text, { cause: new Error(text) }));
+      plainWords(text);
+      problemKey("test", text);
+      const took = performance.now() - started;
+      assert.ok(took < 250, `${JSON.stringify(piece)} took ${took} ms`);
+    }
+  });
+
+  it("keeps no half of what it cuts in two", () => {
+    // Everything before the address collapses, so the cut would show.
+    const text = `Could not write to${" ".repeat(1_960)}`;
+    for (let extra = 0; extra < 60; extra++) {
+      const cause = cleanCause(new Error(`${text}${" ".repeat(extra)}ada.lovelace@example.com ${"y".repeat(3_000)}`));
+      assert.doesNotMatch(cause, /ada|love/, cause);
+    }
+  });
+});
+
+describe("plainWords", () => {
+  it("hides what is in quotes", () => {
+    assert.equal(plainWords("Couldn’t send to “Ada Lovelace”"), "Couldn’t send to “…”");
+    assert.equal(plainWords("That’s in “ada_lovelace”’s list — try again?"), "That’s in “…”’s list — try again?");
+  });
+
+  it("drops a stored reference", () => {
+    assert.equal(plainWords("Couldn’t import that file (ref 1a2b3c4d)"), "Couldn’t import that file");
+  });
+
+  it("hides an address and a number", () => {
+    assert.equal(plainWords("ada@example.com or +1 415 555 0134 isn’t one of your contacts"), "[email] or [number] isn’t one of your contacts");
+  });
+
+  it("stops at 200", () => {
+    assert.equal(plainWords("word ".repeat(100)).length, 200);
+    assert.equal(plainWords(""), "");
+  });
+});
+
+describe("problemKey", () => {
+  const key = (cause: string, place = "action.contacts.save") => problemKey(place, cause);
+  const contact = (id: string, tries: number) => `Error: Contact ${id} not found after ${tries} tries`;
+  const one = contact("1f0c9a3e-5b7d-4c21-9e8f-0a1b2c3d4e5f", 3);
+
+  it("is 16 hex characters", () => {
+    assert.match(key(one), /^[0-9a-f]{16}$/);
+  });
+
+  it("is the same whatever the ids and numbers", () => {
+    assert.equal(key(one), key(contact("c4d5e6f7-1a2b-4c3d-8e9f-a0b1c2d3e4f5", 12)));
+    assert.equal(key("Sync of user_2abCdEfGhIjKlMnOpQrStUvWxYz1"), key("Sync of user_2zYxWvUtSrQpOnMlKjIhGfEdCbA9"));
+    assert.equal(key("Request req_011CSHoEeqs5C35K2UUqR7Fy"), key("Request req_011CTabcd9efGhIjKlMnOpQr"));
+    assert.equal(key("Job deadbeef01"), key("Job 12345678"));
+    assert.equal(key(cleanCause(new Error("Took 999999 ms"))), key(cleanCause(new Error("Took 1000000 ms"))));
+  });
+
+  it("differs for another place and another message", () => {
+    assert.notEqual(key(one), key(one, "action.contacts.merge"));
+    assert.notEqual(key(one), key("Error: Event not found"));
+    assert.notEqual(key('constraint "contacts_user_email_uidx"'), key('constraint "contacts_user_phone_uidx"'));
+    assert.notEqual(problemKey("a", "b c"), problemKey("a b", "c"));
+  });
+
+  it("takes the place as it is", () => {
+    assert.notEqual(key(one, "route /api/v1/a"), key(one, "route /api/v2/a"));
+  });
+
+  it("is the same for a long message that was cut in another spot", () => {
+    const long = (tries: number) => cleanCause(new Error(`${contact("1f0c9a3e-5b7d-4c21-9e8f-0a1b2c3d4e5f", tries)} ${"and so on, ".repeat(80)}`));
+    assert.equal(key(long(9)), key(long(10)));
+  });
+});
