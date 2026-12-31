@@ -83,7 +83,7 @@ One unit test: `node --import tsx --test <file>`. One smoke: `npx tsx scripts/<n
 
 **Interfaces:**
 - Produces, in `schema.ts`:
-  - `orbitEmails` (`orbit_emails`): `id` uuid key; `userId` text; `mail` text; `mailGroup` integer; `occasion` text; `localDay` text; `status` text default `'sending'` (`sending`, `sent`, `refused`, `unclear`); `refusals` integer default 0; `resendId` text null; `createdAt`, `claimedAt` timestamptz default now, not null; `sentAt`, `deliveredAt`, `bouncedAt`, `complainedAt`, `cameBackAt`, `turnedOffAt` timestamptz null
+  - `orbitEmails` (`orbit_emails`): `id` uuid key; `userId` text; `mail` text; `mailGroup` integer; `occasion` text; `localDay` text; `status` text default `'sending'` (`sending`, `retrying`, `sent`, `refused`, `unclear`); `refusals` integer default 0; `resendId` text null; `createdAt`, `claimedAt` timestamptz default now, not null; `sentAt`, `deliveredAt`, `bouncedAt`, `complainedAt`, `cameBackAt`, `turnedOffAt` timestamptz null
   - Indexes: `orbit_emails_occasion_uidx` unique `(user_id, mail, occasion)`; `orbit_emails_one_a_day_uidx` unique `(user_id, local_day) WHERE mail_group = 1 AND status <> 'refused'`, so an email Resend turned down doesn't use up the day; `orbit_emails_resend_idx (resend_id) WHERE resend_id IS NOT NULL`; `orbit_emails_created_idx (created_at)`
   - `mailBlockedAddresses` (`mail_blocked_addresses`): `addressHash` text key, `reason` text, `createdAt`
   - `siteSettings.mailModes` (`mail_modes` jsonb null), `userSettings.lastUsedAt` (`last_used_at` timestamptz null)
@@ -337,7 +337,7 @@ export function deliverWith(send: ResendSend, pauseMs?: number): MailDeliver;   
 export const resendDeliver: MailDeliver;          // loads the SDK on first use
 
 // record.ts
-export type MailClaim = { id: string; refusals: number } | "already_sent" | "in_hand" | "day_taken";
+export type MailClaim = { id: string; refusals: number; maybeSent: boolean } | "already_sent" | "in_hand" | "day_taken";
 export function claimMail(c: { userId: string; mail: MailId; occasion: string; localDay: string; now: Date }): Promise<MailClaim>;
 export function markSent(id: string, resendId: string | null, now: Date): Promise<void>;
 export function markFailed(id: string, refused: boolean): Promise<void>;   // status refused or unclear
@@ -351,16 +351,18 @@ export type MailOutcome = { status: "sent" } | { status: "skipped"; why: MailSki
 export type MailJob = { mail: MailId; userId: string; occasion: string; timeZone?: string; build: (link: MailLink) => Promise<BuiltMail | null> };
 export type Mailer = { send(job: MailJob): Promise<MailOutcome> };
 export function createMailer(opts?: { deliver?: MailDeliver; report?: MailReport; now?: () => Date; gapMs?: number; isOperator?: (userId: string) => boolean; isHeld?: typeof isHeldByStealth }): Mailer;
-export type MailReport = (failure: { mail: MailId; userId: string; error: string }) => Promise<void>;
+export type MailReport = (failure: { mail: MailId; userId: string; error: string; from: "resend" | "orbit" }) => Promise<void>;
 ```
 
 Rules that the types don't show:
 - **The claim** is one `INSERT … ON CONFLICT (user_id, mail, occasion) DO UPDATE … RETURNING id, refusals`. The update takes back a `refused` or `unclear` row, or, outside group 1, a `sending` row older than 10 minutes (a run that died), and only within 24 hours of `created_at`; it sets `local_day` again. A unique violation on `orbit_emails_one_a_day_uidx`, from the insert or the update, is `day_taken`. No row back: `in_hand` when another run is sending now, else `already_sent` (sent, or given up).
 - **The key** is `orbit-mail/<row id>/<refusals>`. `markFailed` adds one to `refusals` only when Resend said no, so an unclear failure retries with the same key and a refused one with a new key.
 - **Resend's answers:** `rate_limit_exceeded` waits 1.1 s and tries once more; `invalid_idempotent_request` means an earlier try was accepted, so it is a success with no id; `application_error`, `internal_server_error`, `concurrent_idempotent_requests` and anything thrown are not `refused`; every other error is.
+- **Once an email may have gone out, nothing gives it a new key or forgets it.** A row taken back from `unclear`, or from a run that died, becomes `retrying` instead of `sending`; the claim sets it from the row it has locked (`CASE WHEN orbit_emails.status = 'refused' THEN 'sending' ELSE 'retrying' END`) and returns it as `maybeSent`. `retrying` follows every rule `sending` does (`in_hand` for 10 minutes, then a run that died). When `maybeSent` is true, a refusal, a `build` that returns null and a `build` that throws all put the row back to `unclear` and leave `refusals` alone. So the day stays used, or in rare cases an email is lost, but never doubled.
+- An error with `statusCode` 500 or above, or with no name, is not `refused` either.
 - **Pace:** 550 ms between sends from one mailer.
-- **Refusals are logged once per mailer**, through `recordErrorEvent` with `ERROR_SOURCES.resendRejected` and kind `mail.<id>`; that function already strips addresses.
-- `build` returning null drops the claim: nothing was sent, so the day and the occasion stay free. `build` throwing does the same, reports the error and returns `failed`.
+- **Failures at Resend are logged once per mailer**, through `recordErrorEvent` with `ERROR_SOURCES.resendRejected` and kind `mail.<id>`; that function already strips addresses. Failures on Orbit's side (`build`, the database) are `from: "orbit"`, go under a new source `ERROR_SOURCES.mailFailed = "mail.failed"` with the same kind, and are logged once per distinct error per mailer: the ops alert for `resendRejected` blames `RESEND_FROM_EMAIL`, which would be wrong for them.
+- `build` returning null drops the claim (unless `maybeSent`): nothing was sent, so the day and the occasion stay free. `build` throwing does the same, reports the error and returns `failed`.
 - New optional setting `ORBIT_MAIL_REPLY_TO`: where replies go. Unset, no reply address is added.
 
 - [ ] **Step 1: Write the failing tests**
@@ -396,8 +398,11 @@ t.check("a refused email leaves the day free", (await mailer.send(sameDayFor(B))
 t.eq(await whyFor(mondayFor(B)), "day_taken");                 // and its retry respects what went since
 
 // keys, from what `deliver` saw
-t.check("an unclear failure keeps its key", keys[0] === keys[1]);
-t.check("a refused one gets a new key", keys[1] !== keys[2]);
+t.check("a refused one gets a new key", keys[0] !== keys[1]);                 // refused, then unclear
+t.check("an unclear failure keeps its key", keys[1] === keys[2]);             // unclear, then refused
+t.check("and still does when Resend refuses the retry", keys[2] === keys[3]);
+// the 10:00 email's answer is lost; at 11:00 build returns null; at 12:00 there is something new
+t.eq(await whyFor(tenOClock), "not_true"); t.eq(await whyFor(noon), "day_taken");
 t.check("group 3: a run that died is picked up after 10 minutes", …"sent");
 t.check("group 1: a run that died is not repeated", …"already_sent");
 t.check("a day later nobody tries again", …"already_sent");
