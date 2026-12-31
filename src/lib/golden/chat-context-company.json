@@ -77,6 +77,7 @@
       "onboardingStep": null,
       "openaiApiKeyEncrypted": null,
       "openrouterApiKeyEncrypted": null,
+      "ownWordsSince": null,
       "profileImageUrl": null,
       "radarAutoProjects": 1,
       "radarAutopilot": {},
@@ -149,6 +150,7 @@
       "writingEditLessonsUpdatedAt": null,
       "writingInstructions": null,
       "writingStyleProfile": null,
+      "writingStyleProfileAuto": false,
       "writingStyleProfileUpdatedAt": null,
       "ycModeEnabled": false
     },

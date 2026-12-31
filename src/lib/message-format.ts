@@ -138,9 +138,17 @@ export type FormatOptions = {
   lastStep?: boolean;
   /** Two real free times from the user's calendar (`@/lib/calendar-free-windows`). */
   windows?: string[] | null;
+  /** How they write to people they know (`habitsOf` in `@/lib/draft-examples`). */
+  habits?: Habits | null;
 };
 
-function signOff(name: string | null | undefined): string {
+/** Usual length in words and usual email sign-off; null where they have neither. */
+export type Habits = { words: [number, number] | null; signOff: string | null };
+
+const wordRange = ([low, high]: [number, number]) => (low === high ? `about ${low} words` : `${low} to ${high} words`);
+
+function signOff(name: string | null | undefined, usual?: string | null): string {
+  if (usual) return `Sign off exactly like this, on its own line or lines, and put nothing after it:\n${usual}`;
   const n = name?.trim();
   return n
     ? `Sign off with "Best," or "Thanks," ("Thanks," when the email asks for something) on its own line, then "${n}" on the next line.`
@@ -202,8 +210,8 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
         'Greeting: "Hi <their first name>," on its own line.',
         "They already know the sender, so no self-introduction: open with the shared context (where you last talked, what they said or did).",
         `One purpose, one ask. ${meetingAsk(opts.windows)}`,
-        signOff(opts.senderFullName),
-        "40 to 90 words in the body. No links unless the context gives one.",
+        signOff(opts.senderFullName, opts.habits?.signOff),
+        `${opts.habits?.words ? wordRange(opts.habits.words) : "40 to 90 words"} in the body. No links unless the context gives one.`,
         NO_ATTACHMENTS
       );
       break;
@@ -228,7 +236,7 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
       break;
     case "linkedin_dm":
       lines.push(
-        `Format: a direct message (LinkedIn DM or text) to someone already connected: 2 to 4 short lines, at most ${LINKEDIN_DM_MAX} characters.`,
+        `Format: a direct message (LinkedIn DM or text) to someone already connected: ${opts.habits?.words ? wordRange(opts.habits.words) : "2 to 4 short lines"}, at most ${LINKEDIN_DM_MAX} characters.`,
         "No subject line, no sign-off, no signature.",
         "If there is shared history, open with it instead of introducing the sender.",
         "End with one question."
@@ -344,9 +352,9 @@ export function retryNote(result: ScrubResult, kind: MessageKind): string | null
 }
 
 /**
- * Draft, scrub, and when the draft still breaks a rule only the model can fix, draft ONCE
- * more with a note saying which. The second draft is kept whatever it holds (the quality
- * check flags what is left): a third call costs more than a stray hype word does.
+ * Draft, scrub, and when the draft still breaks a rule only the model can fix, or `reject`
+ * refuses it, draft ONCE more with a note saying why. The second draft is kept whatever it holds
+ * (the quality check flags what is left): a third call costs more than a stray hype word does.
  */
 export async function draftWithFormat<T extends { body: string; subject?: string | null }>(
   kind: MessageKind,
@@ -355,20 +363,26 @@ export async function draftWithFormat<T extends { body: string; subject?: string
     senderFullName?: string | null;
     /** The person said something is attached, so the draft may say it too. */
     attachmentClaimed?: boolean;
+    /**
+     * Why the first draft must not be shown at all, as the note for the second attempt, or null.
+     * The second isn't asked about: it is written without what the first could have copied.
+     */
+    reject?: (draft: T) => string | null;
   } = {}
 ): Promise<T> {
-  const finish = (draft: T, body: string) =>
-    cleaned(draft, kind.startsWith("email") ? fullNameSignOff(body, opts.senderFullName) : body);
+  const finish = (draft: T, body: string) => finishDraft(draft, body, kind, opts.senderFullName);
   const first = await run(null);
   const scrubbed = scrubDraft(first.body, kind);
   if (opts.attachmentClaimed) scrubbed.attachment = false;
-  const note = retryNote(scrubbed, kind);
+  const refused = opts.reject?.(first) ?? null;
+  const note = [retryNote(scrubbed, kind), refused].filter(Boolean).join(" ");
   if (!note) return finish(first, scrubbed.text);
   try {
     const second = await run(note);
     return finish(second, scrubDraft(second.body, kind).text);
-  } catch {
-    // The retry is an improvement, never a requirement: a failed one keeps the first draft.
+  } catch (error) {
+    if (refused) throw error;
+    // Fixing the format is an improvement, never a requirement: a failed retry keeps the first draft.
     return finish(first, scrubbed.text);
   }
 }
@@ -389,7 +403,14 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-function cleaned<T extends { body: string; subject?: string | null }>(draft: T, body: string): T {
+/** A scrubbed body put back on its draft: an email's sign-off made whole, the subject tidied. */
+export function finishDraft<T extends { body: string; subject?: string | null }>(
+  draft: T,
+  scrubbed: string,
+  kind: MessageKind,
+  senderFullName: string | null | undefined
+): T {
+  const body = kind.startsWith("email") ? fullNameSignOff(scrubbed, senderFullName) : scrubbed;
   return typeof draft.subject === "string"
     ? { ...draft, body, subject: scrubPunctuation(draft.subject).replace(/\.+$/, "").trim() }
     : { ...draft, body };

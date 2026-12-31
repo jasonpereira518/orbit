@@ -335,6 +335,8 @@ export type LogInteractionInput = {
    * volume fallback in `src/lib/constellation-eligibility.ts`.
    */
   direction?: "in" | "out" | null;
+  /** `rawNotes` is a message in the person's own words (`@/lib/own-words-store`). Only the server decides it. */
+  ownWords?: boolean;
   /** The same words are logged on other people too, so they do not say whose offer they take back. */
   forSeveralPeople?: boolean;
 };
@@ -1696,6 +1698,7 @@ export async function logInteractionForUser(
       externalId: input.externalId,
       noteBatchId: input.noteBatchId,
       direction: input.direction ?? null,
+      ownWords: input.ownWords || null,
     })
     .returning();
 

@@ -30,6 +30,7 @@ import { normalizeRecipients } from "@/lib/email/recipients";
 import { countEmailRecipientsToday, resolveSender, type MailboxId } from "@/lib/email/sender";
 import { getEntitlements } from "@/lib/entitlements";
 import { markOutlookNeedsReauth } from "@/lib/outlook";
+import { keepFingerprint } from "@/lib/own-words-store";
 import { consumeBucket, isRateLimitedError, RATE_LIMITS } from "@/lib/rate-limit";
 import { reportError } from "@/lib/report-error";
 import { track } from "@/lib/product-events";
@@ -126,6 +127,8 @@ export type EnqueueInput = {
   attachments?: EmailAttachmentRef[];
   /** Send at this time instead of after `delayMs` (a scheduled send, P4). */
   sendAt?: Date;
+  /** Whether the body is in the person's own words, as `wroteThis` says it. Omitted = not known to be. */
+  ownWords?: boolean | null;
 };
 
 export type EnqueueResult =
@@ -198,6 +201,7 @@ export async function enqueueEmail(userId: string, input: EnqueueInput): Promise
         providerThreadId: input.threadId ?? null,
         inReplyToRfcId: input.inReplyToRfcId ?? null,
         inReplyToSendId: input.inReplyToSendId ?? null,
+        ownWords: input.ownWords ?? null,
       })
       .returning(); // bare: a field selector breaks over the Db union
     return { ok: true, id: row.id, sendAt: row.sendAt, to: recipients.to, provider: sender.provider };
@@ -376,6 +380,12 @@ async function settleSent(send: EmailSendRecord, worker: string, result: SendRes
     .returning();
   const done = settled[0];
   if (!done) return "not_claimable";
+  // Only now that it has gone: an undone send never reached anyone.
+  if (!done.ownWords) {
+    await keepFingerprint(done.userId, done.bodyText, done.ownWords === false).catch((err) =>
+      reportError(err, { where: "email.keep-fingerprint", userId: done.userId, level: "warning" })
+    );
+  }
   const hooks = originHooks(done.origin);
   for (const contactId of done.contactIds) {
     // Logged at send time, never at enqueue: an undone send is not a touch.
@@ -390,6 +400,7 @@ async function settleSent(send: EmailSendRecord, worker: string, result: SendRes
         interactionDate: done.sentAt ?? new Date(),
         rawNotes: done.bodyText,
         aiSummary: `Emailed: ${done.subject}`,
+        ownWords: done.ownWords ?? false,
       },
       { skipRevalidate: true }
     ).catch((err) => reportError(err, { where: "email.log-interaction", userId: done.userId, level: "warning" }));

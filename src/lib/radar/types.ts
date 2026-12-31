@@ -2,12 +2,13 @@
  * Radar's vocabulary: the kinds of recommendation, their order, and the shapes stored on a
  * recommendation row.
  *
- * Pure and client-importable. It imports nothing, so the Drizzle schema can type its jsonb
- * columns with it, the scorer can stay free of the database, and the page's client
+ * Pure and client-importable. It imports a type and no code, so the Drizzle schema can type its
+ * jsonb columns with it, the scorer can stay free of the database, and the page's client
  * components can render labels without pulling `@/db` into a browser bundle.
  *
  * Spec: docs/superpowers/specs/2026-09-27-radar-recommendation-engine-design.md
  */
+import type { VoiceUsed } from "@/lib/compose-text";
 
 /**
  * Every kind of recommendation, most time-bound first. The order is the tiebreak when two
@@ -316,6 +317,8 @@ export type RadarDraft = {
   channel: "email" | "linkedin" | "sms";
   inputsHash: string;
   generatedAt: string;
+  /** What it took the person's style from; drafts written before it was kept have none. */
+  voice?: VoiceUsed;
 };
 
 /** One candidate slot offered in the card's invite picker. */
