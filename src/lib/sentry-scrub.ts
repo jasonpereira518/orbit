@@ -281,7 +281,7 @@ export function scrubTraceName(trace: { transaction?: string }): void {
 }
 
 /**
- * A stack starts with the message, and the SDK takes a line of that for a call too when it has
+ * A stack starts with the message, and the server SDK takes a line of that for a call when it has
  * "at " in it, as in "what she said". Those are the newest frames, so they come last. The pattern
  * finds every line that the SDK would (a rule of dashes, one it takes webpack's "(error: " out of)
  * and some that it would not: better to lose a real frame than to keep one of these.
