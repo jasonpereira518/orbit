@@ -1,4 +1,9 @@
-import { AI_ACCESS_MESSAGES, MANAGED_PROVIDER_FAILURE_MESSAGE } from "@/lib/ai-access-copy";
+import {
+  AI_ACCESS_MESSAGES,
+  MANAGED_LIMIT_MESSAGES,
+  MANAGED_PROVIDER_FAILURE_MESSAGE,
+} from "@/lib/ai-access-copy";
+import { rememberRef, takeRef } from "@/lib/error-ref";
 
 /**
  * Shown whenever AI features fail because the user has NO provider key.
@@ -206,14 +211,68 @@ const AI_FAILURE_COPY = {
   other: (p: string) => `${p} couldn’t answer that — try again in a moment`,
 } as const;
 
+/** The refusals that moving plan or buying a pack answers. Lifetime has neither to offer. */
+const PLAN_FIXES: ReadonlySet<string> = new Set([
+  MANAGED_LIMIT_MESSAGES.free,
+  MANAGED_LIMIT_MESSAGES.orbit,
+  MANAGED_LIMIT_MESSAGES.max,
+]);
+
 /**
- * The reference appended to a message whose real cause was reported (`reportError`) or
- * digested (a Server Action throw in production). A person can quote it; the same string
- * is the Sentry event id prefix or the Next.js digest in the server logs.
+ * The other AI failures a person can fix, in AI settings. Orbit's own AI not answering is not
+ * one: the person has nothing to change there, so Tell Jason or Try again fits.
+ */
+const AI_SETTINGS_FIXES: ReadonlySet<string> = new Set([
+  ...AI_ACCESS_MESSAGES.filter((message) => message !== MANAGED_PROVIDER_FAILURE_MESSAGE),
+  AI_KEY_REJECTED_MESSAGE,
+  ...AI_PROVIDER_LABELS.flatMap((label) =>
+    [AI_FAILURE_COPY.auth, AI_FAILURE_COPY.quota, AI_FAILURE_COPY.model_unavailable].map((template) => template(label))
+  ),
+]);
+
+/**
+ * Where a person goes to fix this failure, or null. Exact words only: "Couldn’t create that
+ * API key" is about Orbit's own keys, not AI.
+ */
+export function aiFixFor(words: string): "ai-settings" | "plan" | null {
+  if (PLAN_FIXES.has(words)) return "plan";
+  return AI_SETTINGS_FIXES.has(words) ? "ai-settings" : null;
+}
+
+/**
+ * The reference appended to a failure that is stored as one string (an import row), whose real
+ * cause was reported (`reportError`): the same string is the Sentry event id prefix. For stored
+ * rows only. Words shown to a person as they happen carry the code beside them (`error-ref.ts`),
+ * and `storedWords` takes it off a row before it is shown.
  */
 export function withReference(message: string, ref: string | null | undefined): string {
   const clean = ref?.trim();
   return clean ? `${message} (ref ${clean})` : message;
+}
+
+/** The reference `withReference` appends, taken apart from the sentence. */
+export function splitReference(message: string | null | undefined): {
+  message: string;
+  ref: string | null;
+} {
+  const raw = (message ?? "").trim();
+  const match = raw.match(/^([\s\S]*?)\s*\(ref ([^)]+)\)$/);
+  if (!match) return { message: raw, ref: null };
+  return { message: match[1].trim(), ref: match[2].trim() };
+}
+
+/** A stored message as a person should read it, or null when there is none. */
+export function storedWords(message: string | null | undefined): string | null {
+  return splitReference(message).message || null;
+}
+
+/** "Couldn’t save that — try again?" as a title and the detail under it. */
+export function splitWords(words: string): { title: string; detail: string | null } {
+  const connector = " — ";
+  const at = words.indexOf(connector);
+  if (at === -1) return { title: words, detail: null };
+  const rest = words.slice(at + connector.length);
+  return { title: words.slice(0, at), detail: rest.charAt(0).toUpperCase() + rest.slice(1) };
 }
 
 /**
@@ -380,9 +439,13 @@ const OWN_WORDS = new Set<string>([
  * — a loop inside an action, or a client-side throw — `friendlyError` lets it through.
  */
 export class UserFacingError extends Error {
-  constructor(message: string) {
-    super(message);
+  /** The code of the reported fault behind these words, if there was one. */
+  readonly ref: string | null;
+
+  constructor(message: string, options: { cause?: unknown; ref?: string | null } = {}) {
+    super(message, "cause" in options ? { cause: options.cause } : undefined);
     this.name = "UserFacingError";
+    this.ref = options.ref ?? null;
   }
 }
 
@@ -392,7 +455,9 @@ export function isUserFacingError(err: unknown): err is Error {
   return err instanceof UserFacingError || (err instanceof Error && err.name === "UserFacingError");
 }
 
-export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
+export type ActionResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; ref?: string | null };
 
 /**
  * Run a Server Action body so that a `UserFacingError` — or a plan denial — reaches the
@@ -418,7 +483,8 @@ export async function asActionResult<T>(
       isUserFacingError(err) ||
       (err instanceof Error && (err.name === "PaywallError" || err.name === "RateLimitedError"))
     ) {
-      return { ok: false, error: err.message };
+      const { ref } = err as { ref?: string | null };
+      return { ok: false, error: err.message, ...(ref ? { ref } : {}) };
     }
     throw err;
   }
@@ -464,42 +530,52 @@ export function isNetworkError(err: unknown): boolean {
  * So this inverts the default. The caller's `fallback` IS the message, and the only
  * things that override it are the few worth saying more specifically: Orbit's own
  * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout, a database outage.
+ *
+ * The words never carry a code. One that came with the error is held for them (`error-ref.ts`).
  */
 export function friendlyError(err: unknown, fallback: string): string {
-  if (isUserFacingError(err)) return err.message;
+  const { words, ref } = explainFailure(err, fallback);
+  // An error with no code must not leave an earlier one's code waiting under the same words.
+  if (ref) rememberRef(words, ref);
+  else takeRef(words);
+  return words;
+}
+
+function explainFailure(err: unknown, fallback: string): { words: string; ref?: string | null } {
+  if (isUserFacingError(err)) return { words: err.message, ref: (err as { ref?: string | null }).ref };
   // Before the digest branch: in production the digest is all that is left of an outage.
-  if (isDatabaseOutage(err)) return DATABASE_OUTAGE_MESSAGE;
+  if (isDatabaseOutage(err)) return { words: DATABASE_OUTAGE_MESSAGE };
   const raw = rawMessage(err);
 
   // A digest can still carry the real error as its cause; run that through the same
   // filter rather than trusting it.
   if (raw && isNextDigest(raw)) {
     const cause = (err as { cause?: unknown } | null)?.cause;
-    if (cause) return friendlyError(cause, fallback);
+    if (cause) return explainFailure(cause, fallback);
     // The digest is the one handle on the real error: Next logs it beside the stack, and
-    // `reportRequestError` tags the Sentry event with it. Showing it lets a person quote
+    // `reportRequestError` tags the Sentry event with it. Keeping it lets a report name
     // something support can find, instead of a generic line that leads nowhere.
     const digest = (err as { digest?: unknown } | null)?.digest;
-    return typeof digest === "string" ? withReference(fallback, digest) : fallback;
+    return { words: fallback, ref: typeof digest === "string" ? digest : null };
   }
 
   // A plan denial is already written for the person who hit it (`featureDenial`), and it is
   // the one server-thrown message worth showing verbatim. Matched by name, not `instanceof`:
-  // a second module instance would break the class check, and this file imports nothing.
-  if (err instanceof Error && err.name === "PaywallError" && err.message) return err.message;
+  // a second module instance would break the class check.
+  if (err instanceof Error && err.name === "PaywallError" && err.message) return { words: err.message };
   // The limiter writes its message for the person ("Try again in 40 minutes"), and it is the
   // same in every environment, so it is worth showing verbatim rather than falling back.
-  if (err instanceof Error && err.name === "RateLimitedError" && err.message) return err.message;
+  if (err instanceof Error && err.name === "RateLimitedError" && err.message) return { words: err.message };
 
-  if (raw && OWN_WORDS.has(raw)) return raw;
-  if (raw && isMissingAiApiKeyError(raw)) return MISSING_AI_API_KEY_MESSAGE;
-  if (raw && PROVIDER_KEY_REJECTED.test(raw)) return AI_KEY_REJECTED_MESSAGE;
+  if (raw && OWN_WORDS.has(raw)) return { words: raw };
+  if (raw && isMissingAiApiKeyError(raw)) return { words: MISSING_AI_API_KEY_MESSAGE };
+  if (raw && PROVIDER_KEY_REJECTED.test(raw)) return { words: AI_KEY_REJECTED_MESSAGE };
 
   if (
     isNetworkError(err) ||
     (typeof navigator !== "undefined" && navigator.onLine === false)
   ) {
-    return OFFLINE_MESSAGE;
+    return { words: OFFLINE_MESSAGE };
   }
 
   const name = err instanceof Error ? err.name : "";
@@ -508,10 +584,10 @@ export function friendlyError(err: unknown, fallback: string): string {
     name === "TimeoutError" ||
     /timed out|ETIMEDOUT/i.test(raw)
   ) {
-    return TIMEOUT_MESSAGE;
+    return { words: TIMEOUT_MESSAGE };
   }
 
-  return fallback;
+  return { words: fallback };
 }
 
 /**

@@ -14,7 +14,7 @@ import {
   snoozeRecommendation,
 } from "@/actions/radar";
 import { friendlyError, UserFacingError } from "@/lib/errors";
-import { runToastAction, toast } from "@/lib/toast";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import { sleep } from "@/lib/async";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
@@ -39,7 +39,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const [pending, start] = useTransition();
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(() => restored.has(rec.id));
-  const [draftOpen, setDraftOpen] = useState(false);
 
   useEffect(() => {
     if (!entering) return;
@@ -80,6 +79,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   const schedule = (days: 3 | 7 | 14) =>
     start(async () => {
       setExiting(true);
+      endReminderSaves("any");
       try {
         const [result] = await Promise.all([scheduleFromRecommendation(rec.id, days), settle()]);
         if (!result.ok) {
@@ -98,8 +98,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
   return {
     pending,
     collapsed: exiting || entering,
-    draftOpen,
-    setDraftOpen,
     schedule,
     /** Onto the person's own calendar; nobody is emailed. Without access, the consent screen, then back here. */
     confirmInvite: (overrides?: { startTime?: string; title?: string; agenda?: string }) =>
@@ -115,9 +113,9 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
         }
         return res;
       }, "Added to your calendar"),
-    /** Fold the card away for an email sent from its sheet; the send resolves it server-side. */
+    /** Fold the card away for a message sent from the composer; the send resolves it server-side. */
     hide: () => setExiting(true),
-    /** Undo took the email back: the card is still live. */
+    /** Undo took the message back: the card is still live. */
     unhide: () => setExiting(false),
     snooze: (length: "1w" | "1m") =>
       resolve(() => snoozeRecommendation(rec.id, length), length === "1w" ? "Snoozed for a week" : "Snoozed for a month"),

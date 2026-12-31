@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/lib/toast";
-import { TOAST_COPY } from "@/lib/toast-copy";
 import { friendlyError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import {
@@ -43,9 +42,14 @@ const CONFIRMATION = "delete";
  * Everything here is permanent and there is no export step in between, which is why the
  * typed confirmation is unconditional rather than reserved for the big categories.
  */
-export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
+export function DeleteDataDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
   // give "Interactions and notes" back rather than stranding it on.
@@ -77,19 +81,20 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
     };
   }, [open]);
 
+  // Blank on every opening, whoever closed it: nothing ticked or typed outlives the dialog. The note
+  // goes once they have closed it too, but one that comes after that waits for the next opening.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setPicked(new Set());
+    setTyped("");
+    if (!open) setPartial(null);
+  }
+
   const effective = expandCategories([...picked]);
   const locked = lockedByImplication([...picked]);
   const confirmed = typed.trim().toLowerCase() === CONFIRMATION;
   const ready = effective.size > 0 && confirmed && !pending;
-
-  // Every way out (Cancel, Esc, the backdrop, a finished delete) leaves the dialog blank,
-  // so it never reopens with boxes still ticked or the word still typed.
-  const close = () => {
-    setOpen(false);
-    setPicked(new Set());
-    setTyped("");
-    setPartial(null);
-  };
 
   const toggle = (id: DataCategory) => {
     setPicked((prev) => {
@@ -123,7 +128,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           router.refresh();
           return;
         }
-        close();
+        onOpenChange(false);
         toast.success(
           deleted.length === DATA_CATEGORY_IDS.length
             ? "All data deleted"
@@ -131,18 +136,14 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
         );
         router.refresh();
       } catch (e) {
-        toast.error(friendlyError(e, TOAST_COPY.deleteFailed));
+        // Named: the dialog may be long gone, and another one up.
+        toast.error(friendlyError(e, "Couldn’t delete your data — try again?"));
       }
     });
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => (next ? setOpen(true) : close())}
-    >
-      <span onClick={() => setOpen(true)}>{trigger}</span>
-
+    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-destructive">
@@ -262,7 +263,7 @@ export function DeleteDataDialog({ trigger }: { trigger: React.ReactNode }) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={close}
+            onClick={() => onOpenChange(false)}
             disabled={pending}
           >
             Cancel

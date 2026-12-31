@@ -41,9 +41,18 @@ const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 const isPeople = (p: Partial<ComposePeople>) => isStrings(p.to) && isStrings(p.cc) && isStrings(p.bcc);
 const isText = (t: Partial<ComposeText> | null | undefined): t is ComposeText =>
   typeof t?.subject === "string" && typeof t.body === "string" && (t.aiBody === null || typeof t.aiBody === "string");
-/** An `aiSubject` or a `typed` that can't be read costs only itself. */
-const readable = <T extends KeptText>({ typed, aiSubject, ...text }: T): T =>
-  ({ ...text, ...(typeof aiSubject === "string" ? { aiSubject } : {}), ...(isText(typed) ? { typed: readable(typed) } : {}) }) as T;
+/**
+ * An `aiSubject` or a `typed` that can't be read costs only itself. Text without its `handed`
+ * mark, all of v1's included, was kept before anyone asked whose words it is: handed in, unless
+ * Orbit's draft is there to compare it with.
+ */
+const readable = <T extends KeptText>({ typed, aiSubject, handed, ...text }: T): T =>
+  ({
+    ...text,
+    ...(typeof aiSubject === "string" ? { aiSubject } : {}),
+    handed: typeof handed === "boolean" ? handed : text.aiBody === null,
+    ...(isText(typed) ? { typed: readable(typed) } : {}),
+  }) as T;
 
 function safeRemove(storage: Pick<Storage, "removeItem">, key: string) {
   try {

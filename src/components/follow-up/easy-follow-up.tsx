@@ -4,16 +4,15 @@ import { formatDay } from "@/lib/dates";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
   scheduleContactFollowUp,
 } from "@/actions/reminders";
 import { Button } from "@/components/ui/button";
-import {
-  FollowUpDraftSheetLazy,
-  preloadFollowUpDraftSheet,
-} from "@/components/follow-up/follow-up-draft-sheet-lazy";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
+import { openCompose } from "@/lib/compose-events";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -27,31 +26,26 @@ const PRESETS = [
 
 export function EasyFollowUp({
   contactId,
-  contactName,
   nextFollowUpAt,
   compact = false,
   className,
   onScheduled,
   onCleared,
   onFollowUpClick,
-  embedDraftSheet = true,
 }: {
   contactId: string;
-  contactName?: string;
   nextFollowUpAt?: string | Date | null;
   compact?: boolean;
   className?: string;
   onScheduled?: (dueDate: string) => void;
   onCleared?: () => void;
-  /** When set, Follow-up calls this instead of opening the embedded sheet. */
+  /** Runs just before the composer opens, so a popover holding this can close first. */
   onFollowUpClick?: () => void;
-  /** Render the draft sheet inside this component (disable when hosting sheet outside a Popover). */
-  embedDraftSheet?: boolean;
 }) {
   const router = useRouter();
   const [pending, start] = useGuardedTransition();
-  const [sheetOpen, setSheetOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const composeLive = useComposeLive();
 
   // An armed confirm is a question, and an unanswered question should expire rather
   // than sit there waiting to catch a later, unrelated click on the same spot.
@@ -60,8 +54,6 @@ export function EasyFollowUp({
     const t = window.setTimeout(() => setConfirmClear(false), 4000);
     return () => window.clearTimeout(t);
   }, [confirmClear]);
-
-  const displayName = contactName?.trim() || "Contact";
 
   const dueLabel = nextFollowUpAt
     ? (() => {
@@ -80,6 +72,7 @@ export function EasyFollowUp({
 
   function schedule(days: number) {
     start(async () => {
+      endReminderSaves("any");
       try {
         const res = await scheduleContactFollowUp(contactId, days);
         onScheduled?.(res.dueDate);
@@ -101,11 +94,12 @@ export function EasyFollowUp({
   function openFollowUp(e: MouseEvent<HTMLButtonElement>) {
     e.preventDefault();
     e.stopPropagation();
-    if (onFollowUpClick) {
-      onFollowUpClick();
-      return;
-    }
-    setSheetOpen(true);
+    onFollowUpClick?.();
+    openCompose({
+      contactId,
+      origin: "follow_up",
+      reason: dueLabel ? `Follow-up due ${dueLabel}` : undefined,
+    });
   }
 
   return (
@@ -134,15 +128,14 @@ export function EasyFollowUp({
           3. Clear      — destructive: it also closes every pending reminder for
                           this contact. Was a ghost button with no confirmation. */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {nextFollowUpAt && (
+        {nextFollowUpAt && composeLive && (
           <Button
             type="button"
             size="sm"
             disabled={pending}
             className="h-8 px-2.5"
-            // Warm the draft sheet's code on the way to the click, so it opens at once.
-            onPointerEnter={preloadFollowUpDraftSheet}
-            onFocus={preloadFollowUpDraftSheet}
+            onPointerEnter={preloadComposer}
+            onFocus={preloadComposer}
             onClick={openFollowUp}
           >
             Follow up
@@ -191,6 +184,7 @@ export function EasyFollowUp({
                 return;
               }
               start(async () => {
+                endReminderSaves("any");
                 const res = await clearContactFollowUp(contactId);
                 setConfirmClear(false);
                 onCleared?.();
@@ -209,15 +203,6 @@ export function EasyFollowUp({
           </Button>
         )}
       </div>
-
-      {embedDraftSheet && (
-        <FollowUpDraftSheetLazy
-          open={sheetOpen}
-          onOpenChange={setSheetOpen}
-          contactId={contactId}
-          contactName={displayName}
-        />
-      )}
     </div>
   );
 }

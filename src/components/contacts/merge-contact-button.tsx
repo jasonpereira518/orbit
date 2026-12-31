@@ -16,7 +16,6 @@ import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { Merge, Search } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +31,7 @@ import { mergeDuplicatePair } from "@/actions/duplicates";
 import type { ContactPickerOption } from "@/lib/contacts-page";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 export function MergeContactButton({ id, name }: { id: string; name: string }) {

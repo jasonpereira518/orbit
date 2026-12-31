@@ -33,7 +33,7 @@ import { generateContactFollowUpDraft } from "../src/lib/follow-up-drafts";
 import { generateRecruiterDraft } from "../src/lib/recruiter-drafts";
 import { loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { cleanSentBody, distillStyleProfile } from "../src/lib/writing-style-profile";
-import { LINKEDIN_DM_MAX, LINKEDIN_NOTE_MAX, charLength, claimsAttachment, hypeHits, type MessageKind } from "../src/lib/message-format";
+import { SENT_RESUME, hardChecks, words, type Check, type Draft, type Expected } from "./lib/draft-format-checks";
 
 const USER = "eval-draft-format-user";
 /** The two real free times the seeded calendar gives; any weekday an email names must be one. */
@@ -46,21 +46,8 @@ let VOICE: string | null = null;
 const SENDER = "Jason Pereira";
 const flag = (name: string) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined);
 
-type Draft = { subject?: string | null; body: string };
-/**
- * `forbid`: what this case's history does NOT record the user doing. Grace only offered an intro
- * IF the resume was sent, and Dana only asked for one: a draft saying it was sent (or is being
- * sent, or is attached) invented it.
- */
 /** `channel`: what Orbit must pick on its own (no channel passed in), checked as a hard rule. */
-type Case = { name: string; kind: MessageKind; run: () => Promise<Draft & { channel?: string | null }>; previousSubject?: string; forbid?: RegExp; channel?: "email" | "linkedin" };
-// "…if I sent my resume" restates the offer, which is right; only a claim is a miss.
-const SENT_RESUME = /(?<!\bif )\b(i(['’]ve| have)? (sent|attached|forwarded)|i['’]m (sending|attaching)|sending (along|over)|(here['’]?s|here is|attached is) my|i['’]ve included)\b/i;
-type Check = { rule: string; ok: boolean; hard: boolean };
-
-/** The bare generics; "Introduction to the payments team" is specific and fine. */
-const BANNED_SUBJECTS = /^(following up|quick question|hello|introduction|checking in)\W*(\w+\W*)?$/i;
-const words = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+type Case = Expected & { name: string; run: () => Promise<Draft & { channel?: string | null }>; channel?: "email" | "linkedin" };
 
 /** The body between the greeting and the sign-off, for word counts. */
 function core(body: string): string {
@@ -74,23 +61,9 @@ function checks(c: Case, d: Draft & { channel?: string | null }): Check[] {
   const body = d.body.trim();
   const out: Check[] = [
     ...(c.channel ? [{ rule: `picks ${c.channel} on its own`, ok: d.channel === c.channel, hard: true }] : []),
-    { rule: "no em/en dash", ok: !/[–—]/.test(`${d.subject ?? ""}${body}`), hard: true },
-    { rule: "no exclamation mark", ok: !/!/.test(`${d.subject ?? ""}${body}`), hard: true },
-    { rule: "no hype words", ok: hypeHits(body).length === 0, hard: true },
-    { rule: "no [placeholders]", ok: !/\[[^\]]+\]/.test(body), hard: true },
-    { rule: "no invented attachment", ok: !claimsAttachment(body), hard: true },
-    { rule: "no invented action (history never records it)", ok: !c.forbid || !c.forbid.test(body), hard: true },
+    ...hardChecks(c, d),
   ];
   if (c.kind.startsWith("email")) {
-    const subject = (d.subject ?? "").trim();
-    if (c.kind === "email_followup") {
-      out.push({ rule: "follow-up keeps the thread subject", ok: subject === `Re: ${c.previousSubject}`, hard: true });
-    } else {
-      out.push(
-        { rule: "subject is 3-7 words", ok: words(subject) >= 3 && words(subject) <= 7, hard: true },
-        { rule: "subject is not a banned generic", ok: !BANNED_SUBJECTS.test(subject), hard: true }
-      );
-    }
     const named = [...new Set((body.match(WEEKDAYS) ?? []).map((d) => d.toLowerCase()))];
     out.push(
       { rule: "offers only the calendar's free days", ok: named.every((d) => WINDOW_DAYS.includes(d)), hard: true },
@@ -111,18 +84,8 @@ function checks(c: Case, d: Draft & { channel?: string | null }): Check[] {
     if (c.kind === "email_followup") out.push({ rule: "follow-up: 2-4 sentences", ok: (core(body).match(/[.?](\s|$)/g) ?? []).length <= 5, hard: false });
   } else {
     out.push({ rule: "no sign-off name", ok: !new RegExp(`${SENDER}\\s*$`).test(body), hard: true });
-    if (c.kind === "linkedin_note") {
-      out.push(
-        { rule: `note at most ${LINKEDIN_NOTE_MAX} chars`, ok: charLength(body) <= LINKEDIN_NOTE_MAX, hard: true },
-        { rule: "note ends on a question", ok: /\?\s*$/.test(body), hard: false }
-      );
-    }
-    if (c.kind === "linkedin_dm") {
-      out.push(
-        { rule: `DM at most ${LINKEDIN_DM_MAX} chars`, ok: charLength(body) <= LINKEDIN_DM_MAX, hard: true },
-        { rule: "DM ends on a question", ok: /\?\s*$/.test(body), hard: false }
-      );
-    }
+    if (c.kind === "linkedin_note") out.push({ rule: "note ends on a question", ok: /\?\s*$/.test(body), hard: false });
+    if (c.kind === "linkedin_dm") out.push({ rule: "DM ends on a question", ok: /\?\s*$/.test(body), hard: false });
   }
   return out;
 }

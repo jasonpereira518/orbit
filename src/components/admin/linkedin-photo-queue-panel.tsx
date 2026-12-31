@@ -1,7 +1,6 @@
 "use client";
 
 import { useTransition } from "react";
-import { toast } from "sonner";
 import {
   CheckCircle2,
   Gauge,
@@ -23,6 +22,7 @@ import {
 } from "@/actions/admin";
 import type { LinkedInPhotoQueueMetrics } from "@/lib/linkedin-photo-queue";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 
 function formatDuration(ms: number): string {
   const min = Math.max(1, Math.round(ms / 60_000));
@@ -97,12 +97,12 @@ export function LinkedInPhotoQueuePanel({ initial }: { initial: LinkedInPhotoQue
   const { totalContacts, withPhoto, missingWithSource, missingWithoutSource } = m.coverage;
   const coveragePct = totalContacts > 0 ? Math.round((withPhoto / totalContacts) * 100) : 0;
 
-  const act = (fn: () => Promise<unknown>, ok: string, fail: string) =>
+  const act = (fn: () => Promise<{ ok: true } | { ok: false; error: string } | void>, ok: string, fail: string) =>
     startTransition(async () => {
       try {
         const res = await fn();
-        if (res && typeof res === "object" && "ok" in res && res.ok === false && "error" in res) {
-          toast.error(String(res.error));
+        if (res && !res.ok) {
+          toast.failure(res);
           return;
         }
         toast.success(ok);

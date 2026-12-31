@@ -110,7 +110,7 @@ export function OutreachActions({
       try {
         const res = await sendOutreachMessageAction(messageId);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         toast.success(`${channelLabel(channel)} sent`);

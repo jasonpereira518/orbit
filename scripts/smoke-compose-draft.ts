@@ -37,7 +37,7 @@ function memory(): Storage {
 const s = memory();
 const key = composeDraftKey("u1", "c1");
 check("keys are per account and per contact", key !== composeDraftKey("u2", "c1") && key !== composeDraftKey("u1", null));
-const text = (body: string, subject = "", aiBody: string | null = null) => ({ subject, body, aiBody });
+const text = (body: string, subject = "", aiBody: string | null = null, handed = false) => ({ subject, body, aiBody, handed });
 const draft: ComposeDraft = { to: ["maya@work.io"], cc: [], bcc: [], channel: "email", tabs: { email: text("Coffee?", "Hi") } };
 writeComposeDraft(s, key, draft, 1_000);
 check("round-trips", isDeepStrictEqual(readComposeDraft(s, key, 2_000), draft));
@@ -69,7 +69,7 @@ const oldKey = key.replace(":v2:", ":v1:");
 const v1 = JSON.stringify({ to: ["maya@work.io"], cc: [], bcc: [], subject: "Hi", body: "Coffee?", savedAt: 1_000 });
 s.removeItem(key);
 s.setItem(oldKey, v1);
-check("a v1 record reads back as the email tab", oldKey !== key && isDeepStrictEqual(readComposeDraft(s, key, 2_000), draft));
+check("a v1 record reads back as the email tab, handed in as nobody can say who wrote it", oldKey !== key && isDeepStrictEqual(readComposeDraft(s, key, 2_000), { ...draft, tabs: { email: text("Coffee?", "Hi", null, true) } }));
 check("a v1 record expires too", readComposeDraft(s, key, 1_000 + COMPOSE_DRAFT_TTL_MS + 1) === null && s.getItem(oldKey) === null);
 s.setItem(oldKey, v1);
 writeComposeDraft(s, key, { ...draft, tabs: {} });

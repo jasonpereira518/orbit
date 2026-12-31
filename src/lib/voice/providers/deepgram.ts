@@ -13,7 +13,7 @@ export async function deepgramCredentials(
 ): Promise<VoiceCredentials> {
   if (!deepgramEnabled())
     throw new UserFacingError(
-      "Deepgram Voice Agent isn’t configured on this deployment",
+      "Cosmo isn’t available right now",
     );
   const { accessToken } = await mintStreamToken({ ttlSeconds: 30 });
   const tool = CRM_VOICE_TOOL;

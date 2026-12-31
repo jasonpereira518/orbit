@@ -131,7 +131,7 @@ export function EventConnectionsCard({
     start(async () => {
       const result = await connectEventFeed(provider, feedUrl);
       if (!result.ok) {
-        toast.error(result.error ?? "That calendar link couldn’t be read");
+        toast.failure({ error: result.error ?? "That calendar link couldn’t be read", ref: result.ref });
         return;
       }
       setFeedUrl("");
@@ -151,7 +151,7 @@ export function EventConnectionsCard({
     start(async () => {
       const result = await connectLuma(apiKey);
       if (!result.ok) {
-        toast.error(result.error ?? "Luma didn’t accept that key — check it and try again");
+        toast.failure({ error: result.error ?? "Luma didn’t accept that key — check it and try again", ref: result.ref });
         return;
       }
       setApiKey("");
@@ -165,7 +165,7 @@ export function EventConnectionsCard({
     start(async () => {
       const result = await connectEventbriteKey(eventbriteKey);
       if (!result.ok) {
-        toast.error(result.error ?? "Eventbrite didn’t accept that token");
+        toast.failure({ error: result.error ?? "Eventbrite didn’t accept that token", ref: result.ref });
         return;
       }
       setEventbriteKey("");

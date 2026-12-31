@@ -26,7 +26,7 @@ import {
   suggestionsAreGeneric,
   type SuggestionSignals,
 } from "../src/lib/chat-suggestions";
-import { isRosterMatchableOrg } from "../src/lib/chat-roster-match";
+import { isRosterMatchableOrg, normalizeQuestionForOrgs, questionMentionsOrg } from "../src/lib/chat-roster-match";
 import { foldSchoolNames, looksLikeAcronym, schoolAcronym } from "../src/lib/school-name";
 import { interactionTypeNoun } from "../src/lib/interaction-types";
 
@@ -687,6 +687,20 @@ for (const bad of ["null", "N/A", "Self employed", "AB"]) {
     suggestionsAreGeneric(junk) && !isRosterMatchableOrg(bad),
     JSON.stringify(texts(junk)),
   );
+}
+
+for (const [question, company, named] of [
+  ["List everyone I know at Stripe.", "Stripe", true],
+  ["Who do I know at Stripe? Or Ramp.", "Ramp", true],
+  ["Who do I know at Nestle?", "Nestlé", true],
+  ["Who do I know at Nestlé?", "Nestle", true],
+  ["Who do I know at Booking.com?", "Booking.com", true],
+  ["Who do I know at Booking.com.", "Booking.com", true],
+  ["Anyone at Acme Inc.", "Acme Inc.", true],
+  ["Anyone at J.P. Morgan?", "J.P. Morgan", true],
+  ["Who do I know at Stripes.", "Stripe", false],
+] as const) {
+  check(`"${question}" ${named ? "names" : "does not name"} ${company}`, questionMentionsOrg(normalizeQuestionForOrgs(question), company) === named);
 }
 
 const oneName = buildChatSuggestions(
