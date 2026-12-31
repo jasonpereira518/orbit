@@ -71,13 +71,15 @@ export async function GET(request: Request) {
       }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) throw new Error(`OpenRouter key exchange answered ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(`OpenRouter key exchange answered ${res.status}`), { status: res.status });
     const body = (await res.json()) as { key?: unknown };
     if (typeof body.key !== "string" || !body.key) throw new Error("OpenRouter key exchange returned no key");
     key = body.key;
   } catch (err) {
-    // Not saved: the settings page it lands on shows no words for this.
-    reportError(err, { where: "route.openrouter-callback", userId: sessionUserId });
+    // Not saved: the settings page it lands on shows no words for this. A 4xx is mostly a code that
+    // ran out or was used already.
+    const status = (err as { status?: number }).status ?? 500;
+    reportError(err, { where: "route.openrouter-callback", userId: sessionUserId, level: status < 500 ? "warning" : "error" });
     return errorRedirect(returnUrl, "exchange_failed");
   }
 

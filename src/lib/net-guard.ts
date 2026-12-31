@@ -114,9 +114,13 @@ async function resolveDeliverable(url: string): Promise<Array<{ address: string;
     return [];
   }
 
-  // The resolver's own message names a system call; nothing to connect to is all it means here.
-  const resolved = await lookup(host, { all: true }).catch(() => []);
-  if (resolved.length === 0) throw new Error("Host did not resolve");
+  // The resolver's own message names a system call. It goes behind Orbit's words, because it also
+  // tells a mistyped host (ENOTFOUND) from a resolver that is down (EAI_AGAIN).
+  const unresolved = "Host did not resolve";
+  const resolved = await lookup(host, { all: true }).catch((err: unknown) => {
+    throw new Error(unresolved, { cause: err });
+  });
+  if (resolved.length === 0) throw new Error(unresolved);
   for (const entry of resolved) {
     if (isBlockedAddress(entry.address)) {
       throw new Error("That host resolves to an internal address");

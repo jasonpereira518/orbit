@@ -759,6 +759,8 @@ export type BulkManualInterestListResult = {
 export async function addManualInterestListSignupsFromPaste(input: {
   paste: string;
   eventLabel: string;
+  /** Who pasted them, and reads what couldn't be added. */
+  adminUserId: string;
 }): Promise<BulkManualInterestListResult> {
   const eventLabel = input.eventLabel.trim();
   const labelOk = adminManualInterestListSchema.shape.eventLabel.safeParse(eventLabel);
@@ -803,7 +805,7 @@ export async function addManualInterestListSignupsFromPaste(input: {
     }
   }
   if (failure) {
-    reportError(failure.err, { where: "action.admin.add-interest-signups", words: "Couldn’t add that signup" });
+    reportError(failure.err, { where: "action.admin.add-interest-signups", userId: input.adminUserId, words: "Couldn’t add that signup" });
   }
 
   return { added, skipped, parseErrors };

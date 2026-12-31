@@ -178,6 +178,10 @@ type Case = {
   noCode?: true;
   /** Reported, and not saved: nobody reads words there, or somebody else's code asks again. */
   reportedOnly?: true;
+  /** ...as this. A warning unless it says otherwise. */
+  level?: "error";
+  /** Whose the saved error is, when not this account's; null when the account is what couldn't be read. */
+  by?: string | null;
   /** What isn't there is no fault: nothing is logged either. */
   quiet?: true;
   fixable?: true;
@@ -518,9 +522,10 @@ run(async () => {
     {
       name: "adding pasted signups",
       refuse: ["interest_list_signups"],
-      call: () => addManualInterestListSignupsFromPaste({ paste: "Ada Lovelace\tada@analytical.test\nAlan Turing\talan@turing.test", eventLabel: "Smoke" }),
+      call: () => addManualInterestListSignupsFromPaste({ paste: "Ada Lovelace\tada@analytical.test\nAlan Turing\talan@turing.test", eventLabel: "Smoke", adminUserId: "smoke-admin" }),
       words: "Couldn’t add that signup",
       place: "action.admin.add-interest-signups",
+      by: "smoke-admin",
       noCode: true,
     },
   ];
@@ -532,6 +537,7 @@ run(async () => {
       call: () => route("chat", "POST", { body: {} }),
       words: "Sign in to chat",
       place: "route.chat.gate",
+      by: null,
     },
     {
       name: "...and a poll that meets the same",
@@ -580,6 +586,18 @@ run(async () => {
     {
       name: "coming back from OpenRouter",
       service: (url) => (/openrouter/.test(url) ? new Response("no", { status: 500 }) : null),
+      call: () => {
+        jar.cookies.set(OPENROUTER_STATE_COOKIE, encodeState({ userId: USER, verifier: "smoke", returnTo: "/settings" }));
+        return route("openrouter/callback", "GET", { at: "/api/openrouter/callback?code=smoke" });
+      },
+      words: "reason=exchange_failed",
+      place: "route.openrouter-callback",
+      reportedOnly: true,
+      level: "error",
+    },
+    {
+      name: "coming back from OpenRouter with a code that ran out",
+      service: (url) => (/openrouter/.test(url) ? new Response("no", { status: 400 }) : null),
       call: () => {
         jar.cookies.set(OPENROUTER_STATE_COOKIE, encodeState({ userId: USER, verifier: "smoke", returnTo: "/settings" }));
         return route("openrouter/callback", "GET", { at: "/api/openrouter/callback?code=smoke" });
@@ -786,6 +804,7 @@ run(async () => {
       words: "0",
       place: "chat.roll-back",
       reportedOnly: true,
+      level: "error",
     },
     {
       name: "looking yourself up while the AI is down",
@@ -1148,7 +1167,8 @@ run(async () => {
   const quietly = async (call: () => Promise<unknown>) => {
     const real = { error: console.error, warn: console.warn };
     logged = "";
-    console.error = console.warn = (line: unknown) => void (logged += `${String(line)}\n`);
+    console.error = (line: unknown) => void (logged += `error ${String(line)}\n`);
+    console.warn = (line: unknown) => void (logged += `warning ${String(line)}\n`);
     try {
       return { answer: await call() };
     } catch (thrown) {
@@ -1182,7 +1202,7 @@ run(async () => {
     const said =
       answer instanceof Response ? (answer.headers.get("location") ?? JSON.stringify(await answer.json().catch(() => null))) : JSON.stringify(answer ?? null);
     const mine = kept.filter((k) => !c.place || k.place === c.place);
-    const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.words, k.fixable, String(k.err).slice(0, 160)]) });
+    const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.userId, k.words, k.fixable, String(k.err).slice(0, 160)]) });
     const holds = Object.entries(c.has ?? {}).every(([name, value]) => JSON.stringify((answer as Record<string, unknown> | null)?.[name]) === JSON.stringify(value));
     const reads = got.thrown === undefined && Boolean(c.words || c.has) && holds && (!c.words || said.includes(JSON.stringify(c.words).slice(1, -1)));
     t.check(`${c.name}: reads as before`, reads, reads ? "" : seen);
@@ -1192,7 +1212,7 @@ run(async () => {
       continue;
     }
     if (c.reportedOnly) {
-      const reported = kept.length === 0 && logged.includes(`[orbit:${c.place}]`);
+      const reported = kept.length === 0 && logged.includes(`${c.level ?? "warning"} [orbit:${c.place}]`);
       t.check("...and what broke is reported, not saved", reported, reported ? "" : seen + logged.slice(0, 300));
       continue;
     }
@@ -1202,6 +1222,7 @@ run(async () => {
         Boolean(words) &&
         mine[0]!.words === words &&
         mine[0]!.fixable === Boolean(c.fixable) &&
+        mine[0]!.userId === (c.by === undefined ? USER : c.by) &&
         (!c.cause || c.cause.test(`${mine[0]!.err} ${(mine[0]!.err as Error).cause ?? ""}`)) &&
         (c.noCode || said.includes(`"ref":"${mine[0]!.code}"`))
       : kept.length === 0 && !/"ref":"/.test(said);
@@ -1241,11 +1262,14 @@ run(async () => {
 
   const typo = await quietly(() => assertDeliverable("https://nothing.invalid/hook"));
   t.check("a webhook address nobody answers for is said in words, not the resolver's", (typo.thrown as Error | undefined)?.message === "Host did not resolve", String(typo.thrown));
+  const resolver = (typo.thrown as Error | undefined)?.cause as NodeJS.ErrnoException | undefined;
+  t.check("...with the resolver's behind them, which says whether the name is wrong or the resolver is", resolver?.syscall === "getaddrinfo", String(resolver));
 
   setErrorSaver(null);
   // The next smoke of a batch reads the same database.
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
-  for (const table of [contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userSettings]) {
+  await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
+  for (const table of [calendarEvents, calendarSources, memoryChunks, contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userErrors, userSettings]) {
     await db.delete(table).where(eq(table.userId, USER));
   }
   t.done("silent failures");
