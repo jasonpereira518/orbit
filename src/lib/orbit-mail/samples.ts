@@ -92,7 +92,7 @@ const find = (id: string, name: string, line: string): DigestPerson => ({
   company: null,
   line,
   hasDraft: false,
-  find: true,
+  find: "event",
 });
 
 /** The cases `MAIL_CASES` lists, by the same ids. */
@@ -109,7 +109,8 @@ const SAMPLES: Partial<Record<MailId, ReadonlyMap<string, Sample>>> = {
         people: [PRIYA, MARCUS, TOM, ELENA, MAYA],
         total: 7,
         drafts: 2,
-        finds: { events: 1, people: 0, programs: 0, nextEvent: MEETUP },
+        // Maya's row is in the lane these go in.
+        finds: { total: 2, events: 1, people: 0, programs: 1, nextEvent: MEETUP },
       }),
     ],
     ["one", monday({ people: [MARCUS], total: 1, drafts: 1 })],
@@ -133,7 +134,7 @@ const SAMPLES: Partial<Record<MailId, ReadonlyMap<string, Sample>>> = {
         ],
         total: 0,
         drafts: 0,
-        finds: { events: 2, people: 0, programs: 0, nextEvent: MEETUP },
+        finds: { total: 2, events: 0, people: 0, programs: 0, nextEvent: null },
       }),
     ],
   ]),

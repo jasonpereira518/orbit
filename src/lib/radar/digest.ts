@@ -224,8 +224,6 @@ export async function loadDigestContent(userId: string, timeZone = "UTC"): Promi
   );
   const { listOpenOpportunities } = await import("@/lib/radar/opportunity-actions");
   const finds = await listOpenOpportunities(userId, new Date(), 20).catch(() => []);
-  // The next one, not the best-scored one: the email names it by its day.
-  const events = finds.filter((f) => f.kind === "event" && f.startsAt).sort((a, b) => a.startsAt!.localeCompare(b.startsAt!));
   const recPeople = rows.map((r) => ({
     id: r.id,
     name: (r.preferred_name ?? "").trim() || r.full_name,
@@ -247,19 +245,24 @@ export async function loadDigestContent(userId: string, timeZone = "UTC"): Promi
       line: f.aiNote?.why || f.why || "Opportunity found on Radar",
       hasDraft: Boolean(f.draft),
       today: f.bucket === "today",
-      find: true,
+      find: f.kind,
     }));
   const combinedPeople = [...recPeople, ...findRows].slice(0, RADAR_DIGEST_TOP);
   if (combinedPeople.length === 0) return null;
+  const shown = new Set(combinedPeople.map((p) => p.id));
+  const rest = finds.filter((f) => !shown.has(f.id));
+  // The next one, not the best-scored one: the email names it by its day.
+  const [nextEvent] = rest.filter((f) => f.kind === "event" && f.startsAt).sort((a, b) => a.startsAt!.localeCompare(b.startsAt!));
   return {
     total: Number(rows[0]?.total ?? 0),
     drafts: Number(rows[0]?.drafts ?? 0),
     finds: finds.length
       ? {
-          events: events.length,
-          people: finds.filter((f) => f.kind === "person").length,
-          programs: finds.filter((f) => f.kind === "program").length,
-          nextEvent: events[0] ? { title: events[0].title, startsAt: events[0].startsAt! } : null,
+          total: finds.length,
+          events: rest.filter((f) => f.kind === "event").length,
+          people: rest.filter((f) => f.kind === "person").length,
+          programs: rest.filter((f) => f.kind === "program").length,
+          nextEvent: nextEvent ? { title: nextEvent.title, startsAt: nextEvent.startsAt! } : null,
           timeZone,
         }
       : null,

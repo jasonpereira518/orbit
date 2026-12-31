@@ -243,7 +243,7 @@ export const MAIL_CASES: Partial<Record<MailId, readonly { id: string; label: st
     { id: "pack", label: "On pack credits" },
   ],
   radar_monday: [
-    { id: "five", label: "Five people and an event" },
+    { id: "five", label: "Five people and two finds" },
     { id: "one", label: "One row" },
     { id: "long_name", label: "A very long name" },
     { id: "events", label: "Only events" },

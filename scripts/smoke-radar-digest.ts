@@ -13,6 +13,7 @@
  *     one that can't be saved costs no second email;
  *   - the message: names stay out of the subject, every string is escaped, every link is
  *     the app's own, and the drafts count is there;
+ *   - web finds: each is in the email once, under one heading, as a row or counted;
  *   - the off switch: a signed token turns it off, a forged or never-issued one does not,
  *     and the link's GET changes nothing (mail scanners fetch every link);
  *   - the timezone capture refuses a zone this runtime does not know;
@@ -42,6 +43,7 @@ import {
   inDigestWindow,
   isoWeekOf,
   localClock,
+  loadDigestContent,
   openDigestZones,
   radarDigestUnsubscribeToken,
   readRadarDigestUnsubscribeToken,
@@ -68,6 +70,10 @@ const U = {
   /** Web finds this week and nobody to message. */
   finds: `${PREFIX}finds`,
   oneAndFinds: `${PREFIX}one-and-finds`,
+  /** People, some of them in the lane the finds go in, and more finds than there is room for. */
+  mixed: `${PREFIX}mixed`,
+  /** Five people, and a find for today that no row is left for. */
+  full: `${PREFIX}full`,
   /** The code before the engine has already sent this week's. */
   stamped: `${PREFIX}stamped`,
   /** Cards that go between the list and the send. */
@@ -359,7 +365,9 @@ async function main() {
   {
     // 00:30 UTC three days from now: the evening before in New York.
     const evening = new Date(new Date(Date.now() + 3 * DAY).toISOString().slice(0, 10) + "T00:30:00Z");
-    const dayIn = (timeZone: string) => evening.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
+    // The furthest off, so the one of the six that gets no row.
+    const lastEvent = new Date(evening.getTime() + 6 * DAY);
+    const dayIn = (timeZone: string, date = lastEvent) => date.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone });
     for (const u of [U.finds, U.oneAndFinds]) {
       await account(u, { tz: "America/New_York" });
       await db.insert(radarOpportunities).values(
@@ -377,9 +385,44 @@ async function main() {
     check("an account with finds and nobody to message still gets its Monday email", Boolean(only));
     check("  which counts opportunities, not people", only?.subject === "6 opportunities on Radar this week" && !/people|person/.test(only.text), `${only?.subject}\n${only?.text}`);
     check("one person and six events is one person", withOne?.subject === "1 person worth a message this week" && !/And \d+ other/.test(withOne.text), `${withOne?.subject}\n${withOne?.text}`);
-    check("an evening event is on its own day, not UTC's", Boolean(only?.text.includes(`Evening Meetup · ${dayIn("America/New_York")}`)) && !only?.text.includes(dayIn("UTC")), only?.text);
-    check("the finds are a row that opens Radar", Boolean(only?.text.includes("to=%2Fradar\n")), only?.text);
+    check("an evening event is on its own day, not UTC's", Boolean(only?.text.includes(`Event 5 · ${dayIn("America/New_York")}`)) && !only?.text.includes(dayIn("UTC")), only?.text);
+    check("the finds without a row are one that opens Radar", Boolean(only?.text.includes("to=%2Fradar\n")), only?.text);
+    const count = (text: string | undefined, what: string) => (text ?? "").split(what).length - 1;
+    const titles = ["Evening Meetup", ...[1, 2, 3, 4].map((i) => `Event ${i}`)];
+    check("  and the five with a row are listed once", titles.every((title) => count(only?.text, title) === 1 && count(only?.html, title) === 1), only?.text);
     await db.update(userSettings).set({ radarDigestEnabled: 0 }).where(inArray(userSettings.userId, [U.finds, U.oneAndFinds]));
+
+    // Read and built directly: who gets the email is not the question here.
+    const emailFor = async (userId: string) => {
+      const content = (await loadDigestContent(userId, "UTC"))!;
+      return { content, email: buildRadarDigestEmail(content, { link: (path) => mailLink(null, path), turnOffUrl: "https://orbit.example/u" }) };
+    };
+    const found = (userId: string, kind: "event" | "program" | "person", title: string, inDays: number) => {
+      const at = new Date(Date.now() + inDays * DAY);
+      const when = kind === "event" ? { startsAt: at, expiresAt: at } : { expiresAt: at };
+      return { userId, kind, title, ...when, dedupeKey: title, ...scoreOpportunityFind({ kind, ...when, now: new Date() }) };
+    };
+    for (const u of [U.mixed, U.full]) await account(u, { tz: "UTC" });
+    await card(U.mixed, "Path Pam", { kind: "warm_path", bucket: "soon" });
+    await card(U.mixed, "Quiet Quin", { bucket: "soon" });
+    const firstTwo = [found(U.mixed, "event", "Climate Meetup", 10), found(U.mixed, "program", "Design Fellowship", 10)];
+    await db.insert(radarOpportunities).values(firstTwo);
+    const once = (email: { html: string; text: string }, ...what: string[]) =>
+      count(email.text, "OPPORTUNITIES") === 1 && count(email.html, ">Opportunities</h2>") === 1 && what.every((w) => count(email.text, w) === 1 && count(email.html, w) === 1);
+    const roomy = await emailFor(U.mixed);
+    check("a warm path, an event and a program: one heading, each once, nothing counted twice", once(roomy.email, "Path Pam", "Climate Meetup", "Design Fellowship") && !/\d+ (more )?(event|program)/.test(roomy.email.text), roomy.email.text);
+
+    await db.insert(radarOpportunities).values([found(U.mixed, "event", "Spring Fair", 30), found(U.mixed, "event", "Summer Fair", 60), found(U.mixed, "program", "Late Grant", 60)]);
+    const tight = await emailFor(U.mixed);
+    const rows = tight.content.people.filter((p) => p.find).length;
+    const left = tight.content.finds!;
+    check("more finds than rows: every one is a row or counted, and none is both", rows === 3 && left.events + left.programs + left.people === 2 && left.total === 5, JSON.stringify(tight.content));
+    check("  in one section, each title at most once", once(tight.email, "Path Pam", "Climate Meetup", "Design Fellowship") && ["Spring Fair", "Summer Fair", "Late Grant"].every((title) => count(tight.email.text, title) <= 1), tight.email.text);
+
+    for (const n of [1, 2, 3, 4, 5]) await card(U.full, `Full Fay ${n}`, { bucket: "soon" });
+    await db.insert(radarOpportunities).values(found(U.full, "event", "Tomorrow Meetup", 1));
+    const crowded = await emailFor(U.full);
+    check("a find for today that five people leave no row for is still named", crowded.content.people.length === 5 && !crowded.content.people.some((p) => p.find) && once(crowded.email, `Tomorrow Meetup · ${dayIn("UTC", new Date(Date.now() + DAY))}`), crowded.email.text);
   }
 
   console.log("\nthe budget");

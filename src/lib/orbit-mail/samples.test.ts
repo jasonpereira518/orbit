@@ -21,6 +21,8 @@ test("each case shows something of its own", () => {
   const five = sampleMail("radar_monday", "five")!.text;
   for (const name of ["Priya", "Marcus", "Tom", "Elena", "Maya", "Austin Climate Meetup"]) assert.ok(five.includes(name), name);
   assert.ok(!/Priya|Marcus|Tom|Elena|Maya/.test(sampleMail("radar_monday", "events")!.text));
+  assert.match(five, /\nMaya Lindqvist[^]*\nAustin Climate Meetup · Fri, Jan 8\n {2}\+ 1 program\n/, "what else was found, after the people in the same section");
+  assert.equal(five.split("OPPORTUNITIES").length, 2);
   assert.match(sampleMail("credits", "pack")!.text, /pack credits/);
 });
 
