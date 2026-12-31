@@ -619,8 +619,8 @@ check("a new address clears it", !(await codes()).includes("email.address_blocke
 
 - [ ] **Step 2: Run it.** `npx tsx scripts/smoke-account-alerts.ts`. Expected: fails.
 - [ ] **Step 3: Implement.** One more subquery in the existing select, comparing `address_hash` with `addressHashes(settings.email)`. Kind `email`, ranked just after `email.send_failed`. Button "Change your email". Dismissible, because someone who marked an email as spam may have meant it. Words:
-  - bounced: "Your email address turned our mail away, so receipts and alerts can’t reach you. Change it to get them again."
-  - complained: "An email from Orbit was marked as spam, so we stopped sending them, receipts included. Change your address to get them again."
+  - bounced: "Your email address turned our mail away, so Orbit’s emails can’t reach you. Change it to get them again."
+  - complained: "An email from Orbit was marked as spam, so we stopped sending them. Change your address to get them again."
 - [ ] **Step 4: Run** it with `smoke-credits` and `smoke-app-pulse`. Expected: pass.
 - [ ] **Step 5: Commit.** `git commit -m "feat(mail): the bell says when Orbit can't email you"`
 
