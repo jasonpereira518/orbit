@@ -100,6 +100,19 @@ async function main() {
       cleo.reminders.every((was) => cleoAfter.find((r) => r.id === was.id)!.dueDate!.getTime() === was.dueDate!.getTime())
   );
 
+  const eli = await person("Eli Novak", ["Send the deck"]);
+  await db.update(reminders).set({ dueDate: later }).where(eq(reminders.id, eli.reminders[0].id));
+  const onlyOne = await snooze(eli.id);
+  const eliAfter = await pending(eli.id);
+  const eliClock = await clock(eli.id);
+  check(
+    "their only reminder, due another day: it moves, and so does the person's own date",
+    eliAfter.length === 1 &&
+      eliAfter[0].dueDate!.getTime() === onlyOne.nextFollowUpAt!.getTime() &&
+      eliClock!.getTime() === onlyOne.nextFollowUpAt!.getTime(),
+    `answered ${onlyOne.nextFollowUpAt?.toISOString()}, reminder ${eliAfter[0]?.dueDate?.toISOString()}, person ${eliClock?.toISOString()}`
+  );
+
   const dev = await person("Dev Patel", []);
   await snooze(dev.id);
   check("a follow-up date with no reminder behind it gets exactly one", (await pending(dev.id)).length === 1);

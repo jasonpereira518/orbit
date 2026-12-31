@@ -75,14 +75,12 @@ export async function scheduleContactFollowUp(
     if (!named) throw new ExtensionRouteError("not_found", "Reminder not found.");
   }
 
-  // Moving keeps the title and sets the contact's date too.
-  if (due) {
-    const moving = params.reminderId ?? (await reminderToReschedule(userId, contact.id))?.id;
-    if (moving) {
-      await snoozeReminderTo(userId, moving, due);
-      return { contactId: contact.id, nextFollowUpAt: due, reminderId: moving };
-    }
-  }
+  // Moving keeps the title. It takes the contact's date along only when the reminder is the
+  // follow-up itself ("Send the deck" has a day of its own), so that date is always set below.
+  const moving = due
+    ? (params.reminderId ?? (await reminderToReschedule(userId, contact.id))?.id)
+    : undefined;
+  if (due && moving) await snoozeReminderTo(userId, moving, due);
 
   await db
     .update(contacts)
@@ -92,6 +90,8 @@ export async function scheduleContactFollowUp(
       updatedAt: new Date(),
     })
     .where(and(eq(contacts.id, contact.id), eq(contacts.userId, userId)));
+
+  if (moving) return { contactId: contact.id, nextFollowUpAt: due, reminderId: moving };
 
   // Clearing: drop the generated reminders we own so the two views agree.
   if (!due) {
