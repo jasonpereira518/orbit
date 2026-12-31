@@ -1,6 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import type { Instrumentation } from "next";
 import { shouldRecordThrottled } from "@/lib/throttle-latch";
+import { redactDbError } from "@/lib/db-error-redact";
 import { notifySlack } from "@/lib/ops-notify";
 import { sendSlackDM } from "@/lib/slack-dm";
 import { toUserFacingError } from "@/lib/errors";
@@ -29,7 +30,7 @@ export async function reportRequestError(err: Args[0], request: Args[1], context
     Sentry.withScope((scope) => {
       if (typeof digest === "string") scope.setTag("digest", digest);
       scope.setTag("where", `${context.routeType}:${context.routePath}`);
-      Sentry.captureRequestError(err, request, context);
+      Sentry.captureRequestError(redactDbError(err), request, context);
     });
     // No return: Sentry was never wired to Slack, so returning here kept every 500 out of Slack.
   }

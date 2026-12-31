@@ -263,7 +263,8 @@ jobs:
   # most but fails the wall-clock budgets in smoke-constellation-match (80s instrumented vs
   # ~13s plain), so gating on an instrumented run would make the gate flaky. Each shard keeps
   # only its Istanbul JSON (a few MB; the raw V8 dumps run to gigabytes) for `coverage` to
-  # merge; a script failing here is reported by `smoke`, so it does not fail this job.
+  # merge; a script failing here is reported by `smoke`, so it does not fail this job. A shard
+  # with no JSON does: the report would otherwise be built from the shards that are left.
 
   coverage-shard:
     name: coverage shard ${{ matrix.shard }}/3
@@ -292,6 +293,7 @@ jobs:
         with:
           name: coverage-shard-${{ matrix.shard }}
           path: coverage/shard-${{ matrix.shard }}/coverage-final.json
+          if-no-files-found: error
           retention-days: 7
 
   # Merges the shards' coverage and writes a per-area table to the run summary. Reports, does
