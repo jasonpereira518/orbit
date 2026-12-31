@@ -9,6 +9,8 @@
  *   - the layout's one query finds the viewer's unknown companies and schools, skips curated
  *     ones and other people's, and a learned color comes back on the next load
  *   - a "found nothing" result is stored and not retried on every page load
+ *   - on Vercel, where only the encoder function has `sharp`, a logo is still read; and when the
+ *     encoder is broken that is reported and tried again the next day, not taken as "no color"
  *   - only a domain is ever sent out, never a contact's email address
  *
  * Run: npx tsx scripts/smoke-org-brand-colors.ts
@@ -17,7 +19,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import sharp from "sharp";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { companies, contacts, orgBrandColors } from "../src/db/schema";
 import { lookupBrand, registerLearnedBrands } from "../src/lib/brand-colors";
@@ -30,6 +32,7 @@ import {
   toDomain,
   wikidataOrg,
 } from "../src/lib/org-brand-learn";
+import { ON_VERCEL, reportsFrom, setSharp, withEncoderStub, withEnv, type EncoderStub } from "./smoke/image-encoder";
 
 const USER = "smoke-org-brand-user";
 const OTHER = "smoke-org-brand-other";
@@ -51,14 +54,6 @@ function hue(hex: string) {
 }
 
 async function main() {
-  console.log("\nExtraction");
-  const red = await extractBrandHex(await icon("#d62828"));
-  check("a red logo on white reads as red", !!red && hue(red).r > 180 && hue(red).g < 80, String(red));
-  const ink = await extractBrandHex(await icon("#111111"));
-  check("a black wordmark reads as its ink", !!ink && hue(ink).r < 40, String(ink));
-  check("a blank white icon is no color", (await extractBrandHex(await icon("#ffffff"))) === null);
-  check("junk bytes are no color", (await extractBrandHex(Buffer.from("not an image"))) === null);
-
   console.log("\nDomains");
   check("a URL", toDomain("https://www.Acme.io/about?x=1") === "acme.io");
   check("an email keeps only its domain", toDomain("jane.doe@acme.io") === "acme.io");
@@ -164,6 +159,55 @@ async function main() {
     missing.join()
   );
 
+  // First of the checks that read an icon: `sharp` cannot go missing once it has been loaded.
+  setSharp("nowhere");
+  await withEnv(ON_VERCEL, () =>
+    withEncoderStub({ calls: [], mode: "route" }, async () => {
+      const school = first.missing.filter((m) => m.kind === "school");
+      const company = first.missing.filter((m) => m.nameKey === "acme hint");
+      let learned = 0;
+      const reports = await reportsFrom(async () => {
+        learned = await learnOrgBrandColors(USER, [...school, ...company], { limit: 10, fetch: stubFetch });
+      });
+      const keys = ["acme hint", "gleeson university"];
+      const written = await db.select().from(orgBrandColors).where(inArray(orgBrandColors.nameKey, keys));
+      check("a broken encoder does not stop a color that needs no icon", learned === 2 && written.find((r) => r.kind === "school")?.hex === "#7a0019", JSON.stringify(written));
+      check("  the unread icon is reported", reports.filter((r) => r.startsWith("[orbit:org-brand-learn]")).length === 1, JSON.stringify(reports));
+      const missing = async () => {
+        forgetOrgBrandColors();
+        return (await loadOrgBrandColors(USER)).missing.map((m) => m.nameKey);
+      };
+      check("  its company is not looked up again on every page load", !(await missing()).includes("acme hint"));
+      await db.update(orgBrandColors).set({ resolvedAt: sql`${orgBrandColors.resolvedAt} - interval '25 hours'` }).where(inArray(orgBrandColors.nameKey, keys));
+      check("  but is the next day, not a month later", (await missing()).includes("acme hint"));
+      await db.delete(orgBrandColors).where(inArray(orgBrandColors.nameKey, keys));
+      forgetOrgBrandColors();
+    })
+  );
+
+  setSharp("encoder");
+  await withEnv(ON_VERCEL, async () => {
+    const encoder: EncoderStub = { calls: [], mode: "route" };
+    await withEncoderStub(encoder, async () => {
+      const blue = await extractBrandHex(icons["acme-hint.io"]!);
+      check("on Vercel a logo is read through the encoder", !!blue && hue(blue).b > 150 && encoder.calls.length === 1, String(blue));
+      const reports = await reportsFrom(async () => {
+        check("  and junk bytes are still no color", (await extractBrandHex(Buffer.from("not an image"))) === null);
+      });
+      check("  without a report", reports.length === 0, JSON.stringify(reports));
+    });
+  });
+  setSharp("everywhere");
+
+  console.log("\nExtraction");
+  const red = await extractBrandHex(await icon("#d62828"));
+  check("a red logo on white reads as red", !!red && hue(red).r > 180 && hue(red).g < 80, String(red));
+  const ink = await extractBrandHex(await icon("#111111"));
+  check("a black wordmark reads as its ink", !!ink && hue(ink).r < 40, String(ink));
+  check("a blank white icon is no color", (await extractBrandHex(await icon("#ffffff"))) === null);
+  check("junk bytes are no color", (await extractBrandHex(Buffer.from("not an image"))) === null);
+
+  console.log("\nLearning");
   sent.length = 0;
   const stored = await learnOrgBrandColors(USER, first.missing, { limit: 10, fetch: stubFetch });
   check("each one is learned and stored", stored === 4, String(stored));

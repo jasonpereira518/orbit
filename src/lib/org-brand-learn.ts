@@ -32,6 +32,7 @@ import {
   type LearnedBrand,
 } from "@/lib/brand-colors";
 import { publicEmailDomain } from "@/lib/closeness-evidence";
+import { reportError } from "@/lib/report-error";
 import {
   KIND_DESCRIPTION,
   NOT_AN_ORG,
@@ -48,6 +49,8 @@ const USER_AGENT = "OrbitBot/1.0 (+https://orbit.app; organization brand colors)
 const FETCH_TIMEOUT_MS = 5_000;
 /** How long a "found nothing" result stands before the organization is tried again. */
 const RETRY_NONE_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
+/** The same, when there was an icon but the encoder was broken: nothing was learned about it. */
+const RETRY_UNREAD_AFTER_MS = 24 * 60 * 60 * 1000;
 /** Organizations learned per page load, so the deferred work stays well inside a function's life. */
 export const LEARN_PER_REQUEST = 4;
 /** The most learned colors shipped with one page. Past this the rest keep their hashed tint. */
@@ -83,14 +86,19 @@ const HUE_BINS = 24;
  * that are transparent, near-white or near-grey are ignored — they are the icon's canvas, not
  * its brand. A logo with no saturated color at all (a black wordmark) returns its dark ink, and
  * the surfaces grey it as they do any monochrome brand. Null when there is nothing to go on.
+ *
+ * Throws when the encoder that reads the pixels is broken (`encodeImage`): that says nothing
+ * about the icon, and must not be taken for "no color".
  */
 export async function extractBrandHex(image: Buffer): Promise<string | null> {
+  // Loaded here, not at the top: the app layout imports this file, and no page needs the encoder.
+  const { encodeImage, UndecodableImageError } = await import("@/lib/image-encoder");
   let data: Buffer;
   try {
-    const sharp = (await import("sharp")).default;
-    data = await sharp(image).resize(48, 48, { fit: "inside" }).ensureAlpha().raw().toBuffer();
-  } catch {
-    return null;
+    data = await encodeImage(image, "icon", AbortSignal.timeout(FETCH_TIMEOUT_MS));
+  } catch (err) {
+    if (err instanceof UndecodableImageError) return null;
+    throw err;
   }
 
   const bins = Array.from({ length: HUE_BINS }, () => ({ n: 0, r: 0, g: 0, b: 0 }));
@@ -147,8 +155,9 @@ export function isLogoDomain(value: string): boolean {
   );
 }
 
-/** The dominant color of a domain's icon, via Google's favicon service. */
+/** The dominant color of a domain's icon, via Google's favicon service. Throws as `extractBrandHex` does. */
 export async function iconColorForDomain(domain: string, fetchImpl: Fetch = fetch) {
+  let icon: Buffer;
   try {
     const res = await fetchImpl(
       `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`,
@@ -156,10 +165,11 @@ export async function iconColorForDomain(domain: string, fetchImpl: Fetch = fetc
     );
     // An unknown domain comes back 404 with a generic globe, which must not count.
     if (!res.ok) return null;
-    return extractBrandHex(Buffer.from(await res.arrayBuffer()));
+    icon = Buffer.from(await res.arrayBuffer());
   } catch {
     return null;
   }
+  return extractBrandHex(icon);
 }
 
 /**
@@ -227,21 +237,30 @@ export type LearnedColor = {
   source: "wikidata_color" | "icon" | "none";
 };
 
-/** Learn one organization's color. Never throws; "none" when nothing trustworthy turned up. */
+/**
+ * Learn one organization's color. "none" when nothing trustworthy turned up. An icon that the
+ * encoder was too broken to read goes to `onUnreadIcon`, and the other sources are still tried.
+ */
 export async function learnOrgColor(
   name: string,
   kind: BrandKind,
   hintDomain: string | null,
-  fetchImpl: Fetch = fetch
+  fetchImpl: Fetch,
+  onUnreadIcon: (err: unknown) => void
 ): Promise<LearnedColor> {
+  const iconColor = (domain: string) =>
+    iconColorForDomain(domain, fetchImpl).catch((err: unknown) => {
+      onUnreadIcon(err);
+      return null;
+    });
   if (hintDomain) {
-    const hex = await iconColorForDomain(hintDomain, fetchImpl);
+    const hex = await iconColor(hintDomain);
     if (hex) return { hex, domain: hintDomain, source: "icon" };
   }
   const wiki = await wikidataOrg(name, kind, fetchImpl);
   if (wiki?.hex) return { hex: wiki.hex, domain: wiki.domain ?? hintDomain, source: "wikidata_color" };
   if (wiki?.domain && wiki.domain !== hintDomain) {
-    const hex = await iconColorForDomain(wiki.domain, fetchImpl);
+    const hex = await iconColor(wiki.domain);
     if (hex) return { hex, domain: wiki.domain, source: "icon" };
   }
   return { hex: null, domain: wiki?.domain ?? hintDomain, source: "none" };
@@ -401,14 +420,21 @@ export async function learnOrgBrandColors(
     inFlight.add(flightKey);
     try {
       const hint = org.kind === "company" ? await companyHintDomain(userId, org.nameKey) : null;
-      const color = await learnOrgColor(org.name, org.kind, hint, fetchImpl);
+      let unread = false;
+      const color = await learnOrgColor(org.name, org.kind, hint, fetchImpl, (err) => {
+        unread = true;
+        reportError(err, { where: "org-brand-learn", level: "warning" });
+      });
+      // Dated so that it is due again in a day. Not left out, or every page load would retry it.
+      const resolvedAt =
+        unread && !color.hex ? new Date(Date.now() - RETRY_NONE_AFTER_MS + RETRY_UNREAD_AFTER_MS) : new Date();
       const db = await getDb();
       await db
         .insert(orgBrandColors)
-        .values({ nameKey: org.nameKey, kind: org.kind, name: org.name, ...color, resolvedAt: new Date() })
+        .values({ nameKey: org.nameKey, kind: org.kind, name: org.name, ...color, resolvedAt })
         .onConflictDoUpdate({
           target: [orgBrandColors.nameKey, orgBrandColors.kind],
-          set: { name: org.name, ...color, resolvedAt: new Date() },
+          set: { name: org.name, ...color, resolvedAt },
         });
       stored += 1;
     } catch (err) {

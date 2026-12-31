@@ -253,6 +253,7 @@
 @source "../lib/identity/email.ts";
 @source "../lib/identity/linkedin.ts";
 @source "../lib/idle-gate.ts";
+@source "../lib/image-encoder.ts";
 @source "../lib/imports/export-upload.ts";
 @source "../lib/imports/linkedin-export-files.ts";
 @source "../lib/input/ids.ts";
@@ -380,6 +381,8 @@
 @source "../lib/waitlist-pass-events.ts";
 @source "../lib/waitlist-poll-votes.ts";
 @source "../lib/waitlist-poll.ts";
+@source "../lib/waitlist-public-cache.ts";
+@source "../lib/waitlist-public-tag.ts";
 @source "../lib/waitlist-share.ts";
 @source "../lib/warp/choreography.ts";
 @source "../lib/warp/chrono.ts";

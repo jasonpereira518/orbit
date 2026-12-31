@@ -9,15 +9,24 @@
  * there in practice: a worktree without Clerk keys runs as the demo account, which is signed
  * in, and stealth never redirects a signed-in visitor.
  *
- * CACHED per instance for `TTL_MS`, so a toggle reaches every instance within that window
- * and the proxy pays one round trip per window rather than one per request. A read that
- * fails or runs long answers with the last value this instance saw, else the env default —
- * a database hiccup never decides who can see the site on its own.
+ * CACHED per instance, stale-while-revalidate. Only an instance's FIRST read waits on the
+ * database (at most `READ_TIMEOUT_MS`); after that every request answers from memory at once,
+ * and a read older than `TTL_MS` is refreshed in the background (`after`) for the next one.
+ * So a toggle reaches every instance within `TTL_MS` plus one request. A read that fails or
+ * runs long answers with the last value this instance saw, else the env default — a database
+ * hiccup never decides who can see the site on its own.
+ *
+ * WHY 5 MINUTES: Neon Free suspends its compute after 5 idle minutes, and any request on the
+ * app host (a crawler's included) used to re-read this every 10 s, so steady bot traffic alone
+ * kept it awake. At 5 minutes a quiet site lets it sleep. ponytail: per-instance staleness; an
+ * instant toggle everywhere needs a shared store (Global Config, or an ISR route the toggle
+ * revalidates).
  */
+import { after } from "next/server";
 import { neon } from "@neondatabase/serverless";
 import { resolveStealth } from "@/lib/waitlist-host";
 
-const TTL_MS = 10_000;
+export const TTL_MS = 5 * 60_000;
 const READ_TIMEOUT_MS = 1_500;
 
 type ProxyStealthCache = { value: boolean; at: number; inflight?: Promise<boolean> };
@@ -35,38 +44,58 @@ async function readStored(databaseUrl: string): Promise<boolean | null> {
   return rows[0]?.stealth_enabled ?? null;
 }
 
-export async function readStealthForProxy(): Promise<boolean> {
+/** Starts one read for this instance (never two at once) and records its answer when it lands. */
+function refresh(databaseUrl: string, read: typeof readStored): Promise<boolean> {
+  const cached = globalForProxy.orbitProxyStealth;
+  if (cached?.inflight) return cached.inflight;
+  const fallback = cached?.value ?? resolveStealth(null);
+  const entry: ProxyStealthCache = cached ?? { value: fallback, at: 0 };
+  entry.inflight = read(databaseUrl)
+    .then((stored) => resolveStealth(stored))
+    // A missing table (a deploy whose migration has not run yet) lands here too.
+    .catch(() => fallback)
+    .then((value) => {
+      entry.value = value;
+      entry.at = Date.now();
+      entry.inflight = undefined;
+      return value;
+    });
+  globalForProxy.orbitProxyStealth = entry;
+  return entry.inflight;
+}
+
+export async function readStealthForProxy(read: typeof readStored = readStored): Promise<boolean> {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return resolveStealth(null);
 
   const cached = globalForProxy.orbitProxyStealth;
-  const now = Date.now();
-  if (cached && now - cached.at < TTL_MS) return cached.value;
-
-  const fallback = cached?.value ?? resolveStealth(null);
-  if (!cached?.inflight) {
-    const entry: ProxyStealthCache = cached ?? { value: fallback, at: 0 };
-    entry.inflight = readStored(databaseUrl)
-      .then((stored) => resolveStealth(stored))
-      // A missing table (a deploy whose migration has not run yet) lands here too.
-      .catch(() => fallback)
-      .then((value) => {
-        entry.value = value;
-        entry.at = Date.now();
-        entry.inflight = undefined;
-        return value;
-      });
-    globalForProxy.orbitProxyStealth = entry;
+  if (cached && cached.at > 0) {
+    if (Date.now() - cached.at >= TTL_MS && !cached.inflight) {
+      const pending = refresh(databaseUrl, read);
+      try {
+        after(pending); // keeps the invocation alive until the read lands
+      } catch {
+        // Outside a request (a test): the read simply finishes on its own.
+      }
+    }
+    return cached.value;
   }
 
-  const inflight = globalForProxy.orbitProxyStealth!.inflight!;
+  // This instance has no answer yet: wait for the first one, but never past the timeout.
+  const fallback = cached?.value ?? resolveStealth(null);
+  const first = refresh(databaseUrl, read);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => resolve(fallback), READ_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([inflight, timeout]);
+    return await Promise.race([first, timeout]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Tests only: forget this instance's answer. */
+export function resetProxyStealthCacheForTests() {
+  globalForProxy.orbitProxyStealth = undefined;
 }
