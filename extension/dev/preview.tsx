@@ -27,6 +27,7 @@ import type {
   PageCandidate,
   PageContext,
   ResolveResponse,
+  SaveContactResponse,
 } from "@contract";
 import { installBrowser } from "@/lib/browser";
 import { App } from "@/panel/App";
@@ -415,6 +416,8 @@ async function show({ page, api = {}, signedOut, steps = [] }: State) {
     const route = `${init?.method} ${String(input).split("/api/extension")[1]?.split("?")[0]}`;
     try {
       const data = await server[route]((init?.body ? JSON.parse(String(init.body)) : undefined) as never);
+      // Someone added is known from then on.
+      if (route === "POST /contacts") Object.assign(server, knows((data as SaveContactResponse).contact));
       return Response.json({ ok: true, data });
     } catch (error) {
       if (error instanceof TypeError) throw error; // out of reach, and any route not listed above
