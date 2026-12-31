@@ -266,14 +266,14 @@ jobs:
   # merge; a script failing here is reported by `smoke`, so it does not fail this job.
 
   coverage-shard:
-    name: coverage shard ${{ matrix.shard }}/3
+    name: coverage shard ${{ matrix.shard }}/5
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -286,12 +286,16 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'package-lock.json') }}
       - if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
-      - run: npx c8 --report-dir coverage/shard-${{ matrix.shard }} tsx scripts/run-smoke.ts --ci --shard ${{ matrix.shard }}/3
+      - run: npx c8 --report-dir coverage/shard-${{ matrix.shard }} tsx scripts/run-smoke.ts --ci --shard ${{ matrix.shard }}/5
+        # c8 holds the shard's V8 data in memory while producing Istanbul JSON.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         continue-on-error: true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-shard-${{ matrix.shard }}
           path: coverage/shard-${{ matrix.shard }}/coverage-final.json
+          if-no-files-found: error
           retention-days: 7
 
   # Merges the shards' coverage and writes a per-area table to the run summary. Reports, does
