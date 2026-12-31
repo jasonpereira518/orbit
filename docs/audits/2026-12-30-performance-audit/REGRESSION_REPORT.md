@@ -27,7 +27,7 @@ undone before the final benchmark.
 | Browser tests (Playwright) | 195 pass, 3 fail, 2 skipped | the same 3 fail, 9 times out of 9 | pass |
 | Import cycles | 10 | the same 10 | pass |
 | Production build | builds | builds | pass |
-| Merge with `main` at `8c097b621` | no conflicts | – | pass |
+| Merge with `main` at `8fc056b36` | 10 conflicts with the error redesign, resolved and tested | – | pass |
 
 **The 11 unit tests** compare behaviour snapshots (dashboard data, chat context, note saving, imports,
 reminders, alerts, schema). They fail on Windows only because Git writes the snapshot files with Windows
