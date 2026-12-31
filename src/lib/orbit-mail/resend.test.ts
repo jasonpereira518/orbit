@@ -102,6 +102,26 @@ test("an error with nothing in it still says something", async () => {
   assert.ok(!result.ok && result.error.length > 0 && !result.refused);
 });
 
+test("takes every address out of what it passes on", async () => {
+  // The last two hold characters that mean something in a pattern, and a space.
+  const odd = ["josé@x.test", "maya@münchen.de", "maya@localhost", "o'brien@x.test", "a+b(c.*[d$@x.test", '"maya p."@x.test'];
+  for (const to of [...odd, "maya@x.test"]) {
+    for (const quoted of [to, to.toUpperCase()]) {
+      const said = `Invalid \`to\` field: ${quoted} is not a valid address, nor is Noa <noa@y.test>.`;
+      const expected = "Invalid `to` field: [address] is not a valid address, nor is Noa [address]";
+      const answer: Answer = { data: null, error: { name: "validation_error", message: said, statusCode: 422 } };
+      assert.deepEqual(await fakeSend(answer).deliver({ ...message, to }), { ok: false, error: expected, refused: true });
+      assert.deepEqual(await fakeSend(new Error(said)).deliver({ ...message, to }), { ok: false, error: expected, refused: false });
+    }
+  }
+});
+
+test("leaves the rest of what Resend said as it was", async () => {
+  const said = "The x.test domain is not verified.\n Please verify it on https://resend.com/domains";
+  const result = await fakeSend({ data: null, error: { name: "validation_error", message: said, statusCode: 403 } }).deliver(message);
+  assert.ok(!result.ok && result.error === said);
+});
+
 test("says when Resend refused", async () => {
   assert.equal(await refused(refusal("validation_error", 403)), true);
   assert.equal(await refused(refusal("daily_quota_exceeded", 429)), true);

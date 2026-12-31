@@ -33,6 +33,19 @@ const TIMEOUT_MS = 30_000;
 /** Answers that leave it open whether the email went out. The SDK also gives the first one when it got no answer. */
 const UNCLEAR = new Set<string>(["application_error", "internal_server_error", "concurrent_idempotent_requests"]);
 
+/**
+ * What was said about an email, without anyone's address. The one it was sent to goes first,
+ * whatever its capitals, because it can hold a space. Then so does every word with an @ in it.
+ */
+export function withoutAddresses(text: string, to: string): string {
+  // Escaped, so that an address is looked for as it is written and never read as a pattern.
+  const literal = to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return (literal ? text.replace(new RegExp(literal, "giu"), "[address]") : text)
+    .split(/(\s+)/)
+    .map((word) => (word.includes("@") ? "[address]" : word))
+    .join("");
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The app's sender, named "Orbit" when the setting is a bare address. */
@@ -52,6 +65,11 @@ export function mailConfigured(): boolean {
 
 export function deliverWith(send: ResendSend, pauseMs = BUSY_PAUSE_MS): MailDeliver {
   return async (message) => {
+    const failed = (error: string, refused: boolean): MailResult => ({
+      ok: false,
+      error: withoutAddresses(error, message.to),
+      refused,
+    });
     const attempt = () =>
       send(
         {
@@ -85,9 +103,9 @@ export function deliverWith(send: ResendSend, pauseMs = BUSY_PAUSE_MS): MailDeli
       // The SDK passes on whatever JSON came back, so an error from a gateway in front of Resend
       // can have a name Resend doesn't list, or none.
       const refused = Boolean(error.name) && !UNCLEAR.has(error.name) && (error.statusCode ?? 0) < 500;
-      return { ok: false, error: error.message || "Resend gave no reason.", refused };
+      return failed(error.message || "Resend gave no reason.", refused);
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : "Sending threw.", refused: false };
+      return failed(err instanceof Error ? err.message : "Sending threw.", false);
     }
   };
 }

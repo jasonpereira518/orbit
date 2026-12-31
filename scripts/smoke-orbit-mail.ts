@@ -513,7 +513,7 @@ async function oneOfEach() {
   t.eq(await why(job("radar_same_day", B), at("08:30")), "sent", "a refused email leaves the day free");
   t.eq(await why(monday, at("09:00")), "day_taken", "and its retry respects what went since");
   t.check("which leaves it refused, so the next day can have it", (await mailRows(B))[0].status === "refused");
-  t.eq(await why(monday, new Date("2031-03-04T06:30:00Z")), "sent", "as it does");
+  t.eq(await why(monday, new Date("2031-03-04T05:30:00Z")), "sent", "as it does");
   await clearMail();
 }
 
@@ -566,7 +566,7 @@ async function neverASecondCopy() {
   await clearMail();
 }
 
-/** A run that dies during a retry, and the end of the 24 hours. */
+/** A run that dies during a retry, and the end of the 23 hours. */
 async function runsThatDie() {
   const claim = (mail: MailId, now: Date) => claimMail({ userId: A, mail, occasion: DAY, localDay: DAY, now });
   const again = (claimed: Awaited<ReturnType<typeof claimMail>>) => typeof claimed !== "string" && claimed.maybeSent;
@@ -608,8 +608,8 @@ async function runsThatDie() {
     const { why: later } = testMailer({ deliver: fakeResend(answer, answer).deliver });
     const credit = job("credits", A);
     t.eq(await later(credit, at("10:00")), "failed");
-    t.eq(await later(credit, nextDay("09:59")), "failed", "tried again for 24 hours");
-    t.eq(await later(credit, nextDay("10:01")), "already_sent", "a day later nobody tries again");
+    t.eq(await later(credit, nextDay("08:59")), "failed", "tried again for 23 hours");
+    t.eq(await later(credit, nextDay("09:01")), "already_sent", "a day later nobody tries again");
     await clearMail();
   }
 }
@@ -715,6 +715,17 @@ async function whatIsLogged() {
       !JSON.stringify(refusals).includes("x.test"),
     JSON.stringify(refusals)
   );
+  await db.delete(errorEvents).where(inArray(errorEvents.userId, [A, B]));
+
+  // One the log's own pattern for addresses misses, quoted by Resend in other capitals.
+  await set(A, { email: "josé@x.test" });
+  const quoting: MailResult = { ok: false, error: "Invalid `to` field: JOSÉ@x.test is not valid", refused: true };
+  const odd = testMailer({ deliver: fakeResend(quoting).deliver, report: undefined });
+  const outcome = await odd.mailer.send(job("credits", A, "odd"));
+  t.eq(outcome.status === "failed" && outcome.error, "Invalid `to` field: [address] is not valid", "no address in what a caller is told");
+  t.eq((await logged()).map((event) => event.message).join(), "Invalid `to` field: [address] is not valid", "nor in the log, however unusual");
+  await set(A, { email: "a@x.test" });
+
   await mailer.send(job("radar_same_day", A, DAY, { build: async () => Promise.reject(new TypeError("Priya")) }));
   const own = (await logged()).filter((event) => event.source === ERROR_SOURCES.mailFailed);
   t.check("Orbit's own failure is logged apart, and never blames the sender", own.length === 1 && own[0].kind === "mail.radar_same_day" && !JSON.stringify(own).includes("Priya"));

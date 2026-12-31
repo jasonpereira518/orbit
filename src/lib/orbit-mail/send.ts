@@ -9,8 +9,10 @@
  * its row, and with it the key Resend knows it by. And `send` never throws, because its callers
  * go through many accounts and one failure must not cost the rest their email.
  *
- * What it logs is fixed words and a kind of error. An error's own message can hold a contact's
- * name or an address. Resend's can hold an address too, which `recordErrorEvent` takes out.
+ * What it logs and returns about a failure on Orbit's side is fixed words and a kind of error,
+ * because an error's own message can hold a contact's name or an address. What Resend says is
+ * kept, with the addresses taken out here: `recordErrorEvent` misses unusual ones, and a
+ * caller may log what it is told.
  */
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -23,7 +25,7 @@ import { MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
 import { mailLink } from "@/lib/orbit-mail/links";
 import { getMailModes } from "@/lib/orbit-mail/modes";
 import { claimMail, dropClaim, markFailed, markSent } from "@/lib/orbit-mail/record";
-import { mailSender, resendDeliver, type MailDeliver, type MailResult } from "@/lib/orbit-mail/resend";
+import { mailSender, resendDeliver, withoutAddresses, type MailDeliver, type MailResult } from "@/lib/orbit-mail/resend";
 import { resolveTimeZone } from "@/lib/reminder-due-bucket";
 import { isHeldByStealth } from "@/lib/site-access";
 
@@ -226,7 +228,7 @@ export function createMailer(
       return { status: "sent" };
     }
     await save(job, markFailed(claim.id, result.refused && !claim.maybeSent));
-    return fail(job, "resend", result.error);
+    return fail(job, "resend", withoutAddresses(result.error, to));
   }
 
   return {

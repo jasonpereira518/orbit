@@ -10,8 +10,11 @@ import { readMailToken } from "@/lib/orbit-mail/links";
 
 /** Longer than any run lives, so a claim this old belongs to one that died. */
 const CLAIM_MS = 10 * 60 * 1000;
-/** Resend forgets a key after 24 hours, and a retry after that could be a second copy. */
-const RETRY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Resend forgets a key after 24 hours, and a retry after that could be a second copy. An hour
+ * less, because an email leaves a little after its claim.
+ */
+const RETRY_MS = 23 * 60 * 60 * 1000;
 /** A run has the email in its hands. */
 const CLAIMED: (typeof orbitEmails.$inferSelect)["status"][] = ["sending", "retrying"];
 
@@ -28,7 +31,7 @@ function violatedIndex(err: unknown): string | undefined {
 /**
  * Takes one email for this run, in one statement, so two runs at once can't both have it.
  *
- * A refused or unclear email can be taken again for 24 hours, and so can one whose run died,
+ * A refused or unclear email can be taken again for 23 hours, and so can one whose run died,
  * except in group 1: there a lost email is better than a repeated one. The statement decides
  * from the row it has locked whether an earlier try may have gone out, and writes it down as
  * `retrying`, so that is still known if this run dies too.
