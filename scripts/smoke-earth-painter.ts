@@ -244,6 +244,7 @@ async function main() {
   const painter = earthPainter(canvas as unknown as HTMLCanvasElement, () => {})!;
   const loading = painter.load();
   await new Promise((r) => setTimeout(r));
+  check("with no map yet, it isn't settled", !painter.settled);
   await letThrough();
   await loading;
 
@@ -255,7 +256,10 @@ async function main() {
     return more;
   };
   const [ny, tokyo] = [{ lat: 40.7, lon: -74, zoom: CLOSEST }, { lat: 35.7, lon: 139.7, zoom: CLOSEST }];
+  draw(ny);
+  check("nor with squares still to come", !painter.settled);
   for (let i = 0; i < 12; i++) draw(ny);
+  check("however long that takes", !painter.settled);
   // Up, over and down: a sheet is dropped at almost every level, with its squares still unpacking.
   for (let k = 0; k <= 1; k += 0.01) {
     draw(between(ny, tokyo, k));
@@ -270,6 +274,7 @@ async function main() {
   check("no square lands anywhere but its own sheet", seen.misplaced === 0, seen.misplaced);
   check("a frame never has to take in more than a few", seen.mostAtOnce <= 10, seen.mostAtOnce);
   check("once everything is in, it stops asking for frames", draw(tokyo) === false);
+  check("and it is settled", painter.settled === true);
   check("old sheets are given back", seen.deleted > 6, seen.deleted);
   painter.destroy();
   await letThrough();

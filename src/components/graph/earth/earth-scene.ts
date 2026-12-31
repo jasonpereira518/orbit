@@ -1,5 +1,6 @@
 import { EARTH_NAME, EARTH_TIP, EARTH_TIME } from "@/components/graph/earth/earth-look";
 import { takeOff, type Crew, type Flight, type Layers } from "@/components/graph/earth/earth-flight";
+import { closeAt, coreOf, dayAt, drawLit, drawStars as drawSky, lightArt, type Lit } from "@/components/graph/earth/earth-lights";
 import { earthPainter, type EarthPainter } from "@/components/graph/earth/earth-painter";
 import { CLOSEST, WHOLE, between, clampView, drag, earthAt, lightScale, opening, see, turnTo, zoomAt, type Earth, type Stage, type View } from "@/lib/earth/camera";
 import type { EarthData, EarthSpotlight, LatLon } from "@/lib/earth/earth-types";
@@ -7,7 +8,7 @@ import { AREA_KM, distanceKm } from "@/lib/earth/distance";
 import { comesOn, flightAt, risingEarth, viewAt, type Toward } from "@/lib/earth/flight";
 import { pacer } from "@/lib/earth/pace";
 import { layoutNames, rings, touched, type NamedLight } from "@/lib/earth/name-layout";
-import { sunAt, sunHeight, timeIn } from "@/lib/earth/sun";
+import { sunAt, timeIn } from "@/lib/earth/sun";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 
 /**
@@ -90,24 +91,12 @@ type Light = {
 };
 const NAME_H = 17;
 type Line = { place: number; order: number; points: { lat: number; lon: number; lift: number; k: number }[] };
-type Seen = { light: Light; x: number; y: number; lit: number; day: number };
+type Seen = Lit & { light: Light };
 
 function layer(root: HTMLElement): HTMLCanvasElement {
   const c = document.createElement("canvas");
   c.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none";
   root.append(c);
-  return c;
-}
-
-/** A soft round light, drawn once and stamped: a gradient per city per frame is not affordable. */
-function stamp(stops: [number, string][]): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const ctx = c.getContext("2d")!;
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-  for (const [at, color] of stops) g.addColorStop(at, color);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
   return c;
 }
 
@@ -156,9 +145,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
   tip.className = EARTH_TIP;
   names.append(tip);
 
-  const glow = stamp([[0, "rgba(255,206,110,.75)"], [0.22, "rgba(246,178,70,.34)"], [0.55, "rgba(226,140,40,.09)"], [1, "rgba(200,110,20,0)"]]);
-  // On a sunlit coast gold needs something dark behind it.
-  const shade = stamp([[0, "rgba(4,9,20,.66)"], [0.45, "rgba(4,9,20,.36)"], [1, "rgba(4,9,20,0)"]]);
+  const art = lightArt();
 
   let stage: Stage = { w: 0, h: 0, side: 0, sheet: 0 };
   let view: View = { lat: 20, lon: -40, zoom: WHOLE };
@@ -294,7 +281,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     const p = flight?.p ?? 1;
     eye = flight ? viewAt(view, p) : view;
     const e = flight ? risingEarth(view, p, stage) : earthAt(view, stage);
-    const close = Math.min(1, Math.max(0.12, (eye.zoom - 0.8) / 2.2));
+    const close = closeAt(eye.zoom);
     // Nothing of the Earth shows as the sky comes back, but on the way out this is when its map loads.
     const seen = !flight || flight.toward === "earth" || flightAt(p).earth > 0;
     const more = seen && painter!.draw(e, stage, { sun, close, scale: moving ? sharp * pace.soft : sharp, atRest: sharp, still: still(), bound: flight ? earthAt(view, stage) : undefined });
@@ -363,20 +350,6 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     ctx.globalAlpha = 1;
   }
 
-  /** A gold bead: a thin dark rim, gold, a paler dome and a bright middle. Shapes, so it is sharp at any size. */
-  function bead(x: number, y: number, r: number) {
-    disc(x, y, r + Math.min(1.3, r * 0.5), "rgba(7,11,22,.6)");
-    disc(x, y, r, "#f0b542");
-    disc(x, y - r * 0.06, r * 0.82, "#ffd987");
-    disc(x, y - r * 0.06, r * 0.46, "#fffaf0");
-  }
-  function disc(x: number, y: number, r: number, color: string) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, 7);
-    ctx.fill();
-  }
-
   function drawLights(e: Earth) {
     seen = [];
     const crowd = lightScale(cities, stage, eye.zoom);
@@ -389,28 +362,9 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
       const share = light.area ? k : light.parts ? 1 - k : 1;
       const up = clamp01((p.z - 0.04) / 0.1) * on(light.order, light.place.id) * isIn(light.place.id) * share;
       if (up === 0 || p.x < -40 || p.x > stage.w + 40 || p.y < -40 || p.y > stage.h + 40) continue;
-      seen.push({ light, x: p.x, y: p.y, lit: up, day: clamp01((sunHeight(sun, light.place) + 0.09) / 0.31) });
+      seen.push({ light, x: p.x, y: p.y, lit: up, day: dayAt(sun, light.place) });
     }
-    for (const { light, x, y, lit: up, day } of seen) {
-      if (day === 0) continue;
-      const r = light.core * size * 4.4;
-      ctx.globalAlpha = up * day;
-      ctx.drawImage(shade, x - r, y - r, r * 2, r * 2);
-    }
-    ctx.globalCompositeOperation = "lighter";
-    for (let i = seen.length - 1; i >= 0; i--) {
-      const { light, x, y, lit: up, day } = seen[i];
-      const r = light.core * size;
-      ctx.globalAlpha = up * Math.sqrt(crowd) * (1 - 0.3 * day);
-      ctx.drawImage(glow, x - r * 6.5, y - r * 6.5, r * 13, r * 13);
-    }
-    ctx.globalCompositeOperation = "source-over";
-    for (let i = seen.length - 1; i >= 0; i--) {
-      const { light, x, y, lit: up } = seen[i];
-      ctx.globalAlpha = up;
-      bead(x, y, Math.max(2.6 * crowd, light.core * size * 1.02));
-    }
-    ctx.globalAlpha = 1;
+    drawLit(ctx, art, seen, crowd, size);
     ctx.strokeStyle = "rgba(253,224,150,.95)";
     ctx.lineWidth = 1.4;
     for (const ring of rings(seen.filter((s) => s.lit >= 0.5 && isOpen(s.light)).map((s) => ({ x: s.x, y: s.y, r: Math.max(13, s.light.core * size + 8) })))) {
@@ -490,16 +444,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
     stars.height = Math.round(stage.h * s);
     const sky = stars.getContext("2d")!;
     sky.scale(s, s);
-    sky.fillStyle = "#e8eefc";
-    let seed = 7;
-    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < (stage.w * stage.h) / 5200; i++) {
-      sky.globalAlpha = 0.18 + 0.5 * rnd() ** 3;
-      const r = 0.35 + 0.55 * rnd() ** 2;
-      sky.beginPath();
-      sky.arc(rnd() * stage.w, rnd() * stage.h, r, 0, 7);
-      sky.fill();
-    }
+    drawSky(sky, stage.w, stage.h);
   }
 
   function turn(to: View, ms = TURN_MS, ease = easeInOut) {
@@ -671,7 +616,7 @@ function buildScene(root: HTMLElement, events: SceneEvents): Scene | null {
         place,
         area,
         parts,
-        core: Math.min(9, 1.9 + Math.sqrt(place.count) * 0.92),
+        core: coreOf(place.count),
         order: rank.get(area?.id ?? place.id) ?? 0,
         text: wide(`${place.name} `, "500 13px") + wide(place.count.toLocaleString(), "600 13px") + 2,
         time: { says: "", wide: 0 },

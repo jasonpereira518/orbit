@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, type RefObject } from "react";
+import { useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { Home, Minus, Plus } from "lucide-react";
 import { EARTH_ROUND } from "@/components/graph/earth/earth-look";
 import type { Scene, ZoomEnds } from "@/components/graph/earth/earth-scene";
@@ -23,10 +23,10 @@ export function zoomEnds() {
 }
 
 /**
- * Further, closer, home. On its own because reaching the closest zoom grays out a button in the
+ * Further, closer, home, and whatever else belongs in the row. On its own because reaching the closest zoom grays out a button in the
  * middle of a pinch: as part of the view, that redrew every panel too, and the Earth stopped dead.
  */
-export function EarthZoom({ ends, scene, city, right }: { ends: ReturnType<typeof zoomEnds>; scene: RefObject<Scene | null>; city?: string; right: number }) {
+export function EarthZoom({ ends, scene, city, right, children }: { ends: ReturnType<typeof zoomEnds>; scene: RefObject<Scene | null>; city?: string; right: number; children?: ReactNode }) {
   const { closest, furthest } = useSyncExternalStore(ends.subscribe, ends.get, ends.get);
   return (
     <div className="absolute bottom-3 z-20 flex gap-2 transition-[right] duration-base ease-house" style={{ right }}>
@@ -40,6 +40,7 @@ export function EarthZoom({ ends, scene, city, right }: { ends: ReturnType<typeo
       <button type="button" aria-label="Back to where it opened" title="Home" onClick={() => scene.current?.home()} className={EARTH_ROUND}>
         <Home className="size-4" aria-hidden />
       </button>
+      {children}
     </div>
   );
 }

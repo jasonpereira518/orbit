@@ -9,6 +9,7 @@ import { EarthPeopleList, people } from "@/components/graph/earth/earth-people";
 import { EarthPlaces } from "@/components/graph/earth/earth-places";
 import { createScene, type Scene } from "@/components/graph/earth/earth-scene";
 import { EarthSearch } from "@/components/graph/earth/earth-search";
+import { EarthShare } from "@/components/graph/earth/earth-share";
 import { EarthZoom, zoomEnds } from "@/components/graph/earth/earth-zoom";
 import { FindingCities } from "@/components/graph/finding-cities";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -272,10 +273,14 @@ export function EarthView({ shown, skyRef, panelRef }: { shown: boolean; skyRef:
           <>
             {(data.unplaced > 0 || (panel && place === null)) && (
               <button type="button" onClick={() => setPanel({ place: null })} className={cn(EARTH_PILL, "absolute bottom-3 left-3 z-20 text-white/85")}>
-                {data.unplaced === 0 ? "Everyone has a city" : `${people(data.unplaced)} ${data.unplaced === 1 ? "has" : "have"} no city yet`}
+                {data.unplaced === 0 ? "Everyone has a city" : `${narrow ? data.unplaced.toLocaleString() : people(data.unplaced)} ${data.unplaced === 1 ? "has" : "have"} no city yet`}
               </button>
             )}
-            {!flat && <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP} />}
+            {!flat && (
+              <EarthZoom ends={ends} scene={scene} city={open?.name} right={side || PANEL_GAP}>
+                {!empty && <EarthShare data={data} scene={scene} />}
+              </EarthZoom>
+            )}
           </>
         )}
 

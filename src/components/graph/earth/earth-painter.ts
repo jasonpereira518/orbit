@@ -14,6 +14,8 @@ import { BASE_LEVEL, CLOSEST_AT_ONCE, CLOSEST_LEVEL, EARTH_MAP, NASA_LEVEL, STOR
 export type EarthPainter = {
   /** This browser won't take the drawing program after all. Known once `load` has failed. */
   readonly broken: boolean;
+  /** The last frame had everything this view will get: nothing on its way, or waiting for its turn. */
+  readonly settled: boolean;
   /** The whole Earth, by day and by night. */
   load(): Promise<void>;
   /** `true` while squares are still fading in, and another frame is wanted. */
@@ -530,6 +532,11 @@ export function earthPainter(canvas: HTMLCanvasElement, onChange: () => void): E
   return {
     get broken() {
       return broken;
+    },
+    get settled() {
+      if (!made || !base.day || hungry || waiting.length > 0) return false;
+      if (level > BASE_LEVEL && !sheets.some((s) => s.level === level)) return false;
+      return !sheets.some((s) => [s.day, s.night].some((p) => p.cells.some((c) => c?.state === "coming")));
     },
     async load() {
       const late = setTimeout(() => giveUp.abort(), MAP_WAIT_MS);
