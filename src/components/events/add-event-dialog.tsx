@@ -82,7 +82,7 @@ export function AddEventDialog() {
         if (url) {
           // Awaited so the user lands on a page that already has its title and cover.
           const result = await enrichEventFromUrl(id, url);
-          if (!result.ok && result.error) toast.failure({ error: result.error });
+          if (!result.ok && result.error) toast.failure({ error: result.error, ref: result.ref });
         }
         setOpen(false);
         reset();

@@ -21,12 +21,15 @@ import { updateAttendeeForUser } from "@/lib/events/store";
 import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
 import { nameTokens } from "@/lib/names/key";
 import { citedLinkedInUrl } from "@/lib/profile-match";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 export type FindLinkedInResult = {
   ok: boolean;
   linkedinUrl: string | null;
   source?: "network" | "web" | "existing";
   error?: string;
+  /** The code of the web search's failure, when that is why nothing was found. */
+  ref?: string | null;
 };
 
 /** Normalize and validate a candidate LinkedIn URL. */
@@ -193,7 +196,8 @@ async function findFromWebSearch(
     title: string | null;
     eventTitle?: string | null;
     city?: string | null;
-  }
+  },
+  onError: (err: unknown) => void
 ): Promise<string | null> {
   try {
     const canUseAi = await userCanUseAi(userId);
@@ -245,8 +249,8 @@ Return strictly valid JSON:
         if (valid) return valid;
       }
     } catch {}
-  } catch {
-    // Non-blocking fallback
+  } catch (err) {
+    onError(err);
   }
 
   return null;
@@ -283,7 +287,9 @@ async function saveLinkedIn(
 export async function findAttendeeLinkedIn(
   userId: string,
   eventId: string,
-  attendeeId: string
+  attendeeId: string,
+  /** Hears why the web search broke, instead of the report made here: the batch makes one for all. */
+  onError?: (err: unknown) => void
 ): Promise<FindLinkedInResult> {
   const db = await getDb();
 
@@ -338,20 +344,30 @@ export async function findAttendeeLinkedIn(
     .limit(1);
 
   // 2. Perform web search grounding
-  const webUrl = await findFromWebSearch(userId, {
-    fullName,
-    company: row.company,
-    title: row.title,
-    eventTitle: event?.title,
-    city: event?.city,
-  });
+  const notFound = "Couldn’t find a verified LinkedIn profile";
+  let ref: string | null = null;
+  const webUrl = await findFromWebSearch(
+    userId,
+    {
+      fullName,
+      company: row.company,
+      title: row.title,
+      eventTitle: event?.title,
+      city: event?.city,
+    },
+    (err) => {
+      if (onError) return onError(err);
+      // The words are the roster's: it says this for every miss.
+      ref = reportUnlessQuiet(err, { where: "events.linkedin-finder", userId, extra: { eventId }, words: "LinkedIn profile not found" });
+    }
+  );
 
   if (webUrl) {
     await saveLinkedIn(userId, row, webUrl);
     return { ok: true, linkedinUrl: webUrl, source: "web" };
   }
 
-  return { ok: false, linkedinUrl: null, error: "Couldn’t find a verified LinkedIn profile" };
+  return { ok: false, linkedinUrl: null, error: notFound, ref };
 }
 
 /**
@@ -383,6 +399,7 @@ export async function batchFindRosterLinkedIns(
 
   let foundCount = 0;
   const urls: Record<string, string> = {};
+  const broke: unknown[] = [];
 
   // Concurrently run in small chunks of 3 to avoid flooding
   const chunkSize = 3;
@@ -390,7 +407,10 @@ export async function batchFindRosterLinkedIns(
     const chunk = missing.slice(i, i + chunkSize);
     const results = await Promise.all(
       chunk.map(async (item) => {
-        const res = await findAttendeeLinkedIn(userId, eventId, item.id).catch(() => null);
+        const res = await findAttendeeLinkedIn(userId, eventId, item.id, (err) => void broke.push(err)).catch((err) => {
+          broke.push(err);
+          return null;
+        });
         return { id: item.id, res };
       })
     );
@@ -400,6 +420,16 @@ export async function batchFindRosterLinkedIns(
         urls[id] = res.linkedinUrl;
       }
     }
+  }
+
+  if (broke.length > 0) {
+    reportUnlessQuiet(broke[0], {
+      where: "events.linkedin-finder.batch",
+      userId,
+      extra: { eventId, broke: broke.length, asked: missing.length },
+      // What the roster says when nothing came back; with some found, nobody read of a failure.
+      words: foundCount === 0 ? "No additional LinkedIn profiles found" : undefined,
+    });
   }
 
   return { found: foundCount, total: missing.length, urls };

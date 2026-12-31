@@ -33,6 +33,7 @@ import type {
   SaveContactRequest,
   SaveContactResponse,
 } from "./contract";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { ExtensionRouteError } from "./http";
 import { scheduleContactFollowUp } from "./follow-ups";
 import { buildSnapshot, matchesForPage, toCandidate } from "./resolve";
@@ -118,6 +119,12 @@ function revalidateContactRoutes(contactId: string) {
 }
 
 export const EXTENSION_SOURCE = "chrome_extension";
+
+/** A part of a save that didn't land: the panel shows `words`, and the saved error says why. */
+function missed(err: unknown, userId: string, words: string): string {
+  reportUnlessQuiet(err, { where: "extension.partial-save", userId, words });
+  return words;
+}
 
 export async function saveContactFromExtension(
   userId: string,
@@ -212,8 +219,8 @@ export async function saveContactFromExtension(
         },
         WRITE_OPTIONS
       );
-    } catch {
-      warnings.push("The contact was saved, but the note could not be added.");
+    } catch (err) {
+      warnings.push(missed(err, userId, "The contact was saved, but the note could not be added."));
     }
   }
 
@@ -223,10 +230,8 @@ export async function saveContactFromExtension(
         contactId,
         followUp: input.followUp,
       });
-    } catch {
-      warnings.push(
-        "The contact was saved, but the follow-up could not be scheduled."
-      );
+    } catch (err) {
+      warnings.push(missed(err, userId, "The contact was saved, but the follow-up could not be scheduled."));
     }
   }
 
@@ -290,8 +295,8 @@ export async function logExtensionInteraction(
         followUp: input.followUp,
       });
       nextFollowUpAt = result.nextFollowUpAt;
-    } catch {
-      warnings.push("Note saved, but the follow-up could not be scheduled.");
+    } catch (err) {
+      warnings.push(missed(err, userId, "Note saved, but the follow-up could not be scheduled."));
     }
   }
 

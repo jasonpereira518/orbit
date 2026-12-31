@@ -11,6 +11,7 @@ import {
   type LinkedInProfileEnrichment,
 } from "@/lib/apollo";
 import { LINKEDIN_REFRESH_BATCH_SIZE } from "@/lib/outreach-types";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import {
   MAX_PASTED_LINKEDIN_PROFILES,
   personNameFromSlug,
@@ -128,6 +129,7 @@ export async function resolvePastedLinkedInProfiles(
       });
     } catch (err) {
       degraded = degradationFor(err);
+      if (degraded === "error") reportUnlessQuiet(err, { where: "capture.linkedin-lookup", userId });
       people.push(...chunk.map(fromSlug));
     }
   }

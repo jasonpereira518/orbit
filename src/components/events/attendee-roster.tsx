@@ -133,7 +133,7 @@ export function AttendeeRoster({
       try {
         const result = await findAttendeeLinkedInAction(eventId, attendeeId);
         if (!result.ok) {
-          toast.error(friendlyError(result.error, "LinkedIn profile not found"));
+          toast.error(friendlyError(result.error, "LinkedIn profile not found"), { ref: result.ref });
           return;
         }
         if (result.value.linkedinUrl) {

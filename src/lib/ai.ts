@@ -1331,6 +1331,8 @@ export type PageTranscription = {
   error?: string;
   /** What their AI provider refused with, when `error` is something they can fix (`theirRefusal`). */
   refusal?: unknown;
+  /** What was thrown, when it isn't theirs to fix. For the caller to report, never to show. */
+  fault?: unknown;
 };
 
 /**
@@ -1435,12 +1437,14 @@ export async function transcribeImagePages(
         // never a raw provider body. The empty fallback means "nothing more specific to
         // say", and the caller supplies the "couldn’t read it" copy itself.
         const error = friendlyError(err, "") || undefined;
+        const refusal = (error && theirRefusal(err, error)) || undefined;
         results[i] = {
           pageNumber,
           text: "",
           ok: false,
           error,
-          refusal: error && (theirRefusal(err, error) ?? undefined),
+          refusal,
+          fault: refusal ? undefined : err,
         };
       }
     }

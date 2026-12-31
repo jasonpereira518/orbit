@@ -10,6 +10,7 @@ import {
   aiProviderError,
 } from "@/lib/errors";
 import {
+  GoneError,
   markDatabaseOutage,
   reportAndContinue,
   reportError,
@@ -106,6 +107,14 @@ describe("reportAndContinue", () => {
     assert.equal(warn.mock.callCount(), 1);
     assert.match(firstArg(warn), /^\[orbit:test\.continue\] ref=[0-9a-f]{8}$/);
   });
+
+  it("says nothing of someone signed out, or of what is gone", async () => {
+    const signedOut = Object.assign(new Error("Unauthorized"), { name: "UnauthorizedError" });
+    for (const err of [signedOut, new GoneError("Campaign not found")]) {
+      assert.equal(await Promise.reject(err).catch(reportAndContinue({ where: "test.continue.quiet" }, null)), null);
+    }
+    assert.equal(warn.mock.callCount() + error.mock.callCount(), 0);
+  });
 });
 
 describe("reportedFailure", () => {
@@ -135,6 +144,13 @@ describe("reportUnlessQuiet", () => {
     assert.equal(reportUnlessQuiet(new UserFacingError("nope"), { where: "test.uq1" }), null);
     assert.equal(reportUnlessQuiet(new Error(OFFLINE_MESSAGE), { where: "test.uq2" }), null);
     assert.equal(error.mock.callCount() + warn.mock.callCount(), 0);
+  });
+
+  it("reports an AI provider that broke, whatever its message reads like", () => {
+    const err = aiProviderError(Object.assign(new Error("500 Unauthorized upstream"), { status: 500 }), "Gemini");
+    assert.match(reportUnlessQuiet(err, { where: "test.uq4" }) ?? "", /^[0-9a-f]{8}$/);
+    const refused = aiProviderError(Object.assign(new Error("401 invalid key"), { status: 401 }), "Gemini");
+    assert.equal(reportUnlessQuiet(refused, { where: "test.uq5" }), null);
   });
 
   it("reports a fault as a warning and returns the ref", () => {

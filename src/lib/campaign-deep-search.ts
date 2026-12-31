@@ -16,6 +16,7 @@ import { and, eq } from "drizzle-orm";
 import { searchPeopleWithBrightData, scrapeCompanyNewsWithBrightData } from "@/lib/brightdata";
 import { generateOutreachDraftsBatch, type DraftInput } from "@/lib/outreach-drafts";
 import { calculateProspectEffectiveness } from "@/lib/outreach-scoring";
+import { GoneError, reportUnlessQuiet } from "@/lib/report-error";
 import { companyMatchesOrganizations } from "@/lib/apollo";
 import { prospectSearchStatus } from "@/lib/outreach-quality";
 import { listActiveGoalTexts } from "@/actions/goals";
@@ -47,7 +48,7 @@ export async function runCampaignDeepSearch(
     });
 
     if (!campaign) {
-      throw new Error("Campaign not found");
+      throw new GoneError("Campaign not found");
     }
 
     // Set initial background status
@@ -92,7 +93,7 @@ export async function runCampaignDeepSearch(
       skills: filters.keywords ? [filters.keywords] : undefined,
       query: campaign.audienceQuery || undefined,
       limit: options?.maxProspects || 8,
-    });
+    }, { background: true });
 
     const candidates = searchResult.candidates;
     const isDemo = !searchResult.isLive || candidates.some((c) => c.source === "preview_simulation");
@@ -263,8 +264,9 @@ export async function runCampaignDeepSearch(
             });
           }
         }
-      } catch {
+      } catch (err) {
         // Non-blocking draft generation; user can draft on-demand
+        reportUnlessQuiet(err, { where: "job.outreach.deep-search-drafts", userId, extra: { campaignId } });
       }
     }
 

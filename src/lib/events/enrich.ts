@@ -33,6 +33,7 @@ import {
   updateEventForUser,
   upsertEventAttendees,
 } from "@/lib/events/store";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { resolveThemeColor } from "@/lib/events/theme";
 import { resolveEventTitle } from "@/lib/events/types";
 
@@ -45,6 +46,8 @@ export type EnrichMode = "fill" | "replace";
 export type EnrichResult = {
   ok: boolean;
   error?: string;
+  /** The code of what broke, beside `error`. */
+  ref?: string | null;
   /** Interactions re-stamped from the event's new title/date. Zero unless a field moved. */
   restamped: number;
 };
@@ -53,7 +56,8 @@ export async function enrichEvent(
   userId: string,
   eventId: string,
   url: string,
-  options: { mode?: EnrichMode; deps?: FetchPageDeps } = {}
+  /** `asked`: somebody pressed for it and reads the answer, unlike the queue's own reads. */
+  options: { mode?: EnrichMode; deps?: FetchPageDeps; asked?: boolean } = {}
 ): Promise<EnrichResult> {
   const mode = options.mode ?? "fill";
   // Ownership first: the cover below is written to `event-covers/${eventId}` in public
@@ -158,7 +162,16 @@ export async function enrichEvent(
       enrichedAt: new Date(),
       enrichError: message,
     });
-    return { ok: false, error: message, restamped: 0 };
+    const ref =
+      error instanceof EventPageError
+        ? null
+        : reportUnlessQuiet(error, {
+            where: options.asked ? "events.enrich" : "job.event-enrich",
+            userId,
+            extra: { eventId },
+            words: options.asked ? message : undefined,
+          });
+    return { ok: false, error: message, ref, restamped: 0 };
   }
 }
 
@@ -178,8 +191,9 @@ async function restampFromEvent(
     const after = await getEventForUser(userId, eventId);
     if (!after) return 0;
     return await restampEventInteractions(userId, before, after);
-  } catch {
-    // Deliberately swallowed — see above.
+  } catch (err) {
+    // Not the enrichment's failure — see above.
+    reportUnlessQuiet(err, { where: "events.restamp", userId, extra: { eventId } });
     return 0;
   }
 }

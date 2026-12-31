@@ -119,7 +119,7 @@ async function requireCampaign(userId: string, campaignId: string) {
       eq(outreachCampaigns.userId, userId)
     ),
   });
-  if (!campaign) throw new Error("Campaign not found");
+  if (!campaign) throw new GoneError("Campaign not found");
   return campaign;
 }
 
@@ -267,7 +267,7 @@ export async function getCampaign(campaignId: string) {
       },
     },
   });
-  if (!campaign) throw new Error("Campaign not found");
+  if (!campaign) throw new GoneError("Campaign not found");
 
   // Load warm paths for all organizations in this campaign
   const orgKeys = [
@@ -592,6 +592,7 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
       total: 0,
       source,
       message: bdResult.message ?? "No matching people found.",
+      ref: bdResult.ref,
     };
   }
 
@@ -1962,8 +1963,9 @@ export async function triggerCampaignBackgroundSearchAction(
   const runTask = async () => {
     try {
       await runCampaignDeepSearch(userId, campaignId, options);
-    } catch {
-      // Errors are persisted to campaign.backgroundJob
+    } catch (err) {
+      // The campaign says it didn't finish (`backgroundJob`), and not why.
+      reportUnlessQuiet(err, { where: "job.outreach.deep-search", userId, extra: { campaignId } });
     }
   };
 

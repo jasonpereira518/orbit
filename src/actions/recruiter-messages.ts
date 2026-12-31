@@ -28,6 +28,7 @@ import { RECRUITER_BATCH_LIMIT, type RecruiterDraft, type SendDraftsResult } fro
 import { pooledIdsForViewer, resolveRecruiterPii } from "@/lib/recruiters";
 import { currentUserId } from "@/lib/action-failure";
 import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { sleep } from "@/lib/async";
 
@@ -186,10 +187,17 @@ export async function generateRecruiterDrafts(
       );
     }
 
+    const failed = drafts.flatMap((draft) => ("error" in draft ? [draft] : []));
+    const broke = failed.find((draft) => draft.fault);
+    const place = { where: "action.recruiter-messages.drafts", userId, extra: { failed: failed.length, asked: drafts.length } };
     if (created.length === 0) {
-      const refusal = drafts.flatMap((draft) => ("error" in draft && draft.refusal ? [draft.refusal] : []))[0];
-      throw new UserFacingError("None of the drafts came through — check your AI key in Settings", refusal ? { cause: refusal } : {});
+      const words = "None of the drafts came through — check your AI key in Settings";
+      const refusal = failed.find((draft) => draft.refusal)?.refusal;
+      if (refusal || !broke) throw new UserFacingError(words, refusal ? { cause: refusal } : {});
+      throw new UserFacingError(words, { ref: reportUnlessQuiet(broke.fault, { ...place, words }) });
     }
+    // The page shows the drafts there are, and nothing for the rest.
+    if (broke) reportUnlessQuiet(broke.fault, place);
 
     revalidatePath("/recruiters/compose");
     return created;

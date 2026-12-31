@@ -21,13 +21,17 @@ import {
   chatMessages,
   chatThreads,
   contacts,
+  eventAttendees,
+  events,
   feedback,
   feedbackMessages,
   gmailConnections,
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
+  recruiters,
   reminders,
+  userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
@@ -36,6 +40,7 @@ import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { OPENROUTER_STATE_COOKIE, encodeState } from "../src/lib/openrouter-oauth";
 import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
+import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
@@ -53,12 +58,16 @@ const nodeRequire = createRequire(__filename);
 /** The request's cookies. Broken on demand: it is the first thing most sign-in callbacks read. */
 const jar = { cookies: new Map<string, string>(), broken: false };
 // Request-only Next APIs, shimmed so the actions and routes can run outside a request.
-(nodeRequire("next/server") as { after: (fn: unknown) => void }).after = () => {};
+let afterwards: () => Promise<unknown> = async () => {};
+(nodeRequire("next/server") as { after: (fn: typeof afterwards) => void }).after = (fn) => void (afterwards = fn);
 (nodeRequire("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
 (nodeRequire("next/headers") as { cookies: () => Promise<unknown> }).cookies = async () => {
   if (jar.broken) throw new Error("smoke refused");
   return { get: (name: string) => (jar.cookies.has(name) ? { value: jar.cookies.get(name) } : undefined), set: () => {}, delete: () => {} };
 };
+
+// Node can't read a stylesheet, and nothing here looks at a class name.
+nodeRequire.extensions[".css"] = (module) => { module.exports = {}; };
 
 const chatActions = nodeRequire("../src/actions/chat-actions") as typeof import("../src/actions/chat-actions");
 const { createChatThread, refineChatDraft } = nodeRequire("../src/actions/chat") as typeof import("../src/actions/chat");
@@ -66,7 +75,18 @@ const { rateContacts, refreshContactsFromLinkedIn } = nodeRequire("../src/action
 const { checkDriveReadiness } = nodeRequire("../src/actions/drive") as typeof import("../src/actions/drive");
 const { sendFeedbackMessage } = nodeRequire("../src/actions/feedback") as typeof import("../src/actions/feedback");
 const { startGmailRecruiterScan } = nodeRequire("../src/actions/gmail") as typeof import("../src/actions/gmail");
-const { bulkSendMailMergeAction, generateDueFollowUps } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
+const { generateRecruiterDrafts } = nodeRequire("../src/actions/recruiter-messages") as typeof import("../src/actions/recruiter-messages");
+const { ingestCaptureMedia } = nodeRequire("../src/actions/capture") as typeof import("../src/actions/capture");
+const { batchFindRosterLinkedInsAction, enrichEventFromUrl, findAttendeeLinkedInAction } = nodeRequire("../src/actions/events") as typeof import("../src/actions/events");
+const { findContactWorkHistory } = nodeRequire("../src/actions/contact-profile") as typeof import("../src/actions/contact-profile");
+const { saveContactFromExtension } = nodeRequire("../src/lib/extension/writes") as typeof import("../src/lib/extension/writes");
+const { parseProfileFields } = nodeRequire("../src/lib/extension/parse-profile") as typeof import("../src/lib/extension/parse-profile");
+const { generateOutreachDraftsBatch } = nodeRequire("../src/lib/outreach-drafts") as typeof import("../src/lib/outreach-drafts");
+const { runCampaignDeepSearch } = nodeRequire("../src/lib/campaign-deep-search") as typeof import("../src/lib/campaign-deep-search");
+const { rollBackApplied } = nodeRequire("../src/lib/chat-auto-apply") as typeof import("../src/lib/chat-auto-apply");
+const { lookUpSelfForUser } = nodeRequire("../src/lib/about-you-server") as typeof import("../src/lib/about-you-server");
+const { ORBIT_TOOLS } = nodeRequire("../src/lib/tools/definitions") as typeof import("../src/lib/tools/definitions");
+const { bulkSendMailMergeAction, generateDueFollowUps, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
 const { refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
 const { AiAccess } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
@@ -93,10 +113,10 @@ const callback = (path: string) => async () => {
 };
 
 /** Answers for the services, set per case. Anything else a case reaches is refused as offline. */
-let service: ((url: string) => Response | null) | null = null;
-globalThis.fetch = (async (input: RequestInfo | URL) => {
+let service: ((url: string, body: string) => Response | null) | null = null;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  const answer = service?.(url);
+  const answer = service?.(url, typeof init?.body === "string" ? init.body : "");
   if (answer) return answer;
   throw new TypeError("fetch failed");
 }) as typeof fetch;
@@ -108,7 +128,7 @@ type Case = {
   away?: string[];
   /** Tables that refuse every change while the call runs. */
   refuse?: string[];
-  service?: (url: string) => Response | null;
+  service?: (url: string, body: string) => Response | null;
   /** Any other way to break it, and back. */
   broken?: () => () => void;
   call: () => Promise<unknown>;
@@ -124,6 +144,8 @@ type Case = {
   noCode?: true;
   /** Reported, and not saved: nobody reads words there, or somebody else's code asks again. */
   reportedOnly?: true;
+  /** What isn't there is no fault: nothing is logged either. */
+  quiet?: true;
   fixable?: true;
 };
 
@@ -131,7 +153,8 @@ run(async () => {
   const t = checker();
   const db = await getDb();
   await ensureUserSettings(USER);
-  for (const page of ["page.outreach", "page.radar", "page.recruiters", "page.chat"]) await setSurfaceComingSoon("smoke-admin", page, false);
+  const pages = ["page.outreach", "page.radar", "page.recruiters", "page.chat", "page.events", "page.find", "page.knowledge"];
+  for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, false);
   await db
     .update(userSettings)
     .set({
@@ -198,6 +221,31 @@ run(async () => {
   const [report] = await db.insert(feedback).values({ userId: USER, kind: "freeform", text: "Search ignores accents" } as never).returning();
   await db.insert(feedbackMessages).values({ feedbackId: report!.id, author: "operator", body: "Looking", userId: "operator" } as never);
   const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+  const [recruiter] = await db.insert(recruiters).values({ fullName: "Rita Recruiter", nameNormalized: "rita recruiter", firm: "Search Co", createdByUserId: USER }).returning();
+  await db.insert(userRecruiterLinks).values({ userId: USER, recruiterId: recruiter!.id });
+  const [event] = await db.insert(events).values({ userId: USER, title: "Demo night" } as never).returning();
+  const [guest] = await db.insert(eventAttendees).values({ userId: USER, eventId: event!.id, fullName: "Katherine Johnson", company: "Orbits Inc", identityKey: "katherine johnson" } as never).returning();
+  await db.insert(eventAttendees).values({ userId: USER, eventId: event!.id, fullName: "Mary Jackson", company: "Orbits Inc", identityKey: "mary jackson" } as never);
+  const page = {
+    schemaVersion: 1,
+    site: "linkedin",
+    adapterVersion: "smoke",
+    kind: "profile",
+    url: "https://www.linkedin.com/in/hedy-lamarr-smoke",
+    sourceUrl: "https://www.linkedin.com/in/hedy-lamarr-smoke",
+    capturedAt: new Date().toISOString(),
+    identity: { name: { value: "Hedy Lamarr" } },
+    text: { blob: "Hedy Lamarr, inventor at Frequency Labs" },
+    warnings: [],
+  } as never;
+  const tool = (name: string, args: Record<string, unknown>) => ORBIT_TOOLS.find((t) => t.name === name)!.run(USER, args as never, {} as never);
+  const chatReply = (content: string) =>
+    Response.json({
+      id: "c1", object: "chat.completion", created: 0, model: "gpt-4o-mini",
+      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+    });
 
   const cases: Case[] = [
     {
@@ -427,6 +475,173 @@ run(async () => {
     }
   );
 
+  cases.push(
+    {
+      name: "a photo the AI provider broke on",
+      service: providerDown,
+      call: () => ingestCaptureMedia({ files: [{ filename: "page.png", mimeType: "image/png", base64: PNG.split(",")[1]! }] }),
+      words: "OpenAI couldn’t answer that — try again in a moment",
+      place: "capture.photo-pages",
+      cause: /500/,
+    },
+    {
+      name: "recruiter drafts the AI provider broke on",
+      service: providerDown,
+      call: () => generateRecruiterDrafts([recruiter!.id], "set_up_chat"),
+      words: "None of the drafts came through — check your AI key in Settings",
+      place: "action.recruiter-messages.drafts",
+      cause: /500/,
+    },
+    {
+      name: "an event's page Orbit couldn't keep",
+      away: ["event_attendees"],
+      service: () =>
+        new Response(
+          `<html><head><title>Demo night</title><script type="application/ld+json">{"@context":"https://schema.org","@type":"Event","name":"Demo night","startDate":"2027-02-01T18:00:00Z","performer":[{"@type":"Person","name":"Katherine Johnson"}]}</script></head><body>Demo night</body></html>`,
+          { headers: { "content-type": "text/html" } }
+        ),
+      call: () => enrichEventFromUrl(event!.id, "https://93.184.216.34/demo-night"),
+      words: "Couldn’t read that event’s page",
+      place: "events.enrich",
+      cause: /event_attendees/,
+    },
+    {
+      name: "finding a guest on LinkedIn",
+      service: providerDown,
+      call: () => findAttendeeLinkedInAction(event!.id, guest!.id),
+      words: "Couldn’t find a verified LinkedIn profile",
+      read: "LinkedIn profile not found",
+      place: "events.linkedin-finder",
+      cause: /500/,
+    },
+    {
+      name: "finding every guest on LinkedIn, kept once and not once a guest",
+      service: providerDown,
+      call: () => batchFindRosterLinkedInsAction(event!.id),
+      words: "0",
+      read: "No additional LinkedIn profiles found",
+      place: "events.linkedin-finder.batch",
+      cause: /500/,
+      noCode: true,
+    },
+    {
+      name: "searching the web for a work history",
+      service: providerDown,
+      call: () => findContactWorkHistory(ada!.id),
+      words: "error",
+      read: "Couldn’t search for their work history — try again?",
+      place: "action.contacts.find-work-history",
+      cause: /500/,
+    },
+    {
+      name: "searching for people",
+      service: providerDown,
+      call: () => searchPeopleWithBrightDataAction({ query: "engineers in Chicago" }),
+      words: "People search failed. Try again in a minute.",
+      place: "outreach.people-search",
+      cause: /500/,
+    },
+    {
+      name: "a note the extension couldn't add",
+      refuse: ["interactions"],
+      call: () =>
+        saveContactFromExtension(USER, {
+          mode: "create",
+          page,
+          fields: { fullName: "Hedy Lamarr" },
+          note: { rawNotes: "Met at the demo night" },
+        } as never),
+      words: "The contact was saved, but the note could not be added.",
+      place: "extension.partial-save",
+      cause: /smoke refused/,
+      noCode: true,
+    },
+    {
+      name: "a profile the extension couldn't read",
+      service: providerDown,
+      call: () => parseProfileFields(USER, page),
+      words: "ai_error",
+      place: "extension.parse-profile",
+      reportedOnly: true,
+    },
+    {
+      name: "an agent adding a contact",
+      refuse: ["contacts"],
+      call: () => tool("create_contact", { fullName: "Dorothy Vaughan" }),
+      words: "Could not create contact.",
+      place: "tool.create-contact",
+      cause: /smoke refused/,
+      noCode: true,
+    },
+    {
+      name: "an agent scheduling a follow-up",
+      refuse: ["reminders"],
+      call: () => tool("schedule_follow_up", { contactId: ada!.id, days: 3 }),
+      words: "No such contact.",
+      place: "tool.schedule-follow-up",
+      reportedOnly: true,
+    },
+    {
+      name: "one draft missing from a batch",
+      service: (url, body) => (!/openai/.test(url) ? null : body.includes("Lost Prospect") ? providerDown(url) : chatReply(JSON.stringify({ subject: "Hello", body: "Hi there" }))),
+      call: async () => {
+        const drafts = await generateOutreachDraftsBatch(
+          USER,
+          ["Found Prospect", "Lost Prospect"].map((fullName) => ({ channel: "linkedin", tone: "professional", messageIntent: "Say hello", userGoals: [], prospect: { fullName } })) as never
+        );
+        return drafts.map((draft) => (draft ? "written" : "missing"));
+      },
+      words: "missing",
+      place: "outreach.drafts",
+      reportedOnly: true,
+    },
+    {
+      name: "a change of a stopped answer that couldn't be undone",
+      away: ["reminders"],
+      call: () =>
+        rollBackApplied(USER, [
+          { id: "x", kind: "write", status: "done", preview: "x", autoApplied: true, args: { tool: "create_meeting", input: {} }, undo: { tool: "remove_created_meeting", input: { reminderId: meeting!.id } } },
+        ] as never),
+      words: "0",
+      place: "chat.roll-back",
+      reportedOnly: true,
+    },
+    {
+      name: "looking yourself up while the AI is down",
+      service: providerDown,
+      call: async () => {
+        await db.update(userSettings).set({ firstName: "Ada", lastName: "Lovelace" }).where(eq(userSettings.userId, USER));
+        return lookUpSelfForUser(USER, "https://www.linkedin.com/in/ada-lovelace-smoke");
+      },
+      words: "unavailable",
+      place: "onboarding.self-lookup",
+      reportedOnly: true,
+    },
+    {
+      name: "searching for people in the background",
+      service: providerDown,
+      call: async () => {
+        await runCampaignDeepSearch(USER, campaign!.id);
+        return (await db.query.outreachCampaigns.findFirst({ where: eq(outreachCampaigns.id, campaign!.id) }))?.backgroundJob;
+      },
+      words: "Deep search found nobody: People search failed. Try again in a minute.",
+      place: "job.outreach.people-search",
+      reportedOnly: true,
+    },
+    {
+      name: "a campaign's search in the background",
+      call: async () => {
+        const started = await triggerCampaignBackgroundSearchAction(campaign!.id);
+        await db.execute(sql`create trigger smoke_refuse_t before update on outreach_campaigns for each row execute function smoke_refuse()`);
+        await afterwards().finally(() => db.execute(sql`drop trigger smoke_refuse_t on outreach_campaigns`));
+        return started;
+      },
+      words: "Searching in the background. You can keep working.",
+      place: "job.outreach.deep-search",
+      reportedOnly: true,
+    }
+  );
+
   const kept: ErrorToSave[] = [];
   setErrorSaver((e) => kept.push(e));
   await db.execute(sql`create or replace function smoke_refuse() returns trigger as $$ begin raise exception 'smoke refused'; end $$ language plpgsql`);
@@ -468,6 +683,10 @@ run(async () => {
     const reads = got.thrown === undefined && said.includes(JSON.stringify(c.words).slice(1, -1));
     t.check(`${c.name}: reads as before`, reads, reads ? "" : seen);
     const words = c.read ?? c.words;
+    if (c.quiet) {
+      t.check("...and no word of it anywhere", !logged && kept.length === 0, logged.slice(0, 300));
+      continue;
+    }
     if (c.reportedOnly) {
       const reported = kept.length === 0 && logged.includes(`[orbit:${c.place}]`);
       t.check("...and what broke is reported, not saved", reported, reported ? "" : seen + logged.slice(0, 300));
@@ -475,6 +694,7 @@ run(async () => {
     }
     const saved = c.place
       ? mine.length === 1 &&
+        kept.length === 1 &&
         Boolean(mine[0]!.words) &&
         (!words || mine[0]!.words === words) &&
         mine[0]!.fixable === Boolean(c.fixable) &&
@@ -496,5 +716,10 @@ run(async () => {
   t.check("a webhook address nobody answers for is said in words, not the resolver's", (typo.thrown as Error | undefined)?.message === "Host did not resolve", String(typo.thrown));
 
   setErrorSaver(null);
+  // The next smoke of a batch reads the same database.
+  for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
+  for (const table of [contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userSettings]) {
+    await db.delete(table).where(eq(table.userId, USER));
+  }
   t.done("silent failures");
 });

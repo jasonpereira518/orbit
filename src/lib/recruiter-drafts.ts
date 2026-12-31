@@ -174,8 +174,8 @@ ${input.variationHint ? `Vary phrasing from other drafts in this batch: ${input.
   return { subject: subject || `Note for ${input.recruiter.fullName}`, body };
 }
 
-/** `refusal`: what their AI provider refused with, when they can fix it; else null. */
-export type FailedRecruiterDraft = { error: string; refusal: unknown };
+/** `refusal`: what their AI provider refused with, when they can fix it; else null, and `fault` is what was thrown. */
+export type FailedRecruiterDraft = { error: string; refusal: unknown; fault?: unknown };
 
 /**
  * Draft for many recruiters at once with bounded concurrency.
@@ -211,7 +211,8 @@ export async function generateRecruiterDraftsBatch(
       } catch (err) {
         // One bad draft must not lose the rest of the batch.
         const error = err instanceof Error ? err.message : "Draft failed";
-        results[current] = { error, refusal: theirRefusal(err, error) };
+        const refusal = theirRefusal(err, error);
+        results[current] = { error, refusal, fault: refusal ? undefined : err };
       }
     }
   }

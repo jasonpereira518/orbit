@@ -54,7 +54,7 @@ import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { recheckGateState, verifyGateState } from "@/lib/work-history-gates";
 import { suggestFieldChange, updateContactForUser } from "@/lib/contact-writes";
 import { citedLinkedInUrl, corroborates, findableWithoutUrl } from "@/lib/profile-match";
-import { reportError } from "@/lib/report-error";
+import { reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { keepCitedMentions, radarPulseAllowed, storeMentions, MENTIONS_PER_CHECK, type Mention } from "@/lib/radar/pulse";
 
 /** A web-found history is re-researched at most this often on its own. */
@@ -387,6 +387,8 @@ export async function researchContactWorkHistory(
      * asked for is never gated.
      */
     gates?: Engines;
+    /** Hears what broke, instead of the report a background run makes. */
+    onError?: (err: unknown) => void;
   } = {},
 ): Promise<WorkHistoryOutcome> {
   const now = options.now ?? new Date();
@@ -401,6 +403,10 @@ export async function researchContactWorkHistory(
   } catch (err) {
     // The web-search budget refuses from inside the search (month spent, Orbit's day, paused).
     outcome = isRateLimitedError(err) ? "rate_limited" : "error";
+    if (outcome === "error") {
+      if (options.onError) options.onError(err);
+      else reportUnlessQuiet(err, { where: "job.work-history.research", userId, extra: { contactId } });
+    }
   }
 
   // Every outcome reschedules, whoever asked: a contact pulled from LinkedIn today is not

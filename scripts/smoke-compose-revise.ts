@@ -261,6 +261,11 @@ async function main() {
     check("a refused change says the text is as it was", no.value?.ok === false && no.value.message === REFUSED, no.value ?? said(no));
     const kept: ErrorToSave[] = [];
     setErrorSaver((e) => kept.push(e));
+    const garbled = await attempt({ purpose: "p" }, () => draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "warmer", ...now } }));
+    check("an answer nobody could read says the same, with a code for why",
+      garbled.value?.ok === false && garbled.value.message === REFUSED && !!garbled.value.ref && kept.length === 1 && kept[0]!.code === garbled.value.ref && kept[0]!.words === REFUSED,
+      [garbled.value ?? said(garbled), kept.length]);
+    kept.length = 0;
     const lost = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", revise: { how: "shorter", ...now }, reminderId: aboutMaya }));
     check("any other failure of a change says the same", lost.value?.ok === false && lost.value.message === REFUSED, lost.value ?? said(lost));
     const wrong = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", reminderId: aboutMaya }));

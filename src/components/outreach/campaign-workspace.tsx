@@ -280,7 +280,9 @@ export function CampaignWorkspace({
         }
         const result = res.value;
         if (result.total === 0) {
-          toast.message(result.message ?? "No matching people found");
+          const message = result.message ?? "No matching people found";
+          if (result.ref) toast.failure({ error: message, ref: result.ref });
+          else toast.message(message);
           return;
         }
         toast.success(

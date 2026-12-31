@@ -337,7 +337,12 @@ run(async () => {
   const saved: ErrorToSave[] = [];
   setErrorSaver((e) => saved.push(e));
   const blank = await generateRecruiterDrafts([recs[2].id], "set_up_chat");
-  check("a draft that came back empty is no refusal", !blank.ok && !blank.ref && saved.length === 0, JSON.stringify(blank));
+  check(
+    "a draft that came back empty is a fault, with a code beside the words, and nothing they can fix",
+    !blank.ok && !!blank.ref && saved.length === 1 && saved[0].code === blank.ref && !saved[0].fixable && saved[0].words === blank.error,
+    JSON.stringify([blank, saved.map((e) => cleanCause(e.err))])
+  );
+  saved.length = 0;
   keyRefused = true;
   const refused = await generateRecruiterDrafts([recs[0].id], "set_up_chat");
   keyRefused = false;

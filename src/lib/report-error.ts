@@ -260,10 +260,13 @@ export function reportedFailure(
   return { error: message, ref };
 }
 
-/** For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`. */
+/**
+ * For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`.
+ * Someone signed out and a thing that is gone are no faults, as in `reportedFailure`.
+ */
 export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
   return (err: unknown): T => {
-    reportError(err, { level: "warning", ...ctx });
+    if (!isNoFault(err)) reportError(err, { level: "warning", ...ctx });
     return fallback;
   };
 }
@@ -276,6 +279,7 @@ export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
  */
 export function reportUnlessQuiet(err: unknown, ctx: ReportContext): string | null {
   if (isWorded(err) || isNoFault(err)) return null;
-  if (isQuietFailureMessage(friendlyError(err, ""))) return null;
+  const message = friendlyError(err, "");
+  if (isQuietFailureMessage(message) && !aiProviderBroke(err, message)) return null;
   return reportError(err, { level: "warning", ...ctx });
 }

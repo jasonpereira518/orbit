@@ -1021,6 +1021,7 @@ async function transitions() {
     isUserFacingError(r.err) && /didn’t accept your API key/.test(r.err.message) && refusedBy(r.err) === "Error: Gemini 400 INVALID_ARGUMENT", refusedBy(r.err));
   r = await lastSent(() => normalizeCaptureInput(U.proNone, photo));
   check("…but not when the key was Orbit's", isUserFacingError(r.err) && r.err.message === MANAGED_PROVIDER_FAILURE_MESSAGE && r.err.cause === undefined, r.err);
+  check("…which is reported, and its code kept with the words", isUserFacingError(r.err) && /^[0-9a-f]{8}$/.test((r.err as { ref?: string | null }).ref ?? ""), r.err);
   respondWith = "model_missing";
   r = await lastSent(() => json(U.freeOwn));
   check("a model of theirs that is gone", refusedBy(r.err) === "Error: Gemini 404 NOT_FOUND", refusedBy(r.err));

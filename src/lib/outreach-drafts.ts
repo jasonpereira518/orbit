@@ -4,6 +4,7 @@ import { z } from "zod";
 import { completeJson } from "@/lib/ai";
 import { AI_INCOMPLETE_MESSAGE } from "@/lib/errors";
 import { classifyAiError } from "@/lib/errors";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { fenceUntrusted } from "@/lib/ai-security";
 import { guardDraftOutput } from "@/lib/draft-output";
@@ -276,5 +277,13 @@ export async function generateOutreachDraftsBatch(
   );
   await Promise.all(workers);
   if (inputs.length > 0 && firstError && results.every((r) => r === null)) throw firstError;
+  // The rest came through, so the campaign shows people without a message and no reason.
+  if (firstError) {
+    reportUnlessQuiet(firstError, {
+      where: "outreach.drafts",
+      userId,
+      extra: { missing: results.filter((r) => r === null).length, asked: inputs.length },
+    });
+  }
   return results;
 }
