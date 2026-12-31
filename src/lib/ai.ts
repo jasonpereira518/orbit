@@ -29,7 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
-import { reportError } from "@/lib/report-error";
+import { reportError, theirRefusal } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -1329,6 +1329,8 @@ export type PageTranscription = {
   ok: boolean;
   /** Why this page failed, when it did. Lets the caller report a cause, not a guess. */
   error?: string;
+  /** What their AI provider refused with, when `error` is something they can fix (`theirRefusal`). */
+  refusal?: unknown;
 };
 
 /**
@@ -1432,11 +1434,13 @@ export async function transcribeImagePages(
         // naming — a missing key, a provider-failure template, a timeout, offline — and
         // never a raw provider body. The empty fallback means "nothing more specific to
         // say", and the caller supplies the "couldn’t read it" copy itself.
+        const error = friendlyError(err, "") || undefined;
         results[i] = {
           pageNumber,
           text: "",
           ok: false,
-          error: friendlyError(err, "") || undefined,
+          error,
+          refusal: error && (theirRefusal(err, error) ?? undefined),
         };
       }
     }

@@ -556,7 +556,8 @@ export async function enrichPeopleFromLinkedIn(
       const text = await response.text();
       if (response.status === 403) {
         throw new UserFacingError(
-          "Apollo people enrichment isn’t on your current plan — upgrade at apollo.io or use a paid API key"
+          "Apollo people enrichment isn’t on your current plan — upgrade at apollo.io or use a paid API key",
+          { cause: new Error(`Apollo ${refusal(403, text)}`) }
         );
       }
       throw new Error(`LinkedIn refresh failed: ${refusal(response.status, text)}`);

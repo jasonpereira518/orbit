@@ -153,7 +153,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
     setWorking(true);
     const batchGroupId = newBatchId();
     const jobIds: string[] = [];
-    const failures: string[] = [];
+    const failures: { error: string; ref?: string | null }[] = [];
     let duplicates = 0;
     let i = 0;
     const worker = async () => {
@@ -161,11 +161,11 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
         const note = picked[i++];
         try {
           const res = await queueGranolaCapture({ noteId: note.id, batchGroupId });
-          if (!res.ok) failures.push(`${note.title}: ${res.error}`);
+          if (!res.ok) failures.push({ error: `${note.title}: ${res.error}`, ref: res.ref });
           else if (res.value.status === "duplicate" || !res.value.jobId) duplicates += 1;
           else jobIds.push(res.value.jobId);
         } catch (err) {
-          failures.push(`${note.title}: ${friendlyError(err, "couldn’t be read")}`);
+          failures.push({ error: `${note.title}: ${friendlyError(err, "couldn’t be read")}` });
         }
       }
     };
@@ -180,7 +180,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
     } else if (duplicates) {
       toast.info(duplicates === 1 ? "That note is already in Orbit" : "Those notes are already in Orbit");
     }
-    if (failures.length) toast.error(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
+    if (failures.length) toast.failure(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
     if (!failures.length) onClose();
   }
 

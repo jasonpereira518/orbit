@@ -6,7 +6,8 @@
  * each drifted a little: one forgot `Retry-After`, one returned `err.message` for a fault,
  * one answered a suspended account 401. This is that switch, once:
  *
- *   UserFacingError, ZodError            400  { error }            Orbit's words / the bad field
+ *   UserFacingError, ZodError            400  { error }            Orbit's words / the bad field;
+ *                                                                   + ref when a service refused
  *   CapReachedError                       429  { error }            + Retry-After when known
  *   RateLimitedError                      429  { error }            + Retry-After
  *   PaywallError                          403  { error }            the plan's own denial copy
@@ -28,7 +29,7 @@
  * runner, a separately bundled chunk) would fail an `instanceof`.
  */
 import { NextResponse } from "next/server";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, isUserFacingError } from "@/lib/errors";
 import { reportedFailure } from "@/lib/report-error";
 
 export type RouteErrorOptions = {
@@ -119,18 +120,16 @@ function json(status: number, body: Record<string, unknown>, retryAfterSec?: num
  */
 export function routeError(err: unknown, opts: RouteErrorOptions): NextResponse {
   const known = classifyRouteError(err);
+  const ctx = { where: opts.where, userId: opts.userId, extra: opts.extra };
   if (known) {
+    const ref = isUserFacingError(err) ? reportedFailure(err, opts.fallback, ctx).ref : null;
     return json(
       known.status,
-      { error: known.message, ...(known.param ? { param: known.param } : {}) },
+      { error: known.message, ...(known.param ? { param: known.param } : {}), ...(ref ? { ref } : {}) },
       known.retryAfterSec
     );
   }
-  const { error, ref } = reportedFailure(err, opts.fallback, {
-    where: opts.where,
-    userId: opts.userId,
-    extra: opts.extra,
-  });
+  const { error, ref } = reportedFailure(err, opts.fallback, ctx);
   return json(opts.faultStatus ?? 500, ref ? { error, ref } : { error });
 }
 

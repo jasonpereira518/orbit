@@ -118,6 +118,23 @@ describe("which button", () => {
     assert.equal(button({ words: "Couldn’t create that API key" })?.kind, "tell");
   });
 
+  it("offers the same with a code as without one", () => {
+    const failures: Problem[] = [
+      { words: AI_KEY_REJECTED_MESSAGE },
+      { words: "OpenAI says your account is out of credit — top up with them, then try again" },
+      { words: "That Gemini model isn’t available — pick another in Settings", retry },
+      { words: "Notion signed Orbit out — reconnect it" },
+      { words: "Notion signed Orbit out — reconnect it", fix: { label: "Reconnect Notion", onPress: () => {} } },
+      { words: "Couldn’t read that photo — try a clearer, better-lit shot", retry },
+      { words: "That file is gone or can’t be opened", report: false },
+    ];
+    for (const failure of failures) {
+      const { button: without } = createErrorCard({ ...failure, ref: null }).view();
+      assert.deepEqual(createErrorCard({ ...failure, ref: "a1b2c3d4" }).view().button, without, failure.words);
+    }
+    for (const { words } of failures.slice(0, 3)) assert.equal(button({ words, ref: "a1b2c3d4" })?.label, "Open AI settings");
+  });
+
   it("puts the caller’s own button first, and hands it the press", async () => {
     const events: unknown[] = [];
     const card = createErrorCard({

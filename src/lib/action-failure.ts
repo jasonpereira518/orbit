@@ -14,7 +14,8 @@ import { reportedFailure } from "@/lib/report-error";
  * failure came later; when auth itself was what failed it answers null.
  */
 
-async function currentUserId(): Promise<string | null> {
+/** Who is signed in, or null. For an action that finds out inside its `asActionResult`. */
+export async function currentUserId(): Promise<string | null> {
   try {
     return await requireUserId();
   } catch {

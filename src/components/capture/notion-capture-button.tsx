@@ -125,7 +125,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
     setWorking(true);
     const batchGroupId = newBatchId();
     const jobIds: string[] = [];
-    const failures: string[] = [];
+    const failures: { error: string; ref?: string | null }[] = [];
     let duplicates = 0;
     let i = 0;
     const worker = async () => {
@@ -133,11 +133,11 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
         const page = picked[i++];
         try {
           const res = await queueNotionPage({ pageId: page.id, batchGroupId });
-          if (!res.ok) failures.push(`${page.title}: ${res.error}`);
+          if (!res.ok) failures.push({ error: `${page.title}: ${res.error}`, ref: res.ref });
           else if (res.value.status === "duplicate") duplicates += 1;
           else jobIds.push(res.value.jobId);
         } catch (err) {
-          failures.push(`${page.title}: ${friendlyError(err, "couldn’t be read")}`);
+          failures.push({ error: `${page.title}: ${friendlyError(err, "couldn’t be read")}` });
         }
       }
     };
@@ -152,7 +152,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
     } else if (duplicates) {
       toast.info(duplicates === 1 ? "That page is already in Orbit" : "Those pages are already in Orbit");
     }
-    if (failures.length) toast.error(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
+    if (failures.length) toast.failure(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
     if (!failures.length) onClose();
   }
 

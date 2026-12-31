@@ -3,7 +3,7 @@ import { sameOriginGuard } from "@/lib/api/same-origin";
 import { NextResponse } from "next/server";
 import { MEETING_CHUNK_MAX_BYTES } from "@/lib/capture-limits";
 import { chunkFailureResponse } from "@/lib/meeting-chunk-errors";
-import { reportedFailure } from "@/lib/report-error";
+import { reportedFailure, theirRefusal } from "@/lib/report-error";
 import { ingestMeetingChunk } from "@/lib/meeting-sessions";
 import { requireMeetingsUser } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
@@ -102,7 +102,12 @@ export async function POST(request: Request, ctx: Params) {
     // empty balance or a model it does not have fail every later chunk identically.
     const refusal = chunkFailureResponse(err);
     if (refusal.status === 422) {
-      return NextResponse.json(refusal.body, { status: 422 });
+      // The recorder shows these words and stops, so what refused is saved under them.
+      const words = refusal.body.error;
+      const ref = theirRefusal(err, words)
+        ? reportedFailure(err, words, { where: "route.meeting-chunk", userId, extra: { sessionId: id } }).ref
+        : null;
+      return NextResponse.json(ref ? { ...refusal.body, ref } : refusal.body, { status: 422 });
     }
     // Anything else is retried by the recorder; report it so a failing provider is visible.
     const failure = reportedFailure(err, "Couldn’t transcribe that part of the meeting", {

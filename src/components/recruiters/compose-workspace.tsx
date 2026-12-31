@@ -182,7 +182,7 @@ export function ComposeWorkspace({
                     intent
                   );
                   if (!res.ok) {
-                    toast.error(res.error);
+                    toast.failure(res);
                     return;
                   }
                   const created = res.value;

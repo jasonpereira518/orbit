@@ -20,6 +20,7 @@ import {
 import { ReauthRequiredError } from "@/lib/errors";
 import { googleFetchWithRetry } from "@/lib/google-fetch";
 import { assertGraphUrl as assertGraphLink, GRAPH_API, graphFetchWithRetry } from "@/lib/graph-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import { DRIVE_MIME } from "@/lib/imports/drive-triage";
 import { readBodyCapped } from "@/lib/net-guard";
 
@@ -125,7 +126,9 @@ async function googleJson<T>(ctx: CloudCtx, url: string): Promise<T> {
     const body = await res.text().catch(() => "");
     if (/rateLimitExceeded|userRateLimitExceeded|quotaExceeded/i.test(body)) throw new DriveRateLimitedError();
     // A grant without drive.readonly: listing needs the cloud-notes permission.
-    throw new ReauthRequiredError("Google Drive needs permission to list your Docs — reconnect Google");
+    throw new ReauthRequiredError("Google Drive needs permission to list your Docs — reconnect Google", {
+      cause: new Error(`Google Drive ${refusal(403, body)}`),
+    });
   }
   if (res.status === 429) throw new DriveRateLimitedError();
   if (res.status === 400) {
@@ -176,9 +179,13 @@ async function graphResponse(ctx: CloudCtx, url: string): Promise<Response> {
     headers: { authorization: `Bearer ${ctx.token}` },
   });
   if (res.status === 401) throw new ReauthRequiredError("OneDrive refused Orbit’s access — reconnect Microsoft");
-  if (res.status === 403) throw new ReauthRequiredError("OneDrive needs permission to read your files — reconnect Microsoft");
+  if (res.status === 403) {
+    throw new ReauthRequiredError("OneDrive needs permission to read your files — reconnect Microsoft", {
+      cause: new Error(`OneDrive ${refusal(403, await res.text().catch(() => ""))}`),
+    });
+  }
   if (res.status === 429) throw new DriveRateLimitedError();
-  if (res.status === 404) throw new DriveFileUnavailableError();
+  if (res.status === 404) throw new DriveFileUnavailableError(`OneDrive ${refusal(404, await res.text().catch(() => ""))}`);
   // Only a delta link answers 410: the token has expired and Graph wants a fresh delta.
   if (res.status === 410) throw new CloudCursorExpiredError("microsoft");
   if (!res.ok) throw new Error(`OneDrive returned ${res.status}`);

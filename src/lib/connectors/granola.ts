@@ -23,7 +23,7 @@ import {
   startAuthorization,
   type OAuthServerInfo,
 } from "@modelcontextprotocol/sdk/client/auth.js";
-import { InvalidClientError, InvalidGrantError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
+import { InvalidClientError, InvalidGrantError, OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { getDb } from "@/db";
@@ -79,18 +79,33 @@ const REFRESH_MARGIN_MS = 2 * 60_000;
 const GRANOLA_SYNC_EVERY_MS = 20 * 60_000;
 
 export class GranolaReauthError extends Error {
-  constructor(message = "Granola signed Orbit out — reconnect it from Settings") {
-    super(message);
+  constructor(message = "Granola signed Orbit out — reconnect it from Settings", options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "GranolaReauthError";
   }
 }
+
+/** What the sign-in library threw. Its message is what Granola answered, so only the code is kept. */
+function signInError(err: unknown): unknown {
+  if (err instanceof OAuthError) {
+    const status = /^HTTP \d{3}/.exec(err.message)?.[0];
+    return new Error(`Granola sign-in refused (code ${err.errorCode}${status ? `, ${status}` : ""})`);
+  }
+  // An answer that isn't what it should be, quoted back.
+  if (err instanceof Error && /^SyntaxError$|ZodError$/.test(err.name)) return new Error(`Granola sign-in answer unreadable (${err.name})`);
+  return err;
+}
+const signInStep = <T>(step: Promise<T>): Promise<T> =>
+  step.catch((err) => {
+    throw signInError(err);
+  });
 
 let serverInfo: Promise<OAuthServerInfo> | null = null;
 function granolaServer(): Promise<OAuthServerInfo> {
   // Cached per instance; a failed discovery is retried next time rather than cached.
   serverInfo ??= discoverOAuthServerInfo(GRANOLA_MCP_URL).catch((err) => {
     serverInfo = null;
-    throw err;
+    throw signInError(err);
   });
   return serverInfo;
 }
@@ -102,17 +117,19 @@ const expiresAt = (t: OAuthTokens) => (t.expires_in ? new Date(Date.now() + t.ex
 export async function startGranolaAuthorization(redirectUri: string, state: string) {
   const info = await granolaServer();
   const metadata = info.authorizationServerMetadata;
-  const client = await registerClient(info.authorizationServerUrl, {
-    metadata,
-    clientMetadata: {
-      client_name: "Orbit",
-      redirect_uris: [redirectUri],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: "none",
-      scope: SCOPE,
-    },
-  });
+  const client = await signInStep(
+    registerClient(info.authorizationServerUrl, {
+      metadata,
+      clientMetadata: {
+        client_name: "Orbit",
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+        scope: SCOPE,
+      },
+    }),
+  );
   const { authorizationUrl, codeVerifier } = await startAuthorization(info.authorizationServerUrl, {
     metadata,
     clientInformation: client,
@@ -132,14 +149,16 @@ export async function finishGranolaAuthorization(input: {
   redirectUri: string;
 }) {
   const info = await granolaServer();
-  const tokens = await exchangeAuthorization(info.authorizationServerUrl, {
-    metadata: info.authorizationServerMetadata,
-    clientInformation: { client_id: input.clientId },
-    authorizationCode: input.code,
-    codeVerifier: input.codeVerifier,
-    redirectUri: input.redirectUri,
-    resource: resource(),
-  });
+  const tokens = await signInStep(
+    exchangeAuthorization(info.authorizationServerUrl, {
+      metadata: info.authorizationServerMetadata,
+      clientInformation: { client_id: input.clientId },
+      authorizationCode: input.code,
+      codeVerifier: input.codeVerifier,
+      redirectUri: input.redirectUri,
+      resource: resource(),
+    }),
+  );
   const xml = await withGranola(tokens.access_token, (call) => call("list_meetings", { limit: 1 }));
   return {
     accessToken: tokens.access_token,
@@ -167,10 +186,11 @@ async function withGranola<T>(accessToken: string, fn: (call: CallTool) => Promi
       return text;
     });
   } catch (err) {
-    if (err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403)) throw new GranolaReauthError();
+    if (!(err instanceof StreamableHTTPError || err instanceof McpError)) throw err;
     // Their message is what Granola answered, which can name a meeting.
-    if (err instanceof StreamableHTTPError || err instanceof McpError) throw new Error(`Granola call failed (code ${err.code})`);
-    throw err;
+    const refused = new Error(`Granola call failed (code ${err.code})`);
+    const signedOut = err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403);
+    throw signedOut ? new GranolaReauthError(undefined, { cause: refused }) : refused;
   } finally {
     await client.close().catch(() => {});
   }
@@ -197,8 +217,9 @@ async function freshAccessToken(conn: NonNullable<Awaited<ReturnType<typeof load
     });
     return tokens.access_token;
   } catch (err) {
-    if (err instanceof InvalidGrantError || err instanceof InvalidClientError) throw new GranolaReauthError();
-    throw err;
+    const cause = signInError(err);
+    if (err instanceof InvalidGrantError || err instanceof InvalidClientError) throw new GranolaReauthError(undefined, { cause });
+    throw cause;
   }
 }
 

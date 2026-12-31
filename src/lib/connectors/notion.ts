@@ -25,8 +25,8 @@ const MAX_RETRY_AFTER_MS = 10_000;
 
 /** The grant is gone (revoked, expired refresh, page access removed): only reconnecting helps. */
 export class NotionReauthError extends Error {
-  constructor(message = "Reconnect Notion") {
-    super(message);
+  constructor(message = "Reconnect Notion", options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "NotionReauthError";
   }
 }
@@ -65,10 +65,10 @@ export async function notionRequest<T>(
       await sleep(Math.min(MAX_RETRY_AFTER_MS, (Number.isFinite(seconds) ? seconds : 1) * 1000));
       continue;
     }
-    if (res.status === 401) throw new NotionReauthError();
     if (!res.ok) {
       const body = await res.text().catch(() => "");
-      throw new NotionApiError(`Notion returned ${refusal(res.status, body)}`, res.status);
+      const refused = new NotionApiError(`Notion returned ${refusal(res.status, body)}`, res.status);
+      throw res.status === 401 ? new NotionReauthError(undefined, { cause: refused }) : refused;
     }
     return (await res.json().catch(() => ({}))) as T;
   }

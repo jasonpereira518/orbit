@@ -476,7 +476,7 @@ export async function getValidAccessToken(
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
       await markNeedsReauth(userId);
-      throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED);
+      throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED, { cause: err });
     }
     throw err;
   }

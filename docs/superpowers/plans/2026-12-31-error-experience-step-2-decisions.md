@@ -65,3 +65,17 @@ Where a reply came out, the status and up to three of the provider's own codes s
 - **A rate limit or a refusal in plain words that nothing caught is saved,** though a caught one isn't. The person doesn't get its words then, only a general line.
 - **The check after a checkout (`action.billing.confirm-checkout`) has no words.** The page says nothing when it goes wrong.
 - **When Google or Outlook doesn't list the calendars,** the action throws, and in production the browser only gets a code. The thrown error now carries the real one as its cause, so that code leads to it. The values of a failed database statement are taken out first, because Next logs the cause too.
+
+## Errors people can fix
+- **The cause decides.** A `UserFacingError` with a `cause` was a refusal from outside: a connected service, an AI provider, a file. It is saved as fixable and its code comes back beside the words. Without one it is Orbit's own check, and nothing about its answer changes. One rule, so there is no list of messages to keep.
+- **The cause is what is saved, not the error around it.** The words have their own column, and the same refusal behind two wordings is still the same refusal.
+- **A cause names the service, the status and a short code,** never a sentence, which can quote a note. For an AI provider `aiRefusal` makes it. Gemini puts its code only inside the JSON that is its message, so it is picked out there by its shape. For the other services it is `refusal`, as before.
+- **They don't go to Sentry or the log.** That goes for a sign-in that ended (`ReauthRequiredError`) and for an AI balance or model too, which used to be reported as errors or warnings.
+- **A background job is as it was.** Nothing is saved under a `job.` place, and an empty balance there is still a warning with a code, because the code is what gives the capture its card with "Open AI settings".
+- **A capture that failed for something the person can fix is stored without its code.** The capture page shows a stored code as Orbit's own fault. The code still goes back in the answer.
+- **A model that is missing on Orbit's own key is Orbit's fault.** The person didn't pick it and can't change it, though the words say so. `runOnGrant` marks the error, and it is reported as before.
+- **`errors.ts` saves through `hook.ts` directly.** Browsers load `errors.ts`, and `hook.ts` imports nothing, so nothing of the server comes along. In a browser there is no saver.
+- **`asActionResult` is told the action and the account only where a service can refuse.** Elsewhere there is nothing to save.
+- **The scan of a drive in the background saves nothing.** The same code runs when a person picks the files, and only that call says where it is.
+- **Photos with no text in them count as a file that can't be read.** When a page failed for a reason that has no words of its own, there is no cause, because that isn't the photo's fault.
+- **Granola's sign-in keeps only the code,** like its tool calls. The library puts Granola's whole answer in the message.

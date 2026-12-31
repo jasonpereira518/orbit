@@ -77,7 +77,7 @@ import {
 import { asActionResult, classifyAiError, UserFacingError } from "@/lib/errors";
 import { logMessageOutcomeForUser, updateOutreachDraftForUser } from "@/lib/outreach-writes";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { actionFailure } from "@/lib/action-failure";
+import { actionFailure, currentUserId } from "@/lib/action-failure";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import {
@@ -1461,7 +1461,7 @@ export async function generateDueFollowUps(campaignId: string) {
  * sample prospect" is exactly the sentence the person needs to read.
  */
 export async function sendOutreachMessageAction(messageId: string) {
-  return asActionResult(() => sendOutreachMessageNow(messageId));
+  return asActionResult(() => sendOutreachMessageNow(messageId), "outreach.send", await currentUserId());
 }
 
 /**

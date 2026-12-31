@@ -105,7 +105,7 @@ export function DriveCaptureButton({
       const batchGroupId = newBatchId();
       const jobIds: string[] = [];
       const duplicates: string[] = [];
-      const failures: string[] = [];
+      const failures: { error: string; ref?: string | null }[] = [];
       let next = 0;
       let done = 0;
       setProgress({ done: 0, total: picked.length });
@@ -115,11 +115,11 @@ export function DriveCaptureButton({
           const file = picked[next++];
           try {
             const res = await queueDriveCapture({ file, batchGroupId });
-            if (!res.ok) failures.push(`${file.name}: ${res.error}`);
+            if (!res.ok) failures.push({ error: `${file.name}: ${res.error}`, ref: res.ref });
             else if (res.value.status === "duplicate") duplicates.push(file.name);
             else jobIds.push(res.value.jobId);
           } catch (err) {
-            failures.push(`${file.name}: ${friendlyError(err, "couldn’t be read")}`);
+            failures.push({ error: `${file.name}: ${friendlyError(err, "couldn’t be read")}` });
           }
           done += 1;
           setProgress({ done, total: picked.length });
@@ -141,8 +141,8 @@ export function DriveCaptureButton({
         );
       }
       if (failures.length) {
-        toast.error(failures.length === 1 ? failures[0] : `${failures.length} docs couldn’t be read`, {
-          description: failures.length > 1 ? failures.slice(0, 3).join(" · ") : undefined,
+        toast.failure(failures.length === 1 ? failures[0] : { error: `${failures.length} docs couldn’t be read` }, {
+          description: failures.length > 1 ? failures.slice(0, 3).map((f) => f.error).join(" · ") : undefined,
         });
       }
     } catch (err) {

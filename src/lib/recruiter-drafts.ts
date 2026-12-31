@@ -5,6 +5,7 @@ import { completeJson, parseAiJson } from "@/lib/ai";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
 import { guardDraftOutput } from "@/lib/draft-output";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
+import { theirRefusal } from "@/lib/report-error";
 import { renderWritingPreferences } from "@/lib/writing-instructions";
 import { FALLBACK_VOICE, draftWithFormat, formatRules } from "@/lib/message-format";
 import { freeWindows } from "@/lib/calendar-free-windows";
@@ -173,6 +174,9 @@ ${input.variationHint ? `Vary phrasing from other drafts in this batch: ${input.
   return { subject: subject || `Note for ${input.recruiter.fullName}`, body };
 }
 
+/** `refusal`: what their AI provider refused with, when they can fix it; else null. */
+export type FailedRecruiterDraft = { error: string; refusal: unknown };
+
 /**
  * Draft for many recruiters at once with bounded concurrency.
  *
@@ -184,8 +188,8 @@ export async function generateRecruiterDraftsBatch(
   userId: string,
   inputs: RecruiterDraftInput[],
   concurrency = 4
-): Promise<Array<GeneratedRecruiterDraft | { error: string }>> {
-  const results: Array<GeneratedRecruiterDraft | { error: string }> = new Array(
+): Promise<Array<GeneratedRecruiterDraft | FailedRecruiterDraft>> {
+  const results: Array<GeneratedRecruiterDraft | FailedRecruiterDraft> = new Array(
     inputs.length
   );
   // One calendar read for the whole batch, not one per recruiter.
@@ -206,9 +210,8 @@ export async function generateRecruiterDraftsBatch(
         results[current] = await generateRecruiterDraft(userId, input);
       } catch (err) {
         // One bad draft must not lose the rest of the batch.
-        results[current] = {
-          error: err instanceof Error ? err.message : "Draft failed",
-        };
+        const error = err instanceof Error ? err.message : "Draft failed";
+        results[current] = { error, refusal: theirRefusal(err, error) };
       }
     }
   }

@@ -226,7 +226,7 @@ export function ContactForm({
       });
       if (!result.ok) {
         lastLookupUrl.current = "";
-        toast.error(result.error);
+        toast.failure(result);
         return;
       }
       const profile = result.value;

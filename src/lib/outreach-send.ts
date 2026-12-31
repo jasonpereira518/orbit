@@ -3,7 +3,7 @@ import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { outreachFromAddress } from "@/lib/outreach-sender";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { type Plan } from "@/lib/plans/plan-config";
-import { SMS_OPTED_OUT_MESSAGE, isTwilioOptOut } from "@/lib/twilio-errors";
+import { SMS_OPTED_OUT_MESSAGE, TWILIO_OPTED_OUT, isTwilioOptOut } from "@/lib/twilio-errors";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -374,7 +374,8 @@ export async function sendOutreachMessage(input: {
     });
   } catch (err) {
     // The footer's promise, kept by Twilio: a STOP'd number is final, not "try again".
-    if (isTwilioOptOut(err)) throw new UserFacingError(SMS_OPTED_OUT_MESSAGE);
+    // Only the code goes with it: Twilio's sentence can hold the number.
+    if (isTwilioOptOut(err)) throw new UserFacingError(SMS_OPTED_OUT_MESSAGE, { cause: new Error(`Twilio refused the text: code ${TWILIO_OPTED_OUT}`) });
     throw err;
   }
 

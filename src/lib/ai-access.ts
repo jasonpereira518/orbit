@@ -573,7 +573,12 @@ export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>
   } catch (err) {
     if (grant.source !== "managed") throw err;
     const kind = classifyAiError(err);
-    if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") throw err;
+    if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") {
+      // Orbit picked this model. The words tell the person to pick another, but it isn't theirs
+      // to fix, so it is still reported as a fault (`theirRefusal` in `report-error.ts`).
+      if (kind === "model_unavailable" && err instanceof Error) Object.assign(err, { onOrbitsKey: true });
+      throw err;
+    }
     // Off Vercel (a localhost demo account) the "managed" key is the developer's own. Its
     // failures keep the managed copy but must not reach the shared DB, where a dry dev key
     // would pull Orbit's real provider out of production for two hours.

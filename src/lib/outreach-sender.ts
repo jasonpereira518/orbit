@@ -67,10 +67,10 @@ export async function outreachFromAddress(input: {
     let domains: ResendDomain[];
     try {
       domains = await (input.listDomains ?? listResendDomainsWithSdk)(input.apiKey);
-    } catch {
+    } catch (err) {
       // Same answer as "none verified": whatever went wrong, Orbit's domain is not an
       // option on this key, and the fix the person can make is in their Resend account.
-      throw new UserFacingError(NO_VERIFIED_DOMAIN_MESSAGE);
+      throw new UserFacingError(NO_VERIFIED_DOMAIN_MESSAGE, { cause: err });
     }
     const verified = domains.find((d) => d.status === "verified");
     if (!verified) throw new UserFacingError(NO_VERIFIED_DOMAIN_MESSAGE);

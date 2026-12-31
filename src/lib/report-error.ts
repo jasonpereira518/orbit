@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import { redactDbError } from "@/lib/db-error-redact";
 import {
   DATABASE_OUTAGE_DIGEST,
+  aiRefusal,
   friendlyError,
+  isAiRefusal,
   isQuietFailureMessage,
   isUserFacingError,
+  refusalBehind,
 } from "@/lib/errors";
 import { scrubDeep } from "@/lib/sentry-scrub";
-import { saveError } from "@/lib/user-errors/hook";
+import { saveError, saveRefusal } from "@/lib/user-errors/hook";
 
 /**
  * Where a CAUGHT error goes.
@@ -171,12 +174,28 @@ export function reportError(err: unknown, ctx: ReportContext): string {
 }
 
 /**
+ * What refused, when the person who read `words` can fix it themselves, or null: a service or a
+ * file behind a `UserFacingError`, a sign-in that ended, or their AI provider refusing the key, the
+ * balance or the model. On Orbit's own key a missing model is Orbit's fault, whatever the words say.
+ */
+export function theirRefusal(err: unknown, words: string): unknown {
+  if (isUserFacingError(err)) return refusalBehind(err);
+  if (!(err instanceof Error)) return isAiRefusal(words) ? aiRefusal(err, "AI provider") : null;
+  if (err.name === "ReauthRequiredError") return err;
+  if (!isAiRefusal(words) || (err as { onOrbitsKey?: boolean }).onOrbitsKey) return null;
+  // With other words than its own it is the provider's error as it came, which can quote a note.
+  return err.message === words ? (err.cause ?? err) : aiRefusal(err, "AI provider");
+}
+
+/**
  * The message for a catch block that returns a failure as data.
  *
- * - A `UserFacingError` is Orbit's own words about something the person did: shown as is,
+ * - What the person can fix themselves (`theirRefusal`) is saved and gets a code, and isn't
+ *   reported: it is no fault. A background job's goes on as below, since nobody is reading.
+ * - Any other `UserFacingError` is Orbit's own words about something the person did: shown as is,
  *   not reported. One thrown after its cause was reported keeps that report's code.
- * - A failure the person fixes themselves (no key, a refused key, a rate limit, offline):
- *   shown as is, not reported.
+ * - What needs no look from Orbit (no key, a rate limit, offline, out of credits) is shown as is,
+ *   not reported.
  * - Anything else is a fault: reported, and its reference comes back in `ref`, not in the words.
  */
 export function reportedFailure(
@@ -184,10 +203,13 @@ export function reportedFailure(
   fallback: string,
   ctx: ReportContext
 ): { error: string; ref: string | null } {
-  if (isUserFacingError(err) || isRateLimit(err)) {
-    return { error: (err as Error).message, ref: (err as { ref?: string | null }).ref ?? null };
+  const worded = isUserFacingError(err) || isRateLimit(err);
+  const message = worded ? (err as Error).message : friendlyError(markDatabaseOutage(err), fallback);
+  const refusal = ctx.where.startsWith("job.") ? null : theirRefusal(err, message);
+  if (refusal) {
+    return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message }) };
   }
-  const message = friendlyError(markDatabaseOutage(err), fallback);
+  if (worded) return { error: message, ref: (err as { ref?: string | null }).ref ?? null };
   if (isQuietFailureMessage(message)) return { error: message, ref: null };
   const level = ctx.level ?? (message === fallback ? "error" : "warning");
   const ref = reportError(err, { ...ctx, level, words: message });

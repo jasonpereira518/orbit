@@ -78,7 +78,7 @@ export async function queueDriveCapture(rawInput: {
     });
     if (outcome.status === "queued") after(() => runCaptureJobById(outcome.jobId).catch(() => null));
     return outcome;
-  });
+  }, "capture-drive.queue", userId);
 }
 
 /** Export the doc as text, with every way Google says no worded for the person. */
@@ -88,14 +88,14 @@ async function readDoc(userId: string, fileId: string): Promise<string> {
     return await exportDriveFileText(token, fileId);
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
-      throw new UserFacingError("Google needs you to reconnect before Orbit can read that — try Drive again");
+      throw new UserFacingError("Google needs you to reconnect before Orbit can read that — try Drive again", { cause: err });
     }
     if (err instanceof DriveFileTooLargeError) throw new UserFacingError("That doc is too long to read in one go");
     if (err instanceof DriveNotAuthorizedError) {
-      throw new UserFacingError("Orbit wasn’t given access to that file — pick it again from Drive");
+      throw new UserFacingError("Orbit wasn’t given access to that file — pick it again from Drive", { cause: err });
     }
     if (err instanceof DriveRateLimitedError) throw new UserFacingError("Google asked Orbit to slow down — try again in a minute");
-    if (err instanceof DriveFileUnavailableError) throw new UserFacingError("That file is gone or can’t be opened");
+    if (err instanceof DriveFileUnavailableError) throw new UserFacingError("That file is gone or can’t be opened", { cause: err });
     throw err;
   }
 }

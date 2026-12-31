@@ -85,7 +85,7 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
   const batchGroupId = newBatchId();
   let queued = 0;
   let duplicates = 0;
-  const failures: string[] = [];
+  const failures: { error: string; ref?: string | null }[] = [];
   for (const provider of ["google", "microsoft"] as const) {
     const files = picked.filter((p) => p.provider === provider);
     if (!files.length) continue;
@@ -95,12 +95,12 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
       files: files.map((f) => ({ id: f.id, name: f.name, webUrl: f.webUrl, modifiedTime: f.modifiedTime })),
     });
     if (!res.ok) {
-      failures.push(res.error);
+      failures.push(res);
       continue;
     }
     queued += res.value.queued.length;
     duplicates += res.value.duplicates.length;
-    failures.push(...res.value.failed.map((f) => `${f.name}: ${f.message}`));
+    failures.push(...res.value.failed.map((f) => ({ error: `${f.name}: ${f.message}`, ref: f.ref })));
   }
   if (queued) {
     toast.success(queued === 1 ? "Reading 1 doc" : `Reading ${queued} docs`, {
@@ -110,8 +110,8 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
     toast.info(duplicates === 1 ? "That doc was already captured" : `Those ${duplicates} docs were already captured`);
   }
   if (failures.length) {
-    toast.error(failures.length === 1 ? failures[0] : `${failures.length} docs couldn’t be read`, {
-      description: failures.length > 1 ? failures.slice(0, 3).join(" · ") : undefined,
+    toast.failure(failures.length === 1 ? failures[0] : { error: `${failures.length} docs couldn’t be read` }, {
+      description: failures.length > 1 ? failures.slice(0, 3).map((f) => f.error).join(" · ") : undefined,
     });
   }
   return queued;
@@ -292,7 +292,7 @@ export function CloudNotesPicker({
       if (res.ok) {
         setFiles((prev) => [...(prev ?? []), ...res.value.files]);
         setNext(res.value.next);
-      } else toast.error(res.error);
+      } else toast.failure(res);
     });
   }
 

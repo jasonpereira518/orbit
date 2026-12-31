@@ -12,6 +12,7 @@
  */
 import { ReauthRequiredError } from "@/lib/errors";
 import { CAPTURE_INPUT_MAX_CHARS } from "@/lib/capture/limits";
+import { refusal } from "@/lib/http/parse-response";
 import { readBodyCapped } from "@/lib/net-guard";
 
 const DRIVE_API = "https://www.googleapis.com/drive/v3";
@@ -21,8 +22,9 @@ export const DRIVE_EXPORT_MAX_CHARS = CAPTURE_INPUT_MAX_CHARS;
 export const DRIVE_EXPORT_TIMEOUT_MS = 30_000;
 
 export class DriveFileUnavailableError extends Error {
-  constructor() {
-    super("Drive file unavailable");
+  /** `said`: the status and codes it was refused with (`refusal`). */
+  constructor(said?: string) {
+    super(said ? `Drive file unavailable: ${said}` : "Drive file unavailable");
     this.name = "DriveFileUnavailableError";
   }
 }
@@ -36,8 +38,8 @@ export class DriveFileTooLargeError extends Error {
 
 /** Google refused this file for this client — the pick didn't grant it (another account?). */
 export class DriveNotAuthorizedError extends Error {
-  constructor() {
-    super("Drive file not authorized for this app");
+  constructor(said?: string) {
+    super(said ? `Drive file not authorized for this app: ${said}` : "Drive file not authorized for this app");
     this.name = "DriveNotAuthorizedError";
   }
 }
@@ -87,13 +89,14 @@ export async function exportDriveFileText(
   }
   if (res.status === 429) throw new DriveRateLimitedError();
   if (res.status === 403) {
-    const reasons = driveErrorReasons(await res.text().catch(() => ""));
+    const body = await res.text().catch(() => "");
+    const reasons = driveErrorReasons(body);
     if (reasons.includes("exportSizeLimitExceeded")) throw new DriveFileTooLargeError();
     if (reasons.some((r) => RATE_LIMIT_REASONS.has(r))) throw new DriveRateLimitedError();
-    if (reasons.some((r) => NOT_AUTHORIZED_REASONS.has(r))) throw new DriveNotAuthorizedError();
-    throw new DriveFileUnavailableError();
+    if (reasons.some((r) => NOT_AUTHORIZED_REASONS.has(r))) throw new DriveNotAuthorizedError(refusal(403, body));
+    throw new DriveFileUnavailableError(refusal(403, body));
   }
-  if (res.status === 404) throw new DriveFileUnavailableError();
+  if (res.status === 404) throw new DriveFileUnavailableError(refusal(404, await res.text().catch(() => "")));
   if (!res.ok) throw new Error(`Drive export returned ${res.status}`);
 
   // UTF-8 is at most 4 bytes a character, so anything past this is over the character cap anyway.

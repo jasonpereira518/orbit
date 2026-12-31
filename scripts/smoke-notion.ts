@@ -45,7 +45,7 @@ async function main() {
   await t.rejects(
     "a 401 means reconnect",
     () => notionRequest("tok", "/x", {}, (async () => new Response("{}", { status: 401 })) as unknown as typeof fetch),
-    (e) => e instanceof NotionReauthError
+    (e) => e instanceof NotionReauthError && e.message === "Reconnect Notion" && (e.cause as Error).message === "Notion returned 401"
   );
   await t.rejects(
     "a second 429 is not waited out again",

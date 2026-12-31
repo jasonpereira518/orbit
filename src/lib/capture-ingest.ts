@@ -481,16 +481,20 @@ export async function normalizeCaptureInput(
     // retake the photo forever. Only when the model came back successfully but empty is
     // "could not be read" actually true.
     if (!succeeded) {
-      const cause = pages.find((page) => page.error)?.error;
+      const failed = pages.find((page) => page.error);
+      // A page that failed for a reason nobody worded is not a photo with nothing in it.
+      const blank = pages.every((page) => page.ok);
+      const refusal = blank ? new Error(`No text found in ${images.length} of ${images.length} pages`) : failed?.refusal;
       // A UserFacingError, not a plain Error: `ingestCaptureMedia` returns
       // `friendlyError(err, …)`, which flattens anything else to its generic file copy —
-      // and this copy says something more useful than that. `cause` is already safe to
+      // and this copy says something more useful than that. `failed.error` is already safe to
       // show: it only ever holds what `friendlyError` chose to pass (see transcribeImagePages).
       throw new UserFacingError(
-        cause ??
+        failed?.error ??
           (images.length === 1
             ? "Couldn’t read that photo — try a clearer, better-lit shot"
-            : "Couldn’t read any of those photos — try clearer, better-lit shots")
+            : "Couldn’t read any of those photos — try clearer, better-lit shots"),
+        refusal ? { cause: refusal } : {}
       );
     }
 

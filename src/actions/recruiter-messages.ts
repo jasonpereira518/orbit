@@ -26,6 +26,7 @@ import {
 } from "@/lib/recruiter-drafts";
 import { RECRUITER_BATCH_LIMIT, type RecruiterDraft, type SendDraftsResult } from "@/lib/recruiter-message-types";
 import { pooledIdsForViewer, resolveRecruiterPii } from "@/lib/recruiters";
+import { currentUserId } from "@/lib/action-failure";
 import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { sleep } from "@/lib/async";
@@ -186,12 +187,13 @@ export async function generateRecruiterDrafts(
     }
 
     if (created.length === 0) {
-      throw new UserFacingError("None of the drafts came through — check your AI key in Settings");
+      const refusal = drafts.flatMap((draft) => ("error" in draft && draft.refusal ? [draft.refusal] : []))[0];
+      throw new UserFacingError("None of the drafts came through — check your AI key in Settings", refusal ? { cause: refusal } : {});
     }
 
     revalidatePath("/recruiters/compose");
     return created;
-  });
+  }, "recruiter-messages.generate", await currentUserId());
 }
 
 export async function listRecruiterDrafts(): Promise<RecruiterDraft[]> {

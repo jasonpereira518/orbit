@@ -19,8 +19,9 @@ delete process.env.CLERK_SECRET_KEY;
 (process.env as Record<string, string>).NODE_ENV = "development";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { captureJobs } from "../src/db/schema";
+import { captureJobs, meetingSessions, userSettings } from "../src/db/schema";
 import { POST } from "../src/app/api/capture/jobs/route";
+import { POST as POST_CHUNK } from "../src/app/api/capture/meetings/[id]/chunks/route";
 import {
   CAPTURE_BASE64_REQUEST_FILE_BYTES,
   CAPTURE_REQUEST_FILE_BYTES,
@@ -29,6 +30,11 @@ import {
 import { uploadCaptureMedia } from "../src/lib/capture/ingest-client";
 import { base64DecodedBytes, planUploadBatches } from "../src/lib/capture/upload-batches";
 import { ABANDONED_INGEST_MS, createCaptureJob, getCaptureJobRow, resumeStalledCaptureJobs } from "../src/lib/capture-jobs";
+import { encrypt } from "../src/lib/crypto";
+import { createMeetingSessionRow } from "../src/lib/meeting-sessions";
+import { cleanCause } from "../src/lib/user-errors/clean";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
+import { ensureUserSettings } from "../src/lib/user-settings";
 
 const USER = "demo-user";
 const MB = 1024 * 1024;
@@ -140,6 +146,40 @@ async function main() {
   check("a failed upload keeps its code beside the words", !broke.ok && broke.error === "Couldn’t read that file" && broke.ref === "a1b2c3d4", JSON.stringify(broke));
   const refused = await answer({ error: "Add your AI API key in Settings to use this", ref: null });
   check("and a refusal has none", !refused.ok && refused.ref === null, JSON.stringify(refused));
+
+  console.log("a key the AI provider refuses");
+  await ensureUserSettings(USER);
+  await db.update(userSettings).set({ geminiApiKeyEncrypted: encrypt("ada-test-key") }).where(eq(userSettings.userId, USER));
+  const saved: ErrorToSave[] = [];
+  setErrorSaver((e) => saved.push(e));
+  globalThis.fetch = (async () =>
+    Response.json({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, { status: 400 })) as typeof fetch;
+  const photo = new FormData();
+  photo.set("sourceKind", "messy");
+  photo.append("files", new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], "page.jpg", { type: "image/jpeg" }));
+  const unread = (await (await post(photo)).json()) as { error?: string; ref?: string | null; jobId: string };
+  const kept = (await getCaptureJobRow(USER, unread.jobId))?.error;
+  check("a photo comes back with the words about the key, and a code", /didn’t accept your API key/.test(unread.error ?? "") && !!unread.ref, JSON.stringify(unread));
+  check("which finds what refused, as theirs to fix",
+    saved.length === 1 && saved[0]!.code === unread.ref && saved[0]!.fixable && cleanCause(saved[0]!.err) === "Error: Gemini 400 INVALID_ARGUMENT", JSON.stringify(saved));
+  check("while the capture keeps the words alone, so it isn't shown as Orbit's fault", kept === unread.error, String(kept));
+
+  const meeting = await createMeetingSessionRow(USER, { includesMic: false, recorderId: "rec-A" });
+  const wav = new Uint8Array(64);
+  wav.set(Buffer.from("RIFF"), 0);
+  wav.set(Buffer.from("WAVE"), 8);
+  const heard = await POST_CHUNK(
+    new Request(`http://localhost/api/capture/meetings/${meeting.id}/chunks?seq=0&startMs=0&endMs=20000`, { method: "POST", body: wav, headers: { "x-orbit-recorder": "rec-A" } }),
+    { params: Promise.resolve({ id: meeting.id }) }
+  );
+  const said = (await heard.json()) as { error?: string; ref?: string; code?: string };
+  check("a recording stops, with a code for what refused it",
+    heard.status === 422 && said.code === "transcription-auth" && !!said.ref && saved.length === 2 && saved[1]!.code === said.ref && saved[1]!.place === "route.meeting-chunk" && saved[1]!.fixable,
+    JSON.stringify({ status: heard.status, said, saved: saved.length }));
+  globalThis.fetch = realFetch;
+  setErrorSaver(null);
+  await db.delete(meetingSessions).where(eq(meetingSessions.userId, USER));
+  await db.update(userSettings).set({ geminiApiKeyEncrypted: null }).where(eq(userSettings.userId, USER));
 
   console.log("an upload abandoned part-way");
   const stranded = await createCaptureJob(USER, { sourceKind: "messy", status: "ingesting" });

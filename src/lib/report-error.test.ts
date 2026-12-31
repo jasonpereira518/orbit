@@ -1,7 +1,23 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
-import { OFFLINE_MESSAGE, UserFacingError } from "@/lib/errors";
-import { markDatabaseOutage, reportAndContinue, reportError, reportUnlessQuiet, reportedFailure } from "@/lib/report-error";
+import { AI_ACCESS_MESSAGES, MANAGED_LIMIT_MESSAGES, MANAGED_PROVIDER_FAILURE_MESSAGE } from "@/lib/ai-access-copy";
+import {
+  AI_KEY_REJECTED_MESSAGE,
+  MISSING_AI_API_KEY_MESSAGE,
+  OFFLINE_MESSAGE,
+  ReauthRequiredError,
+  UserFacingError,
+  aiProviderError,
+} from "@/lib/errors";
+import {
+  markDatabaseOutage,
+  reportAndContinue,
+  reportError,
+  reportUnlessQuiet,
+  reportedFailure,
+  theirRefusal,
+} from "@/lib/report-error";
+import { cleanCause } from "@/lib/user-errors/clean";
 import { setErrorSaver, type ErrorToSave } from "@/lib/user-errors/hook";
 
 // Sentry stays off: nothing here sets SENTRY_DSN.
@@ -195,5 +211,136 @@ describe("what is saved for the admin", () => {
       assert.equal(firstArg(error), `[orbit:test.saved.broken] ref=${out.ref}`);
       assert.equal(error.mock.callCount(), 1);
     }
+  });
+});
+
+describe("what a person can fix themselves", () => {
+  let saved: ErrorToSave[];
+  beforeEach(() => {
+    saved = [];
+    setErrorSaver((e) => saved.push(e));
+  });
+  afterEach(() => setErrorSaver(null));
+
+  const FALLBACK = "Couldn’t do that";
+  const NOTE = "Ada Lovelace is leaving her job";
+  const failure = (err: unknown, where = "test.refused") => reportedFailure(err, FALLBACK, { where, userId: "user_1" });
+  const quietly = () => assert.equal(error.mock.callCount() + warn.mock.callCount(), 0, "it is no fault of Orbit");
+
+  it("is saved with what refused, and comes back with a code", () => {
+    const cause = new Error("Notion 403 restricted_resource");
+    const out = failure(new UserFacingError("Reconnect Notion", { cause }));
+    assert.equal(out.error, "Reconnect Notion");
+    assert.match(out.ref ?? "", /^[0-9a-f]{8}$/);
+    assert.deepEqual(saved, [
+      { err: cause, code: out.ref, place: "test.refused", userId: "user_1", words: "Reconnect Notion", fixable: true },
+    ]);
+    quietly();
+  });
+
+  it("is not a check Orbit made itself, nor saved again when its cause was reported", () => {
+    assert.deepEqual(failure(new UserFacingError("That doc is too long")), { error: "That doc is too long", ref: null });
+    const reported = new UserFacingError("Try later", { cause: new Error("why"), ref: "a1b2c3d4" });
+    assert.deepEqual(failure(reported), { error: "Try later", ref: "a1b2c3d4" });
+    assert.deepEqual(saved, []);
+  });
+
+  it("is an AI provider that refused the key, the balance or the model", () => {
+    const refusals: [raw: Error, words: string, cause: string][] = [
+      [
+        Object.assign(new Error(`401 Incorrect API key provided for "${NOTE}"`), { status: 401, code: "invalid_api_key" }),
+        "OpenAI didn’t accept your API key — check it in Settings",
+        "OpenAI 401 invalid_api_key",
+      ],
+      [
+        Object.assign(new Error(`429 You exceeded your current quota: ${NOTE}`), { status: 429, code: "insufficient_quota" }),
+        "OpenAI says your account is out of credit — top up with them, then try again",
+        "OpenAI 429 insufficient_quota",
+      ],
+      [
+        Object.assign(new Error(`404 The model does not exist: ${NOTE}`), { status: 404, code: "model_not_found" }),
+        "That OpenAI model isn’t available — pick another in Settings",
+        "OpenAI 404 model_not_found",
+      ],
+    ];
+    for (const [raw, words, cause] of refusals) {
+      saved = [];
+      const out = failure(aiProviderError(raw, "OpenAI"));
+      assert.equal(out.error, words);
+      assert.match(out.ref ?? "", /^[0-9a-f]{8}$/);
+      assert.deepEqual(saved.map((e) => [e.code, e.words, e.fixable]), [[out.ref, words, true]]);
+      assert.equal(cleanCause(saved[0].err), `Error: ${cause}`);
+    }
+    quietly();
+  });
+
+  it("is saved without the provider’s sentence when nobody reworded it", () => {
+    const raw = Object.assign(new Error(`400 API key not valid, asked about: ${NOTE}`), { status: 400, code: "bad_key" });
+    assert.equal(failure(raw).error, AI_KEY_REJECTED_MESSAGE);
+    assert.equal(cleanCause(saved[0].err), "Error: AI provider 400 bad_key");
+    quietly();
+  });
+
+  it("is a sign-in that ended", () => {
+    const err = new ReauthRequiredError("Gmail session expired", { cause: new Error("Token refresh rejected: 400 invalid_grant") });
+    const out = failure(err);
+    assert.equal(out.error, FALLBACK);
+    assert.deepEqual(saved, [{ err, code: out.ref, place: "test.refused", userId: "user_1", words: FALLBACK, fixable: true }]);
+    assert.equal(
+      cleanCause(saved[0].err),
+      "ReauthRequiredError: Gmail session expired ← Error: Token refresh rejected: 400 invalid_grant"
+    );
+    quietly();
+  });
+
+  it("is not what waiting, a connection, a key of their own or their plan would fix", () => {
+    const limited = Object.assign(new Error("Give it a minute"), { name: "RateLimitedError" });
+    const unsaved = [
+      limited,
+      new Error(MISSING_AI_API_KEY_MESSAGE),
+      new Error(OFFLINE_MESSAGE),
+      aiProviderError(Object.assign(new Error("429 rate limit"), { status: 429 }), "OpenAI"),
+      ...Object.values(MANAGED_LIMIT_MESSAGES).map((words) => new Error(words)),
+      ...AI_ACCESS_MESSAGES.filter((words) => words !== MANAGED_PROVIDER_FAILURE_MESSAGE).map((words) => new Error(words)),
+    ];
+    for (const err of unsaved) assert.equal(failure(err).ref, null, err.message);
+    assert.deepEqual(saved, []);
+    quietly();
+  });
+
+  it("is not Orbit’s own AI: that is a fault", () => {
+    const missing = aiProviderError(Object.assign(new Error("404 model not found"), { status: 404 }), "Anthropic");
+    for (const err of [new Error(MANAGED_PROVIDER_FAILURE_MESSAGE), Object.assign(missing, { onOrbitsKey: true })]) {
+      saved = [];
+      warn.mock.resetCalls();
+      const out = failure(err, `test.ours.${saved.length}.${err.message.length}`);
+      assert.equal(out.error, err.message);
+      assert.deepEqual(saved.map((e) => [e.code, e.fixable]), [[out.ref, false]]);
+      assert.equal(warn.mock.callCount(), 1);
+    }
+  });
+
+  it("changes nothing while a background job runs", () => {
+    const refused = new UserFacingError("Reconnect Notion", { cause: new Error("Notion 401") });
+    assert.deepEqual(failure(refused, "job.capture.parse"), { error: "Reconnect Notion", ref: null });
+    const key = aiProviderError(Object.assign(new Error("401 invalid x-api-key"), { status: 401 }), "Anthropic");
+    assert.equal(failure(key, "job.capture.parse").ref, null);
+    assert.deepEqual(saved, []);
+    quietly();
+  });
+
+  it("answers the same when saving goes wrong", () => {
+    setErrorSaver(() => {
+      throw new Error("saver broke");
+    });
+    const out = failure(new UserFacingError("Reconnect Notion", { cause: new Error("Notion 401") }));
+    assert.equal(out.error, "Reconnect Notion");
+  });
+
+  it("can be told from a fault by whoever keeps the words", () => {
+    const cause = new Error("Notion 401");
+    assert.equal(theirRefusal(new UserFacingError("Reconnect Notion", { cause }), "Reconnect Notion"), cause);
+    assert.equal(theirRefusal(new UserFacingError("Too long"), "Too long"), null);
+    assert.equal(theirRefusal(new Error("kaboom"), FALLBACK), null);
   });
 });

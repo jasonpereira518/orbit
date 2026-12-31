@@ -114,6 +114,7 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
+import { currentUserId } from "@/lib/action-failure";
 import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
@@ -1422,7 +1423,7 @@ export async function lookupLinkedInProfile(rawInput: {
       },
     ]);
     return profile;
-  });
+  }, "contacts.lookup-linkedin", await currentUserId());
 }
 
 /**

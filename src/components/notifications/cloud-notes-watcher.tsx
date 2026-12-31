@@ -84,7 +84,7 @@ export function CloudNotesWatcher() {
                 batchGroupId: crypto.randomUUID(),
               });
               if (!res.ok) {
-                toast.error(res.error, { keep: false });
+                toast.failure(res, { keep: false });
                 return;
               }
               router.push("/capture");

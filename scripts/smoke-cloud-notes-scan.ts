@@ -21,8 +21,10 @@ import {
   scanStaleCloudNotesForUser,
   type ScanDeps,
 } from "../src/lib/cloud-notes/scan";
+import { extractCloudFiles } from "../src/lib/cloud-notes/extract";
 import { NO_ENGINES } from "../src/lib/decisions/engine";
 import { loadNotificationPanel } from "../src/lib/notification-panel";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
 let failures = 0;
@@ -190,6 +192,27 @@ async function main() {
   const calm = fakeDrive([], { s8: { docs: pair, next: "s9" } });
   await scanSource(USER, "google", deps(calm.fetchImpl, at(150)));
   check("so the doc it couldn't open is found next time", (await rows()).some((r) => r.fileId === "doc-slow-bbbb") && (await source()).cursor === "s9");
+
+  console.log("\nA doc the drive won't open");
+  const saved: ErrorToSave[] = [];
+  setErrorSaver((e) => saved.push(e));
+  const gone = {
+    provider: "google" as const,
+    files: [{ id: "doc-gone-aaaa", name: "Intro call C" }, { id: "doc-slow-cccc", name: "Intro call D" }],
+    batchGroupId: "batch-gone",
+  };
+  const ctx = { token: "t", fetchImpl: fakeDrive([], {}, ["doc-slow-cccc"]).fetchImpl };
+  const unseen = await extractCloudFiles(USER, gone, { ctx });
+  check("is saved for nobody when the scan meets it", saved.length === 0 && unseen.failed.length === 2 && unseen.failed.every((f) => !("ref" in f)));
+  const shown = await extractCloudFiles(USER, gone, { ctx, where: "action.cloud-notes.extract" });
+  const refused = shown.failed.find((f) => f.fileId === "doc-gone-aaaa");
+  check(
+    "is saved, with a code, for the person who picked it",
+    saved.length === 1 && saved[0].fixable && saved[0].userId === USER && saved[0].code === refused?.ref && saved[0].words === refused?.message,
+    JSON.stringify(shown.failed)
+  );
+  check("a drive asking to slow down is not", shown.failed.some((f) => f.fileId === "doc-slow-cccc" && !f.ref));
+  setErrorSaver(null);
 
   console.log("\nA dead grant");
   const dead: typeof fetch = async () => new Response("", { status: 401 });

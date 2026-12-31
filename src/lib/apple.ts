@@ -162,7 +162,7 @@ export async function connectAppleAccount(
     calendars = await list(creds, discovered.calendarHomeUrl);
   } catch (err) {
     if (err instanceof CalDavAuthError) {
-      throw new UserFacingError(BAD_PASSWORD_MESSAGE);
+      throw new UserFacingError(BAD_PASSWORD_MESSAGE, { cause: err });
     }
     // Never the password: `extra` only ever carries the ids/counts pattern the rest of the
     // app uses, and `reportError` itself drops any key that merely LOOKS like a secret.

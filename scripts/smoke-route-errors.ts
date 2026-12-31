@@ -47,6 +47,30 @@ async function helper() {
   let res = routeError(new UserFacingError("Give it a title first"), opts);
   check("UserFacingError → 400 with its own words", res.status === 400 && (await body(res)).error === "Give it a title first");
 
+  check("…and nothing else: a check Orbit made has no code", JSON.stringify(await body(routeError(new UserFacingError("Give it a title first"), opts))) === '{"error":"Give it a title first"}');
+
+  const { setErrorSaver } = await import("../src/lib/user-errors/hook");
+  const saved: Array<{ code: string; place: string; userId: string | null; words: string | null; fixable: boolean }> = [];
+  setErrorSaver((e) => saved.push(e));
+  try {
+    const refused = new UserFacingError("Reconnect Notion", { cause: new Error("Notion 401 unauthorized") });
+    res = routeError(refused, { ...opts, userId: "user_1" });
+    const rb = await body(res);
+    check("a refusal from outside → 400 with its own words and a code", res.status === 400 && rb.error === "Reconnect Notion" && /^[0-9a-f]{8}$/.test(rb.ref ?? ""), rb);
+    check("…never what refused", !JSON.stringify(rb).includes("401"), rb);
+    check(
+      "…and it is saved under that code, as something the person can fix",
+      saved.length === 1 && saved[0].code === rb.ref && saved[0].place === opts.where && saved[0].userId === "user_1" && saved[0].words === "Reconnect Notion" && saved[0].fixable,
+      saved.map(({ code, place, words, fixable }) => ({ code, place, words, fixable }))
+    );
+    routeError(new UserFacingError("Give it a title first"), opts);
+    routeError(new RateLimitedError("draft", 125), opts);
+    routeError(new PaywallError("api", "free", "The API is on Pro"), opts);
+    check("Orbit's own checks, limits and plans are not saved", saved.length === 1, saved.length);
+  } finally {
+    setErrorSaver(null);
+  }
+
   const zodErr = z.object({ contactId: z.string().uuid() }).safeParse({ contactId: 7 }).error;
   res = routeError(zodErr, opts);
   const zb = await body(res);

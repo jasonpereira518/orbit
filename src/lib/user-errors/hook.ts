@@ -37,3 +37,15 @@ export function saveError(e: ErrorToSave): void {
     // The person's answer doesn't wait for this, and doesn't fail with it.
   }
 }
+
+/**
+ * Save what refused a person who can fix it themselves. It is no fault of Orbit's, so nothing else
+ * hears of it. Returns the code for beside their words, or null for a `job.` place, which saves none.
+ */
+export function saveRefusal(e: Omit<ErrorToSave, "code" | "fixable">): string | null {
+  if (e.place.startsWith("job.")) return null;
+  // `reportError`'s codes look the same: eight hex characters, all before a UUID's first dash.
+  const code = crypto.randomUUID().slice(0, 8);
+  saveError({ ...e, code, fixable: true });
+  return code;
+}

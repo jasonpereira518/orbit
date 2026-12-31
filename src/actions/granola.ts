@@ -239,10 +239,10 @@ export async function getGranolaPickable(
     try {
       return await listGranolaPickable(connection.id, typeof cursor === "string" && cursor.length <= 2048 ? cursor : null);
     } catch (err) {
-      if (err instanceof GranolaReauthError) throw new UserFacingError("Granola signed Orbit out — sign in again");
+      if (err instanceof GranolaReauthError) throw new UserFacingError("Granola signed Orbit out — sign in again", { cause: err });
       throw err;
     }
-  });
+  }, "granola.pickable", userId);
 }
 
 const NOTE_ID = /^[\w-]{6,100}$/;
@@ -276,10 +276,12 @@ export async function queueGranolaCapture(rawInput: {
     try {
       note = await fetchGranolaNote(connection.id, input.noteId);
     } catch (err) {
-      if (err instanceof GranolaReauthError) throw new UserFacingError("Granola signed Orbit out — sign in again");
+      if (err instanceof GranolaReauthError) throw new UserFacingError("Granola signed Orbit out — sign in again", { cause: err });
       throw err;
     }
-    if (!note) throw new UserFacingError("That note isn’t in Granola any more");
+    if (!note) {
+      throw new UserFacingError("That note isn’t in Granola any more", { cause: new Error("Granola get_meetings found no such note") });
+    }
     const { meeting, ownEmails } = note;
     const attendees = externalParticipants(meeting, ownEmails);
     const text = noteText(meeting, attendees);
@@ -302,5 +304,5 @@ export async function queueGranolaCapture(rawInput: {
     });
     after(() => runCaptureJobById(row.id).catch(() => null));
     return { status: "queued", jobId: row.id };
-  });
+  }, "granola.queue-capture", userId);
 }

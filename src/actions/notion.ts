@@ -105,7 +105,7 @@ export async function getNotionPickerState(): Promise<NotionPickerState> {
 }
 
 const reauthCopy = (err: unknown) =>
-  err instanceof NotionReauthError ? new UserFacingError("Notion signed Orbit out — reconnect it") : err;
+  err instanceof NotionReauthError ? new UserFacingError("Notion signed Orbit out — reconnect it", { cause: err }) : err;
 
 /** One page of the person's shared Notion pages, newest edit first, optionally searched. */
 export async function getNotionPickable(
@@ -125,7 +125,7 @@ export async function getNotionPickable(
     } catch (err) {
       throw reauthCopy(err);
     }
-  });
+  }, "notion.pickable", userId);
 }
 
 const PAGE_ID = /^[0-9a-f-]{32,36}$/i;
@@ -162,7 +162,7 @@ export async function queueNotionPage(rawInput: {
     const outcome = await createCaptureFromText(userId, { text: page.text, label: page.title, batchGroupId: input.batchGroupId, provider: "notion" });
     if (outcome.status === "queued") after(() => startCaptureRuns([outcome.jobId]));
     return outcome;
-  });
+  }, "notion.queue-page", userId);
 }
 
 async function activeConnection(userId: string) {
@@ -181,7 +181,7 @@ export async function getNotionDatabases(): Promise<ActionResult<NotionDataSourc
     } catch (err) {
       throw reauthCopy(err);
     }
-  });
+  }, "notion.databases", userId);
 }
 
 /** One database's columns, and a first guess at which fills which contact field. */
@@ -198,7 +198,7 @@ export async function getNotionColumns(
     } catch (err) {
       throw reauthCopy(err);
     }
-  });
+  }, "notion.columns", userId);
 }
 
 const FIELDS: readonly NotionPersonField[] = NOTION_PERSON_FIELDS;

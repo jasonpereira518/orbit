@@ -26,7 +26,7 @@ import type { CaptureJobSource } from "@/lib/capture/types";
 import { isMissingAiApiKeyError, MISSING_AI_API_KEY_MESSAGE, withReference } from "@/lib/errors";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
-import { reportAndContinue, reportedFailure } from "@/lib/report-error";
+import { reportAndContinue, reportedFailure, theirRefusal } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -287,8 +287,10 @@ export async function POST(request: Request) {
           userId,
           extra: { jobId: job.id, sourceKind },
         });
-    // A row has no column for the code, so it rides in the words; readers take it off.
-    await failCaptureJob(job.id, withReference(failure.error, failure.ref)).catch(
+    // A row has no column for the code, so it rides in the words; readers take it off. One with a
+    // code is shown as Orbit's own fault, so what the person can fix is kept without.
+    const theirs = theirRefusal(err, failure.error) !== null;
+    await failCaptureJob(job.id, theirs ? failure.error : withReference(failure.error, failure.ref)).catch(
       reportAndContinue({ where: "route.capture-jobs.fail-job", userId, extra: { jobId: job.id } }, undefined)
     );
     return NextResponse.json(

@@ -450,7 +450,7 @@ export async function getValidAccessToken(
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
       await markOutlookNeedsReauth(userId);
-      throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED);
+      throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED, { cause: err });
     }
     throw err;
   }
