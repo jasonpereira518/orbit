@@ -262,11 +262,12 @@ export function reportedFailure(
 
 /**
  * For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`.
- * Someone signed out and a thing that is gone are no faults, as in `reportedFailure`.
+ * Orbit's own words, someone signed out and a thing that is gone are no faults, as in
+ * `reportUnlessQuiet`.
  */
 export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
   return (err: unknown): T => {
-    if (!isNoFault(err)) reportError(err, { level: "warning", ...ctx });
+    if (!isWorded(err) && !isNoFault(err)) reportError(err, { level: "warning", ...ctx });
     return fallback;
   };
 }

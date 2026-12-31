@@ -108,9 +108,11 @@ describe("reportAndContinue", () => {
     assert.match(firstArg(warn), /^\[orbit:test\.continue\] ref=[0-9a-f]{8}$/);
   });
 
-  it("says nothing of someone signed out, or of what is gone", async () => {
+  it("says nothing of someone signed out, of what is gone, or of a refusal in Orbit's own words", async () => {
     const signedOut = Object.assign(new Error("Unauthorized"), { name: "UnauthorizedError" });
-    for (const err of [signedOut, new GoneError("Campaign not found")]) {
+    const limited = Object.assign(new Error("Try again in 40 minutes"), { name: "RateLimitedError" });
+    const planned = Object.assign(new Error("Events are part of the Orbit plan"), { name: "PaywallError" });
+    for (const err of [signedOut, new GoneError("Campaign not found"), new UserFacingError("Reconnect Gmail"), limited, planned]) {
       assert.equal(await Promise.reject(err).catch(reportAndContinue({ where: "test.continue.quiet" }, null)), null);
     }
     assert.equal(warn.mock.callCount() + error.mock.callCount(), 0);
