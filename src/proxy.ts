@@ -131,8 +131,9 @@ function withAttribution(req: Request, url: URL, res: NextResponse) {
 
 /**
  * Stealth on the app host. A runtime switch (the admin console's, else `SITE_STEALTH`), read
- * per request from a short per-instance cache — see `src/lib/site-mode-proxy.ts`. The rules
- * themselves are `stealthGate` in `src/lib/waitlist-host.ts`; this only applies its answer.
+ * per request from a per-instance cache that makes no request wait after the first read — see
+ * `src/lib/site-mode-proxy.ts`. The rules themselves are `stealthGate` in
+ * `src/lib/waitlist-host.ts`; this only applies its answer.
  *
  * `signedIn` is a thunk so the session is read only when the answer depends on it: stealth
  * off, API calls and the always-open paths never pay for `auth()`.

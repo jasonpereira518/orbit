@@ -90,6 +90,9 @@
     "src/components/landing/hero-pin.tsx",
     "src/components/theme-provider.tsx"
   ],
+  "smoke-avatar-encode.ts": [
+    "src/lib/avatar-encode.ts"
+  ],
   "smoke-behavior-golden.ts": [
     "scripts/fixtures/behavior-golden.json"
   ],

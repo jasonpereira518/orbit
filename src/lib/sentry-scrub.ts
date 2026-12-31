@@ -18,8 +18,14 @@
  * contact or a send names one) and key-shaped strings (`SECRET_PATTERNS`, the set the chat
  * output guard uses). `sendDefaultPii: false` covers neither.
  *
+ * And the values of a failed database statement (`redactQueryParams`): a Drizzle error's
+ * message ends with the bound parameters, which are often a note or a transcript about a
+ * named person (privacy audit F-06). Names and prose cannot be pattern-matched, so they are
+ * cut at the source.
+ *
  * Only relative, import-free imports: loaded by the server, edge and browser Sentry configs alike.
  */
+import { redactQueryParams } from "./db-error-redact";
 import { SECRET_PATTERNS } from "./secret-patterns";
 
 // A credential. Under `/waitlist/`, the front of somebody's email address; under `/logos/`, a company's domain.
@@ -96,13 +102,25 @@ export function scrubModelText(text: string): string {
 }
 
 /**
- * For free text — messages, exception values, extras: model excerpts and provider bodies,
- * URLs, then addresses and keys.
+ * For free text — messages, exception values, extras: a failed statement's values, model
+ * excerpts and provider bodies, URLs, then addresses and keys.
  */
 export function scrubText(text: string): string {
-  let out = scrubUrl(scrubModelText(text)).replace(EMAIL, "[email]");
+  let out = scrubUrl(scrubModelText(redactQueryParams(text))).replace(EMAIL, "[email]");
   out = out.replace(BEARER, "Bearer [redacted]").replace(COOKIE, "$1[redacted]").replace(KEY_VALUE, "$1$2[redacted]");
   for (const [, re] of SECRET_PATTERNS) out = out.replace(re, "[redacted]");
+  return out;
+}
+
+/** Strings anywhere inside arrays and plain objects, to a bounded depth. */
+export function scrubDeep(value: unknown, depth = 0): unknown {
+  if (typeof value === "string") return scrubText(value);
+  if (depth >= 6 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((v) => scrubDeep(v, depth + 1));
+  // A date has no fields to copy.
+  if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) out[k] = scrubDeep(v, depth + 1);
   return out;
 }
 
@@ -233,7 +251,7 @@ type Scrubbable = {
   contexts?: Record<string, Record<string, unknown> | undefined>;
   transaction?: string;
   message?: string;
-  exception?: { values?: Array<{ value?: string }> };
+  exception?: { values?: Array<{ value?: string; stacktrace?: { frames?: unknown[] } }> };
   extra?: Record<string, unknown>;
   breadcrumbs?: Array<{ data?: Record<string, unknown> | undefined; message?: string }>;
   spans?: Array<{ description?: string; data?: Record<string, unknown> }>;
@@ -262,6 +280,17 @@ export function scrubTraceName(trace: { transaction?: string }): void {
   if (trace.transaction) trace.transaction = scrubAddress(trace.transaction);
 }
 
+/**
+ * A stack starts with the message, and the server SDK takes a line of that for a call when it has
+ * "at " in it, as in "what she said". Those are the newest frames, so they come last. The pattern
+ * finds every line that the SDK would (a rule of dashes, one it takes webpack's "(error: " out of)
+ * and some that it would not: better to lose a real frame than to keep one of these.
+ */
+function dropMessageFrames(frames: unknown[], message: string): void {
+  const lines = message.split("\n").slice(1).filter((line) => /at |\(error: |^\s*-{4}/.test(line));
+  if (lines.length) frames.splice(-lines.length);
+}
+
 /** For `beforeSend` and `beforeSendTransaction`. Mutates and returns the event. */
 export function scrubSentryEvent<T extends Scrubbable>(event: T): T {
   if (event.request) scrubRequest(event.request);
@@ -276,10 +305,14 @@ export function scrubSentryEvent<T extends Scrubbable>(event: T): T {
   if (event.transaction) event.transaction = scrubAddress(event.transaction);
   if (event.message) event.message = scrubText(event.message);
   for (const ex of event.exception?.values ?? []) {
-    if (ex.value) ex.value = scrubText(ex.value);
+    if (!ex.value) continue;
+    const value = scrubText(ex.value);
+    // What had to go from the message is in its frames as well.
+    if (value !== ex.value && ex.stacktrace?.frames) dropMessageFrames(ex.stacktrace.frames, ex.value);
+    ex.value = value;
   }
   for (const [key, value] of Object.entries(event.extra ?? {})) {
-    if (typeof value === "string") event.extra![key] = scrubText(value);
+    event.extra![key] = scrubDeep(value);
   }
   for (const crumb of event.breadcrumbs ?? []) {
     if (crumb.message) crumb.message = scrubText(crumb.message);

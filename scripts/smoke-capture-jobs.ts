@@ -9,7 +9,7 @@ import "./smoke/_env";
 process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||= "pk_test_smoke-capture-jobs";
 process.env.CLERK_SECRET_KEY ||= "sk_test_smoke-capture-jobs";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { captureJobs, contactOpportunities, contacts, ignoredPeople, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
 import {
@@ -479,6 +479,8 @@ async function main() {
     const batch = randomUUID();
     const one = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Met Maya at the summit.", batchGroupId: batch, sourceLabel: "summit.txt" });
     const two = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Coffee with Maya and Leo.", batchGroupId: batch, sourceLabel: "coffee.txt" });
+    // PGlite's clock stops at the millisecond, so two rows made back to back can tie exactly.
+    await db.update(captureJobs).set({ createdAt: new Date(two.createdAt.getTime() - 1000) }).where(eq(captureJobs.id, one.id));
     const summitHash = "a".repeat(64);
     await appendSourceFileHashes(one.id, [summitHash]);
     await runCaptureJobById(one.id, batchDeps);
@@ -599,6 +601,21 @@ async function main() {
     await runCaptureJobById(solo.id, batchDeps);
     const unbatched = await mergeCaptureBatchRows(USER, lone);
     check("one ready file just leaves the batch", unbatched?.id === solo.id && unbatched.batchGroupId === null && unbatched.status === "ready");
+
+    // Microseconds apart, which a Date cannot tell. Both ways round, so the order the rows
+    // happen to come back in can only be right once.
+    const orders: string[] = [];
+    for (const first of ["a.txt", "b.txt"]) {
+      const tied = randomUUID();
+      for (const name of ["a.txt", "b.txt"]) {
+        const job = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: `Met Maya: ${name}, ${first} first.`, batchGroupId: tied, sourceLabel: name });
+        await runCaptureJobById(job.id, batchDeps);
+        const at = `2026-01-01T00:00:00.000${name === first ? 1 : 9}00Z`;
+        await db.update(captureJobs).set({ createdAt: sql`${at}::timestamptz` }).where(eq(captureJobs.id, job.id));
+      }
+      orders.push((await mergeCaptureBatchRows(USER, tied))?.result?.items.map((i) => i.noteLabel).join() ?? "none");
+    }
+    check("files that arrived in one millisecond keep their order", orders.join("|") === "a.txt,b.txt|b.txt,a.txt", orders.join("|"));
   }
 
   await db.delete(captureJobs).where(and(eq(captureJobs.userId, USER), eq(captureJobs.status, "discarded")));

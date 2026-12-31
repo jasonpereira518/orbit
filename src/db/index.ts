@@ -3353,10 +3353,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-// 268 = the record of Orbit's own emails: orbit_emails and mail_blocked_addresses,
-// site_settings.mail_modes and user_settings.last_used_at (seeded once for older accounts). On
-// Dec 31 2026 main holds 265 and open branches hold 266 and 267, so this takes 268.
-export const SCHEMA_VERSION = 268;
+// 270 = the record of Orbit's own emails: orbit_emails and mail_blocked_addresses,
+// site_settings.mail_modes and user_settings.last_used_at (seeded once for older accounts). Scanned
+// every ref on Dec 31 2026: main holds 265 and open branches hold 266 to 269, so this takes 270.
+export const SCHEMA_VERSION = 270;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -5014,7 +5014,7 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "email_sends", "own_words", "boolean");
   await ensureColumn(client, "user_settings", "own_words_since", "timestamptz");
   await ensureColumn(client, "user_settings", "writing_style_profile_auto", "boolean NOT NULL DEFAULT false");
-  // v268: Orbit's own emails (the two new tables are in the DDL above).
+  // v270: Orbit's own emails (the two new tables are in the DDL above).
   await ensureColumn(client, "user_settings", "last_used_at", "timestamptz");
   await ensureColumn(client, "site_settings", "mail_modes", "jsonb");
   await ensureColumn(client, "recommendations", "base_score", "integer");
@@ -6141,7 +6141,7 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
-  // Schema v268: Orbit's own emails (orbit_emails and mail_blocked_addresses are in the DDL
+  // Schema v270: Orbit's own emails (orbit_emails and mail_blocked_addresses are in the DDL
   // template).
   `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS mail_modes jsonb`,
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS last_used_at timestamptz`,

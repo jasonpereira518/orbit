@@ -22,6 +22,7 @@ import { useSyncExternalStore } from "react";
 import { createExternalStore, listen } from "@/lib/create-external-store";
 import type { MeetingCandidatesResult } from "@/actions/meetings";
 import { showDesktopNotification } from "@/lib/browser-notifications";
+import { isIdle, onResume } from "@/lib/idle-gate";
 import type { MeetingCandidate } from "@/lib/meeting-calendar";
 import { nudgeKey, nudgeTiming, pickNudge } from "@/lib/meeting-nudge";
 
@@ -147,6 +148,7 @@ let events: MeetingCandidate[] = [];
 let stopped = false;
 let lastRefresh = 0;
 let stopVisibility: (() => void) | null = null;
+let stopResume: (() => void) | null = null;
 let timers: {
   first?: ReturnType<typeof setTimeout>;
   refresh?: ReturnType<typeof setInterval>;
@@ -212,11 +214,16 @@ function onVisibility(): void {
 
 function start(): void {
   timers.first = setTimeout(() => void refresh(), FIRST_REFRESH_DELAY_MS);
+  // Not while idle (5 minutes without input): a visible tab nobody is at would otherwise
+  // wake the database every ten minutes, all night. Coming back refreshes once if stale.
   timers.refresh = setInterval(() => {
-    if (document.visibilityState !== "hidden") void refresh();
+    if (document.visibilityState !== "hidden" && !isIdle()) void refresh();
   }, REFRESH_MS);
   timers.tick = setInterval(recompute, TICK_MS);
   stopVisibility = listen(document, "visibilitychange", onVisibility);
+  stopResume = onResume(() => {
+    if (Date.now() - lastRefresh > FOCUS_REFRESH_MS) void refresh();
+  });
 }
 
 function stop(): void {
@@ -226,6 +233,8 @@ function stop(): void {
   timers = {};
   stopVisibility?.();
   stopVisibility = null;
+  stopResume?.();
+  stopResume = null;
 }
 
 const store = createExternalStore<NudgeSnapshot>({

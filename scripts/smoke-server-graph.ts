@@ -38,12 +38,14 @@ const LAYOUT = "src/app/(clerk)/(app)/layout.tsx";
  * by how close they are now, with `radar/opportunity-score.ts` (imports only drizzle), +1 → 113.
  * Dec 30 2026: `errors.ts` keeps an error's code beside its words with `error-ref.ts` (25 lines,
  * no imports, does nothing on the server), +1 → 114.
+ * Dec 31 2026: `report-error.ts` and `sentry-scrub.ts` cut a failed statement's values with
+ * `db-error-redact.ts` (one small file, no imports), +1 → 115.
  * Dec 31 2026: `localClock` moved out of `radar/digest.ts` into `local-clock.ts` (no imports), so
- * that Orbit's emails read a wall clock without loading Radar. Same code in two files, +1 → 115.
+ * that Orbit's emails read a wall clock without loading Radar. Same code in two files, +1 → 116.
  * Dec 31 2026: `escapeHtml` moved out of `interest-list-email.ts` into `escape-html.ts` (no imports),
- * so that the email template escapes without reaching the database. Same code in two files, +1 → 116.
+ * so that the email template escapes without reaching the database. Same code in two files, +1 → 117.
  */
-const LAYOUT_MAX_FILES = 116;
+const LAYOUT_MAX_FILES = 117;
 /** Modules that must never load on every page: heavy, and needed only by specific actions. */
 const LAYOUT_BANNED = [
   "src/lib/ai.ts",
