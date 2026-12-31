@@ -1257,7 +1257,12 @@ export const orbitEmails = pgTable(
     occasion: text("occasion").notNull(),
     /** The person's own calendar day, such as "2026-12-31". */
     localDay: text("local_day").notNull(),
-    status: text("status").$type<"sending" | "sent" | "refused" | "unclear">().default("sending").notNull(),
+    /**
+     * sending: a run has it. sent: Resend accepted it. refused: Resend said no, so nothing went
+     * out. unclear: it may have gone out, but the answer was lost. retrying: a run has it again
+     * after an unclear try, or after a run that died, so it may have gone out already.
+     */
+    status: text("status").$type<"sending" | "retrying" | "sent" | "refused" | "unclear">().default("sending").notNull(),
     refusals: integer("refusals").default(0).notNull(),
     resendId: text("resend_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

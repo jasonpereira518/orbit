@@ -87,6 +87,7 @@ Prod = Vercel Production, GH = GitHub Actions.
 | `RESEND_API_KEY` | prod | mail not sent | P, Prod | presence |
 | `RESEND_FROM_EMAIL` | prod | outreach falls back to `outreach@orbit.local` | P, Prod | presence |
 | `RESEND_WEBHOOK_SECRET` | expected | bounces never recorded | Prod | presence |
+| `ORBIT_MAIL_REPLY_TO` | optional | replies to Orbit's own emails go to `RESEND_FROM_EMAIL` | Prod | — |
 | `CONTACT_INBOX_EMAIL`, `CONTACT_FROM_EMAIL` | optional | `/contact` form hidden; From falls back to `RESEND_FROM_EMAIL` | Prod | — |
 | `WAITLIST_HOST`, `WAITLIST_BASE_URL`, `WAITLIST_FROM_EMAIL`, `WAITLIST_REPLY_TO` | optional; `FROM` is cond on `HOST` | waitlist served at `/interest` | Prod | domain separation (prod) |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | optional (Outreach, gated) | users bring their own | Prod | — |

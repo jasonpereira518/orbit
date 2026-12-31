@@ -1,10 +1,119 @@
 /**
- * What happened to each email Orbit sent, as kept in `orbit_emails`.
+ * What happened to each email Orbit sent, as kept in `orbit_emails`. A row is also the claim
+ * on its email: whoever holds it is the only one who may send.
  */
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { and, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { getDb, isUniqueViolation } from "@/db";
 import { orbitEmails } from "@/db/schema";
+import { MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
 import { readMailToken } from "@/lib/orbit-mail/links";
+
+/** Longer than any run lives, so a claim this old belongs to one that died. */
+const CLAIM_MS = 10 * 60 * 1000;
+/** Resend forgets a key after 24 hours, and a retry after that could be a second copy. */
+const RETRY_MS = 24 * 60 * 60 * 1000;
+/** A run has the email in its hands. */
+const CLAIMED: (typeof orbitEmails.$inferSelect)["status"][] = ["sending", "retrying"];
+
+/** maybeSent: an earlier try may have gone out, so this one must keep its key and its row. */
+export type MailClaim = { id: string; refusals: number; maybeSent: boolean } | "already_sent" | "in_hand" | "day_taken";
+
+/** The index a statement ran into, as either driver reports it, cause included. */
+function violatedIndex(err: unknown): string | undefined {
+  if (!isUniqueViolation(err)) return undefined;
+  const e = err as { constraint?: string; cause?: { constraint?: string } };
+  return e.constraint ?? e.cause?.constraint;
+}
+
+/**
+ * Takes one email for this run, in one statement, so two runs at once can't both have it.
+ *
+ * A refused or unclear email can be taken again for 24 hours, and so can one whose run died,
+ * except in group 1: there a lost email is better than a repeated one. The statement decides
+ * from the row it has locked whether an earlier try may have gone out, and writes it down as
+ * `retrying`, so that is still known if this run dies too.
+ *
+ * The times are the caller's `now`, so every rule here is measured on one clock.
+ */
+export async function claimMail(c: {
+  userId: string;
+  mail: MailId;
+  occasion: string;
+  localDay: string;
+  now: Date;
+}): Promise<MailClaim> {
+  const db = await getDb();
+  const diedBefore = new Date(c.now.getTime() - CLAIM_MS);
+  const retryAfter = new Date(c.now.getTime() - RETRY_MS);
+  let claimed: { id: string; refusals: number; status: string } | undefined;
+  try {
+    [claimed] = await db
+      .insert(orbitEmails)
+      .values({
+        userId: c.userId,
+        mail: c.mail,
+        mailGroup: MAILS[c.mail].group,
+        occasion: c.occasion,
+        localDay: c.localDay,
+        createdAt: c.now,
+        claimedAt: c.now,
+      })
+      .onConflictDoUpdate({
+        target: [orbitEmails.userId, orbitEmails.mail, orbitEmails.occasion],
+        set: {
+          status: sql`CASE WHEN ${orbitEmails.status} = 'refused' THEN 'sending' ELSE 'retrying' END`,
+          claimedAt: sql`excluded.claimed_at`,
+          localDay: sql`excluded.local_day`,
+        },
+        setWhere: and(
+          gt(orbitEmails.createdAt, retryAfter),
+          or(
+            inArray(orbitEmails.status, ["refused", "unclear"]),
+            and(ne(orbitEmails.mailGroup, 1), inArray(orbitEmails.status, CLAIMED), lt(orbitEmails.claimedAt, diedBefore))
+          )
+        ),
+      })
+      .returning();
+  } catch (err) {
+    if (violatedIndex(err) === "orbit_emails_one_a_day_uidx") return "day_taken";
+    throw err;
+  }
+  if (claimed) return { id: claimed.id, refusals: claimed.refusals, maybeSent: claimed.status === "retrying" };
+
+  const [held] = await db
+    .select({ status: orbitEmails.status, createdAt: orbitEmails.createdAt, claimedAt: orbitEmails.claimedAt })
+    .from(orbitEmails)
+    .where(and(eq(orbitEmails.userId, c.userId), eq(orbitEmails.mail, c.mail), eq(orbitEmails.occasion, c.occasion)));
+  // Another run had it a moment ago and has let go of it since, so it is not sent and a later
+  // run can try. "Already sent" would make the caller stop trying.
+  if (!held) return "in_hand";
+  if (CLAIMED.includes(held.status)) return held.claimedAt >= diedBefore ? "in_hand" : "already_sent";
+  return held.status !== "sent" && held.createdAt > retryAfter ? "in_hand" : "already_sent";
+}
+
+export async function markSent(id: string, resendId: string | null, now: Date): Promise<void> {
+  const db = await getDb();
+  await db.update(orbitEmails).set({ status: "sent", resendId, sentAt: now }).where(eq(orbitEmails.id, id));
+}
+
+/**
+ * Lets go of an email that can be tried again. A refused one gets a new key and gives the day
+ * back; one that may have gone out does neither. A row that says `retrying` can't be marked
+ * refused, whatever the caller believes: an earlier try may have gone out.
+ */
+export async function markFailed(id: string, refused: boolean): Promise<void> {
+  const db = await getDb();
+  await db
+    .update(orbitEmails)
+    .set(refused ? { status: "refused", refusals: sql`${orbitEmails.refusals} + 1` } : { status: "unclear" })
+    .where(and(eq(orbitEmails.id, id), inArray(orbitEmails.status, refused ? ["sending"] : CLAIMED)));
+}
+
+/** Forgets an email that never reached Resend. A row that says `retrying` may have, so it stays. */
+export async function dropClaim(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete(orbitEmails).where(and(eq(orbitEmails.id, id), eq(orbitEmails.status, "sending")));
+}
 
 /** How long after sending a return still counts as the email's doing. */
 const CAME_BACK_WINDOW_MS = 24 * 60 * 60 * 1000;

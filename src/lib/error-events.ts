@@ -108,6 +108,12 @@ export const ERROR_SOURCES = {
    */
   resendRejected: "resend.rejected",
   /**
+   * One of Orbit's own emails failed before or after Resend (`src/lib/orbit-mail/send.ts`): it
+   * could not be built, or the database did not answer. Kept apart from `resendRejected`,
+   * whose alert blames `RESEND_FROM_EMAIL`. Bounded to one row per distinct error per run.
+   */
+  mailFailed: "mail.failed",
+  /**
    * A provider refused or throttled one of ORBIT'S managed AI keys (`src/lib/ai-access.ts`).
    * `kind` is the failure kind, the provider lives in context. Throttled to one row per
    * (provider, kind) per process per hour, and the ops sweep pages on any row at all: a

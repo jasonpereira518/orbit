@@ -1,20 +1,25 @@
 /**
- * The record of the emails Orbit sends (`orbit_emails`), the blocked addresses, and what an
- * account deletion leaves behind. Run: npx tsx scripts/smoke-orbit-mail.ts
+ * The emails Orbit sends: the door each one goes through, their record (`orbit_emails`), the
+ * blocked addresses, and what an account deletion leaves behind. Nothing is really sent.
+ * Run: npx tsx scripts/smoke-orbit-mail.ts
  */
 import "./smoke/_env";
 
 import { createRequire } from "node:module";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { GET as openLink } from "../src/app/api/mail/open/route";
 import { POST as heartbeat } from "../src/app/api/presence/route";
 import { getDb, reconcileSchema } from "../src/db";
-import { adminAuditLog, mailBlockedAddresses, orbitEmails, siteSettings, userSettings } from "../src/db/schema";
+import { adminAuditLog, errorEvents, mailBlockedAddresses, orbitEmails, siteSettings, userSettings } from "../src/db/schema";
+import { ERROR_SOURCES } from "../src/lib/error-events";
 import { addressBlocked, addressHashes, blockAddress } from "../src/lib/orbit-mail/blocked";
+import type { MailId } from "../src/lib/orbit-mail/catalogue";
 import { MAIL_OPEN_COOKIE, mailLink } from "../src/lib/orbit-mail/links";
 import { getMailModes, setMailMode } from "../src/lib/orbit-mail/modes";
-import { noteCameBack, noteDelivery } from "../src/lib/orbit-mail/record";
+import { claimMail, dropClaim, markFailed, noteCameBack, noteDelivery } from "../src/lib/orbit-mail/record";
+import type { MailDeliver, MailMessage, MailResult } from "../src/lib/orbit-mail/resend";
+import { createMailer, type BuiltMail, type MailJob, type MailReport } from "../src/lib/orbit-mail/send";
 import { runRetentionSweeps } from "../src/lib/retention";
 import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
 import { purgeUserData } from "../src/lib/user-data";
@@ -30,13 +35,17 @@ const pending: Promise<unknown>[] = [];
 };
 const settle = () => Promise.all(pending.splice(0));
 
-const t = checker();
+const base = checker();
+const t = Object.assign(base, {
+  eq: (actual: unknown, expected: unknown, label = `gives ${expected}`) =>
+    base.check(label, actual === expected, actual === expected ? "" : `got ${actual}`),
+});
 const A = fakeUserId("orbit-mail-a");
 const B = fakeUserId("orbit-mail-b");
 const ADMIN = fakeUserId("orbit-mail-admin");
 const HASH = "smoke-orbit-mail-h1";
 const now = new Date();
-const BLOCKED = ["maya@example.com", "noa@example.com"];
+const BLOCKED = ["maya@example.com", "noa@example.com", "a@x.test"];
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
 const row = (userId: string, occasion: string, createdAt: Date) =>
@@ -54,6 +63,23 @@ async function settingsOf(userId: string) {
   return settings;
 }
 
+const set = async (userId: string, values: Partial<typeof userSettings.$inferInsert>) =>
+  (await getDb()).update(userSettings).set(values).where(eq(userSettings.userId, userId));
+
+/** The site's saved switches, read and written as they are stored. */
+async function savedModes() {
+  const db = await getDb();
+  const [site] = await db.select({ mailModes: siteSettings.mailModes }).from(siteSettings).where(eq(siteSettings.id, 1));
+  return site?.mailModes ?? null;
+}
+
+async function putModes(mailModes: Record<string, string> | null) {
+  const db = await getDb();
+  await db.execute(sql`
+    INSERT INTO site_settings (id, mail_modes) VALUES (1, ${mailModes && JSON.stringify(mailModes)}::jsonb)
+    ON CONFLICT (id) DO UPDATE SET mail_modes = excluded.mail_modes`);
+}
+
 /** The runner shares one PGlite across scripts, so this leaves nothing behind. */
 async function cleanup() {
   const db = await getDb();
@@ -61,6 +87,7 @@ async function cleanup() {
   await db.delete(mailBlockedAddresses).where(eq(mailBlockedAddresses.addressHash, HASH));
   await db.delete(mailBlockedAddresses).where(inArray(mailBlockedAddresses.addressHash, BLOCKED.flatMap(addressHashes)));
   await db.delete(adminAuditLog).where(eq(adminAuditLog.adminUserId, ADMIN));
+  await db.delete(errorEvents).where(inArray(errorEvents.userId, [A, B]));
   await purgeUsers(db, [A, B]);
 }
 
@@ -111,8 +138,6 @@ async function seededOnce() {
     await db.execute(sql`DELETE FROM schema_migrations`);
     await reconcileSchema();
   };
-  const set = (userId: string, values: Partial<typeof userSettings.$inferInsert>) =>
-    db.update(userSettings).set(values).where(eq(userSettings.userId, userId));
 
   await ensureUserSettings(A);
   await set(A, { createdAt: joined, lastActiveAt: active, lastUsedAt: null });
@@ -131,16 +156,8 @@ async function seededOnce() {
 /** Who each email is on for: the list's own answer until an operator saves another. */
 async function switches() {
   const db = await getDb();
-  const saved = async () => {
-    const [site] = await db.select({ mailModes: siteSettings.mailModes }).from(siteSettings).where(eq(siteSettings.id, 1));
-    return site;
-  };
-  const before = await saved();
-  const put = (mailModes: Record<string, string> | null) =>
-    db.execute(sql`
-      INSERT INTO site_settings (id, mail_modes) VALUES (1, ${mailModes && JSON.stringify(mailModes)}::jsonb)
-      ON CONFLICT (id) DO UPDATE SET mail_modes = excluded.mail_modes`);
-  await put(null);
+  const before = await savedModes();
+  await putModes(null);
 
   t.check("emails that exist today start on for everyone", (await getMailModes()).credits === "everyone");
   t.check("new ones start with operators only", (await getMailModes()).welcome === "operators");
@@ -159,17 +176,17 @@ async function switches() {
 
   await t.rejects("only a live email has a switch", () => setMailMode(ADMIN, "receipt", "everyone"));
 
-  await put(null);
+  await putModes(null);
   await Promise.all([setMailMode(ADMIN, "credits", "off"), setMailMode(ADMIN, "radar_same_day", "operators")]);
   const both = await getMailModes();
   t.check("two changes made at once both survive", both.credits === "off" && both.radar_same_day === "operators");
 
-  await put({ credits: "sometimes", nonsense: "off" });
+  await putModes({ credits: "sometimes", nonsense: "off" });
   const junk = await getMailModes();
   t.check("an unknown saved mode is not trusted", junk.credits === "everyone");
   t.check("nor an unknown saved email", !("nonsense" in junk));
 
-  await put(before?.mailModes ?? null);
+  await putModes(before);
 }
 
 /** A bounce or complaint is remembered by a keyed hash, which has to survive a new secret. */
@@ -314,6 +331,435 @@ async function heartbeatCounts() {
   }
 }
 
+// ---- The door ------------------------------------------------------------------------------
+
+/** What `build` gives back. The words are ones that must never reach the record or a log. */
+const BUILT: BuiltMail = {
+  subject: "Priya is waiting: a subject",
+  html: "<p>Priya</p>",
+  text: "Priya",
+  turnOffUrl: "https://o.test/off",
+};
+const ACCEPTED: MailResult = { ok: true, id: "re_smoke_door" };
+const REFUSED: MailResult = { ok: false, error: "a@x.test is not a valid address", refused: true };
+/** Resend may have accepted it, but its answer never came. */
+const LOST: MailResult = { ok: false, error: "The answer never came.", refused: false };
+
+const DAY = "2031-03-03";
+/** A time on that day, in UTC. */
+const at = (time: string) => new Date(`${DAY}T${time}:00Z`);
+
+/** Stands in for Resend: keeps what it was given, and answers from a queue, then yes. */
+function fakeResend(...answers: (MailResult | Error)[]) {
+  const delivered: MailMessage[] = [];
+  const deliver: MailDeliver = async (message) => {
+    delivered.push(message);
+    const answer = answers.shift() ?? ACCEPTED;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { delivered, deliver };
+}
+
+const job = (mail: MailId, userId: string, occasion = DAY, extra: Partial<MailJob> = {}): MailJob => ({
+  mail,
+  userId,
+  occasion,
+  build: async () => BUILT,
+  ...extra,
+});
+
+/** A mailer whose clock the test sets, with everything a real one would reach replaced. */
+function testMailer(opts: Parameters<typeof createMailer>[0] = {}) {
+  const clock = { now: at("12:00") };
+  const reported: Parameters<MailReport>[0][] = [];
+  const mailer = createMailer({
+    deliver: fakeResend().deliver,
+    report: async (failure) => void reported.push(failure),
+    now: () => clock.now,
+    gapMs: 0,
+    isOperator: () => false,
+    isHeld: async () => false,
+    ...opts,
+  });
+  const why = async (what: MailJob, time?: Date): Promise<string> => {
+    if (time) clock.now = time;
+    const outcome = await mailer.send(what);
+    return outcome.status === "skipped" ? outcome.why : outcome.status;
+  };
+  return { mailer, why, clock, reported };
+}
+
+async function mailRows(userId: string) {
+  const db = await getDb();
+  return db.select().from(orbitEmails).where(eq(orbitEmails.userId, userId)).orderBy(orbitEmails.createdAt);
+}
+
+async function clearMail() {
+  const db = await getDb();
+  await db.delete(orbitEmails).where(inArray(orbitEmails.userId, [A, B]));
+}
+
+/** Every obstacle at once, removed one at a time, proves the order they are checked in. */
+async function everyObstacle() {
+  const db = await getDb();
+  let held = true;
+  let stillTrue = false;
+  let builds = 0;
+  const { delivered, deliver } = fakeResend();
+  const { why } = testMailer({ deliver, isHeld: async () => held });
+  const sameDay = job("radar_same_day", A, DAY, {
+    build: async () => {
+      builds++;
+      return stillTrue ? BUILT : null;
+    },
+  });
+
+  await putModes({ radar_same_day: "off" });
+  await set(A, { suspendedAt: now, email: null, radarMomentEmailEnabled: 0 });
+  await blockAddress("a@x.test", "bounced");
+  await db.insert(orbitEmails).values({ ...row(A, "2031-W10", at("07:00")), mail: "radar_monday", mailGroup: 1, status: "sent" });
+
+  t.eq(await why(sameDay), "switched_off");
+  await setMailMode(ADMIN, "radar_same_day", "operators");
+  t.eq(await why(sameDay), "operators_only");
+  await setMailMode(ADMIN, "radar_same_day", "everyone");
+  t.eq(await why(sameDay), "suspended");
+  await set(A, { suspendedAt: null });
+  t.eq(await why(sameDay), "held");
+  held = false;
+  t.eq(await why(sameDay), "no_address");
+  await set(A, { email: " a@x.test " });
+  t.eq(await why(sameDay), "blocked");
+  await db.delete(mailBlockedAddresses).where(inArray(mailBlockedAddresses.addressHash, addressHashes("a@x.test")));
+  t.eq(await why(sameDay), "turned_off");
+  await set(A, { radarMomentEmailEnabled: 1 });
+  t.eq(await why(sameDay), "day_taken");
+  t.check("nothing is built until the email is this run's to send", builds === 0);
+  await db.delete(orbitEmails).where(and(eq(orbitEmails.userId, A), eq(orbitEmails.mail, "radar_monday")));
+  t.eq(await why(sameDay), "not_true");
+  t.check("an email that is no longer true leaves no row", (await mailRows(A)).length === 0);
+  t.check("and nothing has gone out so far", delivered.length === 0);
+  stillTrue = true;
+  t.eq(await why(sameDay), "sent");
+  t.eq(await why(sameDay), "already_sent");
+  t.check("one email went out", delivered.length === 1 && delivered[0].to === "a@x.test");
+
+  const [sent] = await mailRows(A);
+  t.check(
+    "the record says what became of it",
+    sent.status === "sent" && sent.resendId === "re_smoke_door" && sent.mailGroup === 1 && sent.occasion === DAY &&
+      sent.sentAt?.getTime() === at("12:00").getTime()
+  );
+  t.check("its times are the run's, not the database's", sent.createdAt.getTime() === at("12:00").getTime() && sent.claimedAt.getTime() === at("12:00").getTime());
+  t.check("no name, address or subject in the record", !/x\.test|Priya|subject/i.test(JSON.stringify(await mailRows(A))));
+
+  t.eq(await why(job("radar_same_day", fakeUserId("orbit-mail-nobody"))), "no_address", "an account that is gone has no address");
+  const operators = testMailer({ isOperator: (userId) => userId === A });
+  await setMailMode(ADMIN, "credits", "operators");
+  t.eq(await operators.why(job("credits", A)), "sent", "an operator gets one that is on for operators");
+  await set(B, { creditEmailEnabled: 0, radarDigestEnabled: 0 });
+  await putModes(null);
+  t.eq(await why(job("credits", B)), "turned_off", "credits have a switch of their own");
+  t.eq(await why(job("radar_monday", B)), "turned_off", "and so does Monday's email");
+  await putModes({ receipt: "everyone" });
+  t.eq(await why(job("receipt", B)), "sent", "an email with no switch is never turned off");
+  await putModes(null);
+  await set(B, { creditEmailEnabled: 1, radarDigestEnabled: 1 });
+  await clearMail();
+}
+
+/** What `build` and Resend are handed. */
+async function whatIsSent() {
+  const { delivered, deliver } = fakeResend();
+  const { mailer } = testMailer({ deliver });
+  const savedReply = process.env.ORBIT_MAIL_REPLY_TO;
+  delete process.env.ORBIT_MAIL_REPLY_TO;
+  let href = "";
+  try {
+    await mailer.send(job("credits", A, "linked", { build: async (link) => ((href = link("/settings")), BUILT) }));
+    process.env.ORBIT_MAIL_REPLY_TO = " hello@o.test ";
+    await mailer.send(job("credits", A, "replies"));
+  } finally {
+    if (savedReply === undefined) delete process.env.ORBIT_MAIL_REPLY_TO;
+    else process.env.ORBIT_MAIL_REPLY_TO = savedReply;
+  }
+  const [linked] = await mailRows(A);
+  t.check("the email's links carry its own row", href === mailLink(linked.id, "/settings"));
+  t.check("the key is the row and how often it was refused", delivered[0].key === `orbit-mail/${linked.id}/0`);
+  t.check("what was built is what is sent", delivered[0].subject === BUILT.subject && delivered[0].html === BUILT.html && delivered[0].text === BUILT.text && delivered[0].turnOffUrl === BUILT.turnOffUrl);
+  t.check("replies go somewhere only when that is set", delivered[0].replyTo === null && delivered[1].replyTo === "hello@o.test");
+  await clearMail();
+}
+
+async function oneOfEach() {
+  const { delivered, deliver: accept } = fakeResend();
+  // Slow enough that the second run asks while the first is still sending.
+  const deliver: MailDeliver = async (message) => {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return accept(message);
+  };
+  const credit = job("credits", A);
+  const both = await Promise.all([testMailer({ deliver }).why(credit), testMailer({ deliver }).why(credit)]);
+  t.check("two runs at once send one", both.toSorted().join() === "in_hand,sent" && delivered.length === 1, both.join());
+  const daily = [job("radar_same_day", A), job("radar_monday", A, "2031-W10")];
+  const sameDay = await Promise.all(daily.map((what) => testMailer({ deliver }).why(what)));
+  t.check("credits do not use up the day, and two daily emails at once send one", sameDay.toSorted().join() === "day_taken,sent", sameDay.join());
+
+  // B: Resend refuses Monday's email, then accepts.
+  const { why } = testMailer({ deliver: fakeResend(REFUSED).deliver });
+  const monday = job("radar_monday", B, "2031-W10");
+  t.eq(await why(monday, at("07:00")), "failed");
+  t.eq(await why(job("radar_same_day", B), at("08:30")), "sent", "a refused email leaves the day free");
+  t.eq(await why(monday, at("09:00")), "day_taken", "and its retry respects what went since");
+  t.check("which leaves it refused, so the next day can have it", (await mailRows(B))[0].status === "refused");
+  t.eq(await why(monday, new Date("2031-03-04T06:30:00Z")), "sent", "as it does");
+  await clearMail();
+}
+
+/** Once an email may have gone out, nothing gives it a new key or forgets it. */
+async function neverASecondCopy() {
+  const answers = fakeResend(REFUSED, LOST, REFUSED, new Error("socket hang up"));
+  const keyed = testMailer({ deliver: answers.deliver });
+  const credit = job("credits", A);
+  const created = at("10:00").getTime();
+  for (const time of ["10:00", "10:10", "10:20", "10:30"]) t.eq(await keyed.why(credit, at(time)), "failed");
+  t.eq(await keyed.why(credit, at("10:40")), "sent");
+  const keys = answers.delivered.map((message) => message.key);
+  t.check("a refused one gets a new key", keys[0] !== keys[1]);
+  t.check("an unclear failure keeps its key", keys[1] === keys[2]);
+  t.check("and still does when Resend refuses the retry", keys[2] === keys[3]);
+  t.check("or when sending throws", keys[3] === keys[4]);
+  const [kept] = await mailRows(A);
+  t.check("a retry keeps when it was first tried", kept.createdAt.getTime() === created && kept.claimedAt.getTime() === at("10:40").getTime());
+  await clearMail();
+
+  // The 10:00 email arrives but Resend's answer is lost. The person acts on it, so at 11:00
+  // there is nothing to say. At 12:00 there is something new.
+  const nothingToSay: [MailJob["build"], string][] = [
+    [async () => null, "not_true"],
+    [async () => Promise.reject(new Error("Priya")), "failed"],
+  ];
+  for (const [nothing, ends] of nothingToSay) {
+    const lost = fakeResend(LOST);
+    const { why } = testMailer({ deliver: lost.deliver });
+    const card = (build?: MailJob["build"]) => job("radar_same_day", A, DAY, build ? { build } : {});
+    t.eq(await why(card(), at("10:00")), "failed");
+    t.eq(await why(card(nothing), at("11:00")), ends);
+    t.eq(await why(job("radar_monday", A, "2031-W10"), at("12:00")), "day_taken", "the day stays used by an email that may have gone out");
+    t.eq(await why(card(), at("12:00")), "sent");
+    t.check("and what goes at noon has the key of the one at 10:00", lost.delivered.length === 2 && lost.delivered[0].key === lost.delivered[1].key);
+    await clearMail();
+  }
+
+  // The same for a run that died with a group 3 email in its hands.
+  const died = await claimMail({ userId: B, mail: "credits", occasion: DAY, localDay: DAY, now: at("10:00") });
+  if (typeof died === "string") throw new Error(`could not claim: ${died}`);
+  t.check("a first try has not gone out before", !died.maybeSent);
+  const after = fakeResend(REFUSED);
+  const { why } = testMailer({ deliver: after.deliver });
+  t.eq(await why(job("credits", B), at("10:09")), "in_hand");
+  t.eq(await why(job("credits", B, DAY, { build: async () => null }), at("10:11")), "not_true");
+  t.eq(await why(job("credits", B), at("10:20")), "failed");
+  t.eq(await why(job("credits", B), at("10:30")), "sent", "group 3: a run that died is picked up after 10 minutes");
+  t.check("with the key the dead run had", after.delivered.every((message) => message.key === `orbit-mail/${died.id}/0`));
+  await clearMail();
+}
+
+/** A run that dies during a retry, and the end of the 24 hours. */
+async function runsThatDie() {
+  const claim = (mail: MailId, now: Date) => claimMail({ userId: A, mail, occasion: DAY, localDay: DAY, now });
+  const again = (claimed: Awaited<ReturnType<typeof claimMail>>) => typeof claimed !== "string" && claimed.maybeSent;
+  const { why, reported } = testMailer();
+
+  await claim("radar_same_day", at("10:00"));
+  t.eq(await why(job("radar_same_day", A), at("10:05")), "in_hand");
+  t.eq(await why(job("radar_same_day", A), at("10:11")), "already_sent", "group 1: a run that died is not repeated");
+  t.eq(await why(job("radar_monday", A), at("10:12")), "day_taken", "and its day stays used");
+  await clearMail();
+
+  await testMailer({ deliver: fakeResend(LOST).deliver }).why(job("radar_same_day", A), at("10:00"));
+  t.check("group 1: an unclear email is tried again", again(await claim("radar_same_day", at("10:10"))));
+  t.check("a retry is marked as one", (await mailRows(A))[0].status === "retrying");
+  t.eq(await claim("radar_same_day", at("10:15")), "in_hand", "a retry is in hand like a first try");
+  t.eq(await claim("radar_monday", at("10:15")), "day_taken", "a retry uses up the day like a first try");
+  t.eq(await claim("radar_same_day", at("10:21")), "already_sent", "group 1: a retry that died is not repeated either");
+  await clearMail();
+
+  await claim("credits", at("10:00"));
+  t.check("group 3: a dead run is taken over", again(await claim("credits", at("10:11"))));
+  t.eq(await claim("credits", at("10:20")), "in_hand");
+  t.check("group 3: a retry that died is taken over too, and still counts as maybe sent", again(await claim("credits", at("10:22"))));
+  t.check("an email another run has is not a failure", reported.length === 0);
+  await clearMail();
+
+  // The other run lets go between this one's claim and its look at who has the email. Saying
+  // "already sent" then would make the caller stop trying.
+  for (const letGo of [(id: string) => markFailed(id, true), (id: string) => markFailed(id, false), dropClaim]) {
+    const first = await claim("credits", at("10:00"));
+    if (typeof first === "string") throw new Error(`could not claim: ${first}`);
+    const [second] = await Promise.all([claim("credits", at("10:01")), letGo(first.id)]);
+    t.eq(second, "in_hand", "an email another run has just let go of is not one that was sent");
+    await clearMail();
+  }
+
+  const nextDay = (time: string) => new Date(`2031-03-04T${time}:00Z`);
+  for (const answer of [LOST, REFUSED]) {
+    const { why: later } = testMailer({ deliver: fakeResend(answer, answer).deliver });
+    const credit = job("credits", A);
+    t.eq(await later(credit, at("10:00")), "failed");
+    t.eq(await later(credit, nextDay("09:59")), "failed", "tried again for 24 hours");
+    t.eq(await later(credit, nextDay("10:01")), "already_sent", "a day later nobody tries again");
+    await clearMail();
+  }
+}
+
+/** One email a day is one a day where the person is. */
+async function theirOwnDay() {
+  const late = new Date("2031-03-04T04:30:00Z"); // 23:30 on Mar 3 in New York
+  const dayOf = async (what: Partial<MailJob>, zone: string | null) => {
+    await set(A, { radarDigestTz: zone });
+    t.eq(await testMailer().why(job("radar_same_day", A, DAY, what), late), "sent");
+    const [{ localDay }] = await mailRows(A);
+    await clearMail();
+    return localDay;
+  };
+  t.eq(await dayOf({ timeZone: "America/New_York" }, null), "2031-03-03", "the day is the person's own");
+  t.eq(await dayOf({}, "America/New_York"), "2031-03-03", "from the zone Radar saved, when the job names none");
+  t.eq(await dayOf({ timeZone: "Asia/Tokyo" }, "America/New_York"), "2031-03-04", "the job's zone wins");
+  t.eq(await dayOf({}, null), "2031-03-04", "UTC when nobody knows");
+  t.eq(await dayOf({ timeZone: "Mars/Olympus" }, "America/New_York"), "2031-03-04", "and for a zone nobody knows");
+  await set(A, { radarDigestTz: null });
+}
+
+/** Whatever breaks, `send` ends in an outcome: its callers loop over many accounts. */
+async function whenThingsBreak() {
+  const db = await getDb();
+  const secret = /x\.test|Priya/i;
+  const breaks = async () => {
+    throw new TypeError("Priya Shah <priya@x.test> has no company");
+  };
+
+  const { mailer, why, reported } = testMailer();
+  const thrown = await mailer.send(job("radar_same_day", A, DAY, { build: breaks }));
+  t.check(
+    "a build that throws is named by its kind only",
+    thrown.status === "failed" && thrown.error.includes("TypeError") && !secret.test(thrown.error),
+    JSON.stringify(thrown)
+  );
+  t.check("its occasion and its day stay free", (await mailRows(A)).length === 0);
+  await mailer.send(job("radar_same_day", B, DAY, { build: breaks }));
+  t.check("the same failure is reported once a run", reported.length === 1 && reported[0].from === "orbit" && reported[0].userId === A && !secret.test(reported[0].error));
+  await mailer.send(job("radar_same_day", B, DAY, { build: async () => Promise.reject(new RangeError("Priya")) }));
+  t.check("a different one is reported too", reported.length === 2 && reported[1].userId === B);
+  t.eq(await why(job("radar_same_day", A)), "sent");
+  await clearMail();
+
+  const noReport = testMailer({ deliver: fakeResend(REFUSED).deliver, report: async () => Promise.reject(new Error("the log is down")) });
+  t.eq(await noReport.why(job("credits", A)), "failed", "a report that fails doesn't throw");
+  await clearMail();
+
+  // Only the one-a-day index means the day is taken. Any other is something broken.
+  await db.execute(sql.raw(`CREATE UNIQUE INDEX orbit_emails_smoke_uidx ON orbit_emails(user_id, mail) WHERE user_id = '${A}'`));
+  try {
+    const other = testMailer();
+    t.eq(await other.why(job("radar_same_day", A, "first")), "sent");
+    t.eq(await other.why(job("radar_same_day", A, "second", { timeZone: "Pacific/Kiritimati" })), "failed", "another unique index is not a day that is taken");
+    t.check("and that failure is Orbit's", other.reported.length === 1 && other.reported[0].from === "orbit");
+  } finally {
+    await db.execute(sql`DROP INDEX IF EXISTS orbit_emails_smoke_uidx`);
+    await clearMail();
+  }
+
+  // Take the record away, and put it back whatever happens.
+  const hide = () => db.execute(sql`ALTER TABLE orbit_emails RENAME TO orbit_emails_away`);
+  const back = () => db.execute(sql`ALTER TABLE IF EXISTS orbit_emails_away RENAME TO orbit_emails`);
+  const losesTheRecord = (answer: MailResult): MailDeliver => async () => {
+    await hide();
+    return answer;
+  };
+  try {
+    const sent = testMailer({ deliver: losesTheRecord(ACCEPTED) });
+    t.eq(await sent.why(job("credits", A)), "sent", "an email Resend accepted is sent, even if that can't be saved");
+    t.check("and the failure is Orbit's", sent.reported.length === 1 && sent.reported[0].from === "orbit");
+    await back();
+    t.eq((await mailRows(A))[0].status, "sending", "its row waits for the next run");
+    await clearMail();
+
+    const refused = testMailer({ deliver: losesTheRecord(REFUSED) });
+    t.eq(await refused.why(job("credits", A)), "failed", "a refusal that can't be saved still fails");
+    t.eq(refused.reported.map((failure) => failure.from).toSorted().join(), "orbit,resend", "and both are reported");
+
+    const down = testMailer();
+    const outcome = await down.mailer.send(job("credits", B));
+    t.check("a database that is down is a failure, not a throw", outcome.status === "failed" && !/orbit_emails|insert/i.test(outcome.error), JSON.stringify(outcome));
+    t.check("and is Orbit's", down.reported.length === 1 && down.reported[0].from === "orbit");
+  } finally {
+    await back();
+    await clearMail();
+  }
+}
+
+/** The default report: one line for a run that Resend refuses, and Orbit's own kept apart. */
+async function whatIsLogged() {
+  const db = await getDb();
+  const logged = () => db.select().from(errorEvents).where(inArray(errorEvents.userId, [A, B]));
+  await db.delete(errorEvents).where(inArray(errorEvents.userId, [A, B]));
+  const { mailer } = testMailer({ deliver: fakeResend(REFUSED, REFUSED).deliver, report: undefined });
+  await mailer.send(job("credits", A));
+  await mailer.send(job("credits", B));
+  const refusals = await logged();
+  t.check(
+    "one line in the log for the run, without the address",
+    refusals.length === 1 && refusals[0].source === ERROR_SOURCES.resendRejected && refusals[0].kind === "mail.credits" &&
+      !JSON.stringify(refusals).includes("x.test"),
+    JSON.stringify(refusals)
+  );
+  await mailer.send(job("radar_same_day", A, DAY, { build: async () => Promise.reject(new TypeError("Priya")) }));
+  const own = (await logged()).filter((event) => event.source === ERROR_SOURCES.mailFailed);
+  t.check("Orbit's own failure is logged apart, and never blames the sender", own.length === 1 && own[0].kind === "mail.radar_same_day" && !JSON.stringify(own).includes("Priya"));
+  await clearMail();
+}
+
+/** Resend takes two requests a second, however the mailer is called. */
+async function pace() {
+  const GAP = 60;
+  const spans: { start: number; end: number }[] = [];
+  const slow: MailDeliver = async () => {
+    const start = performance.now();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    spans.push({ start, end: performance.now() });
+    return spans.length === 2 ? LOST : ACCEPTED;
+  };
+  const { mailer } = testMailer({ deliver: slow, gapMs: GAP });
+  await Promise.all(["1", "2", "3", "4"].map((occasion) => mailer.send(job("credits", A, occasion))));
+  const gaps = spans.slice(1).map((span, i) => span.start - spans[i].end);
+  t.check("sends asked for at once still go one at a time, with a gap", gaps.length === 3 && gaps.every((gap) => gap >= GAP - 2), gaps.map(Math.round).join());
+
+  const started = performance.now();
+  t.eq(await testMailer({ gapMs: 60_000 }).why(job("credits", A, "alone")), "sent");
+  t.check("nothing waits before the first or after the last", performance.now() - started < 30_000);
+  await clearMail();
+}
+
+async function theDoor() {
+  const before = await savedModes();
+  await set(B, { email: "b@x.test", radarMomentEmailEnabled: 1 });
+  try {
+    await everyObstacle();
+    await whatIsSent();
+    await oneOfEach();
+    await neverASecondCopy();
+    await runsThatDie();
+    await theirOwnDay();
+    await whenThingsBreak();
+    await whatIsLogged();
+    await pace();
+  } finally {
+    await putModes(before);
+  }
+}
+
 run(async () => {
   await cleanup();
   await ensureUserSettings(A);
@@ -326,6 +772,7 @@ run(async () => {
   await deliveries();
   await cameBack();
   await heartbeatCounts();
+  await theDoor();
   await cleanup();
   t.done("orbit mail smoke");
 });

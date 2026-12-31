@@ -28,6 +28,7 @@ import { getDb, rowsOf } from "@/db";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { hashIdToken, signIdToken, verifyIdToken, type SignedIdTokenSpec } from "@/lib/signed-id-token";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { localClock } from "@/lib/local-clock";
 import { isValidTimeZone } from "@/lib/reminder-due-bucket";
 import { buildRadarDigestEmail, type DigestContent } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
@@ -51,27 +52,7 @@ const UNSUBSCRIBE_LABEL = "orbit:radar-digest-unsubscribe:v1";
 
 // ---- Time --------------------------------------------------------------------------------
 
-const clockFormatters = new Map<string, Intl.DateTimeFormat>();
-
-/** `now` on the wall clock of `tz`: the weekday (0 = Sunday), hour, and calendar day. */
-export function localClock(now: Date, tz: string): { weekday: number; hour: number; ymd: string } {
-  let fmt = clockFormatters.get(tz);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      weekday: "short",
-      hour: "2-digit",
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    });
-    clockFormatters.set(tz, fmt);
-  }
-  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
-  const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(parts.weekday ?? "");
-  return { weekday, hour: Number(parts.hour) % 24, ymd: `${parts.year}-${parts.month}-${parts.day}` };
-}
+export { localClock };
 
 /** The ISO 8601 week of a calendar day, as "2026-W40". */
 export function isoWeekOf(ymd: string): string {
