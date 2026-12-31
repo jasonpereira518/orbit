@@ -81,7 +81,7 @@ const PROCESSORS = [
   { name: "Luma", badge: "Optional", body: "Guest lists of events you host (with your Luma API key), your personal Luma calendar link if you paste it, and the guest list you have open on an event page when you save it from the browser extension." },
   { name: "Partiful", badge: "Optional", body: "Your personal Partiful calendar link, if you paste it, to list events you are going to, and the guest list you have open on an event page when you save it from the browser extension." },
   { name: "Apollo", badge: "Optional", body: "People search and contact enrichment, with your own Apollo key. Orbit does not run it on an Apollo account of its own." },
-  { name: "Resend", badge: "Optional", body: "Email Orbit sends on its own behalf: the waitlist confirmation, Radar's Monday and same-day emails, and outreach campaigns you send from Orbit. Email you write to a person goes from your own Gmail or Outlook instead. Resend reports back when a message bounces or is marked as spam and, for outreach sent through Orbit's Resend account, when it was delivered, first opened and first clicked. See Cookies, storage & analytics." },
+  { name: "Resend", badge: "Optional", body: "Email Orbit sends on its own behalf: emails about your account, AI credits and Radar, the waitlist confirmation, and outreach campaigns you send from Orbit. Email you write to a person goes from your own Gmail or Outlook instead. Resend reports back when a message is delivered, bounces or is marked as spam and, for outreach sent through Orbit's Resend account, when it was first opened and first clicked. See Cookies, storage & analytics." },
   { name: "Twilio", badge: "Optional", body: "SMS outreach you send, through the Twilio account you connect." },
 ] as const;
 
@@ -258,6 +258,17 @@ export default function PrivacyPage() {
               it was sent, and any files attached) so it can deliver it after the undo window or at
               the time you scheduled, retry it safely, and log it on the contacts it went to. Orbit
               never sends a message you did not send.
+            </li>
+            <li>
+              <strong>Email Orbit sends you</strong> — Orbit can email you about your account, about
+              something that stopped working, and about people in your network and why it may be time
+              to write. Those can name people on your list, by first name in the subject, and can show
+              their photo through a private link that works for 90 days. For each email Orbit keeps
+              which one it was, when it went, and whether it was delivered, bounced, was reported as
+              spam, was turned off, or brought you back within a day. It keeps neither the subject nor
+              the text, and does not record whether you opened it. Emails you could get again have a
+              link that turns them off, except the ones about payments, your plan and signing in, and
+              replies to feedback you sent.
             </li>
             <li>
               <strong>The browser extension</strong> — when you open its panel on a LinkedIn profile,
@@ -750,7 +761,10 @@ export default function PrivacyPage() {
             such arrival and is replaced each time you arrive that way again; a
             visit you type in yourself changes neither. What they hold when you
             create an account is saved with it, once. They hold no personal
-            information, are never shared, and expire after 90 days. The app also stores
+            information, are never shared, and expire after 90 days. When you open Orbit from a
+            link in one of its emails, a cookie, <code>orbit_mail</code>, holds a signed id of that
+            email for up to a day, so Orbit can count that the email brought you back. It is removed
+            as soon as it is counted. The app also stores
             preferences on your device in <code>localStorage</code> —
             theme flash helpers, saved graph layout positions, and per-device
             notification opt-in. Delivered notification history and account
@@ -834,7 +848,9 @@ export default function PrivacyPage() {
           </p>
           <p>
             For email Orbit sends through its email provider, Resend, Resend reports back when a
-            message bounces or is marked as spam, which takes that address off Orbit&apos;s waitlist
+            message is delivered, bounces or is marked as spam. Orbit notes that on its record of
+            the email, and a bounce or a spam report takes the address off the emails described
+            under What we collect and off Orbit&apos;s waitlist
             mailings. For outreach campaigns sent through Orbit&apos;s own Resend account, Orbit
             also stores when each message was delivered, first opened and first clicked, with the
             message. Resend detects opens with an invisible image in the message and clicks by
@@ -900,7 +916,8 @@ export default function PrivacyPage() {
             events, described under cookies and analytics, are deleted after 400 days and with your
             account, as are the records of limits you hit. Logs of scheduled jobs and incoming
             webhooks are deleted after 90 days, and the recipient address in an email-delivery log
-            after 30. If you joined the waitlist before creating an account, your email address and
+            after 30. The record of emails Orbit sent you is deleted after 12 months, and with your
+            account. If you joined the waitlist before creating an account, your email address and
             name leave that entry 30 days after you accept your invite, and at once if you delete
             your account.
           </p>
@@ -915,7 +932,9 @@ export default function PrivacyPage() {
             held by Stripe; Orbit&rsquo;s accounting record of charges, refunds and credit packs, with
             your account id removed; the operator&rsquo;s audit log of actions taken on your account,
             which refers to an account id that no longer exists and can keep a short excerpt of
-            feedback you sent; and operational logs of up to 90 days that can name an account id.
+            feedback you sent; a one-way hash of your email address and the reason, if an email to
+            it bounced or was reported as spam, so Orbit stops sending it the emails described
+            above; and operational logs of up to 90 days that can name an account id.
             Encrypted database backups are kept for 90 days, so deleted data
             leaves the last backup within 90 days.
           </p>
