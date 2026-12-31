@@ -12,6 +12,7 @@
  */
 
 import { and, count, eq, inArray, sql, lte, type AnyColumn, type SQL } from "drizzle-orm";
+import { emitContactCreated, emitContactUpdated, emitInteractionCreated, readContactBeforeUpdate } from "@/lib/webhooks/app-events";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getDb, rowsOf } from "@/db";
@@ -750,6 +751,9 @@ export async function createContactForUser(
   }
 
   if (options?.by !== "linkedin_export") deferExportFill(userId, contact.id);
+  // Only here: a create folded into an existing contact above returned that contact instead,
+  // and it is not new to anyone's integration.
+  await emitContactCreated(userId, contact);
   return contact;
 }
 
@@ -1388,6 +1392,18 @@ export async function updateContactForUser(
   // drift apart.
   const factPatch = options?.mergeFactLists ? mergedFactListsSql(input) : null;
 
+  // For `contact.updated`: what an integration saw before, read only when this patch can change
+  // a field the payload carries and an endpoint is listening (`@/lib/webhooks/app-events`).
+  const webhookBefore =
+    input.fullName !== undefined ||
+    input.company !== undefined ||
+    input.title !== undefined ||
+    input.email !== undefined ||
+    input.location !== undefined ||
+    input.linkedinUrl !== undefined
+      ? await readContactBeforeUpdate(userId, id)
+      : null;
+
   const [contact] = await db
     .update(contacts)
     .set({
@@ -1569,6 +1585,8 @@ export async function updateContactForUser(
   }
 
   await scoreAfterWrite(userId, id, options);
+
+  if (contact && webhookBefore) await emitContactUpdated(userId, webhookBefore, contact);
 
   if (!options?.skipRevalidate) {
     revalidatePath("/");
@@ -1757,6 +1775,8 @@ export async function logInteractionForUser(
   // Recency and cadence are the two components an interaction actually moves, so this is
   // the write most likely to change a contact's ring.
   await scoreAfterWrite(userId, input.contactId, options);
+
+  await emitInteractionCreated(userId, row);
 
   if (!options?.skipRevalidate) {
     revalidatePath(`/contacts/${input.contactId}`);
