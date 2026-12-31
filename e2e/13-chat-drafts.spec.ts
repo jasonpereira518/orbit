@@ -484,7 +484,8 @@ test("Edit on a waiting email asks first whether its answer is still there, and 
       await route.fulfill({ response, body: (await response.text()).replace(from, () => to) });
     };
     if (request.headers().rsc && /^\/contacts\/[0-9a-f-]{36}$/.test(url.pathname)) return instead('"sends":[]', `"sends":${JSON.stringify([email])}`);
-    if (sent === `["${email.id}"]`) {
+    // `true` says it is taken back to be edited.
+    if (sent === `["${email.id}",true]`) {
       cancels++;
       return instead('"not_found"', '"canceled"');
     }
