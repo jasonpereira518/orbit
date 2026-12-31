@@ -365,6 +365,10 @@
     "src/components/landing/landing-scenes.tsx",
     "src/components/marketing/marketing-doc.tsx"
   ],
+  "smoke-mcp-claude-chatgpt.ts": [
+    "src/app/(site)/connect/page.tsx",
+    "src/components/settings/assistants-settings.tsx"
+  ],
   "smoke-meeting-gate.ts": [
     "src/actions/meetings.ts"
   ],
