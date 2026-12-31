@@ -276,7 +276,8 @@ Someone worth a hello wait for the next free day, up to a week, then are dropped
 both send. For group 1, a run that dies loses the email rather than repeating it. An email that may
 have gone out is retried for up to 24 hours, using Resend's idempotency key so that a retry cannot
 double. One that Resend turned down never went out, so it is retried for as long as it is due and still
-true (except Account deleted): a day with a broken key must not cost anyone their email.
+true: a day with a broken key must not cost anyone their email. Account deleted is never retried, in
+either case.
 
 **A blocked address** stops every email, receipts included, because Resend refuses it too. The bell
 then says Orbit can't email them, and links to changing the address **(my call)**.
