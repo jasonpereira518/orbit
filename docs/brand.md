@@ -111,7 +111,7 @@ The Constellation's other view (`src/components/graph/earth/`; the rules are in 
 - One light per city, brighter with more people: a gold bead with a bright middle and a thin dark rim, drawn as shapes so it is sharp at any size. Towns within 75 km share one, named after the largest: "Raleigh area". Close up it comes apart into its towns. With hundreds of cities every light gets smaller, so they stay apart.
 - When names would touch, the city with fewer people loses its name, never its light. The Places list always has every city.
 - A place that is only a state, a country or "Remote" gets no light. Those people are counted under "no city yet", because a light in the wrong city is worse than none.
-- Their city can be added right there, from a list of real cities. Orbit never guesses one: "Texas" is turned away, not taken for Texas City. The person moves off the list, their light comes on, and Undo puts back what was there.
+- Their city can be added right there, from a list of real cities. Orbit never guesses one: "Texas" is turned away, not taken for Texas City. Their light comes on, and until the list is closed Undo puts back what was there.
 - The city under someone's name on their own page opens the Earth turned to it, with them first in the list. If Orbit can't place them, it opens on "No city yet" with their box ready.
 - Gold lines go from your own city to the others, faint until you open one. No city of your own, no lines.
 - Gold lights are only ever people you know. At night the world's real city lights show too, in a dim blue that never competes. In daylight a gold light sits on a small pool of shade, so it still stands out.
