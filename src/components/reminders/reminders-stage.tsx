@@ -438,6 +438,7 @@ export function RemindersStage({
           refresh: refreshCounts,
           undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
           offline: { kind: "reminder.done", args: [id], subject: id },
+          afterRetry: () => emitTourEvent("reminder.done"),
         });
         if (res === undefined) resync();
         if (res !== undefined) emitTourEvent("reminder.done");
@@ -456,6 +457,7 @@ export function RemindersStage({
         failure: "Couldn’t reopen that — try again?",
         refresh: refreshCounts,
         undo: (snap) => (snap ? () => markReminderDone(id) : null),
+        replaces: [id],
       });
       if (res === undefined) resync();
       return res !== undefined;
@@ -489,6 +491,7 @@ export function RemindersStage({
           refresh: refreshCounts,
           undo: (snap) => (snap ? () => restoreReminderAction(snap) : null),
           undone: "Reminder restored",
+          replaces: [id],
         });
         if (res === undefined) resync();
         return res !== undefined;
@@ -509,6 +512,7 @@ export function RemindersStage({
         failure: "Couldn’t update those — try again?",
         refresh: refreshCounts,
         undo: (v) => (v.count > 0 ? () => undoBulkReminderAction(v.snapshot) : null),
+        replaces: ids,
       });
       setBusy(false);
       if (res === undefined) resync();
@@ -538,6 +542,8 @@ export function RemindersStage({
       failure: "Couldn’t snooze those — try again?",
       refresh: refreshCounts,
       undo: (v) => (v.count > 0 ? () => undoSnoozeOverdueFromNotes(v.undoToken) : null),
+      // The server picks them, and not all of them are loaded here.
+      replaces: "any",
     })
       .then((res) => {
         if (res === undefined) resync();

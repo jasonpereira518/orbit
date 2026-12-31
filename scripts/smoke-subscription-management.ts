@@ -210,6 +210,16 @@ run(async () => {
     const broken = await sm.cancelSubscription(SUBSCRIBER, { stripe: f.stripe });
     check("other Stripe trouble is a sentence, not a stack trace",
       !broken.ok && broken.error === sm.SUBSCRIPTION_COPY.unavailable);
+    check("with the code of what was reported beside it", !broken.ok && /^[0-9a-f]{8}$/.test(broken.ref ?? ""), JSON.stringify(broken));
+    const noSwitch = await sm.createPlanSwitchUrl(SUBSCRIBER, "max", { stripe: f.stripe });
+    check("…and on a plan switch", !noSwitch.ok && /^[0-9a-f]{8}$/.test(noSwitch.ref ?? ""), JSON.stringify(noSwitch));
+    const noList = await sm.getSubscriptionDetails(SUBSCRIBER, { stripe: { ...f.stripe, list: async () => Promise.reject(new Error("socket hang up")) } });
+    check("…and on the lookup", !noList.ok && /^[0-9a-f]{8}$/.test(noList.ref ?? ""), JSON.stringify(noList));
+    const calm = fakeStripe([fakeSub()]);
+    const noUrl = await sm.createPlanSwitchUrl(SUBSCRIBER, "max", { stripe: { ...calm.stripe, portal: async () => ({ url: null }) } });
+    check("a confirmation page with no address is reported too",
+      !noUrl.ok && noUrl.error === sm.SUBSCRIPTION_COPY.unavailable && /^[0-9a-f]{8}$/.test(noUrl.ref ?? ""), JSON.stringify(noUrl));
+    check("a refusal has no code", !same.ok && same.ref === undefined, JSON.stringify(same));
   }
 
   console.log("\nAn admin's Lifetime grant ends the subscription at the period end");

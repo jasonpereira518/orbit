@@ -58,6 +58,7 @@ export function ReminderDoneSnooze({ id }: { id: string }) {
               failure: "Couldn’t mark that done — try again?",
               undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
               offline: { kind: "reminder.done", args: [id], subject: id },
+              afterRetry: () => emitTourEvent("reminder.done"),
             }).then((res) => {
               if (res !== undefined) emitTourEvent("reminder.done");
             })

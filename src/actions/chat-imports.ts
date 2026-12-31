@@ -9,7 +9,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireUserId } from "@/lib/auth";
-import { actionFailure } from "@/lib/action-failure";
+import { actionFailure, type ActionFailure } from "@/lib/action-failure";
 import { parseInput } from "@/lib/action";
 import { beginChatImportSchema, chatAppendRowsInputSchema, chatPreviewInputSchema } from "@/lib/chat-import-input";
 import {
@@ -20,10 +20,9 @@ import {
   type ChatPreviewConversation,
   type ChatPreviewResult,
 } from "@/lib/chat-import-preview";
-import { isUserFacingError } from "@/lib/errors";
 import { runImportJobById } from "@/lib/import-job-dispatch";
 
-type Refusal = { error: string };
+type Refusal = { error: string; ref?: string | null };
 
 /** Typed, for the reason `refusal` in `src/actions/imports.ts` gives: `"error" in res` must narrow. */
 function refusal(message: string): Refusal {
@@ -31,8 +30,8 @@ function refusal(message: string): Refusal {
 }
 
 /** A `UserFacingError` is written for the person; anything else is reported and replaced. */
-async function failure(err: unknown, fallback: string, where: string): Promise<Refusal> {
-  return refusal(isUserFacingError(err) ? err.message : await actionFailure(err, fallback, where));
+async function failure(err: unknown, fallback: string, where: string): Promise<ActionFailure> {
+  return actionFailure(err, fallback, where);
 }
 
 export async function previewChatConversations(

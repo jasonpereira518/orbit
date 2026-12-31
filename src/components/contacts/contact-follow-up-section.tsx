@@ -1,8 +1,8 @@
 "use client";
 
 import { formatDay } from "@/lib/dates";
-import { useState } from "react";
-import { useGuardedTransition } from "@/lib/single-flight";
+import { useRef, useState, useTransition } from "react";
+import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
 import { Mail, MessageSquare } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -18,7 +18,7 @@ function LinkedInGlyph({ className }: { className?: string }) {
     </svg>
   );
 }
-import { toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
   scheduleContactFollowUp,
@@ -38,7 +38,7 @@ import { DatePickerButton, toLocalYmd } from "@/components/ui/date-picker";
 import type { ChannelDetails } from "@/lib/compose-channels";
 import { openCompose } from "@/lib/compose-events";
 import type { ComposeChannel } from "@/lib/compose-text";
-import { KEEP_IN_TOUCH_PRESETS } from "@/lib/keep-in-touch";
+import { KEEP_IN_TOUCH_PRESETS, cadenceLabel } from "@/lib/keep-in-touch";
 import { promptNotificationsAfterFollowUpAction } from "@/lib/browser-notifications";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
@@ -84,11 +84,13 @@ export function ContactFollowUpSection({
 }) {
   const composeLive = useComposeLive();
   const [scheduling, startSchedule] = useGuardedTransition();
-  const [cadencePending, startCadence] = useGuardedTransition();
+  const cadenceFlight = useSingleFlight();
+  const [cadencePending, startCadence] = useTransition();
   // Optimistic, because the whole control is four buttons and a round-trip through
-  // `router.refresh()` is long enough to make a click feel dropped. Reset from the prop on
-  // failure so a rejected write cannot leave the UI claiming a cadence that was not saved.
+  // `router.refresh()` is long enough to make a click feel dropped. A failure puts back the last
+  // one that saved, so a rejected write cannot leave the UI claiming a cadence that was not.
   const [cadence, setCadence] = useState<number | null>(keepInTouchDays ?? null);
+  const savedCadence = useRef(cadence);
 
   const scheduledYmd = dueYmd(nextFollowUpAt);
   const dueLabel = nextFollowUpAt
@@ -103,6 +105,7 @@ export function ContactFollowUpSection({
 
   function scheduleDays(days: number) {
     startSchedule(async () => {
+      endReminderSaves("any");
       try {
         await scheduleContactFollowUp(contactId, days);
         const permission = await promptNotificationsAfterFollowUpAction();
@@ -122,6 +125,7 @@ export function ContactFollowUpSection({
   function scheduleDate(value: string) {
     if (!value) return;
     startSchedule(async () => {
+      endReminderSaves("any");
       try {
         await scheduleContactFollowUpAt(contactId, value);
         await promptNotificationsAfterFollowUpAction();
@@ -135,21 +139,27 @@ export function ContactFollowUpSection({
   }
 
   function saveCadence(days: number | null) {
-    const previous = cadence;
-    setCadence(days);
-    startCadence(async () => {
-      try {
-        const result = await setKeepInTouchCadence(contactId, days);
-        setCadence(result.keepInTouchDays);
-        toast.success(
-          result.keepInTouchDays
-            ? `Keeping in touch — every ${result.keepInTouchDays} days`
-            : "Cadence cleared"
-        );
-      } catch (err) {
-        setCadence(previous);
-        toast.error(friendlyError(err, "Couldn’t save that cadence — try again?"));
-      }
+    void cadenceFlight.run(() => {
+      // Outside `startCadence`, or React would hold the change back until the save is done.
+      const saving = runEdit({
+        key: `contact:${contactId}:cadence`,
+        failure: "Couldn’t save that cadence — try again?",
+        save: async () => {
+          setCadence(days);
+          const result = await setKeepInTouchCadence(contactId, days);
+          savedCadence.current = result.keepInTouchDays;
+          // Unless another was picked while Try again ran.
+          setCadence((now) => (now === days ? result.keepInTouchDays : now));
+          toast.success(
+            result.keepInTouchDays
+              ? `Keeping in touch — every ${result.keepInTouchDays} days`
+              : "Cadence cleared"
+          );
+        },
+        onFailure: () => setCadence(savedCadence.current),
+      });
+      startCadence(async () => void (await saving));
+      return saving;
     });
   }
 
@@ -224,6 +234,7 @@ export function ContactFollowUpSection({
                 nextFollowUpAt
                   ? () =>
                       startSchedule(async () => {
+                        endReminderSaves("any");
                         await clearContactFollowUp(contactId);
                         toast.success("Reminder cleared");
                       })
@@ -239,6 +250,7 @@ export function ContactFollowUpSection({
                 className="h-8 px-2.5 text-muted-foreground"
                 onClick={() =>
                   startSchedule(async () => {
+                    endReminderSaves("any");
                     await clearContactFollowUp(contactId);
                     toast.success("Reminder cleared");
                   })
@@ -255,8 +267,9 @@ export function ContactFollowUpSection({
             <p className="text-xs font-medium text-muted-foreground">
               Keep in touch
             </p>
-            {cadence ? null : (
-              <p className="text-xs text-muted-foreground">Not set</p>
+            {/* One of the four is lit below. A note can set any other, which is said here. */}
+            {KEEP_IN_TOUCH_PRESETS.some((preset) => preset.days === cadence) ? null : (
+              <p className="text-xs text-muted-foreground">{cadence ? cadenceLabel(cadence) : "Not set"}</p>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">

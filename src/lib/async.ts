@@ -75,3 +75,12 @@ export async function runSettledPool<T>(
   });
   await Promise.allSettled(lanes);
 }
+
+/**
+ * For code that is downloaded when something is pressed. `import()` alone can wait for minutes on
+ * a connection that hangs, and whoever pressed would hear nothing. The download itself goes on, so
+ * the next press may find it there.
+ */
+export function downloaded<T>(code: Promise<T>): Promise<T> {
+  return withTimeout(code, 15_000);
+}

@@ -36,7 +36,7 @@ export function ThemePalettePicker({
 
   function applyColor(hex: string) {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) {
-      toast.error("Please enter a valid 6-character hex code (e.g. #6366f1)");
+      toast.error("That color code doesn’t look right — use six letters or numbers, like #6366f1");
       return;
     }
     const cleanHex = hex.toLowerCase();

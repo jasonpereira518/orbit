@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Pencil, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { InlineError } from "@/components/ui/error-card";
 import { PersonEditDialog } from "@/components/capture/person-edit-dialog";
 import { PlanetBadge } from "@/components/capture/review/planet-badge";
 import { decisionFromDraft, draftFromItem } from "@/components/capture/review/person-deck";
@@ -79,7 +80,7 @@ export function CaptureSummary({
   onStartOver: () => void;
   onBack: () => void;
   saving: boolean;
-  error?: string | null;
+  error?: { words: string; ref: string | null } | null;
   lockedName?: string | null;
   headerSlot?: React.ReactNode;
   hasMeeting?: boolean;
@@ -242,9 +243,11 @@ export function CaptureSummary({
         />
 
         {error && (
-          <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-sm text-foreground">
-            {error}
-          </div>
+          <InlineError
+            problem={error}
+            layout="row"
+            className="rounded-xl border border-destructive/30 bg-destructive/[0.04] px-3 py-2 text-foreground"
+          />
         )}
 
         <div data-cosmo-avoid className="flex flex-col gap-2 sm:flex-row">

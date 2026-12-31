@@ -695,7 +695,7 @@ export async function refineChatDraft(draft: string, kind: string) {
   } catch (err) {
     return {
       ok: false as const,
-      error: await actionFailure(err, TOAST_COPY.draftRefineFailed, "chat.refine-draft"),
+      ...(await actionFailure(err, TOAST_COPY.draftRefineFailed, "chat.refine-draft")),
     };
   }
 }

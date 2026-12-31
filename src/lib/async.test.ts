@@ -1,6 +1,6 @@
 import { describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
-import { runSettledPool, sleep, TimeoutError, withTimeout } from "./async";
+import { downloaded, runSettledPool, sleep, TimeoutError, withTimeout } from "./async";
 
 describe("sleep", () => {
   it("resolves after the delay", async () => {
@@ -110,6 +110,25 @@ describe("withTimeout", () => {
       const p = withTimeout(new Promise(() => {}), 5);
       mock.timers.tick(5);
       await assert.rejects(p, { message: "timed out" });
+    } finally {
+      mock.timers.reset();
+    }
+  });
+});
+
+describe("downloaded", () => {
+  it("gives up on code that hasn’t come in fifteen seconds", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const outcome: unknown[] = [];
+      const p = downloaded(new Promise(() => {})).catch((e) => outcome.push(e));
+      mock.timers.tick(14_999);
+      await Promise.resolve();
+      assert.equal(outcome.length, 0);
+      mock.timers.tick(1);
+      await p;
+      assert.ok(outcome[0] instanceof TimeoutError);
+      assert.equal(await downloaded(Promise.resolve(7)), 7);
     } finally {
       mock.timers.reset();
     }

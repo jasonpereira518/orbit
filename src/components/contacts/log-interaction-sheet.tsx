@@ -8,7 +8,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { Sparkles } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { confirmBulkCapture, parseBulkCaptureNotes } from "@/actions/capture";
 import { logInteraction } from "@/actions/contacts";
 import { undoNoteBatch } from "@/actions/note-batches";
@@ -270,6 +270,7 @@ export function LogInteractionSheet({
             action: {
               label: "Undo",
               onClick: () => {
+                endReminderSaves("any");
                 void undoNoteBatch(batchId)
                   .then(() => {
                     toast.success("Undone");

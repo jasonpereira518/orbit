@@ -3,7 +3,7 @@
 import { formatDay } from "@/lib/dates";
 import { useEffect, useState, type MouseEvent } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import {
   clearContactFollowUp,
   scheduleContactFollowUp,
@@ -78,6 +78,7 @@ export function EasyFollowUp({
 
   function schedule(days: number) {
     start(async () => {
+      endReminderSaves("any");
       try {
         const res = await scheduleContactFollowUp(contactId, days);
         onScheduled?.(res.dueDate);
@@ -188,6 +189,7 @@ export function EasyFollowUp({
                 return;
               }
               start(async () => {
+                endReminderSaves("any");
                 const res = await clearContactFollowUp(contactId);
                 setConfirmClear(false);
                 onCleared?.();

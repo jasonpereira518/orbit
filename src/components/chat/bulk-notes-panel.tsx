@@ -356,14 +356,14 @@ export function BulkNotesPanel({
    * show. The gate's own words (allowance spent, payment clearing) say more than the generic
    * key message; any other key-shaped error reads as the plain missing-key case.
    */
-  function refusalMessage(error: string): string {
+  function refusal({ error, ref }: { error: string; ref?: string | null }) {
     const denial = aiDenialFromMessage(error);
     if (denial) {
       setHasApiKey(false);
       setAiReason(denial);
     }
-    if (denial && denial !== "key_required") return error;
-    return isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error;
+    if (denial && denial !== "key_required") return { error, ref };
+    return { error: isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error, ref };
   }
 
   function focusNotesAtEnd() {
@@ -685,9 +685,9 @@ export function BulkNotesPanel({
           })),
         });
         if (!res.ok) {
-          const message = refusalMessage(res.error);
+          const shown = refusal(res);
           finishBackgroundJob(jobId, { status: "failed", error: res.error });
-          toast.error(message);
+          toast.failure(shown);
           return;
         }
         finishBackgroundJob(jobId, {
@@ -807,7 +807,7 @@ export function BulkNotesPanel({
   ) {
     const res = await ingestCaptureMediaInParts({ text: notes, files: payloads });
     if (!res.ok) {
-      toast.error(refusalMessage(res.error));
+      toast.failure(refusal(res));
       return;
     }
     setNotes(res.text);
@@ -848,7 +848,7 @@ export function BulkNotesPanel({
           : baseHints;
       const res = await parseBulkCaptureNotes(text, hints, parseOptions ?? {});
       if (!res.ok) {
-        toast.error(refusalMessage(res.error));
+        toast.failure(refusal(res));
         return;
       }
       setSharedNotes(res.sharedNotes || []);
@@ -925,7 +925,7 @@ export function BulkNotesPanel({
       // `res.ok === false` above — so the key message is no longer the
       // fallback. `friendlyError` still names a genuine missing key.
       const message = friendlyError(err, TOAST_COPY.notesReadFailed);
-      if (aiDenialFromMessage(message)) refusalMessage(message);
+      if (aiDenialFromMessage(message)) refusal({ error: message });
       toast.error(message);
     }
   }

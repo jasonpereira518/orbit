@@ -2,7 +2,6 @@
 
 import { RotateCw, XCircle, PlugZap, CalendarOff, Radar, Megaphone, MessageCircle } from "lucide-react";
 import { useTransition } from "react";
-import { toast } from "sonner";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import {
   cancelImportAction,
@@ -15,6 +14,7 @@ import {
 } from "@/actions/admin";
 import { cn } from "@/lib/utils";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 
 /**
  * The per-row repair buttons on `/admin/health`.

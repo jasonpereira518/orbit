@@ -4,7 +4,7 @@ import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { X } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { createReminder, updateReminder } from "@/actions/reminders";
 import type { ReminderActionKind } from "@/db/schema";
 import {
@@ -143,6 +143,7 @@ export function ReminderFormFields({
 
         if (mode === "edit") {
           if (!initial?.id) throw new Error("Reminder not found");
+          endReminderSaves([initial.id]);
           await updateReminder(initial.id, {
             title: trimmed,
             description: description.trim() || null,

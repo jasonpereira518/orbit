@@ -275,6 +275,7 @@ export function ReminderCard({
                       // a move back. Offered only when there was a list to return to.
                       undo: () =>
                         previous ? () => moveReminderToList(id, previous) : null,
+                      replaces: [id],
                     }).then(() => undefined)
                   );
                 }}
