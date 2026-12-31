@@ -81,6 +81,8 @@ export function LifetimeDialog({
           ? `Their ${PLAN_LABELS[sub.plan]} subscription is already set to end on ${day(sub.periodEnd)}; nothing else is charged.`
           : `Their ${PLAN_LABELS[sub.plan]} subscription stops renewing and ends on ${day(sub.periodEnd)}. No refund for the current period, and no further charge.`
       );
+    } else if (sub?.kind === "canceled_now") {
+      effects.push(`The last payment for their ${PLAN_LABELS[sub.plan]} subscription didn’t go through. It is canceled now, and Stripe stops trying to collect it.`);
     } else if (sub?.kind === "none") {
       effects.push("They have no live subscription, so nothing changes in Stripe.");
     } else if (sub?.kind === "error") {
@@ -103,11 +105,11 @@ export function LifetimeDialog({
       try {
         if (mode === "grant") {
           const res = await grantLifetimeAction({ targetUserId, reason: "" });
-          toast.success(
-            res.subscription === "error"
-              ? "Lifetime granted — but the subscription couldn’t be set to end; do it in Stripe"
-              : "Lifetime granted"
-          );
+          if (res.subscription === "error") {
+            toast.warning("Lifetime granted — but a subscription may still be charging them; check in Stripe");
+          } else {
+            toast.success("Lifetime granted");
+          }
         } else {
           const res = await revokeLifetimeAction({ targetUserId, reason: "", includePurchase });
           toast.success(`Lifetime revoked — now on ${PLAN_LABELS[res.plan]}`);
