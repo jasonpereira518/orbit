@@ -29,7 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
-import { reportError, theirRefusal } from "@/lib/report-error";
+import { reportAndContinue, reportError, theirRefusal } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -1146,6 +1146,7 @@ export async function transcribeAudioWithAI(
       const tag = kind === "meeting"
         ? (opts.sessionId ? meetingTag(opts.sessionId) : null)
         : shortformTag(await speechTagIdFor(userId));
+      let silent = false;
       try {
         const result = await transcribeFile(
           { bytes: Buffer.from(input.base64, "base64"), mimeType: input.mimeType || "audio/wav" },
@@ -1173,7 +1174,8 @@ export async function transcribeAudioWithAI(
             requestId: result.requestId,
           });
         }
-        if (!result.text) return empty("deepgram");
+        silent = !result.text;
+        if (silent) return empty("deepgram");
         return { text: result.text, engine: "deepgram" };
       } catch (err) {
         // Never fail a capture over Orbit's own service: fall through to the user's key.
@@ -1181,6 +1183,7 @@ export async function transcribeAudioWithAI(
           userId, operation, provider: "deepgram", model: DEEPGRAM_MODEL,
           kind: "transcription", keyOwner: "orbit", success: false, errorKind: classifyAiError(err),
         });
+        if (!silent) reportError(err, { where: "ai.transcribe.deepgram", userId, level: "warning" });
       }
     }
   }
@@ -1950,7 +1953,7 @@ ${PERSON_FIELD_RULES}`,
     );
     const missing = foundList.flatMap((f, j) => (f ? [] : [j]));
     if (missing.length > 0) {
-      const again = await callDetails(missing.map((j) => batch[j])).catch(() => []);
+      const again = await callDetails(missing.map((j) => batch[j])).catch(reportAndContinue({ where: "capture.parse.missing-details", userId }, []));
       matchDetailResults(missing.map((j) => batch[j].name), again).forEach((m, k) => {
         if (m !== null) foundList[missing[k]] = again[m];
       });

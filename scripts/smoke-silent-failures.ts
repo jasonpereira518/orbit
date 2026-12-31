@@ -14,12 +14,14 @@
 import "./smoke/_env";
 import { run } from "./smoke/_env";
 
+import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { getDb } from "../src/db";
 import {
+  aiResultCache,
   calendarEvents,
   calendarSources,
   chatMessages,
@@ -46,7 +48,7 @@ import { encrypt } from "../src/lib/crypto";
 import { signOAuthState } from "../src/lib/connectors/oauth";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { OPENROUTER_STATE_COOKIE, encodeState } from "../src/lib/openrouter-oauth";
-import { noteParseSchema } from "../src/lib/ai";
+import { noteParseSchema, transcribeAudioWithAI } from "../src/lib/ai";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
@@ -109,13 +111,14 @@ const { generateTalkingPoints } = nodeRequire("../src/lib/meeting-talking-points
 const { trackRadarOpportunityForUser } = nodeRequire("../src/lib/radar/plays") as typeof import("../src/lib/radar/plays");
 const { rateContacts, refreshContactsFromLinkedIn } = nodeRequire("../src/actions/contacts") as typeof import("../src/actions/contacts");
 const { checkDriveReadiness } = nodeRequire("../src/actions/drive") as typeof import("../src/actions/drive");
-const { sendFeedbackMessage } = nodeRequire("../src/actions/feedback") as typeof import("../src/actions/feedback");
+const { sendFeedbackMessage, unwrapFeedbackThanks } = nodeRequire("../src/actions/feedback") as typeof import("../src/actions/feedback");
 const { startGmailRecruiterScan } = nodeRequire("../src/actions/gmail") as typeof import("../src/actions/gmail");
 const { generateRecruiterDrafts } = nodeRequire("../src/actions/recruiter-messages") as typeof import("../src/actions/recruiter-messages");
 const { confirmBulkCapture, ingestCaptureMedia, listCaptureHistory } = nodeRequire("../src/actions/capture") as typeof import("../src/actions/capture");
 const { CaptureHistory } = nodeRequire("../src/components/capture/capture-history") as typeof import("../src/components/capture/capture-history");
 const { DossierPane } = nodeRequire("../src/components/knowledge/dossier-pane") as typeof import("../src/components/knowledge/dossier-pane");
 const { default: EventDetailPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/events/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/events/[id]/page");
+const { default: ContactPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/contacts/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/contacts/[id]/page");
 const { default: OutreachCampaignPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/outreach/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/outreach/[id]/page");
 const { batchFindRosterLinkedInsAction, enrichEventFromUrl, findAttendeeLinkedInAction } = nodeRequire("../src/actions/events") as typeof import("../src/actions/events");
 const { findContactWorkHistory } = nodeRequire("../src/actions/contact-profile") as typeof import("../src/actions/contact-profile");
@@ -128,7 +131,9 @@ const { lookUpSelfForUser } = nodeRequire("../src/lib/about-you-server") as type
 const { ORBIT_TOOLS } = nodeRequire("../src/lib/tools/definitions") as typeof import("../src/lib/tools/definitions");
 const { bulkSendMailMergeAction, bulkSendOutreach, generateDueFollowUps, getOutreachSendQuotaAction, sendOutreachMessageAction, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
 const { fetchRadar, refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
-const { AiAccess } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
+const { AiAccess, forgetManagedAiPause, managedPoolState } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
+const { getEffectiveBrightDataConfig, searchPeopleWithBrightData } = nodeRequire("../src/lib/brightdata") as typeof import("../src/lib/brightdata");
+const { releaseCheckFor } = nodeRequire("../src/lib/tools/released") as typeof import("../src/lib/tools/released");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
 
 type Handler = (req: Request, ctx: never) => Promise<Response>;
@@ -264,6 +269,13 @@ run(async () => {
       },
     })
     .returning();
+  // A saved search with something in it that the scoring can't take.
+  await db.insert(aiResultCache).values({
+    userId: USER,
+    operation: "brightdata.lookup",
+    inputHash: createHash("sha256").update(JSON.stringify({ titles: [], seniorities: [], industries: [], locations: [], skills: [], company: "", query: "engines" })).digest("hex"),
+    result: [{ id: "1", fullName: "Mary Jackson", linkedinUrl: 1 }] as never,
+  });
   const reminderCard = await card("create_reminder", { title: "Renew the domain" });
   const goneCard = await card("create_reminder", { title: "Write to them", contactId: "00000000-0000-4000-8000-00000000abcd" });
   const undoCard = await card("create_reminder", {}, { status: "done", undo: { tool: "remove_created_meeting", input: { reminderId: "00000000-0000-4000-8000-00000000abcd" } } });
@@ -297,7 +309,7 @@ run(async () => {
     return call().finally(() => db.delete(outreachMessages).where(eq(outreachMessages.prospectId, unreachable!.id)));
   };
 
-  const [report] = await db.insert(feedback).values({ userId: USER, kind: "freeform", text: "Search ignores accents" } as never).returning();
+  const [report] = await db.insert(feedback).values({ userId: USER, kind: "freeform", text: "Search ignores accents", thanksCredits: 50 } as never).returning();
   await db.insert(feedbackMessages).values({ feedbackId: report!.id, author: "operator", body: "Looking", userId: "operator" } as never);
   const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -385,6 +397,80 @@ run(async () => {
       call: async () => JSON.stringify([await getEvidenceSnippet(cited!.id, "email_events"), await getEvidenceSnippet(cited!.id, "interactions")]) === '[{"found":false},{"found":false}]' ? "removed" : "something else",
       words: "removed",
       quiet: true,
+    },
+    {
+      name: "dictating nothing",
+      broken: () => {
+        process.env.DEEPGRAM_API_KEY = "smoke";
+        return () => void delete process.env.DEEPGRAM_API_KEY;
+      },
+      service: (url) => (/deepgram/.test(url) ? Response.json({ results: {} }) : /openai/.test(url) ? Response.json({ text: "Hm" }) : null),
+      call: () => transcribeAudioWithAI(USER, { mimeType: "audio/webm", base64: "AAAA" }),
+      has: { text: "Hm" },
+      quiet: true,
+    },
+    {
+      name: "dictating when Orbit's own transcription breaks",
+      broken: () => {
+        process.env.DEEPGRAM_API_KEY = "smoke";
+        return () => void delete process.env.DEEPGRAM_API_KEY;
+      },
+      service: (url) => (/deepgram/.test(url) ? new Response("no", { status: 503 }) : /openai/.test(url) ? Response.json({ text: "Coffee with Ada" }) : null),
+      call: () => transcribeAudioWithAI(USER, { mimeType: "audio/webm", base64: "AAAA" }),
+      has: { text: "Coffee with Ada", engine: "whisper" },
+      place: "ai.transcribe.deepgram",
+      reportedOnly: true,
+    },
+    {
+      name: "people found, and not matched to your network",
+      call: async () => ({ people: (await searchPeopleWithBrightData(USER, { query: "engines" })).candidates.map((person) => person.fullName) }),
+      has: { people: ["Mary Jackson"] },
+      place: "outreach.people-search.scores",
+      reportedOnly: true,
+    },
+    {
+      name: "your own people-search key when it can't be read",
+      away: ["user_settings"],
+      call: () => getEffectiveBrightDataConfig(USER),
+      has: { isConfigured: false },
+      place: "outreach.people-search.settings",
+      reportedOnly: true,
+    },
+    {
+      name: "chat's tools when nobody can tell what is released",
+      away: ["user_settings"],
+      call: async () => ({ radar: (await releaseCheckFor(USER))("page.radar") }),
+      has: { radar: false },
+      place: "tool.release-check",
+      reportedOnly: true,
+    },
+    {
+      name: "Orbit's AI when its switch can't be read",
+      away: ["site_settings"],
+      broken: () => {
+        forgetManagedAiPause();
+        return forgetManagedAiPause;
+      },
+      call: () => managedPoolState(),
+      has: { paused: true, webSearchPaused: false },
+      place: "ai.managed-pool",
+      reportedOnly: true,
+    },
+    {
+      name: "a gift of credits without the balance after it",
+      away: ["credit_grants"],
+      call: () => unwrapFeedbackThanks(report!.id),
+      has: { credits: 50, balance: null },
+      place: "action.feedback.unwrap-thanks",
+      reportedOnly: true,
+    },
+    {
+      name: "a link to a merged person that couldn't be followed",
+      away: ["contact_merges"],
+      call: () => ContactPage({ params: Promise.resolve({ id: "00000000-0000-4000-8000-00000000abcd" }) }).catch((err: Error) => err.message),
+      words: "NEXT_HTTP_ERROR_FALLBACK;404",
+      place: "page.contact.merged-into",
+      reportedOnly: true,
     },
     {
       name: "a rewrite the AI provider broke on",
@@ -1372,7 +1458,7 @@ run(async () => {
   // The next smoke of a batch reads the same database.
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
-  for (const table of [calendarEvents, calendarSources, memoryChunks, contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userErrors, userSettings]) {
+  for (const table of [aiResultCache, calendarEvents, calendarSources, memoryChunks, contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userErrors, userSettings]) {
     await db.delete(table).where(eq(table.userId, USER));
   }
   t.done("silent failures");

@@ -19,6 +19,7 @@ import { ERROR_SOURCES, recordErrorEvent, shouldRecordThrottled } from "@/lib/er
 import { PLAN_CONFIG, type Plan, type PlanConfig } from "@/lib/plans/plan-config";
 import { recordGateHitThrottled } from "@/lib/gate-events";
 import { AI_OPERATIONS } from "@/lib/ai-operations";
+import { reportError } from "@/lib/report-error";
 import {
   creditPeriodFor,
   ensureAllowance,
@@ -295,7 +296,8 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
       at: now,
     };
     return pauseCache;
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "ai.managed-pool", level: "warning" });
     // Web search stays up on a read failure: its budget buckets are writes that fail closed.
     return pauseCache ?? { paused: true, spent: new Set(), webSearchPaused: false, typesafeOut: true };
   }

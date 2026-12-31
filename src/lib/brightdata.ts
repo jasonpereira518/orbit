@@ -105,8 +105,9 @@ export async function getEffectiveBrightDataConfig(userId?: string): Promise<Bri
       if (row?.brightDataZone?.trim()) {
         zone = row.brightDataZone.trim();
       }
-    } catch {
+    } catch (err) {
       // Fall through to environment variables
+      reportUnlessQuiet(err, { where: "outreach.people-search.settings", userId });
     }
   }
 
@@ -444,7 +445,8 @@ async function enrichCandidatesWithDiscovery(
         matchReason: match.primaryWhy || c.matchReason,
       };
     });
-  } catch {
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "outreach.people-search.scores", userId });
     return candidates;
   }
 }

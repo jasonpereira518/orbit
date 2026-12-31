@@ -1,6 +1,7 @@
 import { sha256Hex } from "@/lib/crypto";
 import { createEmbedding, resolveEmbeddingBackend } from "@/lib/ai";
 import { resolveAiAccess, type AiAccess } from "@/lib/ai-access";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 /**
  * In-memory LRU for query embeddings. Fluid Compute reuses function instances
@@ -89,6 +90,9 @@ export async function getQueryEmbedding(
   // provider's own 45 s. The request itself is not cancelled: its answer still lands in the
   // cache below, so the next identical question is instant.
   const pending = embed(userId, query, access);
+  // Here for everyone who asks: they all fall back to a search by words. Being too slow for the
+  // soft deadline isn't in it, and neither is a missing or refused key.
+  void pending.catch((err) => reportUnlessQuiet(err, { where: "search.query-embedding", userId }));
   const value = await (options.softTimeoutMs
     ? new Promise<number[]>((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("embedding timeout")), options.softTimeoutMs);

@@ -5,6 +5,7 @@
  * tools: closed, not open. Shared by Orbit's chat (`chatToolsFor`) and the MCP server.
  */
 import { getEntitlements } from "@/lib/entitlements";
+import { reportError } from "@/lib/report-error";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
 import { SURFACE_FEATURE } from "@/lib/surfaces";
 import { releasedTools, type OrbitTool } from "@/lib/tools/registry";
@@ -24,7 +25,8 @@ export async function releaseCheckFor(userId: string): Promise<(surfaceKey: stri
       const feature = SURFACE_FEATURE[key];
       return !hidden.has(key) && !comingSoon.has(key) && !tierLocked.has(key) && (!feature || exempt || features[feature]);
     };
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "tool.release-check", userId, level: "warning" });
     return () => false;
   }
 }

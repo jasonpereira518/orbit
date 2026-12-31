@@ -171,7 +171,7 @@ export default async function ContactDetailPage({
     // as an alias table, so the id still resolves — redirect to whoever survives.
     const survivorId = await requireUserId()
       .then((userId) => resolveContactId(userId, id))
-      .catch(() => id);
+      .catch(reportAndContinue({ where: "page.contact.merged-into" }, id));
     if (survivorId !== id) redirect(`/contacts/${survivorId}`);
     notFound();
   }

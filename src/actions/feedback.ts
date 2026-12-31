@@ -168,8 +168,8 @@ export async function unwrapFeedbackThanks(
     const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
     const b = await getCreditBalance(userId, plan, row, new Date(), { ensure: false });
     balance = Math.floor(b.spendable / MICROS_PER_CREDIT);
-  } catch {
-    balance = null;
+  } catch (err) {
+    reportError(err, { where: "action.feedback.unwrap-thanks", userId, level: "warning" });
   }
   return { credits, balance };
 }
