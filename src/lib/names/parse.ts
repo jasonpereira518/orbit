@@ -5,7 +5,7 @@
 
 export type PersonName = { fullName: string; firstName: string | null; lastName: string | null };
 
-const HONORIFICS = new Set(["mr", "mrs", "ms", "miss", "mx", "dr", "prof", "sir", "dame"]);
+export const HONORIFICS = new Set(["mr", "mrs", "ms", "miss", "mx", "dr", "prof", "sir", "dame"]);
 /** Kept: they are part of what the person is called. */
 const GENERATIONAL = new Set(["jr", "sr", "ii", "iii", "iv"]);
 /** Dropped: letters after a name, not the name. */

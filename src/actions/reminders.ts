@@ -12,12 +12,9 @@ import {
   reminders,
   type ReminderActionKind,
 } from "@/db/schema";
-import { listActiveGoalTexts } from "@/actions/goals";
 import { requireAuthenticatedUser, requireUserId, getDisplayProfile } from "@/lib/auth";
 import { asActionResult, UserFacingError } from "@/lib/errors";
 import { reportError } from "@/lib/report-error";
-import { generateFollowUpDraft } from "@/lib/follow-up-drafts";
-import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import {
   inferReminderActionKind,
   isReminderActionKind,
@@ -106,6 +103,7 @@ import {
   type FollowUpTouchChannel,
 } from "@/lib/reminder-input";
 import { boundaryId } from "@/lib/contact-input";
+import type { Written } from "@/lib/compose-text";
 import type { TouchSnapshot } from "@/lib/follow-up-touch";
 
 /*
@@ -780,6 +778,8 @@ export async function completeFollowUpWithTouch(
   rawOptions?: {
     channel?: FollowUpTouchChannel;
     notes?: string;
+    /** How the message in `notes` was written. */
+    written?: Written;
   }
 ): Promise<{ ok: true; remindersClosed: number; snapshot: TouchSnapshot }> {
   const parsedId = parseInput(boundaryId, contactId, "reminders.completeFollowUpWithTouch");
@@ -793,6 +793,7 @@ export async function completeFollowUpWithTouch(
   const { remindersClosed, snapshot } = await completeTouchForUser(userId, parsedId.value, {
     channel: parsed.value?.channel ?? "note",
     notes: parsed.value?.notes,
+    written: parsed.value?.written,
   });
   revalidateReminderPaths(parsedId.value);
   revalidatePathIfRequestScoped("/contacts");
@@ -851,14 +852,6 @@ export async function reopenDoneReminderAction(id: string) {
     .returning(); // bare: a field selector breaks over the Db union
   revalidateReminderPaths();
   return rows.length > 0 ? { reminderId: id } : null;
-}
-
-/** Draft a follow-up message grounded in the reminder contact's conversation history. */
-export async function draftFollowUpResponse(reminderId: string) {
-  const userId = await requirePageUser("page.reminders");
-  const goals = await listActiveGoalTexts();
-  const writingInstructions = await loadWritingInstructions(userId);
-  return generateFollowUpDraft(userId, reminderId, goals, { writingInstructions });
 }
 
 export async function snoozeReminderAction(id: string, days = 7) {

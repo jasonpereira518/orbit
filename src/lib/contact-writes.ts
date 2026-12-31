@@ -287,9 +287,8 @@ export type ContactInput = {
    */
   firstInteractionAt?: string | Date | null;
   /**
-   * Merge-only widening input for `last_interaction_at` — there is no create-time
-   * equivalent (`contactInsertValues` derives `last_interaction_at` from `dateMet` on
-   * create; see its comment). `bulkMergeContactsForUser` takes `GREATEST(existing,
+   * The newest touch an importer knows of. On create it is `last_interaction_at` as given
+   * (without it, `dateMet` stands in). `bulkMergeContactsForUser` takes `GREATEST(existing,
    * incoming)`, so a re-import can only push this later, never earlier: a CSV re-exported
    * six months later, with six months of new conversation, should advance recency scoring
    * to the newest message it found, not leave it frozen at the first import.
@@ -336,6 +335,8 @@ export type LogInteractionInput = {
    * volume fallback in `src/lib/constellation-eligibility.ts`.
    */
   direction?: "in" | "out" | null;
+  /** `rawNotes` is a message in the person's own words (`@/lib/own-words-store`). Only the server decides it. */
+  ownWords?: boolean;
   /** The same words are logged on other people too, so they do not say whose offer they take back. */
   forSeveralPeople?: boolean;
 };
@@ -570,7 +571,7 @@ function contactInsertValues(
     cadenceSource: input.cadenceSource ?? null,
     cadenceSetAt: input.cadenceSetAt ?? null,
     firstInteractionAt: firstInteractionAt ?? now,
-    lastInteractionAt: metAt ?? now,
+    lastInteractionAt: safeTimestamp(input.lastInteractionAt) ?? metAt ?? now,
     nextFollowUpAt: safeTimestamp(input.nextFollowUpAt),
   };
 }
@@ -1250,7 +1251,11 @@ export async function bulkMergeContactsForUser(
         source            = COALESCE(NULLIF(c.source, ''), v.source),
         how_met           = COALESCE(NULLIF(c.how_met, ''), v.how_met),
         met_context       = COALESCE(NULLIF(c.met_context, ''), v.met_context),
-        date_met          = COALESCE(c.date_met, v.date_met),
+        -- ...except a met date this same source read off the first message it had: an older
+        -- conversation with them moves it back. One a person typed is not that instant.
+        date_met          = CASE WHEN c.source = v.source AND c.date_met = c.first_interaction_at
+                                      AND v.first_interaction_at < c.date_met THEN v.date_met
+                                 ELSE COALESCE(c.date_met, v.date_met) END,
         -- WIDEN, not set-or-leave-alone — see this function's doc comment. A re-import
         -- can only push the known interaction window outward, never narrow it.
         first_interaction_at = LEAST(c.first_interaction_at, v.first_interaction_at),
@@ -1693,6 +1698,7 @@ export async function logInteractionForUser(
       externalId: input.externalId,
       noteBatchId: input.noteBatchId,
       direction: input.direction ?? null,
+      ownWords: input.ownWords || null,
     })
     .returning();
 

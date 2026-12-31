@@ -1,7 +1,6 @@
 {
-  "liveUserIdTables": 105,
+  "liveUserIdTables": 106,
   "missing": [
-    "contact_opportunities",
     "contact_touch_counts",
     "job_posting_matches"
   ],
@@ -25,5 +24,5 @@
     "outreach_messages",
     "outreach_prospects"
   ],
-  "registryTables": 96
+  "registryTables": 97
 }

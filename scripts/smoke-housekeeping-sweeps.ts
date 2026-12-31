@@ -11,6 +11,7 @@ import { getDb } from "../src/db";
 import {
   captureHandoffs,
   cronRuns,
+  draftFingerprints,
   emailSends,
   extensionUsage,
   feedback,
@@ -54,6 +55,7 @@ async function cleanup() {
   await db.delete(gateEvents).where(inArray(gateEvents.userId, USERS));
   await db.delete(extensionUsage).where(inArray(extensionUsage.userId, USERS));
   await db.delete(speechUsage).where(inArray(speechUsage.userId, USERS));
+  await db.delete(draftFingerprints).where(inArray(draftFingerprints.userId, USERS));
 }
 
 run(async () => {
@@ -106,7 +108,8 @@ run(async () => {
       RETENTION.cronRunsDays === 90 && RETENTION.webhookDeliveriesDays === 90 && RETENTION.webhookRecipientsDays === 30 &&
         RETENTION.outboundPayloadDays === 30 && RETENTION.feedbackScreenshotClosedDays === 90 &&
         RETENTION.meetingTranscriptAfterDigestDays === 0 && RETENTION.emailBodyDays === 90 &&
-        RETENTION.gateEventsDays === 180 && RETENTION.extensionUsageDays === 180 && RETENTION.speechUsageDays === 180
+        RETENTION.gateEventsDays === 180 && RETENTION.extensionUsageDays === 180 && RETENTION.speechUsageDays === 180 &&
+        RETENTION.draftFingerprintsDays === 760
     );
     const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
 
@@ -161,6 +164,10 @@ run(async () => {
       { userId: USERS[0], kind: "shortform", seconds: 5, source: "file", createdAt: daysAgo(181) },
       { userId: USERS[1], kind: "shortform", seconds: 5, source: "file", createdAt: daysAgo(179) },
     ]);
+    await db.insert(draftFingerprints).values([
+      { userId: USERS[0], textHash: "old", runs: ["a"], createdAt: daysAgo(761) },
+      { userId: USERS[0], textHash: "new", runs: ["a"], createdAt: daysAgo(759) },
+    ]);
 
     const blobsDeleted: string[] = [];
     const stats = await runRetentionSweeps({ deleteBlob: async (url) => void blobsDeleted.push(url) });
@@ -190,6 +197,8 @@ run(async () => {
     check("extension_usage unused for 180 days goes", JSON.stringify(ext) === JSON.stringify([USERS[1]]), JSON.stringify(ext));
     const speech = (await db.select().from(speechUsage).where(inArray(speechUsage.userId, USERS))).map((r) => r.userId);
     check("speech_usage past 180 days goes", JSON.stringify(speech) === JSON.stringify([USERS[1]]), JSON.stringify(speech));
+    const prints = (await db.select().from(draftFingerprints).where(inArray(draftFingerprints.userId, USERS))).map((r) => r.textHash);
+    check("a draft fingerprint goes after 760 days, not before", JSON.stringify(prints) === JSON.stringify(["new"]) && stats.draftFingerprintsPruned >= 1, JSON.stringify(prints));
     check("the sweep reports what it did", stats.cronRunsPruned >= 1 && stats.webhookRecipientsStripped >= 1 && stats.outboundPayloadsCleared >= 1 && stats.feedbackScreenshotsPruned >= 2 && stats.emailBodiesCleared >= 1, JSON.stringify(stats));
 
     const route = readFileSync("src/app/api/imports/process-stalled/route.ts", "utf8");

@@ -25,6 +25,7 @@ import {
   requireReleasedSurface,
   requireVisibleSurface,
   isSurfaceLive,
+  isSurfaceReleased,
   resolveSurfaceVisibility,
   getNavOrder,
   navSurfaceKeys,
@@ -56,6 +57,7 @@ import {
   surfaceKeyForSettingsId,
   surfacesOfKind,
   SURFACE_FEATURE,
+  VOICE_EXAMPLES_SURFACE_KEY,
 } from "../src/lib/surfaces";
 import { SETTINGS_SECTIONS } from "../src/components/settings/sections";
 import { deepReadOn } from "../src/lib/deep-read";
@@ -95,7 +97,7 @@ function pageGateChecks() {
 
 /**
  * The composer renders nothing while Compose is hidden or unreleased, so a button that opens it
- * must be hidden too: every file that calls `openCompose` has to ask.
+ * must be hidden too: every file that calls `openCompose`, or a wrapper of Radar's or the reminders' around it, has to ask.
  */
 function composeGateChecks() {
   console.log("\nevery way into the composer asks if Compose is on");
@@ -103,7 +105,7 @@ function composeGateChecks() {
     .map((file) => file.split(path.sep).join("/"))
     .filter((f) => /\.tsx?$/.test(f) && f !== "lib/compose-events.ts")
     .map((f) => ({ file: f, source: readFileSync(path.join("src", f), "utf8") }))
-    .filter((f) => f.source.includes("openCompose("));
+    .filter((f) => f.source.includes("openCompose(") || f.source.includes("openRecommendationDraft(") || f.source.includes("openReminderDraft("));
   check("the callers are found at all", callers.length >= 5, String(callers.length));
   for (const { file, source } of callers) {
     // Cosmo asks for the window and tells the caller when it didn't open.
@@ -511,6 +513,13 @@ async function main() {
         getSurface(LINKEDIN_DEEP_READ_SURFACE_KEY)?.kind === "feature" &&
           getSurface(LINKEDIN_DEEP_READ_SURFACE_KEY)?.comingSoon !== true &&
           !DEFAULT_COMING_SOON_KEYS.has(LINKEDIN_DEEP_READ_SURFACE_KEY)
+      );
+      check(
+        "feature.voice-examples is a feature-kind coming-soon surface",
+        getSurface(VOICE_EXAMPLES_SURFACE_KEY)?.kind === "feature" &&
+          getSurface(VOICE_EXAMPLES_SURFACE_KEY)?.label === "Writing examples" &&
+          DEFAULT_COMING_SOON_KEYS.has(VOICE_EXAMPLES_SURFACE_KEY) &&
+          !(await isSurfaceReleased(USER, VOICE_EXAMPLES_SURFACE_KEY))
       );
       check(
         "chat imports are closed for an ordinary user",

@@ -12,6 +12,7 @@ import { showUndoSendToast } from "@/components/email/undo-send-toast";
 import { getChatSendContext, sendChatDraftViaGmail, type ChatSendContext } from "@/actions/chat-send";
 import { useChatThreadId } from "@/components/chat/chat-thread-context";
 import { useCopied } from "@/components/chat/cards/chat-card";
+import { noteDraftLeft } from "@/components/chat/note-draft-left";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -155,6 +156,7 @@ function SendPanel({
     try {
       await navigator.clipboard.writeText(finalBody);
       flashCopied();
+      noteDraftLeft(finalBody);
     } catch {
       toast.error("Couldn’t copy that — try selecting the text instead");
     }
@@ -286,7 +288,7 @@ function SendPanel({
               {copied ? <Check className="size-4" /> : <Copy className="size-4" />} Copy
             </Button>
             {mailto && (
-              <Button type="button" render={<a href={mailto} />}>
+              <Button type="button" render={<a href={mailto} />} onClick={() => noteDraftLeft(finalBody)}>
                 <ExternalLink className="size-4" /> Open in mail app
               </Button>
             )}

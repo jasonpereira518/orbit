@@ -118,7 +118,8 @@ function reply(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
-createServer((req, res) => {
+// Never closes an idle connection: a test's next call could go out just as it does, and get ECONNRESET.
+createServer({ keepAliveTimeout: 0 }, (req, res) => {
   if (req.method === "GET" && req.url === "/health") return reply(res, 200, { ok: true });
   if (req.method === "GET" && req.url === "/calls") return reply(res, 200, { drafts });
   let raw = "";

@@ -484,9 +484,16 @@ export async function settleBatchJob(
   errorMessage: string | null
 ): Promise<void> {
   const db = await getDb();
+  // What its drafts were held against (`RadarDraftBatchItem.avoid`) is hashed from the person's
+  // messages, and of no use once the job is over.
+  const { items } = job.payload;
+  const payload =
+    job.operation === "radar.draft" && Array.isArray(items)
+      ? { ...job.payload, items: items.map((item: object) => ({ ...item, avoid: undefined })) }
+      : undefined;
   await db
     .update(aiBatchJobs)
-    .set({ status, errorMessage, completedAt: new Date(), updatedAt: new Date() })
+    .set({ status, errorMessage, payload, completedAt: new Date(), updatedAt: new Date() })
     .where(eq(aiBatchJobs.id, job.id));
   // Its results have settled (or never will): the reservation goes.
   await releaseHold(job.userId, `batch:${job.id}`).catch(() => {});

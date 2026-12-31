@@ -3,14 +3,16 @@
  * what of a sent email is kept as a sample, what of the model's profile is stored, how it joins
  * the user's own notes for drafts (their notes first; nothing at all when both are empty), and
  * the column's three states: NULL builds lazily, "" (turned off) never does, and a mailbox-less
- * attempt is not retried for a week.
+ * attempt is not retried for a week. Also the mark that says whether Orbit or the person wrote
+ * the stored profile.
  *
- * Local PGlite, no provider. Run: npx tsx scripts/smoke-writing-style-profile.ts
+ * Local PGlite, stubbed Gmail and Gemini. Run: npx tsx scripts/smoke-writing-style-profile.ts
  */
 import "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { userSettings } from "../src/db/schema";
+import { gmailConnections, userSettings } from "../src/db/schema";
+import { encrypt } from "../src/lib/crypto";
 import { STYLE_PROFILE_MAX, withStyleProfile } from "../src/lib/writing-instructions";
 import { loadOwnWritingInstructions, loadWritingInstructions } from "../src/lib/writing-instructions-store";
 import { buildStyleProfile, cleanProfile, cleanSentBody, maybeBuildStyleProfile } from "../src/lib/writing-style-profile";
@@ -24,6 +26,20 @@ function check(label: string, ok: boolean, detail?: string) {
     console.error(`  FAIL ${label}${detail ? `\n       ${detail}` : ""}`);
   }
 }
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (/gmail\/v1\/users\/me\/messages\?/.test(url)) return Response.json({ messages: [1, 2, 3, 4, 5].map((n) => ({ id: `m${n}`, threadId: `t${n}` })) });
+  if (/gmail\/v1\/users\/me\/messages\//.test(url)) {
+    return Response.json({ id: "m", threadId: "t", internalDate: "1", payload: { mimeType: "text/plain", headers: [], body: { data: Buffer.from(OWN).toString("base64url") } } });
+  }
+  if (!/generativelanguage/.test(url)) return realFetch(input, init);
+  return Response.json({
+    candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify({ profile: "- Opens with Hey" }) }] }, finishReason: "STOP" }],
+    usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+  });
+}) as typeof fetch;
 
 const OWN =
   "Hey Sam,\n\nThanks for the intro to the infra team, that was really kind of you. I sent Priya a note this morning and we're meeting Thursday to walk through the payments roadmap and what an intern would own.\n\nWill let you know how it goes.\n\nJason";
@@ -75,6 +91,39 @@ async function main() {
   await maybeBuildStyleProfile(USER);
   const again = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
   check("tried this week: the lazy build waits", again?.writingStyleProfileUpdatedAt?.getTime() === before);
+
+  console.log("\nwho wrote it");
+  check("an attempt that stored nothing doesn't mark it as Orbit's", again?.writingStyleProfileAuto === false);
+  // The action runs as this user when Clerk is not configured.
+  (process.env as Record<string, string>).NODE_ENV = "development";
+  process.env.ORBIT_DEMO_DATA = "off";
+  const DEMO = "demo-user";
+  const { saveStyleProfile } = await import("../src/actions/settings");
+  const mark = async () => (await db.query.userSettings.findFirst({ where: eq(userSettings.userId, DEMO) }))?.writingStyleProfileAuto;
+  const clearDemo = async () => {
+    await db.delete(gmailConnections).where(eq(gmailConnections.userId, DEMO));
+    await db.delete(userSettings).where(eq(userSettings.userId, DEMO));
+  };
+  await clearDemo();
+  try {
+    await db.insert(userSettings).values({ userId: DEMO, aiProvider: "gemini", geminiApiKeyEncrypted: encrypt("smoke-key") });
+    await db.insert(gmailConnections).values({
+      userId: DEMO,
+      emailAddress: "me@example.test",
+      accessTokenEncrypted: encrypt("token"),
+      refreshTokenEncrypted: encrypt("refresh"),
+      tokenExpiresAt: new Date(Date.now() + 3_600_000),
+      scopes: "https://www.googleapis.com/auth/gmail.readonly",
+    });
+    const built = await buildStyleProfile(DEMO);
+    check("a profile Orbit built is marked as Orbit's", built.status === "built" && (await mark()) === true, JSON.stringify(built));
+    await saveStyleProfile("- Opens with Hello");
+    check("an edit by hand makes it theirs", (await mark()) === false);
+    await buildStyleProfile(DEMO);
+    check("pressing Refresh makes it Orbit's again", (await mark()) === true);
+  } finally {
+    await clearDemo();
+  }
 
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   if (failures) {
