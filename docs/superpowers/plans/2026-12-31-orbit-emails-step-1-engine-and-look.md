@@ -713,3 +713,15 @@ Everyone is asked to accept the terms again once, the next time they open Orbit.
 - Interest-list mail, invites, letters and feedback replies keep their own senders until step 6, so a blocked address does not stop those yet.
 - Undoing a block. A new address clears it; taking an address off the list by hand can be added if anyone needs it.
 - "Jason from Orbit" as a sender: it starts with Welcome in step 4.
+
+## Found while building, for the later steps
+
+- **Step 3 (receipts):** add receipts to the bell's two sentences about a blocked address. Give operators a way to lift a block first; Resend's own suppression list needs clearing too. The credits email writes its reset date in UTC, so it can be a day off.
+- **Step 4 (Welcome and the single job):**
+  - "Could not tell" must mean "don't send": `isHeldByStealth` lets mail through when Clerk fails.
+  - An email sent once ever needs a mark that outlives both "Delete data" and the 12 months `orbit_emails` rows are kept.
+  - Group 1 has no order of its own: the first to claim the day wins.
+  - `last_used_at` can be empty for accounts made between its seed and the merge. Read that as unknown, not away. `presence.ts` writes it too and swallows its errors, so warn there.
+  - An email sent from an event needs the scheduled run behind it, for when Resend is busy.
+- **Invites, the interest list and "Account deleted":** `MailJob` reaches only accounts with a settings row, so these need an address given to it. The old senders don't check blocked addresses until they move.
+- **Outreach:** it sends from the same address and relies on Resend's open and click tracking, which is set for a whole domain. Move it to its own subdomain before that tracking is on again.
