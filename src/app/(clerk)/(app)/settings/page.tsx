@@ -17,6 +17,7 @@ import { NotificationSettings } from "@/components/settings/notification-setting
 import { RadarDigestSetting } from "@/components/settings/radar-digest-setting";
 import { MeetingNudgeSetting } from "@/components/settings/meeting-nudge-setting";
 import { PlanSettings } from "@/components/settings/plan-settings";
+import { isStillBilled } from "@/lib/entitlements";
 import {
   AboutYouSettings,
   AccountSettings,
@@ -43,6 +44,7 @@ import { quotaState } from "@/lib/speech-limits";
 import { COSMO_SURFACE_KEY } from "@/lib/surfaces";
 import type { SpeechAllowances } from "@/components/settings/speech-usage-card";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { PageHeader } from "@/components/layout/page-header";
 import { cookies } from "next/headers";
 import { after } from "next/server";
 import { captureRadarTimeZone } from "@/lib/radar/digest";
@@ -198,14 +200,10 @@ export default async function SettingsPage({
   return (
     <div className="mx-auto max-w-2xl space-y-10">
       <RenderStamp />
-      <div>
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          Settings
-        </h1>
-        <p className="mt-1 text-muted-foreground">
-          Your account, how Orbit behaves, what it connects to, and your data.
-        </p>
-      </div>
+      <PageHeader
+        title="Settings"
+        description="Your account, how Orbit behaves, what it connects to, and your data."
+      />
 
       <Group group="account" visible={groupVisible("account")}>
         <Section id="settings-profile" hidden={hidden}>
@@ -218,6 +216,7 @@ export default async function SettingsPage({
             demoAccount={planOverview.demoAccount}
             config={planOverview.planConfig}
             speech={speechAllowances}
+            billed={isStillBilled(settingsRow)}
           />
         </Section>
       </Group>

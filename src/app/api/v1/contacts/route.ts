@@ -17,7 +17,9 @@ import { createContactForUser } from "@/lib/contact-writes";
 import { DUPLICATE_MERGE_CONFIDENCE } from "@/lib/duplicates";
 import { findConfidentDuplicate } from "@/lib/contact-resolve";
 import { enqueueWebhookEvent } from "@/lib/webhooks/dispatch";
-import { decodeIsoIdCursor, encodeIsoIdCursor } from "@/lib/cursor";
+import { cursorTimeSql, decodeIsoIdCursor, encodeIsoIdCursor, isCursorTime } from "@/lib/cursor";
+import { isUuid } from "@/lib/input/ids";
+import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { auditUntrustedWrite, cleanAgentContactFields } from "@/lib/ai-security";
 
 export const runtime = "nodejs";
@@ -28,16 +30,15 @@ export const dynamic = "force-dynamic";
  * — a bulk import commonly writes many rows with the identical `createdAt`, and without a
  * tiebreaker a page boundary landing inside that tie would skip or repeat rows.
  */
-function encodeCursor(row: { createdAt: Date | null; id: string }): string {
-  return encodeIsoIdCursor((row.createdAt ?? new Date(0)).toISOString(), row.id, "base64url");
+function encodeCursor(row: { createdAtText: string | null; id: string }): string {
+  return encodeIsoIdCursor(row.createdAtText ?? new Date(0).toISOString(), row.id, "base64url");
 }
 
-function decodeCursor(cursor: string): { createdAt: Date; id: string } | null {
+/** Both halves are cast inside the query, so anything Postgres would throw on is refused here. */
+function decodeCursor(cursor: string): { createdAt: string; id: string } | null {
   const parts = decodeIsoIdCursor(cursor, "base64url");
-  if (!parts) return null;
-  const createdAt = new Date(parts.iso);
-  if (Number.isNaN(createdAt.getTime())) return null;
-  return { createdAt, id: parts.id };
+  if (!parts || !isCursorTime(parts.iso) || !isUuid(parts.id)) return null;
+  return { createdAt: parts.iso, id: parts.id };
 }
 
 /** The one contact shape the API returns, shared by search, create and webhook payloads. */
@@ -81,7 +82,7 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
     return apiOk({ contacts: ranked.map(publicContact) });
   }
 
-  let after: { createdAt: Date; id: string } | null = null;
+  let after: { createdAt: string; id: string } | null = null;
   if (cursor) {
     after = decodeCursor(cursor);
     if (!after) {
@@ -98,7 +99,7 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
     where: after
       ? and(
           eq(contacts.userId, caller.userId),
-          sql`(${contacts.createdAt}, ${contacts.id}) < (${after.createdAt}, ${after.id}::uuid)`
+          sql`(${contacts.createdAt}, ${contacts.id}) < (${after.createdAt}::timestamptz, ${after.id}::uuid)`
         )
       : eq(contacts.userId, caller.userId),
     orderBy: [desc(contacts.createdAt), desc(contacts.id)],
@@ -113,13 +114,13 @@ export const GET = apiHandler({ scope: "read", bucket: "apiRead" }, async (reque
       linkedinUrl: true,
       closenessTier: true,
       lastInteractionAt: true,
-      createdAt: true,
     },
+    extras: { createdAtText: cursorTimeSql(contacts.createdAt).as("created_at_text") },
   });
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   return apiOk({
-    contacts: page.map(publicContact),
+    contacts: (await withShownLastTouch(caller.userId, page)).map(publicContact),
     nextCursor: hasMore ? encodeCursor(page[page.length - 1]) : null,
   });
 });

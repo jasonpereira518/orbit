@@ -19,6 +19,7 @@ import { ensureUserSettings } from "@/lib/user-settings";
 import { encrypt } from "@/lib/crypto";
 import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/writing-instructions-store";
 import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profile";
+import { USED_TEXT_MAX } from "@/lib/compose-text";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
@@ -418,13 +419,15 @@ export async function getWritingInstructions() {
 const draftOutcomeInput = z.object({
   surface: z.enum(["chat", "compose", "follow_up", "outreach"]),
   kind: z.enum(["email", "linkedin", "other"]),
-  aiText: z.string().max(20_000),
-  finalText: z.string().max(20_000),
-});
+  aiText: z.string().max(USED_TEXT_MAX).nullable(),
+  finalText: z.string().max(USED_TEXT_MAX),
+}).strict();
 
 /**
  * A drafted message was sent or copied: keep Orbit's draft next to what the user used, so the
- * changes they keep making are learned (`@/lib/draft-edits`). Called from the client at the
+ * changes they keep making are learned (`@/lib/draft-edits`), and remember it as not their own
+ * words unless they rewrote it. `aiText` null: Orbit's or handed-in text with no draft to
+ * compare it with, so it is only remembered. Called from the client at the
  * moment of use; both texts are the user's own data and capped server-side. Never throws: a
  * failed record must not get in the way of the send it follows.
  */
@@ -485,10 +488,10 @@ export async function saveStyleProfile(text: string) {
   const db = await getDb();
   await db
     .insert(userSettings)
-    .values({ userId, writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() })
+    .values({ userId, writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date(), writingStyleProfileAuto: false })
     .onConflictDoUpdate({
       target: userSettings.userId,
-      set: { writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date() },
+      set: { writingStyleProfile: stored, writingStyleProfileUpdatedAt: new Date(), writingStyleProfileAuto: false },
     });
   return { ok: true as const, styleProfile: stored };
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
+import { DatePickerButton } from "@/components/ui/date-picker";
 import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
@@ -16,7 +18,7 @@ import { queueContactWorkHistory } from "@/actions/contact-profile";
 import { MET_CONTEXTS, MET_CONTEXT_LABELS, type MetContext } from "@/lib/met-context";
 import { SuggestInput } from "@/components/contacts/suggest-input";
 import { Button } from "@/components/ui/button";
-import { Field, FormError, useFieldControl } from "@/components/ui/field";
+import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -259,7 +261,7 @@ export function ContactForm({
   return (
     <form
       className={cn(
-        "space-y-4 rounded-2xl border border-border/70 bg-card p-6",
+        "space-y-4 panel p-6",
         className
       )}
       onFocus={(e) => {
@@ -318,8 +320,14 @@ export function ContactForm({
             } else {
               // The detailed action says whether this made a new person or landed on one
               // already here, so the toast can tell the truth about which happened.
-              const { contact: c, outcome } = await createContactDetailed(payload, { typedName: true });
-              await queueWorkHistory(c.id, payload.linkedinUrl);
+              const url = payload.linkedinUrl?.trim();
+              const { contact: c, outcome } = await createContactDetailed(payload, {
+                typedName: true,
+                opensProfile: redirectOnSuccess,
+                // The same rule as `queueWorkHistory`, asked for with the save instead of in a
+                // second request the redirect would wait for.
+                lookUpWorkHistory: Boolean(url) && url !== initialLinkedInUrl.current,
+              });
               toast.success(outcome === "created" ? TOAST_COPY.contactAdded : `Already in your orbit — updated ${c.fullName}`);
               onSuccess?.({ id: c.id });
               if (redirectOnSuccess) router.push(`/contacts/${c.id}`);
@@ -532,27 +540,22 @@ export function ContactForm({
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Context">
-              <FieldSelect
-                className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              <SimpleSelect
                 value={form.metContext}
-                onChange={(e) =>
-                  set("metContext", e.target.value as MetContext | "")
-                }
-              >
-                <option value="">Select…</option>
-                {MET_CONTEXTS.map((value) => (
-                  <option key={value} value={value}>
-                    {MET_CONTEXT_LABELS[value]}
-                  </option>
-                ))}
-              </FieldSelect>
+                onValueChange={(v) => set("metContext", v as MetContext | "")}
+                placeholder="Select…"
+                options={[
+                  { value: "", label: "Not set" },
+                  ...MET_CONTEXTS.map((value) => ({ value, label: MET_CONTEXT_LABELS[value] })),
+                ]}
+              />
             </Field>
             <Field label="Date met">
-              <Input
-                autoComplete="off"
-                type="date"
-                value={form.dateMet}
-                onChange={(e) => set("dateMet", e.target.value)}
+              <DatePickerButton
+                value={form.dateMet || null}
+                onSelect={(ymd) => set("dateMet", ymd)}
+                onClear={() => set("dateMet", "")}
+                className="w-full justify-start font-normal"
               />
             </Field>
           </div>
@@ -651,13 +654,8 @@ export function ContactForm({
         disabled={pending || lookingUp}
         className="bg-primary text-primary-foreground hover:bg-primary/90"
       >
-        {pending ? "Saving…" : contactId ? "Save changes" : "Add contact"}
+        {pending ? "Saving…" : contactId ? "Save" : "Add contact"}
       </Button>
     </form>
   );
-}
-
-/** A native <select> labelled by the enclosing `Field`. */
-function FieldSelect(props: React.ComponentProps<"select">) {
-  return <select {...useFieldControl(props)} />;
 }

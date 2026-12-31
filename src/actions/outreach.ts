@@ -16,7 +16,7 @@ import {
   type AudienceFilters,
   type OutreachSequenceStep,
 } from "@/db/schema";
-import { logInteraction } from "@/actions/contacts";
+import { logInteractionForUser } from "@/lib/contact-writes";
 import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { listActiveGoalTexts } from "@/actions/goals";
 import {
@@ -46,8 +46,8 @@ import {
   prospectSearchStatus,
 } from "@/lib/outreach-quality";
 import { sendOutreachMessage, get5HourSendQuota, type OutreachSendProvider, type OutreachThread } from "@/lib/outreach-send";
-import { interpolateMailMerge } from "@/lib/outreach-types";
-import { searchPeopleWithBrightData, getBrightDataConfig, type PeopleSearchCriteria, type BrightDataCandidate } from "@/lib/brightdata";
+import { interpolateMailMerge, outreachInteractionExternalId } from "@/lib/outreach-types";
+import { searchPeopleWithBrightData, getEffectiveBrightDataConfig, type PeopleSearchCriteria, type BrightDataCandidate } from "@/lib/brightdata";
 import { getOutreachFlowSuggestions } from "@/lib/outreach-suggestions";
 import { runCampaignDeepSearch } from "@/lib/campaign-deep-search";
 import { generateLinkedInBrowserUsePrompt, type LinkedInBrowserTarget } from "@/lib/browser-use";
@@ -456,10 +456,10 @@ export async function createCampaign(rawInput: {
   return campaign;
 }
 
-function campaignText(value: unknown, field: string, nullable: boolean): string | null | undefined {
+function campaignText(value: unknown, nullable: boolean): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null && nullable) return null;
-  if (typeof value !== "string") throw new UserFacingError(`Invalid ${field}`);
+  if (typeof value !== "string") throw new UserFacingError("That change didn’t save — reload the page and try again");
   return value.slice(0, CAMPAIGN_TEXT_MAX);
 }
 
@@ -473,21 +473,21 @@ function pickCampaignFields(input: Record<string, unknown>) {
     defaultChannel?: OutreachChannel;
     status?: string;
   } = {};
-  const name = campaignText(input.name, "name", false);
+  const name = campaignText(input.name, false);
   if (name !== undefined) fields.name = name ?? "";
-  const audienceQuery = campaignText(input.audienceQuery, "audience", false);
+  const audienceQuery = campaignText(input.audienceQuery, false);
   if (audienceQuery !== undefined) fields.audienceQuery = audienceQuery ?? "";
-  const messageIntent = campaignText(input.messageIntent, "message intent", true);
+  const messageIntent = campaignText(input.messageIntent, true);
   if (messageIntent !== undefined) fields.messageIntent = messageIntent;
-  const replyCta = campaignText(input.replyCta, "call to action", true);
+  const replyCta = campaignText(input.replyCta, true);
   if (replyCta !== undefined) fields.replyCta = replyCta;
-  const tone = campaignText(input.tone, "tone", false);
+  const tone = campaignText(input.tone, false);
   if (tone !== undefined) fields.tone = (tone ?? "").slice(0, 64);
-  const status = campaignText(input.status, "status", false);
+  const status = campaignText(input.status, false);
   if (status !== undefined) fields.status = (status ?? "").slice(0, 32);
   if (input.defaultChannel !== undefined) {
     if (!OUTREACH_CHANNELS.includes(input.defaultChannel as OutreachChannel)) {
-      throw new UserFacingError("Invalid channel");
+      throw new UserFacingError("That change didn’t save — reload the page and try again");
     }
     fields.defaultChannel = input.defaultChannel as OutreachChannel;
   }
@@ -581,12 +581,22 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
   const source: OutreachSearchSource = isDemo ? "demo" : "brightdata";
   const total = bdResult.candidates.length;
 
+  // Nobody found: say why and leave the campaign as it was. The search no longer invents
+  // people to fill an empty result, so there is nothing to store.
+  if (total === 0) {
+    return {
+      imported: 0,
+      matched: 0,
+      mismatched: 0,
+      total: 0,
+      source,
+      message: bdResult.message ?? "No matching people found.",
+    };
+  }
+
   const prospects: NormalizedProspect[] = bdResult.candidates.map((c) => {
-    const cleanCompany = (c.company || "company").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const cleanName = c.fullName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const email = isDemo
-      ? `${cleanName}@${cleanCompany}.example.com`
-      : (((c as { email?: string }).email) ?? null);
+    // Only an address a provider returned; never one guessed from the name and company.
+    const email = isDemo ? null : (((c as { email?: string }).email) ?? null);
 
     return {
       // Stable across searches (c.id embeds a timestamp) so the re-run upsert matches.
@@ -723,11 +733,14 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
     mismatched,
     total,
     source,
+    message: null as string | null,
   };
 }
 
+/** Counts a key the user saved in Settings, not only the deployment's own. */
 export async function getOutreachBrightDataStatus() {
-  const config = getBrightDataConfig();
+  const userId = await requireOutreachUser();
+  const config = await getEffectiveBrightDataConfig(userId);
   return {
     isConfigured: config.isConfigured,
     zone: config.zone,
@@ -1109,17 +1122,20 @@ export async function updateOutreachMessage(rawInput: {
 }
 
 async function maybeLogOutreachInteraction(
+  userId: string,
   prospect: {
     contactId: string | null;
     campaignId: string;
   },
   channel: OutreachChannel,
   body: string,
-  action: string
+  action: string,
+  externalId?: string
 ) {
   if (!prospect.contactId) return;
 
-  await logInteraction({
+  await logInteractionForUser(userId, {
+    externalId,
     contactId: prospect.contactId,
     interactionType: "outreach",
     source: `outreach:${channel}`,
@@ -1175,6 +1191,7 @@ export async function markMessageAction(rawInput: {
       .where(eq(outreachProspects.id, message.prospectId));
 
     await maybeLogOutreachInteraction(
+      userId,
       {
         contactId: message.prospect.contactId,
         campaignId: message.prospect.campaignId,
@@ -1563,13 +1580,15 @@ async function sendOutreachMessageNow(messageId: string) {
       .where(eq(outreachProspects.id, message.prospectId));
 
     await maybeLogOutreachInteraction(
+      userId,
       {
         contactId: message.prospect.contactId,
         campaignId: message.prospect.campaignId,
       },
       channel,
       message.body,
-      "sent"
+      "sent",
+      outreachInteractionExternalId(message.id)
     );
 
     await scheduleNextFollowUpIfNeeded({
@@ -1686,7 +1705,7 @@ export async function bulkSendOutreach(rawInput: {
       .map((m) => m.id)
   );
   const ids = input.messageIds.filter((id) => inCampaign.has(id)).slice(0, BULK_SEND_LIMIT);
-  const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const results: Array<{ messageId: string; ok: boolean; error?: string; ref?: string | null }> = [];
 
   for (const messageId of ids) {
     try {
@@ -1696,7 +1715,7 @@ export async function bulkSendOutreach(rawInput: {
       results.push({
         messageId,
         ok: false,
-        error: await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId }),
+        ...(await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId })),
       });
     }
   }
@@ -1922,7 +1941,7 @@ export async function triggerCampaignBackgroundSearchAction(
         status: "running",
         phase: "news_scan",
         startedAt: new Date().toISOString(),
-        message: "Scanning news & scouting prospects in background...",
+        message: "Reading the campaign…",
       },
       updatedAt: new Date(),
     })
@@ -1950,7 +1969,7 @@ export async function triggerCampaignBackgroundSearchAction(
   return {
     ok: true,
     started: true,
-    message: "Background deep search started. Orbit will continue scouting news and candidates.",
+    message: "Searching in the background. You can keep working.",
   };
 }
 
@@ -2249,7 +2268,7 @@ export async function generateLinkedInBrowserUsePromptAction(rawInput: {
     .map((p) => {
       const customMessage = p.messages?.[0]?.body;
       const firstName = p.fullName.split(" ")[0];
-      const defaultNote = `Hi ${firstName}, came across your work at ${p.company || "your team"} and would love to connect!`;
+      const defaultNote = `Hi ${firstName}, came across your work${p.company ? ` at ${p.company}` : ""} and would love to connect!`;
 
       return {
         prospectId: p.id,

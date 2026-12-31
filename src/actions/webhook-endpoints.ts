@@ -147,7 +147,7 @@ export async function retryWebhookEndpoint(
     where: and(eq(webhookEndpoints.id, id), eq(webhookEndpoints.userId, userId)),
     columns: { id: true },
   });
-  if (!owned) return { ok: false, error: "No such endpoint" };
+  if (!owned) return { ok: false, error: "Couldn’t find that webhook — reload the page" };
   const result = await verifyEndpoint(id);
   revalidatePath("/settings");
   return result;

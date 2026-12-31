@@ -106,7 +106,7 @@ const ATS_STAGE_RULES: Array<{ stage: RecruiterStage; pattern: RegExp }> = [
   {
     stage: "rejected",
     pattern:
-      /\b(not (be )?(moving|proceeding|move) forward|will not be moving|decided not to (proceed|move)|no longer under consideration|other candidates|unable to offer|unfortunately|not to proceed with your (candidacy|application)|position has been filled)\b/i,
+      /\b(not (be )?(moving|proceeding|move) forward|will not be (moving|proceeding)|decided not to (proceed|move)|no longer under consideration|other (candidates|applicants)|unable to offer|(unable|not able) to (proceed|move forward) with your (candidacy|application)|(unable|not able) to move your application forward|won(&#39;|['’])?t be (moving|proceeding|progressing)|not (be )?progressing|(not been|were not|was not) (selected|successful|shortlisted)|(been|was|were) unsuccessful|not to proceed with your (candidacy|application)|(decided|chosen) to (move forward|proceed|go) with (another|a different|someone|others|candidates|applicants)|(moving forward|proceeding|going) with (another|a different|someone|candidates who)|position has been filled)\b/i,
   },
   {
     stage: "offer",
@@ -133,9 +133,34 @@ const ATS_STAGE_RULES: Array<{ stage: RecruiterStage; pattern: RegExp }> = [
   },
 ];
 
-export function deriveAtsStage(text: string): RecruiterStage | null {
+/**
+ * What a receipt says that only sounds like a stage, cut out before the rules read it. Each is
+ * the whole phrase, and one that runs on ("…visa sponsorship and cannot move forward") is left
+ * alone: a phrase missed here reads as it always did, a phrase cut too eagerly hides an answer.
+ */
+const RECEIPT_ASIDES = [
+  // "We will review your application alongside other candidates."
+  /(?:\b(?:will|is|are)|(?:['’]|&#39;)ll)\b[^.!?]{0,40}\b(?:review|consider|evaluat|assess)\w*\b(?:[^.!?]{0,60}\balongside|\s+(?:your\s+\w+\s+|it\s+)?(?:along with|with|against|as well as))\s+(?:(?:all|the|our|many|several)\s+){0,2}other (?:candidates|applicants)\b/gi,
+  // "Unfortunately, we are unable to offer visa sponsorship for this role."
+  /\b(?:unfortunately,?\s+)?(?:we(?:(?:['’]|&#39;)re| are)\s+)?unable to offer\s+(?:[\w-]+\s+){0,3}(?:visas?|sponsorship|relocation|feedback)\b(?:\s+(?:sponsorship|assistance|support))?(?:\s+(?:for|at|in|on|to)\s+(?:(?:this|the|any|our|these|each|every)\s+)?[\w-]+){0,2}\s*(?=[.!?]|$)/gi,
+  // "If we decide to move your application forward, …", "If selected, the next step is a phone screen."
+  /\b(?:if|whether|should)\s+(?:we(?:\s+(?:decide|choose|feel|think|believe|determine|move)|(?:(?:['’]|&#39;)d| would) like)|there(?: is|['’]s|&#39;s) a (?:match|fit)|your\s+(?:application|background|experience|profile|qualifications|skills)|(?:you(?:(?:['’]|&#39;)re| are| be)\s+)?(?:selected|chosen|shortlisted))\b[^.!?]*/gi,
+  // "The next step is for our team to review it."
+  /\bnext step\s+(?:is|will be)\s+(?:for\s+)?(?:our|the)\s+(?:[\w-]+\s+){0,2}(?:team|recruiters?|managers?)\s+(?:to|will)\s+(?:review|look|read|consider|evaluat|assess)\w*/gi,
+  // Where the job is done: "(On-site)", "an on-site position", "this role is onsite", "5 days a week onsite".
+  /\((?:(?!interview|virtual)[^()]){0,30}\bon-?site\b(?:(?!interview|loop|round)[^()]){0,30}\)/gi,
+  /\bon-?site\s+(?:(?!(?:for|at|with|to|on|is|interviews?|visits?|loop|round|stage)\b)[\w-]+\s+){0,3}(?:roles?|positions?|jobs?|work|(?<=\s)days (?:a|per) week)\b/gi,
+  /\b(?:(?:role|position|job|internship)\s+(?:is|will be|requires)\s+(?:(?!(?:an?|the|your)\b)[\w%-]+\s+){0,3}|work(?:ing)?\s+|days\s+|(?:a|per|each) week\s+)on-?site\b/gi,
+];
+
+export function deriveAtsStage(message: string): RecruiterStage | null {
+  const text = RECEIPT_ASIDES.reduce((t, aside) => t.replace(aside, " "), message);
   for (const rule of ATS_STAGE_RULES) {
     if (rule.pattern.test(text)) return rule.stage;
+    // Bad news of some kind, but not a rejection in so many words: "Unfortunately we need to
+    // move your onsite to Tuesday". It is not a rejection, and the hopeful rules below must
+    // not read one that was cut off mid-sentence as good news either.
+    if (rule.stage === "rejected" && /\bunfortunately\b/i.test(text)) return null;
   }
   return null;
 }
@@ -297,11 +322,15 @@ const VENDOR_NAMES_RE =
 const STOP_WORDS_RE =
   /^(engineer(ing)?|intern(ship)?s?|developer|analyst|manager|associate|scientist|designer|software|product|data|summer|fall|spring|winter|position|role|program|graduate|grad|co-?op|full|part|your|the|this|our|we|you|thank|thanks|hi|dear|update|congratulations|application|next|steps?|team|and|for|is|has)$/i;
 
+/** Words that only describe a job: what is left of "Senior Backend Engineer" once the title is cut off names nobody. */
+const TITLE_QUALIFIER_RE =
+  /^(senior|sr|junior|jr|staff|principal|lead|head|chief|director|entry|mid|level|early|career|new|back-?end|front-?end|full-?stack|stack|mobile|ios|android|web|cloud|platform|infrastructure|security|systems|network|embedded|hardware|firmware|devops|reliability|site|machine|learning|ml|ai|research|quantitative|quant|business|financial|finance|marketing|growth|sales|customer|success|account|operations|technical|solutions|strategy|ux|ui|people|legal|of)$/i;
+
 /** Workday, iCIMS and Taleo put the tenant in the local part: `mastercard@myworkday.com`. */
 const TENANT_LOCAL_PART_DOMAINS = ["myworkday.com", "icims.com", "taleo.net"];
 
-/** A capitalized run of up to five words — the shape of a company name in a sentence. */
-const NAME = String.raw`([A-Z0-9][\w&'’.-]*(?:\s+[A-Z0-9][\w&'’.-]*){0,4})`;
+/** A capitalized run of up to five words — the shape of a company name in a sentence ("Bank of America"). */
+const NAME = String.raw`([A-Z0-9][\w&'’.-]*(?:\s+(?:(?:of|&)\s+)?[A-Z0-9][\w&'’.-]*){0,4})`;
 
 /**
  * No "Company - …" pattern on purpose: ATS subjects routinely open with the CANDIDATE's name
@@ -309,7 +338,7 @@ const NAME = String.raw`([A-Z0-9][\w&'’.-]*(?:\s+[A-Z0-9][\w&'’.-]*){0,4})`;
  */
 const PHRASE_PATTERNS = [
   new RegExp(String.raw`(?:[Aa]pplying|[Aa]pplied|[Aa]pplication|[Cc]andidacy|[Ii]nterest)\s+(?:to|with|at)\s+(?:the\s+)?${NAME}`),
-  new RegExp(String.raw`\b(?:position|role|internship|opportunity|job|team)\s+at\s+${NAME}`),
+  new RegExp(String.raw`\b(?:[Pp]osition|[Rr]ole|[Ii]nternship|opportunity|[Jj]ob|team|Engineer(?:ing)?|Developer|Analyst|Manager|Scientist|Designer|Associate|Intern)(?:(?:,|\s+[–-])?\s+(?:\([^)\n]{1,40}\)|[A-Z0-9][\w&'’-]*)){0,5}\s+at\s+${NAME}`),
   new RegExp(String.raw`\b(?:[Uu]pdate|[Mm]essage|[Nn]ote|[Nn]ews|[Ff]eedback)\s+from\s+${NAME}`),
   new RegExp(String.raw`\b[Yy]our\s+${NAME}\s+application\b`),
   new RegExp(String.raw`${NAME}\s+has\s+invited\s+you`),
@@ -323,25 +352,35 @@ function fromToken(token: string): string {
   return token.length <= 4 ? token.toUpperCase() : token.charAt(0).toUpperCase() + token.slice(1);
 }
 
-/** Cuts a capture at the first word that cannot be part of a company name. */
-function cleanCapture(raw: string): string | null {
+/** What follows a job title, never a company: " at Plaid", " position at Figma", ", Mid-Market role at Ramp". */
+const AT_COMPANY_RE = /^(?:(?:,(?:\s+[A-Z][\w-]*)+)?\s+(?:position|role|opening|job))?\s+at\s+[A-Z]/;
+
+/** Cuts a capture at the first word that cannot be part of a company name. `after` is the text behind it. */
+function cleanCapture(raw: string, after: string): string | null {
+  if (AT_COMPANY_RE.test(after)) return null;
   const words: string[] = [];
+  let isTitle = /^\s+(?:position|role|opening|job)\b/.test(after);
   for (const word of raw.trim().split(/\s+/)) {
     const bare = word.replace(/[!.,;:'’]+$/, "");
-    if (!bare || STOP_WORDS_RE.test(bare)) break;
+    if (!bare) break;
+    if (STOP_WORDS_RE.test(bare)) {
+      isTitle = true;
+      break;
+    }
     words.push(bare);
     // "…application to Ramp. Unfortunately" — punctuation ends the name with the sentence.
     if (bare !== word) break;
   }
   const name = words.join(" ").trim();
   if (!name || name.length > 60 || VENDOR_NAMES_RE.test(name)) return null;
+  if (isTitle && words.every((word) => TITLE_QUALIFIER_RE.test(word))) return null;
   return name;
 }
 
 function firstMatch(text: string, patterns: RegExp[]): string | null {
   for (const pattern of patterns) {
     const m = text.match(pattern);
-    const name = m?.[1] ? cleanCapture(m[1]) : null;
+    const name = m?.[1] ? cleanCapture(m[1], text.slice(m.index! + m[0].length)) : null;
     if (name) return name;
   }
   return null;

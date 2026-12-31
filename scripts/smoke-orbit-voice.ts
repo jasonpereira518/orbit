@@ -483,6 +483,17 @@ async function main() {
         await endVoiceSession(COSMO, call.sessionId);
         console.log("ok an injected lookup stops instant changes for the rest of the call");
 
+        // A call in a temporary chat keeps nothing for later chats: remember is refused there.
+        const tempCall = await startVoiceSession(COSMO, "UTC");
+        const kept = await callVoiceTool(COSMO, tempCall.sessionId, "remember", { text: "I like short intros", asked_for: true });
+        assert.ok(kept.proposal, "remember is proposed in an ordinary chat");
+        await db.update(chatThreads).set({ temporaryUntil: new Date(Date.now() + 60_000) }).where(eq(chatThreads.id, tempCall.threadId));
+        const refused = await callVoiceTool(COSMO, tempCall.sessionId, "remember", { text: "I like long intros", asked_for: true });
+        assert.equal(refused.proposal, null, "and refused once the chat is temporary");
+        assert.ok(refused.result.includes("temporary chat"), refused.result);
+        await endVoiceSession(COSMO, tempCall.sessionId);
+        console.log("ok a call in a temporary chat cannot remember");
+
         // Cosmo's minutes are how long calls ran: connected to ended (or, live, to the last
         // heartbeat), never past the call's own expiry; a call that never connected is free.
         const { voiceMinutes } = await import("../src/lib/voice/minutes");

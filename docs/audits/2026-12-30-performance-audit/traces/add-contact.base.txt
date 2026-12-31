@@ -1,0 +1,50 @@
+add-contact, base: 48 requests. Milliseconds from the action.
+
+   44  1666   █████████████████████████████████████                         action    /contacts/new
+  514   716              █████                                              fetch     /api/meetings/candidates
+ 1511  1989                                    ███████████                  page data /contacts/cde44817-93f8-4374-97fe-8c5becf147cd
+ 1574  1825                                      ██████                     script    /_next/static/chunks/3n25f2-iaqvt9.js
+ 1574  1841                                      ██████                     script    /_next/static/chunks/0ge8h9m0papus.js
+ 1574  1947                                      ████████                   script    /_next/static/chunks/05h5hm41jyh60.js
+ 1574  1950                                      █████████                  script    /_next/static/chunks/0qba0n7dudqjm.js
+ 1588  1801                                      █████                      ping      /api/p/v
+ 1588  1801                                      █████                      ping      /api/p/v
+ 1588  1966                                      █████████                  action    /contacts/cde44817-93f8-4374-97fe-8c5becf147cd
+ 1675  1824                                        ███                      ping      /api/p/v
+ 1816  1965                                           ███                   page data /radar
+ 1816  1965                                           ███                   page data /dashboard
+ 1816  1968                                           ███                   page data /capture
+ 1816  1995                                           ████                  page data /
+ 1963  2006                                               █                 image     /avatars/default.png
+ 1964  2010                                               █                 page data /meetings
+ 1965  2010                                               █                 page data /reminders
+ 1966  2010                                               █                 page data /chat
+ 1995  2044                                               █                 page data /graph
+ 1996  2044                                               █                 script    /_next/static/chunks/0w63eb8o9n7he.js
+ 1997  2043                                               █                 script    /_next/static/chunks/0k53bqcmijs_y.js
+ 1997  2044                                               █                 script    /_next/static/chunks/0ts0vdstk13up.js
+ 2008  2061                                                █                page data /contacts
+ 2009  2061                                                █                page data /knowledge
+ 2010  2061                                                █                page data /events
+ 2043  2104                                                █                page data /outreach
+ 2059  2109                                                 █               page data /settings
+ 2060  2108                                                 █               page data /
+ 2061  2108                                                 █               page data /capture
+ 2105  2155                                                  █              page data /dashboard
+ 2106  2155                                                  █              page data /contacts
+ 2106  2155                                                  █              page data /radar
+ 2108  2155                                                  █              page data /meetings
+ 2109  2234                                                  ███            action    /contacts/cde44817-93f8-4374-97fe-8c5becf147cd
+ 2153  2202                                                   █             page data /reminders
+ 2153  2202                                                   █             page data /chat
+ 2154  2202                                                   █             page data /graph
+ 2155  2202                                                   █             page data /knowledge
+ 2198  2244                                                    █            page data /events
+ 2201  2245                                                    █            page data /outreach
+ 2201  2245                                                    █            page data /settings
+ 2225  2260                                                    █            image     /brand/art/moon-body-light-md.webp
+ 2225  2260                                                    █            image     /brand/art/moon-star1-light-md.webp
+ 2225  2260                                                    █            image     /brand/art/moon-star2-light-md.webp
+ 2225  2354                                                    ███          image     /api/avatars/cde44817-93f8-4374-97fe-8c5becf147cd
+ 2234  2307                                                     ██          page data /chat
+ 2475  2644                                                          ████   action    /contacts/cde44817-93f8-4374-97fe-8c5becf147cd

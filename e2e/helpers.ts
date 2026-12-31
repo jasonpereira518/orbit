@@ -4,6 +4,10 @@ import { expect, type Locator, type Page } from "@playwright/test";
  * `next dev` compiles each route on first visit, so an action can land on the server-rendered
  * markup before React attaches and silently do nothing — a click that never navigates, a
  * fill the controlled input never hears. Repeat the action until its effect shows.
+ *
+ * If the action can take its own button away, look for the button first and give the press a
+ * timeout. A press that lands late otherwise waits for a button that is gone, and no later pass
+ * ever runs.
  */
 export async function untilHydrated(action: () => Promise<void>, effect: () => Promise<void>): Promise<void> {
   await expect(async () => {
@@ -37,16 +41,23 @@ export async function ensureOnboarded(page: Page): Promise<void> {
     const skip = page.getByRole("button", { name: "Skip setup" });
     const consent = page.getByRole("checkbox", { name: /Terms of Service/ });
     const quick = page.getByRole("button", { name: "Set up quickly" });
+    // Each press has a limit, because the stage can move on between the look and the press (a
+    // cold server saves the chosen path slowly). Without one, the press waits for a button that
+    // is not coming back, and no later pass of the loop ever runs.
+    const press = { timeout: 5_000 };
+    let leaving = false;
     await untilHydrated(
       async () => {
         if (await skip.isVisible()) {
-          await skip.click();
+          await skip.click(press);
+          leaving = true;
           return;
         }
-        if (await consent.isVisible()) await consent.check();
-        if (await quick.isVisible()) await quick.click();
+        if (await consent.isVisible()) await consent.check(press);
+        if (await quick.isVisible()) await quick.click(press);
       },
-      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: 5_000 })
+      // Skipping saves, then loads the whole dashboard, and a second press starts that load over.
+      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: leaving ? 30_000 : 5_000 })
     );
   }
 }
@@ -94,4 +105,39 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   const skip = page.getByRole("button", { name: /Skip for now/ });
   await expect(skip).toHaveCount(1, { timeout: 10_000 });
   await skip.click();
+}
+
+/** Press "Turn on Radar". A click before React attaches does nothing, and a press that lands disables the button. */
+export async function turnRadarOn(page: Page) {
+  const ready = page.getByRole("button", { name: "Turn on Radar", disabled: false });
+  await untilHydrated(
+    async () => {
+      if (await ready.isVisible()) await ready.click({ timeout: 5_000 });
+    },
+    () => expect(ready).toHaveCount(0, { timeout: 5_000 })
+  );
+}
+
+/**
+ * Turn Radar off for the shared e2e account if it is on, so the test starts from the
+ * Turn on screen whatever an earlier run (or a timed-out attempt of this one) left behind.
+ */
+export async function radarOff(page: Page) {
+  await page.goto("/radar", { waitUntil: "domcontentloaded" });
+  const turnOn = page.getByRole("button", { name: "Turn on Radar" });
+  const settings = page.getByRole("button", { name: "Settings" });
+  // Whichever screen renders first says which state Radar is in.
+  await expect(turnOn.or(settings).first()).toBeVisible({ timeout: 90_000 });
+  if (await turnOn.isVisible()) return;
+  // A click before React attaches does nothing (CI saw Settings focused, sheet never open).
+  const radarOn = page.getByRole("switch", { name: "Radar on" });
+  await untilHydrated(
+    async () => {
+      if (!(await radarOn.isVisible())) await settings.click({ timeout: 5_000 });
+    },
+    () => expect(radarOn).toBeVisible({ timeout: 5_000 })
+  );
+  await radarOn.click();
+  // Switching off re-renders the page back to the Turn on screen.
+  await expect(turnOn).toBeVisible({ timeout: 90_000 });
 }

@@ -1,8 +1,5 @@
-import { eq } from "drizzle-orm";
-import { getDb } from "@/db";
-import { userSettings } from "@/db/schema";
 import { getAppBaseUrl } from "@/lib/app-url";
-import { getEntitlements } from "@/lib/entitlements";
+import { billedCustomerId } from "@/lib/entitlements";
 import { reportError } from "@/lib/report-error";
 import { getStripe } from "@/lib/stripe";
 import { resolvePortalConfigurationId } from "@/lib/stripe-prices";
@@ -13,10 +10,10 @@ import { resolvePortalConfigurationId } from "@/lib/stripe-prices";
  * whose webhook (`customer.subscription.updated` / `.deleted`) the existing handler already
  * turns into the right plan.
  *
- * Only an account whose plan comes from a subscription gets a session. A Lifetime buyer has
- * a Stripe customer too, but nothing recurring to manage — sending them to a portal that
- * shows an empty subscription list reads as a bug. The customer id always comes from the
- * caller's own settings row, never from input.
+ * Only an account with a running subscription gets a session, whatever plan it holds. A
+ * Lifetime buyer has a Stripe customer too, but usually nothing recurring to manage — sending
+ * them to a portal that shows an empty subscription list reads as a bug. The customer id always
+ * comes from the caller's own settings row, never from input.
  *
  * `deps.createSession` exists so the smoke can run without Stripe.
  */
@@ -38,16 +35,8 @@ export async function createBillingPortalUrl(
   userId: string,
   deps: { createSession?: CreateSession } = {}
 ): Promise<BillingPortalResult> {
-  const { source } = await getEntitlements(userId);
-  const db = await getDb();
-  const row = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, userId),
-    columns: { stripeCustomerId: true },
-  });
-  const customer = row?.stripeCustomerId?.trim();
-  if (source !== "subscription" || !customer) {
-    return { error: BILLING_PORTAL_COPY.noSubscription };
-  }
+  const customer = await billedCustomerId(userId);
+  if (!customer) return { error: BILLING_PORTAL_COPY.noSubscription };
 
   const createSession: CreateSession =
     deps.createSession ?? ((args) => getStripe().billingPortal.sessions.create(args));

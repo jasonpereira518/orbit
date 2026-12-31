@@ -34,8 +34,8 @@ import {
   noteBatches,
   reminders,
 } from "@/db/schema";
-import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
-import { countsAsTouch } from "@/lib/interaction-provenance";
+import { requireUserId } from "@/lib/auth";
+import { countsAsTouch, hasHappened, isLoggedTouch } from "@/lib/interaction-provenance";
 import {
   type ContactPickerOption,
   type ContactsPage,
@@ -49,12 +49,13 @@ import { settle, unwrap } from "@/lib/settled";
 import {
   deleteInteractionForUser,
   logInteractionForUser,
+  moveLastTouch,
   updateContactForUser,
   type ContactInput,
   type LogInteractionInput,
 } from "@/lib/contact-writes";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
-import { scheduleEmbeddingRebuild } from "@/lib/contact-writes";
+import { deferAvatarResolution, scheduleEmbeddingRebuild } from "@/lib/contact-writes";
 import {
   selectTriageCandidates,
   type TriageCandidate,
@@ -72,11 +73,15 @@ import {
   AVATAR_BACKFILL_BATCH_SIZE,
   AVATAR_BACKFILL_BUDGET_MS,
   downloadAndPersistAvatar,
+  fetchUnavatarXPhoto,
+  hasBlobStorage,
   isLinkedInProfilePhoto,
   isUnusableAvatarUrl,
   AvatarSourceRateLimitError,
   avatarBackfillOptionsSchema,
 } from "@/lib/contact-avatar";
+import { resolveFreeSocialAvatarCandidateUrl } from "@/lib/avatar-sources";
+import { nextAvatarMissDue, nextAvatarRefreshDue } from "@/lib/avatar-schedule";
 import {
   adoptPhotoIntoSharedPool,
   resolveGravatarCached,
@@ -106,13 +111,13 @@ import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import {
   countAvatarBackfillCandidates,
   findAvatarBackfillCandidates,
-  resolveAvatarNow,
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
+import { nameAliases } from "@/lib/name-mentions";
 import {
   findRelatedContacts,
   interestTextPattern,
@@ -120,17 +125,13 @@ import {
   JS_WHITESPACE_AS_SPACES,
   likeBody,
   mentionLikePatterns,
-  nameAliases,
   relatedCandidateFilter,
   type RelatedContact,
   type RelatedContactCandidate,
 } from "@/lib/related-contacts";
-import { UNDO_DELAY_MS } from "@/lib/email/config";
 import { isLinkedInProfileUrl } from "@/lib/identity/linkedin";
-import { enqueueEmail, type EnqueueRefusal } from "@/lib/email/outbox";
-import { scheduleDispatch } from "@/lib/email/schedule";
-import { getSendCapability, type MailboxId, type SendBlockReason } from "@/lib/email/sender";
 import { trackSearchPerformed } from "@/lib/search-events";
+import { takeBackOffers } from "@/lib/stale-offers";
 import { TEXT_LIMITS, cleanOptionalText, cleanTextList } from "@/lib/input/text";
 import { deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { removeRelationshipKind } from "@/lib/relationship-engine/apply";
@@ -506,7 +507,8 @@ const timelineInteractionColumns = () => ({
     // from a meeting capture rather than a hand-typed note.
     noteBatchId: true,
     aiSummary: true,
-    // Provenance: the profile's "last touch" skips AI-derived timeline events.
+    // Provenance: the profile's "last touch" skips AI-derived timeline events, and calendar
+    // meetings still to come.
     source: true,
   } as const,
   extras: {
@@ -616,7 +618,7 @@ async function loadInteractionHistorySummary(
       interactionType: interactions.interactionType,
       total: sql<number>`count(*)::int`,
       logged: sql<number>`(count(*) filter (where ${touch}))::int`,
-      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${touch})`.mapWith(
+      latestLogged: sql<Date | null>`max(${interactions.interactionDate}) filter (where ${and(touch, hasHappened())})`.mapWith(
         interactions.interactionDate
       ),
       // Text, not an array or numbers: the same on every driver. floor() matches the ms
@@ -725,6 +727,15 @@ function clientContactInput<T extends Partial<ContactInput>>(input: T): T {
   return rest as T;
 }
 
+type CreateContactOpts = {
+  /** The contact form, where the person typed the name; automation never renames it. */
+  typedName?: boolean;
+  /** The caller goes straight to the new profile, which looks for a missing photo itself. */
+  opensProfile?: boolean;
+  /** Search the web for their work history once saved, as `queueContactWorkHistory` does. */
+  lookUpWorkHistory?: boolean;
+};
+
 /**
  * Create a contact from the manual "New contact" form (and any other single-record path).
  *
@@ -744,8 +755,7 @@ function clientContactInput<T extends Partial<ContactInput>>(input: T): T {
  * free plan's limit (audit H-01). Server callers that need options use the `*ForUser`
  * functions in `@/lib/contact-writes` directly.
  */
-/** `typedName`: the contact form, where the person typed the name; automation never renames it. */
-export async function createContact(input: ContactInput, opts?: { typedName?: boolean }) {
+export async function createContact(input: ContactInput, opts?: CreateContactOpts) {
   const parsed = parseInput(clientContactInputSchema, input, "contacts.createContact");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const parsedOpts = parseInput(createContactOptsSchema, opts, "contacts.createContact.opts");
@@ -766,7 +776,7 @@ export async function createContact(input: ContactInput, opts?: { typedName?: bo
  * Separate from `createContact` rather than a changed return type, so the outreach path
  * that only wants the row keeps working unchanged.
  */
-export async function createContactDetailed(rawInput: ContactInput, rawOpts?: { typedName?: boolean }) {
+export async function createContactDetailed(rawInput: ContactInput, rawOpts?: CreateContactOpts) {
   const parsed = parseInput(clientContactInputSchema, rawInput, "contacts.createContactDetailed");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const parsedOpts = parseInput(createContactOptsSchema, rawOpts, "contacts.createContactDetailed.opts");
@@ -781,21 +791,13 @@ export async function createContactDetailed(rawInput: ContactInput, rawOpts?: { 
   );
   const db = await getDb();
 
-  // Eagerly resolve avatar for newly created contacts if LinkedIn or email is provided
+  // The photo is looked up after the save, never in front of it: the sources are other people's
+  // servers and could hold the form for 2.5 s. A profile opened next asks for a missing photo
+  // itself (`resolveOnDemand`, the same sources), and asking here too would spend the lookup
+  // twice.
   const hasLinkedIn = Boolean(input.linkedinUrl?.trim());
-  const hasEmail = Boolean(input.email?.trim());
-  if (hasLinkedIn || hasEmail) {
-    try {
-      await resolveAvatarNow(db, userId, contactId, {
-        persistRemote: downloadAndPersistAvatar,
-        resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
-        resolveGravatar: resolveGravatarCached,
-        deadline: Date.now() + 2500,
-      });
-    } catch {
-      // Inline resolution is best-effort: background backfill finishes if timed out
-    }
-  }
+  if (!opts?.opensProfile && (hasLinkedIn || input.email?.trim())) deferAvatarResolution(userId, contactId);
+  if (opts?.lookUpWorkHistory && hasLinkedIn) after(() => kickWorkHistoryResearch(userId, [contactId]));
 
   const [contact] = await db
     .select()
@@ -985,7 +987,7 @@ export async function updateInteraction(
   const input = parsed.value;
   const userId = await requirePageUser("page.contacts");
   const db = await getDb();
-  const { parseInteractionDateFromNotes } = await import(
+  const { clampSameDayToNow, parseInteractionDateFromNotes } = await import(
     "@/lib/interaction-date"
   );
 
@@ -997,15 +999,14 @@ export async function updateInteraction(
   });
   if (!existing) throw new Error("Interaction not found");
 
+  // A day alone is noon, and today never later than now: the same rule as `logInteractionForUser`.
   const parsedDate =
     input.interactionDate instanceof Date
       ? input.interactionDate
       : input.interactionDate
-        ? new Date(
-            input.interactionDate.length <= 10
-              ? `${input.interactionDate}T12:00:00`
-              : input.interactionDate
-          )
+        ? input.interactionDate.length <= 10
+          ? clampSameDayToNow(input.interactionDate, new Date(`${input.interactionDate}T12:00:00`))
+          : new Date(input.interactionDate)
         : null;
 
   let when =
@@ -1032,9 +1033,21 @@ export async function updateInteraction(
     .where(eq(interactions.id, interactionId))
     .returning();
 
+  if (when && when.getTime() !== existing.interactionDate.getTime() && isLoggedTouch(existing)) {
+    await moveLastTouch(userId, existing.contactId, existing.interactionDate);
+  }
+
   if (input.actionItems !== undefined) {
     const { syncActionItems } = await import("@/lib/action-items");
     await syncActionItems(userId, interactionId, existing.contactId, input.actionItems);
+  }
+  if (input.rawNotes !== undefined) {
+    await takeBackOffers(userId, {
+      contactId: existing.contactId,
+      note: row.rawNotes,
+      edited: { from: existing.rawNotes, savedAt: existing.createdAt },
+      noteDate: row.interactionDate,
+    }).catch(reportAndContinue({ where: "job.stale-offers.edit", userId }, []));
   }
 
   await scheduleEmbeddingRebuild(userId, existing.contactId);
@@ -1323,34 +1336,44 @@ export async function backfillContactAvatars(
         deadline: Date.now() + AVATAR_BACKFILL_BUDGET_MS,
         persistRemote: downloadAndPersistAvatar,
         resolveConnectedAccount,
+        resolveFreeSocial: async (c) => {
+          const url = await resolveFreeSocialAvatarCandidateUrl(c);
+          return url ? downloadAndPersistAvatar(c.id, url) : null;
+        },
+        resolveXAvatar: (contactId, xHandle) => fetchUnavatarXPhoto(contactId, xHandle, userId),
         resolveLinkedIn: (contactId, url) => resolveLinkedInPhotoCached(contactId, url, userId),
         resolveGravatar: resolveGravatarCached,
         resolveApollo,
         sourcesUnavailable,
         save: async (contactId, photoUrl, source) => {
-          // `updatedAt` deliberately left alone, for the reason spelled out on
-          // `setConstellationPin` below: the dashboard and /knowledge both order by
-          // `desc(updated_at)`, and a background photo fetch is an invisible operation. A
-          // fresh LinkedIn import would otherwise shove every contact it created to the top
-          // of "recently updated" purely because their avatars downloaded.
-          //
-          // It is also load-bearing for revertible imports. `revertImport` asks "has the
-          // user edited this contact since the import" by comparing `created_at` against
-          // `updated_at`, and this ran on every page load against exactly the contacts an
-          // import had just created — so an undo found them all "edited", deleted nothing,
-          // and said so. The revert commit claimed this had been verified; the embedding
-          // backfill had been, this had not.
+          // `updatedAt` deliberately left alone (preserves Recent sort & import Undo).
+          // Reset miss streak; only schedule periodic refresh for free `public` sources.
           await db
             .update(contacts)
-            .set({ profileImageUrl: photoUrl, ...(source ? { profileImageSource: source } : {}) })
+            .set({
+              profileImageUrl: photoUrl,
+              profileImageMisses: 0,
+              profileImageDueAt:
+                source === "public" ? nextAvatarRefreshDue("warm") : null,
+              ...(source ? { profileImageSource: source } : {}),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
         markChecked: async (contactId) => {
-          // Deliberately does NOT touch updatedAt: a failed photo lookup is not a
-          // change to the contact, and bumping it would reorder the "recent" sort.
+          // Deliberately does NOT touch updatedAt. Exponential backoff: 14d -> 60d -> 180d.
+          const [cur] = await db
+            .select({ misses: contacts.profileImageMisses })
+            .from(contacts)
+            .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)))
+            .limit(1);
+          const nextMisses = (cur?.misses ?? 0) + 1;
           await db
             .update(contacts)
-            .set({ profileImageCheckedAt: new Date() })
+            .set({
+              profileImageCheckedAt: new Date(),
+              profileImageMisses: nextMisses,
+              profileImageDueAt: nextAvatarMissDue(nextMisses),
+            })
             .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
         },
       }),
@@ -1604,11 +1627,14 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             if (adopted?.sharedUrl) {
               sharedPhoto = true;
             }
-            // If no blob store, persist locally as data URL
-            const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
-            if (persisted) {
-              profileImageUrl = persisted;
-              profileImageSource = "public";
+            // Only persist a per-contact copy when Blob storage isn't configured (inline mode)
+            // or when pooling didn't land a shared photo.
+            if (!sharedPhoto || !hasBlobStorage()) {
+              const persisted = await downloadAndPersistAvatar(contact.id, fullProfile.imageUrl);
+              if (persisted) {
+                profileImageUrl = persisted;
+                profileImageSource = "public";
+              }
             }
           } catch {
             // Fall through to resolveLinkedInPhotoCached
@@ -1809,100 +1835,6 @@ export async function draftContactFollowUp(
   // Learn how they write from their sent mail, once, after the draft is on its way.
   deferStyleProfileBuild(userId);
   return draftFollowUpResult(userId, contactId, goals, { ...parsed.value, writingInstructions });
-}
-
-export type ContactFollowUpSendOptions = {
-  canSendEmail: boolean;
-  /** Why email can't be sent from Orbit right now, or null when it can. */
-  sendBlock: SendBlockReason | "cap_reached" | null;
-  /** The mailbox to fix when `sendBlock` names one (null: nothing connected yet). */
-  sendBlockProvider: MailboxId | null;
-  /** Whether "Connect Outlook" may be offered alongside Gmail. */
-  outlookAvailable: boolean;
-  hasEmail: boolean;
-  hasLinkedIn: boolean;
-  email: string | null;
-  linkedinUrl: string | null;
-};
-
-/** Whether this contact can be emailed from the user's own mailbox right now. */
-export async function getContactFollowUpSendOptions(
-  contactId: string
-): Promise<ContactFollowUpSendOptions> {
-  const userId = await requireUserId();
-  const db = await getDb();
-  // The capability needs nothing from the contact, so both reads start together. The
-  // not-found check still comes first; a capability failure only surfaces after it.
-  const capabilityRead = settle(getSendCapability(userId));
-  const contact = await db.query.contacts.findFirst({
-    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
-    columns: {
-      email: true,
-      linkedinUrl: true,
-    },
-  });
-  if (!contact) throw new Error("Contact not found");
-
-  const capability = unwrap(await capabilityRead);
-  const email = contact.email?.trim() || null;
-  const linkedinUrl = contact.linkedinUrl?.trim() || null;
-
-  return {
-    hasEmail: Boolean(email),
-    hasLinkedIn: Boolean(linkedinUrl),
-    email,
-    linkedinUrl,
-    canSendEmail: Boolean(email && capability.ok),
-    sendBlock: capability.ok ? null : capability.reason,
-    sendBlockProvider: capability.ok ? null : capability.provider,
-    outlookAvailable: capability.outlookAvailable,
-  };
-}
-
-export type FollowUpSendResult =
-  | { ok: true; sendId: string; sendAt: string; to: string }
-  | { ok: false; reason: EnqueueRefusal | "no_email"; message: string };
-
-/**
- * Queue a follow-up email from the user's own mailbox. It goes out after the undo window,
- * and the follow-up clears only once it has (see `origin-hooks/follow-up.ts`).
- */
-export async function sendContactFollowUpEmail(
-  contactId: string,
-  body: string,
-  subject?: string
-): Promise<FollowUpSendResult> {
-  const userId = await requirePageUser("page.contacts");
-  const db = await getDb();
-  const contact = await db.query.contacts.findFirst({
-    where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
-    columns: {
-      id: true,
-      email: true,
-      fullName: true,
-      preferredName: true,
-    },
-  });
-  if (!contact) throw new Error("Contact not found");
-  if (!contact.email?.trim()) {
-    return { ok: false, reason: "no_email", message: "Add an email address for this contact first." };
-  }
-
-  const name = contact.preferredName || contact.fullName;
-  const profile = await getCurrentUserProfile().catch(() => null);
-  const queued = await enqueueEmail(userId, {
-    to: [contact.email.trim()],
-    subject: subject?.trim() || `Following up · ${name}`,
-    bodyText: body,
-    fromName: profile?.name?.trim() || null,
-    origin: "follow_up",
-    originRef: contactId,
-    contactIds: [contactId],
-    delayMs: UNDO_DELAY_MS,
-  });
-  if (!queued.ok) return queued;
-  scheduleDispatch(queued.id, queued.sendAt);
-  return { ok: true, sendId: queued.id, sendAt: queued.sendAt.toISOString(), to: queued.to[0] };
 }
 
 // The related-contacts SQL lives in two IMMUTABLE functions defined with the schema

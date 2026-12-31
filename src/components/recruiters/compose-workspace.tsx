@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { SimpleSelect } from "@/components/ui/select";
 import { useMemo, useState, useTransition } from "react";
 import { AlertTriangle, Loader2, Mail, Send, Trash2 } from "lucide-react";
 import {
@@ -50,7 +51,8 @@ export function ComposeWorkspace({
   const [intent, setIntent] = useState(intents[0]?.value ?? "set_up_chat");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [selectedDrafts, setSelectedDrafts] = useState<Set<string>>(
-    new Set(initialDrafts.map((d) => d.id))
+    // One that failed before is resent only when it is picked again.
+    new Set(initialDrafts.filter((d) => d.status !== "failed").map((d) => d.id))
   );
 
   // Drafting leans on the private Gmail summary, and sending needs somewhere to send to.
@@ -73,13 +75,23 @@ export function ComposeWorkspace({
     );
   }
 
+  function discard(ids: string[]) {
+    start(async () => {
+      await discardRecruiterDrafts(ids);
+      setDrafts((prev) => prev.filter((d) => !ids.includes(d.id)));
+      setSelectedDrafts((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
+      toast.success(ids.length === 1 ? "Draft discarded" : "Drafts discarded");
+      router.refresh();
+    });
+  }
+
   if (drafts.length === 0) {
     return (
       <div className="space-y-5">
         <SendIdentityCard identity={identity} />
         {identity.connected && !canSend && <ReconnectBanner />}
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div>
             <h2 className="font-medium text-ink">1. What do you want to say?</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -89,22 +101,17 @@ export function ComposeWorkspace({
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="compose-intent">Message intent</Label>
-            <select
+            <SimpleSelect
               id="compose-intent"
-              className="flex h-9 w-full max-w-sm rounded-lg border border-input bg-transparent px-3 text-sm"
+              className="max-w-sm"
               value={intent}
-              onChange={(e) => setIntent(e.target.value)}
-            >
-              {intents.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onValueChange={setIntent}
+              options={intents}
+            />
           </div>
         </section>
 
-        <section className="space-y-4 rounded-2xl border border-border/70 bg-card p-5">
+        <section className="space-y-4 panel p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="font-medium text-ink">2. Who should get it?</h2>
@@ -212,7 +219,7 @@ export function ComposeWorkspace({
       <SendIdentityCard identity={identity} />
       {identity.connected && !canSend && <ReconnectBanner />}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 panel p-5">
         <div>
           <h2 className="font-medium text-ink">
             {drafts.length} draft{drafts.length === 1 ? "" : "s"} ready
@@ -226,15 +233,7 @@ export function ComposeWorkspace({
           <Button
             variant="outline"
             disabled={pending}
-            onClick={() =>
-              start(async () => {
-                await discardRecruiterDrafts(drafts.map((d) => d.id));
-                setDrafts([]);
-                setSelectedDrafts(new Set());
-                toast.success("Drafts discarded");
-                router.refresh();
-              })
-            }
+            onClick={() => discard(drafts.map((d) => d.id))}
           >
             <Trash2 className="mr-1.5 h-4 w-4" />
             Discard all
@@ -262,8 +261,11 @@ export function ComposeWorkspace({
                   for (const f of result.failed) {
                     toast.error(f.error);
                   }
+                  const errors = new Map(result.failed.filter((f) => !f.retrying).map((f) => [f.id, f.error]));
                   setDrafts((prev) =>
-                    prev.filter((d) => !selectedDrafts.has(d.id))
+                    prev
+                      .filter((d) => !selectedDrafts.has(d.id) || errors.has(d.id))
+                      .map((d) => ({ ...d, errorMessage: errors.get(d.id) ?? d.errorMessage }))
                   );
                   setSelectedDrafts(new Set());
                   router.refresh();
@@ -294,7 +296,7 @@ export function ComposeWorkspace({
         {drafts.map((d) => (
           <li
             key={d.id}
-            className="space-y-3 rounded-2xl border border-border/70 bg-card p-5"
+            className="space-y-3 panel p-5"
           >
             <div className="flex items-start gap-3">
               <Checkbox
@@ -311,7 +313,17 @@ export function ComposeWorkspace({
                   {d.recruiterFirm ? `${d.recruiterFirm} · ` : ""}
                   {d.recruiterEmail}
                 </p>
+                {d.errorMessage && <p className="mt-1 text-sm text-destructive">{d.errorMessage}</p>}
               </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={pending}
+                aria-label={`Discard draft to ${d.recruiterName}`}
+                onClick={() => discard([d.id])}
+              >
+                <Trash2 />
+              </Button>
             </div>
 
             <div className="space-y-1.5">
@@ -374,7 +386,7 @@ function SendIdentityCard({ identity }: { identity: GmailSendIdentity }) {
       className={
         mismatch
           ? "rounded-2xl border border-border/70 bg-muted/40 p-5"
-          : "rounded-2xl border border-border/70 bg-card p-5"
+          : "panel p-5"
       }
     >
       <div className="flex flex-wrap items-start justify-between gap-3">

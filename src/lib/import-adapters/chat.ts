@@ -61,7 +61,8 @@ export function chatAdapter(source: "whatsapp" | "imessage"): ImportAdapter<Chat
         metContext: "online",
         tagNames: [source],
         firstInteractionAt: earliest ?? undefined,
-        dateMet: latest ? latest.toISOString() : undefined,
+        lastInteractionAt: latest ?? undefined,
+        dateMet: earliest?.toISOString(),
       };
     },
     toMerge(p) {

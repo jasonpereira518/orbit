@@ -77,6 +77,7 @@
       "onboardingStep": null,
       "openaiApiKeyEncrypted": null,
       "openrouterApiKeyEncrypted": null,
+      "ownWordsSince": null,
       "profileImageUrl": null,
       "radarAutoProjects": 1,
       "radarAutopilot": {},
@@ -149,6 +150,7 @@
       "writingEditLessonsUpdatedAt": null,
       "writingInstructions": null,
       "writingStyleProfile": null,
+      "writingStyleProfileAuto": false,
       "writingStyleProfileUpdatedAt": null,
       "ycModeEnabled": false
     },
@@ -190,6 +192,7 @@
       ]
     ]
   },
+  "endedOffers": null,
   "eventIds": {
     "<map>": []
   },
@@ -220,7 +223,8 @@
         {
           "date": "2026-09-12",
           "id": "<id:5>",
-          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+          "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+          "textAt": 23
         }
       ],
       "title": "Engineer"
@@ -236,7 +240,7 @@
       "location": null,
       "notes": null,
       "relationshipScore": 5,
-      "relevance": 0.9838709677419354,
+      "relevance": 1,
       "school": "Yale",
       "tags": [
         "mentor",
@@ -246,7 +250,8 @@
         {
           "date": "2026-09-05",
           "id": "<id:6>",
-          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+          "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+          "textAt": 26
         }
       ],
       "title": "Founder"
@@ -262,14 +267,15 @@
       "location": null,
       "notes": null,
       "relationshipScore": 3,
-      "relevance": 0.9682539682539681,
+      "relevance": 1,
       "school": "Harvard",
       "tags": [],
       "timeline": [
         {
           "date": "2026-09-08",
           "id": "<id:7>",
-          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+          "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+          "textAt": 26
         }
       ],
       "title": "Staff"
@@ -325,11 +331,13 @@
   "retrieved": [
     {
       "aiSummary": null,
+      "closeness": null,
       "closenessTier": null,
       "company": "Acme",
       "dateMet": null,
       "email": "ada@acme.test",
       "filterMatched": true,
+      "fit": 1,
       "fullName": "Ada Lovelace",
       "howMet": null,
       "id": "<id:2>",
@@ -357,11 +365,13 @@
     },
     {
       "aiSummary": null,
+      "closeness": null,
       "closenessTier": null,
       "company": "Acme",
       "dateMet": null,
       "email": "grace@acme.test",
       "filterMatched": true,
+      "fit": 1,
       "fullName": "Grace Hopper",
       "howMet": null,
       "id": "<id:3>",
@@ -379,7 +389,7 @@
       "preferredName": null,
       "priorityLevel": 1,
       "relationshipScore": 5,
-      "relevance": 0.9838709677419354,
+      "relevance": 1,
       "rrfScore": 0.016129032258064516,
       "school": "Yale",
       "tags": [
@@ -390,11 +400,13 @@
     },
     {
       "aiSummary": null,
+      "closeness": null,
       "closenessTier": null,
       "company": "Acme",
       "dateMet": null,
       "email": null,
       "filterMatched": true,
+      "fit": 1,
       "fullName": "Dennis Ritchie",
       "howMet": null,
       "id": "<id:4>",
@@ -412,7 +424,7 @@
       "preferredName": null,
       "priorityLevel": 0,
       "relationshipScore": 3,
-      "relevance": 0.9682539682539681,
+      "relevance": 1,
       "rrfScore": 0.015873015873015872,
       "school": "Harvard",
       "tags": [],
@@ -443,7 +455,8 @@
             {
               "date": "2026-09-12",
               "id": "<id:5>",
-              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme."
+              "line": "2026-09-12 · LinkedIn: Talked with Ada Lovelace about Acme.",
+              "textAt": 23
             }
           ]
         }
@@ -455,7 +468,8 @@
             {
               "date": "2026-09-05",
               "id": "<id:6>",
-              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme."
+              "line": "2026-09-05 · 1:1 Meeting: Talked with Grace Hopper about Acme.",
+              "textAt": 26
             }
           ]
         }
@@ -467,7 +481,8 @@
             {
               "date": "2026-09-08",
               "id": "<id:7>",
-              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme."
+              "line": "2026-09-08 · 1:1 Meeting: Talked with Dennis Ritchie about Acme.",
+              "textAt": 26
             }
           ]
         }

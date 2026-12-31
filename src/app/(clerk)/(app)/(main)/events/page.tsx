@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { EventsHeader } from "@/components/events/events-header";
 import { EventCard } from "@/components/events/event-card";
@@ -12,6 +12,7 @@ import type { EventListRow } from "@/lib/events/store";
 import {
   getEventConnections,
   getRecommendedEvents,
+  getRecommendedEventsState,
   getRepeatCoAttendees,
   listEventsByTab,
   listHiddenEvents,
@@ -21,6 +22,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Calendar, CheckCircle2, Sparkles, Users } from "lucide-react";
 
 export const metadata = { title: "Events" };
+
+/** The totals and the list are the same events: one read for both. */
+const readEvents = cache(() => listEventsByTab());
 
 async function ConnectionsSection() {
   const { connections, eventbriteConfigured, calendarConnected } = await getEventConnections();
@@ -60,7 +64,7 @@ async function HiddenList() {
       <p className="mt-2 text-xs text-muted-foreground">
         Non-professional parties and events you’ve hidden are kept here. Click &ldquo;Add back&rdquo; on any card to restore it to your schedule.
       </p>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {hidden.map((event) => (
           <EventCard key={event.id} event={event} hidden />
         ))}
@@ -84,7 +88,7 @@ function EventGrid({
     return <EmptyState art="cluster" title={emptyTitle} description={empty} />;
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       {events.map((event) => (
         <EventCard key={event.id} event={event} past={past} />
       ))}
@@ -93,9 +97,10 @@ function EventGrid({
 }
 
 async function EventsList() {
-  const [{ upcoming, past }, recommended] = await Promise.all([
-    listEventsByTab(),
+  const [{ upcoming, past }, recommended, recommendedStatus] = await Promise.all([
+    readEvents(),
     getRecommendedEvents().catch(() => []),
+    getRecommendedEventsState().catch(() => null),
   ]);
 
   if (upcoming.length === 0 && past.length === 0 && recommended.length === 0) {
@@ -125,14 +130,13 @@ async function EventsList() {
           empty={
             <>
               Add an event by link, or check the{" "}
-              <strong>Recommended For You</strong> tab to find upcoming events matching your
-              history.
+              <strong>Recommended</strong> tab for upcoming events Radar found near you.
             </>
           }
         />
       }
       past={<EventGrid events={past} emptyTitle="No past events yet" past />}
-      recommended={<RecommendedEventsTab recommendations={recommended} />}
+      recommended={<RecommendedEventsTab recommendations={recommended} status={recommendedStatus} />}
     />
   );
 }
@@ -143,9 +147,7 @@ export default async function EventsPage() {
   const gate = await pageVisibilityGate("page.events");
   if (gate) return gate;
 
-  const [{ upcoming, past }] = await Promise.all([
-    listEventsByTab().catch(() => ({ upcoming: [], past: [] })),
-  ]);
+  const { upcoming, past } = await readEvents().catch(() => ({ upcoming: [], past: [] }));
 
   const totalMet = past.reduce((acc, ev) => acc + (ev.attendeeCount ?? 0), 0);
   const totalConnected = past.reduce((acc, ev) => acc + (ev.connectedCount ?? 0), 0);

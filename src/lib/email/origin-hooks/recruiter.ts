@@ -27,7 +27,7 @@ registerOriginHooks("recruiter", {
     const db = await getDb();
     const errorMessage =
       kind === "ambiguous"
-        ? "May have sent — check your Sent folder before resending."
+        ? "May have sent — check your Sent folder. If it isn’t there, discard this and draft it again."
         : kind === "auth"
           ? "Gmail needs reconnecting before this can send."
           : "Gmail didn’t accept this message.";

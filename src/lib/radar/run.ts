@@ -52,7 +52,7 @@ import {
 } from "@/lib/radar/store";
 import type { RadarModel, RadarRunTrigger, RadarSignal, RadarSteering } from "@/lib/radar/types";
 import { buildRadarModel } from "@/lib/radar/model";
-import { submitRadarAnalystBatch, submitRadarDraftBatch, type AnalystCandidateInput } from "@/lib/radar/analyst";
+import { submitRadarAnalystBatch, submitRadarDraftBatch, topForAnalyst, type AnalystCandidateInput } from "@/lib/radar/analyst";
 import { RADAR_EDITOR_TIMEOUT_MS, editPicks, editorUnchanged } from "@/lib/radar/editor";
 import { applyAutopilot, loadRadarAutopilot } from "@/lib/radar/autopilot";
 import { draftTodayForRun } from "@/lib/radar/drafts";
@@ -63,7 +63,7 @@ import { openRadarAi } from "@/lib/radar/explain";
 import { radarNoteKey } from "@/lib/radar/why-prompt";
 import { loadRelationshipContexts, relationshipFactLines, type RelationshipContext } from "@/lib/relationship-context";
 import { reportError, reportUnlessQuiet } from "@/lib/report-error";
-import { runSettledPool } from "@/lib/sync-scheduler";
+import { runSettledPool } from "@/lib/async";
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
 import { focusFromCareerProfile } from "@/lib/career-profile-server";
 import { resolvePlan } from "@/lib/entitlements";
@@ -82,6 +82,7 @@ import { connectSignals, filterConnectPairsWithJev, judgeConnectPairs, loadConne
 import { RADAR_JEV_TUNING, radarCandidateWorthyQuestion } from "@/lib/decisions/catalog";
 import { decideEach, openEngines, type Engines } from "@/lib/decisions/engine";
 import { metContactIds } from "@/lib/met-contact";
+import { mentionsTerm } from "@/lib/search-tokens";
 import { buildProofIndex, verifyPicks } from "@/lib/radar/verify";
 import { composeDay, composeSlate, composeWeek, nextLocal5am, nextRadarRunAt, radarRunMode, type RadarRunMode } from "@/lib/radar/week";
 
@@ -223,7 +224,7 @@ function computeSteeringFit(row: RadarCandidateRow, steering: RadarSteering | nu
   if (!terms.length) return 0;
   const hay = `${row.title ?? ""} ${row.company ?? ""} ${row.industry ?? ""}`.toLowerCase();
   if (!hay.trim()) return 0;
-  const hits = terms.filter((t) => hay.includes(t)).length;
+  const hits = terms.filter((t) => mentionsTerm(hay, t)).length;
   return hits > 0 ? Math.min(1, 0.45 + hits * 0.25) : 0;
 }
 
@@ -406,8 +407,31 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
         runId = run.id;
         await mark("read");
 
+        // Read beside the rest, and shared: the signals need the zone it holds.
+        const settingsRead = db
+          .select({
+            tz: userSettings.radarDigestTz,
+            lastRunAt: userSettings.radarLastRunAt,
+            dailyEnabled: userSettings.radarDailyEnabled,
+            // The last weekly build, on the same statement: the run's mode depends on it.
+            lastWeeklyAt: sql<string | Date | null>`(SELECT max(started_at) FROM radar_runs WHERE user_id = ${userId} AND status = 'ok' AND stats ->> 'mode' = 'weekly')`,
+            goals: sql<string[]>`COALESCE(ARRAY(SELECT text FROM user_goals WHERE user_id = ${userId} AND active = 1 ORDER BY created_at DESC LIMIT 8), ARRAY[]::text[])`,
+            autoProjects: userSettings.radarAutoProjects,
+            radarSteering: userSettings.radarSteering,
+            careerProfile: userSettings.careerProfile,
+            compedPlan: userSettings.compedPlan,
+            lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
+            subscriptionPlan: userSettings.subscriptionPlan,
+            subscriptionStatus: userSettings.subscriptionStatus,
+            subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
+          })
+          .from(userSettings)
+          .where(eq(userSettings.userId, userId))
+          .limit(1)
+          .then(([r]) => r ?? null)
+          .catch(() => null);
         const [signals, emailSignals, targetKeys, live, outcomes, tallies, settingsRow, initialProjects, busyEvents, personalCadenceMap] = await Promise.all([
-          produceInternalSignals(userId, now),
+          produceInternalSignals(userId, now, settingsRead.then((r) => resolveTimeZone(r?.tz))),
           // Events read from the user's mail, for accounts that opted in. A failure costs the
           // run these signals, never its list.
           produceEmailSignals(userId, now).catch((err) => {
@@ -427,28 +451,7 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
             reportUnlessQuiet(err, { where: "job.radar.model", userId, level: "warning" });
             return null;
           }),
-          db
-            .select({
-              tz: userSettings.radarDigestTz,
-              lastRunAt: userSettings.radarLastRunAt,
-              dailyEnabled: userSettings.radarDailyEnabled,
-              // The last weekly build, on the same statement: the run's mode depends on it.
-              lastWeeklyAt: sql<string | Date | null>`(SELECT max(started_at) FROM radar_runs WHERE user_id = ${userId} AND status = 'ok' AND stats ->> 'mode' = 'weekly')`,
-              goals: sql<string[]>`COALESCE(ARRAY(SELECT text FROM user_goals WHERE user_id = ${userId} AND active = 1 ORDER BY created_at DESC LIMIT 8), ARRAY[]::text[])`,
-              autoProjects: userSettings.radarAutoProjects,
-              radarSteering: userSettings.radarSteering,
-              careerProfile: userSettings.careerProfile,
-              compedPlan: userSettings.compedPlan,
-              lifetimePurchasedAt: userSettings.lifetimePurchasedAt,
-              subscriptionPlan: userSettings.subscriptionPlan,
-              subscriptionStatus: userSettings.subscriptionStatus,
-              subscriptionPeriodEnd: userSettings.subscriptionPeriodEnd,
-            })
-            .from(userSettings)
-            .where(eq(userSettings.userId, userId))
-            .limit(1)
-            .then(([r]) => r ?? null)
-            .catch(() => null),
+          settingsRead,
           listActiveProjectsForUser(userId).catch(() => [] as UserProject[]),
           loadBusyCalendarEvents(userId, now).catch(() => [] as BusyCalendarEvent[]),
           loadPersonalCadence(userId, now).catch(() => new Map<string, PersonalCadence>()),
@@ -592,7 +595,8 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
         // Try async Batch Analyst on background/manual runs; fall back to synchronous editPicks if skipped.
         if (preferBatch && access && RADAR_EDITOR_ENABLED) {
           const candById = new Map(candidates.map((c) => [c.id, c]));
-          const analystInputs: AnalystCandidateInput[] = picks.slice(0, 16).map((p) => {
+          const top = topForAnalyst(picks);
+          const analystInputs: AnalystCandidateInput[] = top.map((p) => {
             const c = candById.get(p.contactId);
             return {
               contactId: p.contactId,
@@ -608,8 +612,14 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
               personalCadenceDays: personalCadenceMap.get(p.contactId)?.medianDays ?? null,
             };
           });
-          const batchJobId = await submitRadarAnalystBatch(userId, analystInputs, goals, now).catch(() => null);
-          analystBatchQueued = Boolean(batchJobId);
+          const batch = await submitRadarAnalystBatch(userId, analystInputs, goals, now).catch(() => null);
+          if (batch) {
+            analystBatchQueued = true;
+            // Most of these are not saved yet: they carry the hash into the write below, which is
+            // how the notes find them when the batch comes back.
+            const asked = new Set(top);
+            ranked = picks.map((p) => (asked.has(p) ? { ...p, dossierHash: batch.dossierHash } : p));
+          }
         }
         if (!analystBatchQueued && access && RADAR_EDITOR_ENABLED && radarLimits.aiExplanations && (mode === "weekly" || opts.trigger === "manual" || reactive)) {
           await mark("editor");

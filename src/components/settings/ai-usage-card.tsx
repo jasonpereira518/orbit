@@ -1,5 +1,6 @@
 "use client";
 
+import { ListSkeleton } from "@/components/ui/list-skeleton";
 import { useEffect, useState } from "react";
 import { getMyAiUsage } from "@/actions/usage";
 import { formatCostMicros } from "@/lib/ai-pricing";
@@ -32,7 +33,7 @@ export function useAiUsage(): UsageSummary | null | undefined {
 }
 
 export function AiUsageDetails({ summary }: { summary: UsageSummary | null | undefined }) {
-  if (summary === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
+  if (summary === undefined) return <ListSkeleton label="Loading usage" />;
   if (summary === null) return <p className="text-sm text-muted-foreground">Usage isn’t available right now</p>;
 
   const totalFailures = summary.rows.reduce((n, r) => n + r.failures, 0);

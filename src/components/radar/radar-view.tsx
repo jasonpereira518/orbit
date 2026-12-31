@@ -29,8 +29,10 @@ import { toast } from "@/lib/toast";
 import { syncTimeZoneCookie } from "@/lib/tz-cookie";
 import { clearRadarNew } from "@/lib/app-pulse-store";
 import { cn } from "@/lib/utils";
+import { SegmentedTabs } from "@/components/ui/segmented-control";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 import { OrbitArt } from "@/components/brand/orbit-art";
+import { useComposeLive } from "@/components/email/use-compose-live";
 
 export type RadarAutopilotItem = {
   id: string;
@@ -379,6 +381,7 @@ function FocusDeck({
   setIndex: (i: number) => void;
   aiAvailable: boolean;
 }) {
+  const composeLive = useComposeLive();
   const count = items.length;
   // A resolved card leaves the list, so the same index is already the next one.
   const at = Math.min(index, count - 1);
@@ -421,7 +424,7 @@ function FocusDeck({
       )}
       {current.kind === "rec" && (
         <p className="hidden text-xs text-muted-foreground pointer-fine:block">
-          {RADAR_SHORTCUTS.map((s, i) => (
+          {RADAR_SHORTCUTS.filter((s) => composeLive || !s.keys.includes("d")).map((s, i) => (
             <span key={s.label}>
               {i > 0 ? " · " : ""}
               {s.keys.map((k, j) => (
@@ -511,26 +514,13 @@ function ListView({
   return (
     <>
       {tabs.length > 2 && (
-        <div role="tablist" aria-label="Filter Radar list" className="flex flex-wrap items-center gap-1.5">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={cn(
-                "tap-target inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                filter === tab.id
-                  ? "bg-ink text-background"
-                  : "border border-border/60 text-muted-foreground hover:bg-muted hover:text-ink"
-              )}
-            >
-              <span>{tab.label}</span>
-              <span className="opacity-70">{counts[tab.id]}</span>
-            </button>
-          ))}
-        </div>
+        <SegmentedTabs
+          label="Filter Radar list"
+          size="sm"
+          value={filter}
+          onChange={setFilter}
+          tabs={tabs.map((tab) => ({ key: tab.id, label: tab.label, count: counts[tab.id] }))}
+        />
       )}
       {showToday && (
         <section

@@ -14,6 +14,8 @@ import { isLinkedInProfileUrl } from "@/lib/contact-input";
 import { findOrCreateEventByLink } from "@/lib/events/discovery/record";
 import { resolveThemeColor } from "@/lib/events/theme";
 import { createReminderForUser } from "@/lib/reminder-writes";
+import { eventStart } from "@/lib/radar/find-day";
+import { liveFindSql } from "@/lib/radar/opportunity-score";
 import { parsePersonTitle } from "@/lib/radar/person-title";
 import type {
   RadarAiNote,
@@ -57,8 +59,9 @@ export type OpportunityView = {
 /** Open finds: not saved, dismissed or past, highest score then soonest first. */
 export async function listOpenOpportunities(userId: string, now: Date = new Date(), limit = OPPORTUNITIES_SHOWN): Promise<OpportunityView[]> {
   const db = await getDb();
+  const live = liveFindSql("radar_opportunities", now);
   const rows = await db
-    .select({ row: radarOpportunities, introName: contacts.fullName })
+    .select({ row: radarOpportunities, introName: contacts.fullName, score: live.score, bucket: live.bucket })
     .from(radarOpportunities)
     // The introducer is the first related contact; a merged-away or deleted one joins nothing,
     // and the card then names nobody rather than a stale name.
@@ -71,7 +74,7 @@ export async function listOpenOpportunities(userId: string, now: Date = new Date
         or(isNull(radarOpportunities.startsAt), gt(radarOpportunities.startsAt, now))
       )
     )
-    .orderBy(desc(radarOpportunities.score), asc(sql`coalesce(${radarOpportunities.startsAt}, ${radarOpportunities.expiresAt})`))
+    .orderBy(desc(live.score), asc(sql`coalesce(${radarOpportunities.startsAt}, ${radarOpportunities.expiresAt})`))
     .limit(limit);
 
   const allRelatedIds = Array.from(
@@ -88,7 +91,7 @@ export async function listOpenOpportunities(userId: string, now: Date = new Date
     }
   }
 
-  return rows.map(({ row: r, introName }) => {
+  return rows.map(({ row: r, introName, score, bucket }) => {
     const introId = r.relatedContactIds[0];
     const introducer = introId && introName ? { contactId: introId, name: introName } : null;
     const introducers: IntroducerCandidate[] = [];
@@ -107,8 +110,8 @@ export async function listOpenOpportunities(userId: string, now: Date = new Date
       why: r.why,
       startsAt: r.startsAt?.toISOString() ?? null,
       expiresAt: r.expiresAt?.toISOString() ?? null,
-      score: r.score ?? 0,
-      bucket: r.bucket ?? null,
+      score: Number(score),
+      bucket,
       playType: r.playType ?? null,
       aiNote: r.aiNote ?? null,
       draft: r.draft ?? null,
@@ -157,7 +160,7 @@ export async function saveOpportunityForUser(userId: string, id: string, now: Da
       userId,
       {
         title: row.title,
-        startsAt: row.startsAt,
+        startsAt: eventStart(row.startsAt),
         venue: label.startsWith("At ") ? label.slice(3) : null,
         url: row.url,
         description: row.why,

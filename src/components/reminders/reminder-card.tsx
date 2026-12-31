@@ -1,12 +1,11 @@
 "use client";
 
 import { PriorityChip } from "@/components/reminders/priority-chip";
+import { SimpleSelect } from "@/components/ui/select";
 import Link from "next/link";
 import { IntentLink } from "@/components/ui/intent-link";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
-  Copy,
   Mail,
   Pencil,
   Phone,
@@ -14,12 +13,12 @@ import {
   NotebookPen,
   Coffee,
 } from "lucide-react";
-import { runToastAction, toast } from "@/lib/toast";
-import { copyText } from "@/lib/clipboard";
-import {
-  draftFollowUpResponse,
-  moveReminderToList,
-} from "@/actions/reminders";
+import { runToastAction } from "@/lib/toast";
+import { moveReminderToList } from "@/actions/reminders";
+import { preloadComposer } from "@/components/email/compose-host";
+import { useComposeLive } from "@/components/email/use-compose-live";
+import { openCompose } from "@/lib/compose-events";
+import { channelFromWords } from "@/lib/message-format";
 import type { ReminderActionKind, ReminderPriority, ReminderCategory } from "@/db/schema";
 import { ACTION_KIND_LABELS } from "@/lib/reminder-action-kind";
 import { dueDayOf, dueLabelFor, ymdInZone } from "@/lib/reminder-due-bucket";
@@ -29,8 +28,6 @@ import { ReminderFormDialog } from "@/components/reminders/reminder-form-dialog"
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ExpandableText } from "@/components/ui/expandable-text";
 import { cn } from "@/lib/utils";
-import { friendlyError } from "@/lib/errors";
-import { TOAST_COPY } from "@/lib/toast-copy";
 
 /**
  * Due text on the viewer's calendar — the same rule the reminders page uses
@@ -48,6 +45,28 @@ function dueLabel(dueDate: Date | string | null | undefined) {
       : `Due ${label.text}`,
     overdue: label.bucket === "overdue",
   };
+}
+
+/** "Draft follow-up", here and in the detail pane: the composer, on the channel the reminder names. */
+export function openReminderDraft({
+  contactId,
+  reminderId,
+  title,
+  description,
+}: {
+  contactId: string;
+  reminderId: string;
+  title: string;
+  description?: string | null;
+}) {
+  openCompose({
+    contactId,
+    reminderId,
+    draft: true,
+    origin: "follow_up",
+    channel: channelFromWords([title, description]) ?? undefined,
+    reason: `From your reminder “${title}”`,
+  });
 }
 
 export type ReminderCardListOption = {
@@ -98,26 +117,9 @@ export function ReminderCard({
 }) {
   const due = dueLabel(dueDate);
   const typeLabel = reminderTypeLabel(reminderType, noteBatchId);
-  const router = useRouter();
-  const [pending, start] = useTransition();
-  const [draft, setDraft] = useState<string | null>(null);
-  const [purpose, setPurpose] = useState("");
   const [moving, startMove] = useTransition();
   const [editing, setEditing] = useState(false);
-
-  function generateDraft() {
-    start(async () => {
-      try {
-        const result = await draftFollowUpResponse(id);
-        setDraft(result.body);
-        setPurpose(result.purpose);
-      } catch (err) {
-        toast.error(
-          friendlyError(err, TOAST_COPY.draftFollowUpFailed)
-        );
-      }
-    });
-  }
+  const composeLive = useComposeLive();
 
   const kindLabel = ACTION_KIND_LABELS[actionKind] ?? "Task";
   const showDraft =
@@ -237,37 +239,30 @@ export function ReminderCard({
                 Email
               </a>
             )}
-            {showDraft && contactId && (
+            {composeLive && showDraft && contactId && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={pending}
                 className="h-8"
-                onClick={generateDraft}
+                onPointerEnter={preloadComposer}
+                onFocus={preloadComposer}
+                onClick={() => openReminderDraft({ contactId, reminderId: id, title, description })}
               >
                 <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-                {pending
-                  ? "Drafting…"
-                  : draft
-                    ? "Regenerate draft"
-                    : "Draft follow-up"}
+                Draft follow-up
               </Button>
             )}
           </div>
 
           {showListMove && lists && lists.length > 1 && (
             <div className="mt-2">
-              <label className="sr-only" htmlFor={`move-${id}`}>
-                Move to list
-              </label>
-              <select
-                id={`move-${id}`}
-                className="h-8 rounded-lg border border-input bg-transparent px-2 text-xs"
+              <SimpleSelect
+                aria-label="Move to list"
+                className="w-auto text-xs"
                 disabled={moving}
                 value={listId ?? ""}
-                onChange={(e) => {
-                  const next = e.target.value;
+                onValueChange={(next) => {
                   if (!next || next === listId) return;
                   const previous = listId;
                   const nextName = lists.find((l) => l.id === next)?.name;
@@ -276,21 +271,16 @@ export function ReminderCard({
                       run: () => moveReminderToList(id, next),
                       success: nextName ? `Moved to ${nextName}` : "Moved",
                       failure: "Couldn’t move that reminder — try again?",
-                      refresh: () => router.refresh(),
                       // The prior list is already on the card, so the inverse is just
                       // a move back. Offered only when there was a list to return to.
                       undo: () =>
                         previous ? () => moveReminderToList(id, previous) : null,
+                      replaces: [id],
                     }).then(() => undefined)
                   );
                 }}
-              >
-                {lists.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
+                options={lists.map((l) => ({ value: l.id, label: l.name }))}
+              />
             </div>
           )}
         </div>
@@ -326,37 +316,6 @@ export function ReminderCard({
           actionKind,
         }}
       />
-
-      {draft && (
-        <div className="mt-3 rounded-lg bg-muted/50 p-3">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-3xs font-medium uppercase tracking-wide text-muted-foreground">
-              Draft follow-up
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-7 px-2 text-xs"
-              onClick={async () => {
-                if (await copyText(draft)) toast.success(TOAST_COPY.copied);
-                else toast.error(TOAST_COPY.copyFailed);
-              }}
-            >
-              <Copy className="mr-1 h-3 w-3" />
-              Copy
-            </Button>
-          </div>
-          {purpose ? (
-            <p className="mb-1.5 text-xs text-muted-foreground">
-              <span className="font-medium">Purpose</span> · {purpose}
-            </p>
-          ) : null}
-          <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-            {draft}
-          </p>
-        </div>
-      )}
     </div>
   );
 }

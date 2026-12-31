@@ -13,7 +13,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contacts, productEvents } from "../src/db/schema";
+import { contacts, interactions, productEvents } from "../src/db/schema";
 import { eventSchemas } from "../src/lib/product-event-schemas";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { mcpClientFrom, resetMcpClientCache } from "../src/lib/mcp/client";
@@ -413,6 +413,36 @@ run(async () => {
   const followUp = await call(writeKey, "schedule_follow_up", { contactId, days: 3 });
   check("schedule_follow_up dates the contact", followUp.scheduled === true, JSON.stringify(followUp));
 
+  // Two people with one name: the log belongs to the id the caller named, not to whichever
+  // namesake a name match finds first. No email on either, so nothing else tells them apart.
+  {
+    const [older, newer] = await db
+      .insert(contacts)
+      .values([
+        { userId: USER, fullName: "Sam Namesake", company: "Acme" },
+        { userId: USER, fullName: "Sam Namesake", company: "Beta" },
+      ])
+      .returning();
+    // Newer first: a match reads people in stored order, and a write moves a row to the end.
+    for (const [label, id] of [["second", newer.id], ["first", older.id]] as const) {
+      const logged = await call(writeKey, "log_interaction", {
+        contactId: id,
+        interactionType: "call",
+        notes: `Talked with the ${label} Sam.`,
+        externalId: `smoke-namesake-${label}`,
+      });
+      const rows = await db
+        .select({ contactId: interactions.contactId })
+        .from(interactions)
+        .where(and(eq(interactions.userId, USER), eq(interactions.rawNotes, `Talked with the ${label} Sam.`)));
+      check(
+        `log_interaction files under the ${label} namesake it was given`,
+        logged.logged === true && rows.length === 1 && rows[0].contactId === id,
+        JSON.stringify({ logged, rows, id })
+      );
+    }
+  }
+
   const overview = await call(readKey, "get_network_overview", {});
   check(
     "get_network_overview reports numbers, not dashboard copy",
@@ -445,6 +475,20 @@ run(async () => {
   check("zero-width characters are stripped", !cleaned.includes("​"), JSON.stringify(cleaned));
   check("bidi overrides are stripped", !cleaned.includes("‮"), JSON.stringify(cleaned));
   check("the legible prose survives", cleaned.includes("Call them"), cleaned);
+  // An agent's email goes out through this too. A joiner between two visible characters of an
+  // emoji or a Persian word is spelling; a run of them, or one inside English, hides something.
+  const joined = "\u{1F469}\u200D\u{1F4BB} \u2764\uFE0F\u200D\u{1F525} \u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u0930\u094D\u200D\u092F";
+  check("a joined emoji, a Persian word and a Hindi one are kept", sanitizeAgentText(joined) === joined, JSON.stringify(sanitizeAgentText(joined)));
+  for (const [what, wrap] of [["byte-order marks", "\uFEFF"], ["word joiners", "\u2060"], ["variation selectors", "\uFE0F"], ["bidi marks", "\u202A"]] as const) {
+    const hidden = `call them${Array.from({ length: 12 }, (_, i) => `${wrap}${i % 3 ? "\u200D" : "\u200C"}`).join("")}${wrap} next week`;
+    check(`a message hidden in joiners between ${what} is stripped`, !/[\u200C\u200D]/.test(sanitizeAgentText(hidden)), JSON.stringify(sanitizeAgentText(hidden)));
+  }
+  check("a joiner after a Persian digit is kept", sanitizeAgentText("\u06F1\u06F8\u200C\u0633\u0627\u0644\u0647") === "\u06F1\u06F8\u200C\u0633\u0627\u0644\u0647");
+  check(
+    "joiners that spell nothing are stripped",
+    sanitizeAgentText("ig\u200Dnore \u{1F469}\u200C\u200D\u200C\u200D\u{1F4BB} end\u200D") === "ignore \u{1F469}\u{1F4BB} end",
+    JSON.stringify(sanitizeAgentText("ig\u200Dnore \u{1F469}\u200C\u200D\u200C\u200D\u{1F4BB} end\u200D"))
+  );
   check("html is stripped", !sanitizeAgentText("<img src=x onerror=1>hi").includes("<img"));
   check(
     "a javascript: markdown link keeps its text and loses its target",

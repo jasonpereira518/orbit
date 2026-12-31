@@ -61,12 +61,18 @@ describe("subscription-management reports caught Stripe failures", () => {
       .map((c) => String(c.arguments[0]))
       .filter((l) => l.startsWith(`[orbit:${where}] ref=`));
   }
+  /** The code on the line logged there, which the person's answer must carry too. */
+  function loggedRef(where: string) {
+    const [, ref] = lines(where)[0]?.match(/ ref=([^ ]+) /) ?? [];
+    assert.ok(ref, `no code logged by ${where}`);
+    return ref;
+  }
   after(() => mock.restoreAll());
 
   it("lookup failure", async () => {
     capture();
     const res = await sm.getSubscriptionDetails(SUBSCRIBER, { stripe: { ...okStripe, list: async () => { throw boom; } } });
-    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable });
+    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable, ref: loggedRef("lib.subscription.lookup") });
     assert.equal(lines("lib.subscription.lookup").length, 1);
     assert.match(lines("lib.subscription.lookup")[0], new RegExp(`user=${SUBSCRIBER}`));
     errorMock.mock.restore();
@@ -75,7 +81,7 @@ describe("subscription-management reports caught Stripe failures", () => {
   it("update failure", async () => {
     capture();
     const res = await sm.cancelSubscription(SUBSCRIBER, { stripe: { ...okStripe, update: async () => { throw boom; } } });
-    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable });
+    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable, ref: loggedRef("lib.subscription.update") });
     assert.equal(lines("lib.subscription.update").length, 1);
     errorMock.mock.restore();
   });
@@ -83,7 +89,7 @@ describe("subscription-management reports caught Stripe failures", () => {
   it("plan-switch failure", async () => {
     capture();
     const res = await sm.createPlanSwitchUrl(SUBSCRIBER, "max", { stripe: { ...okStripe, portal: async () => { throw boom; } } });
-    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable });
+    assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable, ref: loggedRef("lib.subscription.plan-switch") });
     assert.equal(lines("lib.subscription.plan-switch").length, 1);
     errorMock.mock.restore();
   });

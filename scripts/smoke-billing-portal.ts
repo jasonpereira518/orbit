@@ -49,6 +49,12 @@ run(async () => {
   check("for their own customer id", calls[0]?.customer === "cus_smoke_sub");
   check("returning to the plan card", /\/settings#settings-plan$/.test(calls[0]?.return_url ?? ""), calls[0]?.return_url);
 
+  await db.update(userSettings).set({ compedPlan: "max" }).where(eq(userSettings.userId, SUBSCRIBER));
+  const granted = await createBillingPortalUrl(SUBSCRIBER, { createSession });
+  check("still does after being given a free plan, while the subscription is charged", "url" in granted, JSON.stringify(granted));
+  await db.update(userSettings).set({ compedPlan: null }).where(eq(userSettings.userId, SUBSCRIBER));
+  calls.length = 1;
+
   console.log("\nNobody else gets one");
   const life = await createBillingPortalUrl(LIFETIME, { createSession });
   check("a Lifetime buyer (no subscription) is told there is nothing to manage",

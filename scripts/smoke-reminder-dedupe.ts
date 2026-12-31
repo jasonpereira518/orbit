@@ -56,6 +56,10 @@ check(
   kept([{ ...priyaDated, dueDate: noon(10, 7) }, priyaAction]).length === 2
 );
 check(
+  "a window counted from today is compared on that day",
+  dropSupersededWindowDrafts([{ ...priyaDated, dueDate: noon(10, 20) }, priyaAction], (d) => d.contact, (d) => (d === priyaAction ? noon(10, 26) : d.dueDate)).length === 1
+);
+check(
   "two window drafts never supersede each other",
   kept([priyaAction, { ...priyaAction, title: "Follow up with Priya about the PM role" }]).length === 2
 );
@@ -127,11 +131,13 @@ const rowHtml = rendered(reviewItem());
 check("the engine's timing note is not shown", !rowHtml.includes("Verbatim"));
 check("the phrase from the note still is", rowHtml.includes("from “in two weeks”"));
 check("a relative date names the day it was counted from", rowHtml.includes("counted from Fri, Nov 27"), rowHtml.match(/counted from[^<]*/)?.[0]);
+// The contact picker is a Base UI select: closed, it renders only the chosen name, and the
+// other people are listed when the menu opens (filtered so the named person isn't repeated).
 check(
   "the person is shown by name alone, once",
-  !rowHtml.includes("Match by name") && rowHtml.split(">Dana Whitlock</option>").length === 2 && rowHtml.includes(">Leo Marquez</option>")
+  !rowHtml.includes("Match by name") && rowHtml.split(">Dana Whitlock</span>").length === 2
 );
-check("nobody named still reads No contact", rendered(reviewItem({ personName: null })).includes(">No contact</option>"));
+check("nobody named still reads No contact", rendered(reviewItem({ personName: null })).includes(">No contact</span>"));
 check("a high-priority row carries no tag", !rowHtml.includes("High Priority"));
 check("a critical row does", rendered(reviewItem({ priority: "critical" })).includes("Critical"));
 check(

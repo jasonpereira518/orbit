@@ -1,6 +1,6 @@
 "use client";
 
-import { refreshPulse } from "@/lib/app-pulse-store";
+import { refreshPulseSoon } from "@/lib/app-pulse-store";
 
 import { emitTourEvent } from "@/lib/tour/tour-events";
 import { usePathname, useRouter } from "next/navigation";
@@ -64,6 +64,7 @@ import { UserFacingError } from "@/lib/errors";
 import { isQueuedOffline } from "@/lib/offline-queue-store";
 import { runToastAction } from "@/lib/toast";
 import { LoadMoreButton } from "@/components/ui/load-more-button";
+import { PageHeader } from "@/components/layout/page-header";
 import type { TriageCommand } from "@/lib/triage-keys";
 import { cn } from "@/lib/utils";
 
@@ -406,10 +407,20 @@ export function RemindersStage({
     }, DUR_MS.slow);
   }
 
-  const refresh = () => {
+  /**
+   * After an action went through, or its Undo did: the bell and nav counts only. The page is
+   * already fresh, because a revalidating action's response carries its new render
+   * (`smoke-no-double-render` pins both halves).
+   */
+  function refreshCounts() {
+    refreshPulseSoon();
+  }
+
+  /** After an action failed or was queued offline: nothing was re-rendered, so re-read the page. */
+  function resync() {
     router.refresh();
-    void refreshPulse(true);
-  };
+    refreshCounts();
+  }
 
   function leavesOnSnooze(ymd: string) {
     if (target.kind === "list") return false;
@@ -424,11 +435,12 @@ export function RemindersStage({
           run: () => markReminderDone(id),
           success: "Marked done",
           failure: "Couldn’t mark that done — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => reopenReminderAction(snap) : null),
           offline: { kind: "reminder.done", args: [id], subject: id },
+          afterRetry: () => emitTourEvent("reminder.done"),
         });
-        refresh();
+        if (res === undefined) resync();
         if (res !== undefined) emitTourEvent("reminder.done");
         // Queued offline counts as done here: the row stays gone, and the sync on
         // reconnect makes it true.
@@ -443,10 +455,11 @@ export function RemindersStage({
         run: () => reopenDoneReminderAction(id),
         success: "Reopened",
         failure: "Couldn’t reopen that — try again?",
-        refresh,
+        refresh: refreshCounts,
         undo: (snap) => (snap ? () => markReminderDone(id) : null),
+        replaces: [id],
       });
-      refresh();
+      if (res === undefined) resync();
       return res !== undefined;
     });
   }
@@ -458,11 +471,11 @@ export function RemindersStage({
           run: () => rescheduleReminderAction(id, ymd),
           success: `Snoozed until ${label}`,
           failure: "Couldn’t snooze that — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => unsnoozeReminderAction(snap) : null),
           offline: { kind: "reminder.reschedule", args: [id, ymd], subject: id },
         });
-        refresh();
+        if (res === undefined) resync();
         return res !== undefined || isQueuedOffline(id);
       })
     );
@@ -475,11 +488,12 @@ export function RemindersStage({
           run: () => deleteReminderAction(id),
           success: "Reminder deleted",
           failure: "Couldn’t delete that — try again?",
-          refresh,
+          refresh: refreshCounts,
           undo: (snap) => (snap ? () => restoreReminderAction(snap) : null),
           undone: "Reminder restored",
+          replaces: [id],
         });
-        refresh();
+        if (res === undefined) resync();
         return res !== undefined;
       })
     );
@@ -496,11 +510,12 @@ export function RemindersStage({
         },
         success: (v) => success(v.count),
         failure: "Couldn’t update those — try again?",
-        refresh,
+        refresh: refreshCounts,
         undo: (v) => (v.count > 0 ? () => undoBulkReminderAction(v.snapshot) : null),
+        replaces: ids,
       });
       setBusy(false);
-      refresh();
+      if (res === undefined) resync();
       return res !== undefined;
     });
   }
@@ -525,12 +540,15 @@ export function RemindersStage({
             ? `Snoozed ${plural(v.count)} until ${shortDayLabel(toYmd)}, ${v.left} left`
             : `Snoozed ${plural(v.count)} until ${shortDayLabel(toYmd)}`,
       failure: "Couldn’t snooze those — try again?",
-      refresh,
+      refresh: refreshCounts,
       undo: (v) => (v.count > 0 ? () => undoSnoozeOverdueFromNotes(v.undoToken) : null),
-    }).finally(() => {
-      setBusy(false);
-      refresh();
-    });
+      // The server picks them, and not all of them are loaded here.
+      replaces: "any",
+    })
+      .then((res) => {
+        if (res === undefined) resync();
+      })
+      .finally(() => setBusy(false));
   }
 
   function moveOne(id: string, listId: string) {
@@ -697,13 +715,12 @@ export function RemindersStage({
 
   return (
     <div ref={stageRef} data-fill-route className="flex min-h-0 flex-1 flex-col gap-4">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {/* Calendar sync lives at the foot of the rail now, with its status. */}
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">Reminders</h1>
-        <div className="flex items-center gap-1">
-          <RemindersShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />
-        </div>
-      </header>
+      {/* Calendar sync lives at the foot of the rail now, with its status. */}
+      <PageHeader
+        className="shrink-0"
+        title="Reminders"
+        actions={<RemindersShortcutsHelp open={helpOpen} onOpenChange={setHelpOpen} />}
+      />
 
       <div className="flex min-h-0 flex-1 gap-4 xl:gap-5">
         <aside className="hidden w-52 shrink-0 overflow-y-auto overscroll-contain pb-4 lg:block">

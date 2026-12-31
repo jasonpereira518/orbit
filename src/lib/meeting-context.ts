@@ -3,7 +3,7 @@
  * by the prep card (`getMeetingPrep`). No model call: it is the stored brief, the dated
  * history and what is open, so the card costs nothing and the tool answers in one round.
  */
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, lt, ne, notLike, or, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import {
   actionItems,
@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import { briefOf, companyFromEmail, guestSubject, type GuestBrief } from "@/lib/guest-profiles";
 import { listUpcomingEvents, relinkEvents, type CalendarEventRow } from "@/lib/calendar-events";
+import { eventDays } from "@/lib/calendar-free";
 import { resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 import { lastSeriesMeeting, loadMeetingSelf } from "@/lib/meeting-sessions";
 import { matchContactsByName } from "@/lib/chat-lanes";
@@ -33,8 +34,9 @@ import { extractEventLinks, platformOf } from "@/lib/events/platforms";
 import { canonicalEventKey } from "@/lib/events/discovery/keys";
 import { combineResolutions, resolveAliases } from "@/lib/events/discovery/aliases";
 import type { AliasKey } from "@/lib/events/discovery/types";
-import { attendedEventFilter, getEventForUser, listRosterForUser } from "@/lib/events/store";
+import { attendedEventFilter, dayOnlyEventEnd, getEventForUser, listRosterForUser } from "@/lib/events/store";
 import { whoToTalkTo, type WhoToTalkToRow } from "@/lib/events/who-to-talk-to";
+import { viewerTimeZone } from "@/lib/viewer-time-zone";
 
 import { isHandle } from "@/lib/contact-name-guess";
 export { isHandle };
@@ -125,7 +127,7 @@ export function eventView(e: CalendarEventRow, tz: string) {
   return {
     eventId: e.id,
     title: e.title,
-    day: ymdInZone(e.startAt, tz),
+    day: eventDays(e, tz).first,
     start: e.allDay ? "all day" : when.format(e.startAt),
     end: e.endAt && !e.allDay ? when.format(e.endAt) : null,
     timeZone: tz,
@@ -255,6 +257,7 @@ export async function linkedEventFor(
 /**
  * One meeting and its people. By id, by local start time (and day), by title words, or — with
  * none of those — the next meeting with someone the user knows. Null when nothing matches.
+ * One they declined is never "next"; asked for by time or words, it comes after any they did not.
  */
 export async function getMeetingContext(
   userId: string,
@@ -285,13 +288,18 @@ export async function getMeetingContext(
   // Started up to an hour ago still counts as "my next meeting" — they may be in it.
   const soon = all.filter((e) => !e.allDay && (e.endAt ?? e.startAt).getTime() > now.getTime() - 3_600_000);
   const words = (sel.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const going = soon.filter((e) => e.selfResponse !== "declined");
+  const atTime = soon.filter((e) => hhmmInZone(e.startAt, tz) === sel.time);
+  // A time with no day means the soonest day that has one.
+  const day = sel.day ?? (atTime[0] && ymdInZone(atTime[0].startAt, tz));
+  const goingFirst = (fits: (e: CalendarEventRow) => boolean) => going.find(fits) ?? soon.find(fits);
   const found = sel.eventId
     ? all.find((e) => e.id === sel.eventId)
     : sel.time
-      ? soon.find((e) => hhmmInZone(e.startAt, tz) === sel.time && (!sel.day || ymdInZone(e.startAt, tz) === sel.day))
+      ? goingFirst((e) => atTime.includes(e) && ymdInZone(e.startAt, tz) === day)
       : words.length
-        ? soon.find((e) => words.every((w) => e.title.toLowerCase().includes(w)))
-        : soon.find((e) => e.startAt.getTime() > now.getTime() - 3_600_000 && e.attendees.some((a) => a.contactId));
+        ? goingFirst((e) => words.every((w) => e.title.toLowerCase().includes(w)))
+        : going.find((e) => e.startAt.getTime() > now.getTime() - 3_600_000 && e.attendees.some((a) => a.contactId));
   if (!found) return null;
   const [linked] = await relinkEvents(userId, [found]);
 
@@ -651,8 +659,9 @@ export async function lastUnloggedMeeting(
           eq(interactions.userId, userId),
           inArray(interactions.contactId, ids),
           gte(interactions.createdAt, e.startAt),
-          // Calendar sync logs the meeting itself; that is not the user writing anything down.
-          or(isNull(interactions.source), ne(interactions.source, "google_calendar"))
+          // Calendar sync logs the meeting itself, under a source per provider (the same test as
+          // `hasHappened`); that is not the user writing anything down.
+          or(isNull(interactions.source), notLike(interactions.source, "%calendar%"))
         )
       )
       .limit(1),
@@ -676,15 +685,16 @@ const UNLOGGED_EVENT_WITHIN_MS = 36 * 3_600_000;
 /**
  * The event that ended in the last day and a half with nobody logged as met and no debrief
  * started — "How was it? Log who you met". An event with no end time is taken to run three
- * hours. One indexed read (`events_user_starts_idx`).
+ * hours, and one that is only a day to run until that day is over for the user. One indexed read (`events_user_starts_idx`).
  */
 export async function lastUnloggedEvent(
   userId: string,
-  now: Date
+  now: Date,
+  tz?: string
 ): Promise<{ eventId: string; title: string; endIso: string } | null> {
   const db = await getDb();
   const since = new Date(now.getTime() - UNLOGGED_EVENT_WITHIN_MS);
-  const ended = sql`COALESCE(e.ends_at, e.starts_at + interval '3 hours')`;
+  const ended = sql`COALESCE(${dayOnlyEventEnd(tz ?? (await viewerTimeZone(userId)))}, e.ends_at, e.starts_at + interval '3 hours')`;
   const rows = rowsOf<{ id: string; title: string; ended: Date | string }>(
     await db.execute(sql`
       SELECT e.id, e.title, ${ended} AS ended

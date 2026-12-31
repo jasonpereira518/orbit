@@ -1,12 +1,12 @@
 /**
- * Caught errors are reported, and the person gets a reference — never a bare generic line.
+ * Caught errors are reported, and the failure comes back with a reference.
  *
  * `reportError` is what a catch block calls instead of swallowing the error or leaving a
  * `console.error` that disappears with the server. `reportedFailure` is the message a
  * catch block returns as data. This pins the three behaviours that matter:
  *
  *   - a fault is reported (Sentry when a DSN is set, and always one greppable log line)
- *     and the message carries its reference;
+ *     and its reference comes back beside the message, never inside it;
  *   - Orbit's own copy (`UserFacingError`) and a failure the person fixes themselves (no
  *     key, a refused key, offline) pass through unreported and unreferenced;
  *   - reporting never throws, never logs a secret-named field, and throttles warnings;
@@ -55,9 +55,8 @@ const FALLBACK = "Couldn’t start checkout — try again";
 // 1. A fault is reported and referenced.
 const fault = new Error("StripeAuthenticationError: Invalid API Key provided: sk_test_****1234");
 const r1 = reportedFailure(fault, FALLBACK, { where: "smoke.fault", userId: "user_smoke", extra: { plan: "lifetime" } });
-const refMatch = /^Couldn’t start checkout — try again \(ref ([0-9a-f]{8})\)$/.exec(r1.error);
-check("a fault returns the fallback with an 8-char reference", Boolean(refMatch), r1.error);
-check("…and the reference is returned alongside", r1.ref !== null && refMatch?.[1] === r1.ref);
+check("a fault returns the fallback alone", r1.error === FALLBACK, r1.error);
+check("…and an 8-char reference alongside", /^[0-9a-f]{8}$/.test(r1.ref ?? ""), String(r1.ref));
 check("…and never the raw provider message", !r1.error.includes("Invalid API Key"));
 const line = logged.find((l) => l.startsWith("[orbit:smoke.fault]"));
 check("one greppable log line names where, the ref and the user", Boolean(line && line.includes(`ref=${r1.ref}`) && line.includes("user=user_smoke")), line);
@@ -82,7 +81,8 @@ check("a provider outage is NOT quiet (it is reported)", !isQuietFailureMessage(
 logged.length = 0;
 const timeout = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
 const r4 = reportedFailure(timeout, FALLBACK, { where: "smoke.timeout" });
-check("a timeout keeps its specific copy and gains a reference", /^That took too long — try again in a moment \(ref [0-9a-f]{8}\)$/.test(r4.error), r4.error);
+check("a timeout keeps its specific copy and gains a reference",
+  r4.error === "That took too long — try again in a moment" && /^[0-9a-f]{8}$/.test(r4.ref ?? ""), JSON.stringify(r4));
 
 // 5. Secrets never reach the log; warnings are throttled; reporting never throws.
 logged.length = 0;
@@ -110,11 +110,12 @@ check("reporting odd values never throws", !threw);
 const onBackstop = reportAndContinue({ where: "smoke.continue" }, 0);
 check("reportAndContinue resolves to its fallback", onBackstop(new Error("kick lost")) === 0);
 
-// 6. friendlyError carries a production digest as the reference.
+// 6. friendlyError keeps a production digest out of the words. Holding it is browser-only
+// (errors.test.ts); here there is no window, so only the words are checked.
 const digested = Object.assign(new Error("An error occurred in the Server Components render. The specific message is omitted in production builds"), { digest: "517068523" });
-check("a digested Server Action error shows the fallback with the digest",
-  friendlyError(digested, FALLBACK) === "Couldn’t start checkout — try again (ref 517068523)", friendlyError(digested, FALLBACK));
-check("no digest, no reference", friendlyError(new Error("An error occurred in the Server Components render."), FALLBACK) === FALLBACK);
+check("a digested Server Action error shows the fallback alone",
+  friendlyError(digested, FALLBACK) === FALLBACK, friendlyError(digested, FALLBACK));
+check("no digest, the same words", friendlyError(new Error("An error occurred in the Server Components render."), FALLBACK) === FALLBACK);
 check("withReference ignores an empty ref", withReference(FALLBACK, " ") === FALLBACK);
 
 async function finish() {

@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import type {
   StartersRequest,
   StartersResponse,
@@ -6,6 +7,8 @@ import { startersRequestSchema } from "@/lib/extension/contract.schema";
 import { extensionRoute, preflight } from "@/lib/extension/http";
 import { buildStarterContext } from "@/lib/extension/resolve";
 import { generateConversationStarters } from "@/lib/conversation-starters";
+import { keepFingerprint } from "@/lib/own-words-store";
+import { reportError } from "@/lib/report-error";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +35,18 @@ export const POST = extensionRoute<StartersRequest, StartersResponse>({
       // prompt, so a change to the notes refreshes the starters on its own.
       loadWritingInstructions(userId).catch(() => null),
     ]);
-    return generateConversationStarters(userId, { ...ctx, writingInstructions }, input.limit ?? 3);
+    const result = await generateConversationStarters(userId, { ...ctx, writingInstructions }, input.limit ?? 3);
+    // Copied from the panel and sent on LinkedIn, nothing else would say these were Orbit's when
+    // they come back in an import. The heuristic ones are the same few sentences for everybody.
+    const written = result.starters.filter((starter) => starter.source === "ai");
+    if (written.length) {
+      after(() =>
+        Promise.all(written.map((starter) => keepFingerprint(userId, starter.text))).catch((err) =>
+          reportError(err, { where: "extension.starters.keep-fingerprint", userId, level: "warning" })
+        )
+      );
+    }
+    return result;
   },
 });
 

@@ -1,9 +1,7 @@
 import { Suspense, cache } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
-import { ArrowLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EventHero } from "@/components/events/event-hero";
 import { AttendeeRoster, type RosterMatch } from "@/components/events/attendee-roster";
@@ -21,10 +19,12 @@ import {
   matchRosterToNetwork,
 } from "@/actions/events";
 import { RenderStamp } from "@/components/layout/render-stamp";
+import { isUuid } from "@/lib/ids";
+import { BackLink } from "@/components/layout/back-link";
 import { requireUserId } from "@/lib/auth";
 import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
-import { offsetMinutes } from "@/lib/events/wall-clock";
+import { eventDay } from "@/lib/events/wall-clock";
 import { eventThemeVars } from "@/lib/events/theme";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
@@ -115,10 +115,16 @@ export default async function EventDetailPage({
   if (gate) return gate;
 
   const { id } = await params;
+  // Before the roster reads start: a malformed id would reject them into the error page.
+  if (!isUuid(id)) notFound();
 
   const rosterPromise: Promise<RosterResult> = getRoster(id).then(
     (rows) => ({ ok: true as const, rows }),
     () => ({ ok: false as const })
+  );
+  // The same count as the events list: a guest is known once their row points at a contact.
+  const guestCounts = rosterPromise.then((r) =>
+    r.ok ? { guests: r.rows.length, known: r.rows.filter((row) => row.contactId).length } : null
   );
   const matchesPromise = matchRosterToNetwork(id).catch(() => []);
   const historyPromise = getRosterHistory(id).catch(() => []);
@@ -127,12 +133,8 @@ export default async function EventDetailPage({
   if (!event) notFound();
 
   const zone = await userTimeZone(await requireUserId());
-  const eventDay = event.startsAt
-    ? new Date(event.startsAt.getTime() + (offsetMinutes(event.timezone, event.startsAt) ?? 0) * 60_000)
-        .toISOString()
-        .slice(0, 10)
-    : null;
-  const past = !eventDay || eventDay <= ymdInZone(new Date(), zone);
+  const day = eventDay(event.startsAt, event.timezone, zone);
+  const past = !day || day <= ymdInZone(new Date(), zone);
   const accent = event.themeColor ?? "#6366f1";
   const themeVars = eventThemeVars(accent);
 
@@ -150,19 +152,14 @@ export default async function EventDetailPage({
         aria-hidden
       />
 
-      <Link
-        href="/events"
-        className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-ink"
-      >
-        <ArrowLeft className="size-3.5" aria-hidden /> Back to events
-      </Link>
+      <BackLink fallbackHref="/events" label="Events" />
 
       {/* Themed Event Hero Banner */}
-      <EventHero event={event} />
+      <EventHero event={event} guestCounts={guestCounts} />
 
       {event.enrichError ? (
         <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground">
-          Orbit couldn&apos;t read that event page: {event.enrichError}
+          {event.enrichError}
         </p>
       ) : null}
 

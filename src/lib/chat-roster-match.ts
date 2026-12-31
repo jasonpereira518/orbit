@@ -1,4 +1,4 @@
-import { normalizeCompanyName } from "@/lib/company-name";
+import { foldAccents } from "@/lib/names/key";
 
 /**
  * Whether an organisation name is one `findOrgRosters` can actually resolve.
@@ -30,10 +30,15 @@ const STOPLIST_SOURCE = [
   "null", "undefined", "nil",
 ];
 
-/** The comparison form: normalised, punctuation flattened, single-spaced. */
-export function orgMatchKey(name: string): string {
-  return normalizeCompanyName(name)
+/**
+ * The comparison form, of a name and of a question alike: lower case, no accents, punctuation
+ * flattened, single-spaced. A dot stays only inside a word ("booking.com"), so the one that ends
+ * the question is not part of the company.
+ */
+export function orgMatchKey(text: string): string {
+  return foldAccents(text)
     .replace(/[^a-z0-9+&. ]+/g, " ")
+    .replace(/\.(?![a-z0-9])/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -53,7 +58,7 @@ export const ORG_STOPLIST: ReadonlySet<string> = new Set(STOPLIST_SOURCE.map(org
  * Punctuation becomes spaces, so "at Google?" and "Google's" both match "google".
  */
 export function normalizeQuestionForOrgs(question: string): string {
-  return ` ${question.toLowerCase().replace(/[^a-z0-9+&. ]+/g, " ").replace(/\s+/g, " ").trim()} `;
+  return ` ${orgMatchKey(question)} `;
 }
 
 /** True when this name is worth matching at all. */

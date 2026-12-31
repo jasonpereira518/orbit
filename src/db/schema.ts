@@ -177,6 +177,17 @@ export const userSettings = pgTable("user_settings", {
   writingStyleProfile: text("writing_style_profile"),
   writingStyleProfileUpdatedAt: timestamp("writing_style_profile_updated_at", { withTimezone: true }),
   /**
+   * True when Orbit wrote the stored profile, false once the person edited it, so only Orbit's
+   * own is ever refreshed for them. Profiles from before this column read false: nobody knows.
+   */
+  writingStyleProfileAuto: boolean("writing_style_profile_auto").default(false).notNull(),
+  /**
+   * When Orbit began recording which sent messages were in their own words
+   * (`@/lib/own-words-store`). NULL = not recording. Never moved once set; a preferences purge
+   * clears it with the fingerprints, so it must not join `PRESERVED_SETTINGS_COLUMNS`.
+   */
+  ownWordsSince: timestamp("own_words_since", { withTimezone: true }),
+  /**
    * Changes the user keeps making to Orbit's drafts, as short rules ("cuts the closing
    * pleasantry"), distilled from `draft_edits` (`@/lib/draft-edits`). Same states as the style
    * profile: NULL = none learned yet, "" = turned off (never relearned on its own), text = rules.
@@ -844,6 +855,16 @@ export const contacts = pgTable(
      */
     profileImageSource: text("profile_image_source"),
     /**
+     * When this contact's avatar is next due a check or refresh (schema v262).
+     * NULL = never checked (due now). Mirrors `workHistoryDueAt`.
+     */
+    profileImageDueAt: timestamp("profile_image_due_at", { withTimezone: true }),
+    /**
+     * Consecutive genuine misses (never incremented on 429/timeout/transient errors).
+     * Drives exponential backoff: 14d -> 60d -> 180d. Reset by a found photo or identifier change.
+     */
+    profileImageMisses: integer("profile_image_misses").default(0).notNull(),
+    /**
      * When this contact's work history is next due a web-search re-check. NULL = never
      * checked, which the sweep treats as due now. Also the sweep's lease: a claim pushes it
      * ten minutes out, so an abandoned claim comes back on its own. Set after every
@@ -1192,6 +1213,28 @@ export const draftEdits = pgTable(
   (t) => [index("draft_edits_user_idx").on(t.userId, t.createdAt.desc())]
 );
 
+/**
+ * Messages that left and were not in the person's own words, as one-way hashes of their word
+ * runs, never the text (`@/lib/own-words`). The same text coming back in a LinkedIn import or
+ * their sent mail is then not taken for theirs. `created_at` is when the text last left, and
+ * each is kept `RETENTION.draftFingerprintsDays` from then; a preferences purge deletes them.
+ */
+export const draftFingerprints = pgTable(
+  "draft_fingerprints",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /**
+     * The cleaned, normalised text hashed (`ownText`, then `plainWords`), so one draft sent twice
+     * keeps one row, dated by the latest, even if only a quoted reply, a link or punctuation differs.
+     */
+    textHash: text("text_hash").notNull(),
+    runs: text("runs").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("draft_fingerprints_user_text_uidx").on(t.userId, t.textHash)]
+);
+
 export const contactChanges = pgTable(
   "contact_changes",
   {
@@ -1259,6 +1302,17 @@ export const contactTouchCounts = pgTable("contact_touch_counts", {
   messageOutbound: integer("message_outbound").default(0).notNull(),
   messageUndirected: integer("message_undirected").default(0).notNull(),
   total: integer("total").default(0).notNull(),
+});
+
+/**
+ * A per-user counter that moves whenever anything the constellation draws changes, kept by
+ * row triggers (`CONSTELLATION_VERSION_DDL` in `src/db/index.ts`). Never written by the app:
+ * read by `readConstellationVersion` so a refetch can skip an unchanged network.
+ */
+export const constellationVersions = pgTable("constellation_versions", {
+  userId: text("user_id").primaryKey(),
+  seq: bigint("seq", { mode: "number" }).default(0).notNull(),
+  changedAt: timestamp("changed_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const userGoals = pgTable(
@@ -1461,6 +1515,8 @@ export const interactions = pgTable(
      * a real two-sided exchange" — see `src/lib/constellation-eligibility.ts`.
      */
     direction: text("direction").$type<"in" | "out">(),
+    /** True when they wrote it themselves (`@/lib/own-words-store`). NULL = not known to be theirs, and never a style example. */
+    ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -1723,6 +1779,8 @@ export type NoteBatchResult = {
    * snapshot. A required field would make those pages throw on `undefined.map`.
    */
   opportunities?: { id: string; contactId: string; kind: string; label: string; dueIso: string | null }[];
+  /** Offers the note took back, with the status Undo returns each to. Absent when there were none. */
+  takenBack?: { id: string; contactId: string; was: "open" | "in_progress" }[];
   skipped: { relative: number; unverifiable: number; past: number; duplicate: number };
   /** Present only when the batch came from a recorded meeting (`/meetings`). */
   meeting?: NoteBatchMeeting;
@@ -1894,7 +1952,8 @@ export type OpportunityKind =
   | "advice"
   | "other";
 
-export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed";
+/** `withdrawn` and `expired` are Orbit's own, set by `@/lib/stale-offers`; the rest a person picks. */
+export type OpportunityStatus = "open" | "in_progress" | "landed" | "passed" | "dismissed" | "withdrawn" | "expired";
 
 /** Which side is offering. Null is common and correct — most notes do not say. */
 export type OpportunityDirection = "they_offer" | "you_ask";
@@ -3785,6 +3844,11 @@ export type ProviderSyncCursor = {
    * reading it there made every pass search for mail newer than "right now" and find none.
    */
   mailboxSyncedAt?: string | null;
+  /**
+   * Google: an Email activity pass that ran out of pages part-way. `mailboxSyncedAt` waits until
+   * the last page is read, or the mail on the unread ones would never be looked at.
+   */
+  mailboxPage?: { since: string; startedAt: string; pageToken: string } | null;
   /** Same nullability rule as `calendar` above — a cleared cursor is a real state. */
   luma?: EventProviderSyncCursor | null;
   eventbrite?: EventProviderSyncCursor | null;
@@ -4156,6 +4220,13 @@ export const chatThreads = pgTable(
     pendingSteer: jsonb("pending_steer").$type<{ turnId: string; notes: { id: string; text: string }[] }>(),
     /** When the person pinned this conversation to the top of their history; null when not pinned. */
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    /** When the person archived it: out of the history list and search, in the Archived view. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /**
+     * Set on a temporary chat: never listed, searched or remembered from, deleted when the
+     * person leaves it, and by `listChatThreads` once this time passes. See `@/lib/chat-threads`.
+     */
+    temporaryUntil: timestamp("temporary_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -4224,9 +4295,9 @@ export const chatMessages = pgTable(
     activity: jsonb("activity").$type<ChatStepRecord[]>().default([]),
     /**
      * Every source this answer actually cited, keyed by its `[eN]` id — see
-     * `@/lib/chat-evidence`. Ids only, never a copy of the note or interaction text: the
-     * popover that shows a citation re-reads the live record, user-scoped, so nothing here
-     * duplicates the most private table in the schema.
+     * `@/lib/chat-evidence`. Ids, and where the cited words sit in the source, never a copy
+     * of the note or interaction text: the popover that shows a citation re-reads the live
+     * record, user-scoped, so nothing here duplicates the most private table in the schema.
      */
     evidence: jsonb("evidence").$type<Record<string, EvidenceSourceRecord>>().default({}),
     /**
@@ -4418,8 +4489,8 @@ export const aiBatchJobs = pgTable(
  *
  * For call sites whose answer is a pure function of their inputs and gets asked again: the
  * recruiter classifier on a re-scan, the extension re-reading a profile it read yesterday,
- * a follow-up draft sheet reopened. `input_hash` covers the operation's prompt version and
- * every input, so a changed prompt or new mail is a miss by construction. Pruned after 30
+ * the same follow-up draft asked for again. `input_hash` covers the operation's prompt
+ * version and every input, so a changed prompt or new mail is a miss by construction. Pruned after 30
  * days by the process-stalled sweep; per-user, and purged with the account's AI data.
  */
 export const aiResultCache = pgTable(
@@ -5888,24 +5959,31 @@ export const linkedinAvatars = pgTable(
     imageUrl: text("image_url"),
     source: text("source").$type<"linkedin_direct" | "unavatar" | "microlink" | "extension">().notNull(),
     resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+    checkMisses: integer("check_misses").default(0).notNull(),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     blockedBy: text("blocked_by"),
   },
-  (t) => [index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt)]
+  (t) => [
+    index("linkedin_avatars_resolved_at_idx").on(t.resolvedAt),
+    index("linkedin_avatars_next_check_idx").on(t.nextCheckAt),
+  ]
 );
 
 /**
  * Cross-user photo cache for people found by email (`src/lib/shared-avatars.ts`), the email
  * twin of `linkedinAvatars`: keyed by sha256 of the lowercased, trimmed address, never the
- * address itself. Public lookups (Gravatar) only; never a Google/Outlook mailbox photo, an
+ * address itself. Public lookups (Gravatar, Libravatar) only; never a Google/Outlook mailbox photo, an
  * extension capture or an upload. `imageUrl` null = looked and found nothing. Deleted once no
  * contact in any account has the address; `blockedAt` rows stay (admin takedown).
  */
 export const emailAvatars = pgTable("email_avatars", {
   emailHash: text("email_hash").primaryKey(),
   imageUrl: text("image_url"),
-  source: text("source").$type<"gravatar">().notNull(),
+  source: text("source").$type<"gravatar" | "libravatar">().notNull(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }).defaultNow().notNull(),
+  nextCheckAt: timestamp("next_check_at", { withTimezone: true }),
+  checkMisses: integer("check_misses").default(0).notNull(),
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
   blockedBy: text("blocked_by"),
 });
@@ -7070,6 +7148,11 @@ export const emailSends = pgTable(
     inReplyToRfcId: text("in_reply_to_rfc_id"),
     attachments: jsonb("attachments").$type<EmailAttachmentRef[]>().default([]).notNull(),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+    /**
+     * As `wroteThis` says it: true; false when only a fingerprint it matches speaks against it, so
+     * it gets none of its own when it goes; or NULL for not known to be theirs.
+     */
+    ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

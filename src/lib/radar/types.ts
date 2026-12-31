@@ -2,12 +2,13 @@
  * Radar's vocabulary: the kinds of recommendation, their order, and the shapes stored on a
  * recommendation row.
  *
- * Pure and client-importable. It imports nothing, so the Drizzle schema can type its jsonb
- * columns with it, the scorer can stay free of the database, and the page's client
+ * Pure and client-importable. It imports a type and no code, so the Drizzle schema can type its
+ * jsonb columns with it, the scorer can stay free of the database, and the page's client
  * components can render labels without pulling `@/db` into a browser bundle.
  *
  * Spec: docs/superpowers/specs/2026-09-27-radar-recommendation-engine-design.md
  */
+import type { VoiceUsed } from "@/lib/compose-text";
 
 /**
  * Every kind of recommendation, most time-bound first. The order is the tiebreak when two
@@ -163,6 +164,8 @@ export const CONTEXT_CODES: ReadonlySet<string> = new Set([
   "goal_match",
   "focus_match",
   "project_match",
+  "semantic_fit",
+  "steering_match",
   "touched_recently",
   "dismissed_recently",
   "already_scheduled",
@@ -206,7 +209,7 @@ export const EMAIL_DRAFT_INTENTS: Readonly<Record<string, string>> = {
  * What a draft is for, in the card's own words, so it is about the reason the card exists.
  * The intent goes into the draft prompt unfenced, and a card built from mail carries a sentence
  * a model wrote from someone else's email, so it gets a fixed phrase instead. Both the nightly
- * drafts and the card's on-demand draft sheet call this, so one rule covers both.
+ * drafts and the composer opened from a card call this, so one rule covers both.
  */
 export function draftIntent(target: { kind: RecommendationKind; reasons: readonly RadarReason[] }): string {
   // A Connect card names someone else and quotes notes about them: its draft gets fixed words,
@@ -287,6 +290,8 @@ export type RadarEvidence = {
    * Never text from the mail itself.
    */
   ref?: { emailEventId: string; onThread: boolean } | null;
+  /** On an event find: the city the search was for. The account's city can change afterwards. */
+  city?: string;
 };
 
 /** The optional AI line, cached against the inputs it was written from. */
@@ -306,10 +311,14 @@ export type RadarAiNote = {
  * draft, and nothing is spent writing it again.
  */
 export type RadarDraft = {
+  /** Email only; drafts written before it was kept have none. */
+  subject?: string;
   body: string;
   channel: "email" | "linkedin" | "sms";
   inputsHash: string;
   generatedAt: string;
+  /** What it took the person's style from; drafts written before it was kept have none. */
+  voice?: VoiceUsed;
 };
 
 /** One candidate slot offered in the card's invite picker. */

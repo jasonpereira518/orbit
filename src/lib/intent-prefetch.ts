@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 // Type only: at runtime `PrefetchKind.FULL` is the string "full", which is all this passes.
 import type { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
@@ -55,22 +55,4 @@ export function useIntentPrefetchHandlers(href: string | null, delayMs = 0) {
     timer.current = window.setTimeout(now, delayMs);
   }, [cancel, delayMs, href, now]);
   return { onPointerEnter, onPointerLeave: cancel, onFocus: now, onTouchStart: now };
-}
-
-/**
- * For a `<Link>`: `prefetch` becomes `true` (the whole route) from the first sign of intent,
- * and stays there. Changing the prop re-registers the link with the full strategy, which
- * schedules the prefetch at once.
- */
-export function useIntentLinkPrefetch<T extends boolean | "auto" | null | undefined>(
-  base: T
-): { prefetch: T | true; onPointerEnter: () => void; onFocus: () => void; onTouchStart: () => void } {
-  const [intent, setIntent] = useState(false);
-  const mark = useCallback(() => setIntent(true), []);
-  return {
-    prefetch: base === false ? base : intent ? true : base,
-    onPointerEnter: mark,
-    onFocus: mark,
-    onTouchStart: mark,
-  };
 }

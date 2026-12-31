@@ -36,6 +36,7 @@ import { allNudges, isResumeInterrupting, isStopInterrupting, mayInterject, nudg
 import { useAppPulse } from "@/lib/app-pulse-store";
 import { onPointingEvent, setPointingPhase, startPointing, stopPointing, whenArrived } from "@/lib/cosmo/pointer-store";
 import { prefersReducedMotion } from "@/lib/motion-preference";
+import { endReminderSaves } from "@/lib/toast";
 import { typingSchedule } from "@/lib/cosmo/typing";
 import { openCompose } from "@/lib/compose-events";
 import {
@@ -629,7 +630,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
           if (subject && "error" in subject) return JSON.stringify({ error: subject.error });
           actionsUsed.current.type += subject ? 2 : 1;
           const done = await write("email composer", async (begun) => {
-            openCompose({ contactId, fresh: true });
+            openCompose({ contactId, channel: "email", fresh: true });
             if (!(await waitForVisible(bodyPlan.steps[0].selector, 8000)))
               return { error: "The email composer didn't open, so nothing was written. Use draft_email instead." };
             if (subject) {
@@ -637,12 +638,12 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
               if ("error" in titled) return titled;
             }
             const written = await performSteps(bodyPlan.steps, body.text, begun);
-            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses Send." };
+            return "error" in written ? written : { note: "Cosmo finished writing the email in the composer. It is not sent: the user reads it and presses the send button." };
           });
           if ("error" in done) return JSON.stringify({ error: done.error });
           return JSON.stringify({
             ...("writing" in done ? { writing: done.writing } : { done: done.note }),
-            next: "Tell the user to read it and press Send when it looks right. You never send; point_at compose.send if they ask where.",
+            next: "Tell the user to read it and press the send button when it looks right. You never send; point_at compose.send if they ask where.",
           });
         }
         if (tool === CLICK_TOOL || tool === TYPE_INTO_TOOL) {
@@ -709,6 +710,8 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
     /** What the person said to an open window, done by the server and announced in Orbit's words. */
     async function act(kind: "confirm" | "dismiss", w: { messageId: string; actionId: string }) {
       const say = (text: string) => voiceControls.current?.say?.(text);
+      // It may be about a reminder, as in `proposed-actions.tsx`.
+      if (kind === "confirm") endReminderSaves("any");
       try {
         const res = await command({ action: kind, sessionId: id, messageId: w.messageId, actionId: w.actionId });
         if (kind === "dismiss") {

@@ -113,16 +113,21 @@ export async function metContactIds(userId: string, ids?: readonly string[]): Pr
   return new Set(rowsOf<{ id: string }>(res).map((r) => r.id));
 }
 
+/** `reminders.created_by` for a reminder the user set themselves, in the app or the extension. */
+export const OWN_REMINDER_AUTHORS = ["user", "extension"] as const;
+/** As a list to follow `in`. */
+export const ownReminderAuthorsSql = sql`${OWN_REMINDER_AUTHORS}`;
+
 /**
  * May a generated reminder about this contact raise an alert (bell badge, desktop notification)?
- * Reminders the user wrote themselves always may: they asked for them. Everything Orbit
- * generated (`created_by` anything but `user`: system, ai, calendar_sync, import) may only
+ * Reminders the user set themselves always may: they asked for them. Everything Orbit
+ * generated (any other `created_by`: system, ai, calendar_sync, import) may only
  * when the person has been met or talked with. A reminder about nobody is the user's to keep.
  * For a `db.query.reminders` or `.from(reminders)` filter.
  */
 export function alertableReminderSql(userId: string): SQL {
   return sql`(
-    ${reminders.createdBy} = 'user'
+    ${reminders.createdBy} in ${ownReminderAuthorsSql}
     or ${reminders.contactId} is null
     or ${metContactSql(sql`${reminders.contactId}`, userId)}
   )`;
@@ -142,7 +147,7 @@ export function alertableContactSql(contactId: SQL, userId: string): SQL {
        where own_r.user_id = ${userId}
          and own_r.contact_id = ${contactId}
          and own_r.status = 'pending'
-         and own_r.created_by = 'user'
+         and own_r.created_by in ${ownReminderAuthorsSql}
     )
   )`;
 }

@@ -1,0 +1,23 @@
+◇ injected env (0) from .env.local // tip: ⌘ suppress logs { quiet: true }
+◇ injected env (0) from .env // tip: ⌘ custom filepath { path: '/custom/path/.env' }
+
+Passages — lexical only:
+  [PASS] (buried-fact) "who is leading a seed round?" — 1/1 @8, first at 1
+  [PASS] (buried-fact) "who is hiring site reliability engineers?" — 1/1 @8, first at 1
+  [PASS] (buried-fact) "who offered to review our key custody?" — 1/1 @8, first at 1
+  [PASS] (no-person) "introductions to banks in Nigeria" — 1/1 @8, first at 1
+  [PASS] (no-person) "EU AI regulation story leads" — 1/1 @8, first at 1
+  [PASS] (no-person) "clinical validation data" — 1/1 @8, first at 1
+  [PASS] (date-scoped) "fintech" — 1/1 @8, first at 2
+  [PASS] (date-scoped) "hiring engineers" — 1/1 @8, first at 1
+  [PASS] (person-scoped) "fintech" — 2/2 @8, first at 1
+  [miss] (paraphrase) "who is raising money" — 0/1 @8
+  [miss] (paraphrase) "someone relocating to Portugal" — 0/1 @8
+  [miss] (paraphrase) "who could guide a beginner in visual craft" — 0/1 @8
+
+passage recall@8: 100.0%  (10/10)
+passage MRR:        0.944
+forbidden hits:     0
+paraphrase recall@8: 0.0%  (0/3) — reported, not gated: no embeddings without a key
+
+GATE: PASS

@@ -19,6 +19,7 @@ import { getDb } from "@/db";
 import { gmailConnections, outlookConnections, userSettings } from "@/db/schema";
 import { completeJson } from "@/lib/ai";
 import { fenceUntrusted, guardModelOutput } from "@/lib/ai-security";
+import { EMAIL, URL, ownText } from "@/lib/own-words";
 import { STYLE_PROFILE_MAX } from "@/lib/writing-instructions";
 import {
   fetchGmailMessages,
@@ -44,35 +45,11 @@ const RETRY_AFTER_MS = 7 * 86_400_000;
 
 export { STYLE_PROFILE_MAX };
 
-const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi;
-const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
-const PHONE = /\+?\d[\d\s().-]{7,}\d/g;
-
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 
-/**
- * Just what the user wrote in one sent email, or null when that is too little to learn from.
- * Cuts at the first quoted reply, forward or signature, drops "> " lines, and blanks out
- * addresses, links and phone numbers (contact detail, not style).
- */
+/** Just what the user wrote in one sent email (`ownText`), or null when that is too little to learn from. */
 export function cleanSentBody(body: string): string | null {
-  let t = `\n${body.replace(/\r\n?/g, "\n")}`;
-  t = t.split(/\n[ \t]*On [^\n]{4,240}\n?[^\n]{0,120}wrote:[ \t]*\n/)[0]!;
-  t = t.split(/\n-{2,}[ \t]*(?:Original|Forwarded) Message[ \t]*-{2,}/i)[0]!;
-  t = t.split(/\nFrom: [^\n]+\n(?:Sent|Date): /)[0]!;
-  t = t.split(/\n-- ?\n/)[0]!;
-  t = t.split(/\nSent from my /)[0]!;
-  t = t
-    .split("\n")
-    .filter((line) => !/^\s*>/.test(line))
-    .join("\n")
-    .replace(EMAIL, " ")
-    .replace(URL, " ")
-    .replace(PHONE, " ")
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const t = ownText(body);
   if (words(t) < MIN_WORDS) return null;
   return Array.from(t).slice(0, SAMPLE_CHARS).join("").trim();
 }
@@ -170,7 +147,7 @@ export async function buildStyleProfile(userId: string): Promise<StyleProfileRes
   const stamp = async (profile?: string) =>
     db
       .update(userSettings)
-      .set({ writingStyleProfileUpdatedAt: new Date(), ...(profile !== undefined ? { writingStyleProfile: profile } : {}) })
+      .set({ writingStyleProfileUpdatedAt: new Date(), ...(profile !== undefined ? { writingStyleProfile: profile, writingStyleProfileAuto: true } : {}) })
       .where(eq(userSettings.userId, userId));
   if (samples.length < SAMPLE_MIN) {
     await stamp();

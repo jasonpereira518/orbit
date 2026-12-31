@@ -8,9 +8,10 @@
 import "./smoke/_env";
 
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { calendarEvents, calendarSources, meetingSessions, type MeetingDigest } from "../src/db/schema";
+import { calendarEvents, calendarSources, meetingSessions, meetingTranscriptSegments, type MeetingDigest } from "../src/db/schema";
 import {
   analyzeMeetingTranscript,
   formatTranscriptSegment,
@@ -288,14 +289,16 @@ async function main() {
   });
   await db.insert(calendarEvents).values(ended("just-ended", 20));
   // Calendar sync logs the meeting itself: that must not count as a note.
-  await db.insert(interactions).values({
-    userId: USER,
-    contactId: ada.id,
-    interactionType: "meeting",
-    interactionDate: new Date(now - 50 * 60_000),
-    source: "google_calendar",
-  });
-  check("a meeting that just ended with no note is offered", (await lastUnloggedMeeting(USER, new Date(now)))?.title === "just-ended");
+  for (const source of ["google_calendar", "microsoft_calendar", "apple_calendar", "calendar_sync"]) {
+    await db.insert(interactions).values({
+      userId: USER,
+      contactId: ada.id,
+      interactionType: "meeting",
+      interactionDate: new Date(now - 50 * 60_000),
+      source,
+    });
+    check(`a meeting that just ended with no note is offered (${source})`, (await lastUnloggedMeeting(USER, new Date(now)))?.title === "just-ended");
+  }
   await db.insert(meetingSessions).values({ userId: USER, title: "x", status: "analyzed", calendarEventKey: "just-ended" });
   check("…not once it was recorded", (await lastUnloggedMeeting(USER, new Date(now))) === null);
   await db.insert(calendarEvents).values(ended("noted", 10));
@@ -303,6 +306,67 @@ async function main() {
   check("…nor once a note was written", (await lastUnloggedMeeting(USER, new Date(now))) === null);
   await db.insert(calendarEvents).values(ended("long-ago", 5 * 60));
   check("a meeting hours ago is not a question any more", (await lastUnloggedMeeting(USER, new Date(now))) === null);
+
+  // --- the page: which event a recording is tied to, and who its recap goes to ---------------
+  // The setup card has just read the calendar, so the actions hold those events in memory too.
+  const ME = "demo-user";
+  delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  delete process.env.CLERK_SECRET_KEY;
+  Object.assign(process.env, { ORBIT_DEMO_DATA: "off", NODE_ENV: "development" });
+  const load = createRequire(__filename);
+  for (const [id, name] of [["next/server", "after"], ["next/cache", "revalidatePath"]] as const) {
+    Object.defineProperty(load(id), name, { value: () => {}, configurable: true, writable: true });
+  }
+  const actions = await import("../src/actions/meetings");
+  const forget = async () => {
+    await db.delete(calendarSources).where(eq(calendarSources.userId, ME));
+    await db.delete(meetingSessions).where(eq(meetingSessions.userId, ME));
+  };
+  await forget();
+  const [mine] = await db.insert(calendarSources).values({ userId: ME, provider: "microsoft", connectionId: randomUUID(), calendarId: "primary" }).returning();
+  const on = (key: string, title: string, from: number, to: number, guests: [string, string][]) => ({
+    userId: ME, sourceId: mine.id, providerEventId: key, title,
+    startAt: new Date(now + from * 60_000), endAt: new Date(now + to * 60_000),
+    conferenceUrl: `https://meet.example.com/${key}`, conferenceKind: "meet" as const,
+    attendees: guests.map(([name, email]) => ({ name, email, contactId: null })), attendeeCount: guests.length,
+  });
+  await db.insert(calendarEvents).values([
+    on("standup", "Standup", -70, -37, [["Omar Haddad", "omar@x.example"]]),
+    on("design", "Design review", 5, 35, [["Lena Fischer", "lena@x.example"]]),
+    on("budget", "Budget call", 8, 38, [["Priya Raman", "priya@x.example"], ["Sam Ortiz", "sam@x.example"]]),
+  ]);
+  const read = await actions.getMeetingCandidates();
+  check("control: the setup card reads all three", read.ok && read.events.length === 3, JSON.stringify(read));
+  const record = async (minutes: number, title: string | null) => {
+    const [s] = await db.insert(meetingSessions).values({ userId: ME, title, status: "ended", startedAt: new Date(now + minutes * 60_000), durationMs: 60_000, digest: digest([], []), attendees: [] }).returning();
+    await db.insert(meetingTranscriptSegments).values({ sessionId: s.id, userId: ME, seq: 0, startMs: 0, endMs: 5_000, speaker: "1", engine: "deepgram", text: "Hello, let's start." });
+    const done = await actions.analyzeMeetingSession(s.id);
+    const [after] = await db.select().from(meetingSessions).where(eq(meetingSessions.id, s.id));
+    return `${done.ok ? "" : `${done.error}: `}${after?.calendarEventKey ?? "none"}, ${done.ok ? done.analysis.hints.seedPeople?.map((p) => p.name).join(" and ") || "nobody" : ""}`;
+  };
+  const tied = async (label: string, want: string, minutes: number, title: string | null) => {
+    const got = await record(minutes, title);
+    check(label, got === want, `${got}, wanted ${want}`);
+  };
+  await tied("a call after a meeting has ended is not that meeting", "none, nobody", -25, null);
+  await tied("two that start together: neither, not the first", "none, nobody", 0, null);
+  await tied("  the title settles it", "budget, Priya Raman and Sam Ortiz", 0, "Budget call");
+  await tied("the same title at another time of day is another call", "none, nobody", -200, "Standup");
+  // The mirror has not caught up: only the setup card has seen these.
+  await db.delete(calendarEvents).where(eq(calendarEvents.userId, ME));
+  await tied("an event only the setup card has read is still found", "standup, Omar Haddad", -50, null);
+  await tied("  by the same rule", "none, nobody", 0, null);
+
+  await db.insert(calendarEvents).values(on("budget", "Budget call", 8, 38, [["Priya Raman", "priya@x.example"], ["Sam Ortiz", "sam@x.example"]]));
+  const [linkedCall] = await db.insert(meetingSessions).values({ userId: ME, title: "Budget call", status: "analyzed", startedAt: new Date(now), digest: digest([], []), calendarEventKey: "budget", attendees: [] }).returning();
+  const goesTo = async () => {
+    const r = await actions.getMeetingRecap(linkedCall.id);
+    return r.ok ? r.recap.to.join() : r.error;
+  };
+  check("a recap goes to the event's guests when none are listed", (await goesTo()) === "priya@x.example,sam@x.example", await goesTo());
+  await actions.saveMeetingDetails(linkedCall.id, { attendees: [{ name: "Priya" }, { name: "Dana Whitlock", email: "dana@x.example" }] });
+  check("the guests put right on the page are who it goes to", (await goesTo()) === "priya@x.example,dana@x.example", await goesTo());
+  await forget();
 
   if (failures) {
     console.error(`\nsmoke-meeting-calendar-context: ${failures} failure(s)`);

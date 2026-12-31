@@ -52,11 +52,12 @@ import {
   type ContactInput,
 } from "@/lib/contact-writes";
 import { createCompanyResolver, type CompanyResolver } from "@/lib/companies";
-import { recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
+import { HELD_FOR_REVIEW, recordDuplicateSuggestions, type DuplicateSuggestionPair } from "@/lib/contact-merge";
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { interactionExternalId } from "@/lib/ingest/external-id";
+import { isOccurrenceUid, seriesUidOf } from "@/lib/recurrence";
 import type { InteractionInsert, ReminderInsert } from "@/lib/import-engine";
 import { reportAndContinue } from "@/lib/report-error";
 import { isNonPersonParticipant } from "@/lib/non-person-participant";
@@ -65,6 +66,11 @@ import { isAdmissibleRecord } from "@/lib/names/classify";
 
 /** One identifiable person on an event. Every field optional — sources differ in what they know. */
 export type NetworkParticipant = {
+  /**
+   * The contact, when the caller has already looked them up as this user's: filed there, never
+   * matched, because two people can share a name. Never take it from an outside request.
+   */
+  contactId?: string;
   email?: string | null;
   name?: string | null;
   linkedinUrl?: string | null;
@@ -72,6 +78,11 @@ export type NetworkParticipant = {
   phone?: string | null;
   company?: string | null;
   title?: string | null;
+  /**
+   * Too little to make a contact of (`EventPerson.knownOnly`). An address goes to the contact who
+   * has it, a name to the one contact with that name; with two such, there is no telling which.
+   */
+  knownOnly?: boolean;
 };
 
 export type NetworkEventType = "meeting" | "email" | "message" | "call";
@@ -98,6 +109,8 @@ export type NetworkEvent = {
    * what lets a synced mailbox feed the "waiting on a reply" queue.
    */
   direction?: "in" | "out" | null;
+  /** Contacts whose history already holds this event, written by Orbit itself: not logged again. */
+  loggedFor?: string[];
 };
 
 export type IngestOptions = {
@@ -213,6 +226,7 @@ function emptyStats(): IngestStats {
  * a second, weaker version of it.
  */
 function participantIdentityKey(p: NetworkParticipant): string | null {
+  if (p.contactId) return `id:${p.contactId}`;
   const linkedin = p.linkedinUrl?.trim().toLowerCase();
   if (linkedin) return `li:${linkedin}`;
   const email = p.email?.trim().toLowerCase();
@@ -388,7 +402,10 @@ export async function ingestEvents(
     company: pair.participant.company ?? null,
     title: pair.participant.title ?? null,
   });
-  const bestByPair = pairs.map((pair) => findDuplicateCandidatesIndexed(ctx.index, probeOf(pair))[0]);
+  const matchesByPair = pairs.map((pair) =>
+    pair.participant.contactId ? [] : findDuplicateCandidatesIndexed(ctx.index, probeOf(pair))
+  );
+  const bestByPair = matchesByPair.map((matches) => matches[0]);
   const nameFolds = bestByPair
     .map((best, i) => ({ best, i }))
     .filter((x) => x.best && !x.best.strong && x.best.confidence >= ctx.options.matchConfidence);
@@ -416,10 +433,16 @@ export async function ingestEvents(
     // the next sync — silently, and with no way back. Both calendar paths now use the default
     // 0.85, which name+company and name+title clear and a bare name does not.
     const heldForReview = vetoed.has(pairIndex);
-    const canFold = best ? best.confidence >= ctx.options.matchConfidence && !heldForReview : false;
+    const { knownOnly, email } = pair.participant;
+    const canFold = knownOnly
+      ? email ? Boolean(best?.strong) : matchesByPair[pairIndex].length === 1
+      : best
+        ? best.confidence >= ctx.options.matchConfidence && !heldForReview
+        : false;
 
-    if (best && canFold) {
-      const contactId = best.contact.id;
+    const contactId = pair.participant.contactId ?? (best && canFold ? best.contact.id : null);
+    if (contactId) {
+      if (pair.event.loggedFor?.includes(contactId)) continue;
       const existing = mergeByContactId.get(contactId);
       if (existing) {
         existing.pairs.push(pair);
@@ -435,7 +458,7 @@ export async function ingestEvents(
       continue;
     }
 
-    if (!ctx.options.createsContacts) {
+    if (!ctx.options.createsContacts || knownOnly) {
       stats.unmatched++;
       continue;
     }
@@ -450,7 +473,7 @@ export async function ingestEvents(
         ? heldForReview
           ? {
               contactId: best.contact.id,
-              reason: `${best.reason} — held for review`,
+              reason: `${best.reason}${HELD_FOR_REVIEW}`,
               // Below the line, or the review queue (which lists only pairs under it) hides it.
               confidence: Math.min(best.confidence, DUPLICATE_MERGE_CONFIDENCE - 0.01),
             }
@@ -574,10 +597,9 @@ export async function ingestEvents(
     // in row order wins.
     const byExternalId = new Map<string, InteractionInsert>();
     for (const row of rows) byExternalId.set(row.externalId as string, row);
-    const deduped = [...byExternalId.values()];
-
     const db = await getDb();
-    const logged = await db
+    const deduped = await withoutBareSeriesTwins(ctx.userId, [...byExternalId.values()]);
+    const logged = deduped.length === 0 ? [] : await db
       .insert(interactions)
       .values(deduped)
       .onConflictDoUpdate({
@@ -645,6 +667,32 @@ export async function ingestEvents(
   }
 
   return stats;
+}
+
+/**
+ * Drop an occurrence that is already logged under its series' bare id, at the same time.
+ *
+ * An .ics feed keeps the bare `cal:<uid>` for a series' first meeting, and Google rows written
+ * before each occurrence had its own id hold their latest one there. Without this, that one
+ * meeting would show up twice. One read, and only when the batch holds an occurrence.
+ */
+async function withoutBareSeriesTwins(userId: string, rows: InteractionInsert[]): Promise<InteractionInsert[]> {
+  const bareIdOf = (row: InteractionInsert) => {
+    const base = (row.externalId as string).slice(0, -(row.contactId.length + 1));
+    return isOccurrenceUid(base) ? interactionExternalId(seriesUidOf(base), row.contactId) : null;
+  };
+  const bareIds = [...new Set(rows.map(bareIdOf).filter((id): id is string => id !== null))];
+  if (bareIds.length === 0) return rows;
+  const db = await getDb();
+  const found = await db.query.interactions.findMany({
+    where: and(eq(interactions.userId, userId), inArray(interactions.externalId, bareIds)),
+    columns: { externalId: true, interactionDate: true },
+  });
+  const loggedAt = new Map(found.map((r) => [r.externalId, r.interactionDate.getTime()]));
+  return rows.filter((row) => {
+    const bareId = bareIdOf(row);
+    return bareId === null || loggedAt.get(bareId) !== (row.interactionDate as Date).getTime();
+  });
 }
 
 /**

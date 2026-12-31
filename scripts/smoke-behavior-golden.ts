@@ -56,7 +56,6 @@ import { GET as V1_FOLLOWUPS } from "../src/app/api/v1/followups/route";
 import { GET as V1_ME } from "../src/app/api/v1/me/route";
 import {
   getContact,
-  getContactFollowUpSendOptions,
   listRelatedContacts,
 } from "../src/actions/contacts";
 import { listRecentMerges } from "../src/actions/duplicates";
@@ -343,7 +342,6 @@ run(async () => {
     ["action: getContact", () => getContact(sarah.id)],
     ["action: listRelatedContacts", () => listRelatedContacts(sarah.id)],
     ["action: listRelatedContacts (missing)", () => listRelatedContacts("00000000-0000-4000-8000-000000000000")],
-    ["action: getContactFollowUpSendOptions", () => getContactFollowUpSendOptions(sarah.id)],
     ["action: listRecentMerges", () => listRecentMerges()],
     ["action: getSettings", () => getSettings()],
     ["action: getIntegrationStatuses", () => getIntegrationStatuses()],
@@ -364,6 +362,7 @@ run(async () => {
     })],
     ["mcp tools/list", () => mcp(writeKey, "tools/list")],
     ["mcp search_contacts", () => tool("search_contacts", { query: "OpenAI", limit: 10 })],
+    // Marcus and David were both introduced by Sarah, so the one the user is closer to is first.
     ["mcp search_contacts (name)", () => tool("search_contacts", { query: "Sarah" })],
     ["mcp get_contact", () => tool("get_contact", { contactId: sarah.id })],
     ["mcp get_contact (missing)", () => tool("get_contact", { contactId: "00000000-0000-4000-8000-000000000000" })],

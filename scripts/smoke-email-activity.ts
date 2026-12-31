@@ -30,7 +30,8 @@ import { join } from "node:path";
 
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { contactIdentities, contacts, gmailConnections, interactions, userSettings } from "../src/db/schema";
+import { contactIdentities, contacts, emailSends, gmailConnections, interactions, outreachCampaigns, outreachMessages, outreachProspects, userSettings } from "../src/db/schema";
+import { outreachInteractionExternalId } from "../src/lib/outreach-types";
 import {
   MAX_EMAIL_PARTICIPANTS,
   emailEventsFrom,
@@ -43,6 +44,7 @@ import {
   buildActivityQuery,
   emailActivitySince,
   markEmailActivitySynced,
+  runMailboxPass,
   syncEmailActivity,
 } from "../src/lib/email-activity-server";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -310,6 +312,68 @@ async function dbChecks() {
   );
   check("and the pass still reports what it saw", second.fetched === 3);
 
+  section("An email Orbit sent is already on the timeline");
+
+  // The outbox logs its own sends under a different external id, so the mailbox pass has to
+  // recognise the message by Gmail's id. Someone only Cc'd was never logged by the outbox.
+  const [raj] = await db.insert(contacts).values({ userId: USER, fullName: "Raj Patel", email: "raj@stripe.com" }).returning();
+  await db.insert(contactIdentities).values({ userId: USER, contactId: raj.id, kind: "email", value: "raj@stripe.com" }).onConflictDoNothing();
+  const [sent] = await db.insert(emailSends).values({
+    userId: USER,
+    provider: "gmail",
+    fromEmail: ME,
+    to: [SARAH],
+    cc: ["raj@stripe.com"],
+    subject: "From Orbit",
+    bodyText: "Hi",
+    contactIds: [sarah.id],
+    origin: "compose",
+    status: "sent",
+    sendAt: new Date(),
+    rfcMessageId: "<orbit-send@orbit.test>",
+    providerMessageId: "o1",
+  }).returning();
+  await db.insert(interactions).values({
+    userId: USER,
+    contactId: sarah.id,
+    interactionType: "email",
+    source: "email_send",
+    externalId: `email-send:${sent.id}:${sarah.id}`,
+    aiSummary: "Emailed: From Orbit",
+  });
+  // A campaign email never goes through the outbox: it is on its own message row.
+  const [campaign] = await db.insert(outreachCampaigns).values({ userId: USER, name: "Spring" }).returning();
+  const [prospect] = await db.insert(outreachProspects).values({ campaignId: campaign.id, externalId: "p1", fullName: "Sarah", contactId: sarah.id }).returning();
+  const [pitch] = await db.insert(outreachMessages).values({ prospectId: prospect.id, channel: "email", subject: "Campaign note", status: "sent", deliveryId: "o3" }).returning();
+  await db.insert(interactions).values({
+    userId: USER,
+    contactId: sarah.id,
+    interactionType: "outreach",
+    source: "outreach:email",
+    externalId: outreachInteractionExternalId(pitch.id),
+    aiSummary: "Outreach sent via email: Campaign note",
+  });
+  const sentByOrbit = [
+    header({ id: "o1", subject: "From Orbit", cc: "Raj <raj@stripe.com>" }),
+    header({ id: "o2", subject: "Typed in Gmail" }),
+    header({ id: "o3", subject: "Campaign note" }),
+  ];
+  const sentDeps = {
+    ...deps,
+    listPage: async () => ({ messages: sentByOrbit.map((m) => ({ id: m.id as string, threadId: "t" })), nextPageToken: null }),
+    fetchHeaders: async () => sentByOrbit as never,
+  };
+  await syncEmailActivity(USER, { selfEmail: ME, since: new Date(Date.now() - 30 * 86_400_000) }, sentDeps as never);
+  const synced = await db.query.interactions.findMany({ where: eq(interactions.userId, USER) });
+  const touches = (contactId: string, subject: string) =>
+    synced.filter((r) => r.contactId === contactId && (r.aiSummary ?? "").includes(subject)).length;
+  check("the recipient the outbox logged is not logged again", touches(sarah.id, "From Orbit") === 1, `${touches(sarah.id, "From Orbit")}`);
+  check("someone who was only copied still is", touches(raj.id, "From Orbit") === 1, `${touches(raj.id, "From Orbit")}`);
+  check("a campaign email already logged is not logged again", touches(sarah.id, "Campaign note") === 1, `${touches(sarah.id, "Campaign note")}`);
+  check("an email typed in Gmail is logged as before", touches(sarah.id, "Typed in Gmail") === 1, `${touches(sarah.id, "Typed in Gmail")}`);
+  await db.delete(emailSends).where(eq(emailSends.userId, USER));
+  await db.delete(outreachCampaigns).where(eq(outreachCampaigns.userId, USER));
+
   section("An empty network short-circuits");
 
   await db.delete(contacts).where(eq(contacts.userId, USER));
@@ -355,7 +419,42 @@ async function dbChecks() {
   check("after a pass, the next one resumes from when that pass started", next.getTime() === passStart.getTime(), `got ${next.toISOString()}`);
   await markEmailActivitySynced(USER, new Date(Date.now() - 400 * day));
   const stale = await emailActivitySince(USER);
+  const stale0 = (await db.query.gmailConnections.findFirst({ where: eq(gmailConnections.userId, USER) }))?.syncCursor?.mailboxSyncedAt;
   check("an idle connection never replays more than the first window", Date.now() - stale.getTime() <= (EMAIL_ACTIVITY_FIRST_SYNC_DAYS * day) + 60_000);
+
+  section("A mailbox with more pages than one pass reads");
+  // Gmail lists newest first, so a watermark moved after five pages skipped the oldest mail for good.
+  const cursorNow = async () =>
+    (await db.query.gmailConnections.findFirst({ where: eq(gmailConnections.userId, USER) }))?.syncCursor ?? {};
+  const asked: Array<string | null> = [];
+  const paged = (pages: number, broken?: string) => ({
+    getAccessToken: async () => "fake",
+    listPage: async (_t: string, o: { pageToken?: string | null }) => {
+      asked.push(o.pageToken ?? null);
+      if (broken && o.pageToken === broken) throw new Error("Gmail 400: invalid page token");
+      const n = Number((o.pageToken ?? "p1").slice(1));
+      return { messages: [], nextPageToken: n < pages ? `p${n + 1}` : null };
+    },
+    fetchHeaders: async () => [],
+  });
+  const idle = await runMailboxPass(USER, ME, paged(1) as never);
+  check("with nobody to match, the watermark stays where it was", !idle.searched && (await cursorNow()).mailboxSyncedAt === stale0, `${stale0}`);
+
+  const [again] = await db.insert(contacts).values({ userId: USER, fullName: "Sarah Chen", email: SARAH }).returning();
+  await db.insert(contactIdentities).values({ userId: USER, contactId: again.id, kind: "email", value: SARAH }).onConflictDoNothing();
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const half = await cursorNow();
+  check("five of seven pages read: the watermark has not moved", half.mailboxSyncedAt === stale0 && asked.length === 5, `${asked.join(",")} ${half.mailboxSyncedAt}`);
+  check("and the place is kept", half.mailboxPage?.pageToken === "p6", JSON.stringify(half.mailboxPage));
+  asked.length = 0;
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const whole = await cursorNow();
+  check("the next pass reads the last two pages", asked.join(",") === "p6,p7", asked.join(","));
+  check("then the watermark moves to when the FIRST pass started", whole.mailboxSyncedAt === half.mailboxPage?.startedAt && !whole.mailboxPage, JSON.stringify(whole));
+
+  await runMailboxPass(USER, ME, paged(7) as never);
+  const failed = await runMailboxPass(USER, ME, paged(7, "p6") as never).then(() => false, () => true);
+  check("a saved place Gmail no longer accepts is dropped, not retried forever", failed && !(await cursorNow()).mailboxPage);
   await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
 
   await db.delete(contacts).where(eq(contacts.userId, USER));

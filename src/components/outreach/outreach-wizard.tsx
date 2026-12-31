@@ -12,8 +12,10 @@ import {
   searchProspects,
   updateCampaign,
 } from "@/actions/outreach";
-import { AudienceFiltersEditor } from "@/components/outreach/audience-filters-editor";
+import { AudienceFiltersEditor, MATCH_FILTERS, type MatchFilter } from "@/components/outreach/audience-filters-editor";
+import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,10 +57,10 @@ const STEPS = ["Audience", "People", "Message"] as const;
 type TrackId = "all" | "tech" | "business" | "alumni";
 
 const TRACKS: { id: TrackId; label: string }[] = [
-  { id: "all", label: "All Goals" },
-  { id: "tech", label: "Tech & Software" },
-  { id: "business", label: "Business & Finance" },
-  { id: "alumni", label: "Alumni & Recruiting" },
+  { id: "all", label: "All goals" },
+  { id: "tech", label: "Tech and software" },
+  { id: "business", label: "Business and finance" },
+  { id: "alumni", label: "Alumni and recruiting" },
 ];
 
 type StudentPreset = {
@@ -208,11 +210,16 @@ const CHANNEL_OPTIONS: { value: OutreachChannel; label: string }[] = [
 ];
 
 const TONE_OPTIONS = [
-  { value: "friendly", label: "Friendly & Respectful" },
-  { value: "professional", label: "Professional & Structured" },
-  { value: "direct", label: "Direct & Short" },
-  { value: "casual", label: "Casual & Warm" },
+  { value: "friendly", label: "Friendly and respectful" },
+  { value: "professional", label: "Professional and structured" },
+  { value: "direct", label: "Direct and short" },
+  { value: "casual", label: "Casual and warm" },
 ];
+
+/** A word the draft fills in for each person. */
+function Filled({ children }: { children: string }) {
+  return <span className="rounded-md bg-primary/10 px-1.5 font-medium text-primary">{children}</span>;
+}
 
 export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?: string }) {
   const router = useRouter();
@@ -224,7 +231,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
   const [filters, setFilters] = useState<AudienceFilters>({});
   const [isLiveScraper, setIsLiveScraper] = useState<boolean | null>(null);
   const [selectedTrack, setSelectedTrack] = useState<TrackId>("all");
-  const [matchPriorityFilter, setMatchPriorityFilter] = useState<"all" | "high" | "strong">("all");
+  const [matchPriorityFilter, setMatchPriorityFilter] = useState<MatchFilter>("all");
   const [selectedProspectIds, setSelectedProspectIds] = useState<Set<string>>(new Set());
   const [messageIntent, setMessageIntent] = useState("");
   const [replyCta, setReplyCta] = useState<OutreachReplyCta>("book_intro");
@@ -305,7 +312,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
     if (!campaignId) return;
     start(async () => {
       try {
-        toast.message("Scanning web and company news for catalysts");
+        toast.message("Searching the web and company news");
         const result = await runCampaignDeepSearchAction(campaignId);
         await loadCampaignData(campaignId);
         toast.success(result.message);
@@ -336,7 +343,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
       try {
         if (!campaignId) {
           const campaign = await createCampaign({
-            name: name.trim() || "Untitled Campaign",
+            name: name.trim() || "Untitled campaign",
             audienceQuery,
             replyCta,
             sequenceSteps: enableSequence ? sequenceSteps : [],
@@ -347,7 +354,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
           setStep(1);
         } else {
           const updated = await updateCampaign(campaignId, {
-            name: name.trim() || "Untitled Campaign",
+            name: name.trim() || "Untitled campaign",
             audienceQuery,
             replyCta,
             sequenceSteps: enableSequence ? sequenceSteps : [],
@@ -372,11 +379,15 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
         });
         const res = await searchProspects(campaignId);
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         const result = res.value;
         setSearchTotal(result.total);
+        if (result.total === 0) {
+          toast.message(result.message ?? "No matching people found");
+          return;
+        }
         setLastSearchSource(result.source);
         await loadCampaignData(campaignId);
         toast.success(`Found ${result.matched} people matching criteria`);
@@ -409,6 +420,8 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
       }
     });
   }
+
+  const example = discoveredProspects[0];
 
   const stepProgress = STEPS.map((_, i) => {
     if (i < step) return 1;
@@ -478,7 +491,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
 
       {/* Step 0: Audience */}
       {step === 0 && (
-        <section className="space-y-5 rounded-3xl border border-border/70 bg-card p-6 shadow-xs">
+        <section className="space-y-5 panel p-6">
           {/* Quick Presets with Goal Tracks */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -512,7 +525,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     key={preset.id}
                     type="button"
                     onClick={() => applyPreset(preset)}
-                    className={`flex flex-col text-left rounded-2xl border p-3 transition-all text-xs ${
+                    className={`flex flex-col text-left rounded-xl border p-3 transition-all text-xs ${
                       isSelected
                         ? "border-primary bg-primary/5 ring-1 ring-primary shadow-xs"
                         : "border-border/60 bg-muted/20 hover:border-border hover:bg-muted/40"
@@ -521,7 +534,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     <div className="flex items-center justify-between w-full mb-1.5">
                       <div className="flex items-center gap-1.5">
                         <Icon className="h-3.5 w-3.5 text-primary" />
-                        <span className="text-3xs font-semibold text-muted-foreground uppercase tracking-wider">
+                        <span className="eyebrow text-3xs text-muted-foreground">
                           {preset.badge}
                         </span>
                       </div>
@@ -568,7 +581,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label id="reply-cta-label" className="text-xs font-medium text-ink">
-                  Goal / Next step
+                  What you want from them
                 </Label>
                 <Select
                   value={replyCta}
@@ -624,17 +637,16 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                   className="rounded-md border-border text-primary h-3.5 w-3.5"
                 />
                 <span className="font-medium text-ink">Enable automated follow-up sequence</span>
-                <span className="text-muted-foreground text-2xs">(2.4x higher reply rates for student outreach)</span>
               </label>
 
               {enableSequence && (
-                <div className="rounded-2xl border border-border/70 bg-muted/20 p-3.5 space-y-2.5">
+                <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-ink flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5 text-primary" />
-                      Sequence Schedule
+                      Follow-up schedule
                     </span>
-                    <span className="text-2xs text-muted-foreground">Auto-pauses on reply</span>
+                    <span className="text-2xs text-muted-foreground">Stops when they reply</span>
                   </div>
 
                   <div className="grid gap-2 sm:grid-cols-3">
@@ -644,7 +656,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                         <span className="font-mono text-3xs text-primary">Day 0</span>
                       </div>
                       <p className="text-2xs text-muted-foreground leading-snug">
-                        Personalized intro tailored to their specific role, company, and catalysts.
+                        An intro written for their role and company.
                       </p>
                     </div>
 
@@ -654,7 +666,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                         <span className="font-mono text-3xs text-primary">+{sequenceSteps[0]?.delayDays || 3} days</span>
                       </div>
                       <p className="text-2xs text-muted-foreground leading-snug">
-                        Gentle check-in referencing your prior note with added conversational context.
+                        A short check-in that refers back to your first note.
                       </p>
                     </div>
 
@@ -664,7 +676,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                         <span className="font-mono text-3xs text-primary">+{sequenceSteps[1]?.delayDays || 7} days</span>
                       </div>
                       <p className="text-2xs text-muted-foreground leading-snug">
-                        Polite wrap-up keeping the door open for future opportunities.
+                        A polite close that keeps the door open.
                       </p>
                     </div>
                   </div>
@@ -677,10 +689,9 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
             <Button
               onClick={handleAudienceNext}
               disabled={pending || !audienceQuery.trim()}
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 text-xs font-medium rounded-full shadow-xs"
             >
-              Next: Find People
-              <ArrowRight className="h-3.5 w-3.5" />
+              Next: find people
+              <ArrowRight aria-hidden />
             </Button>
           </div>
         </section>
@@ -688,14 +699,14 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
 
       {/* Step 1: People */}
       {step === 1 && (
-        <section className="space-y-5 rounded-3xl border border-border/70 bg-card p-6 shadow-xs">
+        <section className="space-y-5 panel p-6">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-3">
             <div>
               <h2 className="text-sm font-semibold text-ink">
-                Find Professionals
+                Find people
               </h2>
               <p className="text-xs text-muted-foreground">
-                Verified public profiles with recent company catalysts and growth signals
+                Public profiles, with recent company news where there is any
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -705,19 +716,17 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                 onClick={handleDeepSearch}
                 disabled={pending || !campaignId}
                 size="sm"
-                className="gap-1.5 h-8 px-3 text-xs rounded-full shadow-2xs"
               >
-                <Compass className="h-3 w-3 text-primary" />
-                {pending ? "Scanning..." : "Deep Search (Web & News)"}
+                <Compass className="text-primary" aria-hidden />
+                {pending ? "Searching…" : "Search web and news"}
               </Button>
               <Button
                 onClick={handleSearch}
                 disabled={pending}
                 size="sm"
-                className="gap-1.5 h-8 px-4 text-xs rounded-full shadow-2xs"
               >
-                <Search className="h-3 w-3" />
-                {pending ? "Searching..." : "Search People"}
+                <Search aria-hidden />
+                {pending ? "Searching…" : "Search people"}
               </Button>
             </div>
           </div>
@@ -725,7 +734,11 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
           <AudienceFiltersEditor
             filters={filters}
             onChange={setFilters}
-            showDemoWarning={isLiveScraper === false}
+            notice={
+              isLiveScraper === false
+                ? "Bright Data isn’t connected, so this search uses AI web research, which finds fewer people. Connect Bright Data in Settings to search LinkedIn."
+                : undefined
+            }
           />
 
           {/* People Found Preview */}
@@ -734,7 +747,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="font-semibold text-ink">
-                    {discoveredProspects.length} People Found
+                    {discoveredProspects.length} {discoveredProspects.length === 1 ? "person" : "people"} found
                   </span>
                   <span className="text-muted-foreground">·</span>
                   <button
@@ -742,13 +755,13 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     onClick={toggleSelectAllProspects}
                     className="text-primary hover:underline font-medium text-xs"
                   >
-                    {selectedProspectIds.size === filteredProspects.length ? "Deselect All" : "Select All"} ({selectedProspectIds.size} included)
+                    {selectedProspectIds.size === filteredProspects.length ? "Deselect all" : "Select all"} ({selectedProspectIds.size} included)
                   </button>
                   {lastSearchSource && (
                     <>
                       <span className="text-muted-foreground">·</span>
                       <span className="text-muted-foreground capitalize">
-                        Engine: {lastSearchSource.replaceAll("_", " ")}
+                        Source: {lastSearchSource.replaceAll("_", " ")}
                       </span>
                     </>
                   )}
@@ -756,39 +769,21 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
 
                 {/* Match Filter Pills */}
                 <div className="flex items-center gap-1 rounded-full border border-border/60 bg-muted/30 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setMatchPriorityFilter("all")}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
-                      matchPriorityFilter === "all"
-                        ? "bg-primary text-primary-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-ink"
-                    }`}
-                  >
-                    All
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMatchPriorityFilter("strong")}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
-                      matchPriorityFilter === "strong"
-                        ? "bg-primary text-primary-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-ink"
-                    }`}
-                  >
-                    Strong (60%+)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMatchPriorityFilter("high")}
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
-                      matchPriorityFilter === "high"
-                        ? "bg-primary text-primary-foreground shadow-2xs"
-                        : "text-muted-foreground hover:text-ink"
-                    }`}
-                  >
-                    High (80%+)
-                  </button>
+                  {MATCH_FILTERS.map(({ value, label }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={matchPriorityFilter === value}
+                      onClick={() => setMatchPriorityFilter(value)}
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+                        matchPriorityFilter === value
+                          ? "bg-primary text-primary-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-ink"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -824,47 +819,32 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                             aria-label={`Include ${prospect.fullName}`}
                             className="mt-1 h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary shrink-0"
                           />
-                          <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-border/60 bg-muted">
-                            {avatarUrl ? (
-                              <img
-                                src={avatarUrl}
-                                alt={prospect.fullName}
-                                className="h-full w-full object-cover"
-                                onError={(e) => {
-                                  (e.target as HTMLElement).style.display = "none";
-                                }}
-                              />
-                            ) : (
-                              <div className="h-full w-full flex items-center justify-center font-semibold text-xs text-muted-foreground">
-                                {prospect.fullName.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                          </div>
+                          <ContactAvatar fullName={prospect.fullName} profileImageUrl={avatarUrl} className="shrink-0" />
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1.5">
                               <span className="font-semibold text-ink truncate text-sm">{prospect.fullName}</span>
                               {score !== null && (
                                 <span
-                                  title={reasons.join(" • ") || "Match score"}
+                                  title={reasons.join(" · ") || "Match score"}
                                   className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums border ${
                                     score >= 80
-                                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                      ? "border-success/30 bg-success/10 text-success"
                                       : score >= 60
-                                      ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                                      ? "border-primary/30 bg-primary/10 text-primary"
                                       : "border-border/60 bg-muted/40 text-muted-foreground"
                                   }`}
                                 >
-                                  <Sparkles className="h-2.5 w-2.5 inline mr-1 text-emerald-500" />
-                                  {score}% Match
+                                  <Sparkles className="h-2.5 w-2.5 inline mr-1" />
+                                  {score}% match
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-ink/80 font-medium truncate mt-0.5">
-                              {prospect.title || "Target Role"}
-                            </p>
+                            {prospect.title && (
+                              <p className="text-xs text-ink/80 font-medium truncate mt-0.5">{prospect.title}</p>
+                            )}
                             <p className="text-2xs text-muted-foreground truncate">
-                              <span className="font-medium text-ink">{prospect.company || "Target Company"}</span>
+                              <span className="font-medium text-ink">{prospect.company || "Company not known"}</span>
                               {prospect.location && (
                                 <>
                                   <span className="mx-1 text-border">·</span>
@@ -891,7 +871,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                               </span>
                             )}
                             {education && (
-                              <span className="rounded-full border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-3xs font-medium text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1">
+                              <span className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-3xs font-medium text-muted-foreground inline-flex items-center gap-1">
                                 <GraduationCap className="h-2.5 w-2.5 shrink-0" />
                                 <span className="truncate">{education}</span>
                               </span>
@@ -906,8 +886,8 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
 
                         {/* Recent News Catalyst */}
                         {news && (
-                          <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-2.5 py-1.5 text-2xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
-                            <TrendingUp className="h-3 w-3 text-emerald-500 shrink-0" />
+                          <div className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1.5 text-2xs font-medium text-muted-foreground flex items-center gap-1.5">
+                            <TrendingUp className="h-3 w-3 shrink-0" />
                             <span className="truncate">{news}</span>
                           </div>
                         )}
@@ -919,7 +899,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                           {prospect.email ? (
                             <span className="text-ink font-mono text-3xs">{prospect.email}</span>
                           ) : (
-                            <span>Verified public profile</span>
+                            <span>Public profile</span>
                           )}
                         </span>
                         {prospect.linkedinUrl && (
@@ -940,9 +920,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-border/70 p-6 text-center text-xs text-muted-foreground">
-              Click &quot;Search People&quot; to preview matching professionals
-            </div>
+            <EmptyState art="telescope" artSize={48} description="Choose Search people to see who matches." />
           )}
 
           <div className="flex justify-between items-center pt-3 border-t border-border/40">
@@ -950,19 +928,16 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               variant="outline"
               onClick={() => setStep(0)}
               disabled={pending}
-              size="sm"
-              className="gap-1.5 h-9 px-4 text-xs rounded-full"
             >
-              <ArrowLeft className="h-3 w-3" />
+              <ArrowLeft aria-hidden />
               Back
             </Button>
             <Button
               onClick={() => setStep(2)}
               disabled={pending}
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 text-xs font-medium rounded-full shadow-xs"
             >
-              Next: Draft Message ({selectedProspectIds.size})
-              <ArrowRight className="h-3.5 w-3.5" />
+              Next: write the message ({selectedProspectIds.size})
+              <ArrowRight aria-hidden />
             </Button>
           </div>
         </section>
@@ -970,20 +945,20 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
 
       {/* Step 2: Message */}
       {step === 2 && (
-        <section className="space-y-5 rounded-3xl border border-border/70 bg-card p-6 shadow-xs">
+        <section className="space-y-5 panel p-6">
           <div className="border-b border-border/40 pb-2.5">
             <h2 className="text-sm font-semibold text-ink">
-              Message Strategy
+              Your message
             </h2>
             <p className="text-xs text-muted-foreground">
-              AI writes a personalized note for each person
+              Orbit writes a note to each person from this
             </p>
           </div>
 
           <div className="space-y-3.5">
             <div className="space-y-1">
               <Label htmlFor="intent" className="text-xs font-medium text-ink">
-                What do you want to ask? (Message intent)
+                What do you want to ask?
               </Label>
               <Textarea
                 id="intent"
@@ -1048,7 +1023,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
             <div className="space-y-2 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <Label htmlFor="seed" className="text-xs font-medium text-ink">
-                  Template Outline / Starter Prompts
+                  Outline (optional)
                 </Label>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -1060,7 +1035,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     }
                     className="rounded-full bg-muted/60 px-2.5 py-0.5 text-2xs text-foreground hover:bg-muted font-medium transition-colors"
                   >
-                    Coffee Chat
+                    Coffee chat
                   </button>
                   <button
                     type="button"
@@ -1071,7 +1046,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     }
                     className="rounded-full bg-muted/60 px-2.5 py-0.5 text-2xs text-foreground hover:bg-muted font-medium transition-colors"
                   >
-                    Internship Advice
+                    Internship advice
                   </button>
                   <button
                     type="button"
@@ -1082,7 +1057,7 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                     }
                     className="rounded-full bg-muted/60 px-2.5 py-0.5 text-2xs text-foreground hover:bg-muted font-medium transition-colors"
                   >
-                    Alumni Connect
+                    Alumni connection
                   </button>
                 </div>
               </div>
@@ -1092,19 +1067,19 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
                 value={templateSeed}
                 onChange={(e) => setTemplateSeed(e.target.value)}
                 rows={2}
-                placeholder="Leave blank for automatic draft, or provide a template outline..."
+                placeholder="Leave blank and Orbit writes it, or give an outline…"
                 className="text-xs rounded-xl"
               />
 
               {/* Variable Tokens Toolbar */}
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <span className="text-2xs text-muted-foreground mr-1">Insert tokens:</span>
+                <span className="text-2xs text-muted-foreground mr-1">Insert:</span>
                 {[
-                  { token: "{{name}}", label: "First Name" },
+                  { token: "{{name}}", label: "First name" },
                   { token: "{{company}}", label: "Company" },
-                  { token: "{{title}}", label: "Job Title" },
-                  { token: "{{newsContext}}", label: "News Catalyst" },
-                  { token: "{{matchReason}}", label: "Match Reason" },
+                  { token: "{{title}}", label: "Job title" },
+                  { token: "{{newsContext}}", label: "Recent news" },
+                  { token: "{{matchReason}}", label: "Match reason" },
                 ].map((v) => (
                   <button
                     key={v.token}
@@ -1119,35 +1094,24 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               </div>
             </div>
 
-            {/* Live AI Personalization Preview */}
-            <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-4 text-xs space-y-2">
+            {/* An example of what a draft opens with. An unknown role or company reads as a blank to fill. */}
+            <div className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-4 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-ink flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  Live Draft Personalization Preview
+                <span className="flex items-center gap-1.5 font-semibold text-ink">
+                  <Sparkles className="size-3.5 text-primary" aria-hidden />
+                  Example draft
                 </span>
-                <span className="text-2xs text-muted-foreground">
-                  Simulated for {discoveredProspects[0] ? discoveredProspects[0].fullName : "First candidate"}
-                </span>
+                {example && <span className="text-2xs text-muted-foreground">For {example.fullName}</span>}
               </div>
-              <p className="text-2xs text-muted-foreground leading-relaxed">
-                Subject: <span className="font-medium text-ink">Quick question about {discoveredProspects[0]?.company || "team"} engineering, {discoveredProspects[0] ? discoveredProspects[0].fullName.split(" ")[0] : "there"}</span>
-              </p>
-              <div className="rounded-xl border border-border/60 bg-card p-3 text-[11.5px] text-ink leading-relaxed font-sans space-y-1.5">
+              <div className="space-y-1.5 rounded-xl border border-border/60 bg-card p-3 leading-relaxed text-ink">
                 <p>
-                  Hi <span className="rounded-md bg-primary/10 text-primary px-1.5 py-0.2 font-medium">{discoveredProspects[0] ? discoveredProspects[0].fullName.split(" ")[0] : "Sarah"}</span>,
+                  Hi <Filled>{example?.fullName.split(" ")[0] || "first name"}</Filled>,
                 </p>
                 <p>
-                  I saw your work as <span className="rounded-md bg-primary/10 text-primary px-1.5 py-0.2 font-medium">{discoveredProspects[0]?.title || "VP of Engineering"}</span> at <span className="rounded-md bg-primary/10 text-primary px-1.5 py-0.2 font-medium">{discoveredProspects[0]?.company || "Capital One"}</span>
-                  {Boolean((discoveredProspects[0]?.enrichment as Record<string, unknown> | null)?.newsContext) ? (
-                    <> (congratulations on the recent <span className="rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.2 font-medium">{String((discoveredProspects[0]?.enrichment as Record<string, unknown>).newsContext)}</span>!)</>
-                  ) : (
-                    <> and have been closely following the team&apos;s developments.</>
-                  )}
+                  I saw your work as <Filled>{example?.title || "their role"}</Filled> at{" "}
+                  <Filled>{example?.company || "their company"}</Filled>.
                 </p>
-                <p>
-                  {messageIntent.trim() || "If your schedule permits, I'd love to ask 2-3 brief questions about your team culture over a quick 15-minute coffee chat."}
-                </p>
+                <p>{messageIntent.trim() || "Your ask goes here."}</p>
               </div>
             </div>
           </div>
@@ -1157,19 +1121,16 @@ export function OutreachWizard({ campaignId: initialCampaignId }: { campaignId?:
               variant="outline"
               onClick={() => setStep(1)}
               disabled={pending}
-              size="sm"
-              className="gap-1.5 h-9 px-4 text-xs rounded-full"
             >
-              <ArrowLeft className="h-3 w-3" />
+              <ArrowLeft aria-hidden />
               Back
             </Button>
             <Button
               onClick={handleMessageNext}
               disabled={pending || !messageIntent.trim()}
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-9 px-5 text-xs font-medium rounded-full shadow-xs"
             >
-              {pending ? "Writing Drafts..." : "Generate Drafts & Open Campaign"}
-              <Sparkles className="h-3.5 w-3.5" />
+              {pending ? "Writing drafts…" : "Write drafts"}
+              <Sparkles aria-hidden />
             </Button>
           </div>
         </section>

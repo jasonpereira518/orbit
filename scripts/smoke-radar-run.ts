@@ -20,6 +20,7 @@ import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   actionItems,
+  aiBatchJobs,
   aiSuggestions,
   contactCareerMoves,
   contactOpportunities,
@@ -61,6 +62,7 @@ import { loadRadarBriefing, loadRunProgress } from "../src/lib/radar/page-data";
 import { applyAutopilot, undoAutopilotForUser } from "../src/lib/radar/autopilot";
 import { draftChannel, draftTodayForRun } from "../src/lib/radar/drafts";
 import { draftIntent } from "../src/lib/radar/types";
+import { applyRadarAnalystBatch, topForAnalyst, type RadarAnalystBatchPayload } from "../src/lib/radar/analyst";
 import { openRadarAi } from "../src/lib/radar/explain";
 import { listPendingRecommendations, loadModelTallies } from "../src/lib/radar/store";
 import { scaleContactRows } from "./lib/scale-fixture";
@@ -393,9 +395,50 @@ run(async () => {
     await claimRadarLease(USER, nextDay);
     await runRadarForUser(USER, { mode: "weekly", trigger: "schedule", now: nextDay, ai: true });
     check("nor does a day passing", sent.length === 0 && reranks.length === 0, `${sent.length + reranks.length} calls`);
+
+    // The provider takes batches: the notes come back later and are matched to their cards by
+    // the dossier's hash. Cards first written by this very run must carry it too.
+    const syncFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (!/:batchGenerateContent/.test(url)) return syncFetch(input, init);
+      return Response.json({ name: `batches/radar-${crypto.randomUUID()}`, metadata: { state: "BATCH_STATE_PENDING" } });
+    }) as typeof fetch;
+    await db.delete(recommendations).where(eq(recommendations.userId, USER));
+    await db.delete(aiBatchJobs).where(eq(aiBatchJobs.userId, USER));
+    await claimRadarLease(USER, NOW);
+    await runRadarForUser(USER, { mode: "weekly", trigger: "schedule", now: NOW, ai: true });
+    const [batch] = await db.select().from(aiBatchJobs).where(and(eq(aiBatchJobs.userId, USER), eq(aiBatchJobs.operation, "radar.analyst")));
+    const asked = batch?.payload as unknown as RadarAnalystBatchPayload | undefined;
+    const fresh = await db.select().from(recommendations).where(and(eq(recommendations.userId, USER), eq(recommendations.status, "pending")));
+    const askedKeys = new Set(asked?.items.map((i) => `${i.contactId}:${i.kind}`));
+    const covered = fresh.filter((r) => askedKeys.has(`${r.contactId}:${r.kind}`));
+    check("a run asks for the notes of cards it is about to write", covered.length > 0, `${fresh.length} cards, ${askedKeys.size} asked`);
+    const applied = asked
+      ? await applyRadarAnalystBatch(
+          USER,
+          asked,
+          [{
+            customId: "analyst",
+            text: JSON.stringify({ items: covered.map((r) => ({ contactId: r.contactId, kind: r.kind, delta: 0, why: "Worth a message now.", opener: "Good to see you." })) }),
+            error: null,
+            usage: { inputTokens: 1, outputTokens: 1 },
+          }],
+          NOW
+        )
+      : 0;
+    check("and every one of them gets its note", applied === covered.length, `${applied} of ${covered.length}`);
+    await db.delete(aiBatchJobs).where(eq(aiBatchJobs.userId, USER));
     globalThis.fetch = realFetch;
     await db.update(userSettings).set({ geminiApiKeyEncrypted: null }).where(eq(userSettings.userId, USER));
     await db.update(recommendations).set({ aiNote: null }).where(eq(recommendations.userId, USER));
+  }
+
+  console.log("\nwhich cards the analyst reads");
+  {
+    const many = Array.from({ length: 30 }, (_, i) => ({ contactId: `c${String(i).padStart(2, "0")}`, kind: "reach_out" as const, score: i }));
+    const top = topForAnalyst(many);
+    check("the best sixteen, not the first sixteen", top.length === 16 && top.every((p) => p.score >= 14), top.map((p) => p.score).join(","));
   }
 
   console.log("\nstatements do not grow with the network");
@@ -732,7 +775,7 @@ run(async () => {
       // As above: an embedding request is background indexing, not a draft.
       if (!/:(stream)?generateContent/i.test(url)) return Response.json({ embedding: { values: [] }, embeddings: [] });
       draftCalls.push(typeof init?.body === "string" ? init.body : "");
-      const reply = JSON.stringify({ body: "Hi Dee, it has been a while. Coffee next week? My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123" });
+      const reply = JSON.stringify({ subject: "Coffee? sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123", body: "Hi Dee, it has been a while. Coffee next week? My key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123" });
       return Response.json({
         candidates: [{ content: { role: "model", parts: [{ text: reply }] }, finishReason: "STOP" }],
         usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
@@ -755,6 +798,7 @@ run(async () => {
     check("and LinkedIn when there is not",
       draftChannel({ reasons: [{ code: "dormant", label: "A while", points: 30 }], hasEmail: false }) === "linkedin");
     check("a secret in the reply never reaches the card", !(withDraft?.draft?.body ?? "").includes("sk-ant-api03"));
+    check("a LinkedIn draft stores no subject", withDraft?.draft !== undefined && withDraft.draft !== null && !("subject" in withDraft.draft));
     check("the draft is tied to the card's facts", withDraft?.draft?.inputsHash === "draft-h1");
     // Drafts now cover the week's whole plan (Today first), so a second pass may draft cards the
     // first pass's limit left out; what it may never do is redraft one whose facts are unchanged.
@@ -768,6 +812,16 @@ run(async () => {
     check("the page gets the draft", pageRows.find((r) => r.id === draftCard.id)?.draft?.body.startsWith("Hi Dee") === true);
     await db.update(recommendations).set({ inputsHash: "draft-h2" }).where(eq(recommendations.id, draftCard.id));
     check("and drops it once the facts move", (await listPendingRecommendations(USER, 50)).find((r) => r.id === draftCard.id)?.draft === null);
+    // Away from LinkedIn, Dee has an address: an email draft keeps its subject, scrubbed like the body.
+    await db
+      .update(recommendations)
+      .set({ inputsHash: "draft-h3", reasons: [{ code: "dormant", label: "A while", points: 60 }] })
+      .where(eq(recommendations.id, draftCard.id));
+    await draftTodayForRun(USER, access!, { deadline: Date.now() + 30_000 });
+    const [emailed] = await db.select({ draft: recommendations.draft }).from(recommendations).where(eq(recommendations.id, draftCard.id));
+    check("an email draft stores its subject",
+      emailed?.draft?.channel === "email" && emailed.draft.subject?.startsWith("Coffee?") === true, JSON.stringify(emailed?.draft));
+    check("a secret in the subject never reaches the card", !(emailed?.draft?.subject ?? "").includes("sk-ant-api03"));
     const bell = await loadNotificationPanel(USER, new Date(), { withAlerts: false, radar: true });
     check("the bell counts drafts ready", typeof bell.radar?.drafts === "number");
     globalThis.fetch = realFetch;

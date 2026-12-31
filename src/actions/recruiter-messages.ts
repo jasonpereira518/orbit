@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db";
 import {
+  emailSends,
   recruiterMessages,
   recruiters,
   userGoals,
@@ -31,6 +32,19 @@ import { sleep } from "@/lib/async";
 
 /** Spacing between sends in a batch, so an approved batch trickles rather than bursts. */
 const SEND_SPACING_MS = 1200;
+
+/**
+ * Not sent yet. A send that failed is still the person's draft: theirs to read, fix, resend or
+ * discard. One the outbox is still trying is not: editing or discarding it would not stop the mail.
+ */
+const isOpenDraft = and(
+  inArray(recruiterMessages.status, ["draft", "failed"]),
+  sql`NOT EXISTS (
+    SELECT 1 FROM ${emailSends} WHERE ${emailSends.userId} = ${recruiterMessages.userId}
+      AND ${emailSends.origin} = 'recruiter' AND ${emailSends.originRef} = ${recruiterMessages.id}::text
+      AND ${emailSends.status} IN ('queued', 'sending')
+  )`
+);
 
 function toDraft(
   row: RecruiterMessage,
@@ -197,7 +211,7 @@ export async function listRecruiterDrafts(): Promise<RecruiterDraft[]> {
     .where(
       and(
         eq(recruiterMessages.userId, userId),
-        eq(recruiterMessages.status, "draft")
+        isOpenDraft
       )
     )
     .orderBy(asc(recruiterMessages.createdAt));
@@ -227,7 +241,7 @@ export async function updateRecruiterDraft(
       and(
         eq(recruiterMessages.id, id),
         eq(recruiterMessages.userId, userId),
-        eq(recruiterMessages.status, "draft")
+        isOpenDraft
       )
     );
   revalidatePath("/recruiters/compose");
@@ -242,7 +256,7 @@ export async function discardRecruiterDrafts(ids: string[]) {
     .where(
       and(
         eq(recruiterMessages.userId, userId),
-        eq(recruiterMessages.status, "draft"),
+        isOpenDraft,
         inArray(recruiterMessages.id, ids)
       )
     );
@@ -290,7 +304,7 @@ export async function sendRecruiterDrafts(
         .where(
           and(
             eq(recruiterMessages.userId, userId),
-            eq(recruiterMessages.status, "draft"),
+            isOpenDraft,
             inArray(recruiterMessages.id, unique)
           )
         )
@@ -328,7 +342,7 @@ export async function sendRecruiterDrafts(
       .where(
         and(
           eq(recruiterMessages.userId, userId),
-          eq(recruiterMessages.status, "draft"),
+          isOpenDraft,
           inArray(recruiterMessages.id, unique)
         )
       )
@@ -364,8 +378,17 @@ export async function sendRecruiterDrafts(
         provider: "gmail",
       });
       if (!queued.ok) {
-        failed.push({ id: row.message.id, recruiterName: row.recruiter.fullName, error: queued.message });
+        // A send that may have arrived keeps its key: say that again, not "already on its way".
+        const error = (queued.reason === "duplicate" && row.message.errorMessage) || queued.message;
+        failed.push({ id: row.message.id, recruiterName: row.recruiter.fullName, error });
         continue;
+      }
+      // Queued again, so the last attempt's error is no longer how it stands.
+      if (row.message.status === "failed") {
+        await db
+          .update(recruiterMessages)
+          .set({ status: "draft", errorMessage: null, updatedAt: new Date() })
+          .where(and(eq(recruiterMessages.id, row.message.id), eq(recruiterMessages.status, "failed")));
       }
       // Sent inline, one at a time, so the page can say what happened to each; the outbox
       // records the outcome on the draft row (`origin-hooks/recruiter.ts`).
@@ -377,6 +400,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `Gmail is slow — Orbit will keep trying to send to ${row.recruiter.fullName}.`,
+          retrying: true,
         });
       } else {
         failed.push({

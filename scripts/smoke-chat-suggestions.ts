@@ -26,7 +26,7 @@ import {
   suggestionsAreGeneric,
   type SuggestionSignals,
 } from "../src/lib/chat-suggestions";
-import { isRosterMatchableOrg } from "../src/lib/chat-roster-match";
+import { isRosterMatchableOrg, normalizeQuestionForOrgs, questionMentionsOrg } from "../src/lib/chat-roster-match";
 import { foldSchoolNames, looksLikeAcronym, schoolAcronym } from "../src/lib/school-name";
 import { interactionTypeNoun } from "../src/lib/interaction-types";
 
@@ -225,6 +225,21 @@ check(
   "an acronym with nothing to expand into keeps its own name",
   foldSchoolNames(["MIT"]).get("MIT") === "MIT",
 );
+const alike = [
+  "Cornell University", "Columbia University", "University of Michigan", "University of Minnesota",
+  "University of Southern California", "University of South Carolina", "USC",
+];
+const apart = foldSchoolNames(alike);
+check("schools that only share their initials stay apart", alike.every((name) => apart.get(name) === name), JSON.stringify([...apart]));
+const near = ["Northwest University", "Northwestern University", "Concord University", "Concordia University"];
+check("  nor does one that only begins like the other", near.every((name) => foldSchoolNames(near).get(name) === name), JSON.stringify([...foldSchoolNames(near)]));
+for (const same of [
+  ["University of Michigan", "U of Michigan", "UM"],
+  ["Massachusetts Institute of Technology", "Massachussetts Institute of Technology", "MIT"],
+  ["Washington University in St. Louis", "Washington University in Saint Louis"],
+]) check(`${same[1]} is ${same[0]}`, new Set(foldSchoolNames(same).values()).size === 1, JSON.stringify([...foldSchoolNames(same)]));
+const spelled = foldSchoolNames(["Massachusetts Institute of Technology", "Massachusetts Inst. of Tech", "MIT"]);
+check("and two spellings of one still fold", new Set(spelled.values()).size === 1, JSON.stringify([...spelled]));
 check(
   "every input gets an entry, so callers can look up unconditionally",
   ["MIT", "Yale"].every((n) => folded.has(n)),
@@ -672,6 +687,20 @@ for (const bad of ["null", "N/A", "Self employed", "AB"]) {
     suggestionsAreGeneric(junk) && !isRosterMatchableOrg(bad),
     JSON.stringify(texts(junk)),
   );
+}
+
+for (const [question, company, named] of [
+  ["List everyone I know at Stripe.", "Stripe", true],
+  ["Who do I know at Stripe? Or Ramp.", "Ramp", true],
+  ["Who do I know at Nestle?", "Nestlé", true],
+  ["Who do I know at Nestlé?", "Nestle", true],
+  ["Who do I know at Booking.com?", "Booking.com", true],
+  ["Who do I know at Booking.com.", "Booking.com", true],
+  ["Anyone at Acme Inc.", "Acme Inc.", true],
+  ["Anyone at J.P. Morgan?", "J.P. Morgan", true],
+  ["Who do I know at Stripes.", "Stripe", false],
+] as const) {
+  check(`"${question}" ${named ? "names" : "does not name"} ${company}`, questionMentionsOrg(normalizeQuestionForOrgs(question), company) === named);
 }
 
 const oneName = buildChatSuggestions(

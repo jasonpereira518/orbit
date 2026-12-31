@@ -36,7 +36,7 @@ export function ThemePalettePicker({
 
   function applyColor(hex: string) {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) {
-      toast.error("Please enter a valid 6-character hex code (e.g. #6366f1)");
+      toast.error("That color code doesn’t look right — use six letters or numbers, like #6366f1");
       return;
     }
     const cleanHex = hex.toLowerCase();
@@ -70,7 +70,7 @@ export function ThemePalettePicker({
       </Button>
 
       {open && (
-        <div className="absolute right-0 top-9 z-30 w-64 space-y-3 rounded-2xl border border-border bg-card p-4 shadow-xl backdrop-blur-md">
+        <div className="absolute right-0 top-9 z-30 w-64 space-y-3 panel p-4 shadow-xl backdrop-blur-md">
           <div className="flex items-center justify-between">
             <h4 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               <Palette className="size-3.5 text-primary" />

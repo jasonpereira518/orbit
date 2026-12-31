@@ -15,6 +15,7 @@ import { and, count, eq, inArray, sql, lte, type AnyColumn, type SQL } from "dri
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { getDb, rowsOf } from "@/db";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 import { notTourExample } from "@/lib/onboarding-examples/sql";
 import {
   buildMemoryChunks,
@@ -57,15 +58,18 @@ import {
   type CompanyResolver,
 } from "@/lib/companies";
 import { isMetContext } from "@/lib/met-context";
+import { countsAsTouch, hasHappened } from "@/lib/interaction-provenance";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { markCohortDirty, rescoreContact } from "@/lib/closeness-materialize";
-import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact } from "@/lib/contact-identity";
+import { claimIdentities, claimIdentitiesBulk, syncIdentitiesForContact, withoutOthersPhone } from "@/lib/contact-identity";
 import { identityKeysFor } from "@/lib/duplicates";
 import { normalizeBlueskyHandle, normalizeMastodonAcct } from "@/lib/social-handles";
 import {
   rebuildContactEmbedding,
   rebuildContactEmbeddingsBatch,
 } from "@/lib/search";
+import { reportAndContinue } from "@/lib/report-error";
+import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import {
   cleanContactFreeText,
   normalizeContactInput,
@@ -283,9 +287,8 @@ export type ContactInput = {
    */
   firstInteractionAt?: string | Date | null;
   /**
-   * Merge-only widening input for `last_interaction_at` — there is no create-time
-   * equivalent (`contactInsertValues` derives `last_interaction_at` from `dateMet` on
-   * create; see its comment). `bulkMergeContactsForUser` takes `GREATEST(existing,
+   * The newest touch an importer knows of. On create it is `last_interaction_at` as given
+   * (without it, `dateMet` stands in). `bulkMergeContactsForUser` takes `GREATEST(existing,
    * incoming)`, so a re-import can only push this later, never earlier: a CSV re-exported
    * six months later, with six months of new conversation, should advance recency scoring
    * to the newest message it found, not leave it frozen at the first import.
@@ -332,6 +335,10 @@ export type LogInteractionInput = {
    * volume fallback in `src/lib/constellation-eligibility.ts`.
    */
   direction?: "in" | "out" | null;
+  /** `rawNotes` is a message in the person's own words (`@/lib/own-words-store`). Only the server decides it. */
+  ownWords?: boolean;
+  /** The same words are logged on other people too, so they do not say whose offer they take back. */
+  forSeveralPeople?: boolean;
 };
 
 /** Thrown when a write targets a contact the user does not own (or that no longer exists). */
@@ -564,7 +571,7 @@ function contactInsertValues(
     cadenceSource: input.cadenceSource ?? null,
     cadenceSetAt: input.cadenceSetAt ?? null,
     firstInteractionAt: firstInteractionAt ?? now,
-    lastInteractionAt: metAt ?? now,
+    lastInteractionAt: safeTimestamp(input.lastInteractionAt) ?? metAt ?? now,
     nextFollowUpAt: safeTimestamp(input.nextFollowUpAt),
   };
 }
@@ -663,6 +670,7 @@ export async function createContactForUser(
       embeddingStaleAt: now,
     })
     .returning();
+  contactCountChanged(userId);
 
   // The headroom check above is read-then-write: thirty concurrent creates at 499 of 500
   // all saw room for one and all inserted (audit M-13). Settled here, after the insert, by
@@ -680,6 +688,7 @@ export async function createContactForUser(
     );
     if (Number(rank) > entitlements.contactLimit) {
       await db.delete(contacts).where(and(eq(contacts.id, contact.id), eq(contacts.userId, userId)));
+      contactCountChanged(userId);
       const { plan, contactLimit } = entitlements;
       await recordGateHit({ userId, feature: "contacts", plan, context: { contactLimit, raced: true } });
       throw new PaywallError(
@@ -701,7 +710,8 @@ export async function createContactForUser(
   // out of this file). Callers that need to act on a lost claim go through
   // `resolveOrCreateContact`, which re-claims and reads the answer. Claiming is idempotent,
   // so doing it twice costs a statement and changes nothing.
-  const owners = await claimIdentities(userId, contact.id, identityKeysFor(input), input.source);
+  const keys = await withoutOthersPhone(userId, contact.fullName, identityKeysFor(input));
+  const owners = await claimIdentities(userId, contact.id, keys, input.source);
   const incumbent = owners.find((o) => o.contactId !== contact.id);
 
   // Just inserted, so there are no tags to clear first — see `attachTags`.
@@ -795,17 +805,18 @@ function deferBriefRefresh(userId: string, contactId: string) {
   }
 }
 
-function deferAvatarResolution(userId: string, contactId: string) {
+/** Look the contact's photo up after the response. For callers whose page does not do it itself. */
+export function deferAvatarResolution(userId: string, contactId: string) {
   const task = async () => {
     try {
       const { resolveAvatarNow } = await import("@/lib/avatar-backfill");
-      const { downloadAndPersistAvatar, fetchGravatarPhotoUrl } = await import("@/lib/contact-avatar");
-      const { resolveLinkedInPhotoCached } = await import("@/lib/shared-avatars");
+      const { downloadAndPersistAvatar } = await import("@/lib/contact-avatar");
+      const { resolveGravatarCached, resolveLinkedInPhotoCached } = await import("@/lib/shared-avatars");
       const db = await getDb();
       await resolveAvatarNow(db, userId, contactId, {
         persistRemote: downloadAndPersistAvatar,
         resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
-        resolveGravatar: fetchGravatarPhotoUrl,
+        resolveGravatar: resolveGravatarCached,
       });
     } catch {
       // Swallowed: background backfill picks up if needed
@@ -973,6 +984,7 @@ export async function createContactsBulkForUser(
   }));
 
   const created = await db.insert(contacts).values(values).returning();
+  contactCountChanged(userId);
 
   // Claim identifiers for the whole batch in ONE statement.
   //
@@ -1240,7 +1252,11 @@ export async function bulkMergeContactsForUser(
         source            = COALESCE(NULLIF(c.source, ''), v.source),
         how_met           = COALESCE(NULLIF(c.how_met, ''), v.how_met),
         met_context       = COALESCE(NULLIF(c.met_context, ''), v.met_context),
-        date_met          = COALESCE(c.date_met, v.date_met),
+        -- ...except a met date this same source read off the first message it had: an older
+        -- conversation with them moves it back. One a person typed is not that instant.
+        date_met          = CASE WHEN c.source = v.source AND c.date_met = c.first_interaction_at
+                                      AND v.first_interaction_at < c.date_met THEN v.date_met
+                                 ELSE COALESCE(c.date_met, v.date_met) END,
         -- WIDEN, not set-or-leave-alone — see this function's doc comment. A re-import
         -- can only push the known interaction window outward, never narrow it.
         first_interaction_at = LEAST(c.first_interaction_at, v.first_interaction_at),
@@ -1282,7 +1298,7 @@ export async function bulkMergeContactsForUser(
  * and deduplicated in JavaScript first (`mergeFactList(null, incoming)`), so the SQL only has
  * to union two clean lists.
  */
-function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
+export function factListMergeSql(column: SQL | AnyColumn, incoming: unknown): SQL {
   const clean = mergeFactList(null, incoming);
   const norm = (v: SQL) => sql`lower(regexp_replace(btrim(${v}), '[[:space:]]+', ' ', 'g'))`;
   return sql`(
@@ -1333,8 +1349,25 @@ export async function updateContactForUser(
   let changes: FieldChange[] = [];
   const by = options?.by;
   const incomingSourced = sourcedPart(input);
-  // Read once for the gate and for the identity sync below (what this write replaces).
-  const current = Object.keys(incomingSourced).length > 0 ? (await readSourcedFields(userId, [id])).get(id) : undefined;
+  const setsMet = by === "user" && (input.howMet !== undefined || input.dateMet !== undefined || input.metContext !== undefined);
+  const companyOf = async (company: ContactInput["company"]) =>
+    company !== undefined ? await companyFieldsForWrite(userId, company) : null;
+  // The gate below can turn down an automated writer's company; a person's own is final.
+  const companyIsFinal = !by || by === "user";
+  // None of the three needs another's answer, and each is a round trip or two.
+  const [sourced, metRows, finalCompany] = await Promise.all([
+    // Read once for the gate and for the identity sync below (what this write replaces).
+    Object.keys(incomingSourced).length > 0 ? readSourcedFields(userId, [id]) : null,
+    setsMet
+      ? db
+          .select({ howMet: contacts.howMet, dateMet: contacts.dateMet, metContext: contacts.metContext })
+          .from(contacts)
+          .where(and(eq(contacts.id, id), eq(contacts.userId, userId)))
+          .limit(1)
+      : [],
+    companyIsFinal ? companyOf(input.company) : null,
+  ]);
+  const current = sourced?.get(id);
   // An email or phone the gate does not write is still this person's: kept as an identifier.
   const extraIdentities = by && by !== "user" ? identityKeysFor({ email: input.email, phone: input.phone }) : [];
   if (by) {
@@ -1352,12 +1385,8 @@ export async function updateContactForUser(
   // How you met, when the person sets it: the LinkedIn deep read never writes over it
   // (`canReplaceMet`). Not a FieldKey, so no merge tier reads this stamp.
   // Only on a real change: the contact form sends all three on every save.
-  if (by === "user" && (input.howMet !== undefined || input.dateMet !== undefined || input.metContext !== undefined)) {
-    const [was] = await (await getDb())
-      .select({ howMet: contacts.howMet, dateMet: contacts.dateMet, metContext: contacts.metContext })
-      .from(contacts)
-      .where(and(eq(contacts.id, id), eq(contacts.userId, userId)))
-      .limit(1);
+  if (setsMet) {
+    const was = metRows.at(0);
     const text = (v: string | null | undefined) => (v ?? "").trim();
     const day = (v: string | Date | null | undefined) => safeTimestamp(v)?.toISOString().slice(0, 10) ?? "";
     const changed =
@@ -1367,10 +1396,7 @@ export async function updateContactForUser(
     if (changed) stamps = { ...stamps, met: { s: "user", at: staleAt.toISOString() } };
   }
 
-  const companyPatch =
-    input.company !== undefined
-      ? await companyFieldsForWrite(userId, input.company)
-      : null;
+  const companyPatch = companyIsFinal ? finalCompany : await companyOf(input.company);
 
   // One extra read, and only on extraction paths that asked for it. Done here rather than at
   // each call site so the union rule lives with the writer it qualifies — there is one
@@ -1432,6 +1458,26 @@ export async function updateContactForUser(
             profileImageSource: input.profileImageUrl ? (input.profileImageSource ?? null) : null,
           }
         : {}),
+      // Reset avatar backoff/schedule immediately when a lookup identifier changes (never touches manual uploads).
+      ...(() => {
+        const changes: ReturnType<typeof sql>[] = [];
+        if (input.email !== undefined) changes.push(sql`${contacts.email} IS DISTINCT FROM ${input.email}`);
+        if (input.linkedinUrl !== undefined) changes.push(sql`${contacts.linkedinUrl} IS DISTINCT FROM ${input.linkedinUrl}`);
+        if (input.xHandle !== undefined) changes.push(sql`${contacts.xHandle} IS DISTINCT FROM ${input.xHandle}`);
+        if (input.website !== undefined) changes.push(sql`${contacts.website} IS DISTINCT FROM ${input.website}`);
+        if (input.blueskyHandle !== undefined) {
+          changes.push(sql`${contacts.blueskyHandle} IS DISTINCT FROM ${normalizeBlueskyHandle(input.blueskyHandle)}`);
+        }
+        if (input.mastodonAcct !== undefined) {
+          changes.push(sql`${contacts.mastodonAcct} IS DISTINCT FROM ${normalizeMastodonAcct(input.mastodonAcct)}`);
+        }
+        if (changes.length === 0 || input.profileImageUrl !== undefined) return {};
+        const changedExpr = sql.join(changes, sql` OR `);
+        return {
+          profileImageDueAt: sql`CASE WHEN ${contacts.profileImageSource} IS DISTINCT FROM 'upload' AND (${changedExpr}) THEN NULL ELSE ${contacts.profileImageDueAt} END`,
+          profileImageMisses: sql`CASE WHEN ${contacts.profileImageSource} IS DISTINCT FROM 'upload' AND (${changedExpr}) THEN 0 ELSE ${contacts.profileImageMisses} END`,
+        };
+      })(),
       // A user moving this slider (contact-form.tsx, or the AI-capture review
       // step) is the strongest closeness signal the app ever gets, and it is
       // what lifts a contact above EVIDENCE_FLOOR. Mirror it here — but only
@@ -1494,25 +1540,34 @@ export async function updateContactForUser(
   // does not land and the pair surfaces on the review page. Merging from here is not
   // possible without an import cycle, and silently merging two contacts because a user
   // fixed a typo would be worse than surfacing it.
-  if (
-    contact &&
-    (input.email !== undefined ||
-      input.phone !== undefined ||
-      input.linkedinUrl !== undefined ||
-      input.xHandle !== undefined)
-  ) {
-    await syncIdentitiesForContact(userId, id, contact, input.source, current ?? {});
-  }
-  if (contact && extraIdentities.length) {
-    await claimIdentitiesBulk(userId, [{ contactId: id, keys: extraIdentities }], by);
-  }
+  const syncIdentities = async () => {
+    if (
+      contact &&
+      (input.email !== undefined ||
+        input.phone !== undefined ||
+        input.linkedinUrl !== undefined ||
+        input.xHandle !== undefined)
+    ) {
+      await syncIdentitiesForContact(userId, id, contact, input.source, current ?? {});
+    }
+    if (contact && extraIdentities.length) {
+      await claimIdentitiesBulk(userId, [{ contactId: id, keys: extraIdentities }], by);
+    }
+  };
 
-  // Only once the update matched the caller's own row. The UPDATE above is user-scoped, but
+  // Identifiers and tags are different tables, so they are written side by side.
+  //
+  // Tags only once the update matched the caller's own row. The UPDATE above is user-scoped, but
   // `syncTags` deletes and attaches by contact id alone: run for another account's id, it
   // stripped that contact's tags and attached the caller's (scripts/smoke-contact-tags-ownership.ts).
-  if (contact && input.tagNames) {
-    await syncTags(userId, id, input.tagNames);
-  }
+  //
+  // Settled, not raced: each clears its old rows before it writes the new ones, so a failure in
+  // one is only reported once the other has finished. Answering earlier could stop it in between.
+  const written = await Promise.allSettled([
+    syncIdentities(),
+    contact && input.tagNames ? syncTags(userId, id, input.tagNames) : null,
+  ]);
+  for (const w of written) if (w.status === "rejected") throw w.reason;
 
   if (!options?.skipEmbedding) {
     deferEmbeddingRebuild(userId, id, staleAt);
@@ -1548,6 +1603,46 @@ export async function updateContactForUser(
   }
 
   return contact;
+}
+
+/**
+ * What `last_interaction_at` becomes once a touch is dated `when`: the LATEST of that, the
+ * touches already logged and the stored date, so writing up March's coffee does not undo
+ * yesterday's call. Two stored dates are no touch at all and are left out: the stamp every
+ * create writes (`metAt ?? now`), or the first note about someone added today could never say
+ * when you really spoke; and a synced meeting that is still to come. `movedFrom` is the date a
+ * corrected note used to have: a stored date that came from it goes too.
+ */
+function lastTouchWith(userId: string, contactId: string, when: Date | null, movedFrom?: Date): SQL {
+  return sql`greatest(
+               ${when?.toISOString() ?? null}::timestamptz,
+               case when ${contacts.lastInteractionAt} <= now() + interval '1 day'
+                     and ${contacts.lastInteractionAt} not between ${contacts.createdAt} - interval '5 minutes'
+                                                              and ${contacts.createdAt} + interval '5 minutes'
+                     and ${contacts.lastInteractionAt} is distinct from ${movedFrom?.toISOString() ?? null}::timestamptz
+                    then ${contacts.lastInteractionAt} end,
+               (select max(${interactions.interactionDate}) from ${interactions}
+                 where ${interactions.userId} = ${userId}
+                   and ${interactions.contactId} = ${contactId}
+                   and ${countsAsTouch()} and ${hasHappened()})
+             )`;
+}
+
+/**
+ * After a logged note's date was corrected (the row already holds the new one, and `from` is what
+ * it was): last touch and closeness follow. A date still to come counts for nothing, and where no
+ * touch is left that has happened it goes back to the stamp a create writes, which means none yet.
+ */
+export async function moveLastTouch(userId: string, contactId: string, from: Date) {
+  const db = await getDb();
+  await db
+    .update(contacts)
+    .set({
+      lastInteractionAt: sql`coalesce(${lastTouchWith(userId, contactId, null, from)}, ${contacts.createdAt})`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId)));
+  await scoreAfterWrite(userId, contactId);
 }
 
 export async function logInteractionForUser(
@@ -1590,7 +1685,7 @@ export async function logInteractionForUser(
   const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
     await db.execute(sql`
       update ${contacts}
-         set last_interaction_at = ${when.toISOString()}::timestamptz,
+         set last_interaction_at = ${lastTouchWith(userId, input.contactId, when)},
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}
@@ -1623,6 +1718,7 @@ export async function logInteractionForUser(
       externalId: input.externalId,
       noteBatchId: input.noteBatchId,
       direction: input.direction ?? null,
+      ownWords: input.ownWords || null,
     })
     .returning();
 
@@ -1631,6 +1727,15 @@ export async function logInteractionForUser(
     await syncActionItems(userId, row.id, input.contactId, row.actionItems ?? []);
   }
 
+  // A capture does this itself, so its Undo knows what to put back (`saveNoteBatch`). What the
+  // person sent is their own words, not a note about somebody.
+  if (!input.noteBatchId && !input.forSeveralPeople && input.direction !== "out") {
+    await takeBackOffers(userId, { contactId: input.contactId, note: row.rawNotes, noteDate: when }).catch(
+      reportAndContinue({ where: "job.stale-offers.note", userId }, [])
+    );
+  }
+
+  let indexing: Promise<unknown> | null = null;
   if ((input.rawNotes || input.aiSummary) && !options?.skipEmbedding) {
     await scheduleEmbeddingRebuild(userId, input.contactId);
     // Index the note as passages, now, using the row and contact already in hand — no extra
@@ -1643,7 +1748,7 @@ export async function logInteractionForUser(
     // along with all the history that predates this table.
     //
     // Never fatal. Failing to index a note must not fail writing it.
-    await syncMemoryChunks(userId, {
+    indexing = syncMemoryChunks(userId, {
       sourceKind: "interaction",
       sourceId: row.id,
       // Without this the row would read as stale to the next sweep and be re-chunked for
@@ -1677,8 +1782,9 @@ export async function logInteractionForUser(
   }
 
   // Recency and cadence are the two components an interaction actually moves, so this is
-  // the write most likely to change a contact's ring.
-  await scoreAfterWrite(userId, input.contactId, options);
+  // the write most likely to change a contact's ring. Beside the indexing, which reads and
+  // writes nothing it uses; neither ever rejects.
+  await Promise.all([indexing, scoreAfterWrite(userId, input.contactId, options)]);
 
   if (!options?.skipRevalidate) {
     revalidatePath(`/contacts/${input.contactId}`);
@@ -1731,20 +1837,23 @@ export async function logNoteInteractionForUser(
  *
  * The part that needs care is `contacts.last_interaction_at`. Every other writer only ever
  * stamps it forward, so this is the one path that has to walk it back: it is recomputed from
- * the interactions that remain, and set to null when none do. Leaving it stale would keep a
- * deleted touch propping up the recency half of the closeness score indefinitely.
+ * the touches that remain (a noticed job move is on the timeline but is not one), and set to
+ * null when none do. Leaving it stale would keep a deleted touch propping up the recency half
+ * of the closeness score indefinitely.
+ *
+ * `previousLastInteractionAt` is for an Undo that knows the date the interaction overwrote. That
+ * date can have no row behind it (a date met, an import), so it stands unless a touch is newer.
  */
 export async function deleteInteractionForUser(
   userId: string,
   interactionId: string,
-  options?: ContactWriteOptions
+  options?: ContactWriteOptions & { previousLastInteractionAt?: Date | null }
 ) {
   const db = await getDb();
 
   const existing = await db.query.interactions.findFirst({
     where: and(eq(interactions.id, interactionId), eq(interactions.userId, userId)),
-    // Existence and the owning contact are all that is read — not the note body.
-    columns: { contactId: true },
+    columns: { contactId: true, rawNotes: true, interactionDate: true, createdAt: true },
   });
   if (!existing) throw new Error("Interaction not found");
   const contactId = existing.contactId;
@@ -1752,6 +1861,9 @@ export async function deleteInteractionForUser(
   await db
     .delete(interactions)
     .where(and(eq(interactions.id, interactionId), eq(interactions.userId, userId)));
+  await giveBackOffers(userId, { contactId, note: existing.rawNotes, noteDate: existing.interactionDate, savedAt: existing.createdAt }).catch(
+    reportAndContinue({ where: "job.stale-offers.delete", userId }, undefined)
+  );
 
   // `memory_chunks.source_id` is a plain uuid with no foreign key — deliberately, so the
   // table can index things that are not interactions — so nothing cascades here. Left to the
@@ -1767,9 +1879,11 @@ export async function deleteInteractionForUser(
   const [remaining] = await db
     .select({ latest: sql<Date | null>`max(${interactions.interactionDate})` })
     .from(interactions)
-    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId)));
+    .where(and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), countsAsTouch()));
 
-  const latest = remaining?.latest ? new Date(remaining.latest) : null;
+  const newestTouch = remaining?.latest ? new Date(remaining.latest) : null;
+  const previous = options?.previousLastInteractionAt ?? null;
+  const latest = previous && (!newestTouch || previous > newestTouch) ? previous : newestTouch;
   await db
     .update(contacts)
     .set({ lastInteractionAt: latest, updatedAt: new Date() })
