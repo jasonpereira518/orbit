@@ -283,10 +283,13 @@ export type LifetimeSubscriptionEffect =
  * What granting Lifetime would do to this account's subscription, for the admin's
  * confirmation dialog: nothing, "their subscription ends at the period end on <date>", or, when
  * its last payment never went through, that it is canceled now.
+ *
+ * `granting` is false when the dialog takes Lifetime away: it says nothing about the subscription.
  */
 export async function lifetimeGrantSubscriptionEffect(
   userId: string,
-  deps: { stripe?: SubscriptionStripe } = {}
+  deps: { stripe?: SubscriptionStripe } = {},
+  granting = true
 ): Promise<LifetimeSubscriptionEffect | { kind: "error"; error: string }> {
   const customer = await getStripeCustomerId(userId);
   if (!customer) return { kind: "none" };
@@ -303,7 +306,7 @@ export async function lifetimeGrantSubscriptionEffect(
       alreadyEnding: details.cancelAtPeriodEnd,
     };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lifetime-lookup", ...toldTheAdmin(userId, STRIPE_NOT_CHECKED) });
+    reportError(err, { where: "lib.subscription.lifetime-lookup", ...toldTheAdmin(userId, granting ? STRIPE_NOT_CHECKED : undefined) });
     return { kind: "error", error: SUBSCRIPTION_COPY.unavailable };
   }
 }

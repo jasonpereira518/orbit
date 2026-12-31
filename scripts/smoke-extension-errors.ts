@@ -61,7 +61,6 @@ type Case = { name: string; route: Handler; body?: unknown; words: string | null
 const ALWAYS: Case[] = [
   { name: "the first look at the account", route: me.GET, words: SERVERS },
   { name: "a guest list", route: eventRoster.POST, words: SERVERS },
-  { name: "the event picker", route: eventsRoute.GET, words: SERVERS },
   { name: "connections logged at an event", route: logConnections.POST, words: SERVERS },
   { name: "a note", route: interactions.POST, words: "Couldn't save that" },
   { name: "a follow-up", route: followUps.POST, words: "Couldn't schedule that" },
@@ -69,6 +68,7 @@ const ALWAYS: Case[] = [
   { name: "a scan of the page", route: scan.POST, words: "Couldn't scan this page. Try again." },
   { name: "the posts of a scan", route: scanSave.POST, words: "Couldn't scan this page. Try again." },
   { name: "who is on the page, which is also asked after a save", route: resolve.POST, words: null },
+  { name: "the event picker, which is also asked when the page lists nobody", route: eventsRoute.GET, words: null },
   { name: "the better starters", route: starters.POST, words: null },
   { name: "the fields read from the page", route: parse.POST, words: null },
   { name: "the contact search, which the panel has no use for yet", route: contactsRoute.GET, words: null },

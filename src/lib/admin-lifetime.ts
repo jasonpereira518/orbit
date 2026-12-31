@@ -81,12 +81,14 @@ export async function previewLifetime(targetUserId: string, deps: Deps = {}): Pr
   const db = await getDb();
   const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, targetUserId) });
   if (!row) throw new Error("No such account.");
+  const { plan } = resolvePlan(row);
   return {
     email: row.email ?? null,
-    plan: resolvePlan(row).plan,
+    plan,
     compedLifetime: row.compedPlan === "lifetime",
     purchasedLifetime: Boolean(row.lifetimePurchasedAt),
-    subscription: await lifetimeGrantSubscriptionEffect(targetUserId, deps),
+    // Only an account on Lifetime gets the dialog that takes it away.
+    subscription: await lifetimeGrantSubscriptionEffect(targetUserId, deps, plan !== "lifetime"),
   };
 }
 
