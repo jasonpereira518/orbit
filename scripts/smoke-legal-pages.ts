@@ -113,6 +113,25 @@ check("…including what they are working on (the block sends it)", privacy.incl
 check("no Undo is promised for the LinkedIn read", !/LinkedIn[^.]*\bUndo\b/.test(privacy));
 check("the date comes from legal.ts", privacy.includes("LEGAL_LAST_UPDATED"));
 
+console.log("Drafting from your own messages");
+// Collapsed, so a line break in the JSX can't hide a phrase.
+const said = privacy.replace(/\s+/g, " ");
+check("the style description is said to be made again", said.includes("every 60 days"));
+check("…and no longer to be made once", !said.includes("once, after your first draft"));
+check("fingerprints are disclosed", said.includes("fingerprint"));
+check("…and their retention is stated", /id="retention".*fingerprints of messages/i.test(said));
+const gmailRead = GOOGLE_SCOPE_DISCLOSURES.find((d) => d.scope === GOOGLE_SCOPES.gmailRead)!.use;
+check("the gmail.readonly row says the reading repeats", gmailRead.includes("every 60 days") && !gmailRead.includes("sent emails once"));
+
+check("own words are said to be kept with the message", said.includes("keeps the answer with the message"));
+check("a style turned off is said to stay off", said.includes("it stays off"));
+check("the page says up to forty emails are read", said.includes("reads up to forty"));
+check("\u201cRead imported messages\u201d off is said to cover examples", said.includes("are not used as examples of your style"));
+check("the gmail.readonly row says up to forty", gmailRead.includes("up to forty"));
+check("other features are said to still use messages with reading off", said.includes("Other features can still use your messages"));
+check("…and no longer said to go unread", !said.includes("read in the background until"));
+check("…nor to stop being read", !said.includes("stops reading new ones"));
+
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));
 check("billing is said to run through Stripe", terms.includes("Payments are handled by Stripe"));

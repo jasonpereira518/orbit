@@ -7,18 +7,21 @@
  *   - from between joining and the start of recording (`@/lib/own-words-store`): nobody can say,
  *     so never;
  *   - from after that: theirs unless it matches a fingerprint.
- * Everything else counts only when it was marked as theirs on its way out.
+ * Everything else counts only when it was marked as theirs on its way out. One whose text was
+ * changed in Orbit since never counts, imported or not.
  *
  * Only LinkedIn messages from after the start are held against the fingerprints. Orbit's drafts
  * are modelled on the others, and would take away the very ones they follow best.
  */
-import { and, desc, eq, gte, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, interactions, userSettings, type ClosenessTier } from "@/db/schema";
-import { COMPOSE_CHANNELS, type ComposeChannel } from "@/lib/compose-text";
+import { COMPOSE_CHANNELS, type ComposeChannel, type VoiceMessage } from "@/lib/compose-text";
+import { formatMonth } from "@/lib/dates";
 import { cleanExample, isClose, type VoiceExample } from "@/lib/draft-examples";
 import { matchesRuns, messageRuns } from "@/lib/own-words";
 import { matchingFingerprints, ownWordsSince, voiceOn } from "@/lib/own-words-store";
+import { resolveTimeZone } from "@/lib/reminder-due-bucket";
 
 const EXAMPLES = 3;
 /**
@@ -36,25 +39,32 @@ const channelOf = (type: string): ComposeChannel | null => COMPOSE_CHANNELS.find
 
 /**
  * Same channel first, then the same ring, then newest; one per person, and no message twice. Empty
- * while the switch is off, or when they turned their writing style off.
+ * while the switch is off, or when they turned their writing style off. No imported LinkedIn
+ * message while "Read imported messages" is off.
  *
  * Throws when a read fails, like the other loaders here: a draft must go on without examples,
  * so its caller catches, reports and passes none.
+ *
+ * `evenIfOff`: what they would get if they turned their style back on.
  */
 export async function pickExamples(
   userId: string,
-  to: { contactId?: string; channel?: ComposeChannel | null; tier?: ClosenessTier | null }
+  to: { contactId?: string; channel?: ComposeChannel | null; tier?: ClosenessTier | null },
+  { evenIfOff = false } = {}
 ): Promise<VoiceExample[]> {
   const db = await getDb();
   // Read before the switch: asking about that can make the row, and one made now says they
   // joined now, which would let every message they ever sent pass as from before joining.
   const settings = await db.query.userSettings.findFirst({
     where: eq(userSettings.userId, userId),
-    columns: { createdAt: true, writingStyleProfile: true },
+    columns: { createdAt: true, writingStyleProfile: true, relationshipEngineEnabled: true },
   });
   // "" is a style they turned off; NULL is one that was never built.
-  if (!settings || settings.writingStyleProfile === "" || !(await voiceOn(userId))) return [];
+  if (!settings || (settings.writingStyleProfile === "" && !evenIfOff) || !(await voiceOn(userId))) return [];
   const since = await ownWordsSince(userId);
+  // "Read imported messages" off: no imported message is a style example (search, the timeline
+  // reader, the brief and drafts don't check it). What they sent from Orbit still counts.
+  const imports = settings.relationshipEngineEnabled !== 0;
 
   const sameChannel = sql<boolean>`${interactions.interactionType} = ${(to.channel && TYPE_OF[to.channel]) ?? ""}`;
   const ranked = db
@@ -83,16 +93,19 @@ export async function pickExamples(
         sql`octet_length(${interactions.rawNotes}) >= ${MIN_BYTES}`,
         or(
           eq(interactions.ownWords, true),
-          and(
-            eq(interactions.source, "linkedin_messages"),
-            // A date that couldn't be read is stored as the time of the import, on either side of
-            // joining: the settings row can be younger than their first import.
-            lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),
-            or(
-              lt(interactions.interactionDate, settings.createdAt),
-              since ? gte(interactions.interactionDate, since) : undefined
-            )
-          )
+          imports
+            ? and(
+                eq(interactions.source, "linkedin_messages"),
+                sql`${interactions.ownWords} is not false`,
+                // A date that couldn't be read is stored as the time of the import, on either side of
+                // joining: the settings row can be younger than their first import.
+                lt(interactions.interactionDate, sql`${interactions.createdAt} - interval '1 hour'`),
+                or(
+                  lt(interactions.interactionDate, settings.createdAt),
+                  since ? gte(interactions.interactionDate, since) : undefined
+                )
+              )
+            : undefined
         )
       )
     )
@@ -104,21 +117,20 @@ export async function pickExamples(
     .orderBy(desc(ranked.sameChannel), desc(ranked.sameRing), desc(ranked.date), ranked.id)
     .limit(CANDIDATES);
 
-  const candidates = rows.flatMap((row) => {
-    const raw = row.raw ?? "";
-    const example = cleanExample(raw, row);
-    // Compared as it was sent: with the name taken out, a draft of Orbit's no longer matches.
-    return example ? [{ row, example, runs: messageRuns(raw) }] : [];
-  });
+  // Compared as it was sent: with the name taken out, a draft of Orbit's no longer matches.
+  const candidates = rows.map((row) => ({ row, runs: messageRuns(row.raw ?? "") }));
   const inDoubt = candidates.filter(({ row }) => !row.ownWords && since && row.date >= since);
   const matches = await matchingFingerprints(userId, inDoubt.map((c) => c.runs));
   const drafted = new Set(inDoubt.filter((_, i) => matches[i].length).map((c) => c.row.id));
   const picked = new Map<string, VoiceExample>();
   // One message sent round to several people, lightly changed or not, shows one thing once.
   const shown = new Set<string>();
-  for (const { row, example, runs } of candidates) {
+  for (const { row, runs } of candidates) {
     if (picked.size === EXAMPLES) break;
     if (picked.has(row.contactId) || drafted.has(row.id) || matchesRuns(runs, shown)) continue;
+    // Cleaned only now: each name costs a new pattern, several milliseconds apiece.
+    const example = cleanExample(row.raw ?? "", row);
+    if (!example) continue;
     for (const run of runs) shown.add(run);
     picked.set(row.contactId, {
       id: row.id,
@@ -129,4 +141,38 @@ export async function pickExamples(
     });
   }
   return [...picked.values()];
+}
+
+/**
+ * What "See them" shows: messages a draft was modelled on, whole and as stored, in the order of
+ * `ids`. Only ones this person wrote themselves; one that is gone is left out.
+ */
+export async function loadVoiceMessages(userId: string, ids: string[]): Promise<VoiceMessage[]> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      id: interactions.id,
+      type: interactions.interactionType,
+      date: interactions.interactionDate,
+      text: interactions.rawNotes,
+      fullName: contacts.fullName,
+      preferredName: contacts.preferredName,
+      timeZone: userSettings.radarDigestTz,
+    })
+    .from(interactions)
+    .innerJoin(contacts, and(eq(contacts.id, interactions.contactId), eq(contacts.userId, userId)))
+    .leftJoin(userSettings, eq(userSettings.userId, interactions.userId))
+    .where(and(eq(interactions.userId, userId), eq(interactions.direction, "out"), inArray(interactions.id, ids)));
+  return ids.flatMap((id) => {
+    const row = rows.find((r) => r.id === id);
+    if (!row?.text?.trim()) return [];
+    return [{
+      id,
+      name: row.preferredName || row.fullName,
+      channel: channelOf(row.type),
+      // Seen from 1970, so that the year is always written.
+      month: formatMonth(row.date, { now: new Date(0), timeZone: resolveTimeZone(row.timeZone) }),
+      text: row.text,
+    }];
+  });
 }

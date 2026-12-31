@@ -514,11 +514,11 @@ async function main() {
           !DEFAULT_COMING_SOON_KEYS.has(LINKEDIN_DEEP_READ_SURFACE_KEY)
       );
       check(
-        "feature.voice-examples is a feature-kind coming-soon surface",
+        "feature.voice-examples is a released feature-kind surface",
         getSurface(VOICE_EXAMPLES_SURFACE_KEY)?.kind === "feature" &&
           getSurface(VOICE_EXAMPLES_SURFACE_KEY)?.label === "Writing examples" &&
-          DEFAULT_COMING_SOON_KEYS.has(VOICE_EXAMPLES_SURFACE_KEY) &&
-          !(await isSurfaceReleased(USER, VOICE_EXAMPLES_SURFACE_KEY))
+          !DEFAULT_COMING_SOON_KEYS.has(VOICE_EXAMPLES_SURFACE_KEY) &&
+          (await isSurfaceReleased(USER, VOICE_EXAMPLES_SURFACE_KEY))
       );
       check(
         "chat imports are closed for an ordinary user",

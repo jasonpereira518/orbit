@@ -97,6 +97,9 @@ export const composeDraftInputSchema = z
   })
   .strict();
 
+/** `getVoiceMessages`: the messages one draft was modelled on. */
+export const voiceMessageIdsSchema = z.array(z.string().uuid()).min(1).max(3);
+
 /** `sendChatDraftViaGmail`: which draft, for whom, and the address the dialog showed. */
 export const chatSendInputSchema = z
   .object({

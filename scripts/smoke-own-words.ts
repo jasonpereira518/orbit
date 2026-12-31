@@ -5,12 +5,13 @@
  * don't add up to one, that only keyed hashes are kept, also while the key changes, when recording
  * starts and carries on, that a failure on a send path is reported, never thrown, and
  * what each way out (sent, copied, marked as sent) records on the message it logs, and that what
- * the extension suggests is remembered as Orbit's.
+ * Radar and the extension suggest is remembered as Orbit's.
  *
  * Local PGlite, a fake Gmail, stubbed Gemini. Run: npx tsx scripts/smoke-own-words.ts
  */
 import "./smoke/_env";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -23,7 +24,7 @@ import { cancelEmailSend, dispatchEmailSend } from "../src/lib/email/outbox";
 import { setProviderOverride } from "../src/lib/email/providers";
 import { completeTouchForUser } from "../src/lib/follow-up-touch";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
-import { fingerprint, isOwnWords, matchesRuns, messageRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
+import { URL as URL_PATTERN, fingerprint, isOwnWords, matchesRuns, messageRuns, ownText, plainWords, textRuns } from "../src/lib/own-words";
 import { keepFingerprint, matchingFingerprints, noteMessageLeft, ownWordsSince, voiceOn, wroteThis } from "../src/lib/own-words-store";
 import { RETENTION, runRetentionSweeps } from "../src/lib/retention";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
@@ -38,7 +39,6 @@ let afterwards: (() => unknown)[] = [];
 const USER = "smoke-own-words-user";
 /** Somebody else, with a long history of drafts. */
 const OTHER = "smoke-own-words-other";
-const FLAGS = [VOICE_EXAMPLES_SURFACE_KEY, `live:${VOICE_EXAMPLES_SURFACE_KEY}`];
 let failures = 0;
 function check(label: string, ok: boolean, detail?: string) {
   if (ok) console.log(`  ok   ${label}`);
@@ -81,13 +81,15 @@ const rowsFor = async (text: string) => {
   const want = JSON.stringify(fingerprint(USER, text));
   return (await stored()).filter((r) => JSON.stringify(r.runs) === want).length;
 };
-async function flag(surfaceKey: string) {
-  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey, hiddenBy: "smoke" }).onConflictDoNothing();
+/** The operator's kill switch. The feature is released in the code, so no row means on. */
+async function hide() {
+  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: VOICE_EXAMPLES_SURFACE_KEY, hiddenBy: "smoke" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
 }
-const release = () => flag(`live:${VOICE_EXAMPLES_SURFACE_KEY}`);
-/** The operator's kill switch, which beats the release. */
-const hide = () => flag(VOICE_EXAMPLES_SURFACE_KEY);
+async function release() {
+  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, VOICE_EXAMPLES_SURFACE_KEY));
+  invalidateHiddenSurfaceKeys();
+}
 
 /** A call's answer and what it reported, two minutes after the last: a repeated warning is held back for one. */
 let clock = Date.now();
@@ -255,7 +257,7 @@ async function cleanup() {
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
   await db.delete(draftFingerprints).where(inArray(draftFingerprints.userId, [USER, OTHER]));
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
-  await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, FLAGS));
+  await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, VOICE_EXAMPLES_SURFACE_KEY));
   invalidateHiddenSurfaceKeys();
 }
 
@@ -277,6 +279,20 @@ async function main() {
   );
   check("a lightly edited Japanese draft: not theirs", !isOwnWords(JA_EDITED, JA_DRAFT));
   check("a Japanese message written from scratch: theirs", isOwnWords(JA_MINE, JA_DRAFT));
+
+  console.log("\nlinks");
+  const links = "linkedin.com/in/samlee and acme.io/plan and sub.acme.co.uk/a?b=1 here";
+  check("a link without www goes", ownText(links) === "and and here", ownText(links));
+  const stays = "see acme.io and/or e.g. this, 3.5/5, all good.Let me know";
+  check("a bare host and ordinary punctuation stay", ownText(stays) === stays, ownText(stays));
+  for (const unit of ["a-", "a."]) {
+    const long = unit.repeat(10_000);
+    const start = performance.now();
+    long.replace(URL_PATTERN, " ");
+    const ms = performance.now() - start;
+    // The pattern alone: taking out email addresses is the slow part of `ownText` on these.
+    check(`20,000 characters of ${unit}${unit}… are quick to search for links`, ms < 100, `${ms.toFixed(0)} ms`);
+  }
 
   console.log("\nfingerprints");
   check("runs are every four words in a row", JSON.stringify(textRuns("One, two three. Four five", 4)) === JSON.stringify(["one two three four", "two three four five"]));
@@ -304,7 +320,8 @@ async function main() {
   const db = await getDb();
   try {
     console.log("\nswitched off");
-    check("the switch starts off", !(await voiceOn(USER)));
+    await hide();
+    check("hidden: the switch is off", !(await voiceOn(USER)));
     check("off: not theirs, nothing stored", !(await noteMessageLeft(USER, MINE, { aiBody: null })) && (await rows()) === 0 && (await ownWordsSince(USER)) === null);
     await keepFingerprint(USER, DRAFT);
     check("off: a fingerprint is not kept either", (await rows()) === 0 && !(await wroteThis(USER, MINE, { aiBody: null })));
@@ -448,7 +465,8 @@ async function main() {
     check("marked as sent, Orbit's draft", (await markSent({ notes: DRAFT, written: { aiBody: DRAFT } })).ownWords === null && (await rowsFor(DRAFT)) === 1);
     check("marked with no message: nothing to note", (await markSent({})).ownWords === null && (await rows()) === 0);
 
-    console.log("\nsuggested in the extension");
+    console.log("\nsuggested by Radar, and in the extension");
+    check("copying a Radar card's opener reports it as Orbit's", /writeText\(note\.opener\)\.then\(\s*\(\) => \{\s*noteDraftLeft\(note\.opener\);/.test(readFileSync("src/components/radar/recommendation-card.tsx", "utf8")));
     await db.update(userSettings).set({ aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("fake-gemini") }).where(eq(userSettings.userId, USER));
     await onlyKnown([]);
     const OPENERS = ["how is the spring hiring at Finch going so far, still looking for designers?", "saw that Finch opened a second studio, what made you pick that part of town?"];

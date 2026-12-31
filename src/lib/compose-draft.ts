@@ -16,6 +16,7 @@ import {
   type Held,
   type KeptText,
   type Picked,
+  type VoiceUsed,
 } from "@/lib/compose-text";
 
 export type ComposeDraft = ComposePeople & {
@@ -41,16 +42,20 @@ const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x)
 const isPeople = (p: Partial<ComposePeople>) => isStrings(p.to) && isStrings(p.cc) && isStrings(p.bcc);
 const isText = (t: Partial<ComposeText> | null | undefined): t is ComposeText =>
   typeof t?.subject === "string" && typeof t.body === "string" && (t.aiBody === null || typeof t.aiBody === "string");
+/** Three ids at most: what "See them" may ask for. */
+const isVoice = (v: VoiceUsed | undefined) =>
+  v?.kind === "style" || (v?.kind === "examples" && isStrings(v.ids) && v.ids.length <= 3 && typeof v.close === "boolean");
 /**
- * An `aiSubject` or a `typed` that can't be read costs only itself. Text without its `handed`
+ * An `aiSubject`, a `voice` or a `typed` that can't be read costs only itself. Text without its `handed`
  * mark, all of v1's included, was kept before anyone asked whose words it is: handed in, unless
  * Orbit's draft is there to compare it with.
  */
-const readable = <T extends KeptText>({ typed, aiSubject, handed, ...text }: T): T =>
+const readable = <T extends KeptText>({ typed, aiSubject, handed, voice, ...text }: T): T =>
   ({
     ...text,
     ...(typeof aiSubject === "string" ? { aiSubject } : {}),
     handed: typeof handed === "boolean" ? handed : text.aiBody === null,
+    ...(isVoice(voice) ? { voice } : {}),
     ...(isText(typed) ? { typed: readable(typed) } : {}),
   }) as T;
 

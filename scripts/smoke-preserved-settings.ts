@@ -59,6 +59,20 @@ run(async () => {
   check("…and the terms version", wiped?.termsVersion === "2026-09-15", String(wiped?.termsVersion));
   check("…and an operator's kill switch", wiped?.timelineBackfillEnabled === 0, String(wiped?.timelineBackfillEnabled));
 
+  // What a person turned off stays off; what was learned goes.
+  const switches = { writingStyleProfile: "", writingEditLessons: "", relationshipEngineEnabled: 0 };
+  await db.update(userSettings).set(switches).where(eq(userSettings.userId, USER));
+  await purgeUserData(USER, { only: ["preferences"] });
+  const off = await settingsFor(USER);
+  check("a style turned off stays off", off?.writingStyleProfile === "", String(off?.writingStyleProfile));
+  check("…learning from edits too", off?.writingEditLessons === "", String(off?.writingEditLessons));
+  check("…and Read imported messages", off?.relationshipEngineEnabled === 0, String(off?.relationshipEngineEnabled));
+  await db.update(userSettings).set({ writingStyleProfile: "- Short", writingEditLessons: "- drop the closing line", relationshipEngineEnabled: 1 }).where(eq(userSettings.userId, USER));
+  await purgeUserData(USER, { only: ["preferences"] });
+  const learned = await settingsFor(USER);
+  check("a real description and real lessons are gone", learned?.writingStyleProfile === null && learned?.writingEditLessons === null, JSON.stringify([learned?.writingStyleProfile, learned?.writingEditLessons]));
+  check("…and reading stays on", learned?.relationshipEngineEnabled === 1);
+
   await purgeUserData(USER, { keepSettings: false });
   check("deleting the account removes the row and everything on it", (await settingsFor(USER)) === undefined);
 

@@ -947,6 +947,8 @@ const PRESERVED_SETTINGS_COLUMNS = {
   // Part of the Clerk identity mirror: without it, a replayed older user.updated could revert
   // the preserved email and name (audit L-07).
   clerkUserUpdatedAt: true,
+  // "Read imported messages" turned off: a delete must not start the reading again.
+  relationshipEngineEnabled: true,
 } as const;
 
 async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) {
@@ -959,7 +961,8 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
   const preserved = keepSettings
     ? await db.query.userSettings.findFirst({
         where: eq(userSettings.userId, userId),
-        columns: PRESERVED_SETTINGS_COLUMNS,
+        // Read for their "off" alone: see below.
+        columns: { ...PRESERVED_SETTINGS_COLUMNS, writingStyleProfile: true, writingEditLessons: true },
       })
     : undefined;
   await db.delete(userSettings).where(eq(userSettings.userId, userId));
@@ -968,7 +971,14 @@ async function purgeUserSettings(db: Db, userId: string, keepSettings: boolean) 
   // goes last: deleted any earlier, those deletes would have written it straight back.
   await db.delete(constellationVersions).where(eq(constellationVersions.userId, userId));
   if (preserved) {
-    await db.insert(userSettings).values({ userId, ...preserved });
+    const { writingStyleProfile, writingEditLessons, ...kept } = preserved;
+    // "" is turned off, which stays; what was learned goes.
+    await db.insert(userSettings).values({
+      userId,
+      ...kept,
+      writingStyleProfile: writingStyleProfile === "" ? "" : null,
+      writingEditLessons: writingEditLessons === "" ? "" : null,
+    });
   }
 }
 

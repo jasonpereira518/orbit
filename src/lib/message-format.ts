@@ -403,14 +403,47 @@ export function fullNameSignOff(body: string, fullName: string | null | undefine
   return lines.join("\n");
 }
 
-/** A scrubbed body put back on its draft: an email's sign-off made whole, the subject tidied. */
+/** A sentence end, then one to four words and a comma, closing the line. */
+const RUN_ON_CLOSING = /^(.*[.?!]["'”’)]?)[ \t]+((?:[^\s.?!,:;]+[ \t]+){0,3}[^\s.?!,:;]+,)[ \t]*$/;
+
+const nameWords = (text: string): string[] =>
+  text.normalize("NFC").toLowerCase().split(/\s+/).map((w) => w.replace(/\.$/, "")).filter(Boolean);
+
+/** Whether a line is the sender signing: nothing but words of their name, or initials of them. */
+function signsAs(line: string, fullName: string): boolean {
+  const own = nameWords(fullName);
+  const words = nameWords(line.trim().replace(/^[-–—]\s*/, ""));
+  return words.length > 0 && words.every((w) => own.some((o) => w === o || w === Array.from(o)[0]));
+}
+
+/**
+ * "…talk details. thanks," above the sender's name: the closing gets its own line, as the house
+ * layout has it. The prompt already asks, but examples that are LinkedIn messages won over it.
+ * The place decides, not the word, so there is no list of closings; the name below must be the
+ * sender's own, so a list or a hand-wrapped sentence is never taken for a signature.
+ */
+function closingOnOwnLine(body: string, fullName: string | null | undefined): string {
+  const lines = body.trimEnd().split(/\r?\n/);
+  const name = lines[lines.length - 1].trim();
+  if (!fullName || !signsAs(name, fullName)) return body;
+  let above = lines.length - 2;
+  while (above >= 0 && !lines[above].trim()) above--;
+  // The first line is the greeting: "Hi Dr. Lee," is never split.
+  if (above <= lines.findIndex((l) => l.trim())) return body;
+  const match = RUN_ON_CLOSING.exec(lines[above]);
+  if (!match) return body;
+  lines.splice(above, lines.length, match[1], "", match[2], name);
+  return lines.join(body.includes("\r\n") ? "\r\n" : "\n");
+}
+
+/** A scrubbed body put back on its draft: an email's closing and sign-off made whole, the subject tidied. */
 export function finishDraft<T extends { body: string; subject?: string | null }>(
   draft: T,
   scrubbed: string,
   kind: MessageKind,
   senderFullName: string | null | undefined
 ): T {
-  const body = kind.startsWith("email") ? fullNameSignOff(scrubbed, senderFullName) : scrubbed;
+  const body = kind.startsWith("email") ? fullNameSignOff(closingOnOwnLine(scrubbed, senderFullName), senderFullName) : scrubbed;
   return typeof draft.subject === "string"
     ? { ...draft, body, subject: scrubPunctuation(draft.subject).replace(/\.+$/, "").trim() }
     : { ...draft, body };

@@ -346,8 +346,8 @@ const FEATURES: Surface[] = [
     kind: "feature",
     label: "Writing examples",
     description: "Drafts follow messages you wrote yourself, and Orbit records which sent messages were in your own words.",
-    // Until the voice test passes. Once a person's recording has started, hiding this doesn't stop it.
-    comingSoon: true,
+    // Released: /privacy says what is sent and recorded ("Matching your writing style"). Hiding it
+    // doesn't stop recording for a person it has already started for.
   },
 ];
 

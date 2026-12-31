@@ -2,7 +2,7 @@
 
 import { getBrightDataConfig } from "@/lib/brightdata";
 import { kickRelationshipRun } from "@/lib/relationship-engine/runner";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
@@ -18,11 +18,14 @@ import { setCity } from "@/lib/career-profile-server";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { encrypt } from "@/lib/crypto";
 import { loadOwnWritingInstructions, saveWritingInstructionsFor } from "@/lib/writing-instructions-store";
-import { STYLE_PROFILE_MAX, buildStyleProfile } from "@/lib/writing-style-profile";
+import { STYLE_PROFILE_MAX, buildStyleProfile, settleStyleProfile, type StyleProfileResult } from "@/lib/writing-style-profile";
+import { pickExamples } from "@/lib/draft-examples-store";
+import { voiceOn } from "@/lib/own-words-store";
 import { USED_TEXT_MAX } from "@/lib/compose-text";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
+import { reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
 import {
   aiSettingsInputSchema,
   outreachSettingsInputSchema,
@@ -277,9 +280,10 @@ export async function saveChatAutoApply(enabled: boolean) {
 
 /**
  * The "Read imported messages" switch on the AI settings page (the relationship engine, see
- * `messageReadingEnabled` above). Off stops every new read: the runner, the hourly sweep and the
- * origin pass all check the column. Messages stay on the timelines and what was already learned
- * stays. Turned back on, the engine catches up on what arrived meanwhile.
+ * `messageReadingEnabled` above). Off stops the relationship engine (the runner, the hourly sweep
+ * and the origin pass) and style examples from imported messages. Search indexing, the LinkedIn
+ * timeline reader, the contact brief and drafts do not check it. Messages stay on the timelines and
+ * what was already learned stays. Turned back on, the engine catches up on what arrived meanwhile.
  */
 export async function saveMessageReadingEnabled(enabled: boolean) {
   const userId = await requireUserId();
@@ -405,7 +409,10 @@ export async function clearApiKey(provider?: AiProvider) {
 export async function getWritingInstructions() {
   const userId = await requireUserId();
   const db = await getDb();
-  const [text, row] = await Promise.all([
+  const [examples, examplesOn, text, row] = await Promise.all([
+    // Also while they have it off, for what "Turn on" gives them back.
+    pickExamples(userId, {}, { evenIfOff: true }).catch(reportAndContinue<unknown[]>({ where: "settings.examples", userId }, [])),
+    voiceOn(userId),
     loadOwnWritingInstructions(userId),
     db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
@@ -413,7 +420,13 @@ export async function getWritingInstructions() {
     }),
   ]);
   // null = not learned yet, "" = turned off, text = what drafts are told.
-  return { text, styleProfile: row?.writingStyleProfile ?? null, editLessons: row?.writingEditLessons ?? null };
+  return {
+    text,
+    styleProfile: row?.writingStyleProfile ?? null,
+    editLessons: row?.writingEditLessons ?? null,
+    hasExamples: examples.length > 0,
+    examplesOn,
+  };
 }
 
 const draftOutcomeInput = z.object({
@@ -468,12 +481,60 @@ export async function saveEditLessons(text: string | null) {
 
 /**
  * Re-read the user's sent mail and rewrite the learned style (`@/lib/writing-style-profile`).
- * Also how a cleared profile is turned back on. One model call, so it spends a `draft` unit.
+ * Also how a cleared profile is turned back on while `feature.voice-examples` is off. One model
+ * call, so it spends a `draft` unit.
+ *
+ * Claimed whatever the column holds, since they pressed the button. What they change after that
+ * stays, and comes back as `changed`.
  */
-export async function refreshStyleProfile() {
+export async function refreshStyleProfile(): Promise<StyleProfileResult> {
   const userId = await requireUserId();
   await consumeBucket("draft", userId, RATE_LIMITS.draft);
-  return buildStyleProfile(userId);
+  const db = await getDb();
+  const before = await db.query.userSettings.findFirst({
+    where: eq(userSettings.userId, userId),
+    columns: { writingStyleProfileUpdatedAt: true },
+  });
+  const claimed = new Date();
+  await db.update(userSettings).set({ writingStyleProfileUpdatedAt: claimed }).where(eq(userSettings.userId, userId));
+  try {
+    return await buildStyleProfile(userId, claimed);
+  } catch (err) {
+    // The old time goes back, or a Refresh that failed would put off the next rebuild.
+    const changed = await settleStyleProfile(userId, claimed, { writingStyleProfileUpdatedAt: before?.writingStyleProfileUpdatedAt ?? null });
+    if (changed) return changed;
+    throw err;
+  }
+}
+
+/**
+ * Turn their style back on. Cleared first, which alone lets drafts follow their past messages
+ * again: that needs no mailbox, no model and no `draft` unit, so it stands whatever becomes of the
+ * description. Returned, not thrown, or a refusal would read as "still off".
+ *
+ * `already_on`: the screen was older than the text there is now, which stays and is handed back.
+ */
+export async function turnOnStyle(): Promise<StyleProfileResult | { status: "already_on"; profile: string }> {
+  const userId = await requireUserId();
+  const at = new Date();
+  const db = await getDb();
+  const [cleared] = await db
+    .update(userSettings)
+    .set({ writingStyleProfile: null, writingStyleProfileUpdatedAt: at })
+    .where(and(eq(userSettings.userId, userId), or(eq(userSettings.writingStyleProfile, ""), isNull(userSettings.writingStyleProfile))))
+    .returning();
+  if (!cleared) {
+    const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId), columns: { writingStyleProfile: true } });
+    if (row?.writingStyleProfile) return { status: "already_on", profile: row.writingStyleProfile };
+  }
+  try {
+    await consumeBucket("draft", userId, RATE_LIMITS.draft);
+    return await buildStyleProfile(userId, at);
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "settings.turn-on-style", userId });
+    // Not a try that found too little mail: the next draft makes it, not one a week from now.
+    return (await settleStyleProfile(userId, at, { writingStyleProfileUpdatedAt: null })) ?? { status: "failed" };
+  }
 }
 
 /**

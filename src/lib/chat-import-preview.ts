@@ -89,8 +89,8 @@ export type ChatPreviewResult = {
   estimate: { micros: number; model: string } | null;
   /**
    * Whether Orbit's AI will read these once imported (Settings → AI, "Read imported messages";
-   * `relationship_engine_enabled`). False: no estimate, and the screen says the messages are
-   * saved and not read.
+   * `relationship_engine_enabled`). False: no estimate, and the screen says the messages won't
+   * update summaries or follow-ups. Search, dated events and the brief can still use them.
    */
   aiReading: boolean;
 };

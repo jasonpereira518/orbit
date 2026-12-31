@@ -436,6 +436,11 @@
   "smoke-origin-checks.ts": [
     "src/app/api"
   ],
+  "smoke-own-words.ts": [
+    "src/components/radar/recommendation-card.tsx",
+    "src/lib/own-words-store.ts",
+    "src/lib/own-words.ts"
+  ],
   "smoke-page-shell.ts": [
     "scripts/smoke-page-shell.baseline.json",
     "src/app/(clerk)/(app)",
@@ -694,5 +699,9 @@
     "src/lib/mcp",
     "src/lib/tools",
     "src/lib/writing-instructions.ts"
+  ],
+  "smoke-writing-style-profile.ts": [
+    "src/components/chat/writing-instructions-field.tsx",
+    "src/lib/writing-style-profile.ts"
   ]
 }

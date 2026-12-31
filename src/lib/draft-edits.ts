@@ -14,7 +14,7 @@
  * messages to other people. `user_settings.writing_edit_lessons`: NULL = nothing learned yet,
  * "" = turned off (pairs are no longer recorded or read), text = the rules.
  */
-import { and, desc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { draftEdits, userSettings } from "@/db/schema";
@@ -156,14 +156,19 @@ export function cleanLessons(rules: string[]): string {
  * Read the newest pairs and rewrite the rules from them. All pairs are read each time, not just
  * the unread ones: a change that repeats across the whole window is the point. Empty rules are
  * stored as NULL (nothing learned yet), never "" (which means turned off).
+ *
+ * The column is claimed with a time first, as the learned style is (`@/lib/writing-style-profile`):
+ * turned off, edited or deleted while the model reads, it no longer has that time, and stays so.
  */
 export async function learnFromEdits(userId: string): Promise<string | null> {
   const db = await getDb();
-  const settings = await db.query.userSettings.findFirst({
-    where: eq(userSettings.userId, userId),
-    columns: { writingEditLessons: true },
-  });
-  if (settings?.writingEditLessons === "") return null;
+  const claimed = new Date();
+  const [mine] = await db
+    .update(userSettings)
+    .set({ writingEditLessonsUpdatedAt: claimed })
+    .where(and(eq(userSettings.userId, userId), or(isNull(userSettings.writingEditLessons), ne(userSettings.writingEditLessons, ""))))
+    .returning();
+  if (!mine) return null;
   const pairs = await db
     .select({ id: draftEdits.id, aiText: draftEdits.aiText, finalText: draftEdits.finalText, kind: draftEdits.kind })
     .from(draftEdits)
@@ -183,13 +188,14 @@ export async function learnFromEdits(userId: string): Promise<string | null> {
   });
   const parsed = rulesWire.safeParse(JSON.parse(content));
   const lessons = parsed.success ? cleanLessons(supportedRules(parsed.data.rules, pairs.length)) : "";
-  await db
+  const [stored] = await db
     .update(userSettings)
     .set({ writingEditLessons: lessons || null, writingEditLessonsUpdatedAt: new Date() })
-    .where(eq(userSettings.userId, userId));
+    .where(and(eq(userSettings.userId, userId), eq(userSettings.writingEditLessonsUpdatedAt, claimed)))
+    .returning();
   await db
     .update(draftEdits)
     .set({ learnedAt: new Date() })
     .where(and(eq(draftEdits.userId, userId), inArray(draftEdits.id, pairs.map((p) => p.id))));
-  return lessons || null;
+  return (stored && lessons) || null;
 }

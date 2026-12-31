@@ -1515,7 +1515,11 @@ export const interactions = pgTable(
      * a real two-sided exchange" — see `src/lib/constellation-eligibility.ts`.
      */
     direction: text("direction").$type<"in" | "out">(),
-    /** True when they wrote it themselves (`@/lib/own-words-store`). NULL = not known to be theirs, and never a style example. */
+    /**
+     * True when they wrote it themselves (`@/lib/own-words-store`). NULL = not known to be theirs:
+     * a style example only if it is an imported LinkedIn message (`@/lib/draft-examples-store`).
+     * False = its text was changed in Orbit since, so it is never one.
+     */
     ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

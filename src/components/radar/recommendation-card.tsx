@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BookmarkPlus, CalendarPlus, CheckCircle2, ChevronDown, Clock, Copy, MessageSquare, MoreHorizontal, PenLine, Sparkles, Users } from "lucide-react";
+import { noteDraftLeft } from "@/components/chat/note-draft-left";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { preloadComposer } from "@/components/email/compose-host";
@@ -303,7 +304,10 @@ export function RecommendationCard({
                         className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-ink"
                         onClick={() => {
                           void navigator.clipboard?.writeText(note.opener).then(
-                            () => toast.success("Opener copied"),
+                            () => {
+                              noteDraftLeft(note.opener);
+                              toast.success("Opener copied");
+                            },
                             () => toast.error("Couldn’t copy that — select it instead")
                           );
                         }}

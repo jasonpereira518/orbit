@@ -3,7 +3,7 @@
  * `src/lib/draft-examples-store.ts`): which messages may be used and which never are, which
  * three a draft gets, what is taken out of one before a model sees it, and what the drafter
  * (`src/lib/follow-up-drafts.ts`) does with them: the prompt, a draft that copies, and what it
- * says was used.
+ * says was used. Also what "See them" shows of them, and to whom.
  *
  * Dates are relative to now, because messages over two years old are left out. The story is the
  * plan's: joined a year ago, recording since three weeks ago.
@@ -14,13 +14,15 @@ import "./smoke/_env";
 process.env.ORBIT_AI_RESULT_CACHE = "off";
 import { inspect } from "node:util";
 import { eq, inArray, sql } from "drizzle-orm";
+import { getVoiceMessages } from "../src/actions/email-compose";
 import { getDb } from "../src/db";
 import { aiResultCache, appSurfaceFlags, contacts, draftEdits, draftFingerprints, interactions, rateLimitBuckets, userSettings, type CareerProfile, type ClosenessTier } from "../src/db/schema";
+import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { AiAccessError, isAiAccessError, resolveAiAccess, type AiAccess } from "../src/lib/ai-access";
 import { encrypt } from "../src/lib/crypto";
 import { recordDraftEdit } from "../src/lib/draft-edits";
 import { EXAMPLES_RULE, avoidFrom, cleanExample, copies, copyNote, examplesBlock, examplesRule, habitsOf, type VoiceExample } from "../src/lib/draft-examples";
-import { pickExamples } from "../src/lib/draft-examples-store";
+import { loadVoiceMessages, pickExamples } from "../src/lib/draft-examples-store";
 import { isUserFacingError } from "../src/lib/errors";
 import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
 import { REVISE_FAILED, buildContactFollowUpDraftPrompt, generateContactFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
@@ -37,7 +39,8 @@ import { checker } from "./smoke/check";
 const USER = "smoke-draft-examples-user";
 /** Has an account of their own, and no messages. */
 const OTHER = "smoke-draft-examples-other";
-const FLAG = `live:${VOICE_EXAMPLES_SURFACE_KEY}`;
+/** The operator's row that hides the feature. It is released in the code, so no row means on. */
+const FLAG = VOICE_EXAMPLES_SURFACE_KEY;
 const { check, done } = checker();
 
 const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
@@ -119,6 +122,9 @@ const EVERY: Record<string, Message> = {
   "before-joining": linkedin(said("bakery"), daysAgo(420), daysAgo(350)),
   "june-2026": linkedin(said("marathon"), daysAgo(190), daysAgo(180)),
   "dec-10-own": linkedin(said("museum"), daysAgo(14), daysAgo(5)),
+  // They changed the text in Orbit since, so it isn't what they sent.
+  "before-joining-edited": linkedin(said("aquarium"), daysAgo(420), daysAgo(350), { ownWords: false }),
+  "email-edited": email(said("chapel"), daysAgo(8), { ownWords: false }),
   // The name is in every run of this one, so it only matches as it was sent.
   "draft-full-of-their-name": linkedin(NAMED_DRAFT, daysAgo(12), daysAgo(5)),
   "dec-12-pasted-draft": linkedin(DRAFT.replace("so far", "").replace("this month", "soon"), daysAgo(12), daysAgo(5)),
@@ -154,12 +160,36 @@ async function withProfile<T>(writingStyleProfile: string, call: () => Promise<T
   }
 }
 async function release() {
-  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
+  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
 }
 async function withhold() {
-  await (await getDb()).delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
+  await (await getDb()).insert(appSurfaceFlags).values({ surfaceKey: FLAG, hiddenBy: "smoke" }).onConflictDoNothing();
   invalidateHiddenSurfaceKeys();
+}
+
+/** How many messages `cleanExample` is given: a second copy of the store, loaded over a counting one. */
+async function countingCleans() {
+  const examples = require.cache[require.resolve("../src/lib/draft-examples")]!;
+  const store = require.resolve("../src/lib/draft-examples-store");
+  const [real, loaded] = [examples.exports, require.cache[store]];
+  let cleans = 0;
+  examples.exports = { ...real, cleanExample: (...args: Parameters<typeof cleanExample>) => (cleans++, cleanExample(...args)) };
+  delete require.cache[store];
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const counting: typeof pickExamples = require(store).pickExamples;
+  examples.exports = real;
+  require.cache[store] = loaded;
+  return { result: await counting(USER, {}), cleans };
+}
+
+/** Without the warning `parseInput` gives for each thing it refuses. */
+async function quietly<T>(call: () => Promise<T>): Promise<T> {
+  const { warn } = console;
+  console.warn = () => {};
+  return call().finally(() => {
+    console.warn = warn;
+  });
 }
 
 /** The smoke runner shares one PGlite across scripts, so this leaves nothing behind. */
@@ -172,7 +202,7 @@ async function cleanup() {
   await db.delete(aiResultCache).where(eq(aiResultCache.userId, USER));
   await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, `draft:${USER}`));
   await db.delete(userSettings).where(inArray(userSettings.userId, [USER, OTHER]));
-  await db.delete(appSurfaceFlags).where(inArray(appSurfaceFlags.surfaceKey, [FLAG, VOICE_EXAMPLES_SURFACE_KEY]));
+  await db.delete(appSurfaceFlags).where(eq(appSurfaceFlags.surfaceKey, FLAG));
   invalidateHiddenSurfaceKeys();
 }
 
@@ -940,9 +970,18 @@ async function main() {
     check("...nor after a second import", !(await has("undated-imported-again")));
     check("received messages: never", !(await has("incoming")) && !(await has("sender-unknown")));
     check("Orbit-sent with own_words: used; without: never", (await has("email-own")) && !(await has("email-unmarked")));
+    check("edited since, imported or sent from Orbit: never", !(await has("before-joining-edited")) && !(await has("email-edited")));
     check("older than two years: never", !(await has("nov-2024")));
     check("under 8 words: never", !(await has("ok-thanks")));
     check("no text, only links, only a quoted reply: never", !(await has("no-text")) && !(await has("only-links")) && !(await has("only-a-quote")));
+    await seed({ "email-own": EVERY["email-own"]! });
+    await seed({ "before-joining": EVERY["before-joining"]!, "email-own": EVERY["email-own"]! });
+    const reading = (on: 0 | 1) => db.update(userSettings).set({ relationshipEngineEnabled: on }).where(eq(userSettings.userId, USER));
+    await reading(0);
+    check("Read imported messages off: no LinkedIn example, still one in their own words", ids(await pick()) === "email-own");
+    check("...whatever the style switch would give back", ids(await pickExamples(USER, {}, { evenIfOff: true })) === "email-own");
+    await reading(1);
+    check("on: both", ids(await pick()).split(",").sort().join() === "before-joining,email-own");
     await seed({ "email-own": EVERY["email-own"]! });
     check("writing style turned off: none", (await withProfile("", pick)).length === 0);
     check("a style that was built: used", (await withProfile("Short and direct.", pick)).length === 1);
@@ -990,6 +1029,18 @@ async function main() {
     await seed({ ...drafted, "old-own": email(said("lagoon"), daysAgo(90)) });
     check("someone who drafts with Orbit every day still gets their own", ids(await pick()) === "old-own", ids(await pick()));
 
+    // Six words once the link is gone, so it is turned down, and a later message has its every run.
+    const short = "lunch on Friday works for me";
+    await seed({
+      "turned-down": email(`${short} https://example.com/a/long/path`, daysAgo(1), { person: "priya" }),
+      "same-words": email(`${short}, see you then`, daysAgo(2)),
+      "their-next": email(said("glacier"), daysAgo(3), { person: "priya" }),
+    });
+    check("a message that is turned down takes no place, and doesn't count as shown", ids(await pick()) === "same-words,their-next", ids(await pick()));
+    await seed(Object.fromEntries(Array.from({ length: 20 }, (_, n) => [`to-${n}`, email(said(`jetty${n}`), daysAgo(n + 1))])));
+    const counted = await countingCleans();
+    check("only the messages a draft uses are cleaned", counted.result.length === 3 && counted.cleans === 3, `${counted.cleans} cleaned`);
+
     // Drafts are written after the examples, so the closer they get, the more they look like them.
     const learnedFrom = { bakery: linkedin(said("bakery"), daysAgo(420), daysAgo(350)), garden: email(said("garden"), daysAgo(8)), museum: email(said("museum"), daysAgo(9)) };
     await seed(learnedFrom);
@@ -1011,6 +1062,40 @@ async function main() {
       "well-2": email("Hi Priya, hope you are well! My sister just moved near your office, she knows nobody there yet, any chance of a coffee with her next week?", daysAgo(2)),
     });
     check("two messages that share only a greeting are both kept", ids(await pick()) === "well-1,well-2", ids(await pick()));
+
+    console.log("\nwhat \"See them\" shows");
+    // As stored: the greeting, the link and the quoted reply that a model never sees.
+    const whole = `Hi Priya,\n\n${said("bakery")}\nhttps://example.com/menu\n\nOn Tue, Nov 11, 2026 at 3:02 PM Sam Lee wrote:\n> older`;
+    const lateInMarch = new Date("2026-04-01T02:00:00Z");
+    await seed({
+      whole: email(whole, new Date("2026-02-10T12:00:00Z")),
+      late: linkedin(said("museum"), lateInMarch, daysAgo(1)),
+      text: email(said("vineyard"), daysAgo(6), { type: "note" }),
+      incoming: linkedin(said("theatre"), daysAgo(9), daysAgo(1), { direction: "in" }),
+      empty: email(null, daysAgo(8)),
+    });
+    const idOf = (key: string) => [...keys].find(([, k]) => k === key)![0];
+    const show = (...of: string[]) => loadVoiceMessages(USER, of.map(idOf));
+    const [late, asStored] = await show("late", "whole");
+    check("in the order asked for", late?.id === idOf("late") && asStored?.id === idOf("whole"));
+    check(
+      "who, where, when, and the text as it is stored",
+      JSON.stringify(asStored) === JSON.stringify({ id: idOf("whole"), name: "Priya Raman", channel: "email", month: "February 2026", text: whole }),
+      JSON.stringify(asStored)
+    );
+    check("LinkedIn says so, and a kind of message no tab writes says nothing", late?.channel === "linkedin" && (await show("text"))[0]?.channel === null);
+    check("the month is UTC's until their time zone is known", late?.month === "April 2026", late?.month);
+    await db.update(userSettings).set({ radarDigestTz: "America/New_York" }).where(eq(userSettings.userId, USER));
+    check("...then theirs", (await show("late"))[0]?.month === "March 2026");
+    await db.update(contacts).set({ preferredName: "Pri" }).where(eq(contacts.id, people.get("late")!));
+    check("the name they go by", (await show("late"))[0]?.name === "Pri");
+    const every = [...keys.keys()];
+    check("another account's message is never returned", (await loadVoiceMessages(OTHER, every)).length === 0);
+    check("nor one they received, or one with no text", (await show("incoming", "empty")).length === 0);
+    await db.delete(interactions).where(eq(interactions.id, idOf("whole")));
+    check("one that is gone leaves the others", (await show("whole", "late")).map((m) => m.id).join() === idOf("late"));
+    const refused = await quietly(() => Promise.all([[], every.slice(0, 4), ["not-an-id"], [idOf("late"), 7], idOf("late"), { ids: every }, null].map((ids) => getVoiceMessages(ids as never))));
+    check("the action takes one to three ids and nothing else", every.length > 3 && refused.every((r) => !r.ok && r.error === INVALID_INPUT_MESSAGE), JSON.stringify(refused));
 
     console.log("\nwhat a failure does");
     check("an error reaches the caller", await pickExamples("smoke-draft-examples\0", {}).then(() => false, () => true));

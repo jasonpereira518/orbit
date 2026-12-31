@@ -1017,11 +1017,18 @@ export async function updateInteraction(
     when = parseInteractionDateFromNotes(notes, new Date(existing.interactionDate));
   }
 
+  // Same cleaning as `logInteractionForUser` (audit M-05).
+  const rawNotes = cleanOptionalText(input.rawNotes, TEXT_LIMITS.rawNotes);
+  // The sheet sends the text back trimmed whatever was edited, so only a real change counts.
+  const reworded =
+    rawNotes !== undefined && rawNotes.trim() !== (cleanOptionalText(existing.rawNotes, TEXT_LIMITS.rawNotes) ?? "").trim();
+
   const [row] = await db
     .update(interactions)
     .set({
-      // Same cleaning as `logInteractionForUser` (audit M-05).
-      ...(input.rawNotes !== undefined ? { rawNotes: cleanOptionalText(input.rawNotes, TEXT_LIMITS.rawNotes) } : {}),
+      ...(rawNotes !== undefined ? { rawNotes } : {}),
+      // No longer what was sent, so never an example of how they write.
+      ...(reworded ? { ownWords: false } : {}),
       ...(input.aiSummary !== undefined ? { aiSummary: cleanOptionalText(input.aiSummary, TEXT_LIMITS.summary) } : {}),
       ...(input.actionItems !== undefined
         ? { actionItems: cleanTextList(input.actionItems, TEXT_LIMITS.listItem) }
@@ -1833,7 +1840,7 @@ export async function draftContactFollowUp(
   const userId = await requirePageUser("page.contacts");
   const goals = await listActiveGoalTexts();
   const writingInstructions = await loadWritingInstructions(userId);
-  // Learn how they write from their sent mail, once, after the draft is on its way.
+  // Learn how they write from their sent mail, or again once that is old, after the draft is on its way.
   deferStyleProfileBuild(userId);
   return draftFollowUpResult(userId, contactId, goals, { ...parsed.value, writingInstructions });
 }

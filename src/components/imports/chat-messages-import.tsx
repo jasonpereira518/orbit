@@ -402,7 +402,7 @@ export function ChatMessagesImport() {
           />
           <p className="text-xs text-muted-foreground">
             {!preview.aiReading
-              ? "Reading imported messages with AI is off in Settings → AI, so these are saved and not analyzed"
+              ? "Read imported messages is off in Settings → AI, so these won’t update conversation summaries or follow-ups"
               : preview.estimate
                 ? `Analyzing ~${includedMessages.toLocaleString()} messages ≈ ${formatCostMicros(preview.estimate.micros)} on your AI key`
                 : "Add an AI key in Settings to analyze these — the conversations are saved either way"}
