@@ -443,7 +443,7 @@ assert.ok(statSync("public/brand/mail-stars-1.png").size < 20_000);
 ```
 
 - [ ] **Step 2: Run it.** Expected: fails, no such file.
-- [ ] **Step 3: Implement `--mail`.** It skips the words, the same picture otherwise. Sunrise: the part from x 200 to 1000 and y 349 to 578 (in the card's 1200 by 630), reduced to 1200 by 344, with `#050a1c` laid over the top, solid to 3% of the height and clear by 27%. Stars: 70 dots from `stream()`, radius 0.5 to 1.1px, `#e6eeff` at 25% to 80%, on solid `#050a1c`. Without `--mail` the script's output must not change: render the share card before and after and compare the files byte for byte.
+- [ ] **Step 3: Implement `--mail`.** It skips the words, the same picture otherwise. Sunrise: the part from x 200 to 1000 and y 349 to 578 (in the card's 1200 by 630), reduced to 1200 by 344, with `#050a1c` laid over the top, solid to 3% of the height and clear by 27%. Stars: 70 dots from `stream()`, radius 0.5 to 1.1px, `#e6eeff` at 25% to 80%, on nothing (a see-through PNG): Gmail on iPhone is reported to turn light text dark in dark mode while leaving background pictures alone, so a dark picture there could hide the headline. Without `--mail` the script's output must not change: render the share card before and after and compare the files byte for byte.
 - [ ] **Step 4: Serve the font to mail apps:** `Access-Control-Allow-Origin: *` on `/brand/fraunces-500.woff2` only.
 - [ ] **Step 5: Run the test**, and look at both pictures. Expected: passes; no words, no hard edge.
 - [ ] **Step 6: Commit.** `git commit -m "feat(mail): sunrise and stars for the email header"`
