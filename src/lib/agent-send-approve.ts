@@ -56,7 +56,7 @@ export async function approveAgentSend(
   if (current && recipientNeedsConfirmation(current.recipientTrust) && !opts.confirmRecipient) {
     throw new UserFacingError(
       current.recipientTrust === "mismatch"
-        ? `This draft is attached to ${current.contactName ?? "a contact"} but addressed to ${current.toEmail}. Confirm the address to send.`
+        ? `This draft is attached to ${current.contactName ? `“${current.contactName}”` : "a contact"} but addressed to ${current.toEmail}. Confirm the address to send.`
         : `${current.toEmail} isn't one of your contacts. Confirm the address to send.`
     );
   }

@@ -327,7 +327,7 @@ const CORE_WRITES: readonly ChatWrite[] = [
       };
       const best = await findConfidentDuplicate(userId, fields);
       if (best && best.confidence >= DUPLICATE_MERGE_CONFIDENCE) {
-        throw new UserFacingError(`${best.contact.fullName} is already in your contacts`);
+        throw new UserFacingError(`“${best.contact.fullName}” is already in your contacts`);
       }
       const created = await createContactForUser(userId, { ...fields, source: "chat_proposed" }, { skipRevalidate: true });
       return { resultId: created.id, href: `/contacts/${created.id}`, undo: { tool: "delete_created_contact", input: { contactId: created.id } } };

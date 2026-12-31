@@ -235,6 +235,18 @@ describe("plainWords", () => {
     assert.equal(plainWords("ada@example.com or +1 415 555 0134 isn’t one of your contacts"), "[email] or [number] isn’t one of your contacts");
   });
 
+  it("hides the contact that a draft or an add was refused over", () => {
+    const name = "Ada Lovelace";
+    const address = "ada@example.com";
+    for (const words of [
+      `This draft is attached to “${name}” but addressed to ${address}. Confirm the address to send.`,
+      `“${name}” is already in your contacts`,
+    ]) {
+      const cleaned = plainWords(words);
+      assert.ok(!/ada|lovelace/i.test(cleaned), cleaned);
+    }
+  });
+
   it("stops at 200", () => {
     assert.equal(plainWords("word ".repeat(100)).length, 200);
     assert.equal(plainWords(""), "");

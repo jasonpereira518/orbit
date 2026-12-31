@@ -18,6 +18,7 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - **A name that is not in quotes can't be recognised.** That is why the messages below were changed at the source.
 
 ## Messages that no longer hold a person's content
+- `src/lib/agent-send-approve.ts`: nothing comes out, but the contact's name now stands in quotes, so the cleaner hides it.
 - `src/lib/ai.ts`: the first 200 characters of the model's answer. Its length stays.
 - `src/lib/ai-batch.ts`: the provider's sentence about one request of a batch. Its code stays.
 - `src/lib/apollo.ts`: Apollo's reply.
@@ -40,6 +41,7 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - `src/lib/outlook.ts`: Microsoft's reply, in seven messages.
 - `src/lib/outreach-send.ts`: Resend's sentence, which can quote the address it refused.
 - `src/lib/outreach-sender.ts`: Resend's sentence.
+- `src/lib/tools/chat-writes.ts`: the same as `agent-send-approve.ts`.
 - `src/lib/typesafe-api.ts`: TypeSafe's reply, which can repeat the text that was sent. Only the status stays: its codes would need one more file on every signed-in page.
 
 Where a reply came out, the status and up to three of the provider's own codes stay, as in `Google Calendar 403 PERMISSION_DENIED insufficientPermissions` (`refusal` in `src/lib/http/parse-response.ts`). Resend's messages keep its error name.
