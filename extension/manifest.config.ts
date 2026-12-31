@@ -54,7 +54,7 @@ export default defineManifest(({ mode }) => {
    * instances live on *.clerk.accounts.dev; production uses clerk.<your-domain>.
    */
   const clerkHosts = [
-    "https://*.clerk.accounts.dev/*",
+    ...(isDev ? ["https://*.clerk.accounts.dev/*"] : []),
     ...(env.VITE_CLERK_FRONTEND_API
       ? [`${new URL(env.VITE_CLERK_FRONTEND_API).origin}/*`]
       : []),
