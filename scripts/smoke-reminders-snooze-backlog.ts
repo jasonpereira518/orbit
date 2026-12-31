@@ -7,7 +7,7 @@
  */
 import "./smoke/_env";
 import { randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { noteBatches, reminders, userSettings } from "../src/db/schema";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -96,7 +96,8 @@ async function main() {
   {
     const one = await snoozeOverdueFromNotes(target);
     t.check("one row snoozed", one.ok && one.value.count >= 1);
-    const row = await db.query.reminders.findFirst({ where: eq(reminders.title, "n-normal-0") });
+    // The other user has an "n-normal-0" too, so the title alone can pick the wrong row.
+    const row = await db.query.reminders.findFirst({ where: and(eq(reminders.userId, USER), eq(reminders.title, "n-normal-0")) });
     await db.update(reminders).set({ status: "done" }).where(eq(reminders.id, row!.id));
     if (one.ok) await undoSnoozeOverdueFromNotes(one.value.undoToken);
     const doneRow = await db.query.reminders.findFirst({ where: eq(reminders.id, row!.id) });
