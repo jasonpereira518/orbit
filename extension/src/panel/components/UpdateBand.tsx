@@ -5,7 +5,7 @@
  * "do I know this person", and an update notice is never more important than
  * that answer.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowUpCircle } from "lucide-react";
 import { browser, type UpdateCheck } from "@/lib/browser";
 import { updateOutcomeCopy } from "../state/update-status";
@@ -21,11 +21,20 @@ export function UpdateBand({
   // Something may be typed before Chrome answers.
   const unsavedRef = useRef(unsaved);
   unsavedRef.current = unsaved;
+  // Or the account may change, and with it the screen this was pressed on.
+  const goneRef = useRef(false);
+  useEffect(() => {
+    goneRef.current = false;
+    return () => {
+      goneRef.current = true;
+    };
+  }, []);
 
   const update = async () => {
     setAsking(true);
     // Its answer is kept: asked again soon after, Chrome only says it was asked too often.
     const answer = outcome ?? (await browser().requestUpdateCheck());
+    if (goneRef.current) return;
     setOutcome(answer);
     setAsking(false);
     if (updateOutcomeCopy(answer).reload && !unsavedRef.current) browser().reloadExtension();

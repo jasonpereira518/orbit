@@ -20,16 +20,16 @@ import { Avatar, Button, Meta, Section } from "../components/ui";
 
 export function SettingsView({
   me,
-  userId,
+  signedOut,
   outdated,
   onClose,
   onSignIn,
   onTurnedOn,
 }: {
-  /** What `/me` said about `userId`; null until it has. */
+  /** What `/me` said about whoever is signed in; null until it has. */
   me: MeResponse | null;
-  /** Who is signed in: null is nobody, undefined while the session is still loading. */
-  userId: string | null | undefined;
+  /** Nobody is, or the server refused their session. False while that isn't known. */
+  signedOut: boolean;
   outdated: boolean;
   onClose: () => void;
   onSignIn: () => void;
@@ -85,7 +85,7 @@ export function SettingsView({
                 <Meta>Sign out from Orbit&apos;s settings.</Meta>
               </div>
             </>
-          ) : userId === null ? (
+          ) : signedOut ? (
             <>
               <Meta className="mb-2">Not signed in. The extension uses your Orbit session.</Meta>
               <Button size="sm" onClick={onSignIn}>

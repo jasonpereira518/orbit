@@ -2,6 +2,7 @@
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 import type { MeResponse, PageContext } from "@contract";
+import { ApiError } from "@/lib/api";
 import type { UpdateCheck } from "@/lib/browser";
 import { KNOWN_SITES } from "@/lib/permissions";
 import {
@@ -123,8 +124,10 @@ it("lists every site Orbit can follow, including the event sites", async () => {
 it("asks Chrome for a site inside the click itself", async () => {
   const p = await mountPanel({ tab: AMARA, api: SERVER, granted: [] });
   await p.click("Panel settings");
-  p.button("Turn on LinkedIn").click(); // no await: Chrome refuses a late request
-  expect(p.browser.log.at(-1)?.verb).toBe("permissions.request");
+  await act(async () => {
+    p.button("Turn on LinkedIn").click(); // no await: Chrome refuses a late request
+    expect(p.browser.log.at(-1)?.verb).toBe("permissions.request");
+  });
 });
 
 it("each is a switch that says whether it is on, and what pressing it does", async () => {
@@ -275,6 +278,41 @@ it("never calls someone signed out while the session loads, or when Orbit can't 
   expect(seen()).toContain("Test Person");
 });
 
+const refused = () => {
+  throw new ApiError(401, "unauthorized", "Sign in to Orbit.");
+};
+
+it.each([
+  ["a page", AMARA, fails], // the lookup alone is refused, and the panel says so
+  ["a tab Orbit hasn't read", UNCLICKED, refused],
+])("beside %s, a session the server refuses is not signed in either", async (_, tab, answer) => {
+  const api = { ...withMe({ user: ADA }), "GET /home": refused };
+  const p = await mountPanel({ tab, api });
+  Object.assign(api, { "GET /me": answer, "POST /resolve": refused });
+  await p.clickIcon();
+  await p.moveTo(tab);
+  await p.click(GEAR);
+  expect(seen()).toContain("Not signed in");
+  expect(seen()).not.toMatch(/Ada Quill|once Orbit answers/);
+  await p.click("Sign in to Orbit");
+  expect(p.browser.log.at(-1)?.args[0]).toMatch(/\/sign-in$/);
+});
+
+it("asks who is signed in again when it opens, if Orbit didn't answer before", async () => {
+  const api = { ...withMe({ user: ADA }), "GET /me": fails };
+  const p = await mountPanel({ tab: UNCLICKED, api });
+  await p.click(GEAR);
+  expect(seen()).toContain("Your account shows here once Orbit answers.");
+  await p.click("Back");
+  api["GET /me"] = withMe({ user: ADA })["GET /me"] as typeof fails;
+  await p.click(GEAR);
+  expect(seen()).toContain("Ada Quill");
+  const before = asked(p, "GET /me");
+  await p.click("Back");
+  await p.click(GEAR);
+  expect(asked(p, "GET /me")).toBe(before); // still good
+});
+
 it("the next account never reads the last one's name, while something typed holds the screen", async () => {
   const api = withMe({ user: ADA });
   const p = await mountPanel({ tab: AMARA, api });
@@ -283,12 +321,60 @@ it("the next account never reads the last one's name, while something typed hold
   await p.click(GEAR);
   expect(seen()).toContain("Ada Quill");
   api["GET /me"] = () => ({ ...me, user: { ...ADA, name: "Bo Lind", email: "bo@example.com" } });
+  const answer = p.hold("GET /me");
   await p.signInAs("user-b");
   expect(seen()).not.toMatch(/Ada Quill|ada@example\.com|Not signed in|Orbit still recognizes/);
+  const under = document.querySelector("[hidden]")!.innerHTML;
+  await answer();
+  expect(seen()).toContain("Bo Lind");
+  // Nothing else has moved: not the screen underneath, nor the read this account is still owed.
+  expect(document.querySelector("[hidden]")!.innerHTML).toBe(under);
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  expect(asked(p, "POST /resolve")).toBe(1);
   await p.click("Back");
   await p.type(NOTE, "");
+  expect(asked(p, "POST /resolve")).toBe(2);
   await p.click(GEAR);
   expect(seen()).toContain("Bo Lind");
+});
+
+it("nor is one the server refuses called signed in, and the note stays", async () => {
+  const api = withMe({ user: ADA });
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  api["GET /me"] = refused;
+  await p.signInAs("user-b");
+  await p.click(GEAR);
+  expect(seen()).toContain("Not signed in");
+  await p.click("Back");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  expect(seen()).not.toContain("Orbit isn't signed in");
+});
+
+it("nor does the scan card go by the last one's setting", async () => {
+  const activity = linkedIn("/in/ben-adeyemi/recent-activity/all/", BEN.page!);
+  const scanning = (on: boolean) =>
+    withMe({ capabilities: { ...me.capabilities, radarCaptureLinkedinActivity: on } })["GET /me"];
+  const resolve = SERVER["POST /resolve"];
+  const api: TestApi = {
+    ...SERVER,
+    "GET /me": scanning(true),
+    "POST /resolve": () => resolve({ page: BEN.page }),
+  };
+  const p = await mountPanel({ tab: activity, api });
+  await p.click("Note");
+  await p.type(NOTE, "Wants an intro");
+  expect(seen()).toContain("Scan this page");
+  api["GET /me"] = scanning(false);
+  for (const next of [null, "user-b"]) {
+    await p.signInAs(next);
+    expect(seen()).not.toMatch(/scan this page/i);
+  }
+  await p.click(GEAR);
+  await p.click("Back");
+  expect(seen()).toContain("to scan this page");
+  expect(p.field(NOTE).value).toBe("Wants an intro");
 });
 
 it.each([
@@ -420,6 +506,21 @@ it("so does something typed before Chrome answers, and Chrome isn't asked twice"
   check.mockResolvedValue("throttled");
   await p.click("Update");
   expect(restarted()).toBe(true);
+});
+
+it("nor is Orbit restarted over the next account's note, or at all once the notice has gone", async () => {
+  for (const typed of ["Owes me the RFC", ""]) {
+    let answer = (_: UpdateCheck) => {};
+    const { p, restarted } = await outdated(new Promise((resolve) => (answer = resolve)));
+    await p.click("Update");
+    await p.signInAs("user-b");
+    await p.click("Note");
+    await p.type(NOTE, typed);
+    await act(async () => answer("update_available"));
+    expect(restarted()).toBe(false);
+    expect(p.field(NOTE).value).toBe(typed);
+    expect(seen()).toContain(NOTICE);
+  }
 });
 
 it("a copy loaded from a folder says what to do instead", async () => {

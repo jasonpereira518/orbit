@@ -429,7 +429,7 @@ function States() {
             user: { name: "Test Person", email: "test@example.com", imageUrl: null },
             plan: { id: "orbit", label: "Orbit Pro", paid: true },
           }}
-          userId="user-a"
+          signedOut={false}
           outdated
           onClose={() => {}}
           onSignIn={() => {}}
@@ -441,7 +441,7 @@ function States() {
         <PanelHeader onSettings={() => {}} />
         <SettingsView
           me={null}
-          userId={null}
+          signedOut
           outdated={false}
           onClose={() => {}}
           onSignIn={() => {}}

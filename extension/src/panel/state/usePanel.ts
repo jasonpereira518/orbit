@@ -34,6 +34,8 @@ export type PanelState = {
    *  actual cause instead of pattern-matching the display copy. */
   pageErrorReason: PageReadReason | null;
   me: MeResponse | null;
+  /** Who `me` is about. With no `me`, the server refused their session. */
+  meAccount: string | null;
   resolved: Asked<ResolveResponse> | null;
   resolving: boolean;
   /** A quiet re-read after a save: the body stays and dims instead of going to skeletons. */
@@ -67,6 +69,7 @@ const INITIAL: PanelState = {
   pageError: null,
   pageErrorReason: null,
   me: null,
+  meAccount: null,
   resolved: null,
   resolving: true,
   settling: false,
@@ -131,14 +134,26 @@ export function usePanel() {
     async (signal?: AbortSignal) => {
       const cached = meCacheRef.current;
       if (cached && Date.now() - cached.at < ME_TTL_MS) return cached.value;
-      const value = await api.me(signal);
-      signal?.throwIfAborted(); // whoever this is about may be gone
-      meCacheRef.current = { at: Date.now(), value };
-      setState((s) => ({ ...s, me: value }));
-      return value;
+      const meAccount = sessionRef.current.userId;
+      const answered = (me: MeResponse | null) => {
+        signal?.throwIfAborted(); // whoever this is about may be gone
+        setState((s) => ({ ...s, me, meAccount }));
+      };
+      try {
+        const value = await api.me(signal);
+        answered(value);
+        meCacheRef.current = { at: Date.now(), value };
+        return value;
+      } catch (error) {
+        if ((error as ApiError).code === "unauthorized") answered(null);
+        throw error;
+      }
     },
     [api]
   );
+
+  /** Ask who is signed in, for Settings. What is typed, and a read still owed, stay as they are. */
+  const askMe = useCallback(() => void loadMe(abortRef.current?.signal).catch(() => undefined), [loadMe]);
 
   // A session that ended must leave nothing behind for the next sign-in, which
   // may be someone else's, to read as still current.
@@ -187,7 +202,6 @@ export function usePanel() {
     setState((s) => ({
       ...s,
       account,
-      me: s.account === account ? s.me : null,
       pendingUrl: null,
       changedInOrbit: false,
       added: null,
@@ -298,7 +312,6 @@ export function usePanel() {
       setState((s) => ({
         ...s,
         phase: "ready",
-        me,
         resolved,
         resolving: false,
         starters: resolved.startersSeed,
@@ -335,8 +348,10 @@ export function usePanel() {
   useEffect(() => {
     // A session that ends mid-sentence changes nothing on screen until the text
     // is saved or cancelled (see `setDirty`).
-    if (dirtyRef.current) readOwedRef.current = true;
-    else void run();
+    if (dirtyRef.current) {
+      readOwedRef.current = true;
+      abortRef.current = new AbortController(); // for `askMe`, until that read
+    } else void run();
     return () => {
       abortRef.current?.abort();
       if (!userId) return;
@@ -608,6 +623,7 @@ export function usePanel() {
     unreachable,
     /** Something typed here isn't saved yet. */
     unsaved,
+    askMe,
     reload,
     refresh,
     setDirty,

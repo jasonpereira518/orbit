@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, WifiOff } from "lucide-react";
 import type { MatchCandidate } from "@contract";
 import { browser } from "@/lib/browser";
@@ -36,8 +36,20 @@ const TIER_WORD = {
 } as const;
 
 export function App() {
-  const { state, api, userId, unreachable, unsaved, reload, refresh, setDirty, showAdded, follow, followPending } =
-    usePanel();
+  const {
+    state,
+    api,
+    userId,
+    unreachable,
+    unsaved,
+    askMe,
+    reload,
+    refresh,
+    setDirty,
+    showAdded,
+    follow,
+    followPending,
+  } = usePanel();
   const [signInClicked, setSignInClicked] = useState(false);
   const signIn = () => {
     browser().openTab(`${APP_URL}/sign-in`);
@@ -57,7 +69,15 @@ export function App() {
   // The session can load, or change, while Chrome's question about a site is still open.
   const followRef = useRef(follow);
   followRef.current = follow;
-  const outdated = isOutdated(state.me?.contractVersion);
+  // `state.me` can be the last account's while something typed holds the screen, and missing
+  // where Orbit couldn't be reached.
+  useEffect(() => {
+    if (settingsOpen && userId) askMe();
+  }, [settingsOpen, userId, askMe]);
+  const meKnown = state.meAccount === userId;
+  const signedOut = userId === null || state.phase === "signed-out" || (meKnown && !state.me);
+  const me = meKnown && !signedOut ? state.me : null;
+  const outdated = isOutdated(state.me?.contractVersion); // about the server, whoever asked
   // What one account decided about a page is nothing to the next one.
   const key = state.page && `${state.account} ${pageKey(state.page)}`;
   const [scope, setScope] = useState(() => emptyScope(key));
@@ -344,9 +364,8 @@ export function App() {
       />
       {settingsOpen ? (
         <SettingsView
-          // While something typed holds the screen, `me` can still be the last account's.
-          me={state.account === userId ? state.me : null}
-          userId={userId}
+          me={me}
+          signedOut={signedOut}
           outdated={outdated}
           onClose={closeSettings}
           onSignIn={signIn}
@@ -366,8 +385,8 @@ export function App() {
         {outdated ? <UpdateBand unsaved={unsaved} /> : null}
         {main}
         {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
-        {pageKind === "scan" && state.me && (
-          <ScanPageView api={api} enabled={state.me.capabilities.radarCaptureLinkedinActivity === true} />
+        {pageKind === "scan" && me && (
+          <ScanPageView api={api} enabled={me.capabilities.radarCaptureLinkedinActivity === true} />
         )}
       </div>
     </>
