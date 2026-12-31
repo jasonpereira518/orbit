@@ -48,6 +48,7 @@ run(async () => {
   const schema = await import("../src/db/schema");
   const notices = await import("../src/lib/credits/notices");
   const { createMailer } = await import("../src/lib/orbit-mail/send");
+  const { getAppBaseUrl } = await import("../src/lib/app-url");
   const { blockAddress } = await import("../src/lib/orbit-mail/blocked");
 
   check("below 80% is nothing", notices.noticeLevelFor(2_000_000, 500_000) === 0);
@@ -170,6 +171,11 @@ run(async () => {
       m.html.includes("Turn it off")));
   check("…and the button, through a link that remembers its email",
     sent.every((m) => m.html.includes("See your credits") && m.text.includes("/api/mail/open?") && m.text.includes("to=%2Fsettings%23settings-plan")));
+  // The footer's link, which the button's can't stand in for: that one goes through /api/mail/open.
+  const ownSwitch = `${getAppBaseUrl()}/settings#settings-plan`;
+  check("\u201cchoose what Orbit sends you\u201d opens the page with this email's switch",
+    sent.every((m) => m.html.includes(`href="${ownSwitch}"`) && m.text.includes(`Choose what Orbit sends you: ${ownSwitch}`)),
+    to(LOW)[0].text);
   check("the account holds the hash of the link it was sent", (await settingsOf(LOW)).creditEmailUnsubTokenHash !== null);
   check("a refused send is counted and logged", first.failed === 1 &&
     (await db.select().from(schema.errorEvents).where(eq(schema.errorEvents.userId, REFUSED))).length === 1, first);

@@ -159,6 +159,8 @@ export function buildCreditEmail(
       button: { label: "See your credits", path: "/settings#settings-plan" },
       why: "You get this email when your Orbit AI credits run low.",
       turnOffUrl: unsubscribeUrl,
+      // This email's switch is on the plan page, on the credits card, not under Notifications.
+      choosePath: "/settings#settings-plan",
     },
     { header: "short", link, theme }
   );
