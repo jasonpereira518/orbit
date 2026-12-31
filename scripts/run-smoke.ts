@@ -331,6 +331,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-gmail-batch": "pure",
   "smoke-error-redaction": "pglite",
   "smoke-user-errors": "pglite",
+  "smoke-error-details": "pglite", // the real cause of an error, for an admin and nobody else
   "smoke-email-recipients": "pure",
   "smoke-email-mime": "pure",
   "smoke-email-actions": "pure",

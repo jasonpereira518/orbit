@@ -103,3 +103,13 @@ Where a reply came out, the status and up to three of the provider's own codes s
 - **A test reads every error pop-up in the source** (`smoke-toast-copy`, which already did), and the `failure` words of every `runEdit` and `runToastAction`, and fails for an inserted value without a `record`. Its exceptions are four places that insert only a number, listed with the reason, and one that is no longer needed fails too.
 - **Most of those pop-ups have no code today.** They are Orbit's own checks in the browser, and nothing is sent for them. The `record` is there for the day a code comes along.
 - **Words shown without a card are told of through `plainErrorRead`:** Compose, "About you", the key fields, the recorder's banner and the file chips in chat. They look as before.
+
+## Details, on the server
+- **`GET /api/admin/error-details` is the only way a saved cause leaves the server.** It decides by the session and by "View as a general user", and reads nothing else of the request but the code.
+- **Everyone but an admin gets the export's 404, always the same one,** with `private, no-store` on it too, and before anything is looked up. The test compares the whole answers with each other, headers included.
+- **In production a signed-out visitor doesn't get that far.** The proxy answers every address under `/api` that isn't public with the same 401, also one that doesn't exist. Making this route public, so that its own 404 is seen, would tell a stranger that it is there. The route still refuses by itself, if the proxy ever lets someone through.
+- **What is no code is answered like a code that isn't there,** `{ found: false }`, without a lookup. A code is up to 64 letters, digits, dashes and underscores, as the browser's report takes them.
+- **An answer looks at the last 30 days only,** also for the row with the code. A row that the hourly cleanup hasn't taken yet is as good as gone. A day's row counts by its last time.
+- **Two statements, not one.** The first finds the row that speaks for the code, the second adds up its problem. In one statement every row with the code would be joined to every row of the problem, and an uncaught error has one code for everybody.
+- **A lookup that breaks is reported, but not saved,** because `reportError` gets no words. The admin reads "Couldn't load the details", without a code, since no row is behind it.
+- **An admin whose own account can't be read gets the 404 as well,** as on every admin route: then the server doesn't know that it is an admin.

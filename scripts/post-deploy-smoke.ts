@@ -76,6 +76,7 @@ async function main() {
     ["/api/export", {}],
     ["/api/chat", { method: "POST", body: "{}", headers: { "content-type": "application/json" } }],
     ["/api/admin/export", {}],
+    ["/api/admin/error-details?code=not-a-real-code", {}],
     ["/api/ops/sweep", { method: "POST" }],
     ["/api/sync/run", { method: "POST" }],
     ["/api/extension/me", {}],
