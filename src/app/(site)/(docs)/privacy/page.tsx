@@ -263,7 +263,7 @@ export default function PrivacyPage() {
               <strong>Email Orbit sends you</strong> — Orbit can email you about your account, about
               something that stopped working, and about people in your network and why it may be time
               to write. Those can name people on your list, by first name in the subject, and can show
-              their photo through a private link that works for 90 days. For each email Orbit keeps
+              their photo through a private link that works for 90 days. For each of these, Orbit keeps
               which one it was, when it went, and whether it was delivered, bounced, was reported as
               spam, was turned off, or brought you back within a day. It keeps neither the subject nor
               the text, and does not record whether you opened it. Emails you could get again have a
@@ -849,9 +849,9 @@ export default function PrivacyPage() {
           <p>
             For email Orbit sends through its email provider, Resend, Resend reports back when a
             message is delivered, bounces or is marked as spam. Orbit notes that on its record of
-            the email, and a bounce or a spam report takes the address off the emails described
-            under What we collect and off Orbit&apos;s waitlist
-            mailings. For outreach campaigns sent through Orbit&apos;s own Resend account, Orbit
+            the email, and stops sending emails about your account and your network to an address
+            that bounced for good or reported one as spam. It also takes that address off its
+            waitlist mailings. For outreach campaigns sent through Orbit&apos;s own Resend account, Orbit
             also stores when each message was delivered, first opened and first clicked, with the
             message. Resend detects opens with an invisible image in the message and clicks by
             passing links through its own address; mail clients that block images make an open
@@ -933,8 +933,8 @@ export default function PrivacyPage() {
             your account id removed; the operator&rsquo;s audit log of actions taken on your account,
             which refers to an account id that no longer exists and can keep a short excerpt of
             feedback you sent; a one-way hash of your email address and the reason, if an email to
-            it bounced or was reported as spam, so Orbit stops sending it the emails described
-            above; and operational logs of up to 90 days that can name an account id.
+            it bounced for good or was reported as spam, so Orbit stops sending it emails about your
+            account and your network; and operational logs of up to 90 days that can name an account id.
             Encrypted database backups are kept for 90 days, so deleted data
             leaves the last backup within 90 days.
           </p>
