@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type {
   MeResponse,
   ResolveRequest,
@@ -12,7 +12,19 @@ import type {
 import { ApiError } from "@/lib/api";
 import { xAdapter } from "@/inject/adapters/x";
 import type { ExtractorBundle } from "@/lib/browser";
-import { AMARA, AMARA_ID, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel } from "./helpers/panel";
+import {
+  AMARA,
+  AMARA_ID,
+  BEN,
+  mountPanel,
+  NEWS,
+  ONLY_OTHERS_TEXT,
+  seen,
+  SERVER,
+  typing,
+  type TestApi,
+  type TestPanel,
+} from "./helpers/panel";
 
 const NOTE = "What happened?";
 const DESCRIPTION = "Who is this, and what should you remember about them?";
@@ -404,7 +416,7 @@ it("so does one that goes straight to another account, until the note is dealt w
   await p.signInAs("user-b");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
   api["POST /resolve"] = offline;
-  await p.click("Cancel");
+  await p.click("Discard");
   expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
@@ -941,7 +953,7 @@ it("a note that outlives an account leaves the seal open for the next one", asyn
     await p.type(NOTE, "Owes me the RFC");
     for (const user of way) await p.signInAs(user);
     const fail = failing(api);
-    await p.click("Cancel");
+    await p.click("Discard");
     expect(p.text()).toContain("Amara Osei"); // the page is read, and the lookup is on its way
     expect(sealed()).toBe(false);
     await fail();
@@ -1102,4 +1114,205 @@ it("discarding never shows the guess again on the way", async () => {
   p.browser.activeTab = () => new Promise(() => {}); // Chrome hasn't said which tab this is yet
   await p.click("Discard");
   expect(p.text()).not.toContain("Is this someone you know?");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Something typed, and another account signed in                             */
+/* -------------------------------------------------------------------------- */
+
+const GEAR = "Panel settings";
+const WORDS = "Words of the first account";
+/** A tab nobody clicked the icon on: Chrome hides the address. */
+const UNCLICKED = { ...NEWS, url: "" };
+const saves = (): TestApi => {
+  const contact = (SERVER["POST /resolve"]({ page: AMARA.page }) as ResolveResponse).contact!;
+  return { ...SERVER, "POST /contacts": (): SaveContactResponse => ({ contact, created: false, warnings: [] }) };
+};
+/** Everything that counts as unsaved: where it is typed, and how it is saved. */
+const HELD = [
+  { what: "a note about someone", tab: AMARA, server: saves, open: "Note", field: NOTE, save: "Save note", route: "POST /interactions" },
+  { what: "their description", tab: AMARA, server: saves, open: "Edit description", field: DESCRIPTION, save: "Save", route: "POST /contacts" },
+  { what: "an add form", tab: AMARA, server: beforeAdding, open: null, field: HOW_MET, save: "Add Amara to your orbit", route: "POST /contacts" },
+  { what: "a note on Home", tab: NEWS, server: saves, open: "CPChloe Park", field: NOTE, save: "Save note", route: "POST /interactions" },
+  { what: "one beside a tab nobody clicked", tab: UNCLICKED, server: saves, open: "CPChloe Park", field: NOTE, save: "Save note", route: "POST /interactions" },
+];
+type Held = (typeof HELD)[number];
+const holding = async ({ tab, server, open, field }: Held) => {
+  const api = server();
+  const p = await mountPanel({ tab, api });
+  if (open) await p.click(open);
+  await p.type(field, WORDS);
+  return { p, api };
+};
+/** The second account's Orbit, which knows no Amara. What the first one sees comes back with the returned function. */
+const asSecond = (api: TestApi) => {
+  const first = api["POST /resolve"];
+  api["POST /resolve"] = () => SERVER["POST /resolve"]({ page: { url: "" } });
+  return () => void (api["POST /resolve"] = first);
+};
+const values = () => [...document.querySelectorAll<HTMLTextAreaElement>("input, textarea")].map((field) => field.value);
+/** Their own answer for the tab, and nothing of what the first account had or did. */
+const expectTheirOwn = (tab: Held["tab"]) => {
+  expect(seen()).toContain(tab === AMARA ? "Amara is new to your orbit" : "1 thing due today");
+  expect(seen()).not.toMatch(/rebuilds billing|Unsaved text|Note added|Note about|Description saved|Adding/);
+  expect(values()).not.toContain(WORDS);
+};
+
+it.each(HELD)("$what is out of the next account's sight and reach, and just as it was for the first one", async (held) => {
+  for (const way of WAYS) {
+    const { p, api } = await holding(held);
+    const before = seen();
+    const box = p.field(held.field);
+    const asFirst = asSecond(api);
+    for (const user of way) await p.signInAs(user);
+    const expectOutOfReach = async () => {
+      expect(seen()).toBe(ONLY_OTHERS_TEXT);
+      await expect(p.click(held.save)).rejects.toThrow("can't be reached");
+      await expect(p.type(held.field, "Words of the second")).rejects.toThrow("can't be reached");
+    };
+    await expectOutOfReach();
+    await p.clickIcon();
+    await expectOutOfReach();
+    await p.moveTo(BEN);
+    await expectOutOfReach();
+    await p.click(GEAR);
+    expect(seen()).toContain("Test Person");
+    expect(seen()).not.toMatch(/Amara|Chloe/);
+    await p.click("Back");
+    await expectOutOfReach();
+
+    await p.moveTo(held.tab);
+    asFirst();
+    for (const user of [...way.slice(0, -1), "user-a"]) await p.signInAs(user);
+    expect(seen()).toBe(before);
+    expect(p.field(held.field)).toBe(box);
+    expect(box.value).toBe(WORDS);
+    expect(asked(p, held.route)).toBe(0);
+    await p.click(held.save);
+    expect(asked(p, held.route)).toBe(1);
+    expect(JSON.stringify(p.requests.find((r) => r.route === held.route)?.body)).toContain(WORDS);
+    expect(values()).not.toContain(WORDS);
+  }
+});
+
+it.each(HELD)("discarding $what shows the next account an answer of its own", async (held) => {
+  for (const way of WAYS) {
+    const { p, api } = await holding(held);
+    asSecond(api);
+    for (const user of way) await p.signInAs(user);
+    await p.click("Discard");
+    expectTheirOwn(held.tab);
+    expect(asked(p, held.route)).toBe(0);
+  }
+});
+
+it.each(HELD)("$what that was already being saved leaves nothing behind for the next account", async (held) => {
+  for (const way of WAYS) {
+    const { p, api } = await holding(held);
+    const release = p.hold(held.route);
+    await p.click(held.save);
+    asSecond(api);
+    for (const user of way) await p.signInAs(user);
+    expect(seen()).toBe(ONLY_OTHERS_TEXT);
+    const tab = p.browser.activeTab;
+    let found = () => {};
+    p.browser.activeTab = () => new Promise((resolve) => (found = () => resolve(tab())));
+    await release(); // saved, and Chrome hasn't said yet which tab this is
+    expect(seen()).not.toMatch(/rebuilds billing|Unsaved text|Note added|Note about|Description saved|Adding|Words/);
+    p.browser.activeTab = tab;
+    await act(async () => found());
+    expectTheirOwn(held.tab);
+  }
+});
+
+it("but if that save fails, the text waits for the first one", async () => {
+  const { p, api } = await holding(HELD[0]);
+  const before = seen();
+  let fail = () => {};
+  api["POST /interactions"] = () => new Promise((_, reject) => (fail = () => reject(new TypeError("Failed to fetch"))));
+  await p.click("Save note");
+  await p.signInAs("user-b");
+  await act(async () => fail());
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(2000))); // "Couldn't save that" has gone
+  await p.signInAs("user-a");
+  expect(seen()).toBe(before);
+  expect(p.field(NOTE).value).toBe(WORDS);
+  expect(p.button("Save note").disabled).toBe(false);
+});
+
+it.each<[string, () => Promise<TestPanel>]>([
+  [
+    "Another page is waiting",
+    async () => {
+      const p = await typing();
+      await p.moveTo(BEN);
+      return p;
+    },
+  ],
+  [
+    "Already added to Orbit",
+    async () => {
+      const { p, land } = await typedAgain();
+      await land();
+      return p;
+    },
+  ],
+  [
+    "Changed in Orbit",
+    async () => {
+      const { p, api } = await holding(HELD[0]);
+      api["POST /resolve"] = beforeAdding()["POST /resolve"];
+      await p.click("Refresh");
+      return p;
+    },
+  ],
+  [
+    "Offline — showing what Orbit had",
+    async () => {
+      const api = { ...SERVER };
+      const p = await mountPanel({ tab: AMARA, api });
+      api["POST /resolve"] = offline;
+      await p.clickIcon();
+      await p.click("Note");
+      await p.type(NOTE, WORDS);
+      return p;
+    },
+  ],
+])('"%s" is about the first account\'s screen, and goes and comes back with it', async (strip, open) => {
+  for (const way of WAYS) {
+    const p = await open();
+    const before = seen();
+    expect(before).toContain(strip);
+    for (const user of way) await p.signInAs(user);
+    expect(seen()).toBe(ONLY_OTHERS_TEXT);
+    for (const user of [...way.slice(0, -1), "user-a"]) await p.signInAs(user);
+    expect(seen()).toBe(before);
+  }
+});
+
+it("someone already added is still shown when the first account discards the form they were added with", async () => {
+  const { p, land } = await typedAgain();
+  await land();
+  for (const user of [null, "user-b", null, "user-a"]) await p.signInAs(user);
+  expectHeld(p);
+  await p.click("Discard");
+  expectAmara(p);
+});
+
+it("while Clerk doesn't know who is signed in, the text stays up and nothing is said", async () => {
+  const p = await typing();
+  const before = seen();
+  await p.signInAs(undefined);
+  expect(seen()).toBe(before);
+  await p.signInAs("user-a");
+  expect(seen()).toBe(before);
+});
+
+it("with nobody signed in after the second account, the first one's text is up again, waiting for a sign-in", async () => {
+  const p = await typing();
+  for (const user of ["user-b", null]) await p.signInAs(user);
+  expect(seen()).toContain("Signed out — sign in, then click the Orbit icon again to save this");
+  expect(seen()).toContain("Note on Amara");
+  expect(seen()).not.toContain("Unsaved text");
 });

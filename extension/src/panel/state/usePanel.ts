@@ -160,7 +160,6 @@ export function usePanel() {
   const forgetAccount = useCallback(() => {
     meCacheRef.current = null;
     lastResolvedRef.current = null;
-    setState((s) => ({ ...s, added: null }));
   }, []);
 
   const loadStarters = useCallback(
@@ -604,11 +603,12 @@ export function usePanel() {
     dirtyRef.current = false;
     setUnsaved(false);
     readOwedRef.current = false;
-    if (state.added) lastResolvedRef.current = state.added;
+    // Whoever discards it may not be the one who added them.
+    if (state.added && state.account === userId) lastResolvedRef.current = state.added;
     // Nothing of the draft may stay up meanwhile, nor Home with it between two tabs Orbit can't read.
     setState((s) => ({ ...s, phase: "loading", resolving: true }));
     void follow(true);
-  }, [follow, state.added]);
+  }, [follow, state.added, state.account, userId]);
 
   // With no connection the session never loads, and everything that waits for it would wait
   // for good. It is only said over `state`, which is ready to go on if the session does load.
@@ -622,9 +622,13 @@ export function usePanel() {
     };
   }, [isLoaded]);
   const unreachable = waited && !isLoaded;
-  // What Orbit told one account is nothing to the next. Only something typed keeps it up after
-  // them, and once that is let go of, the tab is still to be found and read.
-  const theirs = unsaved || state.account === userId ? state : { ...state, resolved: null };
+  // What Orbit told one account is nothing to the next. Only something typed keeps it after them
+  // (out of the next one's sight, see App), and once that is let go of, the tab is still to be
+  // found and read. "loading" takes Home away too, with whatever it was saying to them.
+  const theirs: PanelState =
+    unsaved || state.account === userId
+      ? state
+      : { ...state, phase: state.account ? "loading" : state.phase, resolved: null };
   const shown: PanelState =
     unreachable && state.resolving
       ? {

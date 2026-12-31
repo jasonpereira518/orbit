@@ -65,8 +65,11 @@ export type TestPanel = {
   clickIcon(): Promise<void>;
   /** Out, or in again as the same person. */
   setSignedIn(value: boolean): Promise<void>;
-  /** Null is signed out. Another id is another account, with no signed-out moment between the two. */
-  signInAs(userId: string | null): Promise<void>;
+  /**
+   * Null is signed out, and undefined is Clerk not knowing yet. Another id is another account,
+   * with no signed-out moment between the two.
+   */
+  signInAs(userId: string | null | undefined): Promise<void>;
   /**
    * Who has signed in in another tab, which the panel only learns by looking. Null is nobody;
    * one that throws is a look that fails.
@@ -80,6 +83,17 @@ export type TestPanel = {
   requests: { route: string; query: string; body: unknown }[];
   browser: ReturnType<typeof createFakeBrowser>;
 };
+
+/** What a person sees, or a screen reader reads: `text()` has the hidden parts of the screen too. */
+export const seen = () => {
+  const copy = document.body.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll("[hidden]").forEach((part) => part.remove());
+  return copy.textContent ?? "";
+};
+
+/** All there is to see while something typed is held for an account that isn't the one signed in. */
+export const ONLY_OTHERS_TEXT =
+  "OrbitUnsaved text from another Orbit account — sign in to that one to save itDiscard";
 
 let unmount = async () => {};
 
@@ -230,7 +244,8 @@ export async function mountPanel({
     setSignedIn: (value) => panel.signInAs(value ? "user-a" : null),
     signInAs: (userId) =>
       after(() => {
-        session.userId = userId;
+        session.isLoaded = userId !== undefined;
+        session.userId = userId ?? null;
         root.render(<App />);
       }),
     elsewhere: (who) => {

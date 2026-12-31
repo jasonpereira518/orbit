@@ -69,10 +69,6 @@ export function App() {
   };
   /** "I've signed in". If that isn't so, the sign-in page is offered again. */
   const signedIn = () => void reload().finally(() => setSignInClicked(false));
-  // A click on the icon finds them too, and then it is over until they next sign out.
-  useEffect(() => {
-    if (userId) setSignInClicked(false);
-  }, [userId]);
   /** Beside a page, in Settings, and on Home, which is what the panel shows beside the tab `signIn` opens. */
   const signInStep = signInClicked ? (
     <div className="space-y-2">
@@ -98,13 +94,23 @@ export function App() {
   // The session can load, or change, while Chrome's question about a site is still open.
   const followRef = useRef(follow);
   followRef.current = follow;
+  // Something typed is held here from another account than the one signed in now. It waits for
+  // them, mounted but out of sight and reach, with everything Orbit told them around it.
+  const othersText = unsaved && Boolean(userId) && state.account !== userId;
   // `state.me` can be the last account's while something typed holds the screen, and missing
   // where Orbit couldn't be reached.
-  useEffect(() => {
-    if (settingsOpen && userId) askMe();
-  }, [settingsOpen, userId, askMe]);
   const meKnown = state.meAccount === userId;
+  /** The one who typed is back, after the next account looked at their own Settings. */
+  const meLost = unsaved && !othersText && !meKnown;
+  useEffect(() => {
+    if (userId && (settingsOpen || meLost)) askMe();
+  }, [settingsOpen, meLost, userId, askMe]);
   const signedOut = userId === null || state.phase === "signed-out" || (meKnown && !state.me);
+  // A click on the icon finds them too, or a session the server had refused works again. Then it
+  // is over until they next sign out.
+  useEffect(() => {
+    if (userId) setSignInClicked(false);
+  }, [userId, signedOut]);
   const me = meKnown && !signedOut ? state.me : null;
   const outdated = isOutdated(state.me?.contractVersion); // about the server, whoever asked
   // What one account decided about a page is nothing to the next one.
@@ -223,7 +229,7 @@ export function App() {
           reason={route.reason}
           detail={route.detail}
           lostAccess={route.lostAccess}
-          userId={userId}
+          userId={othersText ? null : userId} // out of sight, it asks nothing for the next account
           api={api}
           done={done}
           signInStep={signInStep}
@@ -321,6 +327,7 @@ export function App() {
   const content = body();
   const main = (
     <div
+      hidden={othersText}
       // The Scan card comes right under the feed's headline, not at the foot of the panel.
       className={cn("flex min-h-0 flex-col", content && "flex-1")}
       style={{
@@ -337,7 +344,7 @@ export function App() {
     <>
       <SkyBand
         person={
-          !settingsOpen && aboutSomeone && state.page
+          !settingsOpen && !othersText && aboutSomeone && state.page
             ? { ...personOn(state.page, told === "known" ? contact : null), known }
             : null
         }
@@ -361,15 +368,18 @@ export function App() {
       <div hidden={settingsOpen} className="flex min-h-0 flex-1 flex-col">
         {/* Once a draft exists the panel is bound to the draft, not to the tab —
             so navigating away asks rather than discarding what was typed. */}
-        {alreadyAdded || state.pendingUrl || state.changedInOrbit ? (
+        {othersText || alreadyAdded || state.pendingUrl || state.changedInOrbit ? (
           <Strip>
             <span className="min-w-0 flex-1">
-              {alreadyAdded
-                ? "Already added to Orbit"
-                : state.pendingUrl
-                  ? "Another page is waiting"
-                  : "Changed in Orbit"}{" "}
-              — this isn&apos;t saved yet
+              {othersText
+                ? "Unsaved text from another Orbit account — sign in to that one to save it"
+                : `${
+                    alreadyAdded
+                      ? "Already added to Orbit"
+                      : state.pendingUrl
+                        ? "Another page is waiting"
+                        : "Changed in Orbit"
+                  } — this isn't saved yet`}
             </span>
             <button onClick={discard} className="shrink-0 text-[var(--primary)] hover:underline">
               Discard
@@ -389,7 +399,7 @@ export function App() {
             </button>
           </Strip>
         ) : null}
-        {staleOffline ? (
+        {staleOffline && !othersText ? (
           <Strip>
             <WifiOff size={11} className="shrink-0" />
             <span className="min-w-0 flex-1">Offline — showing what Orbit had</span>
@@ -405,7 +415,7 @@ export function App() {
         {outdated ? <UpdateBand unsaved={unsaved} /> : null}
         {main}
         {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
-        {pageKind === "scan" && me && (
+        {pageKind === "scan" && me && !othersText && (
           <ScanPageView api={api} enabled={me.capabilities.radarCaptureLinkedinActivity === true} />
         )}
       </div>

@@ -205,9 +205,9 @@ it("a change of the session's cookie starts nothing over", async () => {
 });
 
 it.each([
-  ["the same person, who can save it", "user-a", "Note added for Chloe"],
-  ["someone else, who can't", "user-b", "Couldn't save that"],
-])("a half-typed note outlives a sign-out and a sign-in as %s", async (_, next, said) => {
+  ["the same person", "user-a"],
+  ["someone else, who never sees it", "user-b"],
+])("a half-typed note outlives a sign-out and a sign-in as %s, for its own writer to save", async (_, next) => {
   const p = await openLive("user-a");
   await p.press("CPChloe Park");
   const note = document.querySelector("textarea")!;
@@ -224,14 +224,23 @@ it.each([
   expect(document.body.textContent).not.toContain("Signed out");
   expect(document.querySelector("textarea")).toBe(note);
   expect(note.value).toBe("Wants an intro");
+  expect(document.body.textContent?.includes("Unsaved text from another Orbit account")).toBe(next !== "user-a");
+  expect(note.closest("[hidden]") !== null).toBe(next !== "user-a");
+  if (next !== "user-a") {
+    p.signIn("user-a");
+    await pass(60_000); // as above
+    await p.clickIcon();
+    expect(document.querySelector("textarea")).toBe(note);
+    expect(note.closest("[hidden]")).toBe(null);
+  }
 
   const save = [...document.querySelectorAll("button")].find((b) => b.textContent === "Save note")!;
   await act(async () => save.click());
-  expect(document.body.textContent).toContain(said);
+  expect(document.body.textContent).toContain("Note added for Chloe");
   const saves = p.orbit.filter(({ route }) => route === "POST /interactions");
   expect(saves).toEqual([
-    { route: "POST /interactions", who: next, body: { contactId: CHLOE.id, rawNotes: "Wants an intro" } },
+    { route: "POST /interactions", who: "user-a", body: { contactId: CHLOE.id, rawNotes: "Wants an intro" } },
   ]);
-  expect(document.contains(note)).toBe(next !== "user-a");
+  expect(document.contains(note)).toBe(false);
   expect(p.startOver).not.toHaveBeenCalled();
 });

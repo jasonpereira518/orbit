@@ -344,6 +344,12 @@ const STATES: Record<string, State> = {
     api: knows(overdue),
     steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }, "sign-out"],
   },
+  "known-note-other-account": {
+    label: "Known, another account signed in while writing a note",
+    page: amara,
+    api: { ...knows(contact()), ...outdated },
+    steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }, "other-account"],
+  },
   "known-done": {
     label: "Known, just marked done",
     page: amara,
@@ -469,8 +475,8 @@ async function show({ page, api = {}, signedOut, steps = [] }: State) {
     } else if (step === "move") {
       tab = { ...tab, id: 2, url: `${tab.url}-else` };
       moved();
-    } else if (step === "sign-out") {
-      session.userId = null;
+    } else if (step === "sign-out" || step === "other-account") {
+      session.userId = step === "sign-out" ? null : step;
       render();
     } else if (typeof step === "string") {
       const button = [...document.querySelectorAll("button")].find(

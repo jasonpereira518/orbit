@@ -10,6 +10,8 @@ import {
   BEN,
   mountPanel,
   NEWS,
+  ONLY_OTHERS_TEXT,
+  seen,
   SERVER,
   typing,
   type TestApi,
@@ -38,12 +40,6 @@ const fails = () => {
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const asked = (p: TestPanel, route: string) => p.requests.filter((request) => request.route === route).length;
 
-/** What a person sees, or a screen reader reads: `text()` has the hidden parts of the screen too. */
-const seen = () => {
-  const copy = document.body.cloneNode(true) as HTMLElement;
-  copy.querySelectorAll("[hidden]").forEach((part) => part.remove());
-  return copy.textContent ?? "";
-};
 const isOn = (p: TestPanel, name: string) => {
   const button = p.button(name);
   expect(button.getAttribute("role")).toBe("switch");
@@ -108,7 +104,12 @@ it("something typed survives a page change, a sign-out and another account while
   await p.signInAs("user-b");
   await p.click("Back");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  expect(seen()).toContain("isn't saved yet");
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
+  await p.click(GEAR);
+  await p.signInAs("user-a");
+  await p.click("Back");
+  expect(seen()).toContain("Another page is waiting — this isn't saved yet");
+  expect(seen()).toContain("Note on Amara");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -351,7 +352,7 @@ it("the next account never reads the last one's name, while something typed hold
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
   expect(asked(p, "POST /resolve")).toBe(1);
   await p.click("Back");
-  await p.type(NOTE, "");
+  await p.click("Discard");
   expect(asked(p, "POST /resolve")).toBe(2);
   await p.click(GEAR);
   expect(seen()).toContain("Bo Lind");
@@ -392,8 +393,10 @@ it("nor does the scan card go by the last one's setting", async () => {
   }
   await p.click(GEAR);
   await p.click("Back");
-  expect(seen()).toContain("to scan this page");
+  expect(seen()).toBe(ONLY_OTHERS_TEXT); // their own setting is known now, but the page is the last one's
   expect(p.field(NOTE).value).toBe("Wants an intro");
+  await p.click("Discard");
+  expect(seen()).toContain("to scan this page");
 });
 
 it.each([
@@ -406,7 +409,7 @@ it.each([
   await p.type(NOTE, "Owes me the RFC");
   api["GET /me"] = fails;
   await p.signInAs(next);
-  await p.type(NOTE, "");
+  await (next ? p.click("Discard") : p.type(NOTE, ""));
   await p.click(GEAR);
   expect(seen()).toContain(says);
   expect(seen()).not.toMatch(/Ada Quill|ada@example\.com/);

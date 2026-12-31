@@ -10,6 +10,8 @@ import {
   AMARA_ID,
   BEN,
   mountPanel,
+  ONLY_OTHERS_TEXT,
+  seen,
   SERVER,
   type TestApi,
   type TestPanel,
@@ -379,7 +381,7 @@ it.each([
   expect(startOver).not.toHaveBeenCalled();
 });
 
-it("so it is when another account signs in, who can't save it to anyone of theirs", async () => {
+it("so it is when another account signs in, who neither sees it nor can save it", async () => {
   const startOver = spyOnReload();
   const api = { ...SERVER };
   const p = await mountPanel({ tab: AMARA, api });
@@ -388,20 +390,41 @@ it("so it is when another account signs in, who can't save it to anyone of their
   await p.setSignedIn(false);
   // The Amara Orbit knows is the first account's alone.
   api["POST /resolve"] = () => SERVER["POST /resolve"]({ page: { url: "" } });
-  api["POST /interactions"] = () => {
-    throw new ApiError(404, "not_found", "Contact not found");
-  };
   p.elsewhere(() => "user-b");
   await p.clickIcon();
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  await p.click("Save note");
-  expect(p.text()).toContain("Couldn't save that");
-  expect(noteSaved(p)).toEqual([expect.objectContaining({ contactId: AMARA_ID })]); // the first account's Amara
-  expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  await p.click("Cancel");
+  await expect(p.click("Save note")).rejects.toThrow("can't be reached");
+  await p.click("Discard");
+  expect(noteSaved(p)).toEqual([]);
   expect(p.text()).toContain("Amara is new to your orbit");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
   expect(startOver).not.toHaveBeenCalled();
+});
+
+it("with nothing typed, nothing is said of saving it", async () => {
+  for (const tab of [AMARA, UNCLICKED]) {
+    const p = await mountPanel({ tab, api: SERVER });
+    await p.setSignedIn(false);
+    expect(p.text()).toContain("Sign in to use Orbit here");
+    expect(p.text()).not.toContain("Signed out");
+  }
+});
+
+it("a session the server refused, and a click then takes up, leaves nobody waiting at the next sign-out", async () => {
+  const refused = () => {
+    throw new ApiError(401, "unauthorized", "Sign in to Orbit.");
+  };
+  const api: TestApi = { ...SERVER, "GET /me": refused, "POST /resolve": refused };
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Sign in to Orbit");
+  expect(p.text()).toContain("Waiting for you to finish signing in…");
+  Object.assign(api, SERVER);
+  await p.clickIcon();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  await p.setSignedIn(false);
+  expect(p.text()).not.toContain("Waiting for you to finish signing in…");
+  expect(p.button("Sign in to Orbit").disabled).toBe(false);
 });
 
 it("a look that fails loses nothing typed, and the next one can still find them", async () => {

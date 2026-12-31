@@ -8,7 +8,19 @@ import type { HomeResponse, MeResponse, PageContext, ReminderActionRequest, Reso
 import { ApiError } from "@/lib/api";
 import { SkyBand } from "@/panel/components/SkyBand";
 import { Avatar } from "@/panel/components/ui";
-import { AMARA, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel, type TestTab } from "./helpers/panel";
+import {
+  AMARA,
+  BEN,
+  mountPanel,
+  NEWS,
+  ONLY_OTHERS_TEXT,
+  seen,
+  SERVER,
+  typing,
+  type TestApi,
+  type TestPanel,
+  type TestTab,
+} from "./helpers/panel";
 
 /* -------------------------------------------------------------------------- */
 /* The pieces                                                                 */
@@ -316,14 +328,17 @@ it.each([
 it.each(["Cancel", "Save note", "Discard"])(
   "nor for the next account, from the moment %s lets go of a note the last one was writing",
   async (letGo) => {
-    for (const next of [null, "user-b"]) {
+    // Discard is all another account can do with it.
+    for (const next of letGo === "Discard" ? [null, "user-b"] : [null]) {
       for (const slow of ["activeTab", "runExtractor"] as const) {
         const p = await mountPanel({ tab: AMARA, api: onFile() });
         await p.click("Note");
         await p.type(NOTE, "Owes me the RFC");
         await p.signInAs(next);
         if (letGo === "Discard") await p.moveTo(BEN);
-        expectOnFile(); // the screen it is typed on stays as it is
+        // With nobody signed in, the screen it is typed on stays as it is.
+        if (next) expect(band().textContent).toBe("Orbit");
+        else expectOnFile();
         p.browser[slow] = () => new Promise(() => {});
         await p.click(letGo);
         expectOnlyThePage();
@@ -408,6 +423,10 @@ it("not saved, offline and update are strips in that order, above a headline sti
   ].map((line) => p.text().indexOf(line));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((a, b) => a - b));
+
+  // The update is the only one of them that isn't about the first account's screen.
+  await p.signInAs("user-b");
+  expect(seen()).toBe(`${ONLY_OTHERS_TEXT}${NOTICE}. Save or discard what you typed first.Update`);
 });
 
 it("the update notice says why it waits in words, not on hover, and only while it does", async () => {
@@ -526,4 +545,11 @@ it("a post isn't offered for Radar by the last account's setting while a note is
     expect(p.text()).not.toContain("Save post to Radar");
     expect(p.field(NOTE).value).toBe("Owes me the RFC");
   }
+  // Nor is it lost to the first one, once the next has looked at their own settings.
+  await p.click(GEAR);
+  await p.click("Back");
+  expect(p.text()).not.toContain("Save post to Radar");
+  api["GET /me"] = capture(true);
+  await p.signInAs("user-a");
+  expect(seen()).toContain("Save post to Radar");
 });

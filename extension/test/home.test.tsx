@@ -12,6 +12,8 @@ import {
   COMPLETION,
   mountPanel,
   NEWS,
+  ONLY_OTHERS_TEXT,
+  seen,
   SERVER,
   type TestApi,
   type TestPanel,
@@ -638,16 +640,20 @@ it("signed out, it offers to sign in, and leaves no one's list behind for the ne
   expect(p.text()).toContain("Send the deck");
 });
 
-it("nor when someone else signs in straight away, though a note being written stays", async () => {
+it("nor when someone else signs in straight away, though a note being written stays, out of their sight", async () => {
   const p = await noting(UNCLICKED);
   expect(p.text()).toContain("Send the deck");
   const answer = p.hold("GET /home");
   await p.signInAs("user-b");
   expect(p.text()).not.toContain("Send the deck");
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
   expect(p.field(NOTE).value).toBe("Wants an intro");
+  expect(sent(p, "GET /home")).toHaveLength(1); // a list nobody can see isn't asked for
+  await p.click("Discard");
+  expect(p.text()).not.toMatch(/Send the deck|Chloe/);
   await answer();
   expect(p.text()).toContain("Send the deck");
-  expect(p.field(NOTE).value).toBe("Wants an intro");
+  expect(() => p.field(NOTE)).toThrow();
 });
 
 it("a session that ends mid-note keeps the note", async () => {
