@@ -9,6 +9,7 @@
  *    600px table around the email, Georgia, and the header's solid color.
  *  - Gmail can drop a whole `style` attribute or block for one `url()` in it. So the stars are
  *    the cell's `background` attribute, and the font has a block of its own.
+ *  - Some apps drop a media query that is inside another, so each stands by itself.
  *  - Some apps change an email's colors in dark mode and leave its pictures alone. So the stars
  *    are see-through, and the headline always sits on the cell's color, whatever that becomes.
  *
@@ -62,8 +63,9 @@ const DARK_RULES = `
     .quiet { color: ${DARK.quiet} !important; }
     .row { border-color: ${DARK.line} !important; }
     .btn { background-color: ${DARK.button} !important; }
-    .btn a { color: ${DARK.label} !important; }
-    @media (min-width: 600px) { html .page { background-color: ${DARK.around} !important; } }`;
+    .btn a { color: ${DARK.label} !important; }`;
+/** On a computer. `html` makes it outrank the light color, which comes later. */
+const DARK_AROUND = `{ html .page { background-color: ${DARK.around} !important; } }`;
 
 export function renderMail(
   content: MailContent,
@@ -90,12 +92,20 @@ function renderHtml(content: MailContent, { tall, link, theme, base, chooseUrl }
     theme === "light"
       ? ""
       : `
-  <style>${theme === "dark" ? DARK_RULES : `@media (prefers-color-scheme: dark) {${DARK_RULES}\n  }`}
+  <style>${
+    theme === "dark"
+      ? `${DARK_RULES}
+    @media (min-width: 600px) ${DARK_AROUND}`
+      : `
+    @media (prefers-color-scheme: dark) {${DARK_RULES}
+    }
+    @media (prefers-color-scheme: dark) and (min-width: 600px) ${DARK_AROUND}`
+  }
   </style>`;
 
   const file = (path: string) => escapeHtml(base + path);
-  // The name is written beside it, so with pictures off its description is night on night.
-  const logo = `<img src="${file("/orbit-logo.png")}" alt="Orbit" width="26" height="26" style="display:block;border:0;${SANS};font-size:13px;color:${NIGHT};" />`;
+  // No description: the name is written beside it, and would be read out twice.
+  const logo = `<img src="${file("/orbit-logo.png")}" alt="" width="26" height="26" style="display:block;border:0;" />`;
   // Inside the sky's own cell: between two cells a hairline of paper shows at some zoom levels.
   const sunrise = `
             <tr><td><img src="${file("/brand/mail-sunrise-1.jpg")}" alt="" width="600" style="display:block;width:100%;height:auto;border:0;" /></td></tr>`;
@@ -108,6 +118,7 @@ function renderHtml(content: MailContent, { tall, link, theme, base, chooseUrl }
   <meta name="color-scheme" content="${scheme}" />
   <meta name="supported-color-schemes" content="${scheme}" />
   <title>${escapeHtml(content.subject)}</title>
+  <style>:root { color-scheme: ${scheme}; }</style>
   <style>
     @font-face { font-family: 'Fraunces'; font-weight: 500; src: url(${base}/brand/fraunces-500.woff2) format('woff2'); }
     h1 { text-wrap: balance; }
@@ -115,7 +126,6 @@ function renderHtml(content: MailContent, { tall, link, theme, base, chooseUrl }
     a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
   </style>${darkBlock}
   <style>
-    :root { color-scheme: ${scheme}; }
     @media (min-width: 600px) {
       .page { background-color: ${LIGHT.around} !important; }
       .edge { padding: 28px 0 !important; }

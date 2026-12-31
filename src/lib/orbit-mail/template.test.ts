@@ -83,6 +83,21 @@ test("the headline is text on a solid color, and only the tall header has the su
   assert.ok(!short.includes("38px"), "the short headline is the same size on a computer");
 });
 
+test("sizes and light colors are the approved ones", () => {
+  assert.match(html, /<h1 [^>]*font-size:31px/);
+  assert.match(html, /@media \(min-width: 600px\) \{[^@]*\.head h1 \{ font-size: 38px !important; \}/);
+  assert.match(html, /<td class="btn"[^>]* bgcolor="#0f3d3e" style="background-color:#0f3d3e;border-radius:10px;[^"]*"><a [^>]*[;"]color:#ffffff;/);
+  assert.match(html, /<td class="paper"[^>]* bgcolor="#fbfbf9" style="background-color:#fbfbf9;/);
+  const colors = (name: string) => new Set([...html.matchAll(new RegExp(`class="(?:\\w+ )?${name}"[^>]*[;"]color:(#\\w+)`, "g"))].map((m) => m[1]));
+  assert.deepEqual([...colors("ink")], ["#1a1c1a"]);
+  assert.deepEqual([...colors("quiet")], ["#5f6760"]);
+  assert.match(html, /<td class="row" style="[^"]*border-top:1px solid #e4e7e1;/);
+});
+
+test("the logo has no description, because its name is written beside it", () => {
+  assert.match(html, /<img [^>]*orbit-logo\.png" alt="" width="26"[^>]*>[\s\S]{0,40}<td [^>]*>Orbit<\/td>/);
+});
+
 test("every picture and the font come from Orbit's own address", () => {
   const sources = [...html.matchAll(/(?:src|background)="([^"]*)"|url\(([^)]*)\)/g)].map((m) => m[1] ?? m[2]);
   assert.equal(sources.length, 4);
@@ -95,6 +110,28 @@ test("dark is only inside the media query, unless a preview asks for it", () => 
   assert.ok(!renderMail(sample, { header: "tall", link, theme: "light" }).html.includes("#1b1d20"));
   const dark = renderMail(sample, { header: "tall", link, theme: "dark" }).html;
   assert.ok(dark.includes("#1b1d20") && !dark.includes("prefers-color-scheme: dark"));
+});
+
+test("no media query is inside another, where some apps drop it", () => {
+  const around = "{ html .page { background-color: #141517 !important; } }";
+  for (const [theme, wide] of [["auto", "(prefers-color-scheme: dark) and (min-width: 600px)"], ["light", null], ["dark", "(min-width: 600px)"]] as const) {
+    const mail = renderMail(sample, { header: "tall", link, theme }).html;
+    for (const [, css] of mail.matchAll(/<style>([\s\S]*?)<\/style>/g)) {
+      let depth = 0;
+      for (const [mark] of css.matchAll(/[{}]|@media/g)) {
+        if (mark === "@media") assert.equal(depth, 0, `${theme}: ${css}`);
+        else depth += mark === "{" ? 1 : -1;
+      }
+      assert.equal(depth, 0);
+    }
+    assert.equal(mail.includes("#141517"), wide !== null);
+    if (wide) assert.ok(mail.includes(`@media ${wide} ${around}`), theme);
+  }
+});
+
+test("which colors the email has is said in a block of its own, so losing another one doesn't lose it", () => {
+  assert.match(html, /<style>\s*:root \{ color-scheme: light dark; \}\s*<\/style>/);
+  assert.equal(count(html, /:root/g), 1);
 });
 
 test("long names break instead of widening the email", () => {
