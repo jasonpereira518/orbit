@@ -19,7 +19,7 @@ const DIDNT_OPEN = "Checkout didn’t open — you haven’t been charged. This 
 
 export async function checkoutFailed(err: unknown, userId: string, what: string): Promise<CheckoutResult> {
   const kind = stripeErrorKind(err);
-  const ref = reportError(err, { where: "action.billing.checkout", userId, extra: { plan: what, stripeCode: kind } });
+  const ref = reportError(err, { where: "action.billing.checkout", userId, words: DIDNT_OPEN, extra: { plan: what, stripeCode: kind } });
   await recordErrorEvent({
     source: ERROR_SOURCES.stripeCheckout,
     kind,

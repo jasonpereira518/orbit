@@ -108,7 +108,7 @@ export async function refreshGoogleCalendars(): Promise<GoogleCalendarRow[]> {
     calendars = await listGoogleCalendars({ accessToken: await getValidAccessToken(userId) });
   } catch (err) {
     reportError(err, { where: "action.google.calendars", userId, level: "warning" });
-    throw new UserFacingError("Google didn’t list your calendars — try again in a moment");
+    throw new UserFacingError("Google didn’t list your calendars — try again in a moment", { cause: err });
   }
   for (const c of calendars) {
     await db

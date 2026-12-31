@@ -7,6 +7,7 @@ import {
   isUserFacingError,
 } from "@/lib/errors";
 import { scrubDeep } from "@/lib/sentry-scrub";
+import { saveError } from "@/lib/user-errors/hook";
 
 /**
  * Where a CAUGHT error goes.
@@ -21,6 +22,7 @@ import { scrubDeep } from "@/lib/sentry-scrub";
  *   - to Sentry (when `SENTRY_DSN` is set) with `where`, the account id and context;
  *   - to the log as one greppable line, `[orbit:<where>] ref=<ref> …`, so the reference
  *     can be found in Vercel's runtime logs even without Sentry;
+ *   - with `words`, to `user_errors`, where Jason finds it by what the person read;
  *   - returning that short reference, for the message the person sees.
  *
  * It never throws — reporting a failure must not become the failure.
@@ -44,6 +46,10 @@ export type ReportContext = {
   extra?: Record<string, unknown>;
   /** `warning` for best-effort paths that have a backstop; throttled to one per minute per `where`. */
   level?: ReportLevel;
+  /** What the person reads about it. Only an error with words is saved: without, nobody was shown one. */
+  words?: string;
+  /** The person can fix it themselves. */
+  fixable?: boolean;
 };
 
 const SECRET_KEY = /key|token|secret|password|authorization|cookie|signature/i;
@@ -104,7 +110,7 @@ function isRateLimit(err: unknown): boolean {
  * status only in its message, and drizzle wraps the driver's error as a `cause`. Keyed on the
  * driver's error name too: an AI provider out of credit is also a 402, and is not Orbit being down.
  */
-function isNeonRefusal(err: unknown): boolean {
+export function isNeonRefusal(err: unknown): boolean {
   let current = err;
   for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
     if (current.name === "NeonDbError" && current.message.startsWith("Server error (HTTP status 402)")) {
@@ -132,6 +138,18 @@ export function reportError(err: unknown, ctx: ReportContext): string {
   const eventId = randomUUID().replace(/-/g, "");
   const ref = eventId.slice(0, 8);
   try {
+    // Before the limit on warnings: each of them was somebody's answer. A database that refuses
+    // everything would refuse this too.
+    if (ctx.words !== undefined && !isNeonRefusal(err)) {
+      saveError({
+        err,
+        code: ref,
+        place: ctx.where,
+        userId: ctx.userId ?? null,
+        words: ctx.words,
+        fixable: ctx.fixable ?? false,
+      });
+    }
     if (level === "warning") {
       const now = Date.now();
       const last = lastWarning.get(ctx.where) ?? 0;
@@ -171,7 +189,8 @@ export function reportedFailure(
   }
   const message = friendlyError(markDatabaseOutage(err), fallback);
   if (isQuietFailureMessage(message)) return { error: message, ref: null };
-  const ref = reportError(err, { ...ctx, level: ctx.level ?? (message === fallback ? "error" : "warning") });
+  const level = ctx.level ?? (message === fallback ? "error" : "warning");
+  const ref = reportError(err, { ...ctx, level, words: message });
   return { error: message, ref };
 }
 

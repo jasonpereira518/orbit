@@ -213,7 +213,7 @@ export type RouteContext<TIn> = {
   req: Request;
 };
 
-function toErrorResponse(error: unknown) {
+function toErrorResponse(error: unknown, userId: string | null) {
   if (error instanceof ExtensionUnauthorizedError) {
     return jsonError({ code: "unauthorized", message: error.message });
   }
@@ -247,11 +247,9 @@ function toErrorResponse(error: unknown) {
   }
 
   // Never leak internals to the extension; the detail goes to the server log.
-  reportError(error, { where: "extension.route" });
-  return jsonError({
-    code: "server_error",
-    message: "Orbit is having a moment. Try again.",
-  });
+  const message = "Orbit is having a moment. Try again.";
+  reportError(error, { where: "extension.route", userId, words: message });
+  return jsonError({ code: "server_error", message });
 }
 
 /**
@@ -275,8 +273,10 @@ export function extensionRoute<TIn, TOut>(config: {
   handler: (ctx: RouteContext<TIn>) => Promise<TOut>;
 }) {
   return async function handle(req: Request) {
+    let account: string | null = null;
     try {
       const { userId, settings } = await requireExtensionUser(req);
+      account = userId;
       const version = extensionVersionFrom(req.headers);
       await consumeBudget(userId, config.cost ?? "request", version);
 
@@ -319,7 +319,7 @@ export function extensionRoute<TIn, TOut>(config: {
       }
       return jsonOk(data);
     } catch (error) {
-      return toErrorResponse(error);
+      return toErrorResponse(error, account);
     }
   };
 }

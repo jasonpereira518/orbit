@@ -10,6 +10,8 @@
  *   - Orbit's own copy (`UserFacingError`) and a failure the person fixes themselves (no
  *     key, a refused key, offline) pass through unreported and unreferenced;
  *   - reporting never throws, never logs a secret-named field, and throttles warnings;
+ *   - what a person was shown is handed over to be saved, under the reference they got, and
+ *     loading the reporter brings neither the database nor `next/server`;
  *   - with a DSN, the Sentry event carries the reference as its id, plus the level, the
  *     `where` tag, the account and the sanitized context. Sentry is imported lazily there,
  *     and a hint with top-level `level`/`tags` silently loses `event_id`, so this is pinned.
@@ -27,6 +29,8 @@ import {
   withReference,
 } from "../src/lib/errors";
 import { reportAndContinue, reportError, reportedFailure } from "../src/lib/report-error";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
+import { serverImportGraph } from "./lib/import-graph";
 import * as Sentry from "@sentry/nextjs";
 
 let failures = 0;
@@ -137,9 +141,26 @@ async function finish() {
 
   console.error = realError;
   console.warn = realWarn;
+  const { readFileSync } = await import("node:fs");
+
+  // 8. What a person was shown is handed over once. The saver itself comes with the server's
+  // start: every page loads the reporter, and `next/server` alone keeps a tsx script from ending.
+  const handed: ErrorToSave[] = [];
+  setErrorSaver((e) => handed.push(e));
+  console.error = () => {};
+  const answer = reportedFailure(fault, FALLBACK, { where: "smoke.saved", userId: "user_smoke" });
+  reportError(fault, { where: "smoke.not-saved" });
+  console.error = realError;
+  setErrorSaver(null);
+  check("the error behind an answer is handed over under its reference, and one nobody read is not",
+    handed.length === 1 && handed[0].code === answer.ref && handed[0].words === answer.error && handed[0].place === "smoke.saved", JSON.stringify(handed));
+  const reporter = [...serverImportGraph("src/lib/report-error.ts").keys()];
+  check("the reporter reaches the hook", reporter.includes("src/lib/user-errors/hook.ts"), reporter.join(", "));
+  const heavy = reporter.filter((file) => file.startsWith("src/db/") || /from\s+["']next\/server["']/.test(readFileSync(file, "utf8")));
+  check("…and neither the database nor next/server", heavy.length === 0, heavy.join(", "));
+
   // The browser SDK is ~83 KB gz: loaded at startup it sat on every route's critical path
   // (Oct 13 audit). Client code reaches it only through src/lib/sentry-lazy.ts.
-  const { readFileSync } = await import("node:fs");
   for (const file of ["src/instrumentation-client.ts", "src/components/error-fallback.tsx", "src/app/global-error.tsx"]) {
     const source = readFileSync(file, "utf8");
     check(

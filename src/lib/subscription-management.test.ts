@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it, mock } from "node:test";
 import { eq } from "drizzle-orm";
 import type Stripe from "stripe";
+import { setErrorSaver, type ErrorToSave } from "@/lib/user-errors/hook";
 
 const SUBSCRIBER = "unit-subman-subscriber";
 const PERIOD_END = Math.floor(Date.now() / 1000) + 20 * 86_400;
@@ -40,6 +41,7 @@ const okStripe = {
 describe("subscription-management reports caught Stripe failures", () => {
   let sm: typeof import("./subscription-management");
   let errorMock: ReturnType<typeof mock.method>;
+  let saved: ErrorToSave[];
 
   before(async () => {
     const { getDb } = await import("@/db");
@@ -56,6 +58,8 @@ describe("subscription-management reports caught Stripe failures", () => {
 
   function capture() {
     errorMock = mock.method(console, "error", () => {});
+    saved = [];
+    setErrorSaver((e) => saved.push(e));
   }
   function lines(where: string) {
     return errorMock.mock.calls
@@ -68,7 +72,10 @@ describe("subscription-management reports caught Stripe failures", () => {
     assert.ok(ref, `no code logged by ${where}`);
     return ref;
   }
-  after(() => mock.restoreAll());
+  after(() => {
+    mock.restoreAll();
+    setErrorSaver(null);
+  });
 
   it("lookup failure", async () => {
     capture();
@@ -76,6 +83,7 @@ describe("subscription-management reports caught Stripe failures", () => {
     assert.deepEqual(res, { ok: false, error: sm.SUBSCRIPTION_COPY.unavailable, ref: loggedRef("lib.subscription.lookup") });
     assert.equal(lines("lib.subscription.lookup").length, 1);
     assert.match(lines("lib.subscription.lookup")[0], new RegExp(`user=${SUBSCRIBER}`));
+    assert.deepEqual(saved.map((e) => [e.userId, e.words]), [[SUBSCRIBER, sm.SUBSCRIPTION_COPY.unavailable]]);
     errorMock.mock.restore();
   });
 
@@ -100,6 +108,7 @@ describe("subscription-management reports caught Stripe failures", () => {
     const res = await sm.lifetimeGrantSubscriptionEffect(SUBSCRIBER, { stripe: { ...okStripe, list: async () => { throw boom; } } });
     assert.deepEqual(res, { kind: "error", error: sm.SUBSCRIPTION_COPY.unavailable });
     assert.equal(lines("lib.subscription.lifetime-lookup").length, 1);
+    assert.deepEqual(saved.map((e) => e.userId), [null], "the admin read it, not the customer");
     errorMock.mock.restore();
   });
 
@@ -108,6 +117,7 @@ describe("subscription-management reports caught Stripe failures", () => {
     const res = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: { ...okStripe, update: async () => { throw boom; } } });
     assert.equal(res, "error");
     assert.equal(lines("lib.subscription.grant-end").length, 1);
+    assert.deepEqual(saved.map((e) => e.userId), [null], "the admin read it, not the customer");
     errorMock.mock.restore();
   });
 });

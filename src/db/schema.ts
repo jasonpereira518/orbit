@@ -5224,7 +5224,8 @@ export const webhookDeliveries = pgTable(
  * Scoped deliberately narrowly — see `src/lib/error-events.ts` for the closed list of
  * call sites and, more importantly, the list of failures that must NOT be recorded here
  * because they are already captured elsewhere. This is not a logging framework, and the
- * moment it becomes one it should be replaced by a real one.
+ * moment it becomes one it should be replaced by a real one. Errors that people were shown
+ * are in `user_errors`, below.
  *
  * `source` and `kind` are low-cardinality so both group cleanly; `message` is free text
  * and can only ever appear in a most-recent list, never in a GROUP BY.

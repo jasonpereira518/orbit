@@ -224,9 +224,13 @@ export function plainWords(words: string): string {
   return cut(oneLine(hideBare(hideQuoted(message, false))), WORDS_MAX);
 }
 
-/** The first part takes a number that says what went wrong, and hands it back: `HTTP 502`, `code -32602`, `error #418`. */
+/**
+ * The first part takes a number that says what went wrong, and hands it back: `HTTP 502`,
+ * `code -32602`, `error #418`, or a bare 400 to 599 as in `Google Calendar 403`. Not one that
+ * counts something (`412 people`, `412ms`), says where (`line 412`) or is part of a longer one.
+ */
 const IDS_AND_NUMBERS =
-  /(?<=\b(?:HTTP|[Ss]tatus(?: ?[Cc]ode)?|[Cc]ode)[ :=]{1,2}-?|\b[Ee]rror #)(\d+)(?![\w-])|\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
+  /((?<=\b(?:HTTP|[Ss]tatus(?: ?[Cc]ode)?|[Cc]ode)[ :=]{1,2}-?|\b[Ee]rror #)\d+(?![\w-])|(?<!\w|\d[-.,:/]|\b(?:line|column|position) )[45]\d\d(?![\w-]|[.,:/]\d| [a-z]+\b))|\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
 
 /**
  * The same for every time one problem happens. `cause` comes from `cleanCause`. One that filled its

@@ -6,16 +6,28 @@
  * saying what went wrong inside Orbit. Also `save_key`, by which the server recognises the same
  * form saved twice.
  *
+ * And how rows get there: `reportError` hands an error over once the server has started, and
+ * `reportRequestError` saves an uncaught one that a person was shown.
+ *
  * Writes to local PGlite. Run: npx tsx scripts/smoke-user-errors.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
-import { inArray, like, sql } from "drizzle-orm";
+import type { Instrumentation } from "next";
+import { eq, inArray, like, or, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { interactions, reminders, userErrors } from "../src/db/schema";
+import { sleep } from "../src/lib/async";
 import { collectUserExport } from "../src/lib/data-export";
+import { DATABASE_OUTAGE_DIGEST } from "../src/lib/errors";
 import { pruneOlderThan } from "../src/lib/event-prune";
+import { recordsHere } from "../src/lib/records-here";
+import { reportedFailure } from "../src/lib/report-error";
+import { reportRequestError } from "../src/lib/request-errors";
 import { purgeUserData } from "../src/lib/user-data";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
+import { saveUserError } from "../src/lib/user-errors/save";
+import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, insertInteraction, insertReminder, purgeUsers } from "./smoke/factories";
 
@@ -60,7 +72,35 @@ async function labelsLeft(db: Db, userIds: string[]): Promise<string[]> {
 /** The refusal came from this index, not from something else wrong with the row. */
 const refusedBy = (index: string) => (e: unknown) => String((e as Error).cause).includes(index);
 
-const clearRows = (db: Db) => db.delete(userErrors).where(like(userErrors.problem, `${PREFIX}:%`));
+/** The problem of a row that was saved, not seeded, is a hash. Its place has the prefix, or its cause. */
+const wasSaved = or(like(userErrors.place, `%${PREFIX}%`), like(userErrors.cause, `%${PREFIX}%`));
+const savedRows = (db: Db) => db.select().from(userErrors).where(wasSaved).orderBy(userErrors.day);
+const clearRows = (db: Db) => db.delete(userErrors).where(or(like(userErrors.problem, `${PREFIX}:%`), wasSaved));
+
+/** What `fn` printed as a warning, instead of printing it. */
+async function warningsOf(fn: () => Promise<unknown>): Promise<unknown[][]> {
+  const { warn } = console;
+  const warnings: unknown[][] = [];
+  console.warn = (...args) => void warnings.push(args);
+  try {
+    await fn();
+  } finally {
+    console.warn = warn;
+  }
+  return warnings;
+}
+
+function toSave(userId: string | null, code: string, over: Partial<ErrorToSave> = {}): ErrorToSave {
+  return {
+    err: new Error("Google Calendar 500"),
+    code,
+    place: `${PREFIX}.calendar`,
+    userId,
+    words: "Couldn’t add that to your calendar",
+    fixable: false,
+    ...over,
+  };
+}
 
 async function theTable(db: Db) {
   console.log("\nOne row per problem, per person, per day");
@@ -87,6 +127,156 @@ async function theTable(db: Db) {
   const counts = rows.map((r) => `${r.userId === A ? "A" : "B"}${r.count}`).sort();
   t.check("a repeat counts up; another person or another day is its own row", counts.join() === "A1,A2,B1", counts.join());
   await clearRows(db);
+}
+
+async function saving(db: Db) {
+  console.log("\nAn error the server reported");
+  await ensureUserSettings(A);
+  await ensureUserSettings(B);
+
+  for (const code of ["code-1", "code-2", "code-3"]) await saveUserError(toSave(A, code));
+  let rows = await savedRows(db);
+  t.check(
+    "three times in a day is one row that counts three, newest code first",
+    rows.length === 1 && rows[0].count === 3 && rows[0].codes.join() === "code-3,code-2,code-1",
+    JSON.stringify(rows)
+  );
+  t.check(
+    "with what was read, what it was, and where",
+    rows[0]?.userId === A && rows[0].words === "Couldn’t add that to your calendar" && rows[0].cause === "Error: Google Calendar 500" && rows[0].place === `${PREFIX}.calendar`,
+    JSON.stringify(rows[0])
+  );
+  t.check("on today's date, not seen yet and not fixable", rows[0]?.day === new Date().toISOString().slice(0, 10) && !rows[0].seen && !rows[0].fixable);
+
+  for (const code of ["code-4", "code-5", "code-6", "code-7"]) await saveUserError(toSave(A, code));
+  rows = await savedRows(db);
+  t.check("seven times keeps the last five codes", rows[0]?.count === 7 && rows[0].codes.join() === "code-7,code-6,code-5,code-4,code-3", rows[0]?.codes.join());
+  await saveUserError(toSave(A, "code-5"));
+  rows = await savedRows(db);
+  t.check("a code that comes again moves to the front, and is there once", rows[0]?.count === 8 && rows[0].codes.join() === "code-5,code-7,code-6,code-4,code-3", rows[0]?.codes.join());
+
+  const tomorrow = new Date(Date.now() + DAY_MS);
+  await saveUserError(toSave(A, "code-8"), tomorrow);
+  await saveUserError(toSave(B, "code-9"));
+  await saveUserError(toSave(A, "code-10", { err: new Error("Google Calendar 403") }));
+  rows = await savedRows(db);
+  const counts = rows.map((r) => `${r.userId === A ? "A" : "B"} ${r.cause.slice(-3)} ${r.count}`).sort();
+  t.check("the next day, another person and another refusal are each their own row", counts.join() === "A 403 1,A 500 1,A 500 8,B 500 1", counts.join());
+  t.check("the next day's row has the next day's date", rows.at(-1)?.day === tomorrow.toISOString().slice(0, 10), rows.at(-1)?.day);
+  await clearRows(db);
+
+  await saveUserError(toSave(A, "code-1", { fixable: true }));
+  const known = { page: "/contacts/[id]", seen: true };
+  await db.update(userErrors).set(known).where(eq(userErrors.userId, A));
+  await saveUserError(toSave(A, "code-2", { words: null }));
+  let [row] = await savedRows(db);
+  t.check(
+    "a repeat keeps the page, that it was seen, that it can be fixed, and the words when it has none",
+    row?.count === 2 && row.page === known.page && row.seen && row.fixable && row.words === "Couldn’t add that to your calendar",
+    JSON.stringify(row)
+  );
+  await saveUserError(toSave(A, "code-3", { words: "Google said no to “Tea with Ada Lovelace”" }));
+  [row] = await savedRows(db);
+  t.check("newer words replace them, without what is in quotes", row?.words === "Google said no to “…”", row?.words ?? "");
+  await clearRows(db);
+
+  const query = "insert into \"contacts\" (\"name\") values ($1)";
+  await saveUserError(toSave(A, "code-1", { err: new Error(`Failed query: ${query}\nparams: Ada Lovelace`, { cause: new Error("value too long") }) }));
+  [row] = await savedRows(db);
+  t.check("a failed statement is saved without its values", Boolean(row) && row.cause.includes("value too long") && !row.cause.includes("Ada"), row?.cause);
+  await clearRows(db);
+}
+
+async function notSaved(db: Db) {
+  console.log("\nAn error that isn't saved");
+  await saveUserError(toSave(null, "code-1"));
+  let rows = await savedRows(db);
+  t.check("one whose account isn't known belongs to nobody", rows.length === 1 && rows[0].userId === NOBODY, JSON.stringify(rows));
+  await clearRows(db);
+
+  await purgeUserData(A, { keepSettings: false });
+  const silent = await warningsOf(() => saveUserError(toSave(A, "code-1")));
+  rows = await savedRows(db);
+  t.check("nothing for an account that was deleted, and no warning", rows.length === 0 && silent.length === 0, JSON.stringify(rows));
+  await ensureUserSettings(A);
+
+  process.env.VERCEL_ENV = "preview";
+  await saveUserError(toSave(A, "code-1"));
+  delete process.env.VERCEL_ENV;
+  rows = await savedRows(db);
+  t.check("nothing from a preview", rows.length === 0, JSON.stringify(rows));
+  const here = (env: Record<string, string>) => recordsHere(env as unknown as NodeJS.ProcessEnv);
+  t.check("nothing from next dev on a shared database", !here({ NODE_ENV: "development", DATABASE_URL: "postgres://db.example" }));
+  t.check(
+    "production and next dev on its own database do record",
+    here({ NODE_ENV: "production", VERCEL_ENV: "production", DATABASE_URL: "postgres://db.example" }) && here({ NODE_ENV: "development" })
+  );
+
+  // Postgres takes no NUL in a text.
+  const warnings = await warningsOf(() => saveUserError(toSave(A, "code\0", { words: "Couldn’t save that" })));
+  t.check("one the database refuses is dropped, with one plain warning", warnings.length === 1 && warnings[0].every((w) => typeof w === "string"), JSON.stringify(warnings));
+}
+
+async function handedOver(db: Db) {
+  console.log("\nFrom the answer to the row");
+  const { installErrorSaver } = await import("../src/lib/user-errors/install");
+  const { error } = console;
+  console.error = () => {};
+  installErrorSaver();
+  const answer = reportedFailure(new Error("Google Calendar 500"), "Couldn’t add that to your calendar", { where: `${PREFIX}.answer`, userId: A });
+  setErrorSaver(null);
+  console.error = error;
+  let rows = await savedRows(db);
+  for (let tries = 0; !rows.length && tries < 50; tries++) {
+    await sleep(100);
+    rows = await savedRows(db);
+  }
+  t.check("outside a request too, the row has the code of the answer", rows.length === 1 && rows[0].codes.join() === answer.ref, JSON.stringify(rows));
+  await clearRows(db);
+}
+
+async function uncaught(db: Db) {
+  console.log("\nAn error nothing caught");
+  type Context = Parameters<Instrumentation.onRequestError>[2];
+  const happens = (err: unknown, routePath = `/${PREFIX}/[id]`, routeType: Context["routeType"] = "action") =>
+    reportRequestError(
+      err,
+      { method: "POST", path: `/${PREFIX}/1`, headers: {} },
+      { routerKind: "App Router", routePath, routeType, renderSource: undefined, revalidateReason: undefined }
+    );
+  const digested = (digest?: string, message = "Google Calendar 500") => Object.assign(new Error(message), digest ? { digest } : {});
+
+  await happens(digested("1234567890"));
+  t.check("nothing outside the node runtime", (await savedRows(db)).length === 0);
+
+  process.env.NEXT_RUNTIME = "nodejs";
+  await happens(digested("1234567890"));
+  await happens(digested("1234567890"));
+  let rows = await savedRows(db);
+  t.check(
+    "it is saved under its digest, as nobody's, without words, with Slack and Sentry off",
+    rows.length === 1 && rows[0].codes.join() === "1234567890" && rows[0].count === 2 && rows[0].userId === NOBODY && rows[0].words === null,
+    JSON.stringify(rows)
+  );
+  t.check("where it happened is the kind of route and its pattern", rows[0]?.place === `action:/${PREFIX}/[id]`, rows[0]?.place);
+  await clearRows(db);
+
+  const refused = Object.assign(new Error("Server error (HTTP status 402): quota"), { name: "NeonDbError", digest: "1234567890" });
+  await happens(digested());
+  await happens(digested(DATABASE_OUTAGE_DIGEST));
+  await happens(refused);
+  await happens(null);
+  for (const path of ["/api/webhooks/stripe", "/api/v1/contacts/[id]", "/api/mcp", "/api/cron/tick", "/api/ops/sweep", "/api/jobs/feed/sweep", "/api/sync/run", "/api/radar/run/route"]) {
+    await happens(digested("1234567890", PREFIX), path, "route");
+  }
+  rows = await savedRows(db);
+  t.check("nothing without a digest, while the database refuses, or on a route only machines call", rows.length === 0, JSON.stringify(rows));
+
+  await happens(digested("1234567890", PREFIX), "/api/v1x", "route");
+  rows = await savedRows(db);
+  t.check("a route that only starts the same is another route", rows.length === 1, JSON.stringify(rows));
+  await clearRows(db);
+  delete process.env.NEXT_RUNTIME;
 }
 
 async function saveKeys(db: Db) {
@@ -162,6 +352,10 @@ run(async () => {
   const db = await getDb();
   try {
     await theTable(db);
+    await saving(db);
+    await notSaved(db);
+    await handedOver(db);
+    await uncaught(db);
     await saveKeys(db);
     await cleanup(db);
     await deletion(db);

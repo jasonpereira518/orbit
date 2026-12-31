@@ -16,7 +16,7 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - **A quoted word with an underscore stays, unless it looks like a file name.** `"contacts_user_email_uidx"` stays and `"ada_lovelace_cv.pdf"` goes.
 - **Words people were shown lose every quoted value**, with no exceptions.
 - **A message over 2,000 characters loses everything after its first quote**, because the end of that quote may not have been read. Only a failed query keeps its quoted names.
-- **Two problems at one place are two when their status or code differs.** The key keeps a number right after `HTTP`, `status`, `code` or `error #`, so a 401 and a 500 are apart, and React's #418 and #31. Every other number is left out.
+- **Two problems at one place are two when their status or code differs.** The key keeps a number right after `HTTP`, `status`, `code` or `error #`, so a 401 and a 500 are apart, and React's #418 and #31. It also keeps a bare 400 to 599, so `Google Calendar 403` and `Google Calendar 500` are apart, unless that number counts something (`412 people`), gives a time (`412ms`) or a position (`line 412`). Every other number is left out.
 - **A name that is not in quotes can't be recognised.** That is why the messages below were changed at the source.
 
 ## Messages that no longer hold a person's content
@@ -47,3 +47,17 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - `src/lib/typesafe-api.ts`: TypeSafe's reply, which can repeat the text that was sent. Only the status stays: its codes would need one more file on every signed-in page.
 
 Where a reply came out, the status and up to three of the provider's own codes stay, as in `Google Calendar 403 PERMISSION_DENIED insufficientPermissions` (`refusal` in `src/lib/http/parse-response.ts`). Resend's messages keep its error name.
+
+## Saving
+- **`reportError` hands the error over, and the server's start decides who takes it.** Nearly every page and all the scripts load `report-error.ts`, so it may bring neither the database nor `next/server`. The saver is put on `globalThis` when the server starts. In a script, and while the site is built, there is none and nothing is saved.
+- **The row is written after the answer has gone out,** so nobody waits for it. If it can't be written it is dropped, with one line in the log. It never goes to `reportError`, which would hand it back.
+- **Only an error with words is saved.** `reportedFailure` always has them. Code that calls `reportError` and then answers the person itself passes them. A plain report or a best-effort warning was nobody's answer.
+- **Every warning a person was shown is saved,** though the log and Sentry get one a minute.
+- **One statement checks the account and counts up.** An account without a `user_settings` row gets nothing: it was just deleted. Everyone who is signed in has that row, in demo mode too, because the first request makes it.
+- **The rule for where errors are saved is one function,** `recordsHere` in `src/lib/records-here.ts`, for page views and for errors.
+- **A code is in the list once.** Next makes an uncaught error's code from its message and stack, so the same error has the same code every time. It moves to the front and doesn't push the others out.
+- **An uncaught error is saved under the code as Next made it,** because that is what the browser gets. It belongs to nobody and has no words until the browser says who read what.
+- **An uncaught error is waited for, and also given to `after()`.** Next itself waits only when a page or a route handler throws, not for a component or an action, and the server could stop before the row is there.
+- **What an admin is told about a customer's subscription belongs to nobody.** Under the customer's account it would be in their data export, as something they were shown. The customer's id is in the log and in Sentry, as `customerId`.
+- **The check after a checkout (`action.billing.confirm-checkout`) has no words.** The page says nothing when it goes wrong.
+- **When Google or Outlook doesn't list the calendars,** the action throws, and in production the browser only gets a code. The thrown error now carries the real one as its cause, so that code leads to it.

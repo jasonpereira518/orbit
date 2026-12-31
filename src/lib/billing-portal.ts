@@ -50,7 +50,7 @@ export async function createBillingPortalUrl(
     });
     return session.url ? { url: session.url } : { error: BILLING_PORTAL_COPY.unavailable };
   } catch (err) {
-    reportError(err, { where: "lib.billing-portal.session", userId });
+    reportError(err, { where: "lib.billing-portal.session", userId, words: BILLING_PORTAL_COPY.unavailable });
     return { error: BILLING_PORTAL_COPY.unavailable };
   }
 }

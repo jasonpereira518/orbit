@@ -23,7 +23,9 @@ import { scrubText } from "@/lib/sentry-scrub";
  *  - Import and calendar-sync failures. Already persisted in `imports.error_message` and
  *    `calendar_subscriptions.last_sync_error`, and already read by the user inspector.
  *  - Any generic 500 or `toUserFacingError` call. That is the line. Cross it and this
- *    becomes a log table on Postgres with no sampling, no levels and no rotation.
+ *    becomes a log table on Postgres with no sampling, no levels and no rotation. An error
+ *    that a person was shown goes to `user_errors` (`src/lib/user-errors/`), which counts a
+ *    repeat instead of adding a row.
  *
  * No `next/server` import: the call sites below (`search.ts`, `contact-avatar.ts`,
  * `apollo.ts`) sit deep in the import graph and are pulled in by tsx scripts, where that

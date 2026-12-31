@@ -40,8 +40,10 @@ const LAYOUT = "src/app/(clerk)/(app)/layout.tsx";
  * no imports, does nothing on the server), +1 → 114.
  * Dec 31 2026: `report-error.ts` and `sentry-scrub.ts` cut a failed statement's values with
  * `db-error-redact.ts` (one small file, no imports), +1 → 115.
+ * Dec 31 2026: `report-error.ts` hands what people were shown to `user-errors/hook.ts` (one small
+ * file, no imports; what saves it comes with the server's start), +1 → 116.
  */
-const LAYOUT_MAX_FILES = 115;
+const LAYOUT_MAX_FILES = 116;
 /** Modules that must never load on every page: heavy, and needed only by specific actions. */
 const LAYOUT_BANNED = [
   "src/lib/ai.ts",
@@ -91,6 +93,13 @@ for (const page of pages("src/app/(clerk)/(app)")) {
     const hit = graph.has(banned);
     check(`${page} never reaches ${banned}`, !hit, hit ? chainTo(graph, banned).join("\n        → ") : undefined);
   }
+}
+
+// Next builds these for the edge too, where a static import of the database would come along.
+for (const entry of ["src/instrumentation.ts", "src/lib/request-errors.ts"]) {
+  const graph = serverImportGraph(entry);
+  const hit = [...graph.keys()].find((f) => DATABASE.test(f));
+  check(`${entry} never reaches the database`, !hit, hit && chainTo(graph, hit).join("\n        → "));
 }
 
 if (failures) {

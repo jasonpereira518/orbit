@@ -148,7 +148,7 @@ async function findForUser(userId: string, stripe?: SubscriptionStripe): Promise
   try {
     subs = await client.list(customer);
   } catch (err) {
-    const ref = reportError(err, { where: "lib.subscription.lookup", userId });
+    const ref = reportError(err, { where: "lib.subscription.lookup", userId, words: SUBSCRIPTION_COPY.unavailable });
     return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
   const sub = pickProSubscription(subs);
@@ -187,7 +187,7 @@ async function setCancelAtPeriodEnd(
     );
     return { ok: true, subscription: detailsOf(updated) };
   } catch (err) {
-    const ref = reportError(err, { where: "lib.subscription.update", userId, extra: { cancel } });
+    const ref = reportError(err, { where: "lib.subscription.update", userId, words: SUBSCRIPTION_COPY.unavailable, extra: { cancel } });
     return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
@@ -254,12 +254,18 @@ export async function createPlanSwitchUrl(
     if (!session.url) throw new Error("Stripe returned no portal URL");
     return { ok: true, url: session.url };
   } catch (err) {
-    const ref = reportError(err, { where: "lib.subscription.plan-switch", userId, extra: { target } });
+    const ref = reportError(err, { where: "lib.subscription.plan-switch", userId, words: SUBSCRIPTION_COPY.unavailable, extra: { target } });
     return { ok: false, error: SUBSCRIPTION_COPY.unavailable, ref };
   }
 }
 
 /* ------------------------------------------------------------ admin grants ------ */
+
+/**
+ * The admin reads these words, in the dialog, and the customer never does. As the report's
+ * `userId`, the customer would have it saved as something they were shown.
+ */
+const toldTheAdmin = (customerId: string, words: string) => ({ words, extra: { customerId } });
 
 /**
  * What a grant did to the subscription: set to end at its period end, canceled now (its last
@@ -296,7 +302,7 @@ export async function lifetimeGrantSubscriptionEffect(
       alreadyEnding: details.cancelAtPeriodEnd,
     };
   } catch (err) {
-    reportError(err, { where: "lib.subscription.lifetime-lookup", userId });
+    reportError(err, { where: "lib.subscription.lifetime-lookup", ...toldTheAdmin(userId, "Stripe could not be reached to check for a subscription") });
     return { kind: "error", error: SUBSCRIPTION_COPY.unavailable };
   }
 }
@@ -313,7 +319,7 @@ export async function endSubscriptionForGrant(
   deps: { stripe?: SubscriptionStripe } = {}
 ): Promise<GrantSubscriptionResult> {
   const failed = (err: unknown) => {
-    reportError(err, { where: "lib.subscription.grant-end", userId });
+    reportError(err, { where: "lib.subscription.grant-end", ...toldTheAdmin(userId, "A subscription may still be charging them; check in Stripe") });
     return "error" as const;
   };
   try {

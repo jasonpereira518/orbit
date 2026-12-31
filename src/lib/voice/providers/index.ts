@@ -36,12 +36,13 @@ export async function voiceCredentials(
     if (err instanceof Error && err.name === "VoiceUnavailableError") throw err;
     // The person only sees the generic line below, so this log is the one place the real
     // cause (a refused key, an agent setting, a timeout) is recorded. reportError scrubs it.
-    reportError(err, { where: "voice.credentials", extra: { provider } });
+    const shown = new VoiceProviderError(provider);
+    reportError(err, { where: "voice.credentials", words: shown.message, extra: { provider } });
     await recordVoiceHealth(
       provider,
       false,
       "credential-or-configuration-error",
     );
-    throw new VoiceProviderError(provider);
+    throw shown;
   }
 }

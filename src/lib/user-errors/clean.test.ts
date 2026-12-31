@@ -373,6 +373,30 @@ describe("problemKey", () => {
     }
   });
 
+  it("differs for another refusal, whether or not a word says that it is a status", () => {
+    for (const cause of [
+      "Error: Google Calendar 403 PERMISSION_DENIED insufficientPermissions",
+      "Error: Google Calendar 403",
+      "Error: Google Calendar refused the event (403)",
+      "Error: Token refresh failed: 403 invalid_grant",
+      "Error: Drive returned 403 ← TypeError: fetch failed",
+      "Error: speech-token-403",
+    ]) {
+      assert.notEqual(key(cause), key(cause.replace("403", "500")), cause);
+    }
+    for (const [a, b] of [
+      ["Import of 412 people stopped", "Import of 430 people stopped"],
+      ["Took 412ms", "Took 498ms"],
+      ["Stopped at line 412", "Stopped at line 498"],
+      ["Read 412/600", "Read 498/600"],
+      ["Read 1,412 rows", "Read 1,498 rows"],
+      ["Sent 2026-12-30T10:00:00.412Z", "Sent 2026-12-30T10:00:00.498Z"],
+      ["Google Calendar 399", "Google Calendar 600"],
+    ]) {
+      assert.equal(key(a), key(b), a);
+    }
+  });
+
   it("takes the place as it is", () => {
     assert.notEqual(key(one, "route /api/v1/a"), key(one, "route /api/v2/a"));
   });

@@ -110,7 +110,7 @@ export async function refreshMicrosoftCalendars(): Promise<MicrosoftCalendarRow[
     calendars = await listMicrosoftCalendars({ accessToken: await getValidAccessToken(userId) });
   } catch (err) {
     reportError(err, { where: "action.microsoft.calendars", userId, level: "warning" });
-    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment");
+    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment", { cause: err });
   }
   for (const c of calendars) {
     await db

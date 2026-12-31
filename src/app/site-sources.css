@@ -370,6 +370,7 @@
 @source "../lib/use-media-query.ts";
 @source "../lib/use-prefers-reduced-motion.ts";
 @source "../lib/user-clock.ts";
+@source "../lib/user-errors/hook.ts";
 @source "../lib/user-goals.ts";
 @source "../lib/user-settings.ts";
 @source "../lib/utils.ts";
