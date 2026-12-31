@@ -18,6 +18,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.{ts,tsx}"],
+    // Clerk keeps one client for as long as its module lives, so `vi.resetModules()` has to
+    // reach these for a test to get its own.
+    server: { deps: { inline: ["@clerk/chrome-extension", "webextension-polyfill"] } },
     // DOM tests parse local fixture pages; happy-dom must never try to fetch
     // their stylesheets and scripts from the network.
     environmentOptions: {

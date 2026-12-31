@@ -146,8 +146,9 @@ async function stamped<T>(ask: () => Promise<T>): Promise<Asked<T>> {
 }
 
 /**
- * The names in a list (an event's guests, your connections, a search) stay in the browser. Only
- * Save on a guest list sends them, and Log the ticked ones.
+ * The names an adapter listed (an event's guests, your connections, LinkedIn's people search) stay
+ * in the browser. Only Save on a guest list sends them, and Log the ticked ones. A list on any
+ * other page is part of `text`, and goes with it.
  */
 const withoutLists = (page: PageContext): PageContext => ({ ...page, roster: undefined, candidates: undefined });
 

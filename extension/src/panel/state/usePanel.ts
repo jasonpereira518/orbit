@@ -10,7 +10,7 @@ import type {
 } from "@contract";
 import { ApiError, createApi, type Asked } from "@/lib/api";
 import { browser } from "@/lib/browser";
-import { shouldAccept, targetKey } from "@/lib/intents";
+import { shouldAccept, targetKey, type Intent } from "@/lib/intents";
 import { readActivePage, type PageReadReason, type PageReadResult } from "@/lib/page";
 import { decideFollow } from "./follow";
 import { pageKey } from "./page-scope";
@@ -445,7 +445,7 @@ export function usePanel() {
    */
   useEffect(() => {
     let cancelled = false;
-    const accept = (value: unknown) => {
+    const accept = (value: unknown): value is Intent => {
       if (
         !shouldAccept(value, {
           now: Date.now(),
@@ -476,7 +476,14 @@ export function usePanel() {
     })();
 
     const unsubscribe = browser().onIntent((value) => {
-      if (accept(value)) void follow(true);
+      if (!accept(value)) return;
+      // With nobody signed in, this is what someone does who has just signed in in another tab,
+      // so look again as `reload` does. The click that opened this page, or came just before it
+      // last started over, is older than the page, so one click never does it twice.
+      const { isLoaded, userId } = sessionRef.current;
+      const nobody = isLoaded && !userId;
+      if (nobody && !dirtyRef.current && value.at > performance.timeOrigin) window.location.reload();
+      else void follow(true);
     });
     return () => {
       cancelled = true;
@@ -530,10 +537,11 @@ export function usePanel() {
   /** Read the page again: "Try again", or "I've signed in". */
   const reload = useCallback(async () => {
     if (dirtyRef.current) return refresh();
-    // Clerk gives up for good when it can't load, so only opening the panel afresh asks again.
-    if (!isLoaded) return window.location.reload();
+    // Clerk gives up for good when it can't load, and may miss a sign-in made in another tab.
+    // Only opening the panel afresh asks again.
+    if (!isLoaded || !userId) return window.location.reload();
     return run();
-  }, [refresh, run, isLoaded]);
+  }, [refresh, run, isLoaded, userId]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it

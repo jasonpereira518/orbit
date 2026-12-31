@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import type { MeResponse, PageContext, ResolveResponse } from "@contract";
 import type { ExtractorBundle } from "@/lib/browser";
-import { AMARA, BEN, mountPanel, SERVER, type TestApi, type TestPanel, type TestTab } from "./helpers/panel";
+import { APP_URL } from "@/lib/env";
+import { AMARA, BEN, mountPanel, SERVER, type TestApi, type TestPanel, type TestTab, typing } from "./helpers/panel";
 
 const HINT = "Click the Orbit icon to read this tab";
 /** Ben's tab before anyone clicked the icon on it: Chrome hides the address. */
@@ -266,6 +267,70 @@ it('"add as new" on one page never carries to the next', async () => {
   expect(p.text()).toContain("Add Amara to your orbit");
   await p.moveTo(BEN);
   expect(p.text()).toContain("Ben runs a data team.");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Signing in, which Clerk may only notice when the panel opens               */
+/* -------------------------------------------------------------------------- */
+
+const ORBIT: TestTab = { id: 9, url: `${APP_URL}/sign-in` };
+const spyOnReload = () => {
+  const startOver = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+  onTestFinished(() => startOver.mockRestore());
+  return startOver;
+};
+
+it.each([
+  ["the page you were on", AMARA],
+  ["the Orbit tab that Sign in opens", ORBIT],
+])("beside %s it waits for you to sign in, then starts over", async (_, tab) => {
+  const startOver = spyOnReload();
+  const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false });
+  expect(p.text()).toContain("Sign in once, then click the Orbit icon again.");
+  await p.click("Sign in to Orbit");
+  if (tab !== AMARA) await p.moveTo(tab);
+  expect(p.text()).toContain("Waiting for you to finish signing in…");
+  expect(p.text()).not.toContain("Sign in to Orbit");
+  expect(startOver).not.toHaveBeenCalled();
+  await p.click("I've signed in");
+  expect(startOver).toHaveBeenCalledOnce();
+});
+
+it("a click on the icon starts over too, but only with nobody signed in", async () => {
+  const startOver = spyOnReload();
+  const p = await mount();
+  await p.clickIcon();
+  expect(startOver).not.toHaveBeenCalled();
+  await p.setSignedIn(false);
+  await p.clickIcon();
+  expect(startOver).toHaveBeenCalledOnce();
+});
+
+it("nor does it while the session is still loading", async () => {
+  const startOver = spyOnReload();
+  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false, signedIn: false });
+  await p.clickIcon();
+  expect(startOver).not.toHaveBeenCalled();
+});
+
+it("nor over something typed", async () => {
+  const startOver = spyOnReload();
+  const p = await typing();
+  await p.setSignedIn(false);
+  await p.clickIcon();
+  expect(startOver).not.toHaveBeenCalled();
+  expect(p.field("What happened?").value).toBe("Owes me the RFC");
+});
+
+it("and the click that opened the panel, or came just before it started over, never does", async () => {
+  const startOver = spyOnReload();
+  const clickedAt = Date.now() - 1;
+  const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false, clickedAt });
+  expect(startOver).not.toHaveBeenCalled(); // waiting as the panel opened
+  await p.clickIcon(clickedAt);
+  expect(startOver).not.toHaveBeenCalled(); // or heard of a moment later
+  await p.clickIcon();
+  expect(startOver).toHaveBeenCalledOnce();
 });
 
 /* -------------------------------------------------------------------------- */

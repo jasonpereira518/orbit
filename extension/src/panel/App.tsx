@@ -67,6 +67,20 @@ export function App() {
     browser().openTab(`${APP_URL}/sign-in`);
     setSignInClicked(true);
   };
+  /** Beside a page, and on Home, which is what the panel shows beside the tab `signIn` opens. */
+  const signInStep = signInClicked ? (
+    <div className="space-y-2">
+      <Meta>Waiting for you to finish signing in…</Meta>
+      <button
+        onClick={() => void reload()}
+        className="text-[12px] text-[var(--primary)] hover:underline"
+      >
+        I&apos;ve signed in
+      </button>
+    </div>
+  ) : (
+    <Button onClick={signIn}>Sign in to Orbit</Button>
+  );
   const [retrying, setRetrying] = useState(false);
   const retry = () => {
     setRetrying(true);
@@ -185,28 +199,16 @@ export function App() {
           body={
             [
               pageName && `Then Orbit can tell you if you know ${pageName}.`,
-              !signInClicked && "Sign in once and the extension picks up your session automatically.",
+              !signInClicked && "Sign in once, then click the Orbit icon again.",
             ]
               .filter(Boolean)
               .join(" ") || undefined
           }
           action={
-            signInClicked ? (
-              <div className="space-y-2 pt-1">
-                <Meta>Waiting for you to finish signing in…</Meta>
-                <button
-                  onClick={() => void reload()}
-                  className="text-[12px] text-[var(--primary)] hover:underline"
-                >
-                  I&apos;ve signed in
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3 pt-1">
-                <Button onClick={signIn}>Sign in to Orbit</Button>
-                <Meta>Orbit only reads a page when you click the icon.</Meta>
-              </div>
-            )
+            <div className="space-y-3 pt-1">
+              {signInStep}
+              {signInClicked ? null : <Meta>Orbit only reads a page when you click the icon.</Meta>}
+            </div>
           }
         />
       );
@@ -221,7 +223,7 @@ export function App() {
           userId={userId}
           api={api}
           done={done}
-          onSignIn={signIn}
+          signInStep={signInStep}
           onReconnect={unreachable ? retry : undefined}
           onOpenSettings={() => setSettingsOpen(true)}
           onDirtyChange={setDirty}

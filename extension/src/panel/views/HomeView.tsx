@@ -15,7 +15,7 @@
  * Same reading order as the known-contact view: what you owe before what you
  * know. Bands, not cards, per the rules in components/ui.tsx.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { MousePointerClick, Search } from "lucide-react";
 import type { ContactSearchResult, HomeResponse } from "@contract";
 import type { Asked, OrbitApi } from "@/lib/api";
@@ -140,7 +140,7 @@ export function HomeView({
   userId,
   api,
   done,
-  onSignIn,
+  signInStep,
   onReconnect,
   onOpenSettings,
   onDirtyChange,
@@ -152,7 +152,8 @@ export function HomeView({
   userId: string | null | undefined;
   api: OrbitApi;
   done: Done;
-  onSignIn: () => void;
+  /** What to press with nobody signed in. */
+  signInStep: ReactNode;
   /** Given when Orbit can't be reached even to sign in. Tries that again. */
   onReconnect?: () => void;
   /** Without it, the link to the site switches is left out. */
@@ -283,7 +284,7 @@ export function HomeView({
             <Meta className="mb-2.5 max-w-[38ch]">
               Sign in to see what&apos;s due and find anyone in your orbit from here.
             </Meta>
-            <Button onClick={onSignIn}>Sign in to Orbit</Button>
+            {signInStep}
           </Section>
           {hint}
         </div>

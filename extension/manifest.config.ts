@@ -89,9 +89,10 @@ export default defineManifest(({ mode }) => {
     // structurally cannot read or fetch any site in the background. The grant
     // lasts until the tab leaves that site.
     // "cookies" is required by @clerk/chrome-extension's syncHost mode: sharing
-    // the web app's session means reading its session cookie from the Orbit
-    // origin. It is scoped by host_permissions below, so it grants nothing on
-    // LinkedIn or anywhere else.
+    // the web app's session means reading the cookie that holds it, at Clerk's
+    // frontend API on the live site and at the Orbit origin in development. It is
+    // scoped by host_permissions below, so it grants nothing on LinkedIn or
+    // anywhere else.
     // "storage": @clerk/chrome-extension caches its session state there, the
     // worker leaves the install marker in storage.local, and it hands a toolbar
     // click to the panel through storage.session — in memory only, readable
