@@ -67,34 +67,34 @@ export async function mintScanHandoffAction() {
       } satisfies MintedScanHandoff,
     };
   } catch (err) {
-    return { ok: false as const, error: await actionFailure(err, "Couldn’t make a QR code — try again?", "scan.mint-scan-handoff-action") };
+    return { ok: false as const, ...(await actionFailure(err, "Couldn’t make a QR code — try again?", "scan.mint-scan-handoff-action")) };
   }
 }
 
 export type HandoffWatch =
   | { state: "expired" }
-  | { state: "waiting" | "uploading" | "ready" | "done"; pages: number; error: string | null; job: CaptureJobView | null };
+  | { state: "waiting" | "uploading" | "ready" | "done"; pages: number; error: string | null; ref: string | null; job: CaptureJobView | null };
 
 /**
  * Desktop poll: what the phone has done so far. The text lives on the job; this reports
  * the grant's state and the job's blocks. `done` means the phone pressed Done — the grant
  * is gone and the job is `transcribed`.
  */
-export async function watchScanHandoffAction(token: string, captureJobId: string): Promise<{ ok: true; watch: HandoffWatch } | { ok: false; error: string }> {
+export async function watchScanHandoffAction(token: string, captureJobId: string): Promise<{ ok: true; watch: HandoffWatch } | { ok: false; error: string; ref?: string | null }> {
   try {
     const userId = await requireUserId();
     const row = await getCaptureJobRow(userId, captureJobId);
     const job = row ? toCaptureJobView(row) : null;
     const grant = await handoffJobFor(userId, token);
     if (!grant) {
-      if (job && job.status === "transcribed") return { ok: true, watch: { state: "done", pages: job.blocks.length, error: null, job } };
+      if (job && job.status === "transcribed") return { ok: true, watch: { state: "done", pages: job.blocks.length, error: null, ref: null, job } };
       return { ok: true, watch: { state: "expired" } };
     }
     const pages = job?.blocks.length ?? 0;
     const state = grant.status === "uploading" ? "uploading" : pages > 0 ? "ready" : "waiting";
-    return { ok: true, watch: { state, pages, error: grant.error, job } };
+    return { ok: true, watch: { state, pages, error: grant.error, ref: grant.ref, job } };
   } catch (err) {
-    return { ok: false as const, error: await actionFailure(err, "Couldn’t check on your phone — try again?", "scan.watch-scan-handoff-action") };
+    return { ok: false as const, ...(await actionFailure(err, "Couldn’t check on your phone — try again?", "scan.watch-scan-handoff-action")) };
   }
 }
 
@@ -112,7 +112,7 @@ export async function finishScanHandoffAction(token: string) {
     const job = out.captureJobId ? await getCaptureJobRow(userId, out.captureJobId) : null;
     return { ok: true as const, job: job ? toCaptureJobView(job) : null };
   } catch (err) {
-    return { ok: false as const, error: await actionFailure(err, "Couldn’t finish that scan — try again?", "scan.finish-scan-handoff-action") };
+    return { ok: false as const, ...(await actionFailure(err, "Couldn’t finish that scan — try again?", "scan.finish-scan-handoff-action")) };
   }
 }
 
@@ -123,6 +123,6 @@ export async function cancelScanHandoffAction(token: string) {
     await cancelScanHandoff(userId, token);
     return { ok: true as const };
   } catch (err) {
-    return { ok: false as const, error: await actionFailure(err, "Couldn’t cancel that code — try again?", "scan.cancel-scan-handoff-action") };
+    return { ok: false as const, ...(await actionFailure(err, "Couldn’t cancel that code — try again?", "scan.cancel-scan-handoff-action")) };
   }
 }

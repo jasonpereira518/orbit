@@ -3,7 +3,6 @@
 import { formatDay } from "@/lib/dates";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import {
   cancelSubscription,
   getSubscriptionOverview,
@@ -24,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { friendlyError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
 import { PLAN_LABELS, type PurchasablePlan } from "@/lib/plans/plan-config";
 import { useViewerPlan } from "@/components/viewer-plan";
 import { SURVEY_DEFINITIONS } from "@/lib/surveys";
@@ -209,7 +209,7 @@ function SwitchPlanButton({ target }: { target: PurchasablePlan }) {
               window.location.href = result.url;
               return;
             }
-            toast.error(result.error);
+            toast.failure(result);
           } catch (err) {
             toast.error(friendlyError(err, UNAVAILABLE));
           }
@@ -233,7 +233,7 @@ function ResumeButton({ onResumed }: { onResumed: (sub: SubscriptionDetails) => 
           try {
             const result = await resumeSubscription();
             if (!result.ok) {
-              toast.error(result.error);
+              toast.failure(result);
               return;
             }
             onResumed(result.subscription);

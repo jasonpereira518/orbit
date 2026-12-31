@@ -86,7 +86,7 @@ export function DraftEditor({
         onSave?.(res.draft);
         setStatus(done);
       } else {
-        toast.error(res.error);
+        toast.failure(res);
       }
     } catch {
       toast.error("Couldn’t rewrite that — your draft is unchanged");

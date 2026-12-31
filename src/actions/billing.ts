@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
 import { getCurrentUserProfile, requireUserId } from "@/lib/auth";
 import { getShowcaseAccountId } from "@/lib/demo-account";
-import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { checkoutFailed, type CheckoutResult } from "@/lib/checkout-failure";
 import { featureDenial, getEntitlements } from "@/lib/entitlements";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import {
@@ -32,7 +32,6 @@ import {
 import { setCompedPlan } from "@/lib/user-settings";
 import { reportError } from "@/lib/report-error";
 import { trackCheckoutStarted, trackSubscriptionCanceled } from "@/lib/checkout-events";
-import { withReference } from "@/lib/errors";
 import {
   cancelSubscription as cancelSubscriptionFor,
   createPlanSwitchUrl,
@@ -42,13 +41,10 @@ import {
   type SubscriptionResult,
 } from "@/lib/subscription-management";
 
-export type CheckoutResult = { url: string } | { error: string };
-
 const CHECKOUT_COPY = {
   notOpen: "Checkout isn’t open yet. Check back shortly.",
   onLifetime: "You have Orbit Lifetime — it already includes everything Orbit sells.",
   switchInSettings: "You already have a plan — switch between Pro and Max from Settings.",
-  failed: "Couldn’t start checkout — try again",
 } as const;
 
 async function billingRow(userId: string) {
@@ -57,20 +53,6 @@ async function billingRow(userId: string) {
     where: eq(userSettings.userId, userId),
     columns: { stripeCustomerId: true, foundingEligible: true, foundingRedeemedAt: true },
   });
-}
-
-async function checkoutFailed(err: unknown, userId: string, what: string): Promise<CheckoutResult> {
-  // Reported with the Stripe error code, and the person gets a reference to quote.
-  const kind = stripeErrorKind(err);
-  const ref = reportError(err, { where: "action.billing.checkout", userId, extra: { plan: what, stripeCode: kind } });
-  await recordErrorEvent({
-    source: ERROR_SOURCES.stripeCheckout,
-    kind,
-    userId,
-    message: err,
-    context: { plan: what, ref },
-  });
-  return { error: withReference(CHECKOUT_COPY.failed, ref) };
 }
 
 /**
@@ -137,7 +119,7 @@ export async function startSubscriptionCheckout(
       success_url: `${baseUrl}/settings?upgraded=${plan === "max" ? "max" : "pro"}&session_id={CHECKOUT_SESSION_ID}#settings-plan`,
       cancel_url: `${baseUrl}/pricing`,
     });
-    if (!session.url) return { error: "Stripe did not return a checkout URL." };
+    if (!session.url) return checkoutFailed(new Error("Stripe returned no checkout URL"), userId, plan);
     trackCheckoutStarted(userId, {
       sessionId: session.id,
       plan,
@@ -185,7 +167,7 @@ export async function startCreditPackCheckout(gate?: string | null): Promise<Che
       success_url: `${baseUrl}/settings?credits=added&session_id={CHECKOUT_SESSION_ID}#settings-plan`,
       cancel_url: `${baseUrl}/settings#settings-plan`,
     });
-    if (!session.url) return { error: "Stripe did not return a checkout URL." };
+    if (!session.url) return checkoutFailed(new Error("Stripe returned no checkout URL"), userId, "credit_pack");
     trackCheckoutStarted(userId, {
       sessionId: session.id,
       // A pack is bought on top of the plan the account is on.
@@ -204,7 +186,7 @@ export async function startPlanSwitch(target: PurchasablePlan): Promise<Checkout
   const userId = await requireUserId();
   if (!isCheckoutConfigured()) return { error: CHECKOUT_COPY.notOpen };
   const result = await createPlanSwitchUrl(userId, target);
-  return result.ok ? { url: result.url } : { error: result.error };
+  return result.ok ? { url: result.url } : { error: result.error, ref: result.ref };
 }
 
 /**
@@ -322,15 +304,4 @@ export async function triggerDemoCelebration(): Promise<{ ok: boolean }> {
     note: "Live demo shortcut (Ctrl+Shift+U)",
   });
   return { ok: true };
-}
-
-/**
- * Low-cardinality kind for a failed checkout: Stripe's own error `code` when it has one
- * (`resource_missing` is the live one — a price id from the wrong mode), else its `type`.
- */
-function stripeErrorKind(err: unknown): string {
-  const e = err as { code?: unknown; type?: unknown } | null;
-  if (e && typeof e.code === "string") return e.code;
-  if (e && typeof e.type === "string") return e.type;
-  return "unknown";
 }
