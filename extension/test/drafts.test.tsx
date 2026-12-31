@@ -982,6 +982,7 @@ const expectHeld = (p: TestPanel) => {
   expect(p.text()).not.toContain("new to your orbit");
   expect(p.button("Add Amara to your orbit").disabled).toBe(true);
   expect(sealed()).toBe(false);
+  expect(document.querySelector("header .border-solid")?.className).toContain("gold");
 };
 
 it.each([

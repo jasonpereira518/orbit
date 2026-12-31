@@ -16,7 +16,7 @@
  *   COMPOSER   0↔auto  only on user action
  *   ACTIONS    fixed   nothing covers it
  */
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Said } from "../state/useDone";
@@ -55,9 +55,12 @@ function Undo({ onClick }: { onClick: () => void }) {
 /**
  * What just happened, above whatever is fixed at the bottom. Always there, if
  * only as an empty line of no height: a screen reader reads out what is put in a
- * `status`, not one that arrives with its words.
+ * `status`, not one that arrives with its words. Each result is put in afresh,
+ * for the same reason: the same words twice would be no change at all.
  */
 export function StatusLine({ said, undo }: { said: Said | null; undo: (() => void) | null }) {
+  const [last, setLast] = useState({ said, count: 0 });
+  if (last.said !== said) setLast({ said, count: last.count + 1 });
   return (
     <div
       className={cn(
@@ -66,10 +69,12 @@ export function StatusLine({ said, undo }: { said: Said | null; undo: (() => voi
       )}
     >
       <span role="status" className="flex items-center gap-1.5">
-        {said?.worked ? <Check size={13} className="shrink-0" aria-hidden /> : null}
-        {said?.text}
+        <Fragment key={last.count}>
+          {said?.worked ? <Check size={13} className="shrink-0" aria-hidden /> : null}
+          {said?.text}
+        </Fragment>
       </span>
-      {said && undo ? <Undo onClick={undo} /> : null}
+      {said && undo ? <Undo key={last.count} onClick={undo} /> : null}
     </div>
   );
 }

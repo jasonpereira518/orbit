@@ -165,7 +165,7 @@ export function Button({
       {...props}
       className={cn(
         "inline-flex items-center justify-center gap-1.5 rounded-[var(--radius)] font-medium",
-        "transition-colors disabled:pointer-events-none disabled:opacity-50",
+        "transition-colors disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
         size === "sm" && "h-7 px-2.5 text-[12px]",
         size === "md" && "h-9 px-3.5 text-[13px]",

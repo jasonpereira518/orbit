@@ -60,6 +60,9 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     error instanceof ApiError && error.code === "payment_required" ? error.message : otherwise;
 
   const complete = async (id: string) => {
+    // The buttons only say so (`aria-disabled`): Chrome takes the focus off a disabled one for
+    // good, and one that failed is there to be pressed again.
+    if (busy) return;
     setBusy(true);
     try {
       const { completion } = await api.reminder({ action: "complete", reminderId: id });

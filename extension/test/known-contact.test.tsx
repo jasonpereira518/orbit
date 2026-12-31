@@ -47,7 +47,10 @@ it("Snooze can't be pressed twice while it runs", async () => {
   const answer = p.hold("POST /follow-ups");
   await p.click("Snooze");
   expect(p.button("Snooze").disabled).toBe(true);
+  expect(p.button("Done").getAttribute("aria-disabled")).toBe("true");
+  await p.click("Done"); // nor can the same reminder be finished meanwhile
   await answer();
+  expect(sent(p, "POST /reminders")).toHaveLength(0);
 });
 
 it("Cmd+Enter twice logs the note once", async () => {
@@ -138,7 +141,9 @@ it("Done and Snooze can't both run", async () => {
   const p = await mountPanel({ tab: AMARA, api: overdue([DUE]) });
   const answer = p.hold("POST /reminders");
   await p.click("Done");
-  expect(p.button("Done").disabled).toBe(true);
+  // Said, not `disabled`: Chrome takes the focus off a disabled button for good.
+  expect(p.button("Done").getAttribute("aria-disabled")).toBe("true");
+  expect(p.button("Done").disabled).toBe(false);
   expect(p.button("Snooze").disabled).toBe(true);
   await p.click("Done");
   await answer();
@@ -294,7 +299,7 @@ it("a plan that changed meanwhile is told so in the server's words", async () =>
   const p = await mountPanel({ tab: AMARA, api: { ...overdue([DUE]), "POST /reminders": refuses } });
   await p.click("Done");
   expect(p.text()).toContain("Reminders need a paid plan.");
-  expect(p.button("Done").disabled).toBe(false);
+  expect(p.button("Done").getAttribute("aria-disabled")).toBe("false");
 });
 
 it.each([

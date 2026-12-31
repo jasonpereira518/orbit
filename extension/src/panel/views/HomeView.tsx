@@ -296,7 +296,8 @@ export function HomeView({
   const failed = (home === "failed" || unreachable) && loaded?.dueReminders !== null;
   const listed = loaded?.dueReminders ?? [];
   const due = listed.filter((r) => !done.finishedSince(r.id, loaded!.askedAt));
-  const moreDue = loaded !== null && loaded.dueReminderTotal > listed.length;
+  const total = loaded?.dueReminders ? loaded.dueReminderTotal - (listed.length - due.length) : null;
+  const moreDue = total !== null && total > due.length;
   const people = isSearch ? (search?.results ?? []) : (loaded?.recentContacts ?? []);
 
   return (
@@ -304,12 +305,7 @@ export function HomeView({
       {userId === null ? (
         <Headline>{SIGN_IN}</Headline>
       ) : loaded || failed ? (
-        <Headline>
-          {homeHeadline({
-            total: loaded?.dueReminders ? loaded.dueReminderTotal - (listed.length - due.length) : null,
-            failed,
-          })}
-        </Headline>
+        <Headline>{homeHeadline({ total, failed })}</Headline>
       ) : (
         <HeadlineSkeleton />
       )}
@@ -357,9 +353,9 @@ export function HomeView({
                         setFlash(null); // an older message would cover the Undo
                         void done.complete(reminder.id);
                       }}
-                      disabled={done.busy}
+                      aria-disabled={done.busy}
                       aria-label={`Mark "${reminder.title}" done`}
-                      className="shrink-0 text-[11px] text-[var(--primary)] hover:underline disabled:opacity-50"
+                      className="shrink-0 text-[11px] text-[var(--primary)] hover:underline aria-disabled:opacity-50"
                     >
                       Done
                     </button>
@@ -370,7 +366,7 @@ export function HomeView({
                     onClick={() => browser().openTab(`${APP_URL}/reminders`)}
                     className="mt-1 text-[11px] text-[var(--primary)] hover:underline"
                   >
-                    All {loaded.dueReminderTotal} on Reminders
+                    All {total} on Reminders
                   </button>
                 ) : null}
               </>

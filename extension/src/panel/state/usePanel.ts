@@ -197,11 +197,12 @@ export function usePanel() {
     // blanking to INITIAL on every navigation is a full-panel flash several
     // times a minute. The identity zone holds the previous person until the
     // new local read lands ~40ms later, which reads as a cut, not a teardown.
-    // `resolved` is deliberately NOT cleared here — see below, once we know
-    // whether this run is for the same page as last time.
+    // `resolved` is deliberately NOT cleared here, unless another account was told
+    // it — see below, once we know whether this run is for the same page as last time.
     setState((s) => ({
       ...s,
       account,
+      resolved: s.account === account ? s.resolved : null,
       pendingUrl: null,
       changedInOrbit: false,
       added: null,
@@ -330,17 +331,19 @@ export function usePanel() {
       if (controller.signal.aborted) return;
       const apiError = error as ApiError;
       const offline = apiError.code === "offline";
-      if (apiError.code === "unauthorized") forgetAccount();
+      const refused = apiError.code === "unauthorized";
+      if (refused) forgetAccount();
       setState((s) => ({
         ...s,
-        phase: apiError.code === "unauthorized" ? "signed-out" : "error",
+        phase: refused ? "signed-out" : "error",
         error: offline
           ? "You're offline. Orbit will catch up when you're back."
           : apiError.message,
         errorCode: apiError.code ?? "server_error",
         resolving: false,
-        // `resolved` is untouched: either it's the same page's last-known
+        // Otherwise untouched: either it's the same page's last-known
         // data (kept above) or it was already cleared for a new page.
+        resolved: refused ? null : s.resolved,
       }));
     }
   }, [api, forgetAccount, loadMe, loadStarters, isLoaded, userId]);
@@ -603,16 +606,19 @@ export function usePanel() {
     };
   }, [isLoaded]);
   const unreachable = waited && !isLoaded;
+  // What Orbit told one account is nothing to the next. Only something typed keeps it up after
+  // them, and once that is let go of, the tab is still to be found and read.
+  const theirs = unsaved || state.account === userId ? state : { ...state, resolved: null };
   const shown: PanelState =
     unreachable && state.resolving
       ? {
-          ...state,
+          ...theirs,
           phase: "error",
           error: "Orbit can't be reached. Check your connection, then try again.",
           errorCode: "unreachable",
           resolving: false,
         }
-      : state;
+      : theirs;
 
   return {
     state: shown,

@@ -26,7 +26,7 @@ import { ScanPageView } from "./views/ScanPageView";
 import { SettingsView } from "./views/SettingsView";
 import { headlineFor } from "./state/headline";
 import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
-import { deriveRoute, type PageKind } from "./state/route";
+import { deriveRoute, type PageKind, type RouteInput } from "./state/route";
 import { isOutdated } from "./state/update-status";
 import { useDone } from "./state/useDone";
 import { usePanel } from "./state/usePanel";
@@ -138,7 +138,7 @@ export function App() {
   else if (state.page && isConnectionsPage(state.page)) pageKind = "connections";
   else if (state.page && isScanPage(state.page)) pageKind = "scan";
 
-  const route = deriveRoute({
+  const input: RouteInput = {
     phase: state.phase,
     pageError: state.pageError,
     pageErrorReason: state.pageErrorReason,
@@ -151,7 +151,8 @@ export function App() {
     candidateCount: state.resolved?.candidates.length ?? 0,
     forceCreate,
     staleOffline,
-  });
+  };
+  const route = deriveRoute(input);
 
   const alreadyAdded = route.name === "new" && Boolean(state.added);
   const discard = () => {
@@ -167,12 +168,14 @@ export function App() {
     pageName,
     offline: offlineError,
   });
+  // The band shows what Orbit has on someone only where the screen below is about them. While the
+  // same page is asked about again, it keeps to the last answer.
+  const told = route.name === "loading" ? deriveRoute({ ...input, resolving: false }).name : route.name;
+  /** Null until Orbit has said. */
+  const known = alreadyAdded || told === "known" ? true : told === "new" ? false : null;
   // Beside anything else the band is Orbit's own.
   const aboutSomeone =
-    route.name === "known" ||
-    route.name === "ambiguous" ||
-    route.name === "new" ||
-    (route.name !== "home" && state.page !== null && (isPersonPage(state.page) || contact !== null));
+    known !== null || told === "ambiguous" || (told !== "home" && state.page !== null && isPersonPage(state.page));
 
   const body = () => {
     // These two headlines leave out the name, and it is never only in the band.
@@ -330,7 +333,7 @@ export function App() {
       <SkyBand
         person={
           !settingsOpen && aboutSomeone && state.page
-            ? { ...personOn(state.page, contact), known: alreadyAdded || (contact !== null && !forceCreate) }
+            ? { ...personOn(state.page, told === "known" ? contact : null), known }
             : null
         }
         sealed={sealed}

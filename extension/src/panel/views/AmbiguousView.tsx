@@ -37,7 +37,7 @@ export function CandidateRow({
           className="absolute right-0 h-2 w-2 rounded-full opacity-100 transition-opacity group-hover:opacity-0"
           style={{ background: strong ? "var(--primary)" : "var(--border)" }}
         />
-        <span className="absolute right-0 truncate text-[11px]text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute right-0 truncate text-[11px] text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover:opacity-100">
           {strong ? "strong match" : "possible match"}
         </span>
       </span>

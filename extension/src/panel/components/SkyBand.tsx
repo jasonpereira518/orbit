@@ -47,7 +47,8 @@ export function SkyBand({
     subtitle: string | null;
     photoUrl: string | null;
     company: string | null;
-    known: boolean;
+    /** In their orbit, or new to it. Null until Orbit has said which. */
+    known: boolean | null;
   } | null;
   /** Shown when there is no person. */
   title?: string;
@@ -93,7 +94,9 @@ export function SkyBand({
             <span
               className={cn(
                 "absolute inset-0 rounded-full border-2",
-                person.known ? "border-solid border-[var(--gold)]" : "border-dashed border-night-muted"
+                person.known === null && "border-solid border-[#3b5560]", // as faint as the drawing's own
+                person.known === true && "border-solid border-[var(--gold)]",
+                person.known === false && "border-dashed border-night-muted"
               )}
             />
             <SealRing size={PHOTO} drawn={Boolean(sealed)} />

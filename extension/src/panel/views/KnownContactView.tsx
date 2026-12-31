@@ -249,10 +249,11 @@ export function KnownContactView({
               <Button
                 size="sm"
                 onClick={() => {
+                  if (busy) return;
                   setFlash(null); // an older message would cover the Undo
                   void done.complete(dueReminderId);
                 }}
-                disabled={busy || done.busy}
+                aria-disabled={busy || done.busy}
               >
                 Done
               </Button>

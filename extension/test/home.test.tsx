@@ -128,6 +128,15 @@ it("says how late a reminder is, and links to the ones that don't fit", async ()
   expect(p.browser.log.at(-1)?.args[0]).toMatch(/\/reminders$/);
 });
 
+it("one just marked done is off both totals, before the list has been read back", async () => {
+  const api = { ...SERVER, "GET /home": () => ({ ...home, dueReminderTotal: 12 }) };
+  const p = await mountPanel({ tab: NEWS, api });
+  p.hold("GET /home");
+  await p.click(DONE);
+  expect(p.text()).toContain("11 things due today");
+  expect(p.text()).toContain("All 11 on Reminders");
+});
+
 it("last night is a day ago, not today", () => {
   const morning = new Date(2026, 11, 30, 8).getTime();
   expect(shortAgo(new Date(2026, 11, 29, 23).toISOString(), morning)).toBe("1 d");
@@ -205,7 +214,9 @@ it("Done can't be pressed twice while it runs", async () => {
   const p = await mountPanel({ tab: NEWS, api: SERVER });
   const answer = p.hold("POST /reminders");
   await p.click(DONE);
-  expect(p.button(DONE).disabled).toBe(true);
+  // Said, not `disabled`: Chrome takes the focus off a disabled button for good.
+  expect(p.button(DONE).getAttribute("aria-disabled")).toBe("true");
+  expect(p.button(DONE).disabled).toBe(false);
   await p.click(DONE);
   await answer();
   expect(sent(p, "POST /reminders")).toHaveLength(1);
@@ -271,6 +282,27 @@ it("two marked done in a row both stay gone, and Undo brings back only the last"
   expect(p.text()).not.toContain("Send the deck");
 });
 
+it("the second is read out like the first, in the same place", async () => {
+  const p = await mountPanel({ tab: NEWS, api: two() });
+  const region = [...document.querySelectorAll("[role=status]")].at(-1)!;
+  await p.click(DONE);
+  let changes = 0;
+  new MutationObserver((seen) => (changes += seen.length)).observe(region, { childList: true, characterData: true, subtree: true });
+  await p.click('Mark "Call Ben" done');
+  expect(region.isConnected).toBe(true);
+  expect(region.textContent).toBe("Marked done");
+  expect(changes).toBeGreaterThan(0);
+});
+
+it("and its Undo has the focus, like the first one's", async () => {
+  const p = await mountPanel({ tab: NEWS, api: two() });
+  for (const label of [DONE, 'Mark "Call Ben" done']) {
+    p.button(label).focus();
+    await p.click(label);
+    expect(document.activeElement).toBe(p.button("Undo"));
+  }
+});
+
 it("one marked done stays gone however long the list takes to be read back", async () => {
   const p = await mountPanel({ tab: NEWS, api: two() });
   p.hold("GET /home");
@@ -306,7 +338,7 @@ it("a plan that changed meanwhile is told so in the server's words, and the remi
   });
   await p.click(DONE);
   expect(p.text()).toContain("Reminders need a paid plan.");
-  expect(p.button(DONE).disabled).toBe(false);
+  expect(p.button(DONE).getAttribute("aria-disabled")).toBe("false");
 });
 
 it("a reminder removed in Orbit since leaves the list", async () => {

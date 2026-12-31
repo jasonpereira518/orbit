@@ -5,6 +5,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { HomeResponse, MeResponse, PageContext, ReminderActionRequest, ResolveResponse } from "@contract";
+import { ApiError } from "@/lib/api";
 import { SkyBand } from "@/panel/components/SkyBand";
 import { Avatar } from "@/panel/components/ui";
 import { AMARA, BEN, mountPanel, NEWS, SERVER, typing, type TestApi, type TestPanel, type TestTab } from "./helpers/panel";
@@ -48,6 +49,13 @@ it("no text in the panel is under 11px", () => {
   expect(small).toEqual([]);
 });
 
+it("no class is glued to the one before it, which would lose them both", () => {
+  const glued = sourceFiles("src").flatMap((f) =>
+    [...f.text.matchAll(/-\[[^\]\s]*\][a-z][^\s"]*/gi)].map((m) => `${f.path}: ${m[0]}`)
+  );
+  expect(glued).toEqual([]);
+});
+
 it("a photo that fails to load becomes initials", async () => {
   const el = await render(<Avatar src="https://example.com/gone.jpg" name="Amara Osei" />);
   await fire(el.querySelector("img")!, "error");
@@ -81,6 +89,16 @@ it("a solid ring for someone known, a dashed one for someone new", async () => {
   const stranger = ring(await render(<SkyBand person={{ ...person, known: false }} />));
   expect(stranger).toMatch(/border-dashed.*night-muted/);
   expect(stranger).not.toContain("gold");
+});
+
+it("and a plain one, as thick and in the same place, until Orbit has said which", async () => {
+  const el = await render(<SkyBand person={{ ...person, known: null }} />);
+  const drawn = el.querySelector(".border-solid, .border-dashed");
+  expect(ring(el)).toMatch(/border-2.*border-solid/);
+  expect(ring(el)).not.toMatch(/gold|dashed|night-muted/);
+  await render(<SkyBand person={person} />);
+  expect(el.querySelector(".border-solid, .border-dashed")).toBe(drawn);
+  expect(ring(el)).toMatch(/border-2.*gold/);
 });
 
 it("the company's tile is its first letter, and is not read out: the line beside it names the company", async () => {
@@ -240,22 +258,119 @@ it("the band is Orbit's own beside anything that isn't a person", async () => {
   expect(band().textContent).toBe("Orbit");
 });
 
-it("the ring stays gold while someone known is read again", async () => {
-  const p = await mountPanel({ tab: AMARA, api: SERVER });
-  expect(ring(band())).toContain("border-solid");
-  p.hold("POST /resolve");
-  await p.click("Refresh");
-  expect(ring(band())).toContain("border-solid");
-});
-
-it("Orbit's own photo and role stand in where the page shows none", async () => {
-  const contact = (SERVER["POST /resolve"]({ page: AMARA.page }) as ResolveResponse).contact!;
-  await mountPanel({
-    tab: AMARA,
-    api: answering({ contact: { ...contact, photoUrl: "https://example.com/amara.jpg", title: "VP Engineering", company: "Stripe" } }),
-  });
+const MATCH = { id: "c1", fullName: "A. O.", company: null, title: null, reason: "Same name", confidence: 0.6 };
+const ambiguous = () => answering({ status: "ambiguous", contact: null, candidates: [MATCH] });
+const refuses = (status: number, code: string) => () => {
+  throw new ApiError(status, code, "Something broke.");
+};
+/** A server with a photo and a role for Amara, neither of which her page shows. */
+const onFile = () => {
+  const { contact } = SERVER["POST /resolve"]({ page: AMARA.page }) as ResolveResponse;
+  const kept = { photoUrl: "https://example.com/amara.jpg", title: "VP Engineering", company: "Stripe" };
+  return answering({ contact: { ...contact!, ...kept } });
+};
+const expectOnFile = () => {
   expect(band().querySelector("img")?.getAttribute("src")).toBe("https://example.com/amara.jpg");
   expect(band().textContent).toContain("VP Engineering, Stripe");
+  expect(ring(band())).toContain("gold");
+};
+/** Her initials and her name, both from the page, and nothing Orbit has. */
+const expectOnlyThePage = () => {
+  expect(band().textContent).toBe("AOAmara Osei");
+  expect(band().querySelector("img")).toBe(null);
+  expect(ring(band())).not.toContain("gold");
+};
+
+it("Orbit's own photo and role stand in where the page shows none, and stay while someone known is read again", async () => {
+  const p = await mountPanel({ tab: AMARA, api: onFile() });
+  expectOnFile();
+  p.hold("POST /resolve");
+  await p.click("Refresh");
+  expectOnFile();
+  p.hold("POST /resolve");
+  await p.clickIcon();
+  expectOnFile();
+});
+
+it("so they do offline, for the account they belong to", async () => {
+  const api = onFile();
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = fails;
+  await p.clickIcon();
+  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expectOnFile();
+});
+
+it.each([
+  ["the session is refused", refuses(401, "unauthorized"), "Sign in to use Orbit here"],
+  ["the server fails", refuses(500, "server_error"), "Orbit couldn't check this page"],
+])("but not once %s, where the screen below shows no one", async (_, refusal, headline) => {
+  const api = onFile();
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = refusal;
+  await p.clickIcon();
+  expect(headlines()).toEqual([headline]);
+  expectOnlyThePage();
+});
+
+it.each(["Cancel", "Save note", "Discard"])(
+  "nor for the next account, from the moment %s lets go of a note the last one was writing",
+  async (letGo) => {
+    for (const next of [null, "user-b"]) {
+      for (const slow of ["activeTab", "runExtractor"] as const) {
+        const p = await mountPanel({ tab: AMARA, api: onFile() });
+        await p.click("Note");
+        await p.type(NOTE, "Owes me the RFC");
+        await p.signInAs(next);
+        if (letGo === "Discard") await p.moveTo(BEN);
+        expectOnFile(); // the screen it is typed on stays as it is
+        p.browser[slow] = () => new Promise(() => {});
+        await p.click(letGo);
+        expectOnlyThePage();
+        expect(p.text()).not.toContain("Amara rebuilds billing systems.");
+      }
+    }
+  }
+);
+
+it("nor for someone being added as new, whoever Orbit then finds", async () => {
+  const api = ambiguous();
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("No — add as a new person");
+  api["POST /resolve"] = onFile()["POST /resolve"];
+  await p.clickIcon();
+  expect(headlines()).toEqual(["Amara is new to your orbit"]);
+  expectOnlyThePage();
+  expect(ring(band())).toContain("border-dashed");
+});
+
+it.each([
+  ["a guest list", pageAt("https://lu.ma/demo", { site: "luma", roster: { title: "Demo night", guests: [] } })],
+  ["your connections", pageAt("https://www.linkedin.com/mynetwork/invite-connect/connections/", { site: "linkedin" })],
+  ["the feed", pageAt("https://www.linkedin.com/feed/", { site: "linkedin" })],
+])("nor beside %s, if Orbit has someone at that address", async (_, tab) => {
+  await mountPanel({ tab, api: { ...onFile(), "GET /events": () => ({ events: [] }) } });
+  expect(band().textContent).toBe("Orbit");
+});
+
+it.each<[string, TestApi]>([
+  ["they are being looked up", { ...SERVER, "POST /resolve": never }],
+  ["the check failed", { ...SERVER, "POST /resolve": refuses(500, "server_error") }],
+  ["it is offline with nothing saved", { ...SERVER, "POST /resolve": fails }],
+  ["signed out", { ...SERVER, "POST /resolve": refuses(401, "unauthorized") }],
+  ["it is asking if this is someone you know", ambiguous()],
+])("the ring is plain while %s", async (_, api) => {
+  await mountPanel({ tab: AMARA, api });
+  expect(ring(band())).toContain("border-solid");
+  expectOnlyThePage();
+});
+
+it("the ring of someone new stays dashed while they are read again", async () => {
+  const p = await mountPanel({ tab: AMARA, api: answering({ status: "none", contact: null }) });
+  expect(ring(band())).toContain("border-dashed");
+  p.hold("POST /resolve");
+  await p.clickIcon();
+  expect(ring(band())).toContain("border-dashed");
 });
 
 it("a name the headline leaves out is in the text below it, so it is never only in the band", async () => {
@@ -264,8 +379,7 @@ it("a name the headline leaves out is in the text below it, so it is never only 
     copy.querySelector("header")!.remove();
     return copy.textContent;
   };
-  const match = { id: "c1", fullName: "A. O.", company: null, title: null, reason: "Same name", confidence: 0.6 };
-  await mountPanel({ tab: AMARA, api: answering({ status: "ambiguous", contact: null, candidates: [match] }) });
+  await mountPanel({ tab: AMARA, api: ambiguous() });
   expect(outside()).toContain("Amara");
   await mountPanel({ tab: AMARA, api: { ...SERVER, "POST /resolve": fails } });
   expect(outside()).toContain("Amara");
