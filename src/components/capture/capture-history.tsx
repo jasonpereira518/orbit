@@ -12,8 +12,8 @@ import { reportAndContinue } from "@/lib/report-error";
  * A failed read renders nothing rather than an error card — the page's job is the form,
  * and history that could not load is not a reason to put a red box under it.
  */
-export async function CaptureHistory() {
-  const page = await listCaptureHistory(null, CAPTURE_HISTORY_FIRST_PAGE).catch(reportAndContinue({ where: "page.capture.list-capture-history" }, null));
+export async function CaptureHistory({ userId }: { userId: string }) {
+  const page = await listCaptureHistory(null, CAPTURE_HISTORY_FIRST_PAGE).catch(reportAndContinue({ where: "page.capture.list-capture-history", userId }, null));
   if (!page) return null;
   return <CaptureHistoryList initial={page} />;
 }

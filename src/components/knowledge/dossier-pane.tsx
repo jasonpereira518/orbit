@@ -46,9 +46,9 @@ function sameThought(a: string, b: string) {
 export async function DossierPane({ contactId }: { contactId: string }) {
   const userId = await requireUserForSurface("page.knowledge");
   const [dossier, related, ai] = await Promise.all([
-    loadKnowledgeDossier(userId, contactId).catch(reportAndContinue({ where: "page.knowledge.load-knowledge-dossier" }, null)),
-    listRelatedContacts(contactId, 6).catch(reportAndContinue({ where: "page.knowledge.list-related-contacts" }, [])),
-    getAiAccessStatus(userId).catch(reportAndContinue({ where: "page.knowledge.get-ai-access-status" }, null)),
+    loadKnowledgeDossier(userId, contactId).catch(reportAndContinue({ where: "page.knowledge.load-knowledge-dossier", userId }, null)),
+    listRelatedContacts(contactId, 6).catch(reportAndContinue({ where: "page.knowledge.list-related-contacts", userId }, [])),
+    getAiAccessStatus(userId).catch(reportAndContinue({ where: "page.knowledge.get-ai-access-status", userId }, null)),
   ]);
 
   if (!dossier) {

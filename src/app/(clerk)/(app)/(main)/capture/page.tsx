@@ -131,18 +131,20 @@ export default async function CapturePage({
         ? "messy"
         : null;
 
+  // The gate above asked already, so this holds none of the reads below up.
+  const userId = await userIdPromise;
   const settingsPromise = getSettings();
   const planPromise = getPlanOverview();
   // Same for the job and the ignored count: the page must render without either.
-  const jobPromise = getActiveCaptureJob(params.job ?? null).catch(reportAndContinue({ where: "page.capture.get-active-capture-job" }, null));
+  const jobPromise = getActiveCaptureJob(params.job ?? null).catch(reportAndContinue({ where: "page.capture.get-active-capture-job", userId }, null));
   // Every job still reachable, so a multi-file drop can render its queue. `.catch` because a
   // failed side read must not take the page with it — the single-job resume above is what
   // the page actually needs to function.
-  const jobsPromise = getActiveCaptureJobs().catch(reportAndContinue({ where: "page.capture.get-active-capture-jobs" }, []));
-  const ignoredPromise = countIgnoredPeople().catch(reportAndContinue({ where: "page.capture.count-ignored-people" }, 0));
+  const jobsPromise = getActiveCaptureJobs().catch(reportAndContinue({ where: "page.capture.get-active-capture-jobs", userId }, []));
+  const ignoredPromise = countIgnoredPeople().catch(reportAndContinue({ where: "page.capture.count-ignored-people", userId }, 0));
   const cloudNotesPromise = cloudLivePromise
     .then((live) => (live ? getCloudNotesState() : null))
-    .catch(reportAndContinue({ where: "page.capture.get-cloud-notes-state" }, null));
+    .catch(reportAndContinue({ where: "page.capture.get-cloud-notes-state", userId }, null));
 
   let contactId: string | null = null;
   let contactName: string | null = null;
@@ -155,7 +157,6 @@ export default async function CapturePage({
   }
 
   const settings = await settingsPromise;
-  const userId = await userIdPromise;
 
   // "Add a note" after a meeting (the "How did it go?" card): the attendees, the day and the
   // kind of interaction are known, so the parse starts from them instead of guessing.
@@ -247,7 +248,7 @@ export default async function CapturePage({
         history={
           !contactId ? (
             <Suspense fallback={<CaptureHistorySkeleton />}>
-              <CaptureHistory />
+              <CaptureHistory userId={userId} />
             </Suspense>
           ) : null
         }

@@ -194,7 +194,7 @@ type Case = {
   reportedOnly?: true;
   /** ...as this. A warning unless it says otherwise. */
   level?: "error";
-  /** Whose the saved error is, when not this account's; null when the account is what couldn't be read. */
+  /** Whose the error is, when not this account's; null when nobody could be named there. */
   by?: string | null;
   /** What isn't there is no fault: nothing is logged either. */
   quiet?: true;
@@ -454,6 +454,7 @@ run(async () => {
       call: () => managedPoolState(),
       has: { paused: true, webSearchPaused: false },
       place: "ai.managed-pool",
+      by: null,
       reportedOnly: true,
     },
     {
@@ -697,6 +698,7 @@ run(async () => {
       call: () => route(path, method, { params: { id: "00000000-0000-4000-8000-00000000abcd", fileId: "00000000-0000-4000-8000-00000000abcd" } }),
       words,
       place,
+      by: null,
       reportedOnly: true,
     })),
     {
@@ -741,6 +743,7 @@ run(async () => {
       call: () => route("imports/[id]/status", "POST", { params: { id: "00000000-0000-4000-8000-00000000abcd" } }),
       words: "Couldn't read that import's progress",
       place: "route.import-status",
+      by: null,
       reportedOnly: true,
     },
     {
@@ -1020,7 +1023,7 @@ run(async () => {
     {
       name: "a history the capture page couldn't read",
       away: ["note_batches"],
-      call: () => CaptureHistory(),
+      call: () => CaptureHistory({ userId: USER }),
       words: "null",
       place: "page.capture.list-capture-history",
       reportedOnly: true,
@@ -1236,7 +1239,7 @@ run(async () => {
         ["reminders", "reminders"],
         ["action_items", "commitments"],
         ["events", "events"],
-        ["calendar_events", "calendar"],
+        ["calendar_events", "calendar.ahead"],
       ] as const
     ).map(([table, read]) => ({
       name: `a chat answered without its ${read}`,
@@ -1264,6 +1267,14 @@ run(async () => {
       reportedOnly: true as const,
     })),
     {
+      name: "a question about your calendar without it",
+      away: ["calendar_events"],
+      call: async () => (await prepareChatContext(USER, "What's on my calendar next week?", {})).q,
+      words: "What's on my calendar next week?",
+      place: "chat.context.calendar.asked",
+      reportedOnly: true,
+    },
+    {
       name: "notes with an offer nobody could check",
       away: ["contact_opportunities"],
       call: async () => `${((await tool("search_notes", { query: "turbines", limit: 5 })) as unknown[]).length} note`,
@@ -1276,6 +1287,7 @@ run(async () => {
       call: async () => {
         let round = 0;
         const run = await runChatAgent({
+          userId: USER,
           driver: {
             step: async (_signal, options) => {
               if (options?.noTools) return { text: "Here is what I found", calls: [] };
@@ -1300,7 +1312,7 @@ run(async () => {
       [
         ["contact_experiences", "network", ["Katherine Johnson", "Mary Jackson"]],
         ["event_attendees", "rosters", []],
-        ["user_settings", "known-people", ["Katherine Johnson", "Mary Jackson"]],
+        ["user_settings", "known-people.own-profile", ["Katherine Johnson", "Mary Jackson"]],
       ] as const
     ).map(([table, read, people]) => ({
       name: `people to meet without the ${read}`,
@@ -1372,7 +1384,8 @@ run(async () => {
       continue;
     }
     if (c.reportedOnly) {
-      const reported = kept.length === 0 && logged.includes(`${c.level ?? "warning"} [orbit:${c.place}]`);
+      const line = logged.split("\n").find((l) => l.startsWith(`${c.level ?? "warning"} [orbit:${c.place}]`)) ?? "";
+      const reported = kept.length === 0 && line !== "" && line.includes(` user=${USER}`) === (c.by === undefined);
       t.check("...and what broke is reported, not saved", reported, reported ? "" : seen + logged.slice(0, 300));
       continue;
     }

@@ -949,7 +949,7 @@ export async function prepareChatContext(
               isSurfaceLive(userId, "page.radar").catch(() => false),
             ])
               .then(([cohort, radar]) => getAttentionBrief(userId, cohort?.interactedIds, { radar }))
-              .catch(reportAndContinue({ where: "chat.context.attention", userId }, null))
+              .catch(reportAndContinue({ where: "chat.context.attention.asked", userId }, null))
               .then((brief) => {
                 const overdueRefs = brief
                   ? toRefs(
@@ -972,7 +972,7 @@ export async function prepareChatContext(
         : Promise.resolve(null)),
       // The same queue as one line, for every other question — see `renderAttentionLite`.
       // Never fatal, and never carries an instruction to act on it.
-      renderAttentionLite(userId).catch(reportAndContinue({ where: "chat.context.attention", userId }, null)),
+      renderAttentionLite(userId).catch(reportAndContinue({ where: "chat.context.attention.line", userId }, null)),
       routeP.then((route) =>
       route.recruiters
         ? (() => {
@@ -995,7 +995,7 @@ export async function prepareChatContext(
           ? (() => {
               steps.start("calendar", "Checking your calendar");
               return loadChatCalendar(userId, parsed, route.availability, new Date(), tz, { recentPast: true })
-                .catch(reportAndContinue({ where: "chat.context.calendar", userId }, null))
+                .catch(reportAndContinue({ where: "chat.context.calendar.asked", userId }, null))
                 .then((cal) => {
                   const refs = cal?.people.length ? toRefs(cal.people, "contact") : undefined;
                   steps.done("calendar", {
@@ -1011,7 +1011,7 @@ export async function prepareChatContext(
             // is never told they have "no meetings".
             loadChatCalendar(userId, null, false, new Date(), tz, { recentPast: true })
               .then((cal) => (cal.eventCount > 0 ? cal : null))
-              .catch(reportAndContinue({ where: "chat.context.calendar", userId }, null))
+              .catch(reportAndContinue({ where: "chat.context.calendar.ahead", userId }, null))
       ),
       // Depends on ids the client already resolved, so it needs neither the question nor
       // the search. Never fatal: a question with a dead attachment is still a question.

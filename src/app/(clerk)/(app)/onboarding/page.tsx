@@ -48,7 +48,7 @@ export default async function OnboardingPage() {
       hasLinkedInImport(userId),
       // The capture step resumes an open review after a reload, as /capture does. A failed
       // read only costs the resume, never the page.
-      getActiveCaptureJob().catch(reportAndContinue({ where: "page.onboarding.get-active-capture-job" }, null)),
+      getActiveCaptureJob().catch(reportAndContinue({ where: "page.onboarding.get-active-capture-job", userId }, null)),
       // Their waitlist planet, for the finish ("Enter orbit"). Never throws.
       planetForInvitee(settings.email ?? null),
     ]);

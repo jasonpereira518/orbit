@@ -26,9 +26,9 @@ export default async function OutreachPage() {
 
   const [campaigns, quota, gmailIdent, outlookIdent, brightDataConfig] = await Promise.all([
     listCampaigns(),
-    getOutreachQuota().catch(reportAndContinue({ where: "page.outreach.get-outreach-quota" }, null)),
-    gmailProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.gmail-identity" }, null)),
-    outlookProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.outlook-identity" }, null)),
+    getOutreachQuota().catch(reportAndContinue({ where: "page.outreach.get-outreach-quota", userId }, null)),
+    gmailProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.gmail-identity", userId }, null)),
+    outlookProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.outlook-identity", userId }, null)),
     // The user's own saved key counts too: search uses it, so the status line must.
     getEffectiveBrightDataConfig(userId),
   ]);

@@ -119,11 +119,11 @@ async function filterKnownPeople<T extends { fullName: string; company?: string 
           )
         )
       )
-      .catch(reportAndContinue({ where: "outreach.discovery.known-people", userId }, [])),
+      .catch(reportAndContinue({ where: "outreach.discovery.known-people.contacts", userId }, [])),
     db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
       columns: { socialLinks: true },
-    }).catch(reportAndContinue({ where: "outreach.discovery.known-people", userId }, null)),
+    }).catch(reportAndContinue({ where: "outreach.discovery.known-people.own-profile", userId }, null)),
   ]);
 
   const knownPeople = new Set(known.map((c) => `${norm(c.fullName)}|${norm(c.company)}`));

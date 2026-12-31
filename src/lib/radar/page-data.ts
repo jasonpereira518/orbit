@@ -254,8 +254,8 @@ export async function loadRadarBriefing(userId: string): Promise<RadarBriefing> 
   const { listActiveProjectsForUser } = await import("@/lib/projects/store");
   const [pending, projects, finds] = await Promise.all([
     listPendingRecommendations(userId, RADAR_CAPS.pending),
-    listActiveProjectsForUser(userId, { limit: 10 }).catch(reportAndContinue({ where: "page.radar.list-active-projects-for-user" }, [])),
-    listOpenOpportunities(userId).catch(reportAndContinue({ where: "page.radar.list-open-opportunities" }, [])),
+    listActiveProjectsForUser(userId, { limit: 10 }).catch(reportAndContinue({ where: "radar.briefing.projects", userId }, [])),
+    listOpenOpportunities(userId).catch(reportAndContinue({ where: "radar.briefing.finds", userId }, [])),
   ]);
   // Today's moments lead when there are any; otherwise the week's best few.
   const todayRecs = pending.filter((r) => r.bucket === "today");

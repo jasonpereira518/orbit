@@ -38,7 +38,7 @@ export default async function GranolaMeetingPage({
   const userId = await requireUserId();
   const meeting = await loadGranolaMeeting(userId, batchId);
   if (!meeting) notFound();
-  const batch = await getNoteBatch(meeting.id).catch(reportAndContinue({ where: "page.granola-meeting.get-note-batch" }, null));
+  const batch = await getNoteBatch(meeting.id).catch(reportAndContinue({ where: "page.granola-meeting.get-note-batch", userId }, null));
   const people = meeting.result.participants.map((p) => p.name).filter(Boolean);
 
   return (

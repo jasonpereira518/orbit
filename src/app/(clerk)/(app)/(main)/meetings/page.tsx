@@ -65,9 +65,9 @@ export default async function MeetingsPage({
     getEntitlements(userId),
     getEffectivePlanConfig(),
     // Conveniences; a failure to read either must never take the page down.
-    getResumableMeeting(userId).catch(reportAndContinue({ where: "page.meetings.get-resumable-meeting" }, null)),
-    getActiveCaptureJobs().catch(reportAndContinue({ where: "page.meetings.get-active-capture-jobs" }, [])),
-    getConnectorConnection(userId, "granola").catch(reportAndContinue({ where: "page.meetings.get-connector-connection" }, null)),
+    getResumableMeeting(userId).catch(reportAndContinue({ where: "page.meetings.get-resumable-meeting", userId }, null)),
+    getActiveCaptureJobs().catch(reportAndContinue({ where: "page.meetings.get-active-capture-jobs", userId }, [])),
+    getConnectorConnection(userId, "granola").catch(reportAndContinue({ where: "page.meetings.get-connector-connection", userId }, null)),
   ]);
   const granolaStart = connectorById("granola")?.startMeetingUrl;
   const noteTool: NoteTool | null =

@@ -46,7 +46,8 @@ export default async function OutreachCampaignPage({
   if (gate) return gate;
 
   const { id } = await params;
-  const { canUseOutreach } = await getEntitlements(await requireUserId());
+  const userId = await requireUserId();
+  const { canUseOutreach } = await getEntitlements(userId);
   if (!canUseOutreach) return <OutreachLocked config={await getEffectivePlanConfig()} />;
 
   // A mistyped link. Stopped here, so the read below only fails when something broke.
@@ -56,7 +57,7 @@ export default async function OutreachCampaignPage({
     campaign = await loadCampaign(id);
   } catch (err) {
     // The page for a campaign that isn't there is what anyone sees, so say when it is there.
-    reportUnlessQuiet(err, { where: "page.campaign" });
+    reportUnlessQuiet(err, { where: "page.campaign", userId });
     notFound();
   }
 

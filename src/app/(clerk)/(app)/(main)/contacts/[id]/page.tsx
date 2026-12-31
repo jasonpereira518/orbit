@@ -170,8 +170,8 @@ export default async function ContactDetailPage({
     // link, bookmark and stored id pointing at it into a dead end. `contact_merges` doubles
     // as an alias table, so the id still resolves — redirect to whoever survives.
     const survivorId = await requireUserId()
-      .then((userId) => resolveContactId(userId, id))
-      .catch(reportAndContinue({ where: "page.contact.merged-into" }, id));
+      .then((userId) => resolveContactId(userId, id)
+        .catch(reportAndContinue({ where: "page.contact.merged-into", userId }, id)));
     if (survivorId !== id) redirect(`/contacts/${survivorId}`);
     notFound();
   }

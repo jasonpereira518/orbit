@@ -147,7 +147,7 @@ export default async function SettingsPage({
     // Loaded here, not by the section on mount: this page replaceStates on mount (OAuth
     // params, hash cleanup), and a Next router restore drops any server action queued at
     // that moment — the section would sit on its skeleton forever. Null when hidden.
-    getEmailSettings().catch(reportAndContinue({ where: "page.settings.get-email-settings" }, null)),
+    getEmailSettings().catch(reportAndContinue({ where: "page.settings.get-email-settings", userId }, null)),
   ]);
   // `speechAllowance` returns a Date; the plan card's meters are client components, so hand
   // it down as an ISO string the same way `managed-ai-policy`'s allowance already does.

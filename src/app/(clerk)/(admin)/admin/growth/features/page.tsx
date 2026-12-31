@@ -96,8 +96,8 @@ export default async function AdminFeaturesPage({
       engagementDepth(range).catch(reportAndContinue({ where: "admin.growth-features.engagement-depth" }, null)),
       featureAdoption().catch(reportAndContinue({ where: "admin.growth-features.feature-adoption" }, [])),
       depthTrend(grain, rangeBuckets(range)).catch(reportAndContinue({ where: "admin.growth-features.depth-trend" }, [])),
-      connectorUse(now, "mcp", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use" }, null)),
-      connectorUse(now, "extension", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use" }, null)),
+      connectorUse(now, "mcp", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use.mcp" }, null)),
+      connectorUse(now, "extension", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use.extension" }, null)),
       topAccountsByTraffic(range).catch(reportAndContinue({ where: "admin.growth-features.top-accounts-by-traffic" }, [])),
     ]);
 
