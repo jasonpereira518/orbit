@@ -1,13 +1,16 @@
 /**
  * The credit emails at 80% and 100% of the monthly AI credits (`src/lib/credits/notices.ts`),
- * on PGlite with a stub mailer:
+ * on PGlite, through the real email engine with a stub in Resend's place:
  *
  *  - 80% sends once; the next run sends nothing; 100% then sends once more.
  *  - Crossing both levels between runs sends only the 100% email.
  *  - At 100%, an account with pack credits hears it is on packs; one without hears AI paused.
  *  - Opted out, or on Free (in-app notice only): nothing.
- *  - A send the mailer refuses gives the claim back, so the next run tries again.
- *  - Unsubscribe links are signed, verified, and turn the email off.
+ *  - A send Resend refuses is tried again by the next run.
+ *  - Moving to the engine tells nobody twice: the old marks are read and still written, and a
+ *    mark that could not be saved never costs a second email.
+ *  - A blocked address, or a level that stopped being true before the send, gets nothing.
+ *  - Unsubscribe links are signed, verified, turn the email off and are counted on it.
  *
  * Run: npx tsx scripts/smoke-credit-notices.ts
  */
@@ -32,22 +35,30 @@ const FREE = `${P}free`;
 const LIFETIME = `${P}lifetime`;
 const REFUSED = `${P}refused`;
 const MAX = `${P}max`;
+const STAMPED = `${P}stamped`;
+const BOUNCED = `${P}bounced`;
+const FIXED = `${P}fixed`;
+const MOVED = `${P}moved`;
+const STUCK = `${P}stuck`;
 const DAY = 86_400_000;
 
 run(async () => {
-  const { eq, inArray } = await import("drizzle-orm");
+  const { eq, inArray, sql } = await import("drizzle-orm");
   const { getDb } = await import("../src/db");
   const schema = await import("../src/db/schema");
   const notices = await import("../src/lib/credits/notices");
+  const { createMailer } = await import("../src/lib/orbit-mail/send");
+  const { blockAddress } = await import("../src/lib/orbit-mail/blocked");
 
   check("below 80% is nothing", notices.noticeLevelFor(2_000_000, 500_000) === 0);
   check("80% used is the first level", notices.noticeLevelFor(2_000_000, 400_000) === 80);
   check("all used is 100", notices.noticeLevelFor(2_000_000, 0) === 100 && notices.noticeLevelFor(2_000_000, -5) === 100);
 
   const db = await getDb();
-  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX];
+  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK];
   const reset = async () => {
     await db.delete(schema.creditGrants).where(inArray(schema.creditGrants.userId, users));
+    await db.delete(schema.orbitEmails).where(inArray(schema.orbitEmails.userId, users));
     await db.delete(schema.errorEvents).where(inArray(schema.errorEvents.userId, users));
     await db.delete(schema.userSettings).where(inArray(schema.userSettings.userId, users));
   };
@@ -65,6 +76,8 @@ run(async () => {
     { userId: FREE, email: `${FREE}@example.test` },
     { userId: LIFETIME, email: `${LIFETIME}@example.test`, lifetimePurchasedAt: periodStart },
     { ...pro(MAX), subscriptionPlan: "max" },
+    pro(STAMPED, { creditNoticePeriodStart: periodStart, creditNoticeLevel: 80 }),
+    pro(BOUNCED), pro(FIXED),
   ]);
   const allowance = (userId: string, usedCredits: number, granted = 200) => ({
     userId, kind: "allowance" as const, grantKey: `${P}allow-${userId}`, plan: "orbit" as const,
@@ -80,18 +93,50 @@ run(async () => {
     allowance(LIFETIME, 180),
     allowance(REFUSED, 180),
     allowance(MAX, 450, 500),
+    allowance(STAMPED, 170),
+    allowance(BOUNCED, 180),
+    allowance(FIXED, 180),
   ]);
 
-  type Sent = Parameters<import("../src/lib/credits/notices").CreditEmailDeliver>[0];
+  type Sent = import("../src/lib/orbit-mail/resend").MailMessage;
   const sent: Sent[] = [];
   let refuse = new Set<string>([`${REFUSED}@example.test`]);
   const deliver = async (m: Sent) => {
-    if (refuse.has(m.to)) return { ok: false, error: "rejected by stub" };
+    if (refuse.has(m.to)) return { ok: false as const, error: "rejected by stub", refused: true };
     sent.push(m);
-    return { ok: true };
+    return { ok: true as const, id: null };
   };
   const to = (userId: string) => sent.filter((m) => m.to === `${userId}@example.test`);
-  const runOnce = () => notices.sendCreditNotices({ deliver, now, pauseMs: 0 });
+  const mailerAt = (at: Date) => createMailer({ deliver, now: () => at, gapMs: 0 });
+  const mailer = mailerAt(now);
+  const runOnce = () => notices.sendCreditNotices({ mailer, now });
+  const settingsOf = async (userId: string) =>
+    (await db.query.userSettings.findFirst({ where: eq(schema.userSettings.userId, userId) }))!;
+  const mailRows = (userId: string) =>
+    db.select().from(schema.orbitEmails).where(eq(schema.orbitEmails.userId, userId)).orderBy(schema.orbitEmails.createdAt);
+  /** Runs work that is meant to report something, and hands back the lines instead of printing them. */
+  const logged = async <T>(work: () => Promise<T>): Promise<[T, string]> => {
+    const { inspect } = await import("node:util");
+    const real = console.error;
+    const lines: string[] = [];
+    console.error = (...args: unknown[]) => void lines.push(args.map((a) => (typeof a === "string" ? a : inspect(a, { depth: 6 }))).join(" "));
+    try {
+      return [await work(), lines.join("\n")];
+    } finally {
+      console.error = real;
+    }
+  };
+  const giveBackCredits = (userId: string) =>
+    db.update(schema.creditGrants).set({ microsRemaining: 2_000_000 }).where(eq(schema.creditGrants.grantKey, `${P}allow-${userId}`));
+  const useUp = (userId: string) =>
+    db.update(schema.creditGrants).set({ microsRemaining: 0 }).where(eq(schema.creditGrants.grantKey, `${P}allow-${userId}`));
+
+  console.log("\nBetween the list and the send");
+  await blockAddress(`${BOUNCED}@example.test`, "bounced");
+  const listed = (await notices.loadCreditNoticeCandidates(now)).filter((c) => c.user_id === FIXED);
+  await giveBackCredits(FIXED);
+  await notices.sendCreditNotices({ mailer, now, candidates: listed });
+  check("no longer true: nothing", listed.length === 1 && to(FIXED).length === 0 && (await mailRows(FIXED)).length === 0);
 
   console.log("\nThe first run");
   const first = await runOnce();
@@ -106,6 +151,12 @@ run(async () => {
   check("opted out: nothing", to(OPTED_OUT).length === 0);
   check("Free: 90% used, in-app only, never an email", to(FREE).length === 0);
   check("Lifetime (no packs to offer): in-app only, never an email", to(LIFETIME).length === 0);
+  check("already told by the old code this cycle: nothing", to(STAMPED).length === 0);
+  check("a bounced address gets nothing", to(BOUNCED).length === 0);
+  const told = await settingsOf(LOW);
+  check("the old marks are still written, so going back resends nothing",
+    told.creditNoticeLevel === 80 && told.creditNoticePeriodStart?.getTime() === periodStart.getTime());
+  check("the record says which level", (await mailRows(LOW)).map((r) => r.occasion).join() === `${periodStart.toISOString()}:80`);
   check("Max is never offered Max", to(MAX).length === 1 && !/move to Orbit Max/.test(to(MAX)[0].text));
   // The builder itself, per plan: a pack only where the plan can buy one, the plan above only on Pro.
   const built = (plan: "free" | "orbit" | "max" | "lifetime") =>
@@ -115,8 +166,11 @@ run(async () => {
   check("Pro's email offers a pack and Max; Max's only the pack",
     /\$5 pack/.test(built("orbit")) && /move to Orbit Max/.test(built("orbit")) && /\$5 pack/.test(built("max")) && !/move to Orbit Max/.test(built("max")));
   check("every email carries its one-click unsubscribe link",
-    sent.every((m) => m.unsubscribeUrl.includes("/api/credits/email/unsubscribe?token=") && m.text.includes(m.unsubscribeUrl) &&
+    sent.every((m) => m.turnOffUrl?.includes("/api/credits/email/unsubscribe?token=") && m.text.includes(m.turnOffUrl) &&
       m.html.includes("Turn it off")));
+  check("…and the button, through a link that remembers its email",
+    sent.every((m) => m.html.includes("See your credits") && m.text.includes("/api/mail/open?") && m.text.includes("to=%2Fsettings%23settings-plan")));
+  check("the account holds the hash of the link it was sent", (await settingsOf(LOW)).creditEmailUnsubTokenHash !== null);
   check("a refused send is counted and logged", first.failed === 1 &&
     (await db.select().from(schema.errorEvents).where(eq(schema.errorEvents.userId, REFUSED))).length === 1, first);
 
@@ -140,7 +194,8 @@ run(async () => {
   await db.insert(schema.creditGrants).values({
     ...allowance(LOW, 180), grantKey: `${P}allow-${LOW}-2`, periodStart: nextStart, periodEnd: nextEnd,
   });
-  await notices.sendCreditNotices({ deliver, now: new Date(nextStart.getTime() + DAY), pauseMs: 0 });
+  const later = new Date(nextStart.getTime() + DAY);
+  await notices.sendCreditNotices({ mailer: mailerAt(later), now: later });
   check("the next cycle's 80% is emailed afresh", to(LOW).length === 3 && /80%/.test(to(LOW)[2].subject));
 
   console.log("\nUnsubscribing");
@@ -148,10 +203,55 @@ run(async () => {
   check("the token names its account", notices.readCreditEmailUnsubscribeToken(token) === LOW);
   check("a forged token names nobody", notices.readCreditEmailUnsubscribeToken(token.replace(/.$/, "x")) === null &&
     notices.readCreditEmailUnsubscribeToken(`${Buffer.from(LOW).toString("base64url")}.bogus`) === null);
-  check("unsubscribing turns it off", await notices.unsubscribeCreditEmail(token) &&
-    (await db.query.userSettings.findFirst({ where: eq(schema.userSettings.userId, LOW) }))?.creditEmailEnabled === 0);
-  check("…a second click is fine", await notices.unsubscribeCreditEmail(token));
-  check("…and a bad token changes nothing", !(await notices.unsubscribeCreditEmail("nope")));
+  const { NextRequest } = await import("next/server");
+  const route = await import("../src/app/api/credits/email/unsubscribe/route");
+  const post = (t: string) =>
+    route.POST(new NextRequest(`https://example.test/api/credits/email/unsubscribe?token=${encodeURIComponent(t)}`, { method: "POST" }));
+  const turnedOff = async () => (await mailRows(LOW)).map((r) => r.turnedOffAt?.getTime() ?? null);
+  check("unsubscribing turns it off", (await post(token)).status === 200 && (await settingsOf(LOW)).creditEmailEnabled === 0);
+  check("turning it off is counted on the email", (await mailRows(LOW)).some((r) => r.turnedOffAt));
+  const counted = await turnedOff();
+  check("…on the latest one only", counted.length === 3 && counted.filter((at) => at !== null).length === 1 && counted[2] !== null, counted);
+  check("…a second click is fine, and counts nothing more",
+    (await post(token)).status === 200 && (await turnedOff()).join() === counted.join(), await turnedOff());
+  check("…and a bad token changes nothing", (await post("nope")).status === 404);
+  await db.execute(sql`ALTER TABLE orbit_emails RENAME TO orbit_emails_away`);
+  await db.update(schema.userSettings).set({ creditEmailEnabled: 1 }).where(eq(schema.userSettings.userId, LOW));
+  const [uncounted, missed] = await logged(() => post(token));
+  await db.execute(sql`ALTER TABLE orbit_emails_away RENAME TO orbit_emails`);
+  check("it works even when it can't be counted", uncounted.status === 200 && (await settingsOf(LOW)).creditEmailEnabled === 0, uncounted.status);
+  check("…and the miss is reported", /route\.credits\.unsubscribe/.test(missed), missed);
+
+  // Made last, so the runs above never see them.
+  console.log("\nThe level moved on before the send");
+  await db.insert(schema.userSettings).values(pro(MOVED));
+  await db.insert(schema.creditGrants).values(allowance(MOVED, 180));
+  const at80 = (await notices.loadCreditNoticeCandidates(now)).filter((c) => c.user_id === MOVED);
+  await useUp(MOVED);
+  await notices.sendCreditNotices({ mailer, now, candidates: at80 });
+  check("80% when listed, used up when sent: the 80% email stays unsent", at80.length === 1 && to(MOVED).length === 0);
+  await runOnce();
+  check("…and the next run sends the 100% one", to(MOVED).length === 1 && /used up/.test(to(MOVED)[0].subject));
+  await db.update(schema.creditGrants).set({ microsRemaining: 200_000 }).where(eq(schema.creditGrants.grantKey, `${P}allow-${MOVED}`));
+  await db.insert(schema.orbitEmails).values({
+    userId: MOVED, mail: "credits", mailGroup: 3, occasion: `${periodStart.toISOString()}:80`, localDay: "2026-01-01", status: "sent",
+  });
+  await notices.sendCreditNotices({ mailer, now, candidates: at80 });
+  check("an older level never replaces a newer mark", (await settingsOf(MOVED)).creditNoticeLevel === 100);
+
+  console.log("\nA mark that can't be saved");
+  await db.insert(schema.userSettings).values(pro(STUCK));
+  await db.insert(schema.creditGrants).values(allowance(STUCK, 180));
+  await db.execute(sql.raw(`ALTER TABLE user_settings ADD CONSTRAINT smoke_cn_stuck CHECK (user_id <> '${STUCK}' OR credit_notice_level = 0)`));
+  const [stuck, report] = await logged(runOnce);
+  check("the email still counts as sent, and the run goes on", stuck.sent === 1 && stuck.failed === 0 && to(STUCK).length === 1, stuck);
+  check("the lost mark is reported, without the address", /job\.credits\.notices/.test(report) && !report.includes("@"), report);
+  await logged(runOnce);
+  check("…and is not sent again", to(STUCK).length === 1);
+  await db.execute(sql`ALTER TABLE user_settings DROP CONSTRAINT smoke_cn_stuck`);
+  await runOnce();
+  check("the next run that can save the mark does, without a second email",
+    (await settingsOf(STUCK)).creditNoticeLevel === 80 && to(STUCK).length === 1);
 
   await reset();
   if (failures > 0) throw new Error(`${failures} credit-notice check(s) failed`);

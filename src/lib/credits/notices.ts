@@ -5,11 +5,13 @@ import { hashIdToken, signIdToken, verifyIdToken, type SignedIdTokenSpec } from 
 import { getCreditBalance } from "@/lib/credits/ledger";
 import { MICROS_PER_CREDIT } from "@/lib/credits/grants";
 import { getEntitlements } from "@/lib/entitlements";
-import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
-import { escapeHtml } from "@/lib/interest-list-email";
+import { mailLink } from "@/lib/orbit-mail/links";
+import { createMailer, type BuiltMail, type MailLink, type Mailer } from "@/lib/orbit-mail/send";
+import { renderMail, type MailTheme } from "@/lib/orbit-mail/template";
 import { PLAN_CONFIG, PLAN_LABELS, type Plan, type PlanConfig } from "@/lib/plans/plan-config";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { nextPlanFor } from "@/lib/ai-access-copy";
+import { reportError } from "@/lib/report-error";
 import { CREDIT_PACK_CREDITS, CREDIT_PACK_PRICE_CENTS } from "@/lib/stripe-config";
 
 /**
@@ -17,11 +19,13 @@ import { CREDIT_PACK_CREDITS, CREDIT_PACK_PRICE_CENTS } from "@/lib/stripe-confi
  * notices (`plan.credits_near` / `credits_on_packs` / `credits_out` in account-alerts.ts) say
  * the same thing to someone who is looking; these reach someone who is not.
  *
- *  - Driven by the ten-minute schedule (`/api/credits/notices`, scripts/qstash-schedules.ts): it
+ *  - Driven by the `credit-notices` schedule (`/api/credits/notices`, src/lib/schedules.ts): it
  *    looks at allowance grants, never at the AI call path, so no request waits on an email.
- *  - At most once per level per allowance cycle. Each send is CLAIMED first, in one UPDATE
- *    that records the cycle and level, so overlapping runs cannot double-send; a send Resend
- *    refuses puts the claim back, and the next run tries again.
+ *  - At most once per level per allowance cycle. The engine (`orbit-mail/send.ts`) claims each
+ *    one in `orbit_emails` before sending, so overlapping runs cannot double-send, and a send
+ *    Resend refuses is tried again by the next run. The cycle and level are then marked on
+ *    `user_settings` as well: that is what takes an account off the list, and what the code
+ *    before the engine reads, so neither side of a deploy or a rollback tells anyone twice.
  *  - Crossing both levels between two runs sends only the 100% email.
  *  - One-click unsubscribe (RFC 8058) through `/api/credits/email/unsubscribe`, with a token
  *    that is an HMAC of the account id, bound to the account by its stored hash; the Settings
@@ -45,9 +49,9 @@ export function noticeLevelFor(grantedMicros: number, remainingMicros: number): 
 
 /**
  * Hash-bound, like Radar's digest (audit L-05): every send stores the SHA-256 of the token it
- * put in the email (`user_settings.credit_email_unsub_token_hash`), and a token unsubscribes
- * only while that hash is on the account. Deleting the account or its settings row therefore
- * revokes every link already sent.
+ * is about to put in the email (`user_settings.credit_email_unsub_token_hash`), and a token
+ * unsubscribes only while that hash is on the account. Deleting the account or its settings row
+ * therefore revokes every link already sent.
  *
  * Links mailed before this change were signed with the raw secret and never recorded; they
  * still verify (`legacy`) and still work, without the hash check, because they are already in
@@ -99,8 +103,6 @@ export type CreditNotice = {
   resetsAt: Date;
 };
 
-export type CreditEmail = { subject: string; html: string; text: string };
-
 function day(d: Date): string {
   return d.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 }
@@ -110,8 +112,10 @@ export function buildCreditEmail(
   notice: CreditNotice,
   unsubscribeUrl: string,
   /** The effective plan table (`getEffectivePlanConfig()`), so packs and the plan above follow an admin's plan rules. */
-  config: Record<Plan, PlanConfig> = PLAN_CONFIG
-): CreditEmail {
+  config: Record<Plan, PlanConfig> = PLAN_CONFIG,
+  /** `link` is the button's; a preview has no email to remember, so it gets the plain address. */
+  { link = (path) => mailLink(null, path), theme }: { link?: MailLink; theme?: MailTheme } = {}
+): BuiltMail {
   const plan = PLAN_LABELS[notice.plan];
   // A paid plan is pitched the one above it; Free hears about credits in-app, not here.
   const next = notice.plan === "free" ? null : nextPlanFor(notice.plan, config);
@@ -147,70 +151,20 @@ export function buildCreditEmail(
     ];
   }
 
-  const cta = `${getAppBaseUrl()}/settings#settings-plan`;
-  const footer = "You get this email when your Orbit AI credits run low.";
-  const text = [...lines, "", `See your credits: ${cta}`, "", `${footer} Turn it off: ${unsubscribeUrl}`].join("\n");
-  const html = `<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background-color:#f6f7f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      <tr><td align="center" style="padding:32px 16px;">
-        <table role="presentation" width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#ffffff;border-radius:14px;">
-          <tr><td style="padding:28px 28px 8px;font-size:18px;font-weight:600;color:#10201d;">${escapeHtml(subject)}</td></tr>
-          ${lines
-            .map((line) => `<tr><td style="padding:8px 28px;font-size:15px;line-height:1.6;color:#3a4a47;">${escapeHtml(line)}</td></tr>`)
-            .join("\n          ")}
-          <tr><td style="padding:18px 28px 28px;">
-            <a href="${escapeHtml(cta)}" style="display:inline-block;font-size:15px;font-weight:600;color:#ffffff;background:#1f4d47;border-radius:10px;padding:11px 20px;text-decoration:none;">See your credits</a>
-          </td></tr>
-        </table>
-        <p style="max-width:520px;margin:16px auto 0;font-size:12px;line-height:1.5;color:#7a8a87;">
-          ${escapeHtml(footer)} <a href="${escapeHtml(unsubscribeUrl)}" style="color:#7a8a87;">Turn it off</a>
-        </p>
-      </td></tr>
-    </table>
-  </body>
-</html>`;
-  return { subject, html, text };
+  return renderMail(
+    {
+      subject,
+      headline: subject,
+      blocks: lines.map((text) => ({ kind: "text" as const, text })),
+      button: { label: "See your credits", path: "/settings#settings-plan" },
+      why: "You get this email when your Orbit AI credits run low.",
+      turnOffUrl: unsubscribeUrl,
+    },
+    { header: "short", link, theme }
+  );
 }
 
 // ---- Sending -----------------------------------------------------------------------------
-
-export type CreditEmailMessage = CreditEmail & { to: string; unsubscribeUrl: string };
-export type CreditEmailDeliver = (message: CreditEmailMessage) => Promise<{ ok: boolean; error?: string }>;
-
-function sender(): string | null {
-  const configured = process.env.RESEND_FROM_EMAIL?.trim();
-  if (!configured) return null;
-  return configured.includes("<") ? configured : `Orbit <${configured}>`;
-}
-
-export function creditEmailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY?.trim() && sender());
-}
-
-const resendDeliver: CreditEmailDeliver = async (message) => {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = sender();
-  if (!apiKey || !from) return { ok: false, error: "Resend is not configured." };
-  try {
-    const { Resend } = await import("resend");
-    const { error } = await new Resend(apiKey).emails.send({
-      from,
-      to: message.to,
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      headers: {
-        "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-      },
-    });
-    return error ? { ok: false, error: error.message } : { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Send threw." };
-  }
-};
 
 export type Candidate = {
   user_id: string;
@@ -222,38 +176,6 @@ export type Candidate = {
   last_period: Date | string | null;
   last_level: number;
 };
-
-/**
- * Claim this cycle's level for one account: one statement, so of two overlapping runs only
- * one gets a row back. Returns what it replaced, for the release.
- */
-async function claim(userId: string, periodStart: Date, level: NoticeLevel, tokenHash: string) {
-  const db = await getDb();
-  const [row] = rowsOf<{ prev_period: Date | string | null; prev_level: number }>(
-    await db.execute(sql`
-      UPDATE user_settings u
-         SET credit_notice_period_start = ${periodStart}, credit_notice_level = ${level},
-             credit_email_unsub_token_hash = ${tokenHash}
-        FROM (SELECT credit_notice_period_start AS prev_period, credit_notice_level AS prev_level
-                FROM user_settings WHERE user_id = ${userId}) p
-       WHERE u.user_id = ${userId}
-         AND u.credit_email_enabled = 1
-         AND (u.credit_notice_period_start IS DISTINCT FROM ${periodStart} OR u.credit_notice_level < ${level})
-      RETURNING p.prev_period, p.prev_level
-    `)
-  );
-  return row;
-}
-
-async function release(userId: string, periodStart: Date, level: NoticeLevel, prev: { prev_period: Date | string | null; prev_level: number }) {
-  const db = await getDb();
-  const prevPeriod = prev.prev_period === null ? null : new Date(prev.prev_period);
-  await db.execute(sql`
-    UPDATE user_settings
-       SET credit_notice_period_start = ${prevPeriod}, credit_notice_level = ${prev.prev_level}
-     WHERE user_id = ${userId} AND credit_notice_period_start = ${periodStart} AND credit_notice_level = ${level}
-  `);
-}
 
 /** Accounts at 80% or more of their allowance that want email and have not yet been told about their current level. */
 export async function loadCreditNoticeCandidates(now: Date, limit = 150): Promise<Candidate[]> {
@@ -284,14 +206,80 @@ export async function loadCreditNoticeCandidates(now: Date, limit = 150): Promis
 export type CreditNoticeStats = { candidates: number; sent: number; skipped: number; failed: number };
 
 /**
+ * Marks this cycle's level as told, never moving an account back to a lower one. A failure is
+ * only reported: the email has gone and its row in `orbit_emails` already stops a second one,
+ * so the account is merely listed again until the mark is saved.
+ */
+async function markTold(userId: string, periodStart: Date, level: NoticeLevel): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.execute(sql`
+      UPDATE user_settings
+         SET credit_notice_period_start = ${periodStart}, credit_notice_level = ${level}
+       WHERE user_id = ${userId}
+         AND (credit_notice_period_start IS DISTINCT FROM ${periodStart} OR credit_notice_level < ${level})
+    `);
+  } catch (err) {
+    // Fixed words and the error's class: a database error's own message can quote the whole row,
+    // address and all.
+    const kind = err instanceof Error ? err.constructor.name : typeof err;
+    reportError(new Error(`A credit notice mark could not be saved (${kind}).`), {
+      where: "job.credits.notices",
+      userId,
+      extra: { level },
+    });
+  }
+}
+
+/**
+ * The email for one account at `level`, written from its balance as it is now, or null when the
+ * allowance is no longer at exactly that level (or is another cycle's). Whoever has gone from 80
+ * to 100 since the list was read gets the 100% email from the next run.
+ */
+async function writeCreditNotice(
+  { userId, plan, periodStart, level }: { userId: string; plan: Plan; periodStart: Date; level: NoticeLevel },
+  link: MailLink,
+  now: Date
+): Promise<BuiltMail | null> {
+  const [balance, planConfig] = await Promise.all([
+    getCreditBalance(userId, plan, null, now, { ensure: false }),
+    getEffectivePlanConfig(),
+  ]);
+  const { allowance } = balance;
+  if (!allowance || new Date(allowance.periodStart).getTime() !== periodStart.getTime()) return null;
+  if (noticeLevelFor(allowance.granted, allowance.remaining) !== level) return null;
+
+  // Saved before the email leaves, so its link works the moment it arrives.
+  const token = creditEmailUnsubscribeToken(userId);
+  const db = await getDb();
+  await db.execute(sql`
+    UPDATE user_settings SET credit_email_unsub_token_hash = ${hashIdToken(token)} WHERE user_id = ${userId}
+  `);
+  return buildCreditEmail(
+    {
+      level,
+      plan,
+      grantedCredits: Math.round(allowance.granted / MICROS_PER_CREDIT),
+      usedCredits: Math.round((allowance.granted - allowance.remaining) / MICROS_PER_CREDIT),
+      packCredits: balance.packsFrozen ? 0 : Math.floor(balance.packRemaining / MICROS_PER_CREDIT),
+      resetsAt: new Date(allowance.periodEnd),
+    },
+    creditEmailUnsubscribeUrl(token),
+    planConfig,
+    { link }
+  );
+}
+
+/**
  * One run: every account whose current allowance has crossed a level it has not been emailed
- * for this cycle. `deliver` and `now` are injectable for the smoke.
+ * for this cycle. `mailer` and `now` are injectable for the smoke.
  */
 export async function sendCreditNotices(
-  opts: { deliver?: CreditEmailDeliver; now?: Date; limit?: number; pauseMs?: number; candidates?: Candidate[] } = {}
+  opts: { mailer?: Mailer; now?: Date; limit?: number; candidates?: Candidate[] } = {}
 ): Promise<CreditNoticeStats> {
-  const deliver = opts.deliver ?? resendDeliver;
   const now = opts.now ?? new Date();
+  // One for the whole run: it keeps the pace and logs a failure once.
+  const mailer = opts.mailer ?? createMailer(opts.now ? { now: () => now } : {});
   const candidates = opts.candidates ?? (await loadCreditNoticeCandidates(now, opts.limit));
 
   const stats: CreditNoticeStats = { candidates: candidates.length, sent: 0, skipped: 0, failed: 0 };
@@ -310,46 +298,20 @@ export async function sendCreditNotices(
       stats.skipped++;
       continue;
     }
-    const token = creditEmailUnsubscribeToken(c.user_id);
-    const prev = await claim(c.user_id, periodStart, level, hashIdToken(token));
-    if (!prev) {
-      stats.skipped++;
-      continue;
+    const outcome = await mailer.send({
+      mail: "credits",
+      userId: c.user_id,
+      occasion: `${periodStart.toISOString()}:${level}`,
+      build: (link) => writeCreditNotice({ userId: c.user_id, plan: ent.plan, periodStart, level }, link, now),
+    });
+    if (outcome.status === "sent") stats.sent++;
+    else if (outcome.status === "failed") stats.failed++;
+    else stats.skipped++;
+    // "Already sent" also covers an email the engine has given up on, and marking that one too
+    // takes the account off the list.
+    if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
+      await markTold(c.user_id, periodStart, level);
     }
-    const [balance, planConfig] = await Promise.all([
-      getCreditBalance(c.user_id, ent.plan, null, now, { ensure: false }),
-      getEffectivePlanConfig(),
-    ]);
-    const packCredits = balance.packsFrozen ? 0 : Math.floor(balance.packRemaining / MICROS_PER_CREDIT);
-    const unsubscribeUrl = creditEmailUnsubscribeUrl(token);
-    const email = buildCreditEmail(
-      {
-        level,
-        plan: ent.plan,
-        grantedCredits: Math.round(Number(c.granted) / MICROS_PER_CREDIT),
-        usedCredits: Math.round((Number(c.granted) - Number(c.remaining)) / MICROS_PER_CREDIT),
-        packCredits,
-        resetsAt: new Date(c.period_end),
-      },
-      unsubscribeUrl,
-      planConfig
-    );
-    const result = await deliver({ to: c.email.trim(), ...email, unsubscribeUrl });
-    if (result.ok) {
-      stats.sent++;
-    } else {
-      stats.failed++;
-      await release(c.user_id, periodStart, level, prev);
-      await recordErrorEvent({
-        source: ERROR_SOURCES.resendRejected,
-        kind: "credits.notice",
-        userId: c.user_id,
-        message: result.error ?? "refused",
-        context: { phase: "rejected", level },
-      });
-    }
-    // Under Resend's default of two requests a second.
-    if (opts.pauseMs !== 0) await new Promise((r) => setTimeout(r, opts.pauseMs ?? 600));
   }
   return stats;
 }

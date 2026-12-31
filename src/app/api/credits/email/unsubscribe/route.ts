@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { unsubscribePage, unsubscribeTokenOf } from "@/lib/unsubscribe-page";
-import { unsubscribeCreditEmail } from "@/lib/credits/notices";
+import { readCreditEmailUnsubscribeToken, unsubscribeCreditEmail } from "@/lib/credits/notices";
+import { noteTurnedOff } from "@/lib/orbit-mail/record";
+import { reportError } from "@/lib/report-error";
 import { recordUnsubscribeMiss, unsubscribeAttemptsExhausted } from "@/lib/unsubscribe-guard";
 
 // Clicked from a credit email (80% or 100% of the monthly AI credits), often in a mail client
@@ -49,6 +51,11 @@ export async function POST(request: NextRequest) {
     // The same answer whether the token was mistyped, forged or never issued.
     await recordUnsubscribeMiss(request);
     return new NextResponse(page("This link is invalid."), { status: 404, headers: HTML_HEADERS });
+  }
+  // Counting it is Orbit's business, and never a reason to tell someone it did not work.
+  const userId = readCreditEmailUnsubscribeToken(token);
+  if (userId) {
+    await noteTurnedOff(userId, "credits").catch((err) => reportError(err, { where: "route.credits.unsubscribe", userId }));
   }
   return new NextResponse(
     page("Done. Orbit won’t email you about your AI credits any more. Turn it back on any time in Settings."),

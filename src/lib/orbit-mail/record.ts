@@ -2,7 +2,7 @@
  * What happened to each email Orbit sent, as kept in `orbit_emails`. A row is also the claim
  * on its email: whoever holds it is the only one who may send.
  */
-import { and, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { getDb, isUniqueViolation } from "@/db";
 import { orbitEmails } from "@/db/schema";
 import { MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
@@ -146,6 +146,25 @@ export async function noteDelivery(
     .where(eq(orbitEmails.resendId, resendId))
     .returning();
   return rows.length;
+}
+
+/**
+ * Marks that an email was turned off from: the account's latest one of that kind that was sent,
+ * since the link itself doesn't say which it came in. One already marked stays as it is, so a
+ * second click counts nothing and never moves on to an older email.
+ */
+export async function noteTurnedOff(userId: string, mail: MailId, now: Date = new Date()): Promise<void> {
+  const db = await getDb();
+  const latest = db
+    .select({ id: orbitEmails.id })
+    .from(orbitEmails)
+    .where(and(eq(orbitEmails.userId, userId), eq(orbitEmails.mail, mail), isNotNull(orbitEmails.sentAt)))
+    .orderBy(desc(orbitEmails.sentAt))
+    .limit(1);
+  await db
+    .update(orbitEmails)
+    .set({ turnedOffAt: now })
+    .where(and(inArray(orbitEmails.id, latest), isNull(orbitEmails.turnedOffAt)));
 }
 
 /**

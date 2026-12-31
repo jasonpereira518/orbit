@@ -13,8 +13,9 @@
  */
 import { NextResponse } from "next/server";
 import { finishCronRun, startCronRun } from "@/lib/cron-runs";
-import { creditEmailConfigured, loadCreditNoticeCandidates, sendCreditNotices } from "@/lib/credits/notices";
+import { loadCreditNoticeCandidates, sendCreditNotices } from "@/lib/credits/notices";
 import { isInternalRequest } from "@/lib/internal-auth";
+import { mailConfigured } from "@/lib/orbit-mail/resend";
 import { reportError } from "@/lib/report-error";
 
 export const maxDuration = 300;
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   }
 
   // Idle runs (no mail configured, or nobody past 80%) write no ledger rows.
-  if (!creditEmailConfigured()) return NextResponse.json({ ok: true, notConfigured: true });
+  if (!mailConfigured()) return NextResponse.json({ ok: true, notConfigured: true });
   // A failed read falls through: the run below reloads, and records the failure in the ledger.
   const candidates = await loadCreditNoticeCandidates(new Date()).catch(() => undefined);
   if (candidates?.length === 0) return NextResponse.json({ ok: true, idle: true });
