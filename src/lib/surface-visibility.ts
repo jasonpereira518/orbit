@@ -186,40 +186,48 @@ export const isViewingAsUser = cache(async (userId: string): Promise<boolean> =>
 });
 
 /**
-/**
- * True when the request is originating from localhost.
+ * Whether this process may treat a request as local development, where every unreleased page
+ * shows and plan checks are lifted (`isLocalhostRequest`).
+ *
+ * Only the process decides, never the request. This used to trust the request's `Host` (or
+ * `X-Forwarded-Host`) header, so a production build answering a request that claimed to be for
+ * `localhost` (or any `*.local` name) opened every coming-soon page and skipped the plan checks;
+ * the header is the client's to set. A dev server (`next dev`, NODE_ENV=development) is local by
+ * construction, and `ORBIT_PREVIEW_ALL_LOCAL=1` is an explicit opt-in, but neither ever counts on
+ * a Vercel deployment.
  */
-function isLocalhostHost(rawHost: string): boolean {
-  if (!rawHost) return false;
-  const host = rawHost.split(":")[0].toLowerCase().trim();
-  return (
-    host === "localhost" ||
-    host === "127.0.0.1" ||
-    host === "0.0.0.0" ||
-    host === "::1" ||
-    host === "[::1]" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local")
-  );
+export function isLocalDevelopment(input: {
+  vercel: string | undefined;
+  previewAllLocal: string | undefined;
+  nodeEnv: string | undefined;
+  inRequest: boolean;
+}): boolean {
+  if (input.vercel) return false;
+  if (input.previewAllLocal === "1") return true;
+  // Outside a request (a script, a cron) there is no browser session to preview from.
+  return input.nodeEnv === "development" && input.inRequest;
 }
 
 /**
- * Returns true if the current request is running on localhost.
- * Checks request headers (Host, X-Forwarded-Host) or dev server status within an active request.
+ * Returns true if the current request comes from a local dev server (see `isLocalDevelopment`).
  * Safely falls back to false outside a request context (scripts, cron jobs).
  */
 export async function isLocalhostRequest(): Promise<boolean> {
-  if (process.env.ORBIT_PREVIEW_ALL_LOCAL === "1") return true;
+  let inRequest = false;
   try {
     const { headers } = await import("next/headers");
-    const h = await headers();
-    const host = h.get("host") || h.get("x-forwarded-host") || "";
-    if (isLocalhostHost(host)) return true;
-    if (isLocalhost()) return true;
+    // Read only to learn whether there is a request; its values are not trusted.
+    await headers();
+    inRequest = true;
   } catch {
     // No request context — a background job, a cron, or a script.
   }
-  return false;
+  return isLocalDevelopment({
+    vercel: process.env.VERCEL,
+    previewAllLocal: process.env.ORBIT_PREVIEW_ALL_LOCAL,
+    nodeEnv: process.env.NODE_ENV,
+    inRequest,
+  });
 }
 
 /**
