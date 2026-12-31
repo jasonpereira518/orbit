@@ -1,6 +1,6 @@
 # Finish the Earth: add a city, share it, open it from someone's page
 
-Status: **approved** (Dec 31 2026: "Build with B"). Plan: `docs/superpowers/plans/2026-12-31-finish-the-earth.md`.
+Status: **built, waiting to merge** in pull request 942 (approved Dec 31 2026: "Build with B"). Plan: `docs/superpowers/plans/2026-12-31-finish-the-earth.md`.
 Ideas 24, 25 and 28 of `docs/graphics-ideas.md`. Belongs to "People on Earth"
 (`2026-12-28-people-on-earth-design.md`), same branch and pull request.
 
@@ -28,7 +28,11 @@ Each person in "No city yet" gets an **Add city** button. It opens a box under t
 | | |
 |---|---|
 | Not a city Orbit knows | Nothing is saved. "Orbit doesn't know that city. Try the nearest bigger one." |
-| "Texas", "Remote" | The same: a state or a country can't be a light |
+| "Texas", "Texas, USA", "Remote" | The same: a state or a country can't be a light |
+| "Porto" | Porto, and not the larger Porto Alegre. A name typed in full comes first |
+| Enter before the cities have come up | A city typed in full is saved. A few letters only bring up the cities, and Enter again picks |
+| Cancel, or more letters, right after Enter | Nothing is saved |
+| Saving takes a while | The other Add city buttons and Load more wait for it |
 | Saving fails | The box stays open with what you typed, and says so |
 | The last person is placed | "Everyone has a city." The button at the bottom goes when you close the list |
 | Phone | The box moves above the keyboard, and typing doesn't zoom the page |
@@ -54,7 +58,7 @@ A city where you know one person still shows, as "Zürich 1". Someone who knows 
 | | | |
 |---|---|---|
 | A | What you see now | Wide. Exactly the view on screen, small words in the corner. Cities out of view are missing |
-| B | Big words over the horizon | Tall. The view you turned to, from low orbit, under a large headline |
+| B | Big words over the horizon | Tall. The view you turned to, or your own cities in the middle, from low orbit, under a large headline |
 | C | The whole Earth | Tall. All of the globe facing you, headline below. Names are small and crowd together |
 
 **B** is the look Jason already chose for the Earth, and it reads at phone size.
