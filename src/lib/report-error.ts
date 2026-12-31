@@ -102,10 +102,34 @@ function sanitize(extra: Record<string, unknown> | undefined): Record<string, un
   return out;
 }
 
-/** A rate limit is the person's pace, not a fault: shown, never reported. By name, like `PaywallError`. */
-function isRateLimit(err: unknown): boolean {
-  return err instanceof Error && err.name === "RateLimitedError" && Boolean(err.message);
+/**
+ * Words already written for the person: Orbit's own checks, a rate limit (their pace) and a limit
+ * of their plan. Shown as they are, never reported. By name, as `asActionResult` does.
+ */
+function isWorded(err: unknown): err is Error {
+  if (isUserFacingError(err)) return true;
+  return err instanceof Error && (err.name === "RateLimitedError" || err.name === "PaywallError") && Boolean(err.message);
 }
+
+/**
+ * What was asked for is gone, or was never this account's. Its message is for the code, not the
+ * person, who reads the caller's own words; `reportedFailure` knows it is no fault.
+ */
+export class GoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GoneError";
+  }
+}
+
+/** No faults either, though their words aren't for the person: who may come in (`@/lib/auth`), and what is gone. */
+const NO_FAULT = new Set([
+  "UnauthorizedError",
+  "AccountHeldError",
+  "AccountSuspendedError",
+  "ExtensionUnauthorizedError",
+  "GoneError",
+]);
 
 /**
  * Whether Neon is refusing queries outright: HTTP 402, which it answers to every statement once
@@ -203,7 +227,9 @@ export function theirRefusal(err: unknown, words: string): unknown {
  * - What the person can fix themselves (`theirRefusal`) is saved and gets a code, and isn't
  *   reported: it is no fault. A background job's goes on as below, since nobody is reading.
  * - Any other `UserFacingError` is Orbit's own words about something the person did: shown as is,
- *   not reported. One thrown after its cause was reported keeps that report's code.
+ *   not reported. One thrown after its cause was reported keeps that report's code. A limit of
+ *   their plan and a rate limit are the same.
+ * - Someone signed out, held or suspended, and a thing that is gone, get `fallback` and no report.
  * - What needs no look from Orbit (no key, a rate limit, offline, out of credits) is shown as is,
  *   not reported.
  * - Anything else is a fault: reported, and its reference comes back in `ref`, not in the words.
@@ -213,8 +239,9 @@ export function reportedFailure(
   fallback: string,
   ctx: ReportContext
 ): { error: string; ref: string | null } {
-  const worded = isUserFacingError(err) || isRateLimit(err);
-  const message = worded ? (err as Error).message : friendlyError(markDatabaseOutage(err), fallback);
+  const worded = isWorded(err);
+  const message = worded ? err.message : friendlyError(markDatabaseOutage(err), fallback);
+  if (err instanceof Error && NO_FAULT.has(err.name)) return { error: message, ref: null };
   const refusal = ctx.where.startsWith("job.") ? null : theirRefusal(err, message);
   if (refusal) {
     return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message }) };
@@ -241,7 +268,7 @@ export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
  * faults. Returns the reference, or null when it stayed quiet.
  */
 export function reportUnlessQuiet(err: unknown, ctx: ReportContext): string | null {
-  if (isUserFacingError(err) || isRateLimit(err)) return null;
+  if (isWorded(err)) return null;
   if (isQuietFailureMessage(friendlyError(err, ""))) return null;
   return reportError(err, { level: "warning", ...ctx });
 }

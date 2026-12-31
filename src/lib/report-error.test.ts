@@ -308,6 +308,36 @@ describe("what a person can fix themselves", () => {
     quietly();
   });
 
+  it("is not a limit of their plan, whose words are shown as they are", () => {
+    const words = "You’ve reached the 500-contact limit on Free — upgrade to add more";
+    const limit = Object.assign(new Error(words), { name: "PaywallError" });
+    assert.deepEqual(failure(limit), { error: words, ref: null });
+    assert.equal(reportUnlessQuiet(limit, { where: "test.refused" }), null);
+    assert.deepEqual(saved, []);
+    quietly();
+  });
+
+  it("is not being signed out, held or suspended", () => {
+    const shut: [name: string, message: string][] = [
+      ["UnauthorizedError", "Unauthorized"],
+      ["AccountHeldError", "This account is waiting for an invitation"],
+      ["AccountSuspendedError", "Account suspended"],
+      ["ExtensionUnauthorizedError", "This Orbit account is suspended."],
+    ];
+    for (const [name, message] of shut) {
+      assert.deepEqual(failure(Object.assign(new Error(message), { name })), { error: FALLBACK, ref: null }, name);
+    }
+    assert.deepEqual(saved, []);
+    quietly();
+  });
+
+  it("is not a thing that is gone", () => {
+    const gone = Object.assign(new Error("Reminder not found"), { name: "GoneError" });
+    assert.deepEqual(failure(gone), { error: FALLBACK, ref: null });
+    assert.deepEqual(saved, []);
+    quietly();
+  });
+
   it("is not Orbit’s own AI: that is a fault", () => {
     const missing = aiProviderError(Object.assign(new Error("404 model not found"), { status: 404 }), "Anthropic");
     for (const err of [new Error(MANAGED_PROVIDER_FAILURE_MESSAGE), Object.assign(missing, { onOrbitsKey: true })]) {

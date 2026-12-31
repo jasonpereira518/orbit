@@ -158,8 +158,8 @@ export async function POST(request: Request) {
       if (err instanceof NotLastTurnError) {
         return NextResponse.json({ error: err.message }, { status: 409 });
       }
-      // Usually an answer that has since gone, so a warning; the same catch hides a failed query.
-      const failure = reportedFailure(err, "That answer couldn’t be found", { where: "route.chat.version", userId, level: "warning" });
+      // An answer that has since gone is no fault and isn't reported; a failed query reads the same, and is.
+      const failure = reportedFailure(err, "That answer couldn’t be found", { where: "route.chat.version", userId });
       return NextResponse.json(failure, { status: 404 });
     }
     question = typedQuestion || versionTarget.priorUserRow.content;

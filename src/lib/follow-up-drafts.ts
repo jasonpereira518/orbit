@@ -14,7 +14,7 @@ import type { VoiceUsed } from "@/lib/compose-text";
 import { avoidFrom, copies, copyNote, examplesBlock, examplesRule, habitsOf, type Avoid, type VoiceExample } from "@/lib/draft-examples";
 import { pickExamples } from "@/lib/draft-examples-store";
 import { voiceOn } from "@/lib/own-words-store";
-import { reportAndContinue } from "@/lib/report-error";
+import { GoneError, reportAndContinue } from "@/lib/report-error";
 import { senderProfileBlock } from "@/lib/sender-profile";
 import { loadSenderBio, loadSenderName } from "@/lib/sender-profile-server";
 import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, scrubDraft, type MessageKind } from "@/lib/message-format";
@@ -146,7 +146,7 @@ async function loadContactContext(userId: string, contactId: string) {
   const contact = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
   });
-  if (!contact) throw new Error("Contact not found");
+  if (!contact) throw new GoneError("Contact not found");
 
   const recent = await db.query.interactions.findMany({
     where: and(
@@ -568,10 +568,10 @@ export async function generateFollowUpDraft(
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
   });
   if (!reminder || (options?.contactId !== undefined && reminder.contactId !== options.contactId)) {
-    throw new Error("Reminder not found");
+    throw new GoneError("Reminder not found");
   }
   if (!reminder.contactId) {
-    throw new Error("This reminder is not linked to a contact");
+    throw new GoneError("This reminder is not linked to a contact");
   }
 
   const { contact, recent } = await loadContactContext(

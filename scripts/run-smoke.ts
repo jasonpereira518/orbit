@@ -456,6 +456,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-warp-journeys": "pure",
   // pglite ----------------------------------------------------------------------------
   "smoke-contact-create-race": "pglite",
+  "smoke-action-failures": "pglite",
   "smoke-mcp-body-cap": "pglite",
   "smoke-account-alerts": "pglite",
   "smoke-import-history": "pglite",

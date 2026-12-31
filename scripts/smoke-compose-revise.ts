@@ -259,12 +259,16 @@ async function main() {
     const no = await attempt({ purpose: "p", subject: "s", body: `${now.body} More.` }, () =>
       draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "shorter", ...now } }));
     check("a refused change says the text is as it was", no.value?.ok === false && no.value.message === REFUSED, no.value ?? said(no));
+    const kept: ErrorToSave[] = [];
+    setErrorSaver((e) => kept.push(e));
     const lost = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", revise: { how: "shorter", ...now }, reminderId: aboutMaya }));
     check("any other failure of a change says the same", lost.value?.ok === false && lost.value.message === REFUSED, lost.value ?? said(lost));
     const wrong = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", reminderId: aboutMaya }));
     check("a draft that can't be written keeps its own words", wrong.value?.ok === false && wrong.value.message.startsWith("Couldn’t draft that"), wrong.value ?? said(wrong));
-    const kept: ErrorToSave[] = [];
-    setErrorSaver((e) => kept.push(e));
+    const stranger = await attempt(fine, () => draftComposeWithAi({ contactId: "11111111-1111-4111-8111-111111111111", channel: "email" }));
+    check("...and so does one to a contact that is gone", stranger.value?.ok === false && stranger.value.message.startsWith("Couldn’t draft that"), stranger.value ?? said(stranger));
+    check("...and what is gone is no fault: no code, and nothing kept",
+      [lost, wrong, stranger].every((o) => o.value?.ok === false && !o.value.ref) && kept.length === 0, kept.map((k) => String(k.err)));
     keyRefused = true;
     const key = await attempt(fine, () => draftComposeWithAi({ contactId: maya, channel: "email" }));
     keyRefused = false;
