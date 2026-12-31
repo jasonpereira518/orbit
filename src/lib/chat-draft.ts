@@ -12,7 +12,10 @@ function isStripped(code: number): boolean {
   if (code < 32) return code !== 9 && code !== 10 && code !== 13;
   return (
     code === 127 ||
-    (code >= 0x200b && code <= 0x200f) ||
+    // The joiners (U+200C, U+200D) stay, as in `@/lib/input/text`: 👩‍💻, Persian and Hindi need them.
+    code === 0x200b ||
+    code === 0x200e ||
+    code === 0x200f ||
     (code >= 0x202a && code <= 0x202e) ||
     (code >= 0x2066 && code <= 0x2069) ||
     code === 0xfeff
@@ -31,7 +34,8 @@ export function cleanMessage(raw: unknown): string | null {
   for (const ch of raw) {
     if (!isStripped(ch.codePointAt(0)!)) kept += ch;
   }
-  return kept.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim() || null;
+  const text = kept.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return /[^\s\u200C\u200D]/.test(text) ? text : null;
 }
 
 /** A draft for display and editing: `cleanMessage`, cut to what a draft may be. */
@@ -45,8 +49,9 @@ export function sanitizeDraft(raw: unknown): string | null {
 const URL_LIKE = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+/gi;
 const EMAIL_LIKE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 
-/** Every link-shaped or address-shaped thing in `text`, lower-cased. */
-function reach(text: string): Set<string> {
+/** Every link-shaped or address-shaped thing in `raw`, lower-cased. A joiner cannot break one up. */
+function reach(raw: string): Set<string> {
+  const text = raw.replace(/[\u200C\u200D]/g, "");
   const found = new Set<string>();
   for (const m of text.matchAll(URL_LIKE)) found.add(m[0].toLowerCase().replace(/[.,;:!?]+$/, ""));
   for (const m of text.matchAll(EMAIL_LIKE)) found.add(m[0].toLowerCase());

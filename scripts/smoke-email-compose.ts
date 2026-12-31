@@ -478,6 +478,9 @@ async function main() {
       ["compose", "follow_up"].every((origin) => composeSendInputSchema.safeParse({ ...base, origin }).success) &&
         ["chat", "agent", "recruiter", "digest"].every((origin) => !composeSendInputSchema.safeParse({ ...base, origin }).success)
     );
+    // Left out, `aiBody` would read as "Orbit drafted nothing", which is the one thing it must not say by accident.
+    const says = (written: unknown) => composeSendInputSchema.safeParse({ ...base, written }).success;
+    check("how it was written may be left out, but never said halfway", says(undefined) && says({ aiBody: null }) && says({ aiBody: "Hi", handed: true }) && !says({}) && !says({ handed: false }) && !says({ aiBody: undefined }) && !says({ aiBody: null, own: true }) && !says({ aiBody: "x".repeat(100_001) }));
   } finally {
     setAttachmentBlobClientForTests(null);
     setProviderOverride("gmail", null);

@@ -42,6 +42,7 @@ import { runImportJobById } from "../src/lib/import-job-dispatch";
 import {
   messageDirection,
   parseLinkedInMessagesCsv,
+  resolveConversations,
   resolveSelfIdentity,
 } from "../src/lib/linkedin-messages";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -210,6 +211,45 @@ function parseChecks() {
     "a message with no sender URL is left unknown, not assumed inbound",
     messageDirection(blank[0], told) === null
   );
+
+  console.log("\nDrafts and group chats…");
+  const DANA = "https://www.linkedin.com/in/dana";
+  const SAM = "https://www.linkedin.com/in/sam";
+  const withDrafts = [
+    "CONVERSATION ID,CONVERSATION TITLE,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE URLS,DATE,SUBJECT,CONTENT,FOLDER,ATTACHMENTS,IS MESSAGE DRAFT,IS CONVERSATION DRAFT",
+    `c1,,Me Owner,${SELF},Dana Reyes,${DANA},2025-01-05 10:00:00 UTC,,Really sent,SENT,,No,No`,
+    `c1,,Me Owner,${SELF},Dana Reyes,${DANA},2025-03-05 10:00:00 UTC,,Never sent,DRAFTS,,Yes,No`,
+    `c2,,Me Owner,${SELF},Sam Cole,${SAM},2025-03-06 10:00:00 UTC,,Whole chat unsent,DRAFTS,,No,Yes`,
+  ].join("\n");
+  const kept = parseLinkedInMessagesCsv(withDrafts).messages.map((m) => m.content);
+  check("an unsent draft is not a message", JSON.stringify(kept) === JSON.stringify(["Really sent"]), JSON.stringify(kept));
+
+  const group = parseLinkedInMessagesCsv(csv([
+    `g1,Trip crew,Dana Reyes,${DANA},"Me Owner,Sam Cole","${SELF},${SAM}",2025-01-05 10:00:00 UTC,,Dana says hello,INBOX`,
+    `g1,Trip crew,Sam Cole,${SAM},"Me Owner,Dana Reyes","${SELF},${DANA}",2025-01-07 10:00:00 UTC,,Sam is leaving Stripe,INBOX`,
+    `g1,Trip crew,Dana Reyes,${DANA},"Me Owner,Sam Cole","${SELF},${SAM}",2025-01-06 10:00:00 UTC,,Dana again,INBOX`,
+    `g1,Trip crew,Me Owner,${SELF},"Dana Reyes,Sam Cole","${DANA},${SAM}",2025-01-06 11:00:00 UTC,,Mine,SENT`,
+  ])).messages;
+  const [crew] = resolveConversations(group, [], SELF);
+  check("the group is filed under the person who wrote most", crew.primaryUrl === DANA, String(crew.primaryUrl));
+  check(
+    "with their messages and yours, and nobody else's",
+    JSON.stringify(crew.messages.map((m) => m.content).sort()) === JSON.stringify(["Dana again", "Dana says hello", "Mine"]) && crew.messageCount === 3,
+    JSON.stringify(crew.messages.map((m) => m.content))
+  );
+  const stale = "https://www.linkedin.com/in/my-old-handle";
+  const pair = parseLinkedInMessagesCsv(csv([
+    `p1,,Dana Reyes,${DANA},Me Owner,${SELF},2025-01-05 10:00:00 UTC,,Hi,INBOX`,
+    `p1,,Me Owner,${SELF},Dana Reyes,${DANA},2025-01-06 10:00:00 UTC,,Hi back,SENT`,
+    `p1,,Dana Reyes,${DANA},Me Owner,${SELF},2025-01-07 10:00:00 UTC,,Good,INBOX`,
+  ])).messages;
+  check(
+    "an old profile link in Settings does not lose your side of a chat",
+    resolveConversations(pair, [], stale)[0].messages.length === 3,
+    JSON.stringify(resolveConversations(pair, [], stale)[0].messages.map((m) => m.content))
+  );
+  check("nor does a group where Orbit can only guess which one is you", resolveConversations(group, [])[0].messages.length === 4, JSON.stringify(resolveConversations(group, [])[0].messages.map((m) => m.content)));
+  check("so someone else's words do not date the last message", crew.latestDate?.toISOString() === "2025-01-06T11:00:00.000Z", String(crew.latestDate));
 }
 
 // ---------------------------------------------------------------------------------------

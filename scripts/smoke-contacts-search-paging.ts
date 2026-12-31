@@ -5,7 +5,7 @@
  */
 import "./smoke/_env";
 
-import { and, eq, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts } from "../src/db/schema";
 import { contactsListSelection } from "../src/lib/contact-avatar-sql";
@@ -19,6 +19,7 @@ import {
   type ContactsCursor,
 } from "../src/lib/contacts-page-cursor";
 import type { ContactSort } from "../src/lib/contacts-page";
+import { listContactsPage } from "../src/lib/contacts-page-query";
 import { run } from "./smoke/_env";
 
 const U = "smoke-contacts-search-paging-user";
@@ -126,11 +127,30 @@ run(async () => {
     seen.push(...rows);
     if (rows.length < 10) break;
     const last = rows[rows.length - 1]!;
-    cursor = contactsCursorFor("closeness", { id: last.id, closeness: last.closeness, sortKey: null, fullName: "", updatedAt: new Date(), lastInteractionAt: null, nameTier: 0 }, false);
+    cursor = contactsCursorFor("closeness", { id: last.id, closeness: last.closeness, sortKey: null, fullName: "", updatedAtText: null, lastInteractionAtText: null, nameTier: 0 }, false);
   }
   check("the closeness walk reaches all 46 contacts across pages", seen.length === 46 && new Set(seen.map((r) => r.id)).size === 46, `${seen.length} rows, ${new Set(seen.map((r) => r.id)).size} distinct`);
   const firstNull = seen.findIndex((r) => r.closeness === null);
   check("scored contacts come first, highest first; unscored ones last", firstNull === 23 && seen.slice(0, 23).every((r, i, a) => i === 0 || (a[i - 1]!.closeness ?? 0) >= (r.closeness ?? 0)), `first null at ${firstNull}`);
+
+  // One statement stamps every row it writes with the same microsecond, which a JS Date cannot
+  // hold. A cursor rounded down to the millisecond sorted before all of them, so a list of 46
+  // people imported together ended after its first page.
+  await db.execute(sql`update contacts set updated_at = '2026-09-05 12:00:00.123456+00', last_interaction_at = '2026-09-05 12:00:00.123456+00' where user_id = ${U}`);
+  for (const sort of ["recent", "last_touch"] as const) {
+    const ids: string[] = [];
+    let at: string | undefined;
+    for (let page = 0; page < 20; page++) {
+      const res = await listContactsPage(U, { sort, limit: 10, cursor: at });
+      ids.push(...res.items.map((c) => c.id));
+      if (!res.nextCursor) break;
+      at = res.nextCursor;
+    }
+    check(`the ${sort} walk reaches everyone stamped in the same instant`, ids.length === 46 && new Set(ids).size === 46, `${ids.length} rows, ${new Set(ids).size} distinct`);
+  }
+  const zero = "00000000-0000-0000-0000-000000000000";
+  check("a cursor from an open tab, written before this, still works", decodeContactsCursor(forge({ s: "recent", u: "2026-09-05T12:00:00.123Z", id: zero }), "recent", false) !== null);
+  check("a day that does not exist is refused, not sent to Postgres", decodeContactsCursor(forge({ s: "recent", u: "2026-02-30T00:00:00.000Z", id: zero }), "recent", false) === null);
 
   await db.delete(contacts).where(eq(contacts.userId, U));
 });

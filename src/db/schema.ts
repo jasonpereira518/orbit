@@ -177,6 +177,17 @@ export const userSettings = pgTable("user_settings", {
   writingStyleProfile: text("writing_style_profile"),
   writingStyleProfileUpdatedAt: timestamp("writing_style_profile_updated_at", { withTimezone: true }),
   /**
+   * True when Orbit wrote the stored profile, false once the person edited it, so only Orbit's
+   * own is ever refreshed for them. Profiles from before this column read false: nobody knows.
+   */
+  writingStyleProfileAuto: boolean("writing_style_profile_auto").default(false).notNull(),
+  /**
+   * When Orbit began recording which sent messages were in their own words
+   * (`@/lib/own-words-store`). NULL = not recording. Never moved once set; a preferences purge
+   * clears it with the fingerprints, so it must not join `PRESERVED_SETTINGS_COLUMNS`.
+   */
+  ownWordsSince: timestamp("own_words_since", { withTimezone: true }),
+  /**
    * Changes the user keeps making to Orbit's drafts, as short rules ("cuts the closing
    * pleasantry"), distilled from `draft_edits` (`@/lib/draft-edits`). Same states as the style
    * profile: NULL = none learned yet, "" = turned off (never relearned on its own), text = rules.
@@ -1202,6 +1213,28 @@ export const draftEdits = pgTable(
   (t) => [index("draft_edits_user_idx").on(t.userId, t.createdAt.desc())]
 );
 
+/**
+ * Messages that left and were not in the person's own words, as one-way hashes of their word
+ * runs, never the text (`@/lib/own-words`). The same text coming back in a LinkedIn import or
+ * their sent mail is then not taken for theirs. `created_at` is when the text last left, and
+ * each is kept `RETENTION.draftFingerprintsDays` from then; a preferences purge deletes them.
+ */
+export const draftFingerprints = pgTable(
+  "draft_fingerprints",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    /**
+     * The cleaned, normalised text hashed (`ownText`, then `plainWords`), so one draft sent twice
+     * keeps one row, dated by the latest, even if only a quoted reply, a link or punctuation differs.
+     */
+    textHash: text("text_hash").notNull(),
+    runs: text("runs").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("draft_fingerprints_user_text_uidx").on(t.userId, t.textHash)]
+);
+
 export const contactChanges = pgTable(
   "contact_changes",
   {
@@ -1482,6 +1515,8 @@ export const interactions = pgTable(
      * a real two-sided exchange" — see `src/lib/constellation-eligibility.ts`.
      */
     direction: text("direction").$type<"in" | "out">(),
+    /** True when they wrote it themselves (`@/lib/own-words-store`). NULL = not known to be theirs, and never a style example. */
+    ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -7113,6 +7148,11 @@ export const emailSends = pgTable(
     inReplyToRfcId: text("in_reply_to_rfc_id"),
     attachments: jsonb("attachments").$type<EmailAttachmentRef[]>().default([]).notNull(),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }),
+    /**
+     * As `wroteThis` says it: true; false when only a fingerprint it matches speaks against it, so
+     * it gets none of its own when it goes; or NULL for not known to be theirs.
+     */
+    ownWords: boolean("own_words"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

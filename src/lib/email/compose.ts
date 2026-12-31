@@ -13,7 +13,7 @@ import { cleanMessage, DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND } from "@/lib/chat-send";
 import { hasBlobTokenInEnv } from "@/lib/contact-avatar";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
-import type { ComposeChannel } from "@/lib/compose-text";
+import type { ComposeChannel, Written } from "@/lib/compose-text";
 import { contactSearchCondition } from "@/lib/contact-search-rank";
 import { verifyAttachmentRefs, type AttachmentFailure, type AttachmentInput } from "@/lib/email/attachments";
 import { UNDO_DELAY_MS } from "@/lib/email/config";
@@ -28,6 +28,8 @@ import {
 } from "@/lib/email/reply-targets";
 import { isUuid } from "@/lib/ids";
 import { channelFromHistory } from "@/lib/message-format";
+import { wroteThis } from "@/lib/own-words-store";
+import { reportError } from "@/lib/report-error";
 import { getSendCapability, resolveSender, type MailboxId, type SendCapability } from "@/lib/email/sender";
 import { loadEmailSettings } from "@/lib/email/settings";
 import { appendSignature } from "@/lib/email/signature";
@@ -203,6 +205,8 @@ export type ComposeInput = {
   replyTo?: string;
   /** `follow_up` is honoured only for this contact's own address; omitted = `compose`. */
   origin?: "compose" | "follow_up";
+  /** How the body was written. Omitted = nobody can say, so it never counts as their own words. */
+  written?: Written;
 };
 
 export type ComposeResult =
@@ -281,6 +285,11 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
   }
   const { signature } = await loadEmailSettings(userId);
   const followUp = input.origin === "follow_up" ? await followUpName(userId, input.contactId, input.to) : null;
+  // Asked while it is known how this was written, and never worth losing the send over.
+  const ownWords = await wroteThis(userId, body, input.written).catch((err) => {
+    reportError(err, { where: "email.own-words", userId, level: "warning" });
+    return null;
+  });
   const queued = await enqueueEmail(userId, {
     to: input.to,
     cc: input.cc,
@@ -298,6 +307,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     delayMs: UNDO_DELAY_MS,
     sendAt,
     attachments: refs,
+    ownWords,
   });
   if (!queued.ok) return queued;
   return { ok: true, sendId: queued.id, sendAt: queued.sendAt.toISOString(), to: queued.to, scheduled: Boolean(sendAt) };
@@ -409,6 +419,7 @@ export async function retryFailedSend(userId: string, sendId: string, fromName: 
     inReplyToRfcId: old.inReplyToRfcId,
     inReplyToSendId: old.inReplyToSendId,
     attachments: old.attachments,
+    ownWords: old.ownWords,
     delayMs: UNDO_DELAY_MS,
   });
   if (!queued.ok) return queued;

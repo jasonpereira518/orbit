@@ -81,6 +81,18 @@ is("remind me to rest sun", "Rest sun", null); // "sun", "sat" and "mon" are ord
 is("remind me to call Sam at some point", "Call Sam at some point", null);
 is("remind me about the offer letter", "The offer letter", null);
 
+console.log("\nA name or a word that only starts like a month is not one");
+is("remind me to send Maria 2 intros", "Send Maria 2 intros", null);
+is("remind me to email Mark 3 slides", "Email Mark 3 slides", null);
+is("remind me to print 3 decks", "Print 3 decks", null);
+is("remind me to send Juniper 5 leads", "Send Juniper 5 leads", null);
+is("remind me to send 3 María intros", "Send 3 María intros", null);
+is("remind me to email Ómar 3 slides", "Email Ómar 3 slides", null);
+is("remind me to ping Sam sept 9", "Ping Sam", "2027-09-09");
+is("remind me to ping Sam aug. 4", "Ping Sam", "2027-08-04");
+is("remind me to ping Sam 4 june", "Ping Sam", "2027-06-04");
+is("remind me to send Maria 2 intros dec 3", "Send Maria 2 intros", "2026-12-03");
+
 console.log("\nMore than one date: the last one wins, the rest stay in the title");
 is("remind me to send the 12/3 deck friday", "Send the 12/3 deck", "2026-11-13");
 

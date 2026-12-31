@@ -22,7 +22,7 @@ import {
 import { scheduleDispatch } from "@/lib/email/schedule";
 import { friendlyError } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
-import type { ComposeChannel } from "@/lib/compose-text";
+import type { ComposeChannel, VoiceUsed } from "@/lib/compose-text";
 import { composeDraftInputSchema, composeSendInputSchema } from "@/lib/email/action-input";
 import { REVISE_FAILED, generateContactFollowUpDraft, generateFollowUpDraft, type Revise } from "@/lib/follow-up-drafts";
 import { requireUserForReleasedSurface, requireUserForSurface } from "@/lib/plan-guards";
@@ -67,13 +67,14 @@ export async function sendComposedEmail(rawInput: Omit<ComposeInput, "fromName">
     scheduledFor: input.scheduledFor,
     replyTo: input.replyTo,
     origin: input.origin,
+    written: input.written,
   });
   // A scheduled send is the drain's to deliver; after() would sleep until then inside this action.
   if (result.ok && !result.scheduled) scheduleDispatch(result.sendId, new Date(result.sendAt));
   return result;
 }
 
-type ComposeDraftResult = { ok: true; subject: string; body: string; purpose: string } | { ok: false; message: string };
+type ComposeDraftResult = { ok: true; subject: string; body: string; purpose: string; voice: VoiceUsed } | { ok: false; message: string };
 
 /**
  * A draft for this contact on one tab, from the same drafter follow-ups use, or with `revise` a
@@ -107,7 +108,7 @@ export async function draftComposeWithAi(rawInput: {
     const draft = reminderId
       ? await generateFollowUpDraft(userId, reminderId, goals, { ...options, contactId })
       : await generateContactFollowUpDraft(userId, contactId, goals, options);
-    return { ok: true, subject: draft.subject, body: draft.body, purpose: draft.purpose };
+    return { ok: true, subject: draft.subject, body: draft.body, purpose: draft.purpose, voice: draft.voice };
   } catch (err) {
     return { ok: false, message: friendlyError(err, revise ? REVISE_FAILED : "Couldn’t draft that — write it yourself or try again?") };
   }

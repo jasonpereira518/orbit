@@ -19,6 +19,16 @@ const recorded = (page: Page) => page.evaluate(() => (window as unknown as Recor
 const refuse = (page: Page, what: Partial<Recorded>) =>
   page.evaluate((w) => void Object.assign((window as unknown as RecordedWindow).recorded, w), what);
 
+/** Every text reported as leaving from here on, as the server is told of it. */
+function reports(page: Page): { aiText: string | null; finalText: string }[] {
+  const seen: { aiText: string | null; finalText: string }[] = [];
+  page.on("request", (request) => {
+    const data = request.postData();
+    if (data?.includes('"aiText"')) seen.push(...JSON.parse(data));
+  });
+  return seen;
+}
+
 /** Holds every server call that mentions `what`, until the function it returns is called. */
 async function holdCalls(page: Page, what: string): Promise<() => Promise<void>> {
   let release = () => {};
@@ -297,6 +307,141 @@ test("LinkedIn copies the text and opens the profile", async ({ page }) => {
   expect(opened).toEqual(["https://www.linkedin.com/in/lior-linked-orbit"]);
 });
 
+test("a draft that leaves by hand is reported once, by ⌘C, ⌘X or the button", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Cleo Copied"));
+  const box = await openComposer(page, "Cleo Copied");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+
+  // Typed from scratch: nothing Orbit wrote is leaving.
+  await message.fill("Hi Cleo, are you still up for lunch with us on Friday?");
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await press(box, "Copy and open LinkedIn");
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toEqual([]);
+
+  await message.fill("");
+  await box.getByRole("button", { name: /^Draft (it|again)$/ }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const draft = await message.inputValue();
+  const part = draft.slice(draft.indexOf("stub"));
+  await message.focus();
+  await message.evaluate((el: HTMLTextAreaElement, from) => el.setSelectionRange(from, el.value.length), draft.indexOf(part));
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: part }]);
+
+  // All of it is the message: Orbit's draft goes with it, and the button has nothing to add.
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+c");
+  await expect.poll(() => reported.length).toBe(2);
+  expect(reported[1]).toMatchObject({ aiText: draft, finalText: draft });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(2);
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(2);
+
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(async () => (await recorded(page)).copied.length).toBe(3);
+  await page.waitForTimeout(500);
+  expect(reported.slice(2)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+
+  await message.fill(`${draft} Lunch then?`);
+  await message.press("ControlOrMeta+a");
+  await message.press("ControlOrMeta+x");
+  await expect(message).toHaveValue("");
+  await expect.poll(() => reported.slice(3)).toMatchObject([{ aiText: draft, finalText: `${draft} Lunch then?` }]);
+
+  // Copied, then the window is blocked: it can be pasted anywhere already. The link adds nothing.
+  await refuse(page, { blockWindows: true });
+  await message.fill(`${draft} Dinner?`);
+  await press(box, "Copy and open LinkedIn");
+  const link = box.getByRole("link", { name: "Open LinkedIn" });
+  await expect(link).toBeVisible();
+  await expect.poll(() => reported.slice(4)).toMatchObject([{ aiText: draft, finalText: `${draft} Dinner?` }]);
+  await link.evaluate((el) => el.addEventListener("click", (e) => e.preventDefault()));
+  await link.click();
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(reported).toHaveLength(5);
+
+  // Back to words that left before: they are the last to leave now, so they are told again.
+  await message.fill(`${draft} Coffee soon?`);
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(5)).toMatchObject([{ aiText: draft, finalText: `${draft} Coffee soon?` }]);
+});
+
+test("an email too long to fill in is reported once copied, even if its window is blocked", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Lena Long"));
+  const box = await openComposer(page, "Lena Long");
+  await press(box, "Draft it");
+  await expect(messageIn(box)).toHaveValue(/stub draft/);
+  const draft = await messageIn(box).inputValue();
+  const long = `${draft} ${"And more. ".repeat(900)}`.trim();
+  await messageIn(box).fill(long);
+  await refuse(page, { blockWindows: true });
+  await press(box, "Open in Gmail");
+  await expect(box.getByRole("link", { name: "Open Gmail" })).toBeVisible();
+  expect((await recorded(page)).copied).toEqual([long]);
+  await expect.poll(() => reported).toMatchObject([{ aiText: draft, finalText: long }]);
+});
+
+test("words Cosmo types into the box are not taken for the person’s own", async ({ page }) => {
+  const reported = reports(page);
+  await addPerson(page, everyDetail("Tess Typed"));
+  const box = await openComposer(page, "Tess Typed");
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  const message = messageIn(box);
+  // As Cosmo's `type_into` does it (voice-engine.tsx).
+  await message.evaluate((el: HTMLTextAreaElement) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "Hi Tess, how is the new role?");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role?" }]);
+
+  // Typing on after Cosmo doesn't make it theirs.
+  await press(box, "Not yet");
+  await message.pressSequentially(" Lunch?");
+  await expect(message).toHaveValue("Hi Tess, how is the new role? Lunch?");
+  await press(box, "Copy and open LinkedIn");
+  await expect.poll(() => reported.slice(1)).toMatchObject([{ aiText: null, finalText: "Hi Tess, how is the new role? Lunch?" }]);
+});
+
+test("the box is free as soon as the text is copied or its window is open, however slow recording it is", async ({ page }) => {
+  await addPerson(page, everyDetail("Slow Record"));
+  const box = await openComposer(page, "Slow Record");
+  const message = messageIn(box);
+  const ways = [["LinkedIn", "Copy and open LinkedIn"], ["Email", "Open in Gmail"]] as const;
+  // Before anything is held: Next sends one server call at a time, so a draft would wait too.
+  await box.getByRole("tab", { name: ways[0][0] }).click();
+  await press(box, "Draft it");
+  await expect(message).toHaveValue(/stub draft/);
+  await box.getByRole("tab", { name: ways[1][0] }).click();
+  await expect(message).toHaveValue(/stub draft/);
+  const release = await holdCalls(page, '"aiText"');
+  const reported = reports(page);
+  for (const [tab, button] of [...ways].reverse()) {
+    await box.getByRole("tab", { name: tab }).click();
+    const draft = await message.inputValue();
+    await press(box, button);
+    await press(box, "Not yet");
+    await expect(message).toBeEditable({ timeout: 3_000 });
+    await message.press("ControlOrMeta+End");
+    await message.pressSequentially(" Lunch?");
+    await expect(message).toHaveValue(`${draft} Lunch?`);
+    await expect(box.getByRole("button", { name: button })).toBeEnabled();
+  }
+  // The first is still waiting for its answer, or this proved nothing.
+  expect(reported).toHaveLength(1);
+  await release();
+  await expect.poll(() => reported.length).toBe(2);
+});
+
 test("mark as sent logs the message, and Undo takes all of it back", async ({ page }) => {
   await addPerson(page, everyDetail("Mara Marked"));
   await untilHydrated(
@@ -327,6 +472,30 @@ test("mark as sent logs the message, and Undo takes all of it back", async ({ pa
   await expect(messageIn(box)).toHaveValue("Hi Mara, congrats on the launch.");
   await box.getByRole("tab", { name: "Email" }).click();
   await expect(messageIn(box)).toHaveValue("An email I am still writing");
+});
+
+test("a double-click on Copy asks whether it was sent, and marks nothing", async ({ page }, { repeatEachIndex }) => {
+  // Its own person on every repeat: the database is shared, and the count below is of their rows.
+  const name = `Dunja Double ${repeatEachIndex}`;
+  await addPerson(page, { name, email: `dunja.double${repeatEachIndex}@example.com` });
+  await untilHydrated(
+    () => page.getByRole("button", { name: "3d", exact: true }).click({ timeout: 5_000 }),
+    () => expect(page.getByText(/^Due /).first()).toBeVisible({ timeout: 15_000 })
+  );
+  const box = await openComposer(page, name);
+  await box.getByRole("tab", { name: "LinkedIn" }).click();
+  await messageIn(box).fill("Hi Dunja, congrats on the launch.");
+  // "Mark as sent" takes the place of the button, so the second click lands on it.
+  await box.getByRole("button", { name: "Copy message" }).dblclick();
+  // Long enough for a marking to close the window.
+  await page.waitForTimeout(5_000);
+  await expect(box.getByText("Did you send it?")).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent" })).toHaveCount(0);
+  // The keyboard still answers at once, and finds the reminder open and nothing logged before it.
+  await expect(box.getByRole("button", { name: "Mark as sent" })).toBeEnabled();
+  await box.getByRole("button", { name: "Mark as sent" }).press("Enter");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Marked as sent — 1 reminder closed" })).toBeVisible();
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 60_000 });
 });
 
 test("a tab with nothing saved says so and still drafts", async ({ page }) => {

@@ -66,6 +66,11 @@ import { isAdmissibleRecord } from "@/lib/names/classify";
 
 /** One identifiable person on an event. Every field optional — sources differ in what they know. */
 export type NetworkParticipant = {
+  /**
+   * The contact, when the caller has already looked them up as this user's: filed there, never
+   * matched, because two people can share a name. Never take it from an outside request.
+   */
+  contactId?: string;
   email?: string | null;
   name?: string | null;
   linkedinUrl?: string | null;
@@ -104,6 +109,8 @@ export type NetworkEvent = {
    * what lets a synced mailbox feed the "waiting on a reply" queue.
    */
   direction?: "in" | "out" | null;
+  /** Contacts whose history already holds this event, written by Orbit itself: not logged again. */
+  loggedFor?: string[];
 };
 
 export type IngestOptions = {
@@ -219,6 +226,7 @@ function emptyStats(): IngestStats {
  * a second, weaker version of it.
  */
 function participantIdentityKey(p: NetworkParticipant): string | null {
+  if (p.contactId) return `id:${p.contactId}`;
   const linkedin = p.linkedinUrl?.trim().toLowerCase();
   if (linkedin) return `li:${linkedin}`;
   const email = p.email?.trim().toLowerCase();
@@ -394,7 +402,9 @@ export async function ingestEvents(
     company: pair.participant.company ?? null,
     title: pair.participant.title ?? null,
   });
-  const matchesByPair = pairs.map((pair) => findDuplicateCandidatesIndexed(ctx.index, probeOf(pair)));
+  const matchesByPair = pairs.map((pair) =>
+    pair.participant.contactId ? [] : findDuplicateCandidatesIndexed(ctx.index, probeOf(pair))
+  );
   const bestByPair = matchesByPair.map((matches) => matches[0]);
   const nameFolds = bestByPair
     .map((best, i) => ({ best, i }))
@@ -430,8 +440,9 @@ export async function ingestEvents(
         ? best.confidence >= ctx.options.matchConfidence && !heldForReview
         : false;
 
-    if (best && canFold) {
-      const contactId = best.contact.id;
+    const contactId = pair.participant.contactId ?? (best && canFold ? best.contact.id : null);
+    if (contactId) {
+      if (pair.event.loggedFor?.includes(contactId)) continue;
       const existing = mergeByContactId.get(contactId);
       if (existing) {
         existing.pairs.push(pair);

@@ -30,6 +30,7 @@ import {
   updateEvent,
 } from "../src/actions/events";
 import {
+  recordDraftOutcome,
   saveAiSettings,
   saveOutreachSettings,
   saveSocialLinks,
@@ -224,6 +225,12 @@ async function main() {
   await wellFormed("saveThemePreference", () => saveThemePreference("dark"), () => true);
   await malformed("saveThemePreference(unknown theme)", () => saveThemePreference("neon" as never));
   await malformed("saveThemePreference(object)", () => saveThemePreference({ theme: "dark" } as never));
+
+  const used = { surface: "chat", kind: "other", finalText: "Hi Ada" } as const;
+  await wellFormed("recordDraftOutcome(no draft to compare with)", () => recordDraftOutcome({ ...used, aiText: null }), (r) => r.ok === true);
+  await malformed("recordDraftOutcome(aiText left out)", () => recordDraftOutcome(used as never));
+  await malformed("recordDraftOutcome(extra key)", () => recordDraftOutcome({ ...used, aiText: null, ownWords: true } as never));
+  await malformed("recordDraftOutcome(finalText oversized)", () => recordDraftOutcome({ ...used, aiText: null, finalText: LONG }));
 
   await wellFormed(
     "saveSocialLinks",

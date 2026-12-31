@@ -169,3 +169,6 @@ export function isUnmailableAddress(email: string) {
   if (!domain) return true;
   return /(^|\.)(example\.(com|net|org)|example|invalid|test|localhost)$/.test(domain);
 }
+
+/** The timeline id of a campaign message Orbit sent, so the mailbox pass knows it is logged. */
+export const outreachInteractionExternalId = (messageId: string) => `outreach-message:${messageId}`;

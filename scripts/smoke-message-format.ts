@@ -110,6 +110,49 @@ async function main() {
   const dm = await draftWithFormat("linkedin_dm", async () => ({ body: "Good seeing you.\nJason" }), { senderFullName: "Jason Pereira" });
   check("but not to a DM", dm.body.endsWith("\nJason"));
 
+  console.log("habits");
+  const habits = { words: [25, 45] as [number, number], signOff: "Cheers,\nJay" };
+  const jason = { senderFullName: "Jason Pereira" };
+  const rules = formatRules("email_warm", { ...jason, habits });
+  check("the rules say so", rules.includes("25 to 45 words") && !rules.includes("40 to 90 words") && rules.includes("Cheers,\nJay") && !rules.includes("Jason Pereira"));
+  check("no habits: byte-identical", formatRules("email_warm", { ...jason, habits: null }) === formatRules("email_warm", jason));
+  const dmRules = formatRules("linkedin_dm", { habits: { words: [10, 20], signOff: null } });
+  check("a LinkedIn message still stops at 600", dmRules.includes("600") && dmRules.includes("10 to 20 words") && !dmRules.includes("2 to 4 short lines"));
+  check("equal ends are one number", formatRules("email_warm", { habits: { words: [15, 15], signOff: null } }).includes("about 15 words in the body"));
+  check(
+    "the other kinds don't change",
+    (["email_cold", "email_followup", "linkedin_note", "sms"] as const).every((kind) => formatRules(kind, { ...jason, habits }) === formatRules(kind, jason))
+  );
+
+  console.log("reject");
+  const BAD = "Hi Sam, an amazing talk.";
+  /** One `draftWithFormat` run: what each call was told, and what came of it. */
+  async function refusing(o: { refuse?: boolean; hype?: boolean; failSecond?: boolean }) {
+    const told: Array<string | null> = [];
+    let asked = 0;
+    const out = await draftWithFormat(
+      "email_warm",
+      async (retry) => {
+        told.push(retry);
+        if (retry && o.failSecond) throw new Error("no second draft");
+        return { body: retry ? "Hi Sam, second." : o.hype ? BAD : "Hi Sam, first." };
+      },
+      { reject: o.refuse ? () => (asked++, "REFUSED.") : undefined }
+    ).then((d) => d.body, (e: Error) => e);
+    return { told, asked, out };
+  }
+  const refused = await refusing({ refuse: true });
+  check("a refused draft is written once more, with the note", refused.told.length === 2 && refused.told[1] === "REFUSED." && refused.out === "Hi Sam, second.");
+  check("only the first draft is asked about", refused.asked === 1);
+  const lost = await refusing({ refuse: true, failSecond: true });
+  check("a refused draft is never shown when the retry fails", lost.out instanceof Error && lost.out.message === "no second draft");
+  check("a failed retry for format alone keeps the first draft", (await refusing({ hype: true, failSecond: true })).out === BAD);
+  const both = await refusing({ refuse: true, hype: true });
+  check("both problems still make two calls, with both notes", both.told.length === 2 && /amazing/.test(both.told[1] ?? "") && /REFUSED\./.test(both.told[1] ?? ""));
+  check("...and the first draft is still never shown", (await refusing({ refuse: true, hype: true, failSecond: true })).out instanceof Error);
+  const passes = await draftWithFormat("email_warm", async () => ({ body: "Hi Sam." }), { reject: () => null });
+  check("a draft that isn't refused is kept", passes.body === "Hi Sam.");
+
   console.log("channel cues");
   check("words: email", channelFromWords(["Email Priya about the role"]) === "email");
   check("words: LinkedIn spellings", ["send a LinkedIn note", "DM him", "a connection request", "an InMail", "linked in message"].every((t) => channelFromWords([t]) === "linkedin"));
