@@ -72,10 +72,9 @@ const MAX_DETAIL_CHARS = 140;
 export type HealthCode =
   | "ai.no_key"
   /**
-   * Reserved, not implemented in v1. Anthropic has no embeddings API, so a user with a
-   * perfectly valid Anthropic key still has broken semantic search unless they also hold
-   * an OpenAI or Gemini key (see `resolveEmbeddingBackend` in `ai.ts`). Declaring the slot
-   * now means adding it later is not a type change.
+   * AI runs, but nothing can make search embeddings. Anthropic has no embeddings API, so a user
+   * whose only key is Anthropic's gets keyword-only search unless they also hold an OpenAI,
+   * Gemini or OpenRouter key (`chooseEmbeddingKey`, via `embeddingReadyFromSettings`).
    */
   | "ai.no_embedding_key"
   | "connection.gmail"
@@ -127,6 +126,12 @@ export type HealthInput = {
    * Orbit's managed key (`aiReadyFromSettings`). Never a decrypted secret.
    */
   hasAiKey: boolean;
+  /**
+   * Whether search can embed: a personal OpenAI, Gemini or OpenRouter key, or Orbit's managed
+   * OpenAI key on a plan that includes it (`embeddingReadyFromSettings`). Optional, and only an
+   * explicit `false` raises anything, so a caller that does not know stays quiet.
+   */
+  hasEmbeddingKey?: boolean;
   onboardingCompletedAt: Date | null;
   /**
    * The guided tour's coach rail is on screen. The tour's own Capture and Chat stops explain
@@ -284,6 +289,13 @@ export function evaluateAccountHealth(
         providerLabel: providerLabel(input.aiProvider),
       },
     });
+  }
+
+  // --- Semantic search ----------------------------------------------------------------
+  // Only when AI itself runs (no key at all is the alert above, and says more), behind the same
+  // onboarding and tour gates. A warning, not an error: search still works on keywords.
+  if (input.hasAiKey && input.hasEmbeddingKey === false && input.onboardingCompletedAt !== null && !input.tourActive) {
+    findings.push({ code: "ai.no_embedding_key", severity: "warn", data: {} });
   }
 
   // --- Mailbox connections ------------------------------------------------------------
@@ -511,6 +523,9 @@ export function evaluateAccountHealth(
  * or self-healing can be hidden.
  */
 const DISMISSIBLE_CODES: ReadonlySet<HealthCode> = new Set<HealthCode>([
+  // Advisory: search still works, on keywords. Someone who chose an Anthropic-only setup on
+  // purpose should not carry a badge they can never clear without buying a second key.
+  "ai.no_embedding_key",
   // Already happened. The import is over; the row is a receipt, not a blocker.
   "import.failed",
   // Already happened, like a failed import: the email didn't go, and it won't go by staring.
@@ -647,11 +662,10 @@ export function toAccountAlerts(findings: HealthFinding[]): AccountAlert[] {
       }
 
       case "ai.no_embedding_key": {
-        // Reserved; `evaluateAccountHealth` never emits this yet.
         alerts.push({
           ...base,
-          title: "Semantic search needs an OpenAI or Gemini key",
-          body: "Anthropic has no embeddings API, so search falls back to keywords until you add a second key.",
+          title: "Search is matching keywords only",
+          body: "Anthropic has no embeddings API, so searching by meaning needs a second key: OpenAI, Gemini or OpenRouter.",
           cta: {
             label: "Open AI settings",
             href: integrationHref("ai"),
