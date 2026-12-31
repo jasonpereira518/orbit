@@ -115,7 +115,7 @@ import {
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
 import { currentUserId } from "@/lib/action-failure";
-import { reportAndContinue, reportError } from "@/lib/report-error";
+import { reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
 import { nameAliases } from "@/lib/name-mentions";
@@ -1541,8 +1541,9 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             email: r.email,
           }))
       );
-    } catch {
+    } catch (err) {
       // Apollo plan limits or issues do not block direct refresh
+      reportUnlessQuiet(err, { where: "action.contacts.linkedin-refresh.apollo", userId });
     }
   }
 

@@ -328,6 +328,19 @@ run(async () => {
       place: "action.contacts.linkedin-refresh",
     },
     {
+      name: "refreshing them while Apollo is down",
+      service: (url) => (/apollo\.io/.test(url) ? Response.json({ error: "Internal error" }, { status: 500 }) : new Response("", { status: 404 })),
+      call: async () => {
+        await db.update(userSettings).set({ apolloApiKeyEncrypted: encrypt("fake-apollo") }).where(eq(userSettings.userId, USER));
+        const { unmatched } = await refreshContactsFromLinkedIn([ada!.id, grace!.id]);
+        await db.update(userSettings).set({ apolloApiKeyEncrypted: null }).where(eq(userSettings.userId, USER));
+        return `${unmatched} unmatched`;
+      },
+      words: "2 unmatched",
+      place: "action.contacts.linkedin-refresh.apollo",
+      reportedOnly: true,
+    },
+    {
       name: "pressing Import from Drive with Google down",
       service: providerDown,
       call: () => checkDriveReadiness(true),
