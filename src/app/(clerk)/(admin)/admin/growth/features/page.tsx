@@ -29,6 +29,7 @@ import { formatRate } from "@/lib/format-rate";
 import { longLabel, shortLabel } from "@/lib/growth-range";
 import { connectorUse } from "@/lib/product-metrics";
 import { TrafficRangeLinks } from "../range-nav";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Growth · Features" };
 
@@ -89,15 +90,15 @@ export default async function AdminFeaturesPage({
   // A failed tile shows "—", never a zero it did not measure.
   const [imports, captures, outreach, depth, adoption, trend, mcp, extension, accounts] =
     await Promise.all([
-      importsByProvider(range).catch(() => []),
-      capturesBySource(range).catch(() => []),
-      outreachByChannel(range).catch(() => []),
-      engagementDepth(range).catch(() => null),
-      featureAdoption().catch(() => []),
-      depthTrend(grain, rangeBuckets(range)).catch(() => []),
-      connectorUse(now, "mcp", days).catch(() => null),
-      connectorUse(now, "extension", days).catch(() => null),
-      topAccountsByTraffic(range).catch(() => []),
+      importsByProvider(range).catch(reportAndContinue({ where: "admin.growth-features.imports-by-provider" }, [])),
+      capturesBySource(range).catch(reportAndContinue({ where: "admin.growth-features.captures-by-source" }, [])),
+      outreachByChannel(range).catch(reportAndContinue({ where: "admin.growth-features.outreach-by-channel" }, [])),
+      engagementDepth(range).catch(reportAndContinue({ where: "admin.growth-features.engagement-depth" }, null)),
+      featureAdoption().catch(reportAndContinue({ where: "admin.growth-features.feature-adoption" }, [])),
+      depthTrend(grain, rangeBuckets(range)).catch(reportAndContinue({ where: "admin.growth-features.depth-trend" }, [])),
+      connectorUse(now, "mcp", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use" }, null)),
+      connectorUse(now, "extension", days).catch(reportAndContinue({ where: "admin.growth-features.connector-use" }, null)),
+      topAccountsByTraffic(range).catch(reportAndContinue({ where: "admin.growth-features.top-accounts-by-traffic" }, [])),
     ]);
 
   const labels = trend.map((p) => shortLabel(p.bucketStart, grain));

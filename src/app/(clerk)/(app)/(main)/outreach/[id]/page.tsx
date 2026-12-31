@@ -6,9 +6,11 @@ import { Plus } from "lucide-react";
 import { getCampaign } from "@/actions/outreach";
 import { requireUserId } from "@/lib/auth";
 import { getEntitlements } from "@/lib/entitlements";
+import { isUuid } from "@/lib/ids";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { OutreachLocked } from "@/components/locked-feature";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { CampaignEditor } from "@/components/outreach/campaign-editor";
 import { CampaignWorkspace } from "@/components/outreach/campaign-workspace";
 import { buttonVariants } from "@/components/ui/button";
@@ -47,10 +49,14 @@ export default async function OutreachCampaignPage({
   const { canUseOutreach } = await getEntitlements(await requireUserId());
   if (!canUseOutreach) return <OutreachLocked config={await getEffectivePlanConfig()} />;
 
+  // A mistyped link. Stopped here, so the read below only fails when something broke.
+  if (!isUuid(id)) notFound();
   let campaign;
   try {
     campaign = await loadCampaign(id);
-  } catch {
+  } catch (err) {
+    // The page for a campaign that isn't there is what anyone sees, so say when it is there.
+    reportUnlessQuiet(err, { where: "page.campaign" });
     notFound();
   }
 

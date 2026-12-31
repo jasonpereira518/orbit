@@ -77,6 +77,10 @@ const { sendFeedbackMessage } = nodeRequire("../src/actions/feedback") as typeof
 const { startGmailRecruiterScan } = nodeRequire("../src/actions/gmail") as typeof import("../src/actions/gmail");
 const { generateRecruiterDrafts } = nodeRequire("../src/actions/recruiter-messages") as typeof import("../src/actions/recruiter-messages");
 const { ingestCaptureMedia } = nodeRequire("../src/actions/capture") as typeof import("../src/actions/capture");
+const { CaptureHistory } = nodeRequire("../src/components/capture/capture-history") as typeof import("../src/components/capture/capture-history");
+const { DossierPane } = nodeRequire("../src/components/knowledge/dossier-pane") as typeof import("../src/components/knowledge/dossier-pane");
+const { default: EventDetailPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/events/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/events/[id]/page");
+const { default: OutreachCampaignPage } = nodeRequire("../src/app/(clerk)/(app)/(main)/outreach/[id]/page") as typeof import("../src/app/(clerk)/(app)/(main)/outreach/[id]/page");
 const { batchFindRosterLinkedInsAction, enrichEventFromUrl, findAttendeeLinkedInAction } = nodeRequire("../src/actions/events") as typeof import("../src/actions/events");
 const { findContactWorkHistory } = nodeRequire("../src/actions/contact-profile") as typeof import("../src/actions/contact-profile");
 const { saveContactFromExtension } = nodeRequire("../src/lib/extension/writes") as typeof import("../src/lib/extension/writes");
@@ -639,6 +643,59 @@ run(async () => {
       words: "Searching in the background. You can keep working.",
       place: "job.outreach.deep-search",
       reportedOnly: true,
+    }
+  );
+  const params = (id: string) => ({ params: Promise.resolve({ id }) });
+  cases.push(
+    {
+      name: "a guest list the event's page couldn't read",
+      away: ["event_attendees"],
+      call: async () => {
+        await EventDetailPage(params(event!.id));
+        await new Promise((done) => setTimeout(done, 200));
+        return "drawn";
+      },
+      words: "drawn",
+      read: "The guest list could not be loaded just now. Refresh to try again — nothing has been lost.",
+      place: "page.event.get-roster",
+      cause: /event_attendees/,
+      noCode: true,
+    },
+    {
+      name: "a history the capture page couldn't read",
+      away: ["note_batches"],
+      call: () => CaptureHistory(),
+      words: "null",
+      place: "page.capture.list-capture-history",
+      reportedOnly: true,
+    },
+    {
+      name: "a person the knowledge page couldn't read",
+      away: ["contacts"],
+      call: () => DossierPane({ contactId: ada!.id }),
+      words: "We couldn’t find that person",
+      place: "page.knowledge.load-knowledge-dossier",
+      reportedOnly: true,
+    },
+    {
+      name: "a campaign that couldn't be read, on the page for one that isn't there",
+      away: ["outreach_messages"],
+      call: () => OutreachCampaignPage(params(campaign!.id)).catch((err: Error) => err.message),
+      words: "NEXT_HTTP_ERROR_FALLBACK;404",
+      place: "page.campaign",
+      reportedOnly: true,
+    },
+    {
+      name: "a campaign that isn't there",
+      call: () => OutreachCampaignPage(params("11111111-1111-4111-8111-111111111111")).catch((err: Error) => err.message),
+      words: "NEXT_HTTP_ERROR_FALLBACK;404",
+      quiet: true,
+    },
+    {
+      name: "a campaign's link mistyped",
+      call: () => OutreachCampaignPage(params("not-an-id")).catch((err: Error) => err.message),
+      words: "NEXT_HTTP_ERROR_FALLBACK;404",
+      quiet: true,
     }
   );
 

@@ -23,6 +23,7 @@ import {
   waveTable,
   week2Return,
 } from "@/lib/product-metrics";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { GrowthWindowNav } from "../range-nav";
 
@@ -49,7 +50,7 @@ export default async function AdminActivationPage({
 }) {
   const params = await searchParams;
   const now = new Date();
-  const first = await firstSignupAt().catch(() => null);
+  const first = await firstSignupAt().catch(reportAndContinue({ where: "admin.growth-activation.first-signup-at" }, null));
   const { range, grain, buckets, spanDays } = resolveGrowthWindow(params, first);
 
   const [activation, week2, trend, waves, paths, cliff, failures] = await Promise.all([

@@ -11,6 +11,7 @@ import { ProviderRefreshButton } from "@/components/admin/provider-refresh-butto
 import { routeLoadTimes } from "@/lib/admin-analytics";
 import { isProviderProblem, loadProviderStatuses } from "@/lib/admin-providers";
 import { getErrorEventSummary, getOutreachQueueHealth } from "@/lib/admin-system";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { OpsShell } from "../_ops/ops-shell";
 import { loadCron, loadOps, loadWebhooks } from "../_ops/data";
@@ -31,11 +32,11 @@ export default async function AdminOpsSystemsPage() {
     loadOps(),
     loadCron(),
     loadWebhooks(),
-    getErrorEventSummary().catch(() => null),
-    getOutreachQueueHealth().catch(() => null),
+    getErrorEventSummary().catch(reportAndContinue({ where: "admin.health-systems.get-error-event-summary" }, null)),
+    getOutreachQueueHealth().catch(reportAndContinue({ where: "admin.health-systems.get-outreach-queue-health" }, null)),
     // Cached for sixty seconds per provider; the panel's own button forces a re-check.
-    loadProviderStatuses().catch(() => null),
-    routeLoadTimes("7d").catch(() => []),
+    loadProviderStatuses().catch(reportAndContinue({ where: "admin.health-systems.load-provider-statuses" }, null)),
+    routeLoadTimes("7d").catch(reportAndContinue({ where: "admin.health-systems.route-load-times" }, [])),
   ]);
   const now = new Date();
 

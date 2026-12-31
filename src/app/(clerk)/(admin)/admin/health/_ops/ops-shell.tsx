@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, Download } from "lucide-react";
 import { OpsTabs } from "@/components/admin/admin-tabs";
 import { AdminPageHeader } from "@/components/admin/primitives";
 import { lastProviderProblemCount } from "@/lib/admin-providers";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { loadCron, loadErrorCount, loadHealth, loadOps, loadWebhooks } from "./data";
 import { OpsRefreshButton } from "./refresh-button";
@@ -35,7 +36,7 @@ export async function OpsShell({
     loadCron(),
     loadWebhooks(),
     loadErrorCount(),
-    providerProblems ?? lastProviderProblemCount().catch(() => 0),
+    providerProblems ?? lastProviderProblemCount().catch(reportAndContinue({ where: "admin.health.last-provider-problem-count" }, 0)),
   ]);
 
   const criticalOpen = ops?.openAlerts.filter((a) => a.severity === "critical").length ?? 0;

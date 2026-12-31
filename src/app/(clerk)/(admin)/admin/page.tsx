@@ -11,6 +11,7 @@ import { formatCostMicros } from "@/lib/ai-pricing";
 import { currentMrrCents } from "@/lib/billing-events";
 import { managedAiUsage } from "@/lib/credits/admin-credits";
 import { formatCents } from "@/lib/format-money";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Overview" };
 
@@ -30,10 +31,10 @@ export default async function AdminOverviewPage() {
   const [{ triage, ...initialLive }, mrrCents, waitlist, managed] = await Promise.all([
     getOverviewLive(),
     // Each KPI degrades on its own: a broken read prints "—", never 500s triage.
-    currentMrrCents().catch(() => null),
-    getInterestListSummary().catch(() => null),
+    currentMrrCents().catch(reportAndContinue({ where: "admin.overview.current-mrr-cents" }, null)),
+    getInterestListSummary().catch(reportAndContinue({ where: "admin.overview.get-interest-list-summary" }, null)),
     // Orbit's own AI bill (users' own keys are their bill, not shown here).
-    managedAiUsage(30, now).catch(() => null),
+    managedAiUsage(30, now).catch(reportAndContinue({ where: "admin.overview.managed-ai-usage" }, null)),
   ]);
 
   const totalUsers = triage.rows.length;

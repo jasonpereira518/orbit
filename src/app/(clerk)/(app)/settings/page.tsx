@@ -35,6 +35,7 @@ import {
   type SettingsSectionId,
 } from "@/components/settings/sections";
 import { requireUserId } from "@/lib/auth";
+import { reportAndContinue } from "@/lib/report-error";
 import { tourResumable } from "@/lib/tour/tour-state";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
@@ -146,7 +147,7 @@ export default async function SettingsPage({
     // Loaded here, not by the section on mount: this page replaceStates on mount (OAuth
     // params, hash cleanup), and a Next router restore drops any server action queued at
     // that moment — the section would sit on its skeleton forever. Null when hidden.
-    getEmailSettings().catch(() => null),
+    getEmailSettings().catch(reportAndContinue({ where: "page.settings.get-email-settings" }, null)),
   ]);
   // `speechAllowance` returns a Date; the plan card's meters are client components, so hand
   // it down as an ISO string the same way `managed-ai-policy`'s allowance already does.
@@ -157,7 +158,7 @@ export default async function SettingsPage({
   if (!visibility.hidden.has(COSMO_SURFACE_KEY)) {
     // Lazy, like everywhere voice/minutes is used: it stays out of other pages' graphs.
     const { voiceMinutes } = await import("@/lib/voice/minutes");
-    const cosmo = await voiceMinutes(userId).catch(() => null);
+    const cosmo = await voiceMinutes(userId).catch(reportAndContinue({ where: "page.settings.voice-minutes" }, null));
     if (cosmo)
       speechAllowances.assistant = {
         limit: cosmo.limit,

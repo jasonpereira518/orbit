@@ -25,6 +25,7 @@ import {
 } from "@/lib/growth-range";
 import { churnSummary, retentionPools, weeklyActiveNetworkers } from "@/lib/product-metrics";
 import { GrowthWindowNav } from "../range-nav";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Growth · Retention" };
 
@@ -61,7 +62,7 @@ export default async function AdminRetentionPage({
   searchParams: Promise<{ range?: string; grain?: string }>;
 }) {
   const params = await searchParams;
-  const first = await firstSignupAt().catch(() => null);
+  const first = await firstSignupAt().catch(reportAndContinue({ where: "admin.growth-retention.first-signup-at" }, null));
   const { range, grain, buckets, spanDays } = resolveGrowthWindow(params, first);
 
   const now = new Date();
@@ -76,7 +77,7 @@ export default async function AdminRetentionPage({
     retentionPools(now),
     churnSummary(now),
     weeklyActiveNetworkers(now),
-    consistentUsersTrend(consistencyWeeks).catch(() => null),
+    consistentUsersTrend(consistencyWeeks).catch(reportAndContinue({ where: "admin.growth-retention.consistent-users-trend" }, null)),
   ]);
   const showChurnRate = churn.subscribersNow >= MIN_SUBSCRIBERS_FOR_CHURN_RATE;
 

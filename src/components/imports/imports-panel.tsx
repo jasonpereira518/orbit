@@ -10,6 +10,7 @@ import { ImportHub } from "@/components/imports/import-hub";
 import { LinkedInExportCard } from "@/components/linkedin/linkedin-export-card";
 import { linkedinCardState } from "@/lib/linkedin-export-card";
 import { hasLinkedInImport } from "@/lib/linkedin-reminder";
+import { reportAndContinue } from "@/lib/report-error";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { getEntitlements } from "@/lib/entitlements";
 import { CHAT_IMPORTS_SURFACE_KEY } from "@/lib/surfaces";
@@ -36,8 +37,8 @@ export async function ImportsPanel({ userId }: { userId: string }) {
       getLatestFinishedImport(),
       listCalendarSubscriptions(),
       getEntitlements(userId),
-      getGmailConnectionStatus().catch(() => null),
-      getOutlookConnectionStatus().catch(() => null),
+      getGmailConnectionStatus().catch(reportAndContinue({ where: "page.imports.get-gmail-connection-status" }, null)),
+      getOutlookConnectionStatus().catch(reportAndContinue({ where: "page.imports.get-outlook-connection-status" }, null)),
       isSurfaceLive(userId, CHAT_IMPORTS_SURFACE_KEY),
       ensureUserSettings(userId),
       hasLinkedInImport(userId),

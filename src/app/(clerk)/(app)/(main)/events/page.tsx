@@ -20,6 +20,7 @@ import {
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Calendar, CheckCircle2, Sparkles, Users } from "lucide-react";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Events" };
 
@@ -99,8 +100,8 @@ function EventGrid({
 async function EventsList() {
   const [{ upcoming, past }, recommended, recommendedStatus] = await Promise.all([
     readEvents(),
-    getRecommendedEvents().catch(() => []),
-    getRecommendedEventsState().catch(() => null),
+    getRecommendedEvents().catch(reportAndContinue({ where: "page.events.get-recommended-events" }, [])),
+    getRecommendedEventsState().catch(reportAndContinue({ where: "page.events.get-recommended-events-state" }, null)),
   ]);
 
   if (upcoming.length === 0 && past.length === 0 && recommended.length === 0) {

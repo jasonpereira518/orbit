@@ -26,6 +26,7 @@ import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { eventDay } from "@/lib/events/wall-clock";
 import { eventThemeVars } from "@/lib/events/theme";
+import { reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
 const loadEvent = cache((id: string) => getEvent(id));
@@ -56,6 +57,8 @@ async function Companies({ eventId }: { eventId: string }) {
   return <EventCompaniesPanel eventId={eventId} rows={rows} />;
 }
 
+const ROSTER_FAILED = "The guest list could not be loaded just now. Refresh to try again — nothing has been lost.";
+
 type RosterResult =
   | { ok: true; rows: Awaited<ReturnType<typeof getRoster>> }
   | { ok: false };
@@ -76,8 +79,7 @@ async function Roster({
   if (!result.ok) {
     return (
       <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground">
-        The guest list could not be loaded just now. Refresh to try again — nothing has been
-        lost.
+        {ROSTER_FAILED}
       </p>
     );
   }
@@ -120,14 +122,17 @@ export default async function EventDetailPage({
 
   const rosterPromise: Promise<RosterResult> = getRoster(id).then(
     (rows) => ({ ok: true as const, rows }),
-    () => ({ ok: false as const })
+    (err: unknown) => {
+      reportUnlessQuiet(err, { where: "page.event.get-roster", words: ROSTER_FAILED });
+      return { ok: false as const };
+    }
   );
   // The same count as the events list: a guest is known once their row points at a contact.
   const guestCounts = rosterPromise.then((r) =>
     r.ok ? { guests: r.rows.length, known: r.rows.filter((row) => row.contactId).length } : null
   );
-  const matchesPromise = matchRosterToNetwork(id).catch(() => []);
-  const historyPromise = getRosterHistory(id).catch(() => []);
+  const matchesPromise = matchRosterToNetwork(id).catch(reportAndContinue({ where: "page.event.match-roster-to-network" }, []));
+  const historyPromise = getRosterHistory(id).catch(reportAndContinue({ where: "page.event.get-roster-history" }, []));
 
   const event = await loadEvent(id);
   if (!event) notFound();

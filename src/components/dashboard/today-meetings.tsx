@@ -20,6 +20,7 @@ import { listUpcomingEvents, relinkEvents } from "@/lib/calendar-events";
 import { hhmmInZone, userTimeZone } from "@/lib/meeting-context";
 import { isDateOnlyDue, isValidTimeZone, TZ_COOKIE, ymdInZone } from "@/lib/reminder-due-bucket";
 import { captureRadarTimeZone } from "@/lib/radar/digest";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
 type Person = {
@@ -112,7 +113,7 @@ export async function TodayMeetingsSection({ now }: { now: Date }) {
     isValidTimeZone(browserTz) ? browserTz : userTimeZone(userId),
     // In progress counts (the read is by overlap); a day at most 24h ahead, cut to the local day below.
     listUpcomingEvents(userId, { from: now, to: new Date(now.getTime() + 86_400_000), limit: 30 }),
-    orbitMeetings(userId, now).catch(() => []),
+    orbitMeetings(userId, now).catch(reportAndContinue({ where: "page.dashboard.orbit-meetings" }, [])),
   ]);
   const today = ymdInZone(now, tz);
   const shown = events

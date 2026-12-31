@@ -31,6 +31,7 @@ import {
   recentMovements,
   revenueAtRiskCents,
 } from "@/lib/money-metrics";
+import { reportAndContinue } from "@/lib/report-error";
 import { countLifetimePurchases } from "@/lib/user-settings";
 import { cn } from "@/lib/utils";
 
@@ -61,7 +62,7 @@ export default async function AdminMoneyPage() {
     // per-account counts may lag, by the same TTL the overview uses.
     loadAdminUserRows({ aggregatesMaxAgeMs: ADMIN_AGGREGATES_TTL_MS }),
     // Holders: accounts that hold Lifetime right now. Sold: the ledger's count, net of refunds.
-    countLifetimePurchases().catch(() => 0),
+    countLifetimePurchases().catch(reportAndContinue({ where: "admin.billing.count-lifetime-purchases" }, 0)),
     lifetimeSales(),
     // Live MRR (and its past-due part) rides inside the reconciliation: one read of live state.
     mrrReconciliation(),

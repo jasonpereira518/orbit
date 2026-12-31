@@ -31,6 +31,7 @@ import { analyticsDisabledReason } from "@/lib/analytics-visitor";
 import { formatRate } from "@/lib/format-rate";
 import { channelBreakdown, freeToPaid } from "@/lib/product-metrics";
 import { TrafficRangeLinks } from "./range-nav";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Growth · Acquisition" };
 
@@ -83,15 +84,15 @@ export default async function AdminAcquisitionPage({
   // Each panel degrades on its own rather than taking the page down.
   const [totals, trend, routes, geo, sources, devices, stages, channels, paid] =
     await Promise.all([
-      trafficTotals(range).catch(() => null),
-      trafficTrend(range).catch(() => []),
-      topRoutes(range).catch(() => []),
-      geoBreakdown(range).catch(() => null),
-      sourceBreakdown(range).catch(() => null),
-      deviceBreakdown(range).catch(() => []),
-      acquisitionFunnel(range).catch(() => []),
-      channelBreakdown(now, rangeDays(range)).catch(() => []),
-      freeToPaid(now).catch(() => null),
+      trafficTotals(range).catch(reportAndContinue({ where: "admin.growth.traffic-totals" }, null)),
+      trafficTrend(range).catch(reportAndContinue({ where: "admin.growth.traffic-trend" }, [])),
+      topRoutes(range).catch(reportAndContinue({ where: "admin.growth.top-routes" }, [])),
+      geoBreakdown(range).catch(reportAndContinue({ where: "admin.growth.geo-breakdown" }, null)),
+      sourceBreakdown(range).catch(reportAndContinue({ where: "admin.growth.source-breakdown" }, null)),
+      deviceBreakdown(range).catch(reportAndContinue({ where: "admin.growth.device-breakdown" }, [])),
+      acquisitionFunnel(range).catch(reportAndContinue({ where: "admin.growth.acquisition-funnel" }, [])),
+      channelBreakdown(now, rangeDays(range)).catch(reportAndContinue({ where: "admin.growth.channel-breakdown" }, [])),
+      freeToPaid(now).catch(reportAndContinue({ where: "admin.growth.free-to-paid" }, null)),
     ]);
 
   const grain = rangeGrain(range);

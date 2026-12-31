@@ -22,6 +22,7 @@ import { findEventById } from "@/lib/calendar-events";
 import { userTimeZone } from "@/lib/meeting-context";
 import { eventDays } from "@/lib/calendar-free";
 import { eventDay } from "@/lib/events/wall-clock";
+import { reportAndContinue } from "@/lib/report-error";
 import { CLOUD_NOTES_SURFACE_KEY, NOTION_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive } from "@/lib/surface-visibility";
 import { getEventForUser, loadAttendeesForUser } from "@/lib/events/store";
@@ -133,15 +134,15 @@ export default async function CapturePage({
   const settingsPromise = getSettings();
   const planPromise = getPlanOverview();
   // Same for the job and the ignored count: the page must render without either.
-  const jobPromise = getActiveCaptureJob(params.job ?? null).catch(() => null);
+  const jobPromise = getActiveCaptureJob(params.job ?? null).catch(reportAndContinue({ where: "page.capture.get-active-capture-job" }, null));
   // Every job still reachable, so a multi-file drop can render its queue. `.catch` because a
   // failed side read must not take the page with it — the single-job resume above is what
   // the page actually needs to function.
-  const jobsPromise = getActiveCaptureJobs().catch(() => []);
-  const ignoredPromise = countIgnoredPeople().catch(() => 0);
+  const jobsPromise = getActiveCaptureJobs().catch(reportAndContinue({ where: "page.capture.get-active-capture-jobs" }, []));
+  const ignoredPromise = countIgnoredPeople().catch(reportAndContinue({ where: "page.capture.count-ignored-people" }, 0));
   const cloudNotesPromise = cloudLivePromise
     .then((live) => (live ? getCloudNotesState() : null))
-    .catch(() => null);
+    .catch(reportAndContinue({ where: "page.capture.get-cloud-notes-state" }, null));
 
   let contactId: string | null = null;
   let contactName: string | null = null;
@@ -159,9 +160,9 @@ export default async function CapturePage({
   // "Add a note" after a meeting (the "How did it go?" card): the attendees, the day and the
   // kind of interaction are known, so the parse starts from them instead of guessing.
   const event =
-    params.event && /^[0-9a-f-]{36}$/i.test(params.event) ? await findEventById(userId, params.event).catch(() => null) : null;
+    params.event && /^[0-9a-f-]{36}$/i.test(params.event) ? await findEventById(userId, params.event).catch(reportAndContinue({ where: "page.capture.find-event-by-id" }, null)) : null;
   const initialMeeting = params.eventId
-    ? await eventDebrief(userId, params.eventId, params.attendees).catch(() => null)
+    ? await eventDebrief(userId, params.eventId, params.attendees).catch(reportAndContinue({ where: "page.capture.event-debrief" }, null))
     : event
     ? {
         notes: `Notes from “${event.title || "the meeting"}”${
