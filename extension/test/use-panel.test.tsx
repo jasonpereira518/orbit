@@ -3,7 +3,7 @@ import { act } from "react";
 import { expect, it, vi } from "vitest";
 import type { MeResponse, PageContext, ResolveResponse } from "@contract";
 import type { ExtractorBundle } from "@/lib/browser";
-import { AMARA, BEN, mountPanel, SERVER, type TestPanel, type TestTab } from "./helpers/panel";
+import { AMARA, BEN, mountPanel, SERVER, type TestApi, type TestPanel, type TestTab } from "./helpers/panel";
 
 const HINT = "Click the Orbit icon to read this tab";
 /** Ben's tab before anyone clicked the icon on it: Chrome hides the address. */
@@ -111,6 +111,50 @@ it("so is the connections page", async () => {
   await p.moveTo(linkedIn("/mynetwork/invite-connect/connections/", { kind: "list" }));
   expect(p.text()).toContain("Your connections");
   expect(p.text()).toContain("No connections showing");
+});
+
+/** An account with AI on, so a page with text on it is sent everywhere a page can be. */
+const withAi = (over: TestApi): TestApi => {
+  const me = SERVER["GET /me"](undefined) as MeResponse;
+  return {
+    ...SERVER,
+    "GET /me": () => ({ ...me, capabilities: { ...me.capabilities, hasAiKey: true } }),
+    "POST /parse": () => ({ fields: {}, degraded: true }),
+    "POST /starters": () => ({ starters: [], degraded: true }),
+    ...over,
+  };
+};
+const TEXT = { blob: "Demo night", truncated: false, charCount: 10, fromSelection: false };
+const sentOnRead = ["POST /resolve", "POST /parse", "POST /starters"];
+
+it("a guest list stays in the browser until Save", async () => {
+  const guests = [{ name: "Dana Novak", profileUrl: "https://luma.com/user/dana" }, { name: "Eli Park" }];
+  const page: PageContext = { ...BEN.page!, site: "luma", kind: "list", roster: { title: "Demo night", guests }, text: TEXT };
+  const saved = { eventId: "event-1", saved: 2, existingEvent: false };
+  const p = await mount({ page }, withAi({ "POST /event-roster": () => saved }));
+  expect(p.text()).toContain("Dana Novak");
+  for (const route of sentOnRead) expect(asked(p, route)).toBe(1);
+  expect(JSON.stringify(p.requests)).not.toMatch(/Dana|user\/dana|Eli/);
+  await p.click("Save 2 guests to Orbit");
+  expect(p.requests.at(-1)).toMatchObject({ route: "POST /event-roster", body: { page: { roster: { guests } } } });
+});
+
+it("so do your connections, until Log sends the ones you ticked", async () => {
+  const dana = { name: "Dana Novak", profileUrl: "https://www.linkedin.com/in/dana-novak", subtitle: "Data lead" };
+  const eli = { name: "Eli Park", profileUrl: "https://www.linkedin.com/in/eli-park" };
+  const tab = linkedIn("/mynetwork/invite-connect/connections/", { kind: "list", candidates: [dana, eli], text: TEXT });
+  const p = await mountPanel({
+    tab,
+    api: withAi({
+      "GET /events": () => ({ events: [{ id: "event-1", title: "Demo night", startsAt: null }] }),
+      "POST /log-connections": () => ({ eventId: "event-1", attendeeIds: ["guest-1"], added: 1 }),
+    }),
+  });
+  for (const route of sentOnRead) expect(asked(p, route)).toBe(1);
+  await act(async () => [...document.querySelectorAll("label")].find((l) => l.textContent?.includes("Dana"))!.click());
+  expect(JSON.stringify(p.requests)).not.toMatch(/Dana|dana-novak|Eli|eli-park/);
+  await p.click("Log 1 at Demo night");
+  expect(p.requests.at(-1)).toMatchObject({ route: "POST /log-connections", body: { eventId: "event-1", people: [dana] } });
 });
 
 it("the feed is the scan card and nothing else", async () => {

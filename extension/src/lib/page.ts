@@ -1,5 +1,6 @@
 import type { PageContext } from "@contract";
 import { browser } from "./browser";
+import { APP_URL } from "./env";
 
 export type PageReadReason =
   | "restricted"
@@ -16,7 +17,7 @@ export type PageReadResult =
 /** What to do about a tab Orbit holds no grant for. */
 const NEEDS_CLICK = "Click the Orbit icon to read this tab.";
 
-/** Pages Chrome refuses to inject into. Worth naming so the panel can say why. */
+/** Pages Chrome refuses to inject into, and Orbit's own. Worth naming so the panel can say why. */
 function restrictedReason(url: string): string | null {
   if (/^(chrome|edge|about|devtools|view-source):/i.test(url)) {
     return "Orbit can't read browser pages.";
@@ -25,6 +26,8 @@ function restrictedReason(url: string): string | null {
     return "Orbit can't read the Chrome Web Store.";
   }
   if (/^file:/i.test(url)) return "Orbit can't read local files.";
+  // Chrome would allow this one, with no click: the app's address is a standing host permission.
+  if (new URL(url).origin === new URL(APP_URL).origin) return "Orbit doesn't read its own pages.";
   return null;
 }
 

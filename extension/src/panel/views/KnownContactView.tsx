@@ -170,7 +170,7 @@ export function KnownContactView({
       // A Snooze can finish while a note is being typed; that box stays.
       setPanel((open) => (open === "followup" ? "none" : open));
       toast(`Follow-up in ${days} days`, true);
-      onChanged();
+      onChanged({ inPlace: true });
     } catch (error) {
       toast("Couldn't schedule that", false);
       // The reminder was removed in Orbit since, so what is on screen is out of date.

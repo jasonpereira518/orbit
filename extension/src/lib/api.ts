@@ -145,6 +145,12 @@ async function stamped<T>(ask: () => Promise<T>): Promise<Asked<T>> {
   return { ...(await ask()), askedAt };
 }
 
+/**
+ * The names in a list (an event's guests, your connections, a search) stay in the browser. Only
+ * Save on a guest list sends them, and Log the ticked ones.
+ */
+const withoutLists = (page: PageContext): PageContext => ({ ...page, roster: undefined, candidates: undefined });
+
 export function createApi(getToken: TokenGetter) {
   const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
     request<T>(path, { method: "POST", body: JSON.stringify(body) }, getToken, signal);
@@ -165,10 +171,10 @@ export function createApi(getToken: TokenGetter) {
 
     /** `contactId` is who the panel already knows this page to be about, if it does. */
     resolve: (page: PageContext, { contactId, signal }: { contactId?: string; signal?: AbortSignal } = {}) =>
-      stamped(() => post<ResolveResponse>("/resolve", { page, contactId }, signal)),
+      stamped(() => post<ResolveResponse>("/resolve", { page: withoutLists(page), contactId }, signal)),
 
     parseProfile: (page: PageContext, signal?: AbortSignal) =>
-      post<ParseResponse>("/parse", { page }, signal),
+      post<ParseResponse>("/parse", { page: withoutLists(page) }, signal),
 
     saveEventRoster: (page: PageContext, signal?: AbortSignal) =>
       post<EventRosterResponse>("/event-roster", { page }, signal),
@@ -180,10 +186,10 @@ export function createApi(getToken: TokenGetter) {
       post<LogConnectionsResponse>("/log-connections", body, signal),
 
     starters: (body: StartersRequest, signal?: AbortSignal) =>
-      post<StartersResponse>("/starters", body, signal),
+      post<StartersResponse>("/starters", { ...body, page: withoutLists(body.page) }, signal),
 
     saveContact: (body: SaveContactRequest, signal?: AbortSignal) =>
-      stamped(() => post<SaveContactResponse>("/contacts", body, signal)),
+      stamped(() => post<SaveContactResponse>("/contacts", { ...body, page: withoutLists(body.page) }, signal)),
 
     logInteraction: (body: LogInteractionRequest, signal?: AbortSignal) =>
       post<LogInteractionResponse>("/interactions", body, signal),

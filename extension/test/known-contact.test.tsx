@@ -36,6 +36,18 @@ it("Snooze moves the reminder that is due", async () => {
   ]);
 });
 
+it("Snooze says so, and still does once they are no longer due", async () => {
+  const api = overdue([DUE]);
+  const p = await mountPanel({ tab: AMARA, api });
+  api["POST /resolve"] = SERVER["POST /resolve"]; // the server has moved it
+  const answer = p.hold("POST /resolve");
+  await p.click("Snooze");
+  expect(p.text()).toContain("Follow-up in 7 days");
+  await answer();
+  expect(p.text()).not.toContain("You were due to follow up");
+  expect(p.text()).toContain("Follow-up in 7 days");
+});
+
 it("with no reminder on that date, Snooze names none", async () => {
   const p = await mountPanel({ tab: AMARA, api: overdue(["2027-01-20T09:00:00.000Z"]) });
   await p.click("Snooze");
