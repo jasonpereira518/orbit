@@ -3,7 +3,7 @@
  * right after the admin gate and before anything else runs (batch 4 of the action
  * input-validation plan; schemas in `src/lib/admin-action-input.ts`).
  *
- * For all 47 object-taking actions:
+ * For all 49 object-taking actions:
  *   - a well-formed call gets PAST the schema: whatever it answers next (a missing account, a
  *     reason that is too short, an unknown surface, Clerk not configured, an exact success),
  *     it is not the generic input refusal and raises no `invalid-input` report. These run
@@ -228,6 +228,8 @@ const rows: Row[] = [
   { name: "revokeSiteInviteAction", ok: { invitationId: "inv_smoke123", reason: SHORT }, bad: ["invitationId", "../users/x"], str: "reason" },
   { name: "setManagedAiPausedAction", ok: { paused: false, reason: SHORT }, bad: ["paused", "false"], str: "reason" },
   { name: "setWebSearchPausedAction", ok: { paused: false, reason: SHORT }, bad: ["paused", 0], str: "reason" },
+  { name: "setMailModeAction", ok: { id: "receipt", mode: "off" }, bad: ["mode", "sometimes"], str: "id", enumField: "id" },
+  { name: "sendMailSampleAction", ok: { id: "credits", caseId: "80" }, bad: ["caseId", "five"], str: "caseId", enumField: "id" },
   { name: "blockSharedAvatarAction", ok: { slug: "smoke-admin-input", reason: SHORT }, bad: ["slug", 1], str: "slug" },
   { name: "unblockSharedAvatarAction", ok: { slug: "smoke-admin-input", reason: SHORT }, bad: ["reason", false], str: "reason" },
 ];
@@ -242,8 +244,8 @@ async function main() {
   const demoRow = rows.find((r) => r.name === "setWaitlistDemoAction")!;
   demoRow.ok = { enabled: await getWaitlistDemoEnabled({ fresh: true }) };
 
-  console.log("Well-formed input gets past the schema (all 47)");
-  check("the table covers all 47 object-taking actions (46 here plus the upkeep trigger)", rows.length + 1 === 47, rows.length + 1);
+  console.log("Well-formed input gets past the schema (all 49)");
+  check("the table covers all 49 object-taking actions (48 here plus the upkeep trigger)", rows.length + 1 === 49, rows.length + 1);
   for (const r of rows) {
     if (SCHEMA_ONLY.has(r.name)) continue;
     await passesSchema(r.name, call(admin[r.name], r.ok));
@@ -315,6 +317,7 @@ async function main() {
   await refused("bulkDeleteInterestListAction(ids: 1,001)", call(admin.bulkDeleteInterestListAction, { ids: Array(1_001).fill(UUID), reason: "smoke bulk" }));
   await refused("setNavOrderAction(order: 101 entries)", call(admin.setNavOrderAction, { order: Array(101).fill("graph") }));
   await refused("replyToFeedbackAction(thankCredits: a string)", call(admin.replyToFeedbackAction, { id: UUID, body: "x", resolve: false, thankCredits: "50", email: false }));
+  await refused("sendMailSampleAction(an address)", call(admin.sendMailSampleAction, { id: "credits", caseId: "80", to: "someone@example.com" }));
   await refused("setCompAction(not an object)", call(admin.setCompAction, "orbit"));
   await refused("inviteToSiteAction(not an object)", call(admin.inviteToSiteAction, null));
   for (const bad of [{ batchSize: 0 }, { batchSize: 1.5 }, { batchSize: 10_000 }, { batchSize: "100" }, { batchSize: 5, everything: true }]) {

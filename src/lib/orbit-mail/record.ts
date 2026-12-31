@@ -2,10 +2,10 @@
  * What happened to each email Orbit sent, as kept in `orbit_emails`. A row is also the claim
  * on its email: whoever holds it is the only one who may send.
  */
-import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { getDb, isUniqueViolation } from "@/db";
 import { orbitEmails } from "@/db/schema";
-import { MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
+import { MAIL_IDS, MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
 import { readMailToken } from "@/lib/orbit-mail/links";
 
 /** Longer than any run lives, so a claim this old belongs to one that died. */
@@ -198,4 +198,31 @@ export async function noteCameBack(token: string, userId: string, now: Date = ne
     )
     .returning();
   return rows.length > 0;
+}
+
+export type MailCounts = { sent: number; delivered: number; cameBack: number; turnedOff: number; bounced: number };
+
+const COUNTED_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * What became of the emails sent in the last 30 days, each kind on its own. A row counts by when
+ * its email was sent, so each of the other numbers is a part of `sent`.
+ */
+export async function mailCounts(now: Date = new Date()): Promise<Record<MailId, MailCounts>> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      mail: orbitEmails.mail,
+      sent: count(),
+      delivered: count(orbitEmails.deliveredAt),
+      cameBack: count(orbitEmails.cameBackAt),
+      turnedOff: count(orbitEmails.turnedOffAt),
+      bounced: count(orbitEmails.bouncedAt),
+    })
+    .from(orbitEmails)
+    .where(gte(orbitEmails.sentAt, new Date(now.getTime() - COUNTED_MS)))
+    .groupBy(orbitEmails.mail);
+  const found = new Map(rows.map(({ mail, ...counts }) => [mail, counts]));
+  const none: MailCounts = { sent: 0, delivered: 0, cameBack: 0, turnedOff: 0, bounced: 0 };
+  return Object.fromEntries(MAIL_IDS.map((id) => [id, found.get(id) ?? none])) as Record<MailId, MailCounts>;
 }

@@ -25,7 +25,7 @@ import { MAILS, type MailId } from "@/lib/orbit-mail/catalogue";
 import { mailLink } from "@/lib/orbit-mail/links";
 import { getMailModes } from "@/lib/orbit-mail/modes";
 import { claimMail, dropClaim, markFailed, markSent } from "@/lib/orbit-mail/record";
-import { mailSender, resendDeliver, withoutAddresses, type MailDeliver, type MailResult } from "@/lib/orbit-mail/resend";
+import { mailReplyTo, mailSender, resendDeliver, withoutAddresses, type MailDeliver, type MailResult } from "@/lib/orbit-mail/resend";
 import { resolveTimeZone } from "@/lib/reminder-due-bucket";
 import { isHeldByStealth } from "@/lib/site-access";
 
@@ -211,7 +211,7 @@ export function createMailer(
     const message = {
       // Without a sender `resendDeliver` refuses, so the empty one never leaves.
       from: mailSender() ?? "",
-      replyTo: process.env.ORBIT_MAIL_REPLY_TO?.trim() || null,
+      replyTo: mailReplyTo(),
       to,
       subject: built.subject,
       html: built.html,

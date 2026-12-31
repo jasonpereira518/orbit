@@ -22,7 +22,8 @@ import { friendlyError } from "@/lib/errors";
  *
  * Routing all of them through a single component is what makes "confirm, give a reason, get
  * an audit row" impossible to forget when the next action is added — the reason field is not
- * optional here, and the server rejects a short one regardless.
+ * optional here, and the server rejects a short one regardless. The one exception is an action
+ * that keeps no reason: it passes `askReason={false}`, so nobody writes one that is thrown away.
  *
  * `typedConfirmation` is for the irreversible ones. It is not ceremony: the roster is a list
  * of near-identical rows, and the failure this guards against is acting on the account next
@@ -43,6 +44,7 @@ export function ConfirmActionDialog({
   description,
   confirmLabel,
   danger,
+  askReason = true,
   minReason = 4,
   typedConfirmation,
   typedConfirmationHint,
@@ -54,6 +56,8 @@ export function ConfirmActionDialog({
   description: React.ReactNode;
   confirmLabel: string;
   danger?: boolean;
+  /** false: the action records what changed but has nowhere to keep a reason. */
+  askReason?: boolean;
   minReason?: number;
   /** When set, must be typed verbatim (case-insensitively) before the button enables. */
   typedConfirmation?: string;
@@ -72,7 +76,7 @@ export function ConfirmActionDialog({
   // and drops itself if it no longer matches.
   const runRef = useRef(0);
 
-  const reasonOk = reason.trim().length >= minReason;
+  const reasonOk = !askReason || reason.trim().length >= minReason;
   const typedOk =
     !typedConfirmation ||
     typed.trim().toLowerCase() === typedConfirmation.trim().toLowerCase();
@@ -131,18 +135,20 @@ export function ConfirmActionDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium">Reason</span>
-            <Textarea
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              rows={2}
-              placeholder="What prompted this? Goes in the audit log."
-              className="text-sm"
-              disabled={pending}
-            />
-          </label>
+        <div className="space-y-3 empty:hidden">
+          {askReason && (
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium">Reason</span>
+              <Textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                rows={2}
+                placeholder="What prompted this? Goes in the audit log."
+                className="text-sm"
+                disabled={pending}
+              />
+            </label>
+          )}
 
           {typedConfirmation && (
             <label className="block space-y-1.5">

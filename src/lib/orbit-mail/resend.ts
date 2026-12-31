@@ -55,6 +55,11 @@ export function mailSender(): string | null {
   return configured.includes("<") ? configured : `Orbit <${configured}>`;
 }
 
+/** Where replies go, or null to leave them to the sender's own address. */
+export function mailReplyTo(): string | null {
+  return process.env.ORBIT_MAIL_REPLY_TO?.trim() || null;
+}
+
 /**
  * Whether Orbit can send at all. Check it before starting a run: without it every email in the
  * run is claimed, refused and logged as a failure.

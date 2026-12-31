@@ -17,8 +17,9 @@ import { addressBlocked, addressHashes, blockAddress } from "../src/lib/orbit-ma
 import type { MailId } from "../src/lib/orbit-mail/catalogue";
 import { MAIL_OPEN_COOKIE, mailLink } from "../src/lib/orbit-mail/links";
 import { getMailModes, setMailMode } from "../src/lib/orbit-mail/modes";
-import { claimMail, dropClaim, markFailed, noteCameBack, noteDelivery } from "../src/lib/orbit-mail/record";
+import { claimMail, dropClaim, mailCounts, markFailed, noteCameBack, noteDelivery } from "../src/lib/orbit-mail/record";
 import type { MailDeliver, MailMessage, MailResult } from "../src/lib/orbit-mail/resend";
+import { sendSampleToSelf } from "../src/lib/orbit-mail/sample-send";
 import { createMailer, type BuiltMail, type MailJob, type MailReport } from "../src/lib/orbit-mail/send";
 import { runRetentionSweeps } from "../src/lib/retention";
 import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
@@ -43,9 +44,10 @@ const t = Object.assign(base, {
 const A = fakeUserId("orbit-mail-a");
 const B = fakeUserId("orbit-mail-b");
 const ADMIN = fakeUserId("orbit-mail-admin");
+const NO_EMAIL = fakeUserId("orbit-mail-no-email");
 const HASH = "smoke-orbit-mail-h1";
 const now = new Date();
-const BLOCKED = ["maya@example.com", "noa@example.com", "a@x.test"];
+const BLOCKED = ["maya@example.com", "noa@example.com", "a@x.test", "admin@x.test"];
 const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
 const row = (userId: string, occasion: string, createdAt: Date) =>
@@ -88,7 +90,7 @@ async function cleanup() {
   await db.delete(mailBlockedAddresses).where(inArray(mailBlockedAddresses.addressHash, BLOCKED.flatMap(addressHashes)));
   await db.delete(adminAuditLog).where(eq(adminAuditLog.adminUserId, ADMIN));
   await db.delete(errorEvents).where(inArray(errorEvents.userId, [A, B]));
-  await purgeUsers(db, [A, B]);
+  await purgeUsers(db, [A, B, ADMIN, NO_EMAIL]);
 }
 
 async function oneAnOccasionAndOneADay() {
@@ -777,6 +779,63 @@ async function pace() {
   await clearMail();
 }
 
+/** What the admin's page counts: emails by when they were sent, in the last 30 days. */
+async function counted() {
+  const db = await getDb();
+  const noon = at("12:00");
+  const before = (days: number) => new Date(noon.getTime() - days * 24 * 60 * 60 * 1000);
+  const sent = (occasion: string, sentAt: Date, more: Partial<typeof orbitEmails.$inferInsert> = {}) =>
+    ({ ...row(A, occasion, sentAt), status: "sent" as const, sentAt, ...more });
+  const counts = { sent: 0, delivered: 0, cameBack: 0, turnedOff: 0, bounced: 0 };
+  await db.insert(orbitEmails).values([
+    sent("back", before(1), { deliveredAt: before(1), cameBackAt: before(1) }),
+    // First tried 31 days ago, but it went out 29 days ago, and that is what counts.
+    sent("off", before(29), { createdAt: before(31), deliveredAt: before(29), turnedOffAt: before(28) }),
+    sent("bounced", before(2), { bouncedAt: before(2) }),
+    // Reported on inside the 30 days, but sent before them.
+    sent("too old", before(31), { deliveredAt: before(1), cameBackAt: before(1), turnedOffAt: before(1), bouncedAt: before(1) }),
+    { ...row(A, "refused", before(1)), status: "refused" },
+    { ...row(A, "in hand", before(1)), status: "sending" },
+    { ...sent("monday", before(3)), mail: "radar_monday", mailGroup: 1 },
+  ]);
+  const found = await mailCounts(noon);
+  t.eq(JSON.stringify(found.credits), JSON.stringify({ sent: 3, delivered: 2, cameBack: 1, turnedOff: 1, bounced: 1 }), "the last 30 days, by when each was sent");
+  t.eq(JSON.stringify(found.radar_monday), JSON.stringify({ ...counts, sent: 1 }), "each email on its own");
+  t.eq(JSON.stringify(found.welcome), JSON.stringify(counts), "zeros for an email with no rows");
+  await clearMail();
+}
+
+/** "Send me this one" on the admin's page: a sample goes to whoever pressed it, and nowhere else. */
+async function samples() {
+  const { delivered, deliver } = fakeResend();
+  await ensureUserSettings(ADMIN);
+  await set(ADMIN, { email: " admin@x.test " });
+  const first = await sendSampleToSelf(ADMIN, "credits", "80", deliver);
+  t.check("a sample goes to the owner's own address", first.ok && delivered.at(-1)!.to === "admin@x.test");
+  t.check("and is not in the record", (await mailRows(ADMIN)).length === 0);
+  t.check("it says what the real one says", delivered[0].subject === "You’ve used 80% of this month’s AI credits" && delivered[0].html.includes("AI credits"));
+  t.check("it can't turn the owner's own emails off", delivered[0].turnOffUrl === null && !delivered[0].html.includes("unsubscribe"));
+  await sendSampleToSelf(ADMIN, "credits", "80", deliver);
+  t.check("pressing twice sends twice", delivered.length === 2 && delivered[0].key !== delivered[1].key);
+
+  t.check("an email nobody has built has no sample", !(await sendSampleToSelf(ADMIN, "welcome", "80", deliver)).ok);
+  await ensureUserSettings(NO_EMAIL);
+  t.check("no address on file: says so", !(await sendSampleToSelf(NO_EMAIL, "credits", "80", deliver)).ok);
+  t.check("so does an account with no settings", !(await sendSampleToSelf(fakeUserId("orbit-mail-nobody"), "credits", "80", deliver)).ok);
+  await blockAddress("admin@x.test", "bounced");
+  const blocked = await sendSampleToSelf(ADMIN, "credits", "80", deliver);
+  t.check("a blocked address: says so", !blocked.ok && /bounced/.test(blocked.error), JSON.stringify(blocked));
+  t.check("and nothing is tried", delivered.length === 2);
+  const db = await getDb();
+  await db.delete(mailBlockedAddresses).where(inArray(mailBlockedAddresses.addressHash, addressHashes("admin@x.test")));
+
+  const no: MailResult = { ok: false, error: "The o.test domain is not verified", refused: true };
+  const refused = await sendSampleToSelf(ADMIN, "credits", "80", fakeResend(no).deliver);
+  t.check("Resend's own reason is shown when it refuses", !refused.ok && refused.error.includes("The o.test domain is not verified"), JSON.stringify(refused));
+  const lost = await sendSampleToSelf(ADMIN, "credits", "80", fakeResend(LOST).deliver);
+  t.check("no answer is not called a no", !lost.ok && /may still arrive/.test(lost.error), JSON.stringify(lost));
+}
+
 async function theDoor() {
   const before = await savedModes();
   await set(B, { email: "b@x.test", radarMomentEmailEnabled: 1 });
@@ -808,6 +867,8 @@ run(async () => {
   await cameBack();
   await heartbeatCounts();
   await theDoor();
+  await counted();
+  await samples();
   await cleanup();
   t.done("orbit mail smoke");
 });

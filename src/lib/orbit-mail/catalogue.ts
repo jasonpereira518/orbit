@@ -230,3 +230,26 @@ export const MAILS: Record<MailId, MailSpec> = {
 };
 
 export const MAIL_IDS: readonly MailId[] = Object.keys(MAILS) as MailId[];
+
+/**
+ * The ways each live email can be previewed, as the picker names them. What they say is in
+ * `samples.ts`. The names are here because the check on what the browser sends reads them too,
+ * and that must not load the database.
+ */
+export const MAIL_CASES: Partial<Record<MailId, readonly { id: string; label: string }[]>> = {
+  credits: [
+    { id: "80", label: "80% used" },
+    { id: "100", label: "All used" },
+    { id: "pack", label: "On pack credits" },
+  ],
+  radar_monday: [
+    { id: "five", label: "Five people and an event" },
+    { id: "one", label: "One row" },
+    { id: "long_name", label: "A very long name" },
+    { id: "events", label: "Only events" },
+  ],
+  radar_same_day: [
+    { id: "one", label: "One" },
+    { id: "two", label: "Two" },
+  ],
+};
