@@ -3,6 +3,7 @@
  * the results page. No DB, no AI — everything here is unit-checkable.
  */
 import { atLocalNoon } from "@/lib/interaction-date";
+import { nameKey } from "@/lib/names/key";
 import { listSummary, stripMarkdown } from "@/lib/plain-text";
 import type { CaptureSourceKind, NoteBatchResult, ReminderDateBasis } from "@/db/schema";
 import type { MentionMatchedBy } from "@/lib/mention-resolution";
@@ -447,6 +448,22 @@ export function ownedTitles<T extends { title: string }>(drafts: readonly T[], d
 
 /** Mirrors `MAX_ACTION_ITEMS_PER_INTERACTION` in src/lib/action-items.ts, which reaches @/db and cannot be imported here. */
 const PLAN_MAX_ACTION_ITEMS = 10;
+
+/** "Priya" names "Priya Raman", and the other way round; case, accents and spacing don't matter. */
+export function sameName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const [x, y] = [nameKey(a), nameKey(b)];
+  return Boolean(x && y) && (x === y || x.startsWith(`${y} `) || y.startsWith(`${x} `));
+}
+
+/**
+ * Which of `people` a name in the notes can mean, by index: whoever is called exactly that, else
+ * whoever it is short for. More than one is for the caller to leave alone, never to guess.
+ */
+export function whoIsNamed(people: readonly (string | null | undefined)[], name: string | null | undefined): number[] {
+  const fits = people.flatMap((p, i) => (sameName(p, name) ? [i] : []));
+  const exact = fits.filter((i) => nameKey(people[i]) === nameKey(name));
+  return exact.length ? exact : fits;
+}
 
 export function planNameKey(name: string | null | undefined): string | null {
   return name?.trim().toLowerCase() || null;

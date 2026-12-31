@@ -85,7 +85,7 @@ export async function produceInternalSignals(userId: string, now: Date, tz: Prom
        ORDER BY contact_id, interaction_date ASC
     `),
     // Events the user attended or will attend, with the contacts linked to their rosters.
-    tz.then((zone) => db.execute(sql`
+    tz.then(async (zone) => db.execute(sql`
       SELECT e.id, a.contact_id, e.title, e.starts_at, COALESCE(${dayOnlyEventEnd(zone)}, e.ends_at) AS ends_at
         FROM events e
         JOIN event_attendees a ON a.event_id = e.id AND a.user_id = e.user_id

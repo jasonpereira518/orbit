@@ -31,6 +31,25 @@ assert(
   trimBoundaryOverlap("punctuation at end.", "end is here") === "is here",
   "ignores punctuation during overlap comparison"
 );
+for (const [said, then] of [
+  ["I talked to Dana.", "Dana said yes."],
+  ["Who owns pricing?", "Pricing is with Omar."],
+  ["Loop in Omar Haddad.", "Omar Haddad signs these."],
+  ["We sold 40.", "40 is a lot."],
+] as const) {
+  assert(trimBoundaryOverlap(said, then) === then, `a new sentence keeps its opening words: "${said}" "${then}"`);
+}
+assert(
+  trimBoundaryOverlap("So that is the plan.", "That is the plan for March.") === "for March.",
+  "a longer run said twice is still an overlap"
+);
+assert(
+  groupSegmentsIntoParagraphs([
+    { seq: 0, startMs: 0, endMs: 2000, speaker: "you", text: "I talked to Dana." },
+    { seq: 1, startMs: 2100, endMs: 4000, speaker: "you", text: "Dana said yes." },
+  ])[0]?.text === "I talked to Dana. Dana said yes.",
+  "the paragraph still says who said yes"
+);
 
 console.log("\ndeduplicateSegments");
 const rawSegments = [
