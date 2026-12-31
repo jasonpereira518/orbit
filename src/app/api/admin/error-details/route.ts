@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireAdminUserId } from "@/lib/admin";
 import { reportError } from "@/lib/report-error";
 import { isViewingAsUser } from "@/lib/surface-visibility";
+import { isErrorCode } from "@/lib/user-errors/hook";
 import { errorDetails } from "@/lib/user-errors/read";
 
 // No maxDuration on purpose: each distinct value is another Vercel function, and Hobby is capped.
@@ -18,8 +19,6 @@ export const runtime = "nodejs";
  */
 
 const PRIVATE = { "Cache-Control": "private, no-store" };
-/** A code of Orbit's own, or a digest of Next's: the shape `/api/p/v` takes them in. */
-const ERROR_CODE = /^[\w-]{1,64}$/;
 
 async function adminAsThemselves(): Promise<string | null> {
   try {
@@ -34,9 +33,9 @@ export async function GET(request: NextRequest) {
   const viewer = await adminAsThemselves();
   if (!viewer) return new NextResponse("Not found", { status: 404, headers: PRIVATE });
 
-  const code = request.nextUrl.searchParams.get("code") ?? "";
+  const code = request.nextUrl.searchParams.get("code");
   try {
-    const details = ERROR_CODE.test(code) ? await errorDetails(code, viewer) : null;
+    const details = isErrorCode(code) ? await errorDetails(code, viewer) : null;
     return NextResponse.json(details ? { found: true, details } : { found: false }, { headers: PRIVATE });
   } catch (err) {
     // Without `words`, so it isn't saved: an admin looking at errors must not make one.

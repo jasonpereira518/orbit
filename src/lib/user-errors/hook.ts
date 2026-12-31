@@ -19,6 +19,9 @@ export type ErrorToSave = {
   fixable: boolean;
 };
 
+/** The shape of a code: Orbit's own, or a digest of Next's. */
+export const isErrorCode = (value: unknown): value is string => typeof value === "string" && /^[\w-]{1,64}$/.test(value);
+
 type Saver = (e: ErrorToSave) => void;
 
 const KEY = Symbol.for("orbit.user-errors");

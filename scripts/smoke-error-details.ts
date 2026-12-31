@@ -13,7 +13,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { like, sql } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { getDb } from "../src/db";
 import { userErrors, userSettings } from "../src/db/schema";
@@ -205,6 +205,17 @@ async function whichRow() {
   await db.insert(userErrors).values(row(ADMIN, "shared", 5 * HOUR, { codes: [code], cause: "Error: the admin's" }));
   details = await detailsOf(code);
   t.check("the admin's own comes before it", details?.cause === "Error: the admin's" && details.times === 2 && details.yours === 1, JSON.stringify(details));
+
+  // A read moves an uncaught error to its reader, whose new row copies the time of nobody's.
+  const read = `read-${tag}`;
+  const at = new Date(Date.now() - HOUR);
+  const [nobodys, theirs] = [row(NOBODY, "tie", HOUR, { page: null, words: null }), row(A, "tie", HOUR)].map((r) => ({ ...r, codes: [read], createdAt: at, lastAt: at }));
+  for (const [order, rows] of [["first", [nobodys, theirs]], ["last", [theirs, nobodys]]] as const) {
+    await db.delete(userErrors).where(eq(userErrors.problem, `${PREFIX}:tie`));
+    for (const one of rows) await db.insert(userErrors).values(one);
+    details = await detailsOf(read);
+    t.check(`of two at the same time the one with an account speaks for it, with nobody's saved ${order}`, details?.page === theirs.page && details?.words === theirs.words, JSON.stringify(details));
+  }
 }
 
 async function notThere() {

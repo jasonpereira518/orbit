@@ -22,6 +22,7 @@ import { recordsHere } from "@/lib/records-here";
 import { eventSchemas, isClientEvent } from "@/lib/product-event-schemas";
 import { eventId } from "@/lib/product-event-ids";
 import { trackNow } from "@/lib/product-events";
+import { isErrorCode } from "@/lib/user-errors/hook";
 import { saveErrorRead } from "@/lib/user-errors/save";
 
 export const dynamic = "force-dynamic";
@@ -203,14 +204,12 @@ const resolveUserId = async (request: Request) => (await resolveSender(request))
 
 /** The browser can be faster than the save, which comes after an answer has gone out. */
 const SECOND_LOOK_MS = 2_000;
-/** A code of Orbit's own, or a digest of Next's. */
-const ERROR_CODE = /^[\w-]{1,64}$/;
 const isTextUpTo = (max: number, value: unknown): value is string => typeof value === "string" && value.length <= max;
 
 /** A person read the error with this code. Resolves before any of it is looked up. */
 async function noteErrorRead(request: Request, body: { code?: unknown; words?: unknown; path?: unknown }): Promise<void> {
   const { code, words, path } = body;
-  if (!isTextUpTo(64, code) || !ERROR_CODE.test(code)) return;
+  if (!isErrorCode(code)) return;
   if (!isTextUpTo(2_000, words) || !isTextUpTo(2_000, path) || !path.startsWith("/")) return;
   if (isBotUserAgent(request.headers.get("user-agent") ?? "")) return;
   const { userId, impersonated } = await resolveSender(request);

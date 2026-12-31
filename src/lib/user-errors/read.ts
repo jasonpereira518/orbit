@@ -26,8 +26,9 @@ export type ErrorDetails = {
 
 /**
  * What is behind the error with this code. Several rows can have it, since Next makes the same code
- * for the same error: then the viewer's own speaks for it, or else the newest. The numbers are of
- * every row with the same problem. Null when the last 30 days have no such code.
+ * for the same error: then the viewer's own speaks for it, or else the newest. Of two at the same
+ * time it is the one with an account, as nobody's has no page or words. The numbers are of every
+ * row with the same problem. Null when the last 30 days have no such code.
  */
 export async function errorDetails(code: string, viewer: string): Promise<ErrorDetails | null> {
   const db = await getDb();
@@ -43,7 +44,7 @@ export async function errorDetails(code: string, viewer: string): Promise<ErrorD
     })
     .from(userErrors)
     .where(and(recent, sql`${code} = ANY(${userErrors.codes})`))
-    .orderBy(desc(sql`${userErrors.userId} = ${viewer}`), desc(userErrors.lastAt))
+    .orderBy(desc(sql`${userErrors.userId} = ${viewer}`), desc(userErrors.lastAt), desc(userErrors.userId))
     .limit(1);
   if (!row) return null;
 
