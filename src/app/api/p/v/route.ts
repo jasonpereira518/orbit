@@ -183,7 +183,7 @@ function geoFrom(headers: Headers) {
 }
 
 /**
- * Who sent this beacon, or null. Demo mode has no Clerk, so `auth()` yields nothing and every
+ * Who sent this beacon, or `NOBODY`. Demo mode has no Clerk, so `auth()` yields nothing and every
  * local page view would record as anonymous — which makes the per-account breakdown impossible
  * to see while developing it. `requireUserId()` is the wrong tool: it throws when signed out
  * and bootstraps a user row on the way, and a fire-and-forget beacon must do neither.

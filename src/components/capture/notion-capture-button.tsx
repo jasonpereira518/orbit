@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 
@@ -138,7 +139,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
           else jobIds.push(res.value.jobId);
         } catch (err) {
           const why = friendlyError(err, "couldn’t be read");
-          failures.push({ error: `${page.title}: ${why}`, record: why });
+          failures.push({ error: `${page.title}: ${why}`, ref: takeRef(why), record: why });
         }
       }
     };

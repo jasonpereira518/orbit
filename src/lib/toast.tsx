@@ -328,9 +328,10 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       // newer failure.
       const { phase } = before.card.view();
       if ((isBusy(phase) || phase === "sent") && !problem.retry && !problem.fix) return id;
-      // A parent may show the words its child already showed, without the code.
+      // A parent may show the words its child already showed, without the code or what to save.
       if (problem.ref === undefined && !card.problem.ref) {
-        card = createErrorCard({ ...problem, ref: before.card.problem.ref });
+        const { ref, record } = before.card.problem;
+        card = createErrorCard({ ...problem, ref, record: problem.record ?? record });
       }
     }
     callOff(id);
@@ -357,7 +358,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
     // "That didn’t send" is about the report, not about what went wrong.
     const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
-    const { words, detail: own, ref, fix, report } = card.problem;
+    const { words, record, detail: own, ref, fix, report } = card.problem;
     // Orbit's own fix is a page to go to, which the bell can still offer after a reload.
     const link = button?.kind === "fix" && button.href ? button : null;
     const canTell = button !== null && report !== false && isFeedbackAvailable();
@@ -374,7 +375,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       onAction: fix
         ? () => fix.onPress()
         : canTell && !link
-          ? () => void tellFromBell({ words, detail: own, ref })
+          ? () => void tellFromBell({ words, record, detail: own, ref })
           : undefined,
     };
   };
@@ -487,6 +488,8 @@ type Save = {
   key?: string;
   icon?: ReactNode;
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Put back what `attempt` showed before it was saved. Not called once a newer save has taken over. */
   onFailure?: () => void;
 };
@@ -540,7 +543,7 @@ export function endReminderSaves(ids: Reminders) {
  * would write old values over new ones, and one still running says and undoes nothing if it fails.
  */
 async function trySave<T>(
-  { key, icon, failure, onFailure }: Save,
+  { key, icon, failure, record, onFailure }: Save,
   attempt: (mayRepeat: () => boolean) => Promise<T>,
   /** Given what Try again came back with. */
   afterRetry?: (value: T) => void
@@ -573,7 +576,12 @@ async function trySave<T>(
         const value = await run();
         afterRetry?.(value);
       };
-      save.card = toast.error(friendlyError(err, failure), { icon, retry: again ? retry : undefined });
+      const words = friendlyError(err, failure);
+      save.card = toast.error(words, {
+        icon,
+        record: words === failure ? record : undefined,
+        retry: again ? retry : undefined,
+      });
     }
     return null;
   }
@@ -593,6 +601,8 @@ export async function runEdit(opts: {
   save: () => Promise<void>;
   /** Shown if `save` throws, as the fallback for `friendlyError`. */
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Put back what `save` showed before it was saved. */
   onFailure?: () => void;
 }): Promise<boolean> {
@@ -642,6 +652,8 @@ export async function runToastAction<T>(opts: {
   success: string | ((result: T) => string);
   /** Shown if `run` throws — passed to `friendlyError` as the fallback. */
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Re-read whatever the action changed. Called after the action and after an Undo. */
   refresh?: () => unknown;
   /** Return the inverse for this result, or nothing to offer no Undo. */
@@ -662,7 +674,7 @@ export async function runToastAction<T>(opts: {
   /** Called when Try again works. By then the caller has long been told that it failed. */
   afterRetry?: (result: T) => void;
 }): Promise<T | undefined> {
-  const { offline, failure } = opts;
+  const { offline, failure, record } = opts;
   const queue = () => {
     if (!offline || !queueOfflineAction(offline)) return false;
     // No Undo: the change has not happened yet, and there is nothing to invert.
@@ -690,8 +702,8 @@ export async function runToastAction<T>(opts: {
   if (opts.replaces) endReminderSaves(opts.replaces);
   // Only reminders can be queued, hence the bell.
   const save = offline
-    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure }
-    : { failure };
+    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure, record }
+    : { failure, record };
   const done = await trySave(save, attempt, (again) => {
     if (!again) return;
     void announce(again.result, opts);

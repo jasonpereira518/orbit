@@ -393,6 +393,29 @@ async function whatWasRead(db: Db) {
   t.check("read by someone signed out, it stays nobody's and is marked", found && (await summary()) === "nobody 2 read" && row.page === PAGE && row.words === "This page didn’t load", JSON.stringify(row));
   await clearRows(db);
 
+  // Next makes the code from the message and the stack, so two pages can share one.
+  const elsewhere = `/${PREFIX}/[id]`;
+  const onTwoPages = async () => {
+    const [first, then] = [new Date(Date.now() - 120_000), new Date(Date.now() - 60_000)];
+    await saveUserError(toSave(null, "517068523", { place: `render:${elsewhere}`, words: null }), first);
+    await saveUserError(toSave(null, "517068523", { place: `action:/${PREFIX}`, words: null }), then);
+  };
+  /** Where the errors that were read happened. */
+  const placesRead = async () => (await savedRows(db)).filter((r) => r.seen).map((r) => r.place).sort().join();
+  await onTwoPages();
+  await read(A, "517068523", { page: elsewhere });
+  t.check("of two with one code, the one from this page is read", (await placesRead()) === `render:${elsewhere}`, await placesRead());
+  await read(A, "517068523", { page: elsewhere });
+  t.check("…and again after a reload", (await summary()) === "A 1 read,nobody 1", await summary());
+  await read(A, "517068523", { page: `/${PREFIX}` });
+  rows = await savedRows(db);
+  t.check("the other one is read on its own page", rows.length === 2 && rows.every((r) => r.userId === A && r.place.endsWith(`:${r.page}`)), JSON.stringify(rows));
+  await clearRows(db);
+  await onTwoPages();
+  await read(A, "517068523", { page: "/unknown" });
+  t.check("when neither is from this page, it is the last one", (await placesRead()) === `action:/${PREFIX}`, await placesRead());
+  await clearRows(db);
+
   await saveUserError(toSave(A, "code-1"));
   t.check("another person's error isn't found", !(await read(B, "code-1")) && !(await read(null, "code-1")));
   t.check("…and stays as it was", (await summary()) === "A 1" && (await savedRows(db))[0].page === null, await summary());

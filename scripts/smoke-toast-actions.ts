@@ -195,6 +195,16 @@ async function tryingAgain() {
   await runToastAction({ run: async () => { throw refused(); }, success: "Created", failure: "Couldn’t create that — try again?" });
   check("gets Tell Jason, never Try again", view()?.button?.kind === "tell", view());
 
+  console.log("words with a name in them");
+  reset();
+  const named = { failure: "Couldn’t save Ada", record: "Couldn’t save a contact" };
+  await runToastAction({ run: async () => { throw refused(); }, success: "Saved", ...named });
+  check("an action passes on what to save of them", cardOf()?.problem.record === "Couldn’t save a contact", cardOf()?.problem);
+  await runEdit({ key: "contact:1:named", save: async () => { throw refused(); }, ...named });
+  check("…and so does an edit", cardOf()?.problem.record === "Couldn’t save a contact", cardOf()?.problem);
+  await runEdit({ key: "contact:1:named", save: async () => { throw new UserFacingError("That name is taken"); }, ...named });
+  check("…unless it failed in other words", cardOf()?.problem.words === "That name is taken" && cardOf()?.problem.record === undefined, cardOf()?.problem);
+
   console.log("an edit");
   reset();
   let rolledBack = 0;

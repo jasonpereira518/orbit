@@ -35,6 +35,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -166,7 +167,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
           else jobIds.push(res.value.jobId);
         } catch (err) {
           const why = friendlyError(err, "couldn’t be read");
-          failures.push({ error: `${note.title}: ${why}`, record: why });
+          failures.push({ error: `${note.title}: ${why}`, ref: takeRef(why), record: why });
         }
       }
     };

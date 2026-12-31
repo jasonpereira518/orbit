@@ -72,8 +72,9 @@ export async function saveErrorRead(read: {
         WITH found AS (
           SELECT * FROM user_errors
           WHERE user_id IN ('', ${reader}::text) AND ${code}::text = ANY(codes) AND last_at > now() - interval '1 day'
-          -- Their own before nobody's, or a reload of the page would move another.
-          ORDER BY day DESC, user_id DESC
+          -- Two pages can share a code, and an uncaught error's place names its page. Then their
+          -- own before nobody's, or a reload of the page would move another.
+          ORDER BY day DESC, (split_part(place, ':', 2) = ${page}::text) DESC, user_id DESC, last_at DESC
           LIMIT 1
           FOR UPDATE
         ), marked AS (

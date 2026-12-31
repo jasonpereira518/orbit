@@ -30,7 +30,11 @@
  *     shows the generic line instead, and "Connect Google or Outlook in Settings" is lost.
  *   - An error with something put into its words (`Couldn’t send to ${name}`) has a `record`, the
  *     same words without it. The words are saved for Jason, and a name in no quotes can't be told
- *     from any other word. Only a count, a size or a limit needs none.
+ *     from any other word. Only a count, a size or a limit needs none. The same goes for the
+ *     `failure` given to `runEdit` and `runToastAction`.
+ *   - `friendlyError` holds a thrown error's code under the words it returns. Inside other words
+ *     (`${file.name}: ${why}`) the code has to be passed on: `ref: takeRef(why)`. And where errors
+ *     are shown without a card, `plainErrorRead` is told of a thrown one too.
  *
  * And nothing technical in the words. A code, "server" or a setting's name means nothing to
  * the person reading it, so these three also cover the `error:` and `message:` strings the
@@ -379,16 +383,44 @@ function isHarmless(node: ts.Expression, isKnown: (node: ts.Expression) => boole
 const hasRecord = (node: ts.Node) =>
   ts.isObjectLiteralExpression(node) && node.properties.some((p) => p.name?.getText() === "record");
 
+/** What an object literal has under this name. */
+function property(node: ts.Node, name: string): ts.Node | undefined {
+  if (!ts.isObjectLiteralExpression(node)) return undefined;
+  const found = node.properties.find((p) => p.name?.getText() === name);
+  return found && ts.isPropertyAssignment(found) ? found.initializer : found?.name;
+}
+
 const parse = (file: string, src: string) =>
   ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 
 let returnedStrings = 0;
+/** The `failure` of a `runEdit` or `runToastAction`. */
+let failuresRead = 0;
 
 /** The plain-words rules over every shape a toast, a `UserFacingError` or an action can take. */
 function checkPlainWords(file: string, src: string) {
   const tree = parse(file, src);
   const fromAction = /^src\/actions\/(?!admin)(?!.*\.test\.ts$)/.test(slashed(file));
   const coded = IMPORTS_CODED_ACTION.test(src);
+  const tellsOfPlainErrors = src.includes('from "@/lib/plain-error"');
+  const complain = (placed: ts.Node, what: string) => {
+    const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
+    problems.add(`${file}:${at}  ${what}`);
+  };
+  /** An error's words, where nothing says how to save them without what is put into them. */
+  const checkInserted = (words: ts.Node, placed: ts.Node) => {
+    const inserted: ts.Expression[] = [];
+    stringsIn(words, new Set(), inserted);
+    const isNumber = (value: ts.Expression) => {
+      const known = `${slashed(file)} ${value.getText()}`;
+      if (ONLY_A_NUMBER.has(known)) allowed.add(known);
+      return ONLY_A_NUMBER.has(known);
+    };
+    for (const value of inserted.filter((v) => !isHarmless(v, isNumber))) {
+      complain(placed, `[the words are saved with this in them — pass a record]  ${value.getText().slice(0, 80)}`);
+    }
+  };
+  const isThrown = (node: ts.Node) => ts.isCallExpression(node) && node.expression.getText() === "friendlyError";
   const check = (node: ts.Node, label: string, placed: ts.Node = node): number => {
     const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
     const texts = stringsIn(node).filter(isMessage);
@@ -407,17 +439,17 @@ function checkPlainWords(file: string, src: string) {
         problems.add(`${file}:${at}  [the feedback panel offers Tell Jason — pass report: false]`);
       }
       if (/^toast\.(error|failure)$/.test(callee) && node.arguments[0] && !node.arguments.some(hasRecord)) {
-        const inserted: ts.Expression[] = [];
-        stringsIn(node.arguments[0], new Set(), inserted);
-        const isNumber = (value: ts.Expression) => {
-          const known = `${slashed(file)} ${value.getText()}`;
-          if (ONLY_A_NUMBER.has(known)) allowed.add(known);
-          return ONLY_A_NUMBER.has(known);
-        };
-        for (const value of inserted.filter((v) => !isHarmless(v, isNumber))) {
-          const at = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-          problems.add(`${file}:${at}  [the words are saved with this in them — pass a record]  ${value.getText().slice(0, 80)}`);
+        checkInserted(node.arguments[0], node);
+      }
+      if (/^(runEdit|runToastAction)$/.test(callee) && node.arguments[0] && !hasRecord(node.arguments[0])) {
+        const failure = property(node.arguments[0], "failure");
+        if (failure) {
+          failuresRead++;
+          checkInserted(failure, failure);
         }
+      }
+      if (tellsOfPlainErrors && /^set[A-Z]\w*$/.test(callee) && node.arguments[0] && isThrown(node.arguments[0])) {
+        complain(node, "[the server isn’t told that this was read — use plainErrorRead]");
       }
       if (coded && callee === "toast.error" && node.arguments[0]) {
         for (const words of resultWords(node.arguments[0])) {
@@ -433,6 +465,13 @@ function checkPlainWords(file: string, src: string) {
       // The words an action shows when it catches something: they become its `error`.
       if (fromAction && /^(actionFailure|reportedFailure)$/.test(callee) && node.arguments[1]) {
         returnedStrings += check(node.arguments[1], " (returned)");
+      }
+    }
+    const words = property(node, "error");
+    if (words && ts.isTemplateExpression(words) && !property(node, "ref")) {
+      const parts = words.templateSpans.map((span) => span.expression);
+      if (parts.some((part) => isThrown(part) || (ts.isIdentifier(part) && declared(part).some(isThrown)))) {
+        complain(node, "[the code of a thrown error is dropped — pass ref: takeRef(…)]");
       }
     }
     // Words kept in a constant are shown by files that only import it.
@@ -677,6 +716,9 @@ if (toastCalls < 250) {
 if (returnedStrings < 150) {
   // A guard on the guard: the tree reader finding nothing would pass every action.
   throw new Error(`only ${returnedStrings} strings read from the actions — has their shape changed?`);
+}
+if (failuresRead < 25) {
+  throw new Error(`only ${failuresRead} failures read from runEdit and runToastAction — has their shape changed?`);
 }
 // A guard on the guard: an entry nothing uses any more would let the next dropped code through.
 for (const [list, name] of [[NEVER_CODED, "NEVER_CODED"], [ONLY_A_NUMBER, "ONLY_A_NUMBER"]] as const) {

@@ -18,6 +18,7 @@ import { queueDriveCapture } from "@/actions/capture-drive";
 import { checkDriveReadiness } from "@/actions/drive";
 import { startGmailOAuth } from "@/actions/gmail";
 import { Button } from "@/components/ui/button";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { openDrivePicker, requestPickerToken, warmDrivePicker } from "@/lib/imports/google-picker";
@@ -120,7 +121,7 @@ export function DriveCaptureButton({
             else jobIds.push(res.value.jobId);
           } catch (err) {
             const why = friendlyError(err, "couldn’t be read");
-            failures.push({ error: `${file.name}: ${why}`, record: why });
+            failures.push({ error: `${file.name}: ${why}`, ref: takeRef(why), record: why });
           }
           done += 1;
           setProgress({ done, total: picked.length });

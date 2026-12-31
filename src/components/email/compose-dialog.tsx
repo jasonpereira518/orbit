@@ -597,7 +597,9 @@ export function ComposeDialog({
         const restore = finish(channel, sent);
         offerUndo(n ? `Marked as sent — ${n} ${n === 1 ? "reminder" : "reminders"} closed` : "Marked as sent", snapshot, restore);
       } catch (err) {
-        setProblem(friendlyError(err, "Couldn’t mark that as sent — try again?"));
+        const words = friendlyError(err, "Couldn’t mark that as sent — try again?");
+        setProblem(words);
+        plainErrorRead({ error: words });
       }
     });
   }

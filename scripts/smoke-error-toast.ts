@@ -306,6 +306,11 @@ async function sameWords() {
   toast.failure({ error: "Couldn’t save that", ref: "K7QM2F4X" });
   toast.error("Couldn’t save that");
   check("keeps the one the card had", ref() === "K7QM2F4X" && onScreen.length === 1, ref());
+  toast.failure({ error: "Couldn’t read Ada.pdf", ref: "K7QM2F4X", record: "Couldn’t read that file" });
+  toast.error("Couldn’t read Ada.pdf");
+  check("…and the words to tell the server", ref() === "K7QM2F4X" && card().problem.record === "Couldn’t read that file", card().problem);
+  reset();
+  toast.failure({ error: "Couldn’t save that", ref: "K7QM2F4X" });
   toast.error("Couldn’t save that", { ref: "B3D8H2N6" });
   check("…unless it brings its own", ref() === "B3D8H2N6", ref());
   toast.failure({ error: "Couldn’t save that", ref: null });
@@ -577,7 +582,7 @@ async function tellingFromTheBell() {
     sentBodies.push(JSON.parse(init.body));
     return new Response("{}", { status });
   };
-  const fileAndPress = async (title: string, ref: string, data?: { description: string }) => {
+  const fileAndPress = async (title: string, ref: string, data?: { description: string; record: string }) => {
     toast.failure({ error: title, ref }, data);
     timeOut();
     const row = bell().find((n) => n.actionLabel === "Tell Jason" && title.startsWith(n.title))!;
@@ -594,15 +599,16 @@ async function tellingFromTheBell() {
 
   status = 500;
   sentBodies.length = 0;
-  await fileAndPress("Couldn’t star that", "B3D8H2N6", { description: "Your list is unchanged" });
+  await fileAndPress("Couldn’t star Ada", "B3D8H2N6", { description: "Your list is unchanged", record: "Couldn’t star a contact" });
   check("when it doesn’t send, a card says so", calls.length === 1 && card().view().title === "That didn’t send" && card().view().button?.kind === "tell", calls);
   check("…one that isn’t headed back to the bell", last().data.className === undefined, last().data.className);
+  check("…and tells the server the same words as before", card().problem.record === "Couldn’t star a contact", card().problem);
   status = 200;
   await card().press();
   await wait();
-  check("…and can send the same words and code again", sentBodies.length === 2 && sentBodies[1].words === "Couldn’t star that — Your list is unchanged" && sentBodies[1].ref === "B3D8H2N6" && phase() === "sent", sentBodies);
+  check("…and can send the same words and code again", sentBodies.length === 2 && sentBodies[1].words === "Couldn’t star Ada — Your list is unchanged" && sentBodies[1].ref === "B3D8H2N6" && phase() === "sent", sentBodies);
   timeOut();
-  check("…and is not filed", filed("That didn’t send") === undefined && filed("Couldn’t star that") !== undefined && bell().filter((n) => n.title === "Couldn’t star that").length === 1, bell());
+  check("…and is not filed", filed("That didn’t send") === undefined && bell().filter((n) => n.title === "Couldn’t star Ada").length === 1, bell());
 
   const turn = async (to: "offline" | "online") => { page.window.dispatchEvent(new page.window.Event(to)); await wait(); };
   let drop!: (err: unknown) => void;
