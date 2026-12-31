@@ -23,6 +23,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import { PLAN_LABELS, type PurchasablePlan } from "@/lib/plans/plan-config";
 import { useViewerPlan } from "@/components/viewer-plan";
@@ -71,10 +72,16 @@ export function SubscriptionManager({ granted }: { granted: boolean }) {
     getSubscriptionOverview()
       .then((result) => {
         if (!live) return;
-        if (result.ok) setOverview(result);
-        else setLoadError(result.error);
+        if (result.ok) return setOverview(result);
+        setLoadError(result.error);
+        plainErrorRead(result);
       })
-      .catch((err) => live && setLoadError(friendlyError(err, UNAVAILABLE)));
+      .catch((err) => {
+        if (!live) return;
+        const words = friendlyError(err, UNAVAILABLE);
+        setLoadError(words);
+        plainErrorRead({ error: words });
+      });
     return () => {
       live = false;
     };
@@ -377,6 +384,7 @@ function CancelDialog({
                   const result = await cancelSubscription();
                   if (!result.ok) {
                     setError(result.error);
+                    plainErrorRead(result);
                     return;
                   }
                   if (reason) void answerSurvey("cancellation", reason);
@@ -388,7 +396,9 @@ function CancelDialog({
                       : "Subscription canceled"
                   );
                 } catch (err) {
-                  setError(friendlyError(err, UNAVAILABLE));
+                  const words = friendlyError(err, UNAVAILABLE);
+                  setError(words);
+                  plainErrorRead({ error: words });
                 }
               })
             }

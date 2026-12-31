@@ -402,7 +402,6 @@ function checkPlainWords(file: string, src: string) {
   const tree = parse(file, src);
   const fromAction = /^src\/actions\/(?!admin)(?!.*\.test\.ts$)/.test(slashed(file));
   const coded = IMPORTS_CODED_ACTION.test(src);
-  const tellsOfPlainErrors = src.includes('from "@/lib/plain-error"');
   const complain = (placed: ts.Node, what: string) => {
     const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
     problems.add(`${file}:${at}  ${what}`);
@@ -448,7 +447,7 @@ function checkPlainWords(file: string, src: string) {
           checkInserted(failure, failure);
         }
       }
-      if (tellsOfPlainErrors && /^set[A-Z]\w*$/.test(callee) && node.arguments[0] && isThrown(node.arguments[0])) {
+      if (/^set[A-Z]\w*$/.test(callee) && node.arguments[0] && isThrown(node.arguments[0])) {
         complain(node, "[the server isn’t told that this was read — use plainErrorRead]");
       }
       if (coded && callee === "toast.error" && node.arguments[0]) {

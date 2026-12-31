@@ -220,7 +220,7 @@ export async function openBillingPortal(): Promise<BillingPortalResult> {
 
 export type SubscriptionOverview =
   | { ok: true; subscription: SubscriptionDetails; planLabel: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; ref?: string | null };
 
 /**
  * The caller's subscription as Stripe has it right now. Read on demand by the plan card, so

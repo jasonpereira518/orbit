@@ -24,9 +24,10 @@ describe("createBillingPortalUrl", () => {
         throw new Error("stripe down");
       },
     });
-    assert.deepEqual(res, { error: BILLING_PORTAL_COPY.unavailable });
     const lines = errorMock.mock.calls.map((c) => String(c.arguments[0]));
-    assert.equal(lines.filter((l) => l.startsWith("[orbit:lib.billing-portal.session] ref=")).length, 1);
+    const refs = lines.flatMap((l) => l.match(/^\[orbit:lib\.billing-portal\.session\] ref=([0-9a-f]{8})/)?.[1] ?? []);
+    assert.equal(refs.length, 1);
+    assert.deepEqual(res, { error: BILLING_PORTAL_COPY.unavailable, ref: refs[0] });
     errorMock.mock.restore();
   });
 });

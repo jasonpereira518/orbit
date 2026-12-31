@@ -19,6 +19,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { PLAN_CONFIG, PLAN_LABELS } from "@/lib/plans/plan-config";
 import { MAY_STILL_BE_CHARGED, STRIPE_NOT_CHECKED } from "@/lib/subscription-warnings";
 import { toast } from "@/lib/toast";
@@ -66,7 +67,12 @@ export function LifetimeDialog({
     let live = true;
     previewLifetimeAction(targetUserId)
       .then((p) => live && setPreview(p))
-      .catch((err) => live && setError(friendlyError(err, "Couldn’t read this account — try again?")));
+      .catch((err) => {
+        if (!live) return;
+        const words = friendlyError(err, "Couldn’t read this account — try again?");
+        setError(words);
+        plainErrorRead({ error: words });
+      });
     return () => {
       live = false;
     };
