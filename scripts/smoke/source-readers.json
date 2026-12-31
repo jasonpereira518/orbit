@@ -75,6 +75,10 @@
   "smoke-ai-providers.ts": [
     "src/components/settings/ai-settings.tsx"
   ],
+  "smoke-ai-retention.ts": [
+    "src/lib/ai-access.ts",
+    "src/lib/ai-batch.ts"
+  ],
   "smoke-auth-sky.ts": [
     "src/app/(clerk)/(auth)/error.tsx",
     "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
