@@ -107,7 +107,7 @@ export async function verifyAttachmentRefs(
     try {
       meta = await client.head(pathname);
     } catch (err) {
-      const gone = /does not exist/.test(String(err));
+      const gone = /requested blob does not exist/.test(String(err));
       const ref = gone ? undefined : reportError(err, { where: "email.attachments", userId, words: NOT_AVAILABLE });
       return { ok: false, reason: "not_found", message: NOT_AVAILABLE, ref };
     }

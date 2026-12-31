@@ -44,7 +44,7 @@ const PUBLIC_HOST = "https://store1.public.blob.vercel-storage.com";
 setAttachmentBlobClientForTests({
   async head(p: string) {
     const b = store.get(p);
-    if (!b) throw Object.assign(new Error("not found"), { name: "BlobNotFoundError" });
+    if (!b) throw new Error("Vercel Blob: The requested blob does not exist");
     const url = publicPaths.has(p) ? `${PUBLIC_HOST}/${p}` : `https://blob.test/${p}`;
     return { pathname: p, url, size: b.size, contentType: b.contentType };
   },

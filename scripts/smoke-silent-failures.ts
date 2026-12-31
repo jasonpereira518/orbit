@@ -732,10 +732,10 @@ run(async () => {
   cases.push(
     {
       name: "an attachment the file storage couldn't look up",
-      call: sendWith(new Error("Vercel Blob: This service is temporarily unavailable")),
+      call: sendWith(new Error("Vercel Blob: This store does not exist")),
       words: "One of those files isn’t available — attach it again",
       place: "email.attachments",
-      cause: /temporarily unavailable/,
+      cause: /store does not exist/,
     },
     {
       name: "an attachment that is gone",
