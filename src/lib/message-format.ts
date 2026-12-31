@@ -245,9 +245,29 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
 /* ------------------------------------------------------------------- the scrub ---- */
 
 /**
+ * A range's dash: an en dash, or an em dash with no spaces. A spaced em dash is an aside, and so
+ * is any but the plain en dash before something with a verb: "Monday—Tuesday is full".
+ */
+const RANGE_DASH =
+  "(?:–(?![ \\t])|(?:[ \\t]*–[ \\t]*|—)(?!\\w+(?:[ \\t]+\\d+)?[ \\t]+(?:is|was|works|would|will|looks)\\b))";
+const DAY = "(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Sat(?:ur)?|Sun)(?:day)?s?";
+const MONTH =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+const CLOCK = "\\d{1,2}(?::\\d\\d)?(?:[ \\t]?[ap]\\.?m\\b\\.?)?";
+const DATE = `(?:${MONTH}(?:[ \\t]+\\d{1,2}(?:st|nd|rd|th)?)?|\\d{1,2}(?:st|nd|rd|th)?[ \\t]+${MONTH})`;
+const UNIT = "(?:[ \\t]?[ap]\\.?m\\b\\.?|[a-z]{1,3}\\b|%)";
+/** Both ends have to be the same kind of thing: "2pm–4pm", "$5k–$10k", "Jan 5 – Feb 2", "Mon–Wed". */
+const RANGES = [
+  new RegExp(`(\\d)${RANGE_DASH}(?=[$€£]?\\d)`, "g"),
+  new RegExp(`(\\d${UNIT}|\\b(?:noon|midnight))${RANGE_DASH}(?=[$€£]?\\d[\\d,.:]*${UNIT}|(?:noon|midnight)\\b)`, "gi"),
+  new RegExp(`\\b(${DATE})${RANGE_DASH}(?=${DATE}\\b)`, "g"),
+  new RegExp(`\\b(${DAY}(?:[ \\t]+(?:${CLOCK}|noon))?)${RANGE_DASH}(?=${DAY}\\b)`, "g"),
+];
+
+/**
  * Dashes and exclamation marks out, deterministically.
  *
- * - A dash between digits is a range: "9–5" becomes "9-5".
+ * - A dash between digits, times, days, dates or amounts is a range: "9–5" becomes "9-5".
  * - A dash that starts a line is dropped ("— Jason" becomes "Jason").
  * - A dash that ends a line becomes a period.
  * - Any other em or en dash becomes ", " (an aside, the commonest model use).
@@ -257,7 +277,7 @@ export function formatRules(kind: MessageKind, opts: FormatOptions = {}): string
  * shows it reading badly, retry with a note instead of rewriting.
  */
 export function scrubPunctuation(text: string): string {
-  return text
+  return RANGES.reduce((t, range) => t.replace(range, "$1-"), text)
     .replace(/(\d)[ \t]*[–—][ \t]*(\d)/g, "$1-$2")
     .replace(/^([ \t]*)[–—]+[ \t]*/gm, "$1")
     .replace(/[ \t]*[–—]+[ \t]*(?=\n|$)/g, ".")

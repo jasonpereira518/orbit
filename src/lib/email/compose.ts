@@ -293,6 +293,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     fromName: input.fromName,
     origin: followUp ? "follow_up" : "compose",
     originRef: input.contactId,
+    aboutContactId: input.contactId,
     provider: input.provider,
     delayMs: UNDO_DELAY_MS,
     sendAt,
