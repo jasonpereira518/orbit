@@ -64,6 +64,8 @@ import { sql } from "drizzle-orm";
   "email_events",
   "recruiting_overrides",
   "draft_fingerprints",
+  "orbit_emails",
+  "mail_blocked_addresses",
 ] as const;
 
 async function main() {

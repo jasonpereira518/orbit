@@ -598,6 +598,11 @@ export const userSettings = pgTable("user_settings", {
    */
   lastActiveAt: timestamp("last_active_at", { withTimezone: true }),
   /**
+   * The person's own last use of Orbit. Unlike `lastActiveAt`, no background job stamps it,
+   * so it can tell that someone has gone quiet.
+   */
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  /**
    * Opt-in to the shared recruiter pool. Integer, not boolean, per house convention.
    *
    * Defaults to 0 for everyone, including accounts that predate it: the `recruiters`
@@ -1234,6 +1239,55 @@ export const draftFingerprints = pgTable(
   },
   (t) => [uniqueIndex("draft_fingerprints_user_text_uidx").on(t.userId, t.textHash)]
 );
+
+/**
+ * One row per email Orbit itself sends: which one, for what, and what became of it. Never a
+ * subject, a text, an address or a contact's name. Rows are kept `RETENTION.orbitEmailsDays`
+ * and go with the account.
+ */
+export const orbitEmails = pgTable(
+  "orbit_emails",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: text("user_id").notNull(),
+    mail: text("mail").notNull(),
+    mailGroup: integer("mail_group").notNull(),
+    /** What this one is for, so the same thing is never sent twice. */
+    occasion: text("occasion").notNull(),
+    /** The person's own calendar day, such as "2026-12-31". */
+    localDay: text("local_day").notNull(),
+    status: text("status").$type<"sending" | "sent" | "refused" | "unclear">().default("sending").notNull(),
+    refusals: integer("refusals").default(0).notNull(),
+    resendId: text("resend_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }).defaultNow().notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    bouncedAt: timestamp("bounced_at", { withTimezone: true }),
+    complainedAt: timestamp("complained_at", { withTimezone: true }),
+    cameBackAt: timestamp("came_back_at", { withTimezone: true }),
+    turnedOffAt: timestamp("turned_off_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("orbit_emails_occasion_uidx").on(t.userId, t.mail, t.occasion),
+    // Group 1 gets one email a day. One Resend turned down never left, so it doesn't use it up.
+    uniqueIndex("orbit_emails_one_a_day_uidx")
+      .on(t.userId, t.localDay)
+      .where(sql`${t.mailGroup} = 1 AND ${t.status} <> 'refused'`),
+    index("orbit_emails_resend_idx").on(t.resendId).where(sql`${t.resendId} IS NOT NULL`),
+    index("orbit_emails_created_idx").on(t.createdAt),
+  ]
+);
+
+/**
+ * Addresses that bounced or complained, as one-way hashes. No account in it on purpose: it
+ * outlives one, so a complaint still counts if the same address signs up again.
+ */
+export const mailBlockedAddresses = pgTable("mail_blocked_addresses", {
+  addressHash: text("address_hash").primaryKey(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 export const contactChanges = pgTable(
   "contact_changes",
@@ -6028,6 +6082,8 @@ export const siteSettings = pgTable("site_settings", {
   orbitVoiceChangedAt: timestamp("orbit_voice_changed_at", { withTimezone: true }),
   orbitVoiceConfig: jsonb("orbit_voice_config").$type<VoiceConfig>(),
   orbitVoiceHealth: jsonb("orbit_voice_health").$type<VoiceHealthMap>(),
+  /** Orbit's own emails: who each one is switched on for, by email id. Absent = its default. */
+  mailModes: jsonb("mail_modes").$type<Record<string, string>>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   /** The admin who last changed it. Kept for the audit trail's benefit, not read by the app. */
   updatedBy: text("updated_by"),

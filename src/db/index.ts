@@ -123,6 +123,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
   credit_email_unsub_token_hash text,
   clerk_user_updated_at timestamptz,
   last_active_at timestamptz,
+  last_used_at timestamptz,
   recruiter_sharing integer NOT NULL DEFAULT 0,
   terms_accepted_at timestamptz,
   terms_version text,
@@ -1808,6 +1809,7 @@ CREATE TABLE IF NOT EXISTS site_settings (
   waitlist_demo_enabled boolean,
   managed_ai_paused boolean,
   web_search_paused boolean,
+  mail_modes jsonb,
   updated_at timestamptz NOT NULL DEFAULT now(),
   updated_by text,
   CONSTRAINT site_settings_single_row CHECK (id = 1)
@@ -2117,6 +2119,34 @@ CREATE TABLE IF NOT EXISTS draft_fingerprints (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS draft_fingerprints_user_text_uidx ON draft_fingerprints(user_id, text_hash);
+CREATE TABLE IF NOT EXISTS orbit_emails (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL,
+  mail text NOT NULL,
+  mail_group integer NOT NULL,
+  occasion text NOT NULL,
+  local_day text NOT NULL,
+  status text NOT NULL DEFAULT 'sending',
+  refusals integer NOT NULL DEFAULT 0,
+  resend_id text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  claimed_at timestamptz NOT NULL DEFAULT now(),
+  sent_at timestamptz,
+  delivered_at timestamptz,
+  bounced_at timestamptz,
+  complained_at timestamptz,
+  came_back_at timestamptz,
+  turned_off_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS orbit_emails_occasion_uidx ON orbit_emails(user_id, mail, occasion);
+CREATE UNIQUE INDEX IF NOT EXISTS orbit_emails_one_a_day_uidx ON orbit_emails(user_id, local_day) WHERE mail_group = 1 AND status <> 'refused';
+CREATE INDEX IF NOT EXISTS orbit_emails_resend_idx ON orbit_emails(resend_id) WHERE resend_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS orbit_emails_created_idx ON orbit_emails(created_at);
+CREATE TABLE IF NOT EXISTS mail_blocked_addresses (
+  address_hash text PRIMARY KEY,
+  reason text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS contact_changes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3323,7 +3353,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-export const SCHEMA_VERSION = 265;
+// 268 = the record of Orbit's own emails: orbit_emails and mail_blocked_addresses,
+// site_settings.mail_modes and user_settings.last_used_at (seeded once for older accounts). On
+// Dec 31 2026 main holds 265 and open branches hold 266 and 267, so this takes 268.
+export const SCHEMA_VERSION = 268;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -4981,6 +5014,9 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "email_sends", "own_words", "boolean");
   await ensureColumn(client, "user_settings", "own_words_since", "timestamptz");
   await ensureColumn(client, "user_settings", "writing_style_profile_auto", "boolean NOT NULL DEFAULT false");
+  // v268: Orbit's own emails (the two new tables are in the DDL above).
+  await ensureColumn(client, "user_settings", "last_used_at", "timestamptz");
+  await ensureColumn(client, "site_settings", "mail_modes", "jsonb");
   await ensureColumn(client, "recommendations", "base_score", "integer");
   await ensureColumn(client, "recommendations", "ai_delta", "integer");
   await ensureColumn(client, "recommendations", "ai_angle", "text");
@@ -6105,6 +6141,14 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  // Schema v268: Orbit's own emails (orbit_emails and mail_blocked_addresses are in the DDL
+  // template).
+  `ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS mail_modes jsonb`,
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS last_used_at timestamptz`,
+  // Seeds the own-use mark for accounts older than it. Every later schema change runs this again,
+  // and the date with the `created_at` fallback means it only ever fills an account once, so it
+  // can't later copy a background job's stamp and make a quiet person look active.
+  `UPDATE user_settings SET last_used_at = coalesce(last_active_at, created_at) WHERE last_used_at IS NULL AND created_at < '2027-01-01'`,
 ];
 
 /**

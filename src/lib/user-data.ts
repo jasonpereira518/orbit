@@ -18,6 +18,7 @@ import { getDb, rowsOf } from "@/db";
 import {
   draftEdits,
   draftFingerprints,
+  orbitEmails,
   actionItems,
   aiSuggestions,
   apiIdempotencyKeys,
@@ -196,6 +197,9 @@ type Db = Awaited<ReturnType<typeof getDb>>;
  *   - `webhook_deliveries.target_user_id`: the record of what Clerk actually sent,
  *     including the `user.deleted` event driving this very call. Deleting it would erase
  *     the evidence of the deletion itself.
+ * `mail_blocked_addresses` is not deleted either: it has no account in it, only a one-way hash
+ * of an address that bounced or complained, and it outlives an account so that still counts.
+ *
  * A Clerk id is inert once the account is gone. `error_events`, by contrast, is data about
  * the user rather than about the operator, so it IS purged (by `activity`).
  */
@@ -329,6 +333,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
         UPDATE user_settings SET career_profile = NULLIF(career_profile - 'namePronunciation', '{}'::jsonb)
          WHERE user_id = ${userId} AND career_profile ? 'namePronunciation'`);
       // The learned model is derived from the data just deleted.
+      // `radarMomentLastDay` stays: it says an email already left today, which deleting data
+      // doesn't undo.
       await db
         .update(userSettings)
         .set({
@@ -337,7 +343,6 @@ const STEPS: Record<DataCategory, CategoryStep> = {
           radarLeaseUntil: null,
           radarModel: null,
           radarWebNextAt: null,
-          radarMomentLastDay: null,
           // A later re-enable backfills from scratch. The switch itself is not reset here:
           // turning the feature off is `deleteEmailIntelData`'s job, and a full purge already
           // re-inserts settings at the default of 0.
@@ -654,8 +659,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   activity: {
-    exports: [own(usageEvents), own(extensionUsage, "user_id"), own(errorEvents), own(gateEvents), own(planUpgradeEvents), own(pageViews), own(speechUsage), own(productEvents)],
-    counts: [usageEvents, extensionUsage, errorEvents, gateEvents, planUpgradeEvents, speechUsage, productEvents],
+    exports: [own(usageEvents), own(extensionUsage, "user_id"), own(errorEvents), own(gateEvents), own(planUpgradeEvents), own(pageViews), own(speechUsage), own(productEvents), own(orbitEmails)],
+    counts: [usageEvents, extensionUsage, errorEvents, gateEvents, planUpgradeEvents, speechUsage, productEvents, orbitEmails],
     run: async (db, userId) => {
       await db.delete(usageEvents).where(eq(usageEvents.userId, userId));
       // Deepgram usage meter (v89) — same reasoning as `usage_events` above: it is a record
@@ -671,6 +676,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       await db.delete(gateEvents).where(eq(gateEvents.userId, userId));
       // Product telemetry (v181): ids, enums and counts keyed on the person — deleted outright.
       await db.delete(productEvents).where(eq(productEvents.userId, userId));
+      // Which of Orbit's own emails this account was sent, and what became of each.
+      await db.delete(orbitEmails).where(eq(orbitEmails.userId, userId));
       // The account's own upgrade-celebration queue. Nothing outside this user reads it and
       // it carries no operational or financial value, so it is deleted outright rather than
       // anonymised the way `billing_events` is.
@@ -850,8 +857,8 @@ export function countedTableNames(category: DataCategory): string[] {
  *     subscription from Stripe or reverse a comp with no record of why
  *   - `suspendedAt`/`suspendedReason`/`suspendedBy` — an operator-set flag; a user's own
  *     "delete data" action must not be a backdoor out of a suspension
- *   - signup attribution and `lastActiveAt` — operational metadata about the account, not
- *     user-entered content
+ *   - signup attribution, `lastActiveAt` and `lastUsedAt` — operational metadata about the
+ *     account, not user-entered content
  * Everything else on the row — onboarding/wizard state, `desktopNotifiedIds`, `socialLinks`,
  * the calendar feed token and its timestamps, `recruiterSharing` (back to its default of 0,
  * revoking the opt-in since there is no longer data behind it to share) — genuinely is app
@@ -926,6 +933,7 @@ const PRESERVED_SETTINGS_COLUMNS = {
   stealthClearedAt: true,
   createdAt: true,
   lastActiveAt: true,
+  lastUsedAt: true,
   termsAcceptedAt: true,
   termsVersion: true,
   timelineBackfillEnabled: true,
@@ -944,6 +952,10 @@ const PRESERVED_SETTINGS_COLUMNS = {
   radarDigestUnsubTokenHash: true,
   // Same reasoning for the credit email: a delete must not break the link in the last one.
   creditEmailUnsubTokenHash: true,
+  // The same-day Radar email's switch, and the day it was last sent: deleting data must neither
+  // switch it back on nor send a second one that day.
+  radarMomentEmailEnabled: true,
+  radarMomentLastDay: true,
   // Part of the Clerk identity mirror: without it, a replayed older user.updated could revert
   // the preserved email and name (audit L-07).
   clerkUserUpdatedAt: true,
