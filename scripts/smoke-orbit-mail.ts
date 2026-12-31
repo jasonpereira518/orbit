@@ -522,7 +522,8 @@ async function neverASecondCopy() {
   const answers = fakeResend(REFUSED, LOST, REFUSED, new Error("socket hang up"));
   const keyed = testMailer({ deliver: answers.deliver });
   const credit = job("credits", A);
-  const created = at("10:00").getTime();
+  // Refused at 10:00 and taken back at 10:10, which is when the key in use was first tried.
+  const created = at("10:10").getTime();
   for (const time of ["10:00", "10:10", "10:20", "10:30"]) t.eq(await keyed.why(credit, at(time)), "failed");
   t.eq(await keyed.why(credit, at("10:40")), "sent");
   const keys = answers.delivered.map((message) => message.key);
@@ -531,7 +532,7 @@ async function neverASecondCopy() {
   t.check("and still does when Resend refuses the retry", keys[2] === keys[3]);
   t.check("or when sending throws", keys[3] === keys[4]);
   const [kept] = await mailRows(A);
-  t.check("a retry keeps when it was first tried", kept.createdAt.getTime() === created && kept.claimedAt.getTime() === at("10:40").getTime());
+  t.check("a retry keeps when its key was first tried", kept.createdAt.getTime() === created && kept.claimedAt.getTime() === at("10:40").getTime());
   await clearMail();
 
   // The 10:00 email arrives but Resend's answer is lost. The person acts on it, so at 11:00
@@ -604,14 +605,37 @@ async function runsThatDie() {
   }
 
   const nextDay = (time: string) => new Date(`2031-03-04T${time}:00Z`);
-  for (const answer of [LOST, REFUSED]) {
-    const { why: later } = testMailer({ deliver: fakeResend(answer, answer).deliver });
-    const credit = job("credits", A);
-    t.eq(await later(credit, at("10:00")), "failed");
-    t.eq(await later(credit, nextDay("08:59")), "failed", "tried again for 23 hours");
-    t.eq(await later(credit, nextDay("09:01")), "already_sent", "a day later nobody tries again");
-    await clearMail();
-  }
+  // Refused since yesterday and taken back by another run that then let go: nobody was told.
+  const old = await claim("credits", at("10:00"));
+  if (typeof old === "string") throw new Error(`could not claim: ${old}`);
+  const [seen] = await Promise.all([claim("credits", nextDay("10:01")), markFailed(old.id, true)]);
+  t.eq(seen, "in_hand", "a refused email is never one that was sent, however old");
+  await clearMail();
+
+  const credit = job("credits", A);
+  const unclear = testMailer({ deliver: fakeResend(LOST, LOST).deliver });
+  t.eq(await unclear.why(credit, at("10:00")), "failed");
+  t.eq(await unclear.why(credit, nextDay("08:59")), "failed", "tried again for 23 hours");
+  t.eq(await unclear.why(credit, nextDay("09:01")), "already_sent", "a day later nobody repeats one that may have gone out");
+  await clearMail();
+
+  const down = fakeResend(REFUSED);
+  const refusing = testMailer({ deliver: down.deliver });
+  t.eq(await refusing.why(credit, at("10:00")), "failed");
+  t.eq(await refusing.why(credit, nextDay("11:00")), "sent", "one that Resend refused is still tried after a day");
+  t.check("with a new key", down.delivered.length === 2 && down.delivered[0].key !== down.delivered[1].key);
+  await clearMail();
+
+  // The 23 hours belong to the key: one taken back 30 hours on has all of them again.
+  const lost = fakeResend(REFUSED, LOST, LOST);
+  const retaken = testMailer({ deliver: lost.deliver });
+  t.eq(await retaken.why(credit, at("10:00")), "failed");
+  t.eq(await retaken.why(credit, nextDay("16:00")), "failed");
+  t.eq(await retaken.why(credit, nextDay("17:00")), "failed", "an unclear try of a retaken email can be tried again");
+  t.check("with the key it was retaken with", lost.delivered.length === 3 && lost.delivered[1].key === lost.delivered[2].key);
+  t.check("its 23 hours start when it is retaken", (await mailRows(A))[0].createdAt.getTime() === nextDay("16:00").getTime());
+  t.eq(await retaken.why(credit, new Date("2031-03-05T15:01:00Z")), "already_sent", "and end 23 hours later");
+  await clearMail();
 }
 
 /** One email a day is one a day where the person is. */

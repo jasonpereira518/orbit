@@ -309,8 +309,8 @@ export async function sendCreditNotices(
     if (outcome.status === "sent") stats.sent++;
     else if (outcome.status === "failed") stats.failed++;
     else stats.skipped++;
-    // "Already sent" also covers an email the engine has given up on, and marking that one too
-    // takes the account off the list.
+    // "Already sent" also covers one that may have gone out and is too old to try again, and
+    // marking that one too takes the account off the list. A refused one never answers it.
     if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
       await markTold(c.user_id, periodStart, level);
     }

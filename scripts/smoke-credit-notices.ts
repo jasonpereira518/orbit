@@ -6,7 +6,8 @@
  *  - Crossing both levels between runs sends only the 100% email.
  *  - At 100%, an account with pack credits hears it is on packs; one without hears AI paused.
  *  - Opted out, or on Free (in-app notice only): nothing.
- *  - A send Resend refuses is tried again by the next run.
+ *  - A send Resend refuses is tried again by the next run, for as long as it is refused. One
+ *    that may have gone out is given up after a day and marked as told.
  *  - Moving to the engine tells nobody twice: the old marks are read and still written, and a
  *    mark that could not be saved never costs a second email.
  *  - A blocked address, or a level that stopped being true before the send, gets nothing.
@@ -40,6 +41,8 @@ const BOUNCED = `${P}bounced`;
 const FIXED = `${P}fixed`;
 const MOVED = `${P}moved`;
 const STUCK = `${P}stuck`;
+const DOWN = `${P}down`;
+const UNSURE = `${P}unsure`;
 const DAY = 86_400_000;
 
 run(async () => {
@@ -56,7 +59,7 @@ run(async () => {
   check("all used is 100", notices.noticeLevelFor(2_000_000, 0) === 100 && notices.noticeLevelFor(2_000_000, -5) === 100);
 
   const db = await getDb();
-  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK];
+  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK, DOWN, UNSURE];
   const reset = async () => {
     await db.delete(schema.creditGrants).where(inArray(schema.creditGrants.userId, users));
     await db.delete(schema.orbitEmails).where(inArray(schema.orbitEmails.userId, users));
@@ -102,7 +105,14 @@ run(async () => {
   type Sent = import("../src/lib/orbit-mail/resend").MailMessage;
   const sent: Sent[] = [];
   let refuse = new Set<string>([`${REFUSED}@example.test`]);
+  /** Addresses Resend never answers about, and what was handed to it for them. */
+  const unanswered = new Set<string>([`${UNSURE}@example.test`]);
+  const lost: Sent[] = [];
   const deliver = async (m: Sent) => {
+    if (unanswered.has(m.to)) {
+      lost.push(m);
+      return { ok: false as const, error: "no answer from stub", refused: false };
+    }
     if (refuse.has(m.to)) return { ok: false as const, error: "rejected by stub", refused: true };
     sent.push(m);
     return { ok: true as const, id: null };
@@ -258,6 +268,36 @@ run(async () => {
   await runOnce();
   check("the next run that can save the mark does, without a second email",
     (await settingsOf(STUCK)).creditNoticeLevel === 80 && to(STUCK).length === 1);
+
+  console.log("\nResend refuses for more than a day");
+  await db.insert(schema.userSettings).values([pro(DOWN), pro(UNSURE)]);
+  await db.insert(schema.creditGrants).values([allowance(DOWN, 180), allowance(UNSURE, 180)]);
+  const hoursOn = async (userId: string, hours: number) => {
+    const at = new Date(now.getTime() + hours * 3_600_000);
+    const candidates = (await notices.loadCreditNoticeCandidates(at)).filter((c) => c.user_id === userId);
+    return notices.sendCreditNotices({ mailer: mailerAt(at), now: at, candidates });
+  };
+  const marks = async (userId: string) => {
+    const s = await settingsOf(userId);
+    return [s.creditNoticePeriodStart?.getTime() ?? null, s.creditNoticeLevel];
+  };
+  refuse = new Set([`${DOWN}@example.test`]);
+  for (const hours of [0, 12, 25]) await hoursOn(DOWN, hours);
+  check("the account is not marked as told", (await marks(DOWN)).join() === [null, 0].join(), await marks(DOWN));
+  refuse = new Set();
+  const through = await hoursOn(DOWN, 50);
+  check("the next run that gets through sends the email", through.sent === 1 && to(DOWN).length === 1, through);
+  check("…and writes the marks", (await marks(DOWN)).join() === [periodStart.getTime(), 80].join(), await marks(DOWN));
+  await hoursOn(DOWN, 52);
+  check("…once", to(DOWN).length === 1);
+
+  console.log("\nAn email that may have gone out");
+  await hoursOn(UNSURE, 0);
+  check("it is not marked as told while it can still be tried", lost.length === 1 && (await marks(UNSURE))[1] === 0);
+  unanswered.clear();
+  await hoursOn(UNSURE, 25);
+  check("a day later it is not sent again", lost.length === 1 && to(UNSURE).length === 0);
+  check("…and the account is marked as told", (await marks(UNSURE)).join() === [periodStart.getTime(), 80].join(), await marks(UNSURE));
 
   await reset();
   if (failures > 0) throw new Error(`${failures} credit-notice check(s) failed`);

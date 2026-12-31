@@ -11,8 +11,9 @@ import { readMailToken } from "@/lib/orbit-mail/links";
 /** Longer than any run lives, so a claim this old belongs to one that died. */
 const CLAIM_MS = 10 * 60 * 1000;
 /**
- * Resend forgets a key after 24 hours, and a retry after that could be a second copy. An hour
- * less, because an email leaves a little after its claim.
+ * Resend forgets a key after 24 hours, and a retry under it after that could be a second copy.
+ * An hour less, because an email leaves a little after its claim. A refused email never left and
+ * gets a new key, so this doesn't bind it.
  */
 const RETRY_MS = 23 * 60 * 60 * 1000;
 /** A run has the email in its hands. */
@@ -31,10 +32,12 @@ function violatedIndex(err: unknown): string | undefined {
 /**
  * Takes one email for this run, in one statement, so two runs at once can't both have it.
  *
- * A refused or unclear email can be taken again for 23 hours, and so can one whose run died,
- * except in group 1: there a lost email is better than a repeated one. The statement decides
- * from the row it has locked whether an earlier try may have gone out, and writes it down as
- * `retrying`, so that is still known if this run dies too.
+ * A refused email can be taken again at any age: how long it is still worth sending is for the
+ * caller's list and `build` to say. An unclear one can be for 23 hours, and so can one whose run
+ * died, except in group 1: there a lost email is better than a repeated one. The statement
+ * decides from the row it has locked whether an earlier try may have gone out, and writes it down
+ * as `retrying`, so that is still known if this run dies too. It also starts a refused email's 23
+ * hours again, because they belong to its new key.
  *
  * The times are the caller's `now`, so every rule here is measured on one clock.
  */
@@ -65,14 +68,18 @@ export async function claimMail(c: {
         target: [orbitEmails.userId, orbitEmails.mail, orbitEmails.occasion],
         set: {
           status: sql`CASE WHEN ${orbitEmails.status} = 'refused' THEN 'sending' ELSE 'retrying' END`,
+          createdAt: sql`CASE WHEN ${orbitEmails.status} = 'refused' THEN excluded.created_at ELSE ${orbitEmails.createdAt} END`,
           claimedAt: sql`excluded.claimed_at`,
           localDay: sql`excluded.local_day`,
         },
-        setWhere: and(
-          gt(orbitEmails.createdAt, retryAfter),
-          or(
-            inArray(orbitEmails.status, ["refused", "unclear"]),
-            and(ne(orbitEmails.mailGroup, 1), inArray(orbitEmails.status, CLAIMED), lt(orbitEmails.claimedAt, diedBefore))
+        setWhere: or(
+          eq(orbitEmails.status, "refused"),
+          and(
+            gt(orbitEmails.createdAt, retryAfter),
+            or(
+              eq(orbitEmails.status, "unclear"),
+              and(ne(orbitEmails.mailGroup, 1), inArray(orbitEmails.status, CLAIMED), lt(orbitEmails.claimedAt, diedBefore))
+            )
           )
         ),
       })
@@ -90,6 +97,8 @@ export async function claimMail(c: {
   // Another run had it a moment ago and has let go of it since, so it is not sent and a later
   // run can try. "Already sent" would make the caller stop trying.
   if (!held) return "in_hand";
+  // Refused only since the statement above looked, so another run has just let go of it.
+  if (held.status === "refused") return "in_hand";
   if (CLAIMED.includes(held.status)) return held.claimedAt >= diedBefore ? "in_hand" : "already_sent";
   return held.status !== "sent" && held.createdAt > retryAfter ? "in_hand" : "already_sent";
 }
