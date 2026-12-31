@@ -302,7 +302,8 @@ export function MeetingSessionProvider({
     [title, attendeesText, includeMic, linked?.eventKey, linked?.seriesId, linked?.agenda]
   );
 
-  const applyCalendarMeeting = (meeting: MeetingCandidate) => {
+  // Stable: the calendar card reads the calendar again whenever this changes.
+  const applyCalendarMeeting = useCallback((meeting: MeetingCandidate) => {
     setCalendarMeeting({
       title: meeting.title,
       endIso: meeting.endIso,
@@ -315,7 +316,7 @@ export function MeetingSessionProvider({
     );
     setTitle(meeting.title);
     setAttendeesText(meeting.attendees.map((a) => a.name).join(", "));
-  };
+  }, []);
 
   const registerInlineView = useCallback(() => {
     // The panel is about to be used: have the engine on its way before the first click.

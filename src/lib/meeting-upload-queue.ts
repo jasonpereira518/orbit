@@ -91,7 +91,8 @@ export class MeetingUploadQueue {
   private readonly failed = new Set<number>();
   private pumping = false;
   private stopped = false;
-  private fatal: QueueFatal | null = null;
+  /** Set by an answer that means stop: nothing more is sent until `retryFailed`. */
+  private fatal: { message: string } | null = null;
   private wakeAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private idleWaiters: (() => void)[] = [];
@@ -131,7 +132,8 @@ export class MeetingUploadQueue {
       this.writes.delete(tracked);
     }
     this.pending.set(chunk.seq, pendingFrom(chunk, persisted));
-    this.opts.onStatus(chunk.seq, "queued");
+    if (this.fatal) this.park(chunk.seq, this.fatal.message);
+    else this.opts.onStatus(chunk.seq, "queued");
     this.kick();
   }
 
@@ -154,8 +156,9 @@ export class MeetingUploadQueue {
     return maxSeq;
   }
 
-  /** Try the parked failures again. */
+  /** Try the parked failures again, including everything a fatal answer held back. */
   retryFailed(): void {
+    this.fatal = null;
     for (const seq of this.failed) {
       this.attempts.set(seq, 0);
       this.opts.onStatus(seq, "queued");
@@ -354,8 +357,7 @@ export class MeetingUploadQueue {
     const n = (this.attempts.get(chunk.seq) ?? 0) + 1;
     this.attempts.set(chunk.seq, n);
     if (n >= MAX_ATTEMPTS) {
-      this.failed.add(chunk.seq);
-      this.opts.onStatus(chunk.seq, "failed", detail);
+      this.park(chunk.seq, detail);
       return;
     }
     const base = Math.min(MAX_BACKOFF_MS, MIN_BACKOFF_MS * 2 ** (n - 1));
@@ -363,8 +365,19 @@ export class MeetingUploadQueue {
     this.opts.onStatus(chunk.seq, "retrying", detail);
   }
 
+  /** Not sent, and not going to be until someone asks: kept, and shown with a Retry. */
+  private park(seq: number, detail: string) {
+    this.failed.add(seq);
+    this.opts.onStatus(seq, "failed", detail);
+  }
+
   private fail(code: QueueFatal, message: string) {
-    this.fatal = code;
+    // Disposed while this was in flight: a resume has given the meeting a new recorder id, and
+    // the refusal is about the old one. The next queue finds the chunk in the outbox.
+    if (this.stopped) return;
+    this.fatal = { message };
+    // All of them, not just the one refused: none is on its way any more.
+    for (const seq of this.pending.keys()) this.park(seq, message);
     this.opts.onFatal(code, message);
     this.resolveIdle();
   }
