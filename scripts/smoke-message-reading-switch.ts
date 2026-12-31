@@ -18,6 +18,10 @@ import { run } from "./smoke/_env";
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 (process.env as Record<string, string>).NODE_ENV = "development";
+// Orbit's own keys, so an account with none of its own reads on Orbit's included AI.
+delete process.env.ORBIT_MANAGED_AI;
+process.env.ORBIT_MANAGED_ANTHROPIC_API_KEY = "managed-anthropic-key";
+process.env.ORBIT_MANAGED_OPENAI_API_KEY = "managed-openai-key";
 
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -25,6 +29,7 @@ import { userSettings } from "../src/db/schema";
 import { getSettings, saveMessageReadingEnabled } from "../src/actions/settings";
 import { buildChatPreview, type ChatPreviewConversation } from "../src/lib/chat-import-preview";
 import { ensureUserSettings } from "../src/lib/user-settings";
+import { encrypt } from "../src/lib/crypto";
 
 const USER = "demo-user";
 
@@ -88,6 +93,27 @@ run(async () => {
   check("Settings reads it as on", (await getSettings()).messageReadingEnabled === true);
   preview = await buildChatPreview(USER, [conv], { surfaceLive: true });
   check("the preview says AI will read them", preview.aiReading === true);
+
+  console.log("\nThe cost is quoted in what the person pays with");
+  const db0 = await getDb();
+  const keysBefore = await db0.query.userSettings.findFirst({
+    where: eq(userSettings.userId, USER),
+    columns: { aiProvider: true, openaiApiKeyEncrypted: true, geminiApiKeyEncrypted: true, anthropicApiKeyEncrypted: true },
+  });
+  await db0
+    .update(userSettings)
+    .set({ aiProvider: "openai", openaiApiKeyEncrypted: null, geminiApiKeyEncrypted: null, anthropicApiKeyEncrypted: null })
+    .where(eq(userSettings.userId, USER));
+  preview = await buildChatPreview(USER, [conv], { surfaceLive: true });
+  check(
+    "with no key of their own: Orbit's included AI, in credits",
+    preview.estimate?.payer === "orbit" && preview.estimate.credits >= 1,
+    JSON.stringify(preview.estimate)
+  );
+  await db0.update(userSettings).set({ openaiApiKeyEncrypted: encrypt("sk-smoke-own-key") }).where(eq(userSettings.userId, USER));
+  preview = await buildChatPreview(USER, [conv], { surfaceLive: true });
+  check("with their own key: their key, in dollars", preview.estimate?.payer === "user", JSON.stringify(preview.estimate));
+  if (keysBefore) await db0.update(userSettings).set(keysBefore).where(eq(userSettings.userId, USER));
 
   const db = await getDb();
   await db.update(userSettings).set({ relationshipEngineEnabled: before ?? 1 }).where(eq(userSettings.userId, USER));

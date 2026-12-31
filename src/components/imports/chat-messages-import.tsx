@@ -106,6 +106,15 @@ function selfLabelOptions(unknown: Loaded[]): string[] {
   );
 }
 
+/**
+ * What reading these chats costs, in the terms the person pays in: dollars on their own key,
+ * AI credits on Orbit's included AI (counted on the server, `chat-import-preview.ts`).
+ */
+function costLine(estimate: { micros: number; payer: "user" | "orbit"; credits: number }): string {
+  if (estimate.payer === "user") return `${formatCostMicros(estimate.micros)} on your AI key`;
+  return `${estimate.credits.toLocaleString()} AI ${estimate.credits === 1 ? "credit" : "credits"} from your plan`;
+}
+
 export function ChatMessagesImport() {
   const job = useImportJob();
   const [pending, start] = useTransition();
@@ -404,7 +413,7 @@ export function ChatMessagesImport() {
             {!preview.aiReading
               ? "Reading imported messages with AI is off in Settings → AI, so these are saved and not analyzed"
               : preview.estimate
-                ? `Analyzing ~${includedMessages.toLocaleString()} messages ≈ ${formatCostMicros(preview.estimate.micros)} on your AI key`
+                ? `Analyzing ~${includedMessages.toLocaleString()} messages ≈ ${costLine(preview.estimate)}`
                 : "Add an AI key in Settings to analyze these — the conversations are saved either way"}
           </p>
         </div>
