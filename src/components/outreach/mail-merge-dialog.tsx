@@ -117,7 +117,7 @@ export function MailMergeDialog({
         if (res.failed > 0) {
           toast.failure({
             error: `${res.failed} ${res.failed === 1 ? "email" : "emails"} couldn’t go out`,
-            ref: res.results.find((r) => r.ref)?.ref,
+            ref: res.ref,
           });
         }
         setOpen(false);

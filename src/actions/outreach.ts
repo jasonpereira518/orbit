@@ -74,11 +74,11 @@ import {
   type OutreachSearchSource,
   type SequenceStep,
 } from "@/lib/outreach-types";
-import { asActionResult, classifyAiError, UserFacingError } from "@/lib/errors";
+import { asActionResult, classifyAiError, friendlyError, UserFacingError } from "@/lib/errors";
 import { logMessageOutcomeForUser, updateOutreachDraftForUser } from "@/lib/outreach-writes";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure, currentUserId } from "@/lib/action-failure";
-import { GoneError, reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
+import { GoneError, firstFault, markDatabaseOutage, reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import {
@@ -1391,7 +1391,7 @@ export async function generateDueFollowUps(campaignId: string) {
   // Bounded: this runs inside one server action, each draft up to a model deadline long. What
   // is not reached stays due and is picked up by the next call.
   const startedAt = Date.now();
-  let failure: { err: unknown } | null = null;
+  const failures: unknown[] = [];
   for (const message of toGenerate.slice(0, DUE_FOLLOWUPS_PER_CALL)) {
     if (Date.now() - startedAt > DUE_FOLLOWUPS_BUDGET_MS) break;
     const steps = (campaign.sequenceSteps ?? []) as SequenceStep[];
@@ -1437,7 +1437,7 @@ export async function generateDueFollowUps(campaignId: string) {
         if (generated === 0) throw err;
         break;
       }
-      failure ??= { err };
+      failures.push(err);
       continue;
     }
 
@@ -1456,12 +1456,15 @@ export async function generateDueFollowUps(campaignId: string) {
     generated += 1;
   }
 
-  if (failure) {
-    reportUnlessQuiet(failure.err, {
+  const fault = firstFault(failures);
+  if (fault) {
+    reportError(fault, {
       where: "action.outreach.follow-ups",
+      level: "warning",
       userId,
       extra: { campaignId, generated },
-      words: generated ? `Generated ${generated} follow-up drafts` : "No follow-ups are due",
+      // With some written, nobody read of a failure.
+      words: generated ? undefined : "No follow-ups are due",
     });
   }
   revalidatePath(`/outreach/${campaignId}`);
@@ -1675,6 +1678,21 @@ export async function previewBulkSendQuality(rawInput: {
   );
 }
 
+/** What one message of a bulk send says of its failure. The report is `bulkSendFailure`'s. */
+const sendFailureWords = (err: unknown) => friendlyError(markDatabaseOutage(err), TOAST_COPY.sendFailed);
+
+/**
+ * The code of what stopped a bulk send, or null when only refusals of Orbit's own did. One for all
+ * of its messages: what stops one stops the next, and an error's row keeps only the newest codes.
+ */
+async function bulkSendFailure(failures: unknown[], where: string, campaignId: string): Promise<string | null> {
+  for (const err of failures) {
+    const { ref } = await actionFailure(err, TOAST_COPY.sendFailed, where, { campaignId, failed: failures.length });
+    if (ref) return ref;
+  }
+  return null;
+}
+
 export async function bulkSendOutreach(rawInput: {
   campaignId: string;
   messageIds: string[];
@@ -1717,18 +1735,16 @@ export async function bulkSendOutreach(rawInput: {
       .map((m) => m.id)
   );
   const ids = input.messageIds.filter((id) => inCampaign.has(id)).slice(0, BULK_SEND_LIMIT);
-  const results: Array<{ messageId: string; ok: boolean; error?: string; ref?: string | null }> = [];
+  const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const failures: unknown[] = [];
 
   for (const messageId of ids) {
     try {
       await sendOutreachMessageNow(messageId);
       results.push({ messageId, ok: true });
     } catch (err) {
-      results.push({
-        messageId,
-        ok: false,
-        ...(await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId })),
-      });
+      failures.push(err);
+      results.push({ messageId, ok: false, error: sendFailureWords(err) });
     }
   }
 
@@ -1737,7 +1753,8 @@ export async function bulkSendOutreach(rawInput: {
   return {
     status: "sent" as const,
     sent: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
+    failed: failures.length,
+    ref: await bulkSendFailure(failures, "outreach.bulk-send", input.campaignId),
     results,
     quality,
   };
@@ -2163,7 +2180,8 @@ export async function bulkSendMailMergeAction(rawInput: {
   const messageIdsToSend = input.messageIds.slice(0, allowableSends);
 
   const messages = await campaignMessages(input.campaignId, messageIdsToSend);
-  const results: Array<{ messageId: string; ok: boolean; error?: string; ref?: string | null }> = [];
+  const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const failures: unknown[] = [];
 
   for (const message of messages) {
     try {
@@ -2230,11 +2248,8 @@ export async function bulkSendMailMergeAction(rawInput: {
 
       results.push({ messageId: message.id, ok: true });
     } catch (err) {
-      results.push({
-        messageId: message.id,
-        ok: false,
-        ...(await actionFailure(err, TOAST_COPY.sendFailed, "outreach.mail-merge", { messageId: message.id })),
-      });
+      failures.push(err);
+      results.push({ messageId: message.id, ok: false, error: sendFailureWords(err) });
     }
   }
 
@@ -2245,7 +2260,8 @@ export async function bulkSendMailMergeAction(rawInput: {
 
   return {
     sent: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
+    failed: failures.length,
+    ref: await bulkSendFailure(failures, "outreach.mail-merge", input.campaignId),
     results,
     quota: updatedQuota,
   };

@@ -15,7 +15,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { createRequire } from "node:module";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
   calendarEvents,
@@ -36,6 +36,7 @@ import {
   recommendations,
   recruiters,
   reminders,
+  userErrors,
   userRecruiterLinks,
   userSettings,
 } from "../src/db/schema";
@@ -49,6 +50,8 @@ import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
+import { friendlyError } from "../src/lib/errors";
+import { saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 
@@ -114,7 +117,7 @@ const { runCampaignDeepSearch } = nodeRequire("../src/lib/campaign-deep-search")
 const { rollBackApplied } = nodeRequire("../src/lib/chat-auto-apply") as typeof import("../src/lib/chat-auto-apply");
 const { lookUpSelfForUser } = nodeRequire("../src/lib/about-you-server") as typeof import("../src/lib/about-you-server");
 const { ORBIT_TOOLS } = nodeRequire("../src/lib/tools/definitions") as typeof import("../src/lib/tools/definitions");
-const { bulkSendMailMergeAction, generateDueFollowUps, getOutreachSendQuotaAction, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
+const { bulkSendMailMergeAction, bulkSendOutreach, generateDueFollowUps, getOutreachSendQuotaAction, sendOutreachMessageAction, searchPeopleWithBrightDataAction, triggerCampaignBackgroundSearchAction } = nodeRequire("../src/actions/outreach") as typeof import("../src/actions/outreach");
 const { fetchRadar, refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
 const { AiAccess } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
@@ -149,6 +152,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   throw new TypeError("fetch failed");
 }) as typeof fetch;
 const providerDown = (url: string) => (/openai|googleapis/.test(url) ? Response.json({ error: { message: "Internal error" } }, { status: 500 }) : null);
+const keyRefused = () => Response.json({ error: { message: "Incorrect API key provided", code: "invalid_api_key" } }, { status: 401 });
 
 type Case = {
   name: string;
@@ -160,8 +164,10 @@ type Case = {
   /** Any other way to break it, and back. */
   broken?: () => () => void;
   call: () => Promise<unknown>;
-  /** What the person reads, wherever the answer holds it. */
-  words: string;
+  /** What the person reads, wherever the answer holds it. A case has this, `has`, or both. */
+  words?: string;
+  /** What the answer holds, by name. */
+  has?: Record<string, unknown>;
   /** ...and when the page has the words, not the answer: what it says. */
   read?: string;
   /** Where the saved error says it happened. Left out: nothing may be saved, and no code comes back. */
@@ -175,6 +181,8 @@ type Case = {
   /** What isn't there is no fault: nothing is logged either. */
   quiet?: true;
   fixable?: true;
+  /** An earlier case reported from the same place, and a warning is logged once a minute. */
+  aMinuteLater?: true;
 };
 
 run(async () => {
@@ -241,10 +249,26 @@ run(async () => {
   const [campaign] = await db.insert(outreachCampaigns).values({ userId: USER, name: "Smoke", audienceQuery: "engineers", sequenceSteps: [] } as never).returning();
   const [prospect] = await db
     .insert(outreachProspects)
-    .values({ campaignId: campaign!.id, externalId: "p1", fullName: "Alan Turing", email: "alan@hut-eight.dev", status: "selected" })
+    .values({ campaignId: campaign!.id, externalId: "p1", fullName: "Alan Turing", email: "alan@hut-eight.dev", phone: "+15550100", status: "selected" })
     .returning();
   const [first] = await db.insert(outreachMessages).values({ prospectId: prospect!.id, channel: "email", subject: "Hello", body: "Hi Alan", status: "approved", stepIndex: 0 }).returning();
-  await db.insert(outreachMessages).values({ prospectId: prospect!.id, channel: "email", body: "", status: "scheduled", stepIndex: 1, scheduledFor: new Date(Date.now() - 86_400_000) });
+  const due = { channel: "email", body: "", status: "scheduled", stepIndex: 1, scheduledFor: new Date(Date.now() - 86_400_000) } as const;
+  await db.insert(outreachMessages).values({ prospectId: prospect!.id, ...due });
+  // Nowhere to write to: no address, no number.
+  const [unreachable] = await db.insert(outreachProspects).values({ campaignId: campaign!.id, externalId: "p2", fullName: "Joan Clarke", status: "selected" }).returning();
+  const messages = async (prospectId: string, channels: string[], more: Record<string, unknown> = {}) =>
+    (await db.insert(outreachMessages).values(channels.map((channel) => ({ prospectId, channel, subject: "Hello", body: `Hi Alan, hi Joan (${channel})`, status: "approved", stepIndex: 0, ...more })) as never).returning()).map((row) => row.id);
+  const errorsOf = (ids: string[], results: { messageId: string; error?: string }[]) => ids.map((id) => results.find((r) => r.messageId === id)?.error);
+  const sendAll = async (ids: string[]) => {
+    const sent = await bulkSendMailMergeAction({ campaignId: campaign!.id, messageIds: ids });
+    return { ...sent, errors: errorsOf(ids, sent.results) };
+  };
+  /** With a follow-up due to each of the two, Alan Turing's first. */
+  const dueAgain = async (call: () => Promise<unknown>) => {
+    await db.delete(outreachMessages).where(eq(outreachMessages.stepIndex, 1));
+    await db.insert(outreachMessages).values([{ prospectId: prospect!.id, ...due }, { prospectId: unreachable!.id, ...due }]);
+    return call().finally(() => db.delete(outreachMessages).where(eq(outreachMessages.prospectId, unreachable!.id)));
+  };
 
   const [report] = await db.insert(feedback).values({ userId: USER, kind: "freeform", text: "Search ignores accents" } as never).returning();
   await db.insert(feedbackMessages).values({ feedbackId: report!.id, author: "operator", body: "Looking", userId: "operator" } as never);
@@ -284,6 +308,14 @@ run(async () => {
       usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
     });
 
+  /** A picture with `name` after its last byte, so that each can be told from the others. */
+  const photo = (name: string) => Buffer.concat([Buffer.from(PNG.split(",")[1]!, "base64"), Buffer.from(name)]).toString("base64");
+  const findEveryone = async () => {
+    const result = await batchFindRosterLinkedInsAction(event!.id);
+    return result.ok ? result.value : result;
+  };
+  const drafts = (...names: string[]) =>
+    generateOutreachDraftsBatch(USER, names.map((fullName) => ({ channel: "linkedin", tone: "professional", messageIntent: "Say hello", userGoals: [], prospect: { fullName } })) as never);
   const cases: Case[] = [
     {
       name: "confirming a change in chat",
@@ -324,7 +356,8 @@ run(async () => {
       name: "rating a screen of contacts",
       refuse: ["contacts"],
       call: () => rateContacts([{ contactId: ada!.id, closeness: 80 }, { contactId: grace!.id, closeness: 60 }]),
-      words: "",
+      has: { updated: 0, failedContactIds: [ada!.id, grace!.id] },
+      read: "Some ratings didn’t save — try again?",
       place: "action.contacts.rate",
       cause: /smoke refused/,
     },
@@ -339,7 +372,8 @@ run(async () => {
             )
           : null,
       call: () => refreshContactsFromLinkedIn([ada!.id, grace!.id]),
-      words: "",
+      has: { refreshed: 0, failed: 2 },
+      read: "Some contacts didn’t refresh — try again?",
       place: "action.contacts.linkedin-refresh",
     },
     {
@@ -388,13 +422,76 @@ run(async () => {
       words: "That didn’t send — try again?",
       place: "action.outreach.mail-merge",
     },
+    ...([
+      ["a mail merge", sendAll],
+      ["a bulk send", async (ids) => {
+        const sent = await bulkSendOutreach({ campaignId: campaign!.id, messageIds: ids, ignoreWarnings: true });
+        return sent.status === "sent" ? { ...sent, errors: errorsOf(ids, sent.results) } : sent;
+      }],
+    ] satisfies [string, (ids: string[]) => Promise<unknown>][]).map(([name, send]): Case => ({
+      name: `${name} to somebody with no address, no number and no way to write on LinkedIn`,
+      call: async () => send(await messages(unreachable!.id, ["email", "sms", "linkedin"])),
+      has: {
+        sent: 0,
+        failed: 3,
+        errors: [
+          "Email address is required",
+          "Phone number is required",
+          "Direct LinkedIn send requires Browser Use automation — use the “Connect via LinkedIn (Browser Use)” option",
+        ],
+      },
+    })),
+    {
+      name: "one message to somebody with no address",
+      call: async () => sendOutreachMessageAction((await messages(unreachable!.id, ["email"]))[0]!),
+      has: { ok: false, error: "Email address is required" },
+    },
+    {
+      name: "a mail merge past the day's limit",
+      call: async () => {
+        // Fifty is also what the Orbit plan sends in five hours, and that is checked first.
+        await db.update(userSettings).set({ compedPlan: "max" }).where(eq(userSettings.userId, USER));
+        const today = await messages(prospect!.id, Array(50).fill("email"), { status: "sent", sentAt: new Date() });
+        return sendAll([first!.id]).finally(async () => {
+          await db.delete(outreachMessages).where(inArray(outreachMessages.id, today));
+          await db.update(userSettings).set({ compedPlan: "orbit" }).where(eq(userSettings.userId, USER));
+        });
+      },
+      has: { sent: 0, failed: 1, errors: ["Daily send limit of 50 reached"] },
+    },
+    {
+      name: "a mail merge with nothing set up to send from",
+      call: async () => {
+        await db.update(gmailConnections).set({ status: "needs_reauth" }).where(eq(gmailConnections.userId, USER));
+        return sendAll([first!.id, ...(await messages(prospect!.id, ["sms"]))]).finally(() => db.update(gmailConnections).set({ status: "active" }).where(eq(gmailConnections.userId, USER)));
+      },
+      has: {
+        sent: 0,
+        failed: 2,
+        errors: [
+          "No sending account configured — connect Gmail, Outlook, or add a Resend key in Settings",
+          "Twilio is not fully configured — add credentials in Settings",
+        ],
+      },
+    },
     {
       name: "due follow-ups the AI provider broke on",
       service: providerDown,
       call: () => generateDueFollowUps(campaign!.id),
-      words: "",
+      has: { generated: 0 },
+      read: "No follow-ups are due",
       place: "action.outreach.follow-ups",
+      cause: /500/,
       noCode: true,
+    },
+    {
+      name: "due follow-ups with one missing",
+      service: (url, body) => (!/openai/.test(url) ? null : body.includes("Joan Clarke") ? providerDown(url) : chatReply(JSON.stringify({ subject: "Hello again", body: "Hi Alan" }))),
+      call: () => dueAgain(() => generateDueFollowUps(campaign!.id)),
+      has: { generated: 1 },
+      place: "action.outreach.follow-ups",
+      reportedOnly: true,
+      aMinuteLater: true,
     },
     {
       name: "scanning Radar for opportunities",
@@ -535,6 +632,17 @@ run(async () => {
       cause: /500/,
     },
     {
+      name: "three photos, one past the AI provider's rate limit and one it broke on",
+      service: (url, body) =>
+        !/openai/.test(url) ? null : body.includes(photo("two")) ? Response.json({ error: { message: "Rate limit reached" } }, { status: 429 }) : body.includes(photo("three")) ? providerDown(url) : chatReply(JSON.stringify({ text: "Met Ada" })),
+      call: () => ingestCaptureMedia({ files: ["one", "two", "three"].map((name) => ({ filename: `${name}.png`, mimeType: "image/png", base64: photo(name) })) }),
+      words: "photos:1/3",
+      read: "Some pages could not be read",
+      place: "capture.photo-pages",
+      cause: /500/,
+      noCode: true,
+    },
+    {
       name: "recruiter drafts the AI provider broke on",
       service: providerDown,
       call: () => generateRecruiterDrafts([recruiter!.id], "set_up_chat"),
@@ -567,8 +675,18 @@ run(async () => {
     {
       name: "finding every guest on LinkedIn, kept once and not once a guest",
       service: providerDown,
-      call: () => batchFindRosterLinkedInsAction(event!.id),
-      words: "0",
+      call: findEveryone,
+      has: { found: 0, total: 2 },
+      read: "No additional LinkedIn profiles found",
+      place: "events.linkedin-finder.batch",
+      cause: /500/,
+      noCode: true,
+    },
+    {
+      name: "finding every guest on LinkedIn, with the key refused for the first of them",
+      service: (url, body) => (body.includes("Katherine Johnson") ? keyRefused() : providerDown(url)),
+      call: findEveryone,
+      has: { found: 0, total: 2 },
       read: "No additional LinkedIn profiles found",
       place: "events.linkedin-finder.batch",
       cause: /500/,
@@ -634,16 +752,29 @@ run(async () => {
     {
       name: "one draft missing from a batch",
       service: (url, body) => (!/openai/.test(url) ? null : body.includes("Lost Prospect") ? providerDown(url) : chatReply(JSON.stringify({ subject: "Hello", body: "Hi there" }))),
-      call: async () => {
-        const drafts = await generateOutreachDraftsBatch(
-          USER,
-          ["Found Prospect", "Lost Prospect"].map((fullName) => ({ channel: "linkedin", tone: "professional", messageIntent: "Say hello", userGoals: [], prospect: { fullName } })) as never
-        );
-        return drafts.map((draft) => (draft ? "written" : "missing"));
-      },
-      words: "missing",
+      call: async () => (await drafts("Found Prospect", "Lost Prospect")).map((draft) => (draft ? "written" : "missing")).join(),
+      words: "written,missing",
       place: "outreach.drafts",
       reportedOnly: true,
+    },
+    {
+      name: "one draft lost to a refused key and one to the AI provider",
+      service: (url, body) =>
+        !/openai/.test(url) ? null : body.includes("Refused Prospect") ? keyRefused() : body.includes("Lost Prospect") ? providerDown(url) : chatReply(JSON.stringify({ subject: "Hello", body: "Hi there" })),
+      call: async () => (await drafts("Refused Prospect", "Found Prospect", "Lost Prospect")).map((draft) => (draft ? "written" : "missing")).join(),
+      words: "missing,written,missing",
+      place: "outreach.drafts",
+      reportedOnly: true,
+      aMinuteLater: true,
+    },
+    {
+      name: "every draft lost, to a refused key and to the AI provider",
+      service: (url, body) => (body.includes("Refused Prospect") ? keyRefused() : providerDown(url)),
+      call: () => drafts("Refused Prospect", "Lost Prospect").catch((err: unknown) => friendlyError(err, "generic")),
+      words: "OpenAI didn’t accept your API key — check it in Settings",
+      place: "outreach.drafts",
+      reportedOnly: true,
+      aMinuteLater: true,
     },
     {
       name: "a change of a stopped answer that couldn't be undone",
@@ -988,15 +1119,15 @@ run(async () => {
     },
     ...(
       [
-        ["contact_experiences", "network"],
-        ["event_attendees", "rosters"],
-        ["user_settings", "known-people"],
+        ["contact_experiences", "network", ["Katherine Johnson", "Mary Jackson"]],
+        ["event_attendees", "rosters", []],
+        ["user_settings", "known-people", ["Katherine Johnson", "Mary Jackson"]],
       ] as const
-    ).map(([table, read]) => ({
+    ).map(([table, read, people]) => ({
       name: `people to meet without the ${read}`,
       away: [table],
-      call: async () => ((await discoverPeopleAdvanced(USER)) ? "some or none" : ""),
-      words: "some or none",
+      call: async () => ({ people: (await discoverPeopleAdvanced(USER)).map((person) => person.fullName) }),
+      has: { people },
       place: `outreach.discovery.${read}`,
       reportedOnly: true as const,
     })),
@@ -1027,6 +1158,9 @@ run(async () => {
     }
   };
 
+  let clock = 0;
+  const realNow = Date.now;
+  Date.now = () => realNow() + clock;
   const only = process.argv[2];
   for (const c of cases) {
     if (only && !c.name.includes(only)) continue;
@@ -1036,6 +1170,7 @@ run(async () => {
     }
     service = c.service ?? null;
     const mend = c.broken?.();
+    if (c.aMinuteLater) clock += 61_000;
     kept.length = 0;
     const got = await quietly(c.call);
     service = null;
@@ -1048,7 +1183,8 @@ run(async () => {
       answer instanceof Response ? (answer.headers.get("location") ?? JSON.stringify(await answer.json().catch(() => null))) : JSON.stringify(answer ?? null);
     const mine = kept.filter((k) => !c.place || k.place === c.place);
     const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.words, k.fixable, String(k.err).slice(0, 160)]) });
-    const reads = got.thrown === undefined && said.includes(JSON.stringify(c.words).slice(1, -1));
+    const holds = Object.entries(c.has ?? {}).every(([name, value]) => JSON.stringify((answer as Record<string, unknown> | null)?.[name]) === JSON.stringify(value));
+    const reads = got.thrown === undefined && Boolean(c.words || c.has) && holds && (!c.words || said.includes(JSON.stringify(c.words).slice(1, -1)));
     t.check(`${c.name}: reads as before`, reads, reads ? "" : seen);
     const words = c.read ?? c.words;
     if (c.quiet) {
@@ -1063,13 +1199,29 @@ run(async () => {
     const saved = c.place
       ? mine.length === 1 &&
         kept.length === 1 &&
-        Boolean(mine[0]!.words) &&
-        (!words || mine[0]!.words === words) &&
+        Boolean(words) &&
+        mine[0]!.words === words &&
         mine[0]!.fixable === Boolean(c.fixable) &&
         (!c.cause || c.cause.test(`${mine[0]!.err} ${(mine[0]!.err as Error).cause ?? ""}`)) &&
         (c.noCode || said.includes(`"ref":"${mine[0]!.code}"`))
       : kept.length === 0 && !/"ref":"/.test(said);
     t.check(c.place ? "...and what broke is saved, under the code that came back" : "...and nothing is saved", saved, saved ? "" : seen);
+  }
+
+  // Seven messages, one cause. A row keeps five codes, so the code that comes back must be one of them.
+  for (const [name, send] of [["a mail merge", sendAll], ["a bulk send", (ids: string[]) => bulkSendOutreach({ campaignId: campaign!.id, messageIds: ids, ignoreWarnings: true })]] as const) {
+    if (only && !name.includes(only)) continue;
+    const ids = [...(await messages(unreachable!.id, ["email"])), ...(await messages(prospect!.id, Array(7).fill("email")))];
+    const saves: Promise<void>[] = [];
+    setErrorSaver((e) => void saves.push(saveUserError(e)));
+    service = providerDown;
+    const { answer, thrown } = await quietly(() => send(ids));
+    service = null;
+    await Promise.all(saves);
+    const { ref, failed } = (answer ?? {}) as { ref?: string; failed?: number };
+    const [row] = await db.select().from(userErrors).where(sql`${ref ?? ""} = any(${userErrors.codes})`);
+    const found = failed === 8 && row?.userId === USER && row.count === 1 && row.words === "That didn’t send — try again?";
+    t.check(`${name} that breaks for everyone is saved once, and its code finds it`, found, found ? "" : JSON.stringify({ ref, failed, row, saves: saves.length, thrown: String(thrown) }));
   }
 
   {

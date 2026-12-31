@@ -228,7 +228,7 @@ export async function sendOutreachMessage(input: {
   inThread?: OutreachThread | null;
 }): Promise<OutreachSendResult> {
   if (input.channel === "linkedin") {
-    throw new Error("Direct LinkedIn send requires Browser Use automation. Use the 'Connect via LinkedIn (Browser Use)' option.");
+    throw new UserFacingError("Direct LinkedIn send requires Browser Use automation — use the “Connect via LinkedIn (Browser Use)” option");
   }
 
   // Every caller (campaign sends, contact follow-ups) passes through here, so a sample's
@@ -249,14 +249,14 @@ export async function sendOutreachMessage(input: {
 
   const sentToday = await countSendsToday(input.userId);
   if (sentToday >= DAILY_SEND_LIMIT) {
-    throw new Error(`Daily send limit of ${DAILY_SEND_LIMIT} reached.`);
+    throw new UserFacingError(`Daily send limit of ${DAILY_SEND_LIMIT} reached`);
   }
 
   const config = await getOutreachSendConfig(input.userId);
   const body = appendComplianceFooter(input.channel, input.body);
 
   if (input.channel === "email") {
-    if (!input.toEmail) throw new Error("Email address is required.");
+    if (!input.toEmail) throw new UserFacingError("Email address is required");
     const toEmail = input.toEmail;
     const parent = await parentMessageId(input.inThread, config.resendApiKey);
     const reply = parent ? { inReplyTo: parent, references: parent } : {};
@@ -310,7 +310,7 @@ export async function sendOutreachMessage(input: {
       ]);
       if (gmailIdent) return viaGmail(gmailIdent.email);
       if (outlookIdent) return viaOutlook(outlookIdent.email);
-      throw new Error("No sending account configured. Connect Gmail, Outlook, or add a Resend key in Settings.");
+      throw new UserFacingError("No sending account configured — connect Gmail, Outlook, or add a Resend key in Settings");
     }
 
     // Orbit's domain is only sendable on Orbit's key; a personal key sends from a domain
@@ -355,9 +355,9 @@ export async function sendOutreachMessage(input: {
     return { deliveryId: result.data?.id ?? null };
   }
 
-  if (!input.toPhone) throw new Error("Phone number is required.");
+  if (!input.toPhone) throw new UserFacingError("Phone number is required");
   if (!config.twilioAccountSid || !config.twilioAuthToken || !config.twilioFromNumber) {
-    throw new Error("Twilio is not fully configured. Add credentials in Settings.");
+    throw new UserFacingError("Twilio is not fully configured — add credentials in Settings");
   }
 
   // Imported here, not at the top of the file. The Twilio SDK is ~19 MB on disk and this
