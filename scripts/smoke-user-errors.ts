@@ -143,15 +143,15 @@ async function dataExport(db: Db) {
   await db.insert(userErrors).values([shown(A, "a"), shown(B, "b"), shown(NOBODY, "nobody")]);
   const exported = await collectUserExport(A);
   const rows = exported.categories.activity.user_errors ?? [];
-  t.check("it has this person's rows and no others", rows.length === 1 && rows[0].user_id === A, JSON.stringify(rows));
+  t.check("it has this person's rows and no others", rows.length === 1 && rows[0].words === "Couldn’t save a", JSON.stringify(rows));
   const row = rows[0] ?? {};
   t.check(
     "a row says what they were shown, where, how often and when",
-    row.words === "Couldn’t save a" && row.page === "/contacts/[id]" && row.count === 1 && Boolean(row.day && row.created_at && row.last_at),
+    row.page === "/contacts/[id]" && row.count === 1 && Boolean(row.day && row.created_at && row.last_at),
     JSON.stringify(row)
   );
-  const internal = ["cause", "place", "codes", "problem"].filter((column) => column in row);
-  t.check("it doesn't say what went wrong inside Orbit", rows.length === 1 && internal.length === 0, internal.join());
+  const columns = Object.keys(row).sort().join();
+  t.check("and nothing else: not the cause, nor what Orbit made of it", columns === "count,created_at,day,last_at,page,words", columns);
   const text = JSON.stringify(exported);
   const leaked = ["smoke-cause-", "smoke.place", "smoke-code-", PREFIX, "save b", "save nobody"].filter((s) => text.includes(s));
   t.check("nor does any other part of the file", leaked.length === 0, leaked.join());

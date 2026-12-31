@@ -3346,12 +3346,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-// 268 = saved errors (error experience plan, step 2): user_errors (the real cause behind an error
+// 269 = saved errors (error experience plan, step 2): user_errors (the real cause behind an error
 // someone was shown, a row per problem, person and day), and interactions.save_key and
-// reminders.save_key (the same form saved twice). Scanned every remote ref on Dec 31 2026: main
-// holds 265, open branches 266 (codex/orbit-network-strategy, claude/reminder-delivery) and 267
-// (claude/assistant-tools-design), so this takes 268.
-export const SCHEMA_VERSION = 268;
+// reminders.save_key, each unique per person (the same form saved twice).
+export const SCHEMA_VERSION = 269;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -5054,7 +5052,7 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "relationship_digests", "needs", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "relationship_digests", "offers", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "recommendations", "dossier_hash", "text");
-  // v268: recognising the same form saved twice (user_errors is in the DDL above).
+  // Recognising the same form saved twice (user_errors is in the DDL above).
   await ensureColumn(client, "interactions", "save_key", "text");
   await ensureColumn(client, "reminders", "save_key", "text");
 
@@ -6136,7 +6134,7 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
-  // Schema v268: recognising the same form saved twice (user_errors is in the DDL template).
+  // Recognising the same form saved twice (user_errors is in the DDL template).
   `ALTER TABLE interactions ADD COLUMN IF NOT EXISTS save_key text`,
   `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS save_key text`,
 ];

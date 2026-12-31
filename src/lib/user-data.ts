@@ -254,11 +254,11 @@ const contactsSource: ExportSource = {
   },
 };
 
-// Names its columns, so the ones about Orbit's own code (`problem`, `place`, `cause`, `codes`)
-// are never read, and a new column stays out until it is added here.
+// What the person was shown, where, how often and when. The rest is Orbit's own: the cause, and
+// what it made of it. Naming the columns keeps a new one out until it is added here.
 const userErrorsSource = joined(
   "user_errors",
-  (userId, limit, offset) => sql`SELECT id, user_id, day, page, words, fixable, seen, count, created_at, last_at FROM user_errors WHERE user_id = ${userId} ORDER BY id LIMIT ${limit} OFFSET ${offset}`
+  (userId, limit, offset) => sql`SELECT day, page, words, count, created_at, last_at FROM user_errors WHERE user_id = ${userId} ORDER BY id LIMIT ${limit} OFFSET ${offset}`
 );
 
 type CategoryStep = {

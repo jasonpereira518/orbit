@@ -5255,8 +5255,8 @@ export const errorEvents = pgTable(
  *
  * One row is one kind of problem, for one person, on one UTC day, and it counts up: someone
  * stuck in a loop is one row, not a thousand. Rows go after 30 days (`pruneOlderThan`) and with
- * the person (`user-data.ts`), whose data export says what they were shown and leaves out
- * `problem`, `place`, `cause` and `codes`.
+ * the person (`user-data.ts`), whose data export says what they were shown, where, how often and
+ * when, and nothing else.
  */
 export const userErrors = pgTable(
   "user_errors",
