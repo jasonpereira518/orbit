@@ -225,6 +225,11 @@ export async function sendOutreachMessage(input: {
   provider?: OutreachSendProvider;
   /** The sequence's earlier email, for a follow-up; see `OutreachThread`. */
   inThread?: OutreachThread | null;
+  /**
+   * Sent to Resend as its idempotency key, so a repeat of the same message within Resend's
+   * window delivers once. The Gmail and Outlook paths rely on the caller's claim instead.
+   */
+  idempotencyKey?: string;
 }): Promise<OutreachSendResult> {
   if (input.channel === "linkedin") {
     throw new Error("Direct LinkedIn send requires Browser Use automation. Use the 'Connect via LinkedIn (Browser Use)' option.");
@@ -334,7 +339,8 @@ export async function sendOutreachMessage(input: {
         text: body,
         replyTo: config.replyTo,
         inReplyTo: parent,
-      })
+      }),
+      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined
     );
 
     if (result.error) {
