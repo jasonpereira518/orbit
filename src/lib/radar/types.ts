@@ -164,6 +164,8 @@ export const CONTEXT_CODES: ReadonlySet<string> = new Set([
   "goal_match",
   "focus_match",
   "project_match",
+  "semantic_fit",
+  "steering_match",
   "touched_recently",
   "dismissed_recently",
   "already_scheduled",
@@ -288,6 +290,8 @@ export type RadarEvidence = {
    * Never text from the mail itself.
    */
   ref?: { emailEventId: string; onThread: boolean } | null;
+  /** On an event find: the city the search was for. The account's city can change afterwards. */
+  city?: string;
 };
 
 /** The optional AI line, cached against the inputs it was written from. */

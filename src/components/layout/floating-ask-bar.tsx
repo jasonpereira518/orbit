@@ -632,17 +632,17 @@ export function FloatingAskBar() {
               if (info.notice && here()) toast.message(info.notice);
               notifyAnswerLanded({ threadId: activeId, messageId: info.messageId, title: info.title });
             },
-            onError: (message) => {
+            onError: (message, ref) => {
               // A Stop is the person's own doing; the bubble says so below.
               if (controller.signal.aborted) return;
               smoother.cancel();
               if (!here()) {
-                toast.error(`A chat in the background didn’t finish: ${message}`);
+                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref });
                 return;
               }
               const d = aiDenialFromMessage(message);
               if (d) setAskDenial(d);
-              else toast.error(message);
+              else toast.failure({ error: message, ref });
               setMessages((prev) => prev.filter((m) => m.id !== userMsg.id && m.id !== assistantId));
               // Not over a follow-up typed in the meantime.
               setQuery((cur) => (cur.trim() ? cur : q));

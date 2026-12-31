@@ -57,6 +57,7 @@ import {
   OPPORTUNITY_STATUSES,
   isOpenOpportunityStatus,
   opportunityKindLabel,
+  opportunityStatusLabel,
 } from "@/lib/opportunity-kinds";
 import { cn } from "@/lib/utils";
 
@@ -218,8 +219,9 @@ export function ContactOpportunitiesSection({
         <CardContent className="space-y-3">
           {visible.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nothing tracked yet. Opportunities Orbit finds in your notes land here — or add
-              one by hand.
+              {opportunities.length > 0
+                ? "Nothing open right now."
+                : "Nothing tracked yet. Opportunities Orbit finds in your notes land here — or add one by hand."}
             </p>
           ) : (
             <ul className="space-y-2">
@@ -243,8 +245,7 @@ export function ContactOpportunitiesSection({
                               STATUS_CLASS[toneFor(o.status)]
                             )}
                           >
-                            {OPPORTUNITY_STATUSES.find((s) => s.value === o.status)?.label ??
-                              "Open"}
+                            {opportunityStatusLabel(o.status)}
                           </span>
                           {due && (
                             <span className="text-xs text-muted-foreground">Due {due}</span>

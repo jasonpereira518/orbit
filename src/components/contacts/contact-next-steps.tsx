@@ -1,14 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { formatDay } from "@/lib/dates";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, runEdit } from "@/lib/toast";
 import { setActionItemStatus } from "@/actions/action-items";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SuccessCheck } from "@/components/motion/success-check";
-import { friendlyError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
 export type OpenActionItem = {
@@ -31,7 +29,6 @@ const without = (set: ReadonlySet<string>, id: string) => {
  * The global reduced-motion clamp makes the fold 0.01ms, so `animationend` still comes.
  */
 export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [doneIds, setDoneIds] = useState<ReadonlySet<string>>(() => new Set());
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -41,20 +38,23 @@ export function ContactNextSteps({ items }: { items: OpenActionItem[] }) {
   const visible = items.filter((item) => !hiddenIds.has(item.id));
 
   function checkItem(id: string) {
-    setDoneIds((prev) => new Set(prev).add(id));
-    setEmptiedHere(true);
-    start(async () => {
-      try {
+    // Outside `start`, or React would hold the check back until the save is done.
+    const saving = runEdit({
+      key: `action-item:${id}`,
+      failure: "Couldn’t update that action item — try again?",
+      save: async () => {
+        setDoneIds((prev) => new Set(prev).add(id));
+        setEmptiedHere(true);
+        // The reminder that came with it, if any, is done too.
+        endReminderSaves("any");
         await setActionItemStatus(id, "done");
-        router.refresh();
-      } catch (err) {
+      },
+      onFailure: () => {
         setDoneIds((prev) => without(prev, id));
         setHiddenIds((prev) => without(prev, id));
-        toast.error(
-          friendlyError(err, "Couldn’t update that action item — try again?")
-        );
-      }
+      },
     });
+    start(async () => void (await saving));
   }
 
   if (visible.length === 0) {

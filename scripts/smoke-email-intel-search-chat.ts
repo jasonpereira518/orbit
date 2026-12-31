@@ -145,9 +145,9 @@ async function main() {
   const html = snippet.found ? renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet })) : "";
   check("drawn with a way to the profile, and no address", html.includes(`/contacts/${dana!.id}`) && html.includes("Email") && html.includes("In the email") && !html.includes("@"));
   check("without a contact it says it is from the email and links nowhere", (() => { const h = renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: { found: true, kind: "email_event", contactId: null, contactName: null, date: "2026-09-29", snippet: "x y", quote: null } })); return h.includes("From your email") && !h.includes("/contacts/") && !h.includes("In the email"); })());
-  const noteHtml = renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: { found: true, kind: "interaction", interactionId: note!.id, contactId: dana!.id, contactName: "Dana Kim", photoUrl: null, interactionType: "coffee", date: "2026-03-02", snippet: "Coffee" } }));
+  const noteHtml = renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: { found: true, kind: "interaction", interactionId: note!.id, contactId: dana!.id, contactName: "Dana Kim", photoUrl: null, interactionType: "coffee", date: "2026-03-02", snippet: "Coffee", change: null } }));
   check("a note's chip still deep-links to the note", noteHtml.includes(`/contacts/${dana!.id}?interaction=${note!.id}`));
-  const meetingHtml = renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: { found: true, kind: "meeting", meetingId: "m1", contactId: null, contactName: null, title: "Weekly sync", date: "2026-03-02", snippet: "We agreed" } }));
+  const meetingHtml = renderToStaticMarkup(React.createElement(EvidenceSnippetBody, { snippet: { found: true, kind: "meeting", meetingId: "m1", contactId: null, contactName: null, title: "Weekly sync", date: "2026-03-02", snippet: "We agreed", change: null } }));
   check("and a meeting's chip is untouched", meetingHtml.includes("Recorded meeting") && meetingHtml.includes("/meetings/m1") && meetingHtml.includes("Weekly sync"));
   check("another account sees none of it", !(await loadEmailEventSnippet(V, emailSourceOf(event!.id))).found);
   check("a stored id that is not a uuid reads as removed", !(await loadEmailEventSnippet(U, emailSourceOf("not-a-uuid"))).found);

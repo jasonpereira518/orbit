@@ -6,10 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { NameGuess } from "@/lib/contact-name-guess";
-import { friendlyError } from "@/lib/errors";
-import { toast } from "@/lib/toast";
+import { unchanged } from "@/lib/edit-draft";
+import { runEdit } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { cn } from "@/lib/utils";
+
+/** The popover, with the guess it opened to ask about. */
+type Review = { open: boolean; guess: NameGuess; editing: boolean; first: string; last: string };
 
 /**
  * A contact's name, with a small "?" at its top right when Orbit read the name from a handle
@@ -35,22 +38,25 @@ export function ContactName({
   // A changed name shows at once; the page's own data catches up on the action's refresh.
   const [renamed, setRenamed] = useState<string | null>(null);
   const [settled, setSettled] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
+  const [review, setReview] = useState<Review | null>(null);
   const [pending, startTransition] = useTransition();
+
+  // An open popover stays until it is closed, even once the name is settled: a late Try again
+  // can settle it while the person is typing another.
+  const asking = review?.open ? review.guess : guess?.weak && !settled ? guess : null;
 
   function save(names?: { firstName: string; lastName: string }) {
     startTransition(async () => {
-      try {
-        await reviewContactName(contactId, names);
-        if (names) setRenamed([names.firstName.trim(), names.lastName.trim()].filter(Boolean).join(" "));
-        setSettled(true);
-        setOpen(false);
-      } catch (err) {
-        toast.error(friendlyError(err, TOAST_COPY.saveFailed));
-      }
+      await runEdit({
+        key: `contact:${contactId}:name`,
+        failure: TOAST_COPY.saveFailed,
+        save: async () => {
+          await reviewContactName(contactId, names);
+          if (names) setRenamed([names.firstName.trim(), names.lastName.trim()].filter(Boolean).join(" "));
+          setSettled(true);
+          setReview((now) => (unchanged(now, review) ? null : now));
+        },
+      });
     });
   }
 
@@ -59,18 +65,24 @@ export function ContactName({
     // measure the whole row, not this span. The "?" is placed relative to itself instead.
     <span className={cn("group/name", className)}>
       {children && renamed === null ? children : (renamed ?? name)}
-      {guess?.weak && !settled ? (
+      {asking ? (
         <Popover
-          open={open}
+          open={review?.open ?? false}
           onOpenChange={(next) => {
-            setOpen(next);
-            if (next) {
-              const words = name.trim().split(/\s+/);
-              const blank = guess.source === "none";
-              setFirst(blank ? "" : (words[0] ?? ""));
-              setLast(blank ? "" : words.slice(1).join(" "));
-              setEditing(blank);
+            if (!next) {
+              // The rest stays, to be seen while the popover fades.
+              setReview((now) => now && { ...now, open: false });
+              return;
             }
+            const words = name.trim().split(/\s+/);
+            const blank = asking.source === "none";
+            setReview({
+              open: true,
+              guess: asking,
+              editing: blank,
+              first: blank ? "" : (words[0] ?? ""),
+              last: blank ? "" : words.slice(1).join(" "),
+            });
           }}
         >
           <PopoverTrigger
@@ -94,33 +106,40 @@ export function ContactName({
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-muted-foreground">
-              {guess.source === "none" ? "Orbit couldn’t read a name from " : "Orbit read this name from "}
-              <bdi className="font-medium wrap-anywhere text-foreground">{guess.from || "an empty name"}</bdi>.
+              {asking.source === "none" ? "Orbit couldn’t read a name from " : "Orbit read this name from "}
+              <bdi className="font-medium wrap-anywhere text-foreground">{asking.from || "an empty name"}</bdi>.
             </p>
-            {editing ? (
+            {review?.editing ? (
               <form
                 className="mt-3 space-y-2"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (first.trim()) save({ firstName: first, lastName: last });
+                  if (review.first.trim()) save({ firstName: review.first, lastName: review.last });
                 }}
               >
-                <Input aria-label="First name" placeholder="First name" value={first} onChange={(e) => setFirst(e.target.value)} autoFocus maxLength={100} />
-                <Input aria-label="Last name" placeholder="Last name" value={last} onChange={(e) => setLast(e.target.value)} maxLength={100} />
+                <Input aria-label="First name" placeholder="First name" value={review.first} onChange={(e) => setReview({ ...review, first: e.target.value })} autoFocus maxLength={100} />
+                <Input aria-label="Last name" placeholder="Last name" value={review.last} onChange={(e) => setReview({ ...review, last: e.target.value })} maxLength={100} />
                 <div className="flex justify-end gap-2 pt-1">
-                  {guess.source !== "none" ? (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)} disabled={pending}>
+                  {asking.source !== "none" ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      // Once the name is settled there is no question left to go back to.
+                      onClick={() => setReview(settled ? null : { ...review, editing: false })}
+                      disabled={pending}
+                    >
                       Cancel
                     </Button>
                   ) : null}
-                  <Button type="submit" size="sm" disabled={pending || !first.trim()}>
+                  <Button type="submit" size="sm" disabled={pending || !review.first.trim()}>
                     Save
                   </Button>
                 </div>
               </form>
             ) : (
               <div className="mt-3 flex justify-end gap-2">
-                <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(true)} disabled={pending}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => setReview((now) => now && { ...now, editing: true })} disabled={pending}>
                   Change
                 </Button>
                 <Button type="button" size="sm" onClick={() => save()} disabled={pending}>

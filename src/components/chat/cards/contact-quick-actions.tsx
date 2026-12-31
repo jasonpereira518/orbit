@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { friendlyError } from "@/lib/errors";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { shortDayLabel, snoozePresets } from "@/lib/reminder-due-bucket";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 
 /** What a person's row is doing. Anything but `idle` is in use: hovering elsewhere leaves it open. */
 export type PersonMode = "idle" | "draft" | "remind" | "more" | "note";
@@ -97,11 +97,13 @@ export function PersonActions({
   const logTouch = () =>
     run("touch", "Couldn’t log that — try again?", async () => {
       // The app's own meaning of a touch: logged, Radar told, a due follow-up cleared.
+      endReminderSaves("any");
       const res = await completeFollowUpWithTouch(contactId, { channel: "note" });
       const closed = res.remindersClosed;
       return {
         text: `Logged that you talked today${closed ? ` · closed ${closed} ${closed === 1 ? "reminder" : "reminders"}` : ""}`,
         undo: async () => {
+          endReminderSaves("any");
           const { restored } = await undoFollowUpTouchAction(res.snapshot);
           if (!restored) toast.message("That was already undone", { keep: false });
         },
@@ -238,7 +240,7 @@ function RemindChoices({ busy, onPick, close }: { busy: boolean; onPick: (ymd: s
         <PopoverTrigger type="button" disabled={busy} aria-label="Pick a date" title="Pick a date" className={chatButton("line", true)}>
           <CalendarPlus aria-hidden />
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-auto rounded-2xl border border-border/70 bg-card p-2 shadow-lg ring-0">
+        <PopoverContent align="start" className="w-auto panel p-2 shadow-lg ring-0">
           <MonthCalendar
             month={month}
             onMonthChange={setMonth}

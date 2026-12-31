@@ -41,6 +41,17 @@ npx tsx scripts/brand/pack-planet-mark.ts /tmp/planet-stills
 ```bash
 npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 ```
+- **Landing constellation** (2026-12-24): three groups of people as three constellations, in the landing page's "Who you know, where" section only (`src/components/landing/constellation-figure.tsx`). The Big Dipper is Amazon Web Services, up front with everyone named; Cassiopeia is MIT and Cygnus is an old team at Airbnb, smaller and fainter. Places, brightness and rough colour are the real stars'. One star turns gold, with fine upright rays: the person to ask first. Gold is kept for that star. Loose stars gather into the groups with the scroll and only with it, both ways, then the lines draw and the names come up (`constellation-gather.ts`). Phones get their own layout with first names. Reduced motion shows it finished. Always dark.
+- **Landing Earth story** (2026-12-25): "How it works" as one person's story on a close Earth (`src/components/landing/landing-how-it-works.tsx`). You meet Owen at a career fair, Owen flies home to London, the follow-up crosses the ocean in white, Orbit keeps gold rings on Owen while they are quiet, and the reply comes back gold and stays. One card stays beside Owen's light and changes with each step. It moves with the scroll and only with it, both ways (`earth-story.ts`, drawn by the small shader in `earth-gl.ts`). Your steps are white with a dotted line, Orbit's gold with a solid one. Reduced motion, short windows and browsers without WebGL2 show all four steps beside a still Earth, which `scripts/brand/landing-earth-still.ts` renders from the same shader. Always dark.
+- **Landing comet** (2026-12-22): a small grey rock in gold dust, with a thin icy-blue gas tail and a gold dust tail, in the landing page's "Before it goes cold" section only (`src/components/landing/comet-streak.tsx`). It moves with the scroll and only with it: in from far off, slowly past with the person's name under it, then out high on the right. When the page stops, it glides to rest and everything holds still. Its path, both tails and the dust share one line (`--tilt` in `comet-streak.css`), and its size and the ends of its path come from the window, so it is the same flight on every screen. The tails stream, stretch and bend with its speed, and a little dust along its path is pushed aside (`comet-flight.ts` decides, `comet-gl.ts` draws). Reduced motion rests it with the name showing, and without WebGL the still pictures fly instead. It is a scene, not an icon: the comet above keeps its own drawing. Always dark. To re-render the rock, then simulate the tails (needs Python with numpy, scipy and Pillow):
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/brand/landing-comet-rock.py -- /tmp
+```
+
+```bash
+python3 scripts/brand/landing-comet-tails.py /tmp
+```
 - **Solar system** (2026-12-22): a gold sun and five planets, with Earth's moon and Saturn's ring, slowly going round it. It stands for your constellation, and appears only on `/graph`, in two places: above "Your sky is empty" when there are no contacts (160px wide, hidden on windows too short to fit it), and beside the progress bar while the constellation refreshes (`small`, 96px). Dark surfaces only. Each body is a Blender-rendered still that CSS moves with transform and opacity only (`src/components/brand/solar-system.tsx`); reduced motion rests it. To re-render, render (one at a time, on the CPU), then pack:
 
 ```bash
@@ -49,6 +60,11 @@ npx tsx scripts/brand/pack-space-objects.ts /tmp/space-objects
 
 ```bash
 npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
+```
+- **Link picture:** `public/brand/orbit-share-1.jpg`, what an app shows when someone shares an Orbit link. Sunrise over the East Coast at night, with city lights, thin gold arcs between cities, and "Keep your connections in Orbit." under the name. `SHARE_CARD` in `src/lib/share-card.ts` puts it on every public page; it never goes in the root layout, the `(site)` layout or an `opengraph-image` file, because all three would reach the waitlist. Apps remember a picture by its address, so a changed picture gets the next number in its file name and in `SHARE_CARD`. It is drawn by a script from the Earth map in `public/landing/earth`, with no Blender. The script fails over 300 KB, or if a word leaves the middle square that some apps crop to. `--draft` is quicker for trying a change:
+
+```bash
+npx tsx scripts/brand/render-share-card.ts --out public/brand/orbit-share-2.jpg
 ```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
@@ -77,13 +93,42 @@ One name for each thing. A page or sheet title uses the same words as the button
 
 ## First impressions
 
-Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins.
+Sign-in and sign-up join the night sky. The switch to the light app happens once, as onboarding begins. The frame is `src/app/(clerk)/(auth)/layout.tsx`; a page in that group draws only its own card.
+
+## Star maps
+
+An event with no cover photo wears a night sky in its own color (`src/components/events/event-star-map.tsx`; the placing rules are in `src/lib/events/star-map.ts`). The same sky in light and dark mode, as a photo would be.
+
+- Every star but the faint starting shape and the background dust is a guest. Gold ones are people already in the network, joined by a gold line; white ones are everyone else. The gold count is the "11 of 42 connected" printed beside it, so the two never disagree.
+- The shape is worked out from the event's id: seven faint stars to start, up to fourteen. A star never moves once it is there. Connecting with someone lights one or adds one.
+- Gold stars light one after another when the event page opens, once, in under a second. Cards on a list stay still.
+- A real cover photo always wins.
+
+## Meetings
+
+**Who spoke** is a panel of star trails on a meeting's page (`src/components/meetings/meeting-trails.tsx`; the rules are in `src/lib/meeting-trails.ts`): one trail per voice, brighter and wider where they talked, on a night sky in both modes.
+
+- You are always teal. The others are gold, violet, rose and silver, in that order, and keep their color when a voice is renamed. From the sixth voice on, they share one silver trail.
+- Every trail has its name and share beside it, so color is never the only way to tell who is who.
+- Pointing at a turn shows its words, and pressing it goes to that place in the transcript.
+- The trails draw in once, in under a second. The panel isn't there for one voice, or when nobody was told apart.
+
+**The sound wave** is on the floating recorder (`src/components/capture/sound-wave.tsx`; the rules are in `src/lib/sound-wave.ts`): the last few seconds of a recording, teal when you are louder and gold when the call is.
+
+- It only shows what Orbit really hears. Silence is a row of dots, and a muted microphone never draws as you.
+- Paused, it holds still and fades. With reduced motion it steps once a second instead of sliding.
+- Its colors are `--wave-you` and `--wave-call` in `src/app/theme.css`. Not gray and teal, which look alike to some color-blind people.
 
 ## Page frame
 
 - A signed-in page's title is drawn by `PageHeader` (`src/components/layout/page-header.tsx`): title, one line on what the page is for, the page's own buttons on the right. Not by hand.
 - A page opened from a list goes back to it with `BackLink` (PageHeader's `back`), labelled with the list's name; the list page renders `RememberBackHref` so the way back keeps its search and filters.
 - A detail page whose record isn't there stays in the app: its route has a `not-found.tsx` that renders `InAppNotFound` with its own words and one way back.
+
+## Panels
+
+- A box on a page is `panel` (`src/app/theme.css`) or `Card`: the 2xl corner, the soft border, the card colour. Beside `panel`, add only what differs, such as padding. The guard caps how many are spelled out by hand.
+- A box inside a panel uses `rounded-xl`.
 
 ## Lists
 
@@ -152,3 +197,21 @@ The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` 
 - A field that is missing or wrong says so under the field (`Field` with `error`), not in a toast. A save the server refused, or a problem not tied to one field, is a `FormError` by the button or a toast.
 - Notes save on their own, after a pause in typing and on leaving the box, and say "Saving…" then "Saved". No Save button.
 - Where a create or edit opens: a dialog for a few fields, a sheet for a longer form beside its list, a page for a whole new record. New forms follow this; the existing ones stay where they open.
+
+## Errors
+
+- One main button. Pick the first that fits:
+
+  | Situation | Button | Example |
+  |---|---|---|
+  | The person can fix it | The fix itself, in its own words | Reconnect Google · Choose another file · Open AI settings |
+  | It may work next time | Try again, which really does it again | Couldn’t save your note |
+  | Neither | Tell Jason | Checkout didn’t open |
+
+- Two lines, written as one "What — then what" and split at the first " — ": what didn’t happen, then what it means for the person.
+- A second line that only says "try again" is dropped beside a Try again button. Anywhere else it reads "It may work if you try again". One that says when ("Try again in a moment") stays.
+- Never in the words: codes, vendor internals, setting names, "server", "deployment", "endpoint", "payload", "hex", "invalid". Naming a service the person connected (Google, Notion) is fine. `scripts/smoke-toast-copy.ts` fails on a code, a setting name or one of those words, in toasts and in what actions hand back. Admin screens and API answers may stay technical.
+- A failure an action hands back is shown with `toast.failure(result)`, which keeps its code out of the words and with the report.
+- A save that is safe to repeat (an edit, finishing or snoozing a reminder) goes through `runEdit`, which offers Try again.
+- `retry` is never given to anything that creates, sends or charges: if the first try landed and only the answer was lost, a second makes two.
+- On an error card, red is only the dot. A form field that is wrong keeps its red line under it.

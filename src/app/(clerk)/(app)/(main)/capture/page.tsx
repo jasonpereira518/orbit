@@ -20,7 +20,8 @@ import { PageHeader } from "@/components/layout/page-header";
 import { RememberBackHref } from "@/components/layout/back-link";
 import { findEventById } from "@/lib/calendar-events";
 import { userTimeZone } from "@/lib/meeting-context";
-import { ymdInZone } from "@/lib/reminder-due-bucket";
+import { eventDays } from "@/lib/calendar-free";
+import { eventDay } from "@/lib/events/wall-clock";
 import { CLOUD_NOTES_SURFACE_KEY, NOTION_SURFACE_KEY } from "@/lib/surfaces";
 import { isSurfaceLive } from "@/lib/surface-visibility";
 import { getEventForUser, loadAttendeesForUser } from "@/lib/events/store";
@@ -50,7 +51,7 @@ async function eventDebrief(userId: string, eventId: string, attendeeParam: stri
     notes: `Met at “${title}”:\n${lines.length ? `${lines.join("\n")}\n` : ""}`,
     eventId: event.id,
     hints: {
-      eventDate: event.startsAt ? ymdInZone(event.startsAt, event.timezone || (await userTimeZone(userId))) : null,
+      eventDate: eventDay(event.startsAt, event.timezone, await userTimeZone(userId)),
       interactionType: "event",
       metAt: event.title || null,
       seedPeople: guests.map((g) => ({
@@ -167,7 +168,7 @@ export default async function CapturePage({
           event.attendees.length ? ` with ${event.attendees.map((a) => a.name || a.email).join(", ")}` : ""
         }:\n`,
         hints: {
-          eventDate: ymdInZone(event.startAt, await userTimeZone(userId)),
+          eventDate: eventDays(event, await userTimeZone(userId)).first,
           interactionType: "meeting",
           seedPeople: event.attendees.map((a) => ({ name: a.name || null, email: a.email || null })),
         },

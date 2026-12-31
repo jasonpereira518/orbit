@@ -289,8 +289,8 @@ export function legacyOpportunityKind(text: string): OpportunityKind {
  * reminders instead of deleting them — the `item_hash` has to keep blocking, or re-pasting the
  * same note would recreate everything the person just undid.
  *
- * Only rows still open are touched: an opportunity the person has since marked `landed` is a
- * decision they made after the save, and undo does not own it.
+ * Only rows still open, or closed by Orbit itself, are touched: an opportunity the person has
+ * since marked `landed` is a decision they made after the save, and undo does not own it.
  */
 export async function dismissOpportunitiesForBatch(
   userId: string,
@@ -304,7 +304,7 @@ export async function dismissOpportunitiesForBatch(
       and(
         eq(contactOpportunities.userId, userId),
         eq(contactOpportunities.noteBatchId, noteBatchId),
-        inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES])
+        inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES, "withdrawn", "expired"])
       )
     )
     .returning();

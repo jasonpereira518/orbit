@@ -400,7 +400,7 @@ export function ImportHub({
           }
           return;
         }
-        toast.error(ready.error ?? IMPORT_COPY.driveUnavailable);
+        toast.failure({ error: ready.error ?? IMPORT_COPY.driveUnavailable });
         return;
       }
       try {

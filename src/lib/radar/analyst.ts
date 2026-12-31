@@ -32,6 +32,11 @@ const OPENER_MAX = 240;
 const DRAFT_MAX = 2_000;
 const SCORE_DELTA_CAP = 20;
 
+/** The cards worth asking about: the best few, not the first few the rules happened to reach. */
+export function topForAnalyst<T extends { score: number }>(picks: readonly T[]): T[] {
+  return [...picks].sort((a, b) => b.score - a.score).slice(0, ANALYST_BATCH_MAX_CARDS);
+}
+
 export type AnalystCandidateInput = {
   contactId: string;
   contactName: string;
@@ -230,15 +235,17 @@ function isImminentPrepPick(
 }
 
 /**
- * Enqueues a `radar.analyst` batch job for the top candidates in this Radar run. Returns the
- * batch job ID if submitted, or null if skipped/unavailable.
+ * Enqueues a `radar.analyst` batch job for the top candidates in this Radar run, or returns null
+ * if skipped/unavailable. Rows already live are stamped with the dossier's hash here; the caller
+ * must write the returned hash onto the rows it is about to insert, or their notes, matched by
+ * that hash when the batch comes back, are thrown away.
  */
 export async function submitRadarAnalystBatch(
   userId: string,
   candidates: readonly AnalystCandidateInput[],
   goals: readonly string[],
   now: Date
-): Promise<string | null> {
+): Promise<{ jobId: string; dossierHash: string } | null> {
   if (candidates.length === 0) return null;
   const slice = candidates.slice(0, ANALYST_BATCH_MAX_CARDS);
   const prompt = buildAnalystBatchPrompt(slice, goals, now);
@@ -278,7 +285,7 @@ export async function submitRadarAnalystBatch(
         )
       );
   }
-  return jobId;
+  return { jobId, dossierHash: prompt.dossierHash };
 }
 
 /**

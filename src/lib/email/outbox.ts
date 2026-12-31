@@ -47,7 +47,9 @@ import { eventId } from "@/lib/product-event-ids";
  *   2. Every settle write is guarded on `claimed_by`, so a dispatcher whose lease lapsed
  *      mid-send cannot overwrite the one that re-claimed the row.
  *   3. A retry of a send that may have reached the provider looks for its fixed Message-ID
- *      in Sent before sending again, and gives up rather than guess when it can't look.
+ *      in Sent before sending again, and gives up rather than guess when it can't look. An
+ *      attempt that never settled is one of those: its function may have died after the
+ *      provider took the email.
  */
 
 export type EnqueueRefusal =
@@ -217,23 +219,38 @@ export async function chargeEmailBurst(userId: string): Promise<EnqueueResult | 
   }
 }
 
-/** Undo. Only a row nobody has claimed yet can be canceled. */
+export type CancelResult = "canceled" | "maybe_sent" | "already_sent" | "not_found";
+
+/**
+ * Undo. Only a row nobody has claimed yet can be canceled. `maybe_sent` is a row whose earlier
+ * attempt may have reached them: it stops, but nothing may say that nothing went out. `forEdit`
+ * leaves such a row alone, because its text sent again would be a second copy.
+ */
 export async function cancelEmailSend(
   userId: string,
-  id: string
-): Promise<"canceled" | "already_sent" | "not_found"> {
+  id: string,
+  opts: { forEdit?: boolean } = {}
+): Promise<CancelResult> {
   const db = await getDb();
   const canceled = await db
     .update(emailSends)
     .set({ status: "canceled", updatedAt: new Date() })
-    .where(and(eq(emailSends.id, id), eq(emailSends.userId, userId), eq(emailSends.status, "queued")))
+    .where(
+      and(
+        eq(emailSends.id, id),
+        eq(emailSends.userId, userId),
+        eq(emailSends.status, "queued"),
+        opts.forEdit ? sql`${emailSends.failureKind} IS DISTINCT FROM 'ambiguous'` : undefined
+      )
+    )
     .returning();
-  if (canceled.length) return "canceled";
+  if (canceled.length) return canceled[0].failureKind === "ambiguous" ? "maybe_sent" : "canceled";
   const existing = await db.query.emailSends.findFirst({
     where: and(eq(emailSends.id, id), eq(emailSends.userId, userId)),
-    columns: { status: true },
+    columns: { status: true, failureKind: true },
   });
   if (!existing) return "not_found";
+  if (existing.failureKind === "ambiguous") return "maybe_sent";
   // Idempotent: a second cancel (Undo after Edit already took it off the schedule) is not "sent".
   return existing.status === "canceled" ? "canceled" : "already_sent";
 }
@@ -263,6 +280,8 @@ export type DispatchOutcome = "sent" | "retry" | "failed" | "not_due" | "not_cla
 export async function dispatchEmailSend(id: string, opts: { worker?: string } = {}): Promise<DispatchOutcome> {
   const db = await getDb();
   const worker = opts.worker ?? randomUUID();
+  // SET reads the row as it was, so `status` in the CASE is what it was claimed from: `sending`
+  // is an attempt that never settled. This is the only place that still knows.
   const claimed = rowsOf<{ id: string }>(
     await db.execute(sql`
       UPDATE email_sends
@@ -270,6 +289,7 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
              claimed_by = ${worker}::uuid,
              lease_until = now() + (${EMAIL_LEASE_SECONDS}::double precision * interval '1 second'),
              attempts = attempts + 1,
+             failure_kind = CASE WHEN status = 'sending' THEN 'ambiguous' ELSE failure_kind END,
              updated_at = now()
        WHERE id = ${id}::uuid
          AND send_at <= now()
@@ -297,6 +317,11 @@ export async function dispatchEmailSend(id: string, opts: { worker?: string } = 
     if (prior && prior !== "unknown") return settleSent(send, worker, prior);
     if (prior === "unknown" && send.failureKind === "ambiguous") {
       return settleFailed(send, worker, "ambiguous", "May have sent — no read access to check Sent");
+    }
+    // Past the limit only when earlier attempts never settled: each one took its function down
+    // with it. Trying again would do the same, on every run, ahead of everyone else's mail.
+    if (send.attempts > MAX_EMAIL_ATTEMPTS) {
+      return settleFailed(send, worker, "exhausted", "Every attempt was cut off");
     }
   }
 
@@ -474,7 +499,8 @@ export async function hasDueEmailSends(): Promise<boolean> {
 /**
  * The backstop. `after()` dispatches interactive sends; this catches everything it didn't —
  * a recycled function, a retry, a lapsed lease, and (P4) scheduled sends. Runs from the
- * ten-minute ops workflow. Rows go oldest-due first, one at a time, within the budget.
+ * half-hourly tick (`src/lib/schedules.ts`). Rows go oldest-due first, one at a time, within
+ * the budget.
  */
 export async function drainEmailSends(opts: { budgetMs: number; max: number }) {
   const db = await getDb();

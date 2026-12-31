@@ -5,10 +5,10 @@ import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotionPreference } from "@/lib/use-prefers-reduced-motion";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { format } from "date-fns";
 import { FileText, Plus, Sparkles } from "lucide-react";
-import { toast } from "@/lib/toast";
+import { runEdit, toast } from "@/lib/toast";
 import {
   listContactTimelineInteractions,
   reorderSameDayInteractions,
@@ -131,7 +131,6 @@ export function ContactTimeline({
   /** The AI gate's reason when `hasApiKey` is false. */
   aiReason?: AiAccessDenial | null;
 }) {
-  const router = useRouter();
   useRefreshOnVisible();
   const listRef = useRef<HTMLDivElement>(null);
   const rowRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -532,18 +531,16 @@ export function ContactTimeline({
 
     const ordered = list.map((x) => x.id);
     [ordered[index], ordered[j]] = [ordered[j], ordered[index]];
+    const day = dayKey(list[index].interactionDate);
 
     start(async () => {
-      try {
-        await reorderSameDayInteractions(
-          contactId,
-          dayKey(list[index].interactionDate),
-          ordered
-        );
-        router.refresh();
-      } catch (err) {
-        toast.error(friendlyError(err, "Couldn’t reorder that — try again?"));
-      }
+      await runEdit({
+        key: `contact:${contactId}:order:${day}`,
+        failure: "Couldn’t reorder that — try again?",
+        save: async () => {
+          await reorderSameDayInteractions(contactId, day, ordered);
+        },
+      });
     });
   }
 

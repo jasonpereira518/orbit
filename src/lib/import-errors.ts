@@ -17,12 +17,15 @@
  * it is now, so the regex table is the primary path and the stored code is an optimisation
  * over it — precise where we had the error instance in hand, unnecessary everywhere else.
  *
- * Pure and import-free on purpose (bar the equally import-free Drive row copy):
+ * Pure on purpose, importing only client-safe modules (`errors.ts` and the Drive row copy):
  * `account-alerts.ts` documents itself as having no database import directly or transitively,
  * and the history list is a client component.
  */
 
+import { splitReference } from "@/lib/errors";
 import { isDriveRowCopy } from "@/lib/imports/drive-row-copy";
+
+export { splitReference };
 
 export type ImportFailureCode =
   | "contact_limit"
@@ -165,17 +168,6 @@ const PATTERNS: { code: ImportFailureCode; test: RegExp }[] = [
   },
 ];
 
-/** The reference `withReference` appends, so it can be shown apart from the sentence. */
-export function splitReference(message: string | null | undefined): {
-  message: string;
-  ref: string | null;
-} {
-  const raw = (message ?? "").trim();
-  const match = raw.match(/^([\s\S]*?)\s*\(ref ([^)]+)\)$/);
-  if (!match) return { message: raw, ref: null };
-  return { message: match[1].trim(), ref: match[2].trim() };
-}
-
 export function classifyImportError(
   raw: string | null | undefined,
 ): ImportFailureCode {
@@ -194,14 +186,14 @@ export function classifyImportError(
  * gone by the time the message has been stringified and truncated into the database. Called at
  * throw time; `classifyImportError` is the fallback for everything already stored.
  *
- * Matches on `err.name` rather than importing the error class, so this file stays import-free
- * and therefore safe in a client component.
+ * Matches on `err.name` rather than importing the error class, so this file does not depend on
+ * class identity, which a second module instance would break.
  */
 export function classifyImportFailure(err: unknown): ImportFailureCode {
   if (err instanceof Error && err.name === "ReauthRequiredError")
     return "needs_reconnect";
   // The AI gate said no (no key, allowance used, managed AI down). By name, not instanceof,
-  // to stay import-free — and because its copy is prose a regex could drift away from.
+  // as above — and because its copy is prose a regex could drift away from.
   if (err instanceof Error && err.name === "AiAccessError") {
     return (err as { reason?: unknown }).reason === "managed_limit" ? "ai_credits" : "ai_key";
   }

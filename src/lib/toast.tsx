@@ -1,139 +1,33 @@
 "use client";
 
-import { isFeedbackAvailable, reportProblem } from "@/lib/feedback-events";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isFeedbackAvailable } from "@/lib/feedback-events";
+import type { ReactNode } from "react";
+import { Bell, PenLine } from "lucide-react";
 import {
   toast as sonnerToast,
+  type Action,
   type ExternalToast,
 } from "sonner";
-import { cn } from "@/lib/utils";
-import { ExpandableText } from "@/components/ui/expandable-text";
+import { errorCardContent, maybeExpandable, maybeExpandableDescription } from "@/components/ui/toast-content";
 import { keepNotification } from "@/lib/kept-notifications";
-import { friendlyError } from "@/lib/errors";
-import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
+import { createErrorCard, ownLines, type CardView, type ErrorCard, type Problem } from "@/lib/error-card";
+import { takeRef } from "@/lib/error-ref";
+import { OFFLINE_MESSAGE, friendlyError, isUserFacingError } from "@/lib/errors";
+import { isOffline, onReconnect, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
 import { canQueueOffline, queueOfflineAction } from "@/lib/offline-queue-store";
 import type { OfflineIntent } from "@/lib/offline-queue";
 
 /** Said when a change is held for later instead of sent. */
 export const QUEUED_OFFLINE_COPY = "You’re offline — this will sync when you reconnect";
 
-const EXPAND_THRESHOLD = 100;
-
-function ExpandableToastMessage({
-  message,
-  tone = "default",
-  onLayoutChange,
-}: {
-  message: string;
-  tone?: "default" | "error";
-  onLayoutChange?: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  // See `send` below: sonner has to be told when this changes height.
-  const onLayoutChangeRef = useRef(onLayoutChange);
-  useEffect(() => {
-    onLayoutChangeRef.current = onLayoutChange;
-  });
-  const hasRendered = useRef(false);
-  useEffect(() => {
-    if (!hasRendered.current) {
-      hasRendered.current = true;
-      return;
-    }
-    onLayoutChangeRef.current?.();
-  }, [expanded]);
-  const needsExpand =
-    message.length > EXPAND_THRESHOLD || message.includes("\n");
-
-  if (!needsExpand) {
-    return (
-      <span className="whitespace-pre-wrap break-words">{message}</span>
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <span
-        className={cn(
-          "whitespace-pre-wrap break-words",
-          !expanded && "line-clamp-2"
-        )}
-      >
-        {message}
-      </span>
-      <button
-        type="button"
-        className={cn(
-          "self-start text-xs font-medium underline-offset-2 hover:underline",
-          tone === "error" ? "text-destructive" : "text-primary"
-        )}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setExpanded((v) => !v);
-        }}
-      >
-        {expanded ? "See less" : "See more"}
-      </button>
-    </div>
-  );
-}
-
-function maybeExpandable(
-  message: string | ReactNode,
-  tone: "default" | "error" = "default",
-  onLayoutChange?: () => void
-) {
-  if (typeof message !== "string") return message;
-  if (message.length <= EXPAND_THRESHOLD && !message.includes("\n")) {
-    return message;
-  }
-  return (
-    <ExpandableToastMessage
-      message={message}
-      tone={tone}
-      onLayoutChange={onLayoutChange}
-    />
-  );
-}
+type Send = (title: ReactNode, data?: ExternalToast) => string | number;
 
 /**
- * Give a long description a "See more" instead of just cutting it off.
- *
- * The title has had an expander for a while; the description was clamped at
- * three lines with an ellipsis and no way past it, so anything a caller put
- * beyond that was simply unreadable. `ExpandableText` measures rather than
- * counting characters, so the control only appears when the text genuinely
- * overflows — a three-line description shows no button at all.
- *
- * Expanded it is still capped: the content column in `ui/sonner.tsx` has a
- * max height and scrolls, which is what stops a stack trace turning the toast
- * into a full-height panel. The clamp lives here rather than on
- * `classNames.description`, because a clamp on the wrapper would keep cutting
- * at three lines no matter what this expanded to.
+ * The shortest a toast with a button stays up. Sonner's 4s default is enough to read a
+ * confirmation, not to reach its Undo by keyboard (Alt+T, then Tab) or screen reader, and
+ * hover-to-pause helps neither (WCAG 2.2.1). A caller's own `duration` still wins.
  */
-function maybeExpandableDescription(
-  data?: ExternalToast,
-  onLayoutChange?: () => void
-): ExternalToast | undefined {
-  if (!data || typeof data.description !== "string") return data;
-  return {
-    ...data,
-    description: (
-      <ExpandableText
-        text={data.description}
-        lines={3}
-        // `classNames.description` sizes the wrapper; this matches it on the
-        // paragraph, which `ExpandableText` otherwise renders at `text-sm`.
-        className="text-[13px] leading-5 text-muted-foreground"
-        buttonClassName="orbit-toast-expander"
-        onLayoutChange={onLayoutChange}
-      />
-    ),
-  };
-}
-
-type Send = (title: ReactNode, data?: ExternalToast) => string | number;
+const ACTION_TOAST_MS = 10_000;
 
 /**
  * Show a toast whose expanders can grow it, and keep sonner's measurement honest.
@@ -151,17 +45,9 @@ type Send = (title: ReactNode, data?: ExternalToast) => string | number;
  * update in a `setTimeout`, after the expansion has already rendered, so the height it
  * measures is the expanded one, and the stack offsets update with it.
  */
-/**
- * The shortest a toast with a button stays up. Sonner's 4s default is enough to read a
- * confirmation, not to reach its Undo by keyboard (Alt+T, then Tab) or screen reader, and
- * hover-to-pause helps neither (WCAG 2.2.1). A caller's own `duration` still wins.
- */
-const ACTION_TOAST_MS = 10_000;
-
 function send(
   sendFn: Send,
   message: string | ReactNode,
-  tone: "default" | "error",
   data: ExternalToast | undefined
 ): string | number {
   if (data?.action && data.duration === undefined) {
@@ -172,13 +58,13 @@ function send(
   const sent: { id?: string | number } = {};
   const remeasure = () => {
     if (sent.id === undefined) return;
-    sendFn(maybeExpandable(message, tone, remeasure), {
+    sendFn(maybeExpandable(message, remeasure), {
       ...maybeExpandableDescription(data, remeasure),
       id: sent.id,
     });
   };
   sent.id = sendFn(
-    maybeExpandable(message, tone, remeasure),
+    maybeExpandable(message, remeasure),
     maybeExpandableDescription(data, remeasure)
   );
   return sent.id;
@@ -194,6 +80,22 @@ function send(
  */
 export type OrbitToastData = ExternalToast & { keep?: boolean };
 
+/** What an error can also say about itself. None of it reaches sonner. */
+export type OrbitErrorData = OrbitToastData & {
+  /** false: never offer Tell Jason. */
+  report?: boolean;
+  /**
+   * The code behind the words, null for none. Left out, it is the one `friendlyError` held for
+   * these words, if any.
+   */
+  ref?: string | null;
+  /**
+   * Do it again: resolves when it worked, rejects when it didn't. Only for something that is
+   * safe to do twice.
+   */
+  retry?: () => Promise<void>;
+};
+
 /** Sonner never sees `keep` — it is ours, and it is not a toast option. */
 function stripKeep(data?: OrbitToastData): ExternalToast | undefined {
   if (!data) return data;
@@ -207,44 +109,29 @@ function stripKeep(data?: OrbitToastData): ExternalToast | undefined {
  * two and nothing else.
  *
  * Recorded when the toast goes away rather than when it appears, so the panel
- * holds what you did NOT deal with. Both exits count: a timeout is the case the
- * user asked for, and a deliberate dismiss still deserves the safety net,
- * because a swipe is easy to do by accident and an error has nowhere else to go.
+ * holds what you did NOT deal with. An error counts only when it left by itself:
+ * closing it says it was seen. One with an action counts either way, because a
+ * swipe is easy to do by accident.
  */
 function withKeep(
-  tone: "error" | "action",
-  message: string | ReactNode,
+  /** What the bell would say, asked again as the toast leaves: null once it is dealt with. */
+  kept: () => Kept | null,
   data: ExternalToast | undefined,
   fire: (data: ExternalToast) => string | number
 ): string | number {
-  // Only a plain string can be stored. Every current call site passes one; a
-  // ReactNode message would have to be re-rendered from data we do not have.
-  const title = typeof message === "string" ? message : null;
-  const action =
-    data?.action && typeof data.action === "object" && "label" in data.action
-      ? (data.action as { label: ReactNode; onClick: () => void })
-      : null;
-
-  if (!title) return fire({ ...stripKeep(data) });
+  if (!kept()) return fire({ ...data });
 
   // The id comes from the toast sonner hands back to the callback rather than
   // from the `fire()` return value, so nothing has to be declared before it is
   // assigned just to be visible in here.
-  const record = (toastId: string | number) => {
-    keepNotification({
-      id: String(toastId),
-      tone,
-      title,
-      description:
-        typeof data?.description === "string" ? data.description : undefined,
-      actionLabel:
-        action && typeof action.label === "string" ? action.label : undefined,
-      onAction: action ? () => action.onClick() : undefined,
-    });
+  const record = (toastId: string | number, byHand = false) => {
+    const entry = kept();
+    if (!entry || (byHand && entry.tone === "error")) return;
+    keepNotification({ id: String(toastId), ...entry });
   };
 
   return fire({
-    ...stripKeep(data),
+    ...data,
     // `orbit-toast-kept` is what makes the exit fly toward the bell instead of
     // sliding straight out — see globals.css.
     className: [data?.className, "orbit-toast-kept"].filter(Boolean).join(" "),
@@ -254,28 +141,42 @@ function withKeep(
       data?.onAutoClose?.(t);
     },
     onDismiss: (t) => {
-      record(t.id);
+      record(t.id, true);
       data?.onDismiss?.(t);
     },
   });
 }
 
-/** Drop-in toast helpers with See more for long messages (especially errors). */
-/**
- * Error toasts carry a "Tell Jason" action when they have no action of their own and the
- * feedback widget is on the page: a failure is exactly when someone has something to report,
- * and the message opens already saying what went wrong. Pass `action` (or `report: false`)
- * to opt out.
- */
-function withReport(
+type Kept = {
+  /** The toast's own id, unless it can come up more than once under the same one. */
+  id?: string;
+  tone: "error" | "action";
+  title: string;
+  description?: string;
+  actionLabel?: string;
+  href?: string;
+  onAction?: () => void;
+};
+
+function keptFrom(
+  tone: Kept["tone"],
   message: string | ReactNode,
-  data?: OrbitToastData & { report?: boolean }
-): OrbitToastData | undefined {
-  const { report, ...rest } = data ?? {};
-  if (report === false || rest.action || typeof message !== "string" || !isFeedbackAvailable()) {
-    return data ? rest : data;
-  }
-  return { ...rest, action: { label: "Tell Jason", onClick: () => reportProblem(message) } };
+  data: ExternalToast | undefined
+): Kept | null {
+  // Only a plain string can be stored. Every current call site passes one; a
+  // ReactNode message would have to be re-rendered from data we do not have.
+  if (typeof message !== "string" || !message) return null;
+  const action =
+    data?.action && typeof data.action === "object" && "label" in data.action
+      ? (data.action as { label: ReactNode; onClick: () => void })
+      : null;
+  return {
+    tone,
+    title: message,
+    description: typeof data?.description === "string" ? data.description : undefined,
+    actionLabel: action && typeof action.label === "string" ? action.label : undefined,
+    onAction: action ? () => action.onClick() : undefined,
+  };
 }
 
 /**
@@ -313,45 +214,391 @@ function deduped(
   return id;
 }
 
-/** `message`, `warning`, `success` and `info` differ only in the sonner call they make. */
+/** The variants differ only in the sonner call they make, and in what the bell keeps. */
 function plain(
-  variant: "message" | "warning" | "success" | "info",
+  variant: "message" | "warning" | "success" | "info" | "error",
   message: string | ReactNode,
   data: OrbitToastData | undefined
 ): string | number {
   const fn = (t: ReactNode, d?: ExternalToast) => sonnerToast[variant](t, d);
   return deduped(variant, message, data, (d) => {
-    if (!d?.action || d.keep === false) return send(fn, message, "default", stripKeep(d));
-    return withKeep("action", message, d, (dd) => send(fn, message, "default", dd));
+    const rest = d?.id !== undefined && liveCards.has(d.id) ? takeOver(d.id, stripKeep(d)) : stripKeep(d);
+    const isError = variant === "error";
+    if (d?.keep === false || !(isError || d?.action)) return send(fn, message, rest);
+    return withKeep(() => keptFrom(isError ? "error" : "action", message, d), rest, (dd) =>
+      send(fn, message, dd)
+    );
   });
 }
 
+/** How long an error stays. */
+const ERROR_MS = 10_000;
+/** How long "Jason knows" stays: there is nothing in it to act on. */
+const SENT_MS = 4_000;
+/**
+ * Sonner takes 200ms to let a closed toast go, and one sent again under its id before then goes
+ * with it.
+ */
+const AFTER_EXIT_MS = 300;
+/**
+ * Only one card about the connection is ever up, so it has an id of its own. A new one each time
+ * the last is taken down, or a card sent again too soon would go with it (`AFTER_EXIT_MS`).
+ */
+let offlineId = "orbit-offline";
+let timesBack = 0;
+
+/** The card that says Orbit can't be reached is no longer true. */
+function backOnline() {
+  if (!liveCards.has(offlineId)) return;
+  dismiss(offlineId);
+  offlineId = `orbit-offline-${++timesBack}`;
+}
+
+/** Something was just saved, so Orbit can be reached. */
+function gotThrough() {
+  reportRequestOk();
+  // One that was already on its way says nothing about a connection that has gone since.
+  if (!isOffline()) backOnline();
+}
+
+const isBusy = (phase: CardView["phase"]) => phase === "trying" || phase === "sending";
+/** There is something here the person has not dealt with. */
+const isOpen = (phase: CardView["phase"]) => !isBusy(phase) && phase !== "sent" && phase !== "done";
+
+type LiveCard = {
+  card: ErrorCard;
+  /** False once it was closed by hand, until what it was doing brings it back. */
+  up: boolean;
+  /** Replaced, or taken down by code. */
+  calledOff: boolean;
+};
+
+/** The cards on screen, and those closed while a press on them was still running. */
+const liveCards = new Map<string | number, LiveCard>();
+
+/** A press can outlast its card, so the card has to be told not to show what came of it. */
+function callOff(id: string | number) {
+  const live = liveCards.get(id);
+  if (live) live.calledOff = true;
+  liveCards.delete(id);
+}
+
+/**
+ * Another kind of toast is taking a card's id. Sonner would lay it over the card and keep what
+ * it doesn't name, down to a busy card's endless duration.
+ */
+function takeOver(id: string | number, data: ExternalToast | undefined): ExternalToast {
+  callOff(id);
+  return { duration: undefined, className: undefined, onAutoClose: undefined, onDismiss: undefined, ...data };
+}
+
+/**
+ * Take a toast down from code. A card taken down this way is finished, unlike one the person
+ * closed: sonner reports both the same way, and waits a frame first, so it is noted here.
+ */
+function dismiss(id?: string | number): string | number | undefined {
+  for (const key of id === undefined ? [...liveCards.keys()] : [id]) callOff(key);
+  return sonnerToast.dismiss(id);
+}
+
+const sameWords = (a: Problem, b: Problem) => a.words === b.words && a.detail === b.detail;
+
+/**
+ * Put an error card on screen, and keep the toast around it in step: sonner's timer restarts
+ * only when the duration changes, and it measures again only when it is sent the card again.
+ */
+function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: ErrorCard): string | number {
+  if (problem.words === OFFLINE_MESSAGE && data.id !== offlineId) {
+    onReconnect(backOnline); // Asking again changes nothing: it is the same listener.
+    // It can't have the id it was given, so whatever that id was showing is cleared.
+    if (data.id !== undefined) dismiss(data.id);
+    // Nor the icon: this card is about the connection, and sonner would keep it for the next failure.
+    return showCard(problem, { ...data, keep, id: offlineId, icon: undefined });
+  }
+
+  let card = made ?? createErrorCard(problem);
+  let id = data.id;
+  if (id !== undefined) {
+    const before = liveCards.get(id);
+    if (before?.up && sameWords(before.card.problem, card.problem)) {
+      // Its answer is on the way, or is what the card says now, and a fresh card would lose it.
+      // Once that has gone the next one is a new card. A repeat with a button of its own is a
+      // newer failure.
+      const { phase } = before.card.view();
+      if ((isBusy(phase) || phase === "sent") && !problem.retry && !problem.fix) return id;
+      // A parent may show the words its child already showed, without the code.
+      if (problem.ref === undefined && !card.problem.ref) {
+        card = createErrorCard({ ...problem, ref: before.card.problem.ref });
+      }
+    }
+    callOff(id);
+  }
+  const live: LiveCard = { card, up: false, calledOff: false };
+
+  const close = () => {
+    if (id !== undefined) dismiss(id);
+  };
+  const remeasure = () => {
+    // Sonner lets go a frame after it is asked to, and a toast sent again in that frame stays.
+    if (live.up && !live.calledOff) draw();
+  };
+  const left = (then: ExternalToast["onDismiss"]): ExternalToast["onDismiss"] => (t) => {
+    live.up = false;
+    // Kept while something is running: it may yet bring the card back.
+    if (!isBusy(card.view().phase)) liveCards.delete(t.id);
+    then?.(t);
+  };
+
+  const kept = (): Kept | null => {
+    const view = card.view();
+    const { phase, button } = view;
+    if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
+    // "That didn’t send" is about the report, not about what went wrong.
+    const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
+    const { words, detail: own, ref, fix, report } = card.problem;
+    // Orbit's own fix is a page to go to, which the bell can still offer after a reload.
+    const link = button?.kind === "fix" && button.href ? button : null;
+    const canTell = button !== null && report !== false && isFeedbackAvailable();
+    return {
+      // Not the toast's id: the offline card always has the same one, and the bell keeps the
+      // first entry it is given under an id.
+      id: `${id}-${Date.now()}`,
+      tone: "error",
+      title,
+      description: detail ?? undefined,
+      actionLabel: fix?.label ?? link?.label ?? (canTell ? "Tell Jason" : undefined),
+      href: link?.href,
+      // The code stays in this closure: it is sent, never shown or stored.
+      onAction: fix
+        ? () => fix.onPress()
+        : canTell && !link
+          ? () => void tellFromBell({ words, detail: own, ref })
+          : undefined,
+    };
+  };
+
+  function draw(): string | number {
+    const { phase } = card.view();
+    live.up = true;
+    // Sonner lays this over what the id was last given, so what has to go is named: the class
+    // that flies to the bell, and a description or action, which are in the card.
+    const options = {
+      ...data,
+      className: data.className,
+      onAutoClose: left(data.onAutoClose),
+      onDismiss: left(data.onDismiss),
+    };
+    id = withKeep(kept, options, (d) =>
+      sonnerToast.error(errorCardContent(card, remeasure, close), {
+        ...d,
+        id,
+        description: undefined,
+        action: undefined,
+        duration: isBusy(phase) ? Infinity : phase === "sent" ? SENT_MS : (data.duration ?? ERROR_MS),
+      })
+    );
+    liveCards.set(id, live);
+    return id;
+  }
+
+  card.subscribe(() => {
+    if (live.calledOff) return;
+    const { phase } = card.view();
+    if (phase === "done") close();
+    // Trying again found the connection gone, and that has one card for everything.
+    else if (card.problem.words === OFFLINE_MESSAGE && id !== offlineId) showCard(card.problem, { ...data, keep, id });
+    else if (live.up) draw();
+    // They closed it while this ran. Bad news still has to reach them; good news can go unsaid.
+    else if (isOpen(phase)) {
+      setTimeout(() => {
+        if (!live.calledOff) draw();
+      }, AFTER_EXIT_MS);
+    }
+  });
+
+  return draw();
+}
+
+/** The bell's Tell Jason: it sends, and only a report that didn't go puts a card back up. */
+async function tellFromBell(problem: Problem) {
+  const card = createErrorCard(problem);
+  await card.tell();
+  if (card.view().phase === "sent") toast.success("Jason knows");
+  // Not kept: it came from the bell, and its row has already been dealt with.
+  else showCard(problem, { keep: false }, card);
+}
+
+/** A caller's `{ label, onClick }`, or null for an action only sonner can draw. */
+function ownButton(action: ExternalToast["action"]): Problem["fix"] | null {
+  if (typeof action !== "object" || action === null || !("label" in action)) return null;
+  const { label, onClick } = action;
+  if (typeof label !== "string") return null;
+  return { label, onPress: (event) => onClick(event as Parameters<Action["onClick"]>[0]) };
+}
+
+/**
+ * An error is a card with one button: the caller's own `action`, or whatever `lib/error-card.ts`
+ * picks. Words a card can't draw go to sonner as they are.
+ */
+function showError(
+  message: string | ReactNode,
+  { report, ref, retry, ...data }: OrbitErrorData = {}
+): string | number {
+  const { description, action } = data;
+  const fix = action ? ownButton(action) : undefined;
+  if (typeof message !== "string" || (description && typeof description !== "string") || fix === null) {
+    return plain("error", message, { ...data, duration: data.duration ?? ERROR_MS });
+  }
+  const problem: Problem = {
+    words: message,
+    detail: description ? (description as string) : undefined,
+    ref: ref === undefined ? (takeRef(message) ?? undefined) : ref,
+    fix,
+    retry,
+    report,
+  };
+  // Two reminders can fail with the same words, and one card for both would lose a Try again.
+  if (retry) return showCard(problem, data);
+  return deduped("error", message, data, (d) => showCard(problem, { ...d }));
+}
+
+/** Drop-in toast helpers, with See more for long messages. */
 export const toast = {
   ...sonnerToast,
-  error(message: string | ReactNode, rawData?: OrbitToastData & { report?: boolean }) {
-    // Keyed on what the caller passed: `withReport` adds a "Tell Jason" action to every
-    // error, and that must not exempt errors from the check.
-    return deduped("error", message, rawData, (d) => {
-      const data = withReport(message, d);
-      if (data?.keep === false) {
-        return send((t, dd) => sonnerToast.error(t, dd), message, "error", {
-          ...stripKeep(data),
-          duration: data.duration ?? 10_000,
-        });
-      }
-      return withKeep("error", message, data, (dd) =>
-        send((t, ddd) => sonnerToast.error(t, ddd), message, "error", {
-          ...dd,
-          duration: dd.duration ?? 10_000,
-        })
-      );
-    });
-  },
+  error: showError,
+  /**
+   * A failure an action returned. Its code is passed even when there is none, or it would pick
+   * up one held for a thrown error with the same words.
+   */
+  failure: (result: { error: string; ref?: string | null }, data?: OrbitErrorData) =>
+    showError(result.error, { ...data, ref: result.ref ?? null }),
+  dismiss,
   message: (message: string | ReactNode, data?: OrbitToastData) => plain("message", message, data),
   warning: (message: string | ReactNode, data?: OrbitToastData) => plain("warning", message, data),
   success: (message: string | ReactNode, data?: OrbitToastData) => plain("success", message, data),
   info: (message: string | ReactNode, data?: OrbitToastData) => plain("info", message, data),
 };
+
+type Save = {
+  /** What is being changed. None for a change that isn't safe to make twice: it gets no Try again. */
+  key?: string;
+  icon?: ReactNode;
+  failure: string;
+  /** Put back what `attempt` showed before it was saved. Not called once a newer save has taken over. */
+  onFailure?: () => void;
+};
+
+type Running = {
+  /** The card it put up, if it failed. */
+  card?: string | number;
+  /** Something newer may have changed the same thing, so Try again could write over it. */
+  overtaken?: boolean;
+};
+
+/** The newest save under each key. */
+const saves = new Map<string, Running>();
+
+/** Take down the card of the save under this key, whose Try again must no longer write. */
+function endSave(key: string) {
+  const card = saves.get(key)?.card;
+  // Not the offline card. It is every failure's, and sent again this soon it would be lost.
+  if (card !== undefined && card !== offlineId) dismiss(card);
+  saves.delete(key);
+}
+
+/** The reminders a change covers, or "any" when only the server knows which. */
+type Reminders = readonly string[] | "any";
+
+const reminderKey = (id: string) => `reminder:${id}`;
+
+/**
+ * Something is about to change these reminders, so a Try again left from before must not write
+ * over it. `runToastAction` calls this for its own; call it before any other change to when a
+ * reminder is due, or whether it is done. A change to a person's follow-up is one: it moves or
+ * closes the reminders about them.
+ */
+export function endReminderSaves(ids: Reminders) {
+  if (ids !== "any") return ids.forEach((id) => endSave(reminderKey(id)));
+  for (const [key, save] of saves) {
+    // A reminder's note has a key of its own, one part longer.
+    if (!/^reminder:[^:]+$/.test(key)) continue;
+    // One still running, the first time or by Try again, may be another reminder's. So it is still
+    // heard from if it fails.
+    const again = save.card !== undefined && liveCards.get(save.card)?.card.view().phase === "trying";
+    if (save.card === undefined || again) save.overtaken = true;
+    else endSave(key);
+  }
+}
+
+/**
+ * Do `attempt`, and put up a card if it fails, which gives null.
+ *
+ * There is one save per key. A newer one ends the older: its card goes, because Try again there
+ * would write old values over new ones, and one still running says and undoes nothing if it fails.
+ */
+async function trySave<T>(
+  { key, icon, failure, onFailure }: Save,
+  attempt: (mayRepeat: () => boolean) => Promise<T>,
+  /** Given what Try again came back with. */
+  afterRetry?: (value: T) => void
+): Promise<{ value: T } | null> {
+  const save: Running = {};
+  if (key !== undefined) {
+    endSave(key);
+    saves.set(key, save);
+  }
+  const isNewest = () => key === undefined || saves.get(key) === save;
+  const mayRepeat = () => isNewest() && !save.overtaken;
+  const run = async () => {
+    try {
+      return await attempt(mayRepeat);
+    } catch (err) {
+      if (isNewest()) onFailure?.();
+      throw err;
+    }
+  };
+
+  try {
+    return { value: await run() };
+  } catch (err) {
+    if (isNewest()) {
+      // Words written for the person would only come back the same.
+      const again = key !== undefined && mayRepeat() && !isUserFacingError(err);
+      const retry = async () => {
+        // A card can still be pressed for the moment it takes to leave.
+        if (!isNewest()) return;
+        const value = await run();
+        afterRetry?.(value);
+      };
+      save.card = toast.error(friendlyError(err, failure), { icon, retry: again ? retry : undefined });
+    }
+    return null;
+  }
+}
+
+/**
+ * Save an edit, and offer Try again if it fails. Only for a save that is safe to do twice. Says
+ * whether it worked the first time.
+ *
+ * `save` does everything a save that worked should: its pop-up, the refresh, closing the editor.
+ * Try again runs all of it, perhaps long after the person has moved on, so it may only close an
+ * editor that is `unchanged` (`lib/edit-draft.ts`).
+ */
+export async function runEdit(opts: {
+  /** `contact:<id>:<what>`: see `trySave`. */
+  key: string;
+  save: () => Promise<void>;
+  /** Shown if `save` throws, as the fallback for `friendlyError`. */
+  failure: string;
+  /** Put back what `save` showed before it was saved. */
+  onFailure?: () => void;
+}): Promise<boolean> {
+  const save = async () => {
+    await opts.save();
+    gotThrough();
+  };
+  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, save)) !== null;
+}
 
 /**
  * Whether an inverse reported that it could not restore — `{ restored: false }`, which
@@ -400,32 +647,64 @@ export async function runToastAction<T>(opts: {
   /**
    * The same change as a replayable intent (see `offline-queue.ts`). When given, a click
    * made offline — or one whose request dies on the network — is queued and sent on
-   * reconnect instead of failing. Only for changes that are safe to send twice.
+   * reconnect instead of failing. Only for changes that are safe to send twice, so any other
+   * failure offers Try again.
    */
   offline?: OfflineIntent;
+  /**
+   * The reminders this changes, when `offline` doesn't name the one: a Try again left on any of
+   * them goes as this starts, and as its Undo does.
+   */
+  replaces?: Reminders;
+  /** Called when Try again works. By then the caller has long been told that it failed. */
+  afterRetry?: (result: T) => void;
 }): Promise<T | undefined> {
+  const { offline, failure } = opts;
   const queue = () => {
-    if (!opts.offline || !queueOfflineAction(opts.offline)) return false;
+    if (!offline || !queueOfflineAction(offline)) return false;
     // No Undo: the change has not happened yet, and there is nothing to invert.
     toast.message(QUEUED_OFFLINE_COPY, { keep: false });
     return true;
   };
 
-  if (opts.offline && canQueueOffline() && isOffline()) {
-    queue();
-    return undefined;
-  }
+  /** Null when it was queued: nothing has happened yet. */
+  const attempt = async (mayRepeat: () => boolean): Promise<{ result: T } | null> => {
+    if (offline && canQueueOffline() && isOffline()) {
+      queue();
+      return null;
+    }
+    try {
+      const result = await opts.run();
+      gotThrough();
+      return { result };
+    } catch (err) {
+      // The queue keeps the last change it is given, which must not be one already replaced.
+      if (reportRequestError(err) && mayRepeat() && queue()) return null;
+      throw err;
+    }
+  };
 
-  let result: T;
-  try {
-    result = await opts.run();
-    reportRequestOk();
-  } catch (err) {
-    if (reportRequestError(err) && queue()) return undefined;
-    toast.error(friendlyError(err, opts.failure));
-    return undefined;
-  }
+  if (opts.replaces) endReminderSaves(opts.replaces);
+  // Only reminders can be queued, hence the bell.
+  const save = offline
+    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure }
+    : { failure };
+  const done = await trySave(save, attempt, (again) => {
+    if (!again) return;
+    void announce(again.result, opts);
+    opts.afterRetry?.(again.result);
+  });
+  if (!done?.value) return undefined;
+  const { result } = done.value;
+  await announce(result, opts);
+  return result;
+}
 
+/** Say that it worked, offer Undo, and refresh. */
+async function announce<T>(
+  result: T,
+  opts: Pick<Parameters<typeof runToastAction<T>>[0], "success" | "refresh" | "undo" | "undone" | "offline" | "replaces">
+): Promise<void> {
   const message =
     typeof opts.success === "function" ? opts.success(result) : opts.success;
   const inverse = opts.undo?.(result);
@@ -436,6 +715,7 @@ export async function runToastAction<T>(opts: {
       action: {
         label: "Undo",
         onClick: () => {
+          endReminderSaves(opts.replaces ?? (opts.offline ? [opts.offline.subject] : []));
           void (async () => {
             try {
               const undone = await inverse();
@@ -459,5 +739,4 @@ export async function runToastAction<T>(opts: {
   }
 
   await opts.refresh?.();
-  return result;
 }

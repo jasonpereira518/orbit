@@ -263,7 +263,7 @@ function UpgradeToMaxButton({ label = "Upgrade to Max" }: { label?: string }) {
             window.location.href = result.url;
             return;
           }
-          toast.error(result.error);
+          toast.failure(result);
         })
       }
     >

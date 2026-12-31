@@ -115,6 +115,28 @@ check(
   failedHtml.includes("Everything else was imported"),
 );
 
+// The sheet is where the code used to be printed, "quote this if you ask us about it".
+const codedSheet = renderToStaticMarkup(
+  React.createElement(
+    Sheet,
+    { open: true },
+    React.createElement(ImportDetailBody, {
+      detail: {
+        item: item({ status: "failed", errorMessage: RAW[RAW.length - 1] }),
+        counts: { done: 0, skipped: 0, failed: 0, pending: 0 },
+        problems: [],
+        moreProblems: 0,
+        people: { added: 0, existing: 0 },
+      },
+      loading: false,
+    }),
+  ),
+);
+check(
+  "the sheet shows no code",
+  !codedSheet.includes("Reference") && !codedSheet.includes("ab12cd34"),
+);
+
 console.log("A stored code beats classifying the text");
 const coded = render([
   item({
