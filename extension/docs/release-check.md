@@ -120,7 +120,7 @@ posts of theirs in Radar. Nothing is sent to anyone.
       in", in Settings either.
 - [ ] Turn Wi-Fi on. The panel recovers, by itself or with **Try again**.
 - [ ] In tab 1, go back to the person you know. Once the panel shows them, turn
-      Wi-Fi off and click the icon. Within about five seconds it says it is offline
+      Wi-Fi off and click the icon. Within about ten seconds it says it is offline
       or can't reach Orbit. If it still shows the person, a strip says "Offline —
       showing what Orbit had".
 - [ ] Turn Wi-Fi on and press **Try again**. The person is back and the strip is

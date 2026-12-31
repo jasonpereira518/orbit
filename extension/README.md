@@ -85,13 +85,15 @@ with made-up people.
      through Clerk's Backend API. The ID must be there. Without it Clerk refuses the
      panel, which says "Orbit can't be reached".
    - **`EXTENSION_ORIGIN`** in the app's production environment. If it is set without
-     this ID, Orbit refuses the session, and beside someone's page the panel asks you
-     to sign in though you already are. Not set at all, it refuses nobody. Setting it
-     replaces the check for every sign-in to Orbit, not only the panel's: first read
-     [what else must be right](#pinning-the-extension-id).
+     this ID, Orbit refuses the session. The panel then says "Orbit didn't accept your
+     sign-in" and, below it, "Orbit answered: “Not signed in to Orbit”". Signing in
+     again doesn't help. (An account that is suspended or waiting for an invitation
+     gets the same line with that answer instead.) Not set at all, it refuses nobody.
+     Setting it replaces the check for every sign-in to Orbit, not only the panel's:
+     first read [what else must be right](#pinning-the-extension-id).
 
-   The first can be checked from outside. This answers `origin_invalid` if the ID
-   is missing, and 200 if it is there:
+   The first can also be checked from outside. This answers `origin_invalid` if the
+   ID is missing, and 200 if it is there:
 
    ```bash
    curl -i -H "Origin: chrome-extension://<id>" "<VITE_CLERK_FRONTEND_API>/v1/client?_is_native=1"
@@ -197,9 +199,10 @@ Beside any other tab Chrome doesn't even say what the page is. The panel shows
 Home, and asks for a click. (The exception is a tab at Clerk's own address, which
 the panel needs for signing in: it would read that one without a click.)
 
-If you have typed something and not saved it, the panel stays with it when the
-tab changes, says another page is waiting, and moves on once you save or discard. If
-you are signed out meanwhile, it stays too: sign in again, click the icon, and save.
+If you have typed something and not saved it (except words in Home's search box), the
+panel stays with it when the tab changes, says another page is waiting, and moves on
+once you save or discard. If you are signed out meanwhile, it stays too: sign in
+again, click the icon, and save.
 If another account signs in instead, the text and the page it is about are put out of
 sight. A line says there is unsaved text from another account, and offers only
 **Discard**. When the first account is back, everything is as it was.
@@ -209,12 +212,13 @@ sight. A line says there is unsaved text from another account, and offers only
 1. **The page is read,** in the browser. The name and photo go straight into the
    band at the top. With nobody signed in it stops here, and nothing of the page is
    sent. The click only makes the panel ask Clerk whether you have signed in since.
-2. **`/resolve`** says whether you know them. It is a database lookup with no AI.
-   The first answer waits only for that and for `/me` (who is signed in, kept for
-   five minutes). `/parse` goes out beside them, and nothing waits for it: AI
-   reads the page's text into fields the page's own markup didn't give.
+2. **`/resolve`** says whether you know them. It is a database lookup with no AI, and
+   it doesn't get the page's text. The first answer waits only for that and for `/me`
+   (who is signed in, kept for five minutes). On a page about someone, `/parse` goes
+   out beside them, and nothing waits for it: AI reads the page's text into fields the
+   page's own markup didn't give.
 3. **`/starters`** replaces the first suggestions of what to say with AI-written
-   ones, for accounts with AI on.
+   ones, for accounts with AI on, when the page is about someone.
 
 **The URL is more durable than any DOM node.** If every selector in the LinkedIn
 adapter breaks, `/in/<slug>` still finds a known contact, and the panel falls
@@ -230,24 +234,29 @@ There is one exception, and it has its own button: **Sync connection photos**, o
 LinkedIn's connections list, scrolls that list and presses "Show more results"
 until it reaches the end or you press Stop.
 
-When you are signed in, each read sends Orbit the page's address, the details it
-found about the person, and up to 10,000 characters of the page's text (or of what
-you have selected). For an account with AI on, that text goes on to an AI provider.
+When you are signed in, each read sends Orbit the page's address and the details it
+found: a name, a headline, an email address, whatever the page gives.
 
-On these pages the names in the list stay in the browser, because a read there sends
-none of the page's text:
+**The page's text goes along only when the page is about someone:** up to 10,000
+characters, or what you have selected instead. For an account with AI on, it goes on to
+an AI provider. These pages count:
 
-- **LinkedIn's list pages:** My Network, with your connections, and the people
-  search. (Text you have selected is still sent.)
-- **An event's public page on Luma or Partiful:** the guests. Other pages there, such
-  as the one where you manage your event, send their text like any other page.
+- a profile, a post or a message thread on LinkedIn, and a profile or a post on X
+- a conversation in Gmail, but there only text you have selected
+- on any other site, a page that links to a LinkedIn profile, that says in its markup
+  whom it is about, or that has a name together with an X or email address
+- with AI on, any page Orbit finds to be about one of your contacts
 
-Only **Save** on a guest list sends Orbit the guests (400 at most), and **Log** on
-your connections the people you ticked.
+Adding someone, **Update Orbit** and saving a description send the page once more, text
+included.
 
-Everywhere else a list is part of the page's text and goes where that goes, to Orbit
-and, with AI on, to the AI provider: GitHub's search and people pages, someone's
-followers on X, an attendee list on another site.
+A read of any other page sends none of its text, selected or not. So the names on
+LinkedIn's list pages (your connections, the people search) and the guests on an event's
+page on Luma or Partiful stay in the browser. Only **Save** on a guest list sends Orbit
+the guests (400 at most), and **Log** on your connections the people you ticked.
+
+A list on a page that does count is part of its text and goes where that goes:
+someone's followers on X, a team page that links to a LinkedIn profile.
 
 On LinkedIn two more things happen:
 
@@ -268,7 +277,7 @@ On LinkedIn two more things happen:
   refresh existing photos" ticked replaces photos that work too, but never one you
   uploaded.
 - **The AI's answers about a page.** They are used again for a week when the same
-  page is read, and deleted after about 90 days. They can hold details of someone
+  page is read, and deleted after about 14 days. They can hold details of someone
   you never saved.
 - **Usage records:** the extension's version, when it was first and last used, and
   which actions were used on which kind of site. Never a name, an address or a
@@ -285,7 +294,7 @@ The page's text itself isn't kept.
 | `sidePanel` | The panel. |
 | `storage` | Clerk's session cache, a marker that the extension was just installed, and passing a click from the service worker to the panel. |
 | `cookies` | Clerk's `syncHost` reads the cookie that holds your Orbit session: at Clerk's address on the live site, at the app's in development. It reaches only the hosts below. |
-| Host permissions | The Orbit app and Clerk, to talk to them. |
+| Host permissions | The Orbit app and its Clerk address, to talk to them. A development build also has Clerk's development servers (`*.clerk.accounts.dev`). |
 | Optional host permissions | The sites in Settings. Asked for one at a time, when you turn a switch on. |
 
 There are no declared content scripts, so installing shows no "read your data on
