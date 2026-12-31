@@ -3,7 +3,7 @@ import { getDb, rowsOf } from "@/db";
 import { calendarSubscriptions } from "@/db/schema";
 import { decryptOrNull, encrypt } from "@/lib/crypto";
 import { parseIcsEvents, type ParsedCalendarEvent } from "@/lib/calendar-import";
-import { counterpartsOf } from "@/lib/calendar-classify";
+import { peopleOnEvent } from "@/lib/calendar-classify";
 import { expandIcsEvents, latestPastOccurrences, seriesUidOf } from "@/lib/recurrence";
 import { decideCalendarEvents } from "@/lib/decisions/calendar";
 import { calendarEventsToCandidates } from "@/lib/events/discovery/from-calendar";
@@ -16,6 +16,7 @@ import {
   type NetworkEvent,
 } from "@/lib/ingest/events";
 import type { ReminderInsert } from "@/lib/import-engine";
+import { ownIdentity } from "@/lib/own-identity";
 import { reportError } from "@/lib/report-error";
 import { ERROR_SOURCES } from "@/lib/error-events";
 import { EventPageError, guardedFetchText } from "@/lib/events/guarded-fetch";
@@ -141,7 +142,9 @@ export async function applyNetworkingEvents(
     source?: string;
   }
 ): Promise<CalendarSyncStats> {
-  const selfEmails = options?.selfEmails || [];
+  // Theirs whether or not they filled in "Your email on this calendar".
+  const own = await ownIdentity(userId);
+  const selfEmails = [...(options?.selfEmails || []), ...own.emails];
   const createFollowUps = options?.createFollowUps !== false;
   const source = options?.source || "calendar_sync";
 
@@ -187,13 +190,13 @@ export async function applyNetworkingEvents(
   for (const { event, classification } of decided) {
     if (!event.start) continue;
     if (!classification.keep) continue;
-    const people = counterpartsOf(event, selfEmails);
+    const people = peopleOnEvent(event, selfEmails, own.name);
     if (people.length === 0) continue;
     networkEvents.push({
       externalIdBase: calendarExternalIdBase(event.uid),
       type: "meeting",
       timestamp: event.start,
-      participants: people.map((p) => ({ name: p.name || null, email: p.email || null })),
+      participants: people.map((p) => ({ name: p.name || null, email: p.email || null, knownOnly: p.knownOnly })),
       summary: event.summary || null,
       notes: meetingNote(event),
     });

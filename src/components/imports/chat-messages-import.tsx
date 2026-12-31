@@ -241,7 +241,7 @@ export function ChatMessagesImport() {
         }
         const res = await previewChatConversations(next.map(toPreviewInput));
         // Refusals arrive as data — see `previewChatConversations`.
-        if ("error" in res) throw new UserFacingError(res.error);
+        if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
         setLoaded(next);
         setPreview(res);
         // Rule: nothing preselected. A chat asks only when the preview found no strong owner

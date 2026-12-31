@@ -8,9 +8,8 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireUserId } from "@/lib/auth";
-import { actionFailure } from "@/lib/action-failure";
-import { isUserFacingError } from "@/lib/errors";
-import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { actionFailure, type ActionFailure } from "@/lib/action-failure";
+import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { runLinkedInImportJob } from "@/lib/import-job-processor";
 import {
   appendConnectionsRows,
@@ -23,13 +22,11 @@ import {
 import { parseInput } from "@/lib/action";
 import type { ConnectionMatch } from "@/lib/imports/linkedin-connections-chunks";
 
-type Refusal = { error: string };
+type Refusal = { error: string; ref?: string | null };
 
-async function failure(err: unknown, fallback: string, where: string): Promise<Refusal> {
-  // The limiter's message is written for the person and names the wait; the generic path
-  // would replace it with "try again".
-  if (isRateLimitedError(err)) return { error: err.message };
-  return { error: isUserFacingError(err) ? err.message : await actionFailure(err, fallback, where) };
+/** The limiter's words and a `UserFacingError`'s are written for the person and pass through unreported. */
+async function failure(err: unknown, fallback: string, where: string): Promise<ActionFailure> {
+  return actionFailure(err, fallback, where);
 }
 
 export async function matchLinkedInConnections(rawRows: unknown): Promise<{ matches: ConnectionMatch[] } | Refusal> {

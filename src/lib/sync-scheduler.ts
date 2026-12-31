@@ -115,6 +115,7 @@ import { runEnrichmentPass } from "@/lib/events/enrich-queue";
 import { backfillPersonKeys } from "@/lib/events/people-store";
 import { calendarEventsToCandidates } from "@/lib/events/discovery/from-calendar";
 import { recordDiscoveryCandidates } from "@/lib/events/discovery/record";
+import { ownIdentity } from "@/lib/own-identity";
 import { reportAndContinue, reportError } from "@/lib/report-error";
 import { track } from "@/lib/product-events";
 import { eventId } from "@/lib/product-event-ids";
@@ -411,6 +412,8 @@ async function recordCalendarEventDiscovery(
 /** Ticks and meetings both land on the half hour, so each pass looks back past the last one. */
 const OCCURRENCE_OVERLAP_MS = 60 * 60 * 1000;
 
+type OwnIdentity = Awaited<ReturnType<typeof ownIdentity>>;
+
 /** Recurring instances read from one calendar's near window, and when that calendar last synced. */
 type WindowOccurrences = ReturnType<typeof occurrencesOf> & { since: Date | null };
 
@@ -430,6 +433,7 @@ async function logStartedOccurrences(
   ctx: IngestContext,
   stats: SyncRunStats,
   windows: WindowOccurrences[],
+  own: OwnIdentity,
   now: Date,
   where: string
 ): Promise<void> {
@@ -440,7 +444,7 @@ async function logStartedOccurrences(
     const started = events.filter((e) => e.start && e.start > from && e.start <= now);
     if (started.length === 0) continue;
     try {
-      const decided = await toNetworkEventsDecided(ctx.engines, started, selfEmails);
+      const decided = await toNetworkEventsDecided(ctx.engines, started, selfEmails, own);
       if (decided.events.length === 0) continue;
       const annotateOnly = { ...ctx, options: { ...ctx.options, createsContacts: false } };
       const ingested = await ingestEvents(annotateOnly, decided.events);
@@ -499,6 +503,7 @@ async function syncGoogleCalendar(
     }
   }
 
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "google_calendar",
     // A meeting is evidence the user knows this person, so calendar sync populates the
@@ -512,7 +517,7 @@ async function syncGoogleCalendar(
     // still fold; a name on its own now becomes a review suggestion instead.
     // `calendarAdapter` keeps 0.6 because it only annotates and never creates or merges.
   });
-  await logStartedOccurrences(ctx, stats, occurrences, now, "job.sync.gcal-occurrences");
+  await logStartedOccurrences(ctx, stats, occurrences, own, now, "job.sync.gcal-occurrences");
 
   // True when the budget ran out mid-calendar.
   const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
@@ -536,7 +541,7 @@ async function syncGoogleCalendar(
         throw err;
       }
 
-      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
       const events = decided.events;
       stats.calendarSkippedByDecision += decided.skippedByDecision;
       stats.calendarKeptByDecision += decided.keptByDecision;
@@ -804,12 +809,13 @@ async function syncMicrosoftCalendar(
     }
   }
 
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "microsoft_calendar",
     // Same business decision as the Google path — see its comment above.
     createsContacts: true,
   });
-  await logStartedOccurrences(ctx, stats, occurrences, now, "job.sync.outlook-occurrences");
+  await logStartedOccurrences(ctx, stats, occurrences, own, now, "job.sync.outlook-occurrences");
 
   const syncOne = async (source: CalendarSourceRow): Promise<boolean> => {
     // The connection's pre-migration cursor only ever belonged to the default calendar.
@@ -836,7 +842,7 @@ async function syncMicrosoftCalendar(
         throw err;
       }
 
-      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+      const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
       const events = decided.events;
       stats.calendarSkippedByDecision += decided.skippedByDecision;
       stats.calendarKeptByDecision += decided.keptByDecision;
@@ -1056,6 +1062,7 @@ async function syncAppleCalendar(
   }
 
   const creds = await appleCredentials(conn.id);
+  const own = await ownIdentity(conn.userId);
   const ctx = await openIngestContext(conn.userId, {
     source: "apple_calendar",
     // Same business decision as the Google and Microsoft paths — see the Google comment above.
@@ -1138,7 +1145,7 @@ async function syncAppleCalendar(
           throw err;
         }
 
-        const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails);
+        const decided = await toNetworkEventsDecided(ctx.engines, page.events, page.selfEmails, own);
         const events = decided.events;
         stats.calendarSkippedByDecision += decided.skippedByDecision;
         stats.calendarKeptByDecision += decided.keptByDecision;

@@ -8,7 +8,8 @@ import {
 function assert(condition: boolean, msg: string) {
   if (!condition) {
     console.error(`FAIL: ${msg}`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
   console.log(`  ok   ${msg}`);
 }
@@ -30,6 +31,25 @@ assert(
   trimBoundaryOverlap("punctuation at end.", "end is here") === "is here",
   "ignores punctuation during overlap comparison"
 );
+for (const [said, then] of [
+  ["I talked to Dana.", "Dana said yes."],
+  ["Who owns pricing?", "Pricing is with Omar."],
+  ["Loop in Omar Haddad.", "Omar Haddad signs these."],
+  ["We sold 40.", "40 is a lot."],
+] as const) {
+  assert(trimBoundaryOverlap(said, then) === then, `a new sentence keeps its opening words: "${said}" "${then}"`);
+}
+assert(
+  trimBoundaryOverlap("So that is the plan.", "That is the plan for March.") === "for March.",
+  "a longer run said twice is still an overlap"
+);
+assert(
+  groupSegmentsIntoParagraphs([
+    { seq: 0, startMs: 0, endMs: 2000, speaker: "you", text: "I talked to Dana." },
+    { seq: 1, startMs: 2100, endMs: 4000, speaker: "you", text: "Dana said yes." },
+  ])[0]?.text === "I talked to Dana. Dana said yes.",
+  "the paragraph still says who said yes"
+);
 
 console.log("\ndeduplicateSegments");
 const rawSegments = [
@@ -44,6 +64,52 @@ assert(deduped.length === 3, "drops duplicate and overlaps");
 assert(deduped[0]?.text === "Hello everyone.", "keeps first utterance");
 assert(deduped[1]?.text === "Thanks for coming today.", "keeps expanded revision");
 assert(deduped[2]?.speaker === "speaker-1", "keeps subsequent speaker");
+
+console.log("\ntwo people saying the same words");
+const line = (seq: number, startMs: number, speaker: string, text: string, endMs = startMs + 1500) => ({ seq, startMs, endMs, speaker, text });
+const texts = (segs: ReturnType<typeof line>[]) => deduplicateSegments(segs).map((s) => `${s.speaker}: ${s.text}`).join(" | ");
+const same = (label: string, got: string, want: string) => assert(got === want, `${label}${got === want ? "" : `\n        got  ${got}\n        want ${want}`}`);
+same("a one-word answer that repeats the question's last word is kept",
+  texts([line(1, 0, "you", "So can we ship it Friday?"), line(2, 2000, "speaker-1", "Friday.")]),
+  "you: So can we ship it Friday? | speaker-1: Friday.");
+same("so is the same short line said back",
+  texts([line(1, 0, "you", "Sounds good."), line(2, 1600, "speaker-1", "Sounds good.")]),
+  "you: Sounds good. | speaker-1: Sounds good.");
+same("an answer that picks up the other person's words keeps them",
+  texts([line(1, 0, "you", "What about the budget"), line(2, 2000, "speaker-1", "the budget is approved")]),
+  "you: What about the budget | speaker-1: the budget is approved");
+same("a longer answer that opens with the question stays theirs",
+  texts([line(1, 0, "you", "Tuesday?"), line(2, 1600, "speaker-1", "Tuesday works for me.")]),
+  "you: Tuesday? | speaker-1: Tuesday works for me.");
+same("a long line repeated back later is a person repeating it",
+  texts([line(1, 0, "you", "We need the signed contract by Monday"), line(2, 8000, "speaker-1", "We need the signed contract by Monday")]),
+  "you: We need the signed contract by Monday | speaker-1: We need the signed contract by Monday");
+same("the same long line at the same moment is one voice heard twice",
+  texts([line(1, 0, "speaker-1", "We need the signed contract by Monday", 3000), line(2, 400, "you", "We need the signed contract by Monday.", 3300)]),
+  "speaker-1: We need the signed contract by Monday");
+
+const unlabelled = { ...line(1, 0, "", "we should ship it on"), speaker: null };
+assert(
+  deduplicateSegments([unlabelled, line(2, 1600, "speaker-1", "ship it on Friday")]).map((s) => s.text).join(" | ") === "we should ship it on | Friday",
+  "a line nobody is named on may be the same voice, so its repeat is trimmed"
+);
+
+console.log("\none person, whole words and every alphabet");
+same("“it” is not the end of “submit”",
+  texts([line(1, 0, "you", "Click submit"), line(2, 2000, "you", "It")]),
+  "you: Click submit | you: It");
+same("“I” is not the start of “It works”",
+  texts([line(1, 0, "you", "I"), line(2, 2000, "you", "It works")]),
+  "you: I | you: It works");
+same("different Japanese lines are both kept",
+  texts([line(1, 0, "you", "おはようございます。"), line(2, 2000, "you", "予算について話しましょう。")]),
+  "you: おはようございます。 | you: 予算について話しましょう。");
+same("different Russian lines are both kept",
+  texts([line(1, 0, "you", "Привет всем"), line(2, 2000, "you", "Давайте начнем встречу")]),
+  "you: Привет всем | you: Давайте начнем встречу");
+same("a repeated Russian line is still dropped",
+  texts([line(1, 0, "you", "Привет всем"), line(2, 2000, "you", "Привет, всем!")]),
+  "you: Привет всем");
 
 console.log("\ngroupSegmentsIntoParagraphs");
 const meetingSegments = [
@@ -95,4 +161,4 @@ assert(
   "formats with Speaker: text"
 );
 
-console.log("\nAll transcript paragraph checks passed!\n");
+if (!process.exitCode) console.log("\nAll transcript paragraph checks passed!\n");

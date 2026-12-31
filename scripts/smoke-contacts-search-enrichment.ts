@@ -10,6 +10,9 @@
  *   - an injected one that returns meaning-only and history-only matches, ranks a literal match
  *     ahead of name order, and tags rows the way the semantic arm does.
  *
+ * Where nobody matches every word, the first page is the ranking's first answer instead of an
+ * empty list. That may show anybody, in any order, and must not change where the search ends.
+ *
  * Run: npx tsx scripts/smoke-contacts-search-enrichment.ts
  */
 import "./smoke/_env";
@@ -17,8 +20,8 @@ import "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contactExperiences, contactTags, contacts, productEvents, tags } from "../src/db/schema";
-import { rankContacts, rankContactsShared, resetRankInFlight } from "../src/lib/contact-ranking";
-import { enrichContactsSearch, listContactsPage, type LexicalPageRef } from "../src/lib/contacts-page-query";
+import { ENRICHMENT_EMBED_TIMEOUT_MS, rankContacts, rankContactsShared, resetRankInFlight, startContactRanking, type RankRun } from "../src/lib/contact-ranking";
+import { enrichContactsSearch, lexicalPageRef as refOf, listContactsPage } from "../src/lib/contacts-page-query";
 import { mergeSearchEnrichment } from "../src/lib/contacts-search-merge";
 import type { ContactSort, ContactsPage, ContactsPageFilters } from "../src/lib/contacts-page";
 import type { ArmName, RankedContact } from "../src/lib/hybrid-search";
@@ -35,8 +38,36 @@ function check(label: string, ok: boolean, detail?: string) {
   if (!ok) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
 }
 const j = (v: unknown) => JSON.stringify(v);
-/** What the page hands the enrichment: the lexical page's ids and whether it overflowed. */
-const refOf = (page: ContactsPage): LexicalPageRef => ({ ids: page.items.map((r) => r.id), overflow: page.lexicalOverflow ?? false });
+const namesOf = (rows: ReadonlyArray<{ fullName: string }>) => rows.map((r) => r.fullName);
+
+/** The page and its enrichment beside each other, with one run of the ranking, as `contacts/page.tsx` has them. */
+function openSearch(filters: ContactsPageFilters) {
+  let run: RankRun | undefined;
+  const ranking = () => (run ??= startContactRanking(U, filters.q!.trim(), 80, { embedTimeoutMs: ENRICHMENT_EMBED_TIMEOUT_MS }));
+  const page = listContactsPage(U, filters, { search: "lexical", instant: () => ranking().instant });
+  const enrichment = enrichContactsSearch(U, filters, { lexicalPage: page.then(refOf), rank: () => ranking().final });
+  return { page, enrichment };
+}
+
+type Query = (statement: string, ...rest: unknown[]) => Promise<unknown>;
+/** Runs `fn` with every statement going through `through`, which may note it or refuse it. */
+async function withStatements<T>(through: (statement: string) => void, fn: () => Promise<T>): Promise<T> {
+  const pg = (globalThis as { orbitPglite?: { query: Query } }).orbitPglite!;
+  const query = pg.query;
+  pg.query = async (statement, ...rest) => {
+    through(statement);
+    return query.call(pg, statement, ...rest);
+  };
+  try {
+    return await fn();
+  } finally {
+    pg.query = query;
+  }
+}
+/** Each run of the ranking reads the goals once, and nothing else on the page does. */
+const isRankingRun = (statement: string) => /from user_goals/i.test(statement);
+/** The page's own statement, and nothing the ranking sends, puts a row's tags in order. */
+const isPageRead = (statement: string) => /jsonb_agg\(t\.name order by t\.name\)/i.test(statement);
 
 type Rank = typeof rankContacts;
 
@@ -85,6 +116,10 @@ run(async () => {
     { fullName: "Dana Whitfield", company: "Stripe", title: "Engineering Manager", closeness: 55, updatedAt: d(12), relationshipScore: 2, notes: "Lives in Durham." },
     { fullName: "Priyam Ghosh", company: "Stripe", title: "Data Engineer", closeness: 45, updatedAt: d(13), relationshipScore: 1 },
     { fullName: "Zed Unrelated", company: "Pied Piper", closeness: 10, updatedAt: d(14), relationshipScore: 0 },
+    // For "fintech new york": each has some of the words, and nobody all of them.
+    { fullName: "Ines Okafor", company: "Lumen Pay", title: "Fintech Founder", location: "Lisbon", closeness: 35, updatedAt: d(16), relationshipScore: 2 },
+    { fullName: "Theo Brandt", company: "Acme", title: "Lawyer", location: "New York", closeness: 85, updatedAt: d(17), relationshipScore: 3 },
+    { fullName: "Mara Lind", company: "Globex", title: "Teacher", location: "New York", closeness: 15, updatedAt: d(18), relationshipScore: 1 },
   ];
   // Filler so ordering inside a tier has real ties to break and a second page exists.
   for (let i = 0; i < 18; i++) {
@@ -119,12 +154,19 @@ run(async () => {
         ["Marcus Webb", ["semantic", "experience"]],
       ],
       dur: [], // ranks nothing: the lexical page is already final
+      "fintech new york": [
+        ["Marcus Webb", ["semantic"]],
+        ["Ines Okafor", ["fts"]],
+        ["Elena Ruiz", ["experience"]],
+        ["Theo Brandt", ["fts"]],
+        ["Tomás Rivera", ["semantic"]],
+      ],
       acme: [["Elena Ruiz", ["semantic"]]],
     },
     idOf
   );
 
-  const queries = ["priya", "pri", "engineer", "acme", "dur", "stripe", "durham", "zzzz-none"];
+  const queries = ["priya", "pri", "engineer", "acme", "dur", "stripe", "durham", "fintech new york", "zzzz-none"];
   const sorts: ContactSort[] = ["relevance", "name", "closeness", "recent", "last_touch"];
   const filterSets: Array<[string, ContactsPageFilters]> = [
     ["no filter", {}],
@@ -138,6 +180,7 @@ run(async () => {
   let combos = 0;
   let widened = 0;
   let labelled = 0;
+  let rankedFirst = 0;
   for (const [rankName, rank] of rankers) {
     for (const q of queries) {
       for (const sort of sorts) {
@@ -149,8 +192,21 @@ run(async () => {
             const full = await listContactsPage(U, f, { rank });
             check(`one-shot path unchanged: ${tag}`, sameItems(full.items, legacy.items) && full.total === legacy.total && full.nextCursor === legacy.nextCursor, `${j(full.items.map((r) => r.fullName))} vs ${j(legacy.items.map((r) => r.fullName))}`);
 
-            const lexical = await listContactsPage(U, f, { search: "lexical", rank });
+            const literal = await listContactsPage(U, f, { search: "lexical", rank });
+            // Worse than any real first answer: the wrong way round, with somebody the ranking never names.
+            let asked = 0;
+            const instant = async () => {
+              asked++;
+              return [idOf("Zed Unrelated"), ...(await rank(U, q, 80)).map((r) => r.id).reverse()];
+            };
+            const lexical = await listContactsPage(U, f, { search: "lexical", rank, instant });
             const pending = q.length >= 3;
+            if (literal.items.length || !pending) {
+              check(`a first list with literal matches stays as it is: ${tag}`, j(lexical) === j(literal) && asked === 0, `asked ${asked}`);
+            } else {
+              check(`with none, the first answer of the ranking is asked for once: ${tag}`, asked === 1, `asked ${asked}`);
+              if (lexical.items.length) rankedFirst++;
+            }
             check(`lexical page is pending only for 3+ characters: ${tag}`, Boolean(lexical.searchPending) === pending);
             if (!pending) {
               check(`short query is already final: ${tag}`, sameItems(lexical.items, legacy.items) && lexical.total === legacy.total);
@@ -159,9 +215,11 @@ run(async () => {
             check(`lexical page carries no total and no labels: ${tag}`, lexical.total === null && lexical.items.every((r) => r.matchReason === null));
 
             const e = await enrichContactsSearch(U, f, { lexicalPage: refOf(lexical), rank });
-            // Without the lexical page it runs the widened query in full; same answer.
+            // Without the lexical page it runs the widened query in full; same answer. Only, where
+            // ranked people are on screen and the ranking ends with nobody, it has to say so.
             const eFull = await enrichContactsSearch(U, f, { rank });
-            check(`built from the lexical page = the widened query: ${tag}`, j(e && { ...e, rows: [] }) === j(eFull && { ...eFull, rows: [] }), `${j(e?.order)} vs ${j(eFull?.order)}`);
+            const fullOrder = lexical.rankedFirst ? eFull?.order ?? [] : eFull?.order;
+            check(`built from the lexical page = the widened query: ${tag}`, j(e && { ...e, rows: [] }) === j(eFull && { ...eFull, order: fullOrder, rows: [] }), `${j(e?.order)} vs ${j(fullOrder)}`);
             check(`enrichment exists: ${tag}`, e !== null);
             const enrichment = e!;
             const merged = mergeSearchEnrichment(lexical.items, enrichment, 0);
@@ -187,8 +245,8 @@ run(async () => {
       }
     }
   }
-  console.log(`  ok  ${combos} search combinations match the one-shot search (${widened} widened or reordered the page, ${labelled} labels)`);
-  check("the matrix exercised widening and labels", widened > 20 && labelled > 20, `${widened}/${labelled}`);
+  console.log(`  ok  ${combos} search combinations match the one-shot search (${widened} widened or reordered the page, ${labelled} labels, ${rankedFirst} began with ranked people)`);
+  check("the matrix exercised widening, labels and ranked first lists", widened > 20 && labelled > 20 && rankedFirst > 20, `${widened}/${labelled}/${rankedFirst}`);
 
   // ---- paging through to the end: no one skipped or repeated after the enriched first page ----
   for (const sort of ["name", "closeness", "recent"] as const) {
@@ -214,6 +272,87 @@ run(async () => {
     }
   }
   console.log("  ok  paging past an enriched first page skips and repeats no one");
+
+  // ---- nobody matches every word: ranked people first, and the same end --------------------------------
+  resetRankInFlight();
+  const partial: ContactsPageFilters = { q: "fintech new york", sort: "relevance", limit: 50 };
+  const oneShot = await legacyListContactsPage(U, partial, { rank: rankContacts });
+  check("nobody matches every word", (await listContactsPage(U, partial, { search: "lexical" })).items.length === 0);
+  const sent: string[] = [];
+  const { first, rest } = await withStatements(
+    (statement) => void sent.push(statement),
+    async () => {
+      const { page, enrichment } = openSearch(partial);
+      return { first: await page, rest: (await enrichment)! };
+    }
+  );
+  check("the first list holds the ranked people", first.items.length > 0 && first.rankedFirst === true, j(namesOf(first.items)));
+  check("…the best of them first", first.items[0]?.fullName === oneShot.items[0].fullName, j(namesOf(first.items)));
+  check("…without labels or a count, and the rest is still to come", first.items.every((r) => r.matchReason === null) && first.total === null && first.searchPending === true && first.lexicalOverflow === false);
+  check("…and ends exactly where the one-shot search does", j(mergeSearchEnrichment(first.items, rest, 0)) === j(oneShot.items) && rest.total === oneShot.total && rest.nextCursor === oneShot.nextCursor, `${j(namesOf(mergeSearchEnrichment(first.items, rest, 0)))} vs ${j(namesOf(oneShot.items))}`);
+  check("rows on screen are not sent again", rest.rows.every((r) => !first.items.some((shown) => shown.id === r.id)), j(namesOf(rest.rows)));
+  check("the page and its enrichment run the ranking once", sent.filter(isRankingRun).length === 1, `${sent.filter(isRankingRun).length} runs`);
+  check("the page's own statement goes out ahead of the ranking's", sent.findIndex(isPageRead) < sent.findIndex(isRankingRun));
+
+  // One answer that is not in the final list, and somebody of another account.
+  const [foreigner] = await db.insert(contacts).values({ userId: OTHER, fullName: "Fintech New York Stranger" }).returning();
+  const early = [idOf("Zed Unrelated"), foreigner.id, idOf("Theo Brandt")];
+  const odd = await listContactsPage(U, partial, { search: "lexical", instant: async () => early });
+  check("the first list has the order of the first answer, and nobody of another account", j(namesOf(odd.items)) === j(["Zed Unrelated", "Theo Brandt"]), j(namesOf(odd.items)));
+  const oddRest = (await enrichContactsSearch(U, partial, { lexicalPage: refOf(odd) }))!;
+  const oddMerged = mergeSearchEnrichment(odd.items, oddRest, 0);
+  check("whoever the final order leaves out is gone", !oddMerged.some((r) => r.fullName === "Zed Unrelated") && j(oddMerged) === j(oneShot.items), j(namesOf(oddMerged)));
+  check("…and was not counted", oddRest.total === oneShot.total, `${oddRest.total} vs ${oneShot.total}`);
+  const held = mergeSearchEnrichment(odd.items, oddRest, 1, odd.items);
+  check("…unless they are under the pointer", held[0].fullName === "Zed Unrelated" && oneShot.items.every((r) => held.some((h) => h.id === r.id)), j(namesOf(held)));
+  const none = (await enrichContactsSearch(U, partial, { lexicalPage: refOf(odd), rank: async () => [] }))!;
+  check("a final ranking of nobody empties the list", mergeSearchEnrichment(odd.items, none, 0).length === 0 && none.total === 0, `${none.total}`);
+  await db.delete(contacts).where(eq(contacts.userId, OTHER));
+
+  // The filters hold for the ranked first list as well.
+  const inAcme = openSearch({ ...partial, company: "Acme" });
+  check("a filter picks from the ranked people", j(namesOf((await inAcme.page).items)) === j(["Theo Brandt"]), j(namesOf((await inAcme.page).items)));
+  await inAcme.enrichment;
+  const filteredOut = openSearch({ ...partial, company: "Hooli" });
+  const nobody = await filteredOut.page;
+  check("a filter none of them passes gives the empty page of before", j(nobody) === j(await listContactsPage(U, { ...partial, company: "Hooli" }, { search: "lexical" })), j(nobody));
+  await filteredOut.enrichment;
+
+  // A search somebody does match is untouched by all this.
+  const matched = { ...partial, q: "priya" };
+  const matchedSearch = openSearch(matched);
+  check("a search with literal matches starts with the same page", j(await matchedSearch.page) === j(await listContactsPage(U, matched, { search: "lexical" })));
+  await matchedSearch.enrichment;
+
+  // A ranking that fails costs the first list its people, and nothing else. Both failures are
+  // reported, which would fill this log with errors made on purpose.
+  const { warn } = console;
+  console.warn = () => {};
+  resetRankInFlight();
+  await withStatements(
+    (statement) => {
+      if (isPageRead(statement)) return;
+      throw new Error("refused by the smoke");
+    },
+    async () => {
+      const failed = openSearch(partial);
+      failed.enrichment.catch(() => {});
+      const page = await failed.page;
+      check("a ranking that fails gives an empty first page, not an error", page.items.length === 0 && page.searchPending === true && !page.rankedFirst, j(page));
+      check("…and an enrichment that failed, for the page to ask again", await failed.enrichment.then(() => false, () => true));
+    }
+  );
+  resetRankInFlight();
+  const refused = await listContactsPage(U, partial, { search: "lexical", instant: () => Promise.reject(new Error("no ranking")) });
+  check("…whichever way it fails", refused.items.length === 0 && refused.searchPending === true, j(refused));
+  console.warn = warn;
+
+  // The first answer comes with the run it belongs to, and never leaves anybody waiting.
+  const running = startContactRanking(U, "fintech new york", 80);
+  check("the first answer is shared with the run", startContactRanking(U, " Fintech  New York ", 80).instant === running.instant && rankContactsShared(U, "fintech new york", 80) === running.final);
+  check("…and names who the final list does", j([...(await running.instant)].sort()) === j((await running.final).map((r) => r.id).sort()));
+  check("a search for nothing answers with nobody", j(await startContactRanking(U, "   ", 80).instant) === "[]");
+  console.log("  ok  a search nobody matches in full starts with ranked people and ends where it did");
 
   // ---- searches typed past are still recorded, each once, like the one-shot search ----------------
   const sf: ContactsPageFilters = { q: "priya", sort: "relevance", limit: 50 };

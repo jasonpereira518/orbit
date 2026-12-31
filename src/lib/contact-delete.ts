@@ -10,6 +10,7 @@ import {
   suggestedReminders,
 } from "@/db/schema";
 import { deleteAvatarBlobs } from "@/lib/avatar-blob";
+import { contactCountChanged } from "@/lib/contact-count-memo";
 
 /**
  * Delete one contact and every structured row that is about them. The per-table rule, and
@@ -103,6 +104,7 @@ export async function deleteContactsForUser(
     `),
     tx.delete(contacts).where(and(inArray(contacts.id, ids), eq(contacts.userId, userId))),
   ]);
+  contactCountChanged(userId);
 
   await deleteAvatarBlobs(photos);
   return { deletedIds: ids };

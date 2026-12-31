@@ -16,6 +16,7 @@ import {
 } from "../src/lib/ai-opportunity-schema";
 import {
   MAX_OPPORTUNITIES_PER_PERSON,
+  duePhrasePassed,
   resolveDuePhrase,
   validateOpportunities,
 } from "../src/lib/opportunity-extract";
@@ -178,11 +179,26 @@ console.log("\ndates: resolved here, and never fatal");
   check("Oct 15 from December -> next year", isoDay(r.opportunities[0]?.dueDate ?? null) === "2027-10-15", String(isoDay(r.opportunities[0]?.dueDate ?? null)));
 }
 
-// 6. A date that has already passed loses the DATE, not the opportunity.
+// 6. A date that has already passed is kept when it is a deadline, so the offer is closed by it
+//    (`closePassedOffers`). On a promise it only says somebody is late: the DATE goes, not the offer.
 {
-  const r = validateOpportunities([raw({ due_phrase: "2026-01-05" })], NOTES, OPTS);
-  check("a stated past date is dropped", r.opportunities.length === 1, JSON.stringify(r.rejected));
-  check("  but only the date", r.opportunities[0]?.dueDate === null);
+  const late = { today: new Date(2026, 10, 20, 12), anchor: AUG };
+  const r = validateOpportunities([raw({ due_phrase: "deadline is Oct 15" })], NOTES, late);
+  check("a passed deadline is kept", isoDay(r.opportunities[0]?.dueDate ?? null) === "2026-10-15", String(isoDay(r.opportunities[0]?.dueDate ?? null)));
+  const promise = raw({ kind: "referral", label: "could forward my resume", source_excerpt: "she offered to forward my resume to the infra team", due_phrase: "2026-08-20" });
+  const p = validateOpportunities([promise], NOTES, late);
+  check("a promise's passed date is dropped", p.opportunities.length === 1, JSON.stringify(p.rejected));
+  check("  but only the date", p.opportunities[0]?.dueDate === null);
+  const c = validateOpportunities([{ ...promise, due_phrase: "applications close Aug 20" }], NOTES, late);
+  check("  unless the words say it closes", isoDay(c.opportunities[0]?.dueDate ?? null) === "2026-08-20", String(isoDay(c.opportunities[0]?.dueDate ?? null)));
+}
+
+// 6a. A sentence that takes an offer back is not a new offer.
+{
+  const said = "Maya can no longer refer me to the infra team.";
+  const r = validateOpportunities([raw({ kind: "referral", label: "refer me to infra", source_excerpt: said }), raw({})], `${NOTES} ${said}`, OPTS);
+  check("a refusal is not stored as an offer", r.opportunities.length === 1 && r.opportunities[0].kind === "internship", JSON.stringify(r.opportunities));
+  check("  and is counted", r.rejected.takenBack === 1, JSON.stringify(r.rejected));
 }
 
 // 7. A relative phrase resolves against the anchor, which is the date of the CONVERSATION,
@@ -190,6 +206,15 @@ console.log("\ndates: resolved here, and never fatal");
 {
   const r = validateOpportunities([raw({ due_phrase: "in two weeks" })], NOTES, OPTS);
   check("relative phrase resolves off the anchor", isoDay(r.opportunities[0]?.dueDate ?? null) === "2026-08-30", String(isoDay(r.opportunities[0]?.dueDate ?? null)));
+}
+
+// 8. "By Friday" in an August note, read in December: a deadline that was given and has gone, which
+//    is not the same as none. Undated promises are dated from today and arrive ticked; this must not.
+{
+  const at = { anchor: new Date(2026, 7, 17, 12), today: new Date(2026, 11, 28, 12) };
+  check("a deadline that has gone is known to have been one", duePhrasePassed("by Friday", at) && duePhrasePassed("Aug 20", at));
+  check("  one still ahead has not", !duePhrasePassed("in January", at) && !duePhrasePassed("by Friday", { ...at, today: at.anchor }));
+  check("  and words that name no day never had one", !duePhrasePassed("before the offsite", at) && !duePhrasePassed("", at));
 }
 
 console.log("\ndedupe and caps");

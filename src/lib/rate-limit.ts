@@ -64,6 +64,7 @@ const BUCKET_LABELS: Record<string, string> = {
   avatarResolve: "photo lookup",
   avatarFill: "photo fill",
   feedback: "feedback",
+  feedbackProblem: "report",
   feedbackChat: "message",
   survey: "survey",
   radarRefresh: "Radar refresh",
@@ -122,7 +123,7 @@ const BUCKET_LABELS: Record<string, string> = {
   "org-suggest": "company and school suggestion",
 };
 
-function formatRetryAfter(sec: number): string {
+export function formatRetryAfter(sec: number): string {
   if (sec < 60) return `${sec}s`;
   const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
   if (sec < 3_600) return plural(Math.round(sec / 60), "minute");
@@ -287,6 +288,8 @@ export const RATE_LIMITS = {
    * and nobody has anything to say five times in five minutes.
    */
   feedback: { limit: 5, windowSec: 300 },
+  /** Tell Jason: one press each. Apart from `feedback`, so it never uses up someone's messages. */
+  feedbackProblem: { limit: 5, windowSec: 300 },
   /** A reply in a feedback conversation: text only, and a chat can be quick back-and-forth. */
   feedbackChat: { limit: 30, windowSec: 300 },
   /** The micro-survey prompt: a handful of tiny writes per person, once in a long while. */

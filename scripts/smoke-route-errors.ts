@@ -80,7 +80,7 @@ async function helper() {
     check("anything else → 500", res.status === 500);
     check("…carrying the fallback, never the raw message", fb.error?.startsWith("Couldn’t do that") === true && !fb.error.includes("contacts") && !fb.error.includes("sk-ant"), fb);
     check("…and an 8-character reference", typeof fb.ref === "string" && fb.ref.length === 8, fb);
-    check("…in the message too, so the person can quote it", fb.error?.includes(fb.ref ?? "@@") === true, fb);
+    check("…kept out of the message", fb.error?.includes(fb.ref ?? "@@") === false, fb);
     check("a fault may answer 502 where the route always did", routeError(new Error("upstream"), { ...opts, faultStatus: 502 }).status === 502);
   } finally {
     console.error = quietError;

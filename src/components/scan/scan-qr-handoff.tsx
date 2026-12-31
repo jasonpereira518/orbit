@@ -122,6 +122,8 @@ export function ScanQrHandoff({
     if (!handoff) return;
     let stopped = false;
     const jobId = handoff.captureJobId;
+    /** The failure already shown. Every poll brings it again until the phone sends more pages. */
+    let shown: string | null = null;
 
     // eslint-disable-next-line @typescript-eslint/no-misused-promises -- the async body catches its own errors; nothing can reject out of it
     const id = window.setInterval(async () => {
@@ -144,7 +146,9 @@ export function ScanQrHandoff({
         setError("That code expired. Generate a new one.");
         return;
       }
-      if (watch.error) toast.error(watch.error);
+      const failure = watch.error && `${watch.ref} ${watch.error}`;
+      if (watch.error && failure !== shown) toast.failure({ error: watch.error, ref: watch.ref });
+      shown = failure;
       setPages(watch.pages);
       if (watch.state === "done" && watch.job) {
         stopped = true;
@@ -167,7 +171,7 @@ export function ScanQrHandoff({
     const res = await finishScanHandoffAction(token);
     setFinishing(false);
     if (!res.ok || !res.job) {
-      toast.error(res.ok ? "Couldn’t find those pages — try again?" : res.error);
+      toast.failure(res.ok ? { error: "Couldn’t find those pages — try again?" } : res);
       return;
     }
     finish(res.job);

@@ -83,7 +83,10 @@ for (const [file, expected] of Object.entries(FILES)) {
 for (const [file, gap] of CLUSTER_GAPS) {
   check(`${file} widens its cluster with ${gap}`, readFileSync(file, "utf8").includes(gap));
 }
-check("theme.css defines the utility", /@utility tap-target\b/.test(readFileSync("src/app/theme.css", "utf8")));
+const utility = readFileSync("src/app/theme.css", "utf8").split("@utility tap-target {")[1]?.split("\n}\n")[0] ?? "";
+check("theme.css defines the utility", utility.includes("&::after"));
+// Left to each button, a dozen forgot `relative`, and Dismiss covered the whole Radar card on a phone.
+check("  and it positions the button itself, so the area never spreads over the card", /:where\(&\) \{\s*position: relative;/.test(utility), utility);
 
 if (failures) {
   console.error(`\nsmoke-tap-targets: ${failures} check(s) failed`);

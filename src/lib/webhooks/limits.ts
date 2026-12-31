@@ -12,7 +12,7 @@ import { webhookEndpoints } from "@/db/schema";
  */
 export const MAX_WEBHOOK_ENDPOINTS_PER_USER = 10;
 
-export const WEBHOOK_ENDPOINT_LIMIT_MESSAGE = `You can register up to ${MAX_WEBHOOK_ENDPOINTS_PER_USER} webhook endpoints. Delete one to add another.`;
+export const WEBHOOK_ENDPOINT_LIMIT_MESSAGE = `You can have up to ${MAX_WEBHOOK_ENDPOINTS_PER_USER} webhooks — delete one to add another`;
 
 export async function hasWebhookEndpointCapacity(userId: string): Promise<boolean> {
   const db = await getDb();

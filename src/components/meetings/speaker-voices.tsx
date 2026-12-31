@@ -66,13 +66,13 @@ export function MeetingVoices({
   const rename: RenameVoice = async (from, to) => {
     const res = await relabelMeetingSpeaker(sessionId, from, to);
     if (!res.ok) {
-      toast.error(res.error);
+      toast.failure(res);
       return null;
     }
     router.refresh();
     return async () => {
       const back = await relabelMeetingSpeaker(sessionId, res.to, from, res.seqs);
-      if (!back.ok) toast.error(back.error);
+      if (!back.ok) toast.failure(back);
       router.refresh();
     };
   };

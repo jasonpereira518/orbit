@@ -6,7 +6,7 @@ import { useTransition } from "react";
 import { X } from "lucide-react";
 import { formatLastTouch } from "@/lib/relative-date";
 import { companyBrandText } from "@/lib/company-brand";
-import { runToastAction, toast } from "@/lib/toast";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import {
   acceptScoreBump,
   dismissSuggestion,
@@ -178,6 +178,7 @@ export function SuggestionRow({
                 className="h-8"
                 onClick={() =>
                   start(async () => {
+                    endReminderSaves("any");
                     try {
                       await scheduleFromSuggestion(id, 7);
                       toast.success("Follow-up set for a week from now");
