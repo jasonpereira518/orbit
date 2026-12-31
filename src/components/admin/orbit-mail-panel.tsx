@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useId, useOptimistic, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Send } from "lucide-react";
 import { sendMailSampleAction, setMailModeAction } from "@/actions/admin";
 import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
+import { isOffline, onReconnect, retryConnectionNow } from "@/lib/connectivity-store";
 import { friendlyError } from "@/lib/errors";
 import { MAILS, type MailId, type MailMode } from "@/lib/orbit-mail/catalogue";
 import { toast } from "@/lib/toast";
@@ -40,19 +42,44 @@ function Choice({ on, className, ...props }: { on: boolean } & React.ComponentPr
 }
 
 /**
+ * Reads the page again as soon as Orbit can be reached. Not simply a refresh: one that can't get
+ * through leaves the page for the browser's own error screen.
+ */
+async function refreshOnceReachable(refresh: () => void) {
+  await retryConnectionNow();
+  if (!isOffline()) return refresh();
+  const stop = onReconnect(() => {
+    stop();
+    refresh();
+  });
+}
+
+/**
  * Who one email is on for. Everyone asks first, because from the next send it reaches people;
  * the other two only narrow who gets it, so they save at once.
  */
 export function MailModeSwitch({ id, mode }: { id: MailId; mode: MailMode }) {
+  const router = useRouter();
   const [pending, start] = useTransition();
   const [shown, show] = useOptimistic(mode);
   const name = `“${MAILS[id].name}”`;
+
+  // A save can fail here after it went through, when only its answer is lost. So a failure asks
+  // what is saved, before it is passed on.
+  const save = async (next: MailMode) => {
+    try {
+      await setMailModeAction({ id, mode: next });
+    } catch (err) {
+      await refreshOnceReachable(() => router.refresh());
+      throw err;
+    }
+  };
 
   const narrow = (next: "off" | "operators") =>
     start(async () => {
       show(next);
       try {
-        await setMailModeAction({ id, mode: next });
+        await save(next);
         toast.success(next === "off" ? `${name} is off` : `${name} goes to operators only`);
       } catch (err) {
         toast.error(friendlyError(err, "That didn’t save — try again?"));
@@ -83,7 +110,7 @@ export function MailModeSwitch({ id, mode }: { id: MailId; mode: MailMode }) {
           description="From the next send, it goes to every account it is meant for, except people who turned it off."
           confirmLabel="Switch to everyone"
           askReason={false}
-          onConfirm={() => setMailModeAction({ id, mode: "everyone" })}
+          onConfirm={() => save("everyone")}
         />
       )}
     </Choices>

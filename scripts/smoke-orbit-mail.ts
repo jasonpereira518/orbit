@@ -178,6 +178,28 @@ async function switches() {
 
   await t.rejects("only a live email has a switch", () => setMailMode(ADMIN, "receipt", "everyone"));
 
+  // The switch and its audit row are saved together, or a change could be in force that the log never had.
+  const changes = async () =>
+    (await db.select().from(adminAuditLog).where(eq(adminAuditLog.adminUserId, ADMIN)))
+      .map(({ action, resourceId, detail: d }) => JSON.stringify([action, resourceId, d?.mail, d?.from, d?.to]))
+      .sort();
+  const logged = await changes();
+  await db.execute(sql`ALTER TABLE admin_audit_log ADD CONSTRAINT smoke_no_mail_mode CHECK (action <> 'mail.mode') NOT VALID`);
+  try {
+    await t.rejects("a change that can't be audited fails", () => setMailMode(ADMIN, "credits", "everyone"));
+  } finally {
+    await db.execute(sql`ALTER TABLE admin_audit_log DROP CONSTRAINT smoke_no_mail_mode`);
+  }
+  t.eq((await getMailModes()).credits, "off", "and the switch stays where it was");
+  t.eq((await changes()).join(), logged.join(), "with nothing in the log");
+  await setMailMode(ADMIN, "credits", "everyone");
+  t.eq((await getMailModes()).credits, "everyone", "tried again, it is saved");
+  t.eq(
+    (await changes()).filter((entry) => !logged.includes(entry)).join(),
+    JSON.stringify(["mail.mode", "1", "credits", "off", "everyone"]),
+    "and the log has what it really was and what it became"
+  );
+
   await putModes(null);
   await Promise.all([setMailMode(ADMIN, "credits", "off"), setMailMode(ADMIN, "radar_same_day", "operators")]);
   const both = await getMailModes();

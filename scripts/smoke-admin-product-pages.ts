@@ -142,7 +142,11 @@ run(async () => {
     "one with no switch says why",
     ["Not built yet", "Sent the old way for now", "Sent by Clerk"].every((words) => text.includes(words))
   );
-  check("the counts say what they cover", text.includes("last 30 days") && text.includes("within a day"));
+  check("the counts say what they cover", text.includes("last 30 days"));
+  check(
+    "Came back says it counts returns by the email's link, on a computer and on a phone",
+    text.includes("by the email’s link, within a day") && text.includes("by its link within a day") && !text.includes("opened Orbit")
+  );
   check("nothing is chosen until one is", none === null);
   for (const mail of ["nonsense", "constructor", "welcome", "", ["credits", "radar_monday"]]) {
     check(`?mail=${JSON.stringify(mail)} shows the list with nothing chosen`, (await emailsPage(mail)).preview === null);

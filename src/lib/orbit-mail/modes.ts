@@ -1,8 +1,8 @@
 /** Who each email is switched on for: an operator's saved choice, or the list's own. */
 import { eq, sql } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, runAtomicWrite } from "@/db";
 import { siteSettings } from "@/db/schema";
-import { recordAdminAction } from "@/lib/admin-audit";
+import { adminActionInsert } from "@/lib/admin-audit";
 import { UserFacingError } from "@/lib/errors";
 import { MAIL_IDS, MAILS, type MailId, type MailMode } from "./catalogue";
 
@@ -31,22 +31,24 @@ export async function setMailMode(adminUserId: string, id: MailId, mode: MailMod
   if (MAILS[id].state !== "live") throw new UserFacingError("Only an email Orbit sends now has a switch");
   const from = (await getMailModes())[id];
 
-  const db = await getDb();
-  // One statement that merges one key, so two operators changing two emails at once
-  // don't undo each other.
-  await db
-    .insert(siteSettings)
-    .values({ id: 1, mailModes: { [id]: mode } })
-    .onConflictDoUpdate({
-      target: siteSettings.id,
-      set: { mailModes: sql`coalesce(${siteSettings.mailModes}, '{}'::jsonb) || excluded.mail_modes` },
-    });
-
-  await recordAdminAction({
-    adminUserId,
-    action: "mail.mode",
-    resourceType: "site_settings",
-    resourceId: "1",
-    detail: { mail: id, from, to: mode },
-  });
+  // Together or not at all. A mode saved without its audit row would be in force and look like
+  // a failure, and trying again would log the new mode as what it was before.
+  await runAtomicWrite(await getDb(), (tx) => [
+    // One statement that merges one key, so two operators changing two emails at once
+    // don't undo each other.
+    tx
+      .insert(siteSettings)
+      .values({ id: 1, mailModes: { [id]: mode } })
+      .onConflictDoUpdate({
+        target: siteSettings.id,
+        set: { mailModes: sql`coalesce(${siteSettings.mailModes}, '{}'::jsonb) || excluded.mail_modes` },
+      }),
+    adminActionInsert(tx, {
+      adminUserId,
+      action: "mail.mode",
+      resourceType: "site_settings",
+      resourceId: "1",
+      detail: { mail: id, from, to: mode },
+    }),
+  ]);
 }

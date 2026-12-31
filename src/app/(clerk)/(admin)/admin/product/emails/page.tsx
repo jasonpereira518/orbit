@@ -30,11 +30,14 @@ const NO_SWITCH: Record<Exclude<MailState, "live">, string> = {
   clerk: "Sent by Clerk",
 };
 
-/** `short` is what fits under a number on a phone. */
+/**
+ * `short` is what fits under a number on a phone. Both name the link: someone who reads the
+ * email and opens Orbit another way isn't counted (`noteCameBack`).
+ */
 const COUNTS: { key: keyof MailCounts; label: string; means?: string; short?: string }[] = [
   { key: "sent", label: "Sent" },
   { key: "delivered", label: "Delivered" },
-  { key: "cameBack", label: "Came back", means: "opened Orbit within a day", short: "within a day" },
+  { key: "cameBack", label: "Came back", means: "by the email’s link, within a day", short: "by its link within a day" },
   { key: "turnedOff", label: "Turned off" },
   { key: "bounced", label: "Bounced" },
 ];
@@ -136,7 +139,7 @@ export default async function AdminProductEmailsPage({
                             {counts[id][key].toLocaleString("en-US")}
                             <span className="block whitespace-nowrap text-2xs text-muted-foreground lg:hidden">
                               {label}
-                              {short && <span className="block">{short}</span>}
+                              {short && <span className="block max-w-16 whitespace-normal">{short}</span>}
                             </span>
                           </Td>
                         ) : (

@@ -1,4 +1,4 @@
-import { getDb } from "@/db";
+import { getDb, type AtomicWriter } from "@/db";
 import { adminAuditLog } from "@/db/schema";
 
 /**
@@ -10,8 +10,7 @@ import { adminAuditLog } from "@/db/schema";
  * it from there put ~150 admin-only modules on every page's cold start.
  */
 
-/** Every privileged mutation writes one of these, awaited, before or with the mutation. */
-export async function recordAdminAction(input: {
+type AdminAction = {
   adminUserId: string;
   action: string;
   targetUserId?: string | null;
@@ -19,9 +18,16 @@ export async function recordAdminAction(input: {
   resourceId?: string | null;
   detail?: Record<string, unknown>;
   reason?: string | null;
-}) {
-  const db = await getDb();
-  await db.insert(adminAuditLog).values({
+};
+
+/** Every privileged mutation writes one of these, awaited, before or with the mutation. */
+export async function recordAdminAction(input: AdminAction) {
+  await adminActionInsert(await getDb(), input);
+}
+
+/** The same row as a statement, for `runAtomicWrite`: saved with the change, or neither is. */
+export function adminActionInsert(writer: AtomicWriter, input: AdminAction) {
+  return writer.insert(adminAuditLog).values({
     adminUserId: input.adminUserId,
     action: input.action,
     targetUserId: input.targetUserId ?? null,
