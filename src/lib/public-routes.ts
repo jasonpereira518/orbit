@@ -42,6 +42,9 @@ export const PUBLIC_ROUTES = [
   // The credit emails' off switch (80% and 100% of the monthly AI credits): same shape as
   // Radar's, authenticated by the signed token in the query.
   "/api/credits/email/unsubscribe",
+  // Every link in Orbit's emails, opened before anyone has signed in. It reads and writes no
+  // data: it sets a cookie that only a signed-in heartbeat acts on, then redirects to a page.
+  "/api/mail/open",
   // The boarding-pass link preview. Fetched by X, LinkedIn and iMessage, which carry no
   // session; authenticated by nothing, because it reveals only a number and a planet.
   "/api/interest-list/ticket-image",

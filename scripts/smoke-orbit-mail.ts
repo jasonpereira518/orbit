@@ -4,12 +4,17 @@
  */
 import "./smoke/_env";
 
+import { createRequire } from "node:module";
 import { eq, inArray, sql } from "drizzle-orm";
+import { NextRequest } from "next/server";
+import { GET as openLink } from "../src/app/api/mail/open/route";
+import { POST as heartbeat } from "../src/app/api/presence/route";
 import { getDb, reconcileSchema } from "../src/db";
 import { adminAuditLog, mailBlockedAddresses, orbitEmails, siteSettings, userSettings } from "../src/db/schema";
 import { addressBlocked, addressHashes, blockAddress } from "../src/lib/orbit-mail/blocked";
+import { MAIL_OPEN_COOKIE, mailLink } from "../src/lib/orbit-mail/links";
 import { getMailModes, setMailMode } from "../src/lib/orbit-mail/modes";
-import { noteDelivery } from "../src/lib/orbit-mail/record";
+import { noteCameBack, noteDelivery } from "../src/lib/orbit-mail/record";
 import { runRetentionSweeps } from "../src/lib/retention";
 import { DEV_ENCRYPTION_FALLBACK } from "../src/lib/secrets";
 import { purgeUserData } from "../src/lib/user-data";
@@ -17,6 +22,13 @@ import { ensureUserSettings } from "../src/lib/user-settings";
 import { run } from "./smoke/_env";
 import { checker } from "./smoke/check";
 import { fakeUserId, purgeUsers } from "./smoke/factories";
+
+// `after()` only works inside a request; keep what the heartbeat hands it, so it can be awaited.
+const pending: Promise<unknown>[] = [];
+(createRequire(__filename)("next/server") as { after: (fn: () => unknown) => void }).after = (fn) => {
+  pending.push(Promise.resolve(fn()));
+};
+const settle = () => Promise.all(pending.splice(0));
 
 const t = checker();
 const A = fakeUserId("orbit-mail-a");
@@ -217,6 +229,91 @@ async function deliveries() {
   await db.delete(orbitEmails).where(eq(orbitEmails.userId, A));
 }
 
+/** A link counts only once the person it was sent to is using Orbit, within a day of sending. */
+async function cameBack() {
+  const db = await getDb();
+  const sent = (userId: string, occasion: string) =>
+    db.insert(orbitEmails).values({ ...row(userId, occasion, now), status: "sent" as const, sentAt: now }).returning();
+  const rowById = async (id: string) => (await db.select().from(orbitEmails).where(eq(orbitEmails.id, id)))[0];
+  const hoursLater = (hours: number) => new Date(now.getTime() + hours * 60 * 60 * 1000);
+  const tokenFor = (id: string) => new URL(mailLink(id, "/radar")).searchParams.get("t")!;
+
+  const [{ id: rowId }] = await sent(A, "came-back");
+  const token = tokenFor(rowId);
+  openLink(new NextRequest(mailLink(rowId, "/radar"))); // a company's mail scanner
+  t.check("opening the link is not enough to count", (await rowById(rowId)).cameBackAt === null);
+  t.check("someone else signed in does not count", !(await noteCameBack(token, B, hoursLater(1))));
+  t.check("a day later does not count", !(await noteCameBack(token, A, hoursLater(25))));
+  t.check("a token nobody signed does not count", !(await noteCameBack("junk", A, hoursLater(1))));
+  t.check("the person, within a day, does", await noteCameBack(token, A, hoursLater(2)));
+  t.check("and only once", !(await noteCameBack(token, A, hoursLater(3))));
+  t.check("the first time is kept", (await rowById(rowId)).cameBackAt?.getTime() === hoursLater(2).getTime());
+
+  const [{ id: unsentId }] = await db.insert(orbitEmails).values(row(A, "unsent", now)).returning();
+  t.check("an email that never went out does not count", !(await noteCameBack(tokenFor(unsentId), A, hoursLater(1))));
+  const [{ id: twiceId }] = await sent(A, "two-tabs");
+  const tabs = await Promise.all([1, 2].map(() => noteCameBack(tokenFor(twiceId), A, hoursLater(1))));
+  t.check("two tabs at once count once", tabs.filter(Boolean).length === 1);
+  await db.delete(orbitEmails).where(eq(orbitEmails.userId, A));
+}
+
+/** The open tab's heartbeat is what carries the link's cookie to a signed-in person. */
+async function heartbeatCounts() {
+  const db = await getDb();
+  const env = process.env as Record<string, string | undefined>;
+  const saved = { NODE_ENV: env.NODE_ENV, ORBIT_DEMO_DATA: env.ORBIT_DEMO_DATA };
+  const put = (name: string, value: string | undefined) => {
+    if (value === undefined) delete env[name];
+    else env[name] = value;
+  };
+  const hadDemo = Boolean(await settingsOf("demo-user"));
+  const [{ id }] = await db
+    .insert(orbitEmails)
+    .values({ ...row("demo-user", "smoke-heartbeat", now), status: "sent" as const, sentAt: new Date() })
+    .returning();
+  const read = async () => (await db.select().from(orbitEmails).where(eq(orbitEmails.id, id)))[0];
+  const beat = async (cookie?: string) => {
+    const res = await heartbeat(
+      new NextRequest("http://localhost:3000/api/presence", {
+        method: "POST",
+        headers: cookie === undefined ? {} : { cookie: `${MAIL_OPEN_COOKIE}=${cookie}` },
+      })
+    );
+    await settle();
+    return res;
+  };
+  const token = new URL(mailLink(id, "/radar")).searchParams.get("t")!;
+
+  try {
+    put("ORBIT_DEMO_DATA", "off");
+    put("NODE_ENV", "test"); // no Clerk and not development: nobody is signed in
+    const refused = await beat(token);
+    t.check(
+      "a heartbeat nobody is signed in for counts nothing and keeps the cookie",
+      refused.status === 204 && refused.headers.get("set-cookie") === null && (await read()).cameBackAt === null
+    );
+
+    put("NODE_ENV", "development");
+    const plain = await beat();
+    t.check("a heartbeat with no cookie sets none", plain.status === 204 && plain.headers.get("set-cookie") === null);
+    const junk = await beat("junk");
+    t.check("a cookie that doesn't verify is still a 204", junk.status === 204 && (await read()).cameBackAt === null);
+    const counted = await beat(token);
+    t.check("the signed-in person's heartbeat counts", counted.status === 204 && (await read()).cameBackAt !== null);
+    const cleared = counted.headers.get("set-cookie") ?? "";
+    t.check(
+      "and clears the cookie where it was set",
+      cleared.startsWith(`${MAIL_OPEN_COOKIE}=;`) && /Path=\/api\/presence/i.test(cleared) && /Max-Age=0/i.test(cleared),
+      cleared
+    );
+  } finally {
+    put("NODE_ENV", saved.NODE_ENV);
+    put("ORBIT_DEMO_DATA", saved.ORBIT_DEMO_DATA);
+    await db.delete(orbitEmails).where(eq(orbitEmails.id, id));
+    if (!hadDemo) await purgeUsers(db, ["demo-user"]);
+  }
+}
+
 run(async () => {
   await cleanup();
   await ensureUserSettings(A);
@@ -227,6 +324,8 @@ run(async () => {
   await switches();
   await blockedAddresses();
   await deliveries();
+  await cameBack();
+  await heartbeatCounts();
   await cleanup();
   t.done("orbit mail smoke");
 });
