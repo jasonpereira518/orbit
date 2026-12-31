@@ -55,7 +55,7 @@ import {
   type LogInteractionInput,
 } from "@/lib/contact-writes";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
-import { scheduleEmbeddingRebuild } from "@/lib/contact-writes";
+import { deferAvatarResolution, scheduleEmbeddingRebuild } from "@/lib/contact-writes";
 import {
   selectTriageCandidates,
   type TriageCandidate,
@@ -111,7 +111,6 @@ import { loadWritingInstructions } from "@/lib/writing-instructions-store";
 import {
   countAvatarBackfillCandidates,
   findAvatarBackfillCandidates,
-  resolveAvatarNow,
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
@@ -728,6 +727,15 @@ function clientContactInput<T extends Partial<ContactInput>>(input: T): T {
   return rest as T;
 }
 
+type CreateContactOpts = {
+  /** The contact form, where the person typed the name; automation never renames it. */
+  typedName?: boolean;
+  /** The caller goes straight to the new profile, which looks for a missing photo itself. */
+  opensProfile?: boolean;
+  /** Search the web for their work history once saved, as `queueContactWorkHistory` does. */
+  lookUpWorkHistory?: boolean;
+};
+
 /**
  * Create a contact from the manual "New contact" form (and any other single-record path).
  *
@@ -747,8 +755,7 @@ function clientContactInput<T extends Partial<ContactInput>>(input: T): T {
  * free plan's limit (audit H-01). Server callers that need options use the `*ForUser`
  * functions in `@/lib/contact-writes` directly.
  */
-/** `typedName`: the contact form, where the person typed the name; automation never renames it. */
-export async function createContact(input: ContactInput, opts?: { typedName?: boolean }) {
+export async function createContact(input: ContactInput, opts?: CreateContactOpts) {
   const parsed = parseInput(clientContactInputSchema, input, "contacts.createContact");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const parsedOpts = parseInput(createContactOptsSchema, opts, "contacts.createContact.opts");
@@ -769,7 +776,7 @@ export async function createContact(input: ContactInput, opts?: { typedName?: bo
  * Separate from `createContact` rather than a changed return type, so the outreach path
  * that only wants the row keeps working unchanged.
  */
-export async function createContactDetailed(rawInput: ContactInput, rawOpts?: { typedName?: boolean }) {
+export async function createContactDetailed(rawInput: ContactInput, rawOpts?: CreateContactOpts) {
   const parsed = parseInput(clientContactInputSchema, rawInput, "contacts.createContactDetailed");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const parsedOpts = parseInput(createContactOptsSchema, rawOpts, "contacts.createContactDetailed.opts");
@@ -784,21 +791,13 @@ export async function createContactDetailed(rawInput: ContactInput, rawOpts?: { 
   );
   const db = await getDb();
 
-  // Eagerly resolve avatar for newly created contacts if LinkedIn or email is provided
+  // The photo is looked up after the save, never in front of it: the sources are other people's
+  // servers and could hold the form for 2.5 s. A profile opened next asks for a missing photo
+  // itself (`resolveOnDemand`, the same sources), and asking here too would spend the lookup
+  // twice.
   const hasLinkedIn = Boolean(input.linkedinUrl?.trim());
-  const hasEmail = Boolean(input.email?.trim());
-  if (hasLinkedIn || hasEmail) {
-    try {
-      await resolveAvatarNow(db, userId, contactId, {
-        persistRemote: downloadAndPersistAvatar,
-        resolveLinkedIn: (id, url) => resolveLinkedInPhotoCached(id, url, userId),
-        resolveGravatar: resolveGravatarCached,
-        deadline: Date.now() + 2500,
-      });
-    } catch {
-      // Inline resolution is best-effort: background backfill finishes if timed out
-    }
-  }
+  if (!opts?.opensProfile && (hasLinkedIn || input.email?.trim())) deferAvatarResolution(userId, contactId);
+  if (opts?.lookUpWorkHistory && hasLinkedIn) after(() => kickWorkHistoryResearch(userId, [contactId]));
 
   const [contact] = await db
     .select()

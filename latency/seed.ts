@@ -6,7 +6,8 @@
  * Tiers (contacts): new (0), 500, 5000, 50000. Everything else scales with the contact
  * count so the account has the shape of a real one, not a table of names:
  *
- *   interactions      ~3 per contact (0..6, deterministic), 40% carry raw notes
+ *   interactions      ~3 per contact (0..6, deterministic), 40% carry raw notes;
+ *                     `--touches 5` makes it ~5 (0..10)
  *   memory_chunks     one per interaction that carries notes (what chat retrieval reads)
  *   contact_embeddings one "profile" row per contact for `--embed-share` of contacts
  *   reminders         2% of contacts have a pending reminder, half of them overdue
@@ -67,6 +68,8 @@ const USER = flag("user", "demo-user");
 const N = TIER === "new" ? 0 : Number(TIER);
 if (!Number.isFinite(N)) throw new Error(`bad --tier ${TIER}`);
 const EMBED_SHARE = Number(flag("embed-share", N >= 50000 ? "0.2" : "1"));
+/** Mean interactions per contact; contact i gets `i % (2 * mean + 1)` of them. */
+const TOUCHES = Number(flag("touches", "3"));
 const DIMS = 1536;
 const DAY = 86_400_000;
 const TYPES = ["email", "meeting", "note", "linkedin_message", "call"];
@@ -152,9 +155,9 @@ async function main() {
   });
   console.log(`contacts: ${ids.length}`);
 
-  // Interactions: i % 7 touches per contact (mean 3), spread over 400 days, 40% with notes.
+  // Interactions: i % 7 touches per contact (mean 3, or --touches), spread over 400 days, 40% with notes.
   const touches = ids.flatMap((contactId, i) =>
-    Array.from({ length: i % 7 }, (_, k) => {
+    Array.from({ length: i % (2 * TOUCHES + 1) }, (_, k) => {
       const withNotes = (i * 7 + k) % 5 < 2;
       return {
         userId: USER,

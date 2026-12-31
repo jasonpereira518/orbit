@@ -607,7 +607,6 @@ export function ContactsList({
         try {
           await deleteContact(id);
           toast.success(`${name} deleted`);
-          router.refresh();
         } catch {
           toast.error(TOAST_COPY.deleteFailed);
           setContacts(restore);

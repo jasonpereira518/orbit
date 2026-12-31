@@ -14,6 +14,10 @@ How Orbit stays fast, what guards it, and how to measure before guessing.
 | `scripts/smoke-related-contacts-parity.ts` | CI | Related contacts' SQL prefilters losing a candidate full-text scoring would find. |
 | `scripts/smoke-due-follow-ups-parity.ts` | CI | `loadDueFollowUps` (MCP, `/api/v1/followups`, the `followup.due` webhook) drifting from the dashboard's due list. |
 | `perf.slow` rows in `error_events` | production | Any traced call (`src/lib/perf-trace.ts`) over 10 s, by account. The ops sweep alerts on a burst. |
+| `scripts/smoke-no-double-render.ts` | CI | A `router.refresh()` after a Server Action that already returned the page (every click renders twice), and the reverse: an action that stopped revalidating a page its client no longer refreshes. |
+| `scripts/smoke-action-input-contacts.ts` | CI | Adding a contact waiting for an outside photo or history lookup again: every outside request hangs in the test, and the save must still finish. |
+| `src/lib/lazy-module.test.ts`, `src/lib/app-pulse-store.test.ts` | CI | Preloaded code showing a skeleton anyway; the counts refresh getting back in front of the next save. |
+| `npm run perf:journeys` | by hand, about 3 h | Any workflow more than 5% slower than another commit, in real Chrome on production builds (`scripts/dev/perf/journeys/README.md`). |
 | Vercel Speed Insights | production | Core Web Vitals per route, in the Vercel dashboard. |
 
 ## `maxDuration` policy
@@ -40,6 +44,8 @@ Set in route segment configs, not `vercel.json`. Hobby's ceiling with Fluid Comp
 - **One poll per tab.** Anything periodic joins the app pulse (`src/lib/app-pulse.ts`) rather than adding a timer.
 - **Wrap anything that can take seconds in `traced()`** so a slow account leaves a row you can find later.
 - **Make the likely next click land on prefetched data.** A navigation that shows a `loading.tsx` skeleton cannot finish in under ~300 ms, because React holds a revealed fallback that long; most routes render in 25–200 ms, so the skeleton was the wait. A `<Link>`'s default prefetch stops at `loading.tsx` on dynamic routes. Use `IntentLink` (`src/components/ui/intent-link.tsx`) for links to profiles and other dynamic pages, and `useIntentPrefetchHandlers` / `useFullPrefetch` (`src/lib/intent-prefetch.ts`) where a click is a `router.push`: they upgrade to a full prefetch on hover or focus, never for every link in view (each is a real server render).
+- **A click renders the page once.** A Server Action that calls `revalidatePath` answers with the current page's new render. Do not follow it with `router.refresh()`; refresh only where nothing was revalidated (the action failed, or was queued offline). Add new places to `smoke-no-double-render`.
+- **Code that is already here should show at once.** `next/dynamic` suspends on its first render even with the chunk in memory, and React then holds the placeholder for about 300 ms. For a client-only panel that is preloaded, use `lazyModule` (`src/lib/lazy-module.ts`).
 - **Instant, but never old.** A prefetched or router-cached page can be up to a minute old when it is shown (`staleTimes`; Next will not keep a full prefetch for less than 30 s). Every app page renders `<RenderStamp />` (`src/components/layout/render-stamp.tsx`); if the copy on screen was rendered more than 2 s before it arrived, `FreshOnArrival` calls `router.refresh()` and the fresh page replaces it in place, with no skeleton. A new page must render one. A refresh re-prefetches every visible link, so don't prefetch in full at page load what a hover can prefetch just before the click (the desktop sidebar is intent-only for this reason; the phone nav keeps its eager prefetch because a tap has no hover). Chat history does the same for threads read on hover (`src/lib/chat-thread-prefetch.ts`).
 - **Nothing a user opens should wait in the Server Action queue.** Next sends actions one at a time per tab, so ambient work done through an action (the avatar backfill loop, anything polled) delays every sheet or draft the person opens after it. Ambient or background work goes through a route handler (`/api/contacts/avatar-backfill`); reads that open a panel prefer being passed from the server page.
 - **Warm lazy sheets before the click.** Every `*-lazy.tsx` sheet exports a `preload…()`; call it on hover/focus of the trigger (and on idle for the most common ones), so opening never waits on a chunk with nothing on screen.
@@ -52,7 +58,7 @@ Set in route segment configs, not `vercel.json`. Hobby's ceiling with Fluid Comp
 
 ## Measuring
 
-- Latest audit, with the harness, the baseline per route and what was tried and reverted: `docs/audits/2026-11-07-performance-audit.md`.
+- Latest audit, what people wait for in whole journeys before and after, with raw results: `docs/audits/2026-12-30-performance-audit/EXECUTIVE_SUMMARY.md`. The one before it, per route: `docs/audits/2026-11-07-performance-audit.md`.
 
 - At account sizes from empty to 100k contacts: `scripts/dev/perf/` (see its README) — seeding, per-statement profiles with real-parameter EXPLAINs, import throughput. `PERFORMANCE_AUDIT.md` is the baseline it produced.
 - Statement shape and count: `DEBUG_QUERIES=1 npx tsx scripts/smoke-page-budgets.ts` lists every statement a page issues.

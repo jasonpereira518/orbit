@@ -1,0 +1,119 @@
+chat-direct, base: 117 requests. Milliseconds from the action.
+
+   12   263  ████                                                           document  /chat
+  133   211    █                                                            font      /_next/static/media/77325a6a4c36b5c4-s.p.201ddt4no241u.woff2
+  134   221    █                                                            font      /_next/static/media/c0680f1bdb3a2e90-s.p.1gsd1jahc5dg_.woff2
+  134   244    ██                                                           stylesheet /_next/static/chunks/42ni4ny5l_ptm.css
+  134   245    ██                                                           stylesheet /_next/static/chunks/1rbm1v4qjndot.css
+  134   253    ██                                                           stylesheet /_next/static/chunks/0zqink7lbjfcn.css
+  134   262    ██                                                           script    /_next/static/chunks/3516nv78vffqj.js
+  134   265    ██                                                           script    /_next/static/chunks/22d4_4mje7sgy.js
+  135   246    ██                                                           script    /_next/static/chunks/2mszfj6z9nuuj.js
+  135   253    ██                                                           script    /_next/static/chunks/turbopack-077hmtqrhcoji.js
+  135   264    ██                                                           script    /_next/static/chunks/31j1a5zq7ww0d.js
+  135   272    ██                                                           script    /_next/static/chunks/0fjhm5qag3jou.js
+  135   273    ██                                                           script    /_next/static/chunks/1zyokefv3cw4v.js
+  136   264    ██                                                           script    /_next/static/chunks/05yinjyfdsdqv.js
+  136   266    ██                                                           script    /_next/static/chunks/11w6cni3u6jms.js
+  136   266    ██                                                           script    /_next/static/chunks/2789l2eriud6d.js
+  136   266    ██                                                           script    /_next/static/chunks/23sg5h9l8t2ru.js
+  136   266    ██                                                           script    /_next/static/chunks/3jc0biabntqps.js
+  136   268    ██                                                           script    /_next/static/chunks/1hd0lt4256kt2.js
+  136   268    ██                                                           script    /_next/static/chunks/073guc8gm6swt.js
+  136   268    ██                                                           script    /_next/static/chunks/1rz6jqbeme-rt.js
+  136   268    ██                                                           script    /_next/static/chunks/0qn-h2on8-u8i.js
+  136   268    ██                                                           script    /_next/static/chunks/3kniwgo2yzj-8.js
+  136   268    ██                                                           script    /_next/static/chunks/0ecnuvaqc82j5.js
+  136   268    ██                                                           script    /_next/static/chunks/1dxlwb6aov955.js
+  136   268    ██                                                           script    /_next/static/chunks/3swzr9bjpld-p.js
+  136   268    ██                                                           script    /_next/static/chunks/1-xk1jmwrni2b.js
+  136   268    ██                                                           script    /_next/static/chunks/4223r9pmy1pfy.js
+  136   268    ██                                                           script    /_next/static/chunks/3yh0i6lvl14ng.js
+  136   268    ██                                                           script    /_next/static/chunks/26yye6401qrfb.js
+  136   271    ██                                                           script    /_next/static/chunks/3u3_xgk9fn31g.js
+  136   271    ██                                                           script    /_next/static/chunks/2jezrnee8gelj.js
+  136   271    ██                                                           script    /_next/static/chunks/38f1a7872ldsi.js
+  136   271    ██                                                           script    /_next/static/chunks/1l1gs0fn0kx2j.js
+  136   272    ██                                                           script    /_next/static/chunks/25fagpmfl_8cg.js
+  136   272    ██                                                           script    /_next/static/chunks/2-dlygdcz_0se.js
+  136   272    ██                                                           script    /_next/static/chunks/2lj9mekd3f0bq.js
+  136   273    ██                                                           script    /_next/static/chunks/3devdoojf8kv6.js
+  136   273    ██                                                           script    /_next/static/chunks/1osjaprd4-rx0.js
+  136   273    ██                                                           script    /_next/static/chunks/2idybg4rllkep.js
+  136   273    ██                                                           script    /_next/static/chunks/1e6qye_oa_w-t.js
+  340   398        █                                                        script    /_next/static/chunks/22gsetmondqj-.js
+  476   637          ███                                                    script    /_next/static/chunks/1o-6axhyzrt1_.js
+  476   637          ███                                                    script    /_next/static/chunks/2twvo6pydnfjs.js
+  476   645          ███                                                    script    /_next/static/chunks/2h72_b1w4lxz1.js
+  476   646          ███                                                    script    /_next/static/chunks/318n7uqgujas-.js
+  476   667          ███                                                    fetch     /api/presence
+  477   635          ███                                                    stylesheet /_next/static/chunks/0dybztv6hwhqx.css
+  477   643          ███                                                    stylesheet /_next/static/chunks/0r2j9_un2d5uf.css
+  477   644          ███                                                    script    /_next/static/chunks/15uh0q_wpsr0-.js
+  477   644          ███                                                    script    /_next/static/chunks/29fv7zpzyzbou.js
+  477   645          ███                                                    script    /_next/static/chunks/2gthjxea06u1c.js
+  477   646          ███                                                    script    /_next/static/chunks/0hs4-d_rtd9u5.js
+  477  1227          ████████████                                           action    /chat
+  659   739             █                                                   other     /api/csp-report
+  661   702             █                                                   other     /api/csp-report
+  696  1228             █████████                                           image     /_next/image
+  700  1216             ████████                                            page data /capture
+  700  1217             ████████                                            page data /dashboard
+  700  1223             █████████                                           page data /radar
+  700  1365             ███████████                                         page data /
+  813  1227               ███████                                           script    /_next/static/chunks/12q5_8htf1-4z.js
+  813  1228               ███████                                           script    /_next/static/chunks/1x02hewewkl1r.js
+  814  1226               ███████                                           script    /_next/static/chunks/1kamb-w_8ibpk.js
+ 1118  1366                    ████                                         fetch     /api/voice
+ 1216  1295                      █                                          page data /contacts
+ 1217  1296                      █                                          page data /meetings
+ 1223  1329                      ██                                         page data /reminders
+ 1295  1365                       █                                         page data /graph
+ 1296  1367                       █                                         page data /knowledge
+ 1329  1391                        █                                        page data /events
+ 1365  1411                        █                                        stylesheet /_next/static/chunks/10ruljwwb23mx.css
+ 1365  1411                        █                                        stylesheet /_next/static/chunks/0-69j65ys9m6c.css
+ 1365  1419                        █                                        page data /outreach
+ 1366  1419                        █                                        page data /settings
+ 1367  1417                        █                                        page data /
+ 1391  1444                         █                                       page data /capture
+ 1417  1465                         █                                       script    /_next/static/chunks/1232kc1amkxeq.js
+ 1417  1465                         █                                       script    /_next/static/chunks/2hivpvy012_2r.js
+ 1417  1465                         █                                       script    /_next/static/chunks/1__b3v3pb8j7t.js
+ 1417  1465                         █                                       script    /_next/static/chunks/1z5hgbeeel_x1.js
+ 1417  1465                         █                                       script    /_next/static/chunks/2gmtsy_wz_dff.js
+ 1417  1466                         █                                       script    /_next/static/chunks/168begjyktuw3.js
+ 1417  1466                         █                                       script    /_next/static/chunks/3_iqtu87n245p.js
+ 1417  1466                         █                                       script    /_next/static/chunks/016bgldipw3p7.js
+ 1417  1474                         █                                       page data /dashboard
+ 1418  1473                         █                                       page data /contacts
+ 1418  1473                         █                                       page data /radar
+ 1428  1471                         █                                       script    /_next/static/chunks/3im2jtn0o-ipn.js
+ 1428  1474                         █                                       script    /_next/static/chunks/3y_2n75i6cbzp.js
+ 1428  1475                         █                                       script    /_next/static/chunks/0ts0vdstk13up.js
+ 1428  1475                         █                                       script    /_next/static/chunks/316_uk5jro05_.js
+ 1428  1475                         █                                       script    /_next/static/chunks/1dav9buw16o_2.js
+ 1428  1476                         █                                       script    /_next/static/chunks/1gyasy7v-b3ff.js
+ 1428  1476                         █                                       script    /_next/static/chunks/3tup6keladp3d.js
+ 1428  1476                         █                                       script    /_next/static/chunks/1ej4-e_zp76kx.js
+ 1428  1476                         █                                       script    /_next/static/chunks/0ry72842eyqy9.js
+ 1429  1475                         █                                       script    /_next/static/chunks/1d4e_6ooz_m9u.js
+ 1445  1505                          █                                      page data /settings
+ 1473  1517                          █                                      script    /_next/static/chunks/3cota_ac75bgp.js
+ 1473  1531                          █                                      page data /meetings
+ 1473  1531                          █                                      page data /reminders
+ 1474  1535                          █                                      page data /graph
+ 1505  1548                           █                                     page data /knowledge
+ 1524  1573                           █                                     page data /events
+ 1526  1573                           █                                     page data /outreach
+ 1533  1578                           █                                     script    /_next/static/chunks/3hgruss8dhcah.js
+ 1533  1579                           █                                     page data /settings
+ 1573  1631                            █                                    script    /_next/static/chunks/3b7phdwdhya1j.js
+ 1573  1632                            █                                    script    /_next/static/chunks/3cijregbv_la9.js
+ 1573  1632                            █                                    script    /_next/static/chunks/0-hho1byc9bai.js
+ 1573  1632                            █                                    script    /_next/static/chunks/0-i3_litp4h7t.js
+ 1744  1786                               █                                 image     /brand/art/telescope-glint-light-md.webp
+ 1744  1786                               █                                 image     /brand/art/telescope-body-light-md.webp
+ 1744  1847                               ██                                action    /chat
+ 1847  2038                                ███                              action    /chat
+ 3472  3664                                                           ███   fetch     /api/meetings/candidates

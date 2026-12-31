@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -49,7 +48,6 @@ export function DeleteDataDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const router = useRouter();
   // What the user themselves ticked. The boxes actually rendered as checked are this
   // expanded through `implies` — keeping the two apart is what lets unticking "Contacts"
   // give "Interactions and notes" back rather than stranding it on.
@@ -125,7 +123,6 @@ export function DeleteDataDialog({
           toast.warning(
             `Deleted ${deleted.length} of ${deleted.length + stillPending.length} categories — Orbit will finish the rest on its own`
           );
-          router.refresh();
           return;
         }
         onOpenChange(false);
@@ -134,7 +131,6 @@ export function DeleteDataDialog({
             ? "All data deleted"
             : `Deleted ${deleted.length} ${deleted.length === 1 ? "category" : "categories"}`
         );
-        router.refresh();
       } catch (e) {
         // Named: the dialog may be long gone, and another one up.
         toast.error(friendlyError(e, "Couldn’t delete your data — try again?"));

@@ -6,6 +6,7 @@ import { eventThemeVars } from "@/lib/events/theme";
 import { EventStarMap } from "@/components/events/event-star-map";
 import { DISCOVERY_LABEL, RSVP_LABEL } from "@/components/events/event-provenance";
 import { DismissEventButton } from "@/components/events/dismiss-event-button";
+import { IntentLink } from "@/components/ui/intent-link";
 import type { EventListRow } from "@/lib/events/store";
 import { offsetMinutes } from "@/lib/events/wall-clock";
 import { CARD_HOVER, PRESS } from "@/lib/interaction";
@@ -37,10 +38,11 @@ export function EventCard({
     // `relative` so the dismiss control can sit above the link rather than inside it: a
     // button nested in an anchor is not clickable without fighting the anchor for the event.
     <div className="relative">
-      <Link
+      <IntentLink
         // Not the cards in the folded-away "hidden events" list.
         {...(hidden ? {} : tourAnchor("events.row"))}
         href={`/events/${event.id}`}
+        prefetchOnRest
         className={cn("event-theme group block overflow-hidden panel", CARD_HOVER, PRESS, "hover:border-[var(--event-accent)]")}
         style={themeVars as React.CSSProperties}
       >
@@ -115,7 +117,7 @@ export function EventCard({
             </span>
           </div>
         </div>
-      </Link>
+      </IntentLink>
       {/* Click the 'X' at top right to hide an event; click 'Add back' on a hidden card to restore it. */}
       <DismissEventButton eventId={event.id} title={event.title} hidden={hidden} />
       {/* Beside the card's link, placed left of the hide button so both actions are accessible. */}

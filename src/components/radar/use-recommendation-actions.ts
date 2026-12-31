@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import type { RadarDismissReason } from "@/lib/radar/types";
 import { startGmailOAuth } from "@/actions/gmail";
 import { startOutlookOAuth } from "@/actions/outlook";
@@ -35,7 +34,6 @@ const settle = () => sleep(prefersReducedMotion() ? 0 : COLLAPSE_MS);
  * refresh removes the card), and on the first frame of a card brought back by Undo.
  */
 export function useRecommendationActions(rec: { id: string; contactName: string }) {
-  const router = useRouter();
   const [pending, start] = useTransition();
   const [exiting, setExiting] = useState(false);
   const [entering, setEntering] = useState(() => restored.has(rec.id));
@@ -62,18 +60,14 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
           failure: "Couldn’t do that — try again?",
           undo: () => async () => {
             restored.add(rec.id);
-            const out = await restoreRecommendation(rec.id);
-            router.refresh();
-            return out;
+            return restoreRecommendation(rec.id);
           },
         }),
         settle(),
       ]);
       if (result === undefined) {
         setExiting(false);
-        return;
       }
-      router.refresh();
     });
 
   const schedule = (days: 3 | 7 | 14) =>
@@ -88,7 +82,6 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
           return;
         }
         toast.success(days === 7 ? "Follow-up set for a week from now" : `Follow-up set for ${days} days from now`);
-        router.refresh();
       } catch (err) {
         setExiting(false);
         toast.error(friendlyError(err, "Couldn’t schedule that follow-up — try again?"));
