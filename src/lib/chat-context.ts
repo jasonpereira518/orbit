@@ -845,7 +845,7 @@ export async function prepareChatContext(
   // so it costs no extra round trip; the branches it gates (attention brief, recruiter list)
   // chain off it while the search runs. A failed parse routes to the one-pass default.
   // Read beside everything else; an answer never fails because memories could not be read.
-  const memoriesP = listMemories(userId).catch(() => []);
+  const memoriesP = listMemories(userId).catch(reportAndContinue({ where: "chat.context.memories", userId }, []));
   const priorRowsP = threadId
     ? db.query.chatMessages
         .findMany({
@@ -1156,8 +1156,8 @@ export async function prepareChatContext(
   }
   const [snippets, careerLines, moveLines, focusMsgs, focusProfileData, focusReminders, focusBrief, focusDeep, endedOffers] = await Promise.all([
     loadRecentInteractions(userId, retrievedIds),
-    getCareerLines(userId, retrievedIds).catch(() => new Map<string, string>()),
-    getRecentMoveLines(userId, retrievedIds).catch(() => new Map<string, string>()),
+    getCareerLines(userId, retrievedIds).catch(reportAndContinue({ where: "chat.context.career", userId }, new Map<string, string>())),
+    getRecentMoveLines(userId, retrievedIds).catch(reportAndContinue({ where: "chat.context.moves", userId }, new Map<string, string>())),
     focusContactId
       ? db.query.interactions.findMany({
           where: and(eq(interactions.userId, userId), eq(interactions.contactId, focusContactId), hasHappened()),
@@ -1174,7 +1174,7 @@ export async function prepareChatContext(
         })
       : Promise.resolve([]),
     focusContactId
-      ? getContactProfile(userId, focusContactId).catch(() => null)
+      ? getContactProfile(userId, focusContactId).catch(reportAndContinue({ where: "chat.context.profile", userId }, null))
       : Promise.resolve(null),
     focusContactId
       ? db.query.reminders
@@ -1188,9 +1188,9 @@ export async function prepareChatContext(
             orderBy: [reminders.dueDate],
             limit: 5,
           })
-          .catch(() => [])
+          .catch(reportAndContinue({ where: "chat.context.contact-reminders", userId }, []))
       : Promise.resolve([]),
-    focusContactId ? getContactBrief(userId, focusContactId).catch(() => null) : Promise.resolve(null),
+    focusContactId ? getContactBrief(userId, focusContactId).catch(reportAndContinue({ where: "chat.context.brief", userId }, null)) : Promise.resolve(null),
     // LinkedIn deep read: how you met, kind, overlap, topics. Empty when it is off.
     focusContactId
       ? loadRelationshipContexts(userId, [focusContactId]).catch(() => new Map<string, RelationshipContext>())
@@ -1200,7 +1200,7 @@ export async function prepareChatContext(
       ...retrievedIds,
       ...attachedPeople.map((p) => p.id),
       ...retrieval.notePeople.map((p) => p.id),
-    ]).catch(() => []),
+    ]).catch(reportAndContinue({ where: "chat.context.ended-offers", userId }, [])),
   ]);
   if (retrievedIds.length) {
     // Count the people who actually had something written about them, not the page size —

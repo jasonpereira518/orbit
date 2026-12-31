@@ -42,6 +42,7 @@ import {
   type ToolExecutor,
   type ToolLoopOutcome,
 } from "@/lib/chat-tool-loop";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import type { ChatContext } from "@/lib/chat-context";
 import {
   chatToolsFor,
@@ -267,6 +268,8 @@ export async function runChatAgent(input: {
   // A provider failure before anything was looked up is the answer failing, not a lookup:
   // surface it as the error it is.
   if (outcome.stoppedBy === "error" && outcome.rounds === 0) throw outcome.error;
+  // Later than that the answer is written from the lookups there are, and doesn't say so.
+  if (outcome.stoppedBy === "error") reportUnlessQuiet(outcome.error, { where: "chat.lookups" });
   let rounds = outcome.rounds;
   if (outcome.stoppedBy !== "done") {
     // The last chance to steer: the loop only asks after a round that ran lookups.

@@ -65,7 +65,7 @@ import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-resea
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
 import { offersNoLongerStanding } from "@/lib/stale-offers";
-import { reportedFailure, reportUnlessQuiet } from "@/lib/report-error";
+import { reportAndContinue, reportedFailure, reportUnlessQuiet } from "@/lib/report-error";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { hasHappened } from "@/lib/interaction-provenance";
 
@@ -633,7 +633,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         before: dayBound(args.before, true),
         limit: args.limit,
       });
-      const ended = await offersNoLongerStanding(userId, passages.flatMap((p) => p.contactIds)).catch(() => []);
+      const ended = await offersNoLongerStanding(userId, passages.flatMap((p) => p.contactIds)).catch(
+        reportAndContinue({ where: "tool.search-notes.ended-offers", userId }, [])
+      );
       return passages.map((p) => {
         const closedOffers = ended.filter((offer) => p.contactIds.includes(offer.contactId)).map((offer) => offer.line);
         return {

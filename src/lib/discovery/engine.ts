@@ -13,6 +13,7 @@ import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, events, userSettings } from "@/db/schema";
 import { linkedinSlug } from "@/lib/duplicates";
+import { reportAndContinue } from "@/lib/report-error";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { listActiveProjectsForUser } from "@/lib/projects/store";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
@@ -118,11 +119,11 @@ async function filterKnownPeople<T extends { fullName: string; company?: string 
           )
         )
       )
-      .catch(() => []),
+      .catch(reportAndContinue({ where: "outreach.discovery.known-people", userId }, [])),
     db.query.userSettings.findFirst({
       where: eq(userSettings.userId, userId),
       columns: { socialLinks: true },
-    }).catch(() => null),
+    }).catch(reportAndContinue({ where: "outreach.discovery.known-people", userId }, null)),
   ]);
 
   const knownPeople = new Set(known.map((c) => `${norm(c.fullName)}|${norm(c.company)}`));
@@ -152,11 +153,11 @@ export async function discoverPeopleAdvanced(
   // 1. Load context and 1st-degree contact nodes
   const [context, contactNodes] = await Promise.all([
     loadUserDiscoveryContext(userId, now),
-    loadContactNetworkNodes(userId).catch(() => []),
+    loadContactNetworkNodes(userId).catch(reportAndContinue({ where: "outreach.discovery.network", userId }, [])),
   ]);
 
   // 2. Gather candidates (event rosters + extra candidates provided)
-  const localCandidates = await mineEventRosterCandidates(userId, now, 60).catch(() => []);
+  const localCandidates = await mineEventRosterCandidates(userId, now, 60).catch(reportAndContinue({ where: "outreach.discovery.rosters", userId }, []));
   const candidatePool: RawCandidate[] = [...extraCandidates, ...localCandidates];
 
   // 3. Drop candidates who are already known contacts

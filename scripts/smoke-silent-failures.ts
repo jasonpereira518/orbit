@@ -18,6 +18,8 @@ import { createRequire } from "node:module";
 import { eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import {
+  calendarEvents,
+  calendarSources,
   chatMessages,
   chatThreads,
   contacts,
@@ -26,6 +28,7 @@ import {
   feedback,
   feedbackMessages,
   gmailConnections,
+  memoryChunks,
   noteBatches,
   outreachCampaigns,
   outreachMessages,
@@ -80,6 +83,9 @@ const { factLane, filterLane, personLane } = nodeRequire("../src/lib/chat-lanes"
 const { getAttentionBrief, renderAttentionLite } = nodeRequire("../src/lib/chat-attention") as typeof import("../src/lib/chat-attention");
 const { executorFor } = nodeRequire("../src/lib/tools/chat-executor") as typeof import("../src/lib/tools/chat-executor");
 const { DAILY_BRIEFING_TOOL } = nodeRequire("../src/lib/voice/tools") as typeof import("../src/lib/voice/tools");
+const { runChatAgent } = nodeRequire("../src/lib/chat-agent-loop") as typeof import("../src/lib/chat-agent-loop");
+const { getMeetingContext } = nodeRequire("../src/lib/meeting-context") as typeof import("../src/lib/meeting-context");
+const { discoverPeopleAdvanced } = nodeRequire("../src/lib/discovery") as typeof import("../src/lib/discovery");
 const { NULL_STEPS } = nodeRequire("../src/lib/chat-steps") as typeof import("../src/lib/chat-steps");
 const { searchMemories } = nodeRequire("../src/lib/memory-search") as typeof import("../src/lib/memory-search");
 const { runCaptureParse } = nodeRequire("../src/lib/capture-parse") as typeof import("../src/lib/capture-parse");
@@ -249,6 +255,15 @@ run(async () => {
   const [event] = await db.insert(events).values({ userId: USER, title: "Demo night" } as never).returning();
   const [guest] = await db.insert(eventAttendees).values({ userId: USER, eventId: event!.id, fullName: "Katherine Johnson", company: "Orbits Inc", identityKey: "katherine johnson" } as never).returning();
   await db.insert(eventAttendees).values({ userId: USER, eventId: event!.id, fullName: "Mary Jackson", company: "Orbits Inc", identityKey: "mary jackson" } as never);
+  await db.insert(memoryChunks).values({ userId: USER, sourceKind: "interaction", sourceId: crypto.randomUUID(), contactId: ada!.id, contactIds: [ada!.id], content: "Ada offered to look at the turbines", contentHash: "turbines" });
+  const [calendar] = await db.insert(calendarSources).values({ userId: USER, provider: "google", connectionId: crypto.randomUUID(), calendarId: "smoke" }).returning();
+  const [visit] = await db
+    .insert(calendarEvents)
+    .values({
+      userId: USER, sourceId: calendar!.id, providerEventId: "visit", icalUid: "visit@smoke", title: "Engines with Babbage",
+      startAt: new Date(Date.now() + 7_200_000), endAt: new Date(Date.now() + 10_800_000),
+    } as never)
+    .returning();
   const page = {
     schemaVersion: 1,
     site: "linkedin",
@@ -920,7 +935,79 @@ run(async () => {
       words: "Who builds engines?",
       place: `chat.context.${read}`,
       reportedOnly: true as const,
-    }))
+    })),
+    ...(
+      [
+        ["chat_memories", "memories"],
+        ["contact_career_moves", "moves"],
+        ["contact_profiles", "profile"],
+        ["reminders", "contact-reminders"],
+        ["contact_briefs", "brief"],
+        ["contact_opportunities", "ended-offers"],
+      ] as const
+    ).map(([table, read]) => ({
+      name: `a chat about one person without their ${read}`,
+      away: [table],
+      call: async () => (await prepareChatContext(USER, "What about Ada?", { focusContactId: ada!.id })).q,
+      words: "What about Ada?",
+      place: `chat.context.${read}`,
+      reportedOnly: true as const,
+    })),
+    {
+      name: "notes with an offer nobody could check",
+      away: ["contact_opportunities"],
+      call: async () => `${((await tool("search_notes", { query: "turbines", limit: 5 })) as unknown[]).length} note`,
+      words: "1 note",
+      place: "tool.search-notes.ended-offers",
+      reportedOnly: true,
+    },
+    {
+      name: "an answer whose lookups the AI provider cut short",
+      call: async () => {
+        let round = 0;
+        const run = await runChatAgent({
+          driver: {
+            step: async (_signal, options) => {
+              if (options?.noTools) return { text: "Here is what I found", calls: [] };
+              if (round++) throw Object.assign(new Error("Overloaded"), { status: 529 });
+              return { text: "", calls: [{ id: "1", name: "list_reminders", args: {} }] };
+            },
+            addResults: () => {},
+            addUserText: () => {},
+          },
+          execute: async () => ({ ok: true, result: [] }),
+          lookupDeadline: Date.now() + 60_000,
+          answerDeadline: Date.now() + 60_000,
+          signal: new AbortController().signal,
+        });
+        return run.stoppedBy;
+      },
+      words: "error",
+      place: "chat.lookups",
+      reportedOnly: true,
+    },
+    ...(
+      [
+        ["contact_experiences", "network"],
+        ["event_attendees", "rosters"],
+        ["user_settings", "known-people"],
+      ] as const
+    ).map(([table, read]) => ({
+      name: `people to meet without the ${read}`,
+      away: [table],
+      call: async () => ((await discoverPeopleAdvanced(USER)) ? "some or none" : ""),
+      words: "some or none",
+      place: `outreach.discovery.${read}`,
+      reportedOnly: true as const,
+    })),
+    {
+      name: "a meeting's prep without its event",
+      away: ["event_aliases"],
+      call: async () => (await getMeetingContext(USER, { eventId: visit!.id }, new Date()))?.event.title,
+      words: "Engines with Babbage",
+      place: "prep.linked-event",
+      reportedOnly: true,
+    }
   );
 
   const kept: ErrorToSave[] = [];
