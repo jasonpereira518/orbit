@@ -39,9 +39,9 @@ const SKIP = [
 const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
 // Dates (docs/brand.md): a date becomes words in src/lib/dates.ts, never inline. None are
-// allowed, so this needs no baseline. Admin keeps its own look; Outreach is swept later.
+// allowed, so this needs no baseline. Admin keeps its own look.
 {
-  const DATE_SKIP = [...SKIP, /\/admin\//, /^src\/components\/outreach\//];
+  const DATE_SKIP = [...SKIP, /\/admin\//];
   let inline = 0;
   for (const root of ROOTS) {
     for (const file of walk(root)) {
@@ -62,9 +62,9 @@ const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
 // Panels (docs/brand.md, "Panels"): a box on a page is the `panel` utility or `Card`, not its
 // three classes spelled out. One ceiling for the whole app: 25 were left on the day this landed
-// (a brand-coloured edge, or a file another PR was rewriting) and #782 brings one more. Lower it as they go; never raise it.
+// (a brand-coloured edge, or a file another PR was rewriting). Lower it as they go; never raise it.
 {
-  const MAX = 26;
+  const MAX = 25;
   const CLASSES = [["rounded", "2xl"], ["border"], ["bg", "card"]].map((parts) => parts.join("-"));
   const found: string[] = [];
   for (const root of ROOTS) {
@@ -89,13 +89,12 @@ const BASELINE = "scripts/smoke-page-shell.baseline.json";
 
 // Tabs (docs/brand.md): a row of tabs is SegmentedTabs. None are hand-made elsewhere, so this
 // needs no baseline. Left on record: the Contacts/Recruiters switch (the same look, drawn with
-// links), the integrations dialog's vertical list, and the Outreach hub (consistency PR 12b).
+// links) and the integrations dialog's vertical list.
 {
   const TAB_ALLOW = new Set([
     "src/components/ui/segmented-control.tsx",
     "src/components/contacts/people-list-shell.tsx",
     "src/components/settings/integrations-dialog.tsx",
-    "src/components/outreach/unified-outreach-hub.tsx",
   ]);
   let handMade = 0;
   for (const root of ROOTS) {
@@ -280,9 +279,8 @@ for (const root of ROOTS) {
   for (const file of walk(root)) {
     const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
     // The dialog's own `sm:max-w-sm` beats a bare `max-w-2xl` from 640px up, so the dialog
-    // stays 384px wide on a desktop. The width class needs its `sm:`. #775 still has two.
+    // stays 384px wide on a desktop. The width class needs its `sm:`.
     if (
-      !/\/outreach\/(brightdata-integration-guide|linkedin-browser-use-dialog)\.tsx$/.test(file) &&
       [...sf.text.matchAll(/<DialogContent\b(?:=>|[^>])*/g)].some(
         ([tag]) => /["'`\s]max-w-/.test(tag) && !tag.includes("sm:max-w-")
       )

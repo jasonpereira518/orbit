@@ -25,7 +25,8 @@
     "src/lib/contact-writes.ts"
   ],
   "smoke-activation-events.ts": [
-    "src/actions/reminders.ts"
+    "src/actions/reminders.ts",
+    "src/lib/follow-up-touch.ts"
   ],
   "smoke-admin-analytics.ts": [
     "scripts/run-smoke.ts",
@@ -73,6 +74,17 @@
   ],
   "smoke-ai-providers.ts": [
     "src/components/settings/ai-settings.tsx"
+  ],
+  "smoke-auth-sky.ts": [
+    "src/app/(clerk)/(auth)/error.tsx",
+    "src/app/(clerk)/(auth)/sign-in/[[...sign-in]]/page.tsx",
+    "src/app/(clerk)/(auth)/sign-up/[[...sign-up]]/page.tsx",
+    "src/app/theme.css",
+    "src/components/auth/auth-scenery.tsx",
+    "src/components/auth/invite-signed-in-notice.tsx",
+    "src/components/auth/sign-ups-closed-notice.tsx",
+    "src/components/landing/hero-pin.tsx",
+    "src/components/theme-provider.tsx"
   ],
   "smoke-behavior-golden.ts": [
     "scripts/fixtures/behavior-golden.json"
@@ -232,12 +244,18 @@
     "src/lib/events/connectors/eventbrite.ts",
     "src/lib/events/connectors/luma.ts"
   ],
+  "smoke-event-star-map.ts": [
+    "src/app/theme.css",
+    "src/lib/events/star-map.ts"
+  ],
   "smoke-events-page.ts": [
     "src/actions/events.ts",
+    "src/app/(clerk)/(app)/(main)/events/page.tsx",
     "src/components/events/attendee-roster.tsx",
     "src/components/events/cover-palette-probe.tsx",
     "src/components/events/event-connections-card.tsx",
     "src/components/events/events-header.tsx",
+    "src/components/events/recommended-events-tab.tsx",
     "src/components/events/roster-import-panel.tsx",
     "src/lib/events/sync.ts",
     "src/lib/events/theme.ts",
@@ -346,6 +364,11 @@
   "smoke-meeting-gate.ts": [
     "src/actions/meetings.ts"
   ],
+  "smoke-meeting-trails.ts": [
+    "src/app/(clerk)/(app)/(main)/meetings/[id]/page.tsx",
+    "src/app/theme.css",
+    "src/lib/meeting-trails.ts"
+  ],
   "smoke-merge-coverage.ts": [
     "src/lib/contact-merge.ts"
   ],
@@ -414,7 +437,6 @@
     "src/components/contacts/people-list-shell.tsx",
     "src/components/events/edit-event-dialog.tsx",
     "src/components/feedback/feedback-panel.tsx",
-    "src/components/outreach/unified-outreach-hub.tsx",
     "src/components/settings/integrations-dialog.tsx",
     "src/components/ui/segmented-control.tsx"
   ],
@@ -527,6 +549,12 @@
     "src/components/settings/integrations-dialog.tsx",
     "src/lib/import-job-runner.ts"
   ],
+  "smoke-share-card.ts": [
+    "e2e/07-a11y.spec.ts",
+    "src/app",
+    "src/app/(site)/layout.tsx",
+    "src/app/layout.tsx"
+  ],
   "smoke-site-css-sources.ts": [
     "src/app/(clerk)/layout.tsx",
     "src/app/(site)/layout.tsx",
@@ -539,6 +567,12 @@
     "src/components/brand/solar-system.module.css",
     "src/components/graph/graph-canvas-flow.tsx",
     "src/components/graph/network-graph.tsx"
+  ],
+  "smoke-sound-wave.ts": [
+    "src/app/theme.css",
+    "src/components/contacts/contacts-list.tsx",
+    "src/components/jobs/global-job-progress-bar.tsx",
+    "src/lib/sound-wave.ts"
   ],
   "smoke-speech-quota.ts": [
     "src/app/api/speech/token/route.ts",

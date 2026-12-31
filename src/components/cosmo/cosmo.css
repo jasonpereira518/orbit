@@ -60,18 +60,34 @@
     0 0 0 4px rgb(251 191 36 / 0.28),
     0 10px 28px -8px rgb(76 29 149 / 0.6);
 }
+/* The chip waits out of sight until Cosmo (or the chip itself) is hovered or reached by keyboard.
+   Unseen it takes no clicks but keeps its place in the tab order, so tabbing to it brings it out. */
 .cosmo-chip {
-  animation: cosmo-chip-in 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.96);
+  transition:
+    opacity 0.2s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
-@keyframes cosmo-chip-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.96);
-  }
+/* Fills the gap beside the orb, so crossing it doesn't count as leaving. */
+.cosmo-chip::before {
+  content: "";
+  position: absolute;
+  inset: 0 -0.5rem;
+  z-index: -1;
+}
+.cosmo-tray:hover .cosmo-chip,
+.cosmo-tray:has(:focus-visible) .cosmo-chip {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .cosmo-chip {
-    animation: none;
+    transition: none;
+    transform: none;
   }
 }
 /* On a phone the shared corner band ends a few pixels into the bottom nav's lifted pill: Cosmo

@@ -395,8 +395,9 @@ export function isHrefHidden(href: string, hidden: ReadonlySet<string>): boolean
 
 /**
  * The plan a coming-soon surface will unlock on, said on its screen and in the nav tooltip.
- * Every one is Pro today (Jason, Oct 2026). Each now has a `FeatureKey` (`SURFACE_FEATURE`)
- * whose code default matches; an operator can move it per plan from /admin/product/plans.
+ * Every one is Pro today (Jason, Oct 2026), except Compose, which is on every plan. Each now has
+ * a `FeatureKey` (`SURFACE_FEATURE`) whose code default matches; an operator can move it per plan
+ * from /admin/product/plans.
  */
 export const COMING_SOON_UNLOCK_PLAN: PurchasablePlan = "orbit";
 

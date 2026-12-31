@@ -40,6 +40,7 @@
  *
  * Pure: no network, no database, no DOM. `Intl` is ambient in both Node and the browser.
  */
+import { isDateOnlyDue } from "@/lib/reminder-due-bucket";
 
 /**
  * An IANA zone name (`America/New_York`, `UTC`) as minutes east of UTC at `at`.
@@ -90,6 +91,18 @@ export function offsetMinutes(
   // A malformed offset is no offset. `+99:99` should not silently move an event four days.
   if (minutes > 14 * 60) return null;
   return (hit[1] === "-" ? -1 : 1) * minutes;
+}
+
+/**
+ * The day an event is on, YYYY-MM-DD: where it happens when the zone is known. A day typed with no
+ * time is stored at UTC midnight or noon and is that day anywhere. A time with no zone (a calendar
+ * feed's instant) is on whatever day it is for the user, `viewerTz`.
+ */
+export function eventDay(startsAt: Date | string | null | undefined, timezone: string | null | undefined, viewerTz: string): string | null {
+  const at = startsAt ? new Date(startsAt) : null;
+  if (!at || Number.isNaN(at.getTime())) return null;
+  const zone = timezone || (isDateOnlyDue(at) ? null : viewerTz);
+  return new Date(at.getTime() + (offsetMinutes(zone, at) ?? 0) * 60_000).toISOString().slice(0, 10);
 }
 
 function pad(value: number): string {

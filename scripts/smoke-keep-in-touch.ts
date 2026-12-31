@@ -180,6 +180,12 @@ async function dbChecks() {
   const yearly = await person("Yearly Yara", { cadenceDays: 365, cadenceSource: "user" });
   const quarterly = await person("Quarterly Quinn", { cadenceDays: 90, cadenceSource: "user" });
   const noCadence = await person("Unset Ursula");
+  // What most of an address book looks like: no star, no strength. The interval is all Orbit knows.
+  const plain = { priorityLevel: 0, relationshipScore: 1 };
+  const plainQuarterly = await person("Plain Priya", { ...plain, cadenceDays: 90, cadenceSource: "user" });
+  const plainNote = await person("Plain Noor", { ...plain, cadenceDays: 30, cadencePhrase: "check in monthly", cadenceSource: "note" });
+  const plainYearly = await person("Plain Yusuf", { ...plain, cadenceDays: 365, cadenceSource: "user" });
+  const plainUnset = await person("Plain Una", plain);
 
   await refreshOutreachSuggestions(USER);
   const rows = await db.query.aiSuggestions.findMany({ where: eq(aiSuggestions.userId, USER) });
@@ -203,6 +209,15 @@ async function dbChecks() {
     typeOf(yearly.id) === null,
     `got ${typeOf(yearly.id)} — "gone quiet" is exactly what a yearly cadence means NOT to say`
   );
+
+  section("The interval is enough on its own");
+
+  check("an ordinary contact surfaces when the interval you set lapses", typeOf(plainQuarterly.id) === "dormant_high_value", `got ${typeOf(plainQuarterly.id)}`);
+  check("and when it came from a note", typeOf(plainNote.id) === "dormant_high_value", `got ${typeOf(plainNote.id)}`);
+  check("but not before it lapses", typeOf(plainYearly.id) === null, `got ${typeOf(plainYearly.id)}`);
+  check("and with no interval an ordinary contact is left alone", typeOf(plainUnset.id) === null, `got ${typeOf(plainUnset.id)}`);
+  const priya = rows.find((r) => (r.relatedContactIds as string[] | null)?.includes(plainQuarterly.id));
+  check("the reason given is the interval, not a guess", priya?.description === "Quarterly check-in — last in touch 200 days ago", `got ${JSON.stringify(priya?.description)}`);
 
   section("The description says something");
 
@@ -229,6 +244,14 @@ async function dbChecks() {
     yaraAfter === "dormant_high_value",
     `got ${yaraAfter} — the threshold must be a live read of the column, not a one-time write`
   );
+
+  section("A full list keeps the people who matter most");
+
+  for (let i = 0; i < 14; i++) await person(`Crowd ${i}`, { ...plain, cadenceDays: 90, cadenceSource: "user" });
+  const star = await person("Starred Sam", { priorityLevel: 3, relationshipScore: 5 });
+  await refreshOutreachSuggestions(USER);
+  const crowded = await db.query.aiSuggestions.findMany({ where: eq(aiSuggestions.userId, USER) });
+  check("a starred contact is not pushed out by a list of intervals", crowded.some((r) => (r.relatedContactIds as string[] | null)?.includes(star.id)), `${crowded.length} rows`);
 
   await db.delete(aiSuggestions).where(eq(aiSuggestions.userId, USER));
   await db.delete(contacts).where(eq(contacts.userId, USER));

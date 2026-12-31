@@ -7,7 +7,7 @@
  * into a message is not evidence a meeting happened. They stay on the timeline; they are
  * excluded from recency, closeness and "last touch".
  */
-import { isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { isNull, ne, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { interactions } from "@/db/schema";
 
 import { AI_DERIVED_SOURCE } from "@/lib/touch-kinds";
@@ -23,11 +23,11 @@ export function countsAsTouch(): SQL {
  * WHERE fragment: the row's date has come. Calendar sync logs meetings up to 60 days ahead, and
  * a call next month says nothing yet about how close two people are. The day of slack is for a
  * date typed ahead of UTC; a calendar's meeting has a real time, so tomorrow's has not happened.
- * Told apart by `source` (`calendar_sync`, `google_calendar`…), which
+ * Pass an `alias(interactions, …)` when the query reads the table under another name. Told apart by `source` (`calendar_sync`, `google_calendar`…), which
  * `interactions_user_contact_date_idx` holds: any other column costs the scorers its index-only scan.
  */
-export function hasHappened(): SQL {
-  return sql`${interactions.interactionDate} <= now() + case when ${interactions.source} like '%calendar%' then interval '0' else interval '1 day' end`;
+export function hasHappened(i: { interactionDate: SQLWrapper; source: SQLWrapper } = interactions): SQL {
+  return sql`${i.interactionDate} <= now() + case when ${i.source} like '%calendar%' then interval '0' else interval '1 day' end`;
 }
 
 /** Row-level `hasHappened`, for interactions already loaded. */

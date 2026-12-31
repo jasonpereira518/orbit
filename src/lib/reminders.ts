@@ -38,6 +38,7 @@ import {
 } from "@/lib/dashboard-network";
 import { compareDueFollowUps, DUE_FOLLOW_UP_CAP } from "@/lib/due-follow-ups";
 import { clientAvatarUrlSql } from "@/lib/contact-avatar-sql";
+import { keepInTouchDescription } from "@/lib/keep-in-touch";
 import { getConstellationConfig } from "@/lib/constellation-config";
 import {
   DORMANT_DAYS,
@@ -283,7 +284,8 @@ async function buildOutreachSuggestions(userId: string) {
   const dormantHighValue = all.filter(
     (c) =>
       isDiscoveryEligible(c) &&
-      (c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
+      // An interval someone set is the ask itself, so it needs no star and no strength.
+      (c.cadenceDays !== null || c.priorityLevel >= 2 || c.relationshipScore >= 4) &&
       daysAgo(c.lastInteractionAt) >= idleThresholdFor(c.cadenceDays, DORMANT_DAYS)
   );
   for (const c of dormantHighValue) {
@@ -295,6 +297,8 @@ async function buildOutreachSuggestions(userId: string) {
       // said check in monthly" is a reason, where "gone quiet" is just an observation.
       description: c.cadencePhrase
         ? `You said "${c.cadencePhrase}" — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`
+        : c.cadenceDays !== null
+        ? keepInTouchDescription(c.cadenceDays, idle)
         : `Gone quiet — last in touch ${idle} day${idle === 1 ? "" : "s"} ago`,
       relatedContactIds: [c.id],
       confidenceScore: 80,
@@ -356,9 +360,11 @@ async function buildOutreachSuggestions(userId: string) {
     }),
   ]);
   const leaveAlone = new Set(dismissed.flatMap((row) => row.relatedContactIds ?? []));
+  const rank = (s: { relatedContactIds: string[] }) => followUpCandidateScore(byId.get(s.relatedContactIds[0])!);
   const suggestions = [...candidateByContact.values()]
     .filter((s) => met.has(s.relatedContactIds[0]) && !leaveAlone.has(s.relatedContactIds[0]))
-    .sort((a, b) => b.confidenceScore - a.confidenceScore)
+    // Every lapsed interval scores the same, so a tie goes to who matters more and is more overdue.
+    .sort((a, b) => b.confidenceScore - a.confidenceScore || rank(b) - rank(a))
     .slice(0, MAX_AUTO_SUGGESTIONS);
 
   // Clear pending auto suggestions and write the fresh ones in one atomic write (one
@@ -1662,6 +1668,8 @@ export async function reopenReminder(
       .where(
         and(
           eq(actionItems.userId, userId),
+          // The ids come from the client: only this reminder's items, as completing it closed.
+          eq(actionItems.reminderId, snap.reminderId),
           inArray(actionItems.id, snap.closedActionItemIds)
         )
       );

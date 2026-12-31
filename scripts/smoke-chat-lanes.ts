@@ -17,7 +17,7 @@ import "./smoke/_env";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions } from "../src/db/schema";
-import { listContactsMatching, CONTACT_LISTING_CAP } from "../src/lib/v7/hybrid-search";
+import { listContactsMatching, CONTACT_LISTING_CAP } from "../src/lib/hybrid-search";
 import { filterLane, matchContactsByName, personLane } from "../src/lib/chat-lanes";
 import { sanitizeParsedQuery } from "../src/lib/chat-retrieval";
 import { NULL_STEPS } from "../src/lib/chat-steps";
@@ -92,6 +92,20 @@ async function main() {
   });
   check("filters and a window combine", dukeQuiet?.total === 2);
 
+  // Calendar sync logs meetings up to 60 days ahead: booked is not "in touch".
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000);
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  await db.insert(interactions).values(
+    [a!, c!].map((x) => ({ userId: USER, contactId: x.id, interactionType: "meeting", interactionDate: inDays(20), source: "calendar_sync" }))
+  );
+  const still = await listContactsMatching(USER, { window: { mode: "quiet", after: "2026-07-01" } });
+  check("a booked meeting does not end the quiet", still?.people.some((p) => p.id === c!.id) === true, still);
+  check("  and the last touch is the last one that happened", still?.people.find((p) => p.id === c!.id)?.lastInteraction === "2026-06-10", still?.people);
+  const since = await listContactsMatching(USER, { window: { mode: "interacted", after: "2026-07-01" } });
+  check("  nor does it count as being in touch since", since?.people.some((p) => p.id === c!.id) === false, since?.people);
+  const ahead = await listContactsMatching(USER, { window: { mode: "interacted", after: day(inDays(2)), before: day(inDays(40)) } });
+  check("a window that is all ahead still finds who is booked in it", ahead?.total === 2, ahead);
+
   console.log("\nfilter lane");
   const parsed = sanitizeParsedQuery({ shape: "list", filters: { schools: ["Duke"] }, intent: {} }, "Everyone from Duke");
   const roster = await filterLane(USER, parsed, NULL_STEPS);
@@ -118,6 +132,7 @@ async function main() {
     { userId: USER, fullName: "Priya Raman", company: "Stripe" },
     { userId: USER, fullName: "Sam Lee", company: "Ramp" },
     { userId: USER, fullName: "Sam Patel", company: "Figma" },
+    { userId: USER, fullName: "Jos\u00e9 \u00c1lvarez", company: "Casa Mono" },
   ]);
   const priya = await matchContactsByName(USER, "Priya");
   check("a first name is a strong match", priya.strong.length === 1 && priya.strong[0]!.name === "Priya Raman", priya);
@@ -127,6 +142,7 @@ async function main() {
   const lane = (person: string) => personLane(USER, sanitizeParsedQuery({ shape: "person", person }, "q"), NULL_STEPS);
   check("one match resolves", (await lane("Priya Raman"))?.name === "Priya Raman");
   check("a weak match alone resolves", (await lane("Jim Okafor"))?.name === "James Okafor");
+  check("a name typed without its accents resolves", (await lane("Jose Alvarez"))?.name === "Jos\u00e9 \u00c1lvarez");
   check("two people named Sam stay unresolved", (await lane("Sam")) === null);
   check("no one by that name stays unresolved", (await lane("Zelda Quark")) === null);
 

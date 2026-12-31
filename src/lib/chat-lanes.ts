@@ -4,12 +4,14 @@ import { contacts } from "@/db/schema";
 import type { ParsedQuery } from "@/lib/chat-retrieval";
 import type { OrgRoster } from "@/lib/chat-roster";
 import { filterWords, plural, toRefs, type StepEmitter } from "@/lib/chat-steps";
-import { hybridSearchContacts, listContactsMatching } from "@/lib/v7/hybrid-search";
+import { hybridSearchContacts } from "@/lib/v7/hybrid-search";
+import { listContactsMatching } from "@/lib/hybrid-search";
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
 import { contentTokens as chatTokens } from "@/lib/v7/search-tokens";
 import { searchMemories } from "@/lib/memory-search";
 import { strategyEnabled, strategyPlan } from "./strategy";
 import { anecdoteEvidence, strategicEvidence, type strategyContext } from "./strategy-store";
+import { foldAccents } from "@/lib/names/key";
 
 /**
  * One passage about a single interaction, meeting or email event, kept structured so the
@@ -114,7 +116,7 @@ export async function filterLane(
 const WORD = /[\p{L}\p{N}'’-]+/gu;
 
 function words(s: string): string[] {
-  return (s.toLowerCase().match(WORD) ?? []).filter((w) => w.length >= 3);
+  return (foldAccents(s).match(WORD) ?? []).filter((w) => w.length >= 3);
 }
 
 /**
@@ -129,13 +131,13 @@ export async function matchContactsByName(
   name: string
 ): Promise<{ strong: NameHit[]; weak: NameHit[] }> {
   const candidates = await hybridSearchContacts(userId, { query: name, limit: 5, withProse: false });
-  const needle = name.trim().toLowerCase();
+  const needle = foldAccents(name.trim());
   const needleWords = new Set(words(name));
   const strong: NameHit[] = [];
   const weak: NameHit[] = [];
   for (const c of candidates) {
     const row = { id: c.id, name: c.fullName, company: c.company, title: c.title };
-    const names = [c.fullName, c.preferredName ?? ""].map((n) => n.trim().toLowerCase()).filter(Boolean);
+    const names = [c.fullName, c.preferredName ?? ""].map((n) => foldAccents(n.trim())).filter(Boolean);
     if (names.some((n) => n.includes(needle) || needle.includes(n))) strong.push(row);
     else if (names.some((n) => words(n).some((w) => needleWords.has(w)))) weak.push(row);
   }

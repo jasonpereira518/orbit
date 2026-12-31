@@ -22,7 +22,10 @@ import {
 } from "../src/db/schema";
 import { normalizeCompanyKey } from "../src/lib/company-name";
 import { forgetContactCount } from "../src/lib/contact-count-memo";
+import { foldedSql } from "../src/lib/contact-search-rank";
+import { listContactsPage } from "../src/lib/contacts-page-query";
 import { hybridSearchContacts, namesLike, type RankedContact } from "../src/lib/hybrid-search";
+import { foldAccents } from "../src/lib/names/key";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
 import { persistEmbeddingVectors } from "../src/lib/search";
 import { loadSearchContext } from "../src/lib/search-context";
@@ -312,6 +315,7 @@ async function main() {
   await ranking(db);
   await namesOnly(db);
   await namesThatLookAlike(db);
+  await leavesOut(db);
   await namesInACrowd(db);
   await namesWithAnInitial(db);
   await namesBesideOtherForms(db);
@@ -832,9 +836,77 @@ async function namesOnly(db: Db) {
   check('"an" finds the names it starts, common word or not', same(names(hits).sort(), ["Andrea Cole", "Ann Lee"]) && hits.every((h) => h.fit! > 0.9), JSON.stringify(hits.map((h) => [h.fullName, h.fit])));
 }
 
+/** "Engineers not at Stripe": whoever it says to leave out is not found, by a word or by what it means. */
+async function leavesOut(db: Db) {
+  const account = "smoke-hybrid-leaves-out-user";
+  await addPeople(db, account, [
+    { fullName: "Owen Blake", title: "Software Engineer", company: "Stripe", location: "San Francisco, CA" },
+    { fullName: "Leo Fischer", title: "iOS Engineer", company: "Apple", location: "Cupertino, CA", notes: "Turned down a job at Stripe." },
+    { fullName: "Kofi Mensah", title: "Data Engineer", company: "Google", location: "New York, NY" },
+    { fullName: "Daniel Ortiz", title: "Angel Investor", location: "Miami, FL" },
+    { fullName: "Rachel Green", title: "Recruiter", company: "Google", location: "Austin, TX" },
+    { fullName: "Tom Hughes", title: "Recruiter", company: "Robert Half", location: "Chicago, IL", notes: "Introduced me to two investors." },
+    { fullName: "Jules Laurent", title: "Data Engineer", company: "The New York Times", location: "London, UK" },
+  ]);
+  for (const [query, ...expected] of [
+    ["engineers not at Stripe", "Jules Laurent", "Kofi Mensah", "Leo Fischer"],
+    ["engineers not at Stripe or Google", "Jules Laurent", "Leo Fischer"],
+    ["recruiters except Google", "Tom Hughes"],
+    ["investors, not recruiters", "Daniel Ortiz"],
+    ["data engineers outside New York", "Jules Laurent", "Leo Fischer", "Owen Blake"],
+    ["people not at Google", "Daniel Ortiz", "Jules Laurent", "Leo Fischer", "Owen Blake", "Tom Hughes"],
+  ]) {
+    const hits = await hybridSearchContacts(account, { query });
+    check(`"${query}"`, same(names(hits).sort(), expected), names(hits).join(", "));
+    const page = await listContactsPage(account, { q: query });
+    check("  and the list of contacts agrees", same(page.items.map((row) => row.fullName).sort(), expected), page.items.map((row) => row.fullName).join(", "));
+  }
+
+  // A state or a field is where somebody is or works, and not their school or their name.
+  const states = "smoke-hybrid-leaves-out-states";
+  const all = ["Ana Diaz", "Cal Reyes", "Gail Reed", "Georgia Banks", "Gwen Park", "Jack Ma", "Sue Wong"];
+  await addPeople(db, states, [
+    { fullName: "Ana Diaz", title: "Engineer", company: "Google", location: "Boston, MA" },
+    { fullName: "Cal Reyes", title: "Engineer", company: "Etsy", location: "New York, NY", school: "University of California, Berkeley" },
+    { fullName: "Gail Reed", title: "Nurse", company: "Mercy Hospital", location: "Atlanta, GA", school: "Georgia Tech" },
+    { fullName: "Georgia Banks", title: "Chef", location: "Denver, CO" },
+    { fullName: "Gwen Park", title: "Engineer", company: "Google", location: "Boston, MA" },
+    { fullName: "Jack Ma", title: "Founder", company: "Alibaba", location: "Hangzhou, China" },
+    { fullName: "Sue Wong", title: "Engineer", company: "Etsy", location: "Oakland, CA" },
+  ]);
+  for (const [query, ...leftOut] of [
+    ["people not in CA", "Sue Wong"],
+    ["people not in MA", "Ana Diaz", "Gwen Park"],
+    ["people not in Boston, MA", "Ana Diaz", "Gwen Park"],
+    ["people not in GA", "Gail Reed"],
+    ["people not in tech"],
+    ["everyone except Google", "Ana Diaz", "Gwen Park"],
+    ["friends not at Google", "Ana Diaz", "Gwen Park"],
+    ["all my contacts except Ana Diaz", "Ana Diaz"],
+    // Whoever is asked about by name is not left out of the answer.
+    ["Ana Diaz isn't at Google", ...all.filter((name) => name !== "Ana Diaz")],
+  ]) {
+    const expected = all.filter((name) => !leftOut.includes(name));
+    const found = names(await hybridSearchContacts(states, { query, limit: 30, context: false }));
+    check(`"${query}"`, same([...found].sort(), expected), found.join(", "));
+    const page = await listContactsPage(states, { q: query });
+    check("  and the list of contacts agrees", same(page.items.map((row) => row.fullName).sort(), expected), page.items.map((row) => row.fullName).join(", "));
+  }
+
+  // The ranked people are at most 80, and everyone else may be many more.
+  const many = "smoke-hybrid-leaves-out-many";
+  await addPeople(db, many, Array.from({ length: 100 }, (_, i) => ({ fullName: `Quorn${i} Vale`, company: i < 10 ? "Google" : "Acme" })));
+  const { total } = await listContactsPage(many, { q: "everyone except Google" });
+  check("everyone else is counted in full", total === 90, String(total));
+  const listed = Array.from({ length: 60 }, (_, i) => `Quorn${i} Vale`).join(", ");
+  const others = await listContactsPage(many, { q: `everyone except ${listed}` });
+  check("  however many are left out", others.total === 40, String(others.total));
+}
+
 /**
  * Before the name statement compares a name with the typed text it looks whether they can be
- * alike at all. It has to find whoever `%` alone does, in any spelling and script.
+ * alike at all. It has to find whoever `%` alone does, in any spelling and script, with the
+ * accents left out on both sides.
  */
 async function namesThatLookAlike(db: Db) {
   const account = "smoke-hybrid-alike-user";
@@ -861,7 +933,8 @@ async function namesThatLookAlike(db: Db) {
   const [mine, wrong] = [sql`contacts where contacts.user_id = ${account}`, [] as string[]];
   let alike = 0;
   for (const text of typed.map((one) => one.trim().toLowerCase()).filter((one) => one.length >= 3)) {
-    const like = (column: SQL) => sql`(starts_with(lower(${column}), ${text}) or lower(${column}) % ${text})`;
+    const plain = foldAccents(text);
+    const like = (column: SQL) => sql`(starts_with(${foldedSql(column)}, ${plain}) or ${foldedSql(column)} % ${plain})`;
     const all = await found(sql`select contacts.id from ${mine} and (${like(sql`contacts.full_name`)} or ${like(sql`coalesce(contacts.company, '')`)})`);
     alike += all.length;
     if (!same(await found(namesLike(text, mine, people.length)!), all)) wrong.push(text);

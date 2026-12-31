@@ -23,9 +23,14 @@ test("the guided tour walks the real pages with example people, then removes the
     await expect(page).toHaveURL(new RegExp(`${route}$`), { timeout: 120_000 });
   }
 
+  // Every retried press below looks first and has a limit (see `untilHydrated`).
+  const press = { timeout: 5_000 };
   await page.goto("/settings");
+  const again = page.getByRole("button", { name: "Take the tour again" });
   await untilHydrated(
-    () => page.getByRole("button", { name: "Take the tour again" }).click(),
+    async () => {
+      if (await again.isVisible()) await again.click(press);
+    },
     () => expect(page).toHaveURL(/\/onboarding/, { timeout: 10_000 })
   );
   await expect(page.getByRole("heading", { name: "Welcome to Orbit" })).toBeVisible();
@@ -33,10 +38,10 @@ test("the guided tour walks the real pages with example people, then removes the
   const start = page.getByRole("button", { name: "Start the tour" });
   await untilHydrated(
     async () => {
-      if (await consent.isVisible()) await consent.check();
-      await start.click();
+      if (await consent.isVisible()) await consent.check(press);
+      if (await start.isVisible()) await start.click(press);
     },
-    () => expect(start).toBeHidden({ timeout: 5_000 })
+    () => expect(page.getByRole("heading", { name: "Where can Orbit find you?" })).toBeVisible({ timeout: 5_000 })
   );
   // The tour is welcome → about → connect → launch; connect shows only where an OAuth client is set up.
   await skipAboutStep(page);
@@ -62,9 +67,13 @@ test("the guided tour walks the real pages with example people, then removes the
 
   // Stop 4: log an interaction through the real sheet.
   const sheet = page.getByRole("dialog");
+  const sheetTitle = sheet.getByRole("heading", { name: "Log interaction" });
   await untilHydrated(
-    () => page.getByRole("button", { name: "Log interaction", exact: true }).first().click(),
-    () => expect(sheet.getByRole("heading", { name: "Log interaction" })).toBeVisible({ timeout: 5_000 })
+    async () => {
+      // The page's own button: the open sheet has one with the same name, off until there are notes.
+      if (!(await sheetTitle.isVisible())) await page.locator('[data-tour="contact.log-interaction"]').click(press);
+    },
+    () => expect(sheetTitle).toBeVisible({ timeout: 5_000 })
   );
   await sheet.getByLabel("Notes").fill("Coffee — she’s moving to Berlin in March.");
   await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
