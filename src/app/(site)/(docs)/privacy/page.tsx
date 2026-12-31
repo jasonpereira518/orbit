@@ -121,7 +121,8 @@ export default function PrivacyPage() {
             <li>
               <strong>Account information</strong> — from our sign-in provider, Clerk: your user id,
               name, email address and profile image; your plan; and when you accepted the Terms and
-              which version.
+              which version. Orbit also notes when you last used it yourself, in the app, the browser
+              extension or a connected assistant, so it can tell when you have been away.
             </li>
             <li>
               <strong>Network and CRM content</strong> — contacts and their details (name, company,
@@ -264,8 +265,9 @@ export default function PrivacyPage() {
               something that stopped working, and about people in your network and why it may be time
               to write. Those can name people on your list, by first name in the subject, and can show
               their photo through a private link that works for 90 days. For each of these, Orbit keeps
-              which one it was, when it went, and whether it was delivered, bounced, was reported as
-              spam, was turned off, or brought you back within a day. It keeps neither the subject nor
+              which one it was, when it went, whether it was delivered, bounced or was reported as
+              spam, whether you used its link to turn those emails off, and whether it brought you
+              back within a day. It keeps neither the subject nor
               the text, and does not record whether you opened it. Emails you could get again have a
               link that turns them off, except the ones about payments, your plan and signing in, and
               replies to feedback you sent.
@@ -764,7 +766,10 @@ export default function PrivacyPage() {
             information, are never shared, and expire after 90 days. When you open Orbit from a
             link in one of its emails, a cookie, <code>orbit_mail</code>, holds a signed id of that
             email for up to a day, so Orbit can count that the email brought you back. It is removed
-            as soon as it is counted. The app also stores
+            as soon as it is counted. A few more hold small things: whether your sidebar is open,
+            your time zone and that you answered the waitlist&apos;s poll, for a year, and your
+            place while you connect an account or move between pages, for ten minutes at most. The
+            app also stores
             preferences on your device in <code>localStorage</code> —
             theme flash helpers, saved graph layout positions, and per-device
             notification opt-in. Delivered notification history and account
@@ -849,9 +854,12 @@ export default function PrivacyPage() {
           <p>
             For email Orbit sends through its email provider, Resend, Resend reports back when a
             message is delivered, bounces or is marked as spam. Orbit notes that on its record of
-            the email, and stops sending emails about your account and your network to an address
-            that bounced for good or reported one as spam. It also takes that address off its
-            waitlist mailings. For outreach campaigns sent through Orbit&apos;s own Resend account, Orbit
+            the email. When an address bounces for good, or an email from Orbit&apos;s Resend
+            account is reported as spam, Orbit stops sending that address the account and network
+            emails described under What we collect, and takes it off its waitlist mailings. To do
+            that it keeps a one-way hash of the address and the reason, with no end date, even if the
+            address has no Orbit account: someone you emailed through outreach, for example. For
+            outreach campaigns sent through Orbit&apos;s own Resend account, Orbit
             also stores when each message was delivered, first opened and first clicked, with the
             message. Resend detects opens with an invisible image in the message and clicks by
             passing links through its own address; mail clients that block images make an open

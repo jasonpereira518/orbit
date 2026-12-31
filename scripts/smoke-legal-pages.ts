@@ -123,6 +123,8 @@ for (const cookie of [ATTRIBUTION_COOKIE, LAST_TOUCH_COOKIE, MAIL_OPEN_COOKIE]) 
 check("the email record's lifetime is stated", privacyText.includes("record of emails Orbit sent you is deleted after 12 months, and with your account"));
 const remains = privacyText.slice(privacyText.indexOf("What remains:")).split("</p>")[0];
 check("the blocked address is listed under what remains", remains.includes("one-way hash of your email address and the reason"));
+check("a blocked address can be someone's without an account", privacyText.includes("even if the address has no Orbit account"));
+check("the time of last use is mentioned", privacyText.includes("notes when you last used it yourself"));
 
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));
