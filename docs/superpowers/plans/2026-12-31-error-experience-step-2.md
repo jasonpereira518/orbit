@@ -38,6 +38,12 @@
 5. A save fails, the person changes the text and saves again, then presses Try again on the old card. The changed text stays: the old card is gone by then (Task 12).
 6. Someone whose account is deleted still has an old tab open that reports an error. No row is made for them (Task 6).
 
+## What Jason decided (December 31)
+
+- Pull request 847 is brought up to date on its own branch and he merges it by itself.
+- The privacy page change comes with a new terms version, so every account sees the notice once.
+- Every task is built by a fresh helper and reviewed before the next one starts.
+
 ## Decisions that differ from the design, or fill it in
 
 - **An entry in `analytics-routes.ts` isn't needed.** Admin pages are left out of that list on purpose. The guard is that the page sits under the admin layout (`smoke-admin-analytics`), which it will.
@@ -325,7 +331,7 @@ export function countRecentProblems(): Promise<number>;
 **Files:** `src/app/(site)/(docs)/privacy/page.tsx`, `src/lib/legal.ts`, `scripts/legal-pages.lock.json`, `src/components/capture/cloud-notes-picker.tsx`, `docs/brand.md`, `docs/superpowers/plans/2026-12-31-error-experience-step-2-decisions.md` (new)
 
 - [ ] Privacy page, retention paragraph, after "error records after 30": "An error record holds the message you saw, the page you were on and the technical cause, never your notes." Under the operator's access: "through the in-app feedback button" becomes "through the in-app feedback button or Tell Jason", and "Error records, as described above, with the account they happened to" joins the list of what the operator sees.
-- [ ] Date and terms version as Jason decides. Then `npx tsx scripts/smoke-legal-pages.ts --update` and run it.
+- [ ] A new date and a new terms version. Then `npx tsx scripts/smoke-legal-pages.ts --update` and run it.
 - [ ] The cloud notes picker (`:382`) shows a stored provider error through `storedWords` and Orbit's own words, not as it came.
 - [ ] `docs/brand.md`: two lines on `record` and Details.
 - [ ] Full check, split into parts run side by side: types, lint, unit tests, the smoke suite in shards, a production build, the page size limits, import cycles, the browser tests for errors, reminders and contacts.
