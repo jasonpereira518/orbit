@@ -106,6 +106,21 @@ async function main() {
   check("the sweep prunes answers older than the longest TTL", left.length === 0);
   check("  and keeps recent ones", kept.length > 0);
 
+  // What a page the extension read says is mostly about people who are not contacts.
+  const aged = (operation: string, days: number) => ({
+    userId: OTHER, operation, inputHash: `${operation} ${days}`, result: { v: 1 }, createdAt: new Date(Date.now() - days * 86_400_000),
+  });
+  await db.insert(aiResultCache).values(
+    ["extension.parse", "extension.starters", "followup.draft"].flatMap((operation) => [aged(operation, 13), aged(operation, 15)])
+  );
+  await pruneAiResultCache();
+  const remaining = (await db.select().from(aiResultCache).where(eq(aiResultCache.userId, OTHER))).map((r) => r.inputHash).sort();
+  check(
+    "the extension's answers about pages go after 14 days, and only those",
+    remaining.join() === "extension.parse 13,extension.starters 13,followup.draft 13,followup.draft 15",
+    remaining.join()
+  );
+
   console.log("\nA recruiter re-scan");
   await db.insert(userSettings).values({
     userId: USER, aiProvider: "gemini", aiModel: "gemini-3.5-flash", geminiApiKeyEncrypted: encrypt("smoke-cache-fake-key"),
