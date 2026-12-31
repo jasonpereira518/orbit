@@ -31,6 +31,7 @@ const boom = new Error("stripe down");
 const okStripe = {
   list: async () => [sub],
   update: async () => sub,
+  cancel: async () => sub,
   portal: async () => ({ url: "https://billing.test/s" }),
   priceFor: async () => "price_unit_max",
   portalConfiguration: async () => "bpc_unit",
@@ -104,9 +105,9 @@ describe("subscription-management reports caught Stripe failures", () => {
 
   it("lifetime end failure", async () => {
     capture();
-    const res = await sm.endSubscriptionForLifetime(SUBSCRIBER, { stripe: { ...okStripe, update: async () => { throw boom; } } });
+    const res = await sm.endSubscriptionForGrant(SUBSCRIBER, { stripe: { ...okStripe, update: async () => { throw boom; } } });
     assert.equal(res, "error");
-    assert.equal(lines("lib.subscription.lifetime-end").length, 1);
+    assert.equal(lines("lib.subscription.grant-end").length, 1);
     errorMock.mock.restore();
   });
 });

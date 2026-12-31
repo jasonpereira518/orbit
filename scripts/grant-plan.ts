@@ -11,6 +11,10 @@
  * The optional third argument is the reason, stored on the row. Writes go through
  * `setCompedPlan` so this and the admin console cannot drift apart.
  *
+ * Someone who already pays has their subscription ended, as in the console. That needs
+ * STRIPE_SECRET_KEY for the Stripe account that bills them; if it cannot be checked or ended, the
+ * last line says so and the script exits 1.
+ *
  * Resolves through the `user_settings.email` column that the Clerk webhook mirrors, so
  * the account must have signed in (or fired a user.created/updated webhook) at least once.
  */
@@ -18,6 +22,7 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 config();
 
+import { endSubscriptionForGrant } from "../src/lib/subscription-management";
 import { findUsersByEmail, setCompedPlan } from "../src/lib/user-settings";
 
 // Lifetime is granted from the admin console only (`/admin/users/<id>` → Grant Lifetime), which
@@ -71,6 +76,14 @@ async function main() {
       ? `Removed comped plan for ${email} (${row.userId}).`
       : `Granted "${plan}" to ${email} (${row.userId}).`
   );
+  if (plan === "none") return;
+  const subscription = await endSubscriptionForGrant(row.userId);
+  if (subscription === "scheduled") console.log("Their paid subscription is set to end at its period end.");
+  if (subscription === "canceled") console.log("Their unpaid subscription is canceled.");
+  if (subscription === "error") {
+    console.error("Could not check or end a paid subscription, so one may still be charging them. Look in Stripe.");
+    process.exit(1);
+  }
 }
 
 main()

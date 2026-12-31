@@ -5,6 +5,7 @@
  *    subscription will end.
  *  - Granting to a subscriber sets the subscription to end at its period end (never now,
  *    never refunded), and both actions land in the audit log.
+ *  - Comping Pro or Max ends a live subscription the same way; taking a comp away leaves it be.
  *  - Revoking a PURCHASED Lifetime needs an explicit second confirmation.
  *  - Lifetime is Max without managed AI, and granting it queues the upgrade celebration.
  *
@@ -18,6 +19,7 @@ const ADMIN = "smoke-al-admin";
 const FREE = "smoke-al-free";
 const SUBSCRIBER = "smoke-al-subscriber";
 const BUYER = "smoke-al-buyer";
+const COMPED = "smoke-al-comped";
 const PERIOD_END = Math.floor(Date.now() / 1000) + 12 * 86_400;
 
 let failures = 0;
@@ -45,6 +47,7 @@ function fakeStripe() {
         updates.push({ id, params });
         return { ...sub, cancel_at_period_end: true } as Stripe.Subscription;
       },
+      cancel: async () => sub,
       portal: async () => ({ url: null }),
       priceFor: async () => "price_x",
       portalConfiguration: async () => undefined,
@@ -56,11 +59,11 @@ run(async () => {
   const { and, eq, inArray } = await import("drizzle-orm");
   const { getDb } = await import("../src/db");
   const { adminAuditLog, planUpgradeEvents, userSettings } = await import("../src/db/schema");
-  const { grantLifetime, previewLifetime, revokeLifetime } = await import("../src/lib/admin-lifetime");
+  const { grantLifetime, previewLifetime, revokeLifetime, setComp } = await import("../src/lib/admin-lifetime");
   const { getEntitlements } = await import("../src/lib/entitlements");
 
   const db = await getDb();
-  const users = [FREE, SUBSCRIBER, BUYER];
+  const users = [FREE, SUBSCRIBER, BUYER, COMPED];
   const reset = async () => {
     await db.delete(adminAuditLog).where(inArray(adminAuditLog.targetUserId, users));
     await db.delete(planUpgradeEvents).where(inArray(planUpgradeEvents.userId, users));
@@ -71,6 +74,7 @@ run(async () => {
     { userId: FREE, email: "free@example.test" },
     { userId: SUBSCRIBER, stripeCustomerId: "cus_al", subscriptionPlan: "orbit", subscriptionStatus: "active" },
     { userId: BUYER, lifetimePurchasedAt: new Date("2026-05-01") },
+    { userId: COMPED, stripeCustomerId: "cus_al_comped", subscriptionPlan: "orbit", subscriptionStatus: "active" },
   ]);
   const audit = async (userId: string, action: string) =>
     db.select().from(adminAuditLog).where(and(eq(adminAuditLog.targetUserId, userId), eq(adminAuditLog.action, action)));
@@ -104,6 +108,33 @@ run(async () => {
   const [subGrant] = await audit(SUBSCRIBER, "lifetime.grant");
   check("the audit row records what happened to the subscription and a default reason",
     (subGrant?.detail as { subscription?: string })?.subscription === "scheduled" && Boolean(subGrant?.reason), subGrant);
+
+  console.log("\nComping Pro or Max");
+  const comp = (plan: "orbit" | "max" | null, stripe: ReturnType<typeof fakeStripe>["stripe"], targetUserId = COMPED) =>
+    setComp(ADMIN, { targetUserId, plan, reason: "smoke comp" }, { stripe }) as Promise<{ plan: string; subscription?: string }>;
+  const outcome = async (action: string) =>
+    (await audit(COMPED, action)).map((row) => (row.detail as { subscription?: string }).subscription);
+
+  const paid = fakeStripe();
+  const c1 = await comp("max", paid.stripe);
+  check("comping a subscriber sets their subscription to end with the period they paid for, not now",
+    c1.plan === "max" && c1.subscription === "scheduled" && paid.updates.length === 1 && paid.updates[0].id === "sub_al" &&
+      JSON.stringify(paid.updates[0].params) === JSON.stringify({ cancel_at_period_end: true }), { c1, updates: paid.updates });
+  check("…and the audit row says so", (await outcome("comp.grant"))[0] === "scheduled", await outcome("comp.grant"));
+
+  const down = fakeStripe();
+  const c2 = await comp("orbit", { ...down.stripe, update: async () => { throw new Error("stripe is down"); } });
+  check("with Stripe down the comp still lands, and the admin is told the subscription did not end",
+    c2.plan === "orbit" && c2.subscription === "error" && (await outcome("comp.grant")).includes("error"), c2);
+
+  const removed = fakeStripe();
+  const c3 = await comp(null, removed.stripe);
+  check("taking a comp away leaves the subscription alone", c3.subscription === "none" && removed.updates.length === 0 &&
+    (await audit(COMPED, "comp.revoke")).length === 1, { c3, updates: removed.updates });
+
+  const c4 = await comp("orbit", fakeStripe().stripe, BUYER);
+  check("comping someone who never subscribed touches nothing in Stripe", c4.subscription === "none", c4);
+  await comp(null, fakeStripe().stripe, BUYER);
 
   console.log("\nRevoking");
   const r1 = await revokeLifetime(ADMIN, { targetUserId: FREE, reason: "test over" });
