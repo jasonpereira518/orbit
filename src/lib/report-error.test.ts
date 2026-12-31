@@ -332,8 +332,16 @@ describe("what a person can fix themselves", () => {
   });
 
   it("is not a thing that is gone", () => {
-    const gone = Object.assign(new Error("Reminder not found"), { name: "GoneError" });
-    assert.deepEqual(failure(gone), { error: FALLBACK, ref: null });
+    const gone: [name: string, message: string][] = [
+      ["GoneError", "Reminder not found"],
+      ["ContactNotFoundError", "Contact not found"],
+      ["SurfaceHiddenError", "That page is not available"],
+    ];
+    for (const [name, message] of gone) {
+      const err = Object.assign(new Error(message), { name });
+      assert.deepEqual(failure(err), { error: FALLBACK, ref: null }, name);
+      assert.equal(reportUnlessQuiet(err, { where: "test.gone", words: FALLBACK }), null, name);
+    }
     assert.deepEqual(saved, []);
     quietly();
   });

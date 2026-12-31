@@ -138,12 +138,15 @@ export function routeError(err: unknown, opts: RouteErrorOptions): NextResponse 
  * suspended account is 403, everything else 401 with the route's own sign-in line. Faults
  * in the gate (a database blip) are also 401 here, as they always were: the gate failing
  * closed is the safe reading, and the person's next action — sign in, retry — is the same.
+ *
+ * `where` saves such a fault, with a code beside the line. Leave it out for a route the page
+ * calls by itself: one outage would be saved again at every call.
  */
-export function authErrorResponse(err: unknown, signInMessage: string): NextResponse {
+export function authErrorResponse(err: unknown, signInMessage: string, where?: string): NextResponse {
   const known = classifyRouteError(err);
-  const status = known?.status === 403 ? 403 : 401;
-  const message = status === 403 ? known!.message : friendlyError(err, signInMessage);
-  return json(status, { error: message });
+  if (known?.status === 403) return json(403, { error: known.message });
+  const { error, ref } = known || !where ? { error: friendlyError(err, signInMessage), ref: null } : reportedFailure(err, signInMessage, { where });
+  return json(401, ref ? { error, ref } : { error });
 }
 
 /** A 429 for a rate limit or a cap that was caught where the route still owns the response. */

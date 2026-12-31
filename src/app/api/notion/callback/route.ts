@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { isOAuthFault } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { exchangeCode, parseOAuthState } from "@/lib/connectors/oauth";
 import { notionWorkspace } from "@/lib/connectors/notion";
 import { getConnectorConnection, loadConnectorConnection, upsertConnectorConnection } from "@/lib/connectors/connections";
@@ -53,11 +56,15 @@ export async function GET(request: Request) {
     redirect.searchParams.set("notion", "connected");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const kind = message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other";
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthNotionCallback,
-      kind: message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other",
+      kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      reportError(err, { where: "route.notion-callback", userId: await currentUserId(), words: "That didn’t connect. Try again." });
+    }
     redirect = new URL(integrationHref("notion"), url.origin);
     redirect.searchParams.set("notion", "error");
   }

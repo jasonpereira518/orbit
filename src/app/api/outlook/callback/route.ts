@@ -12,7 +12,9 @@ import {
 import { isDemoMode } from "@/lib/auth";
 import { missingMicrosoftPurposes, serializeMicrosoftPurposes } from "@/lib/microsoft-scopes";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
-import { classifyOAuthFailure, PROFILE_FETCH_RULE } from "@/lib/oauth-failure";
+import { classifyOAuthFailure, isOAuthFault, PROFILE_FETCH_RULE } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { dropCloudNoteSource, syncCloudNoteSource } from "@/lib/cloud-notes/sources";
 
 export async function GET(request: Request) {
@@ -111,11 +113,15 @@ export async function GET(request: Request) {
     redirectBase.searchParams.set("outlook", "connected");
     return NextResponse.redirect(redirectBase);
   } catch (err) {
+    const kind = classifyOAuthFailure(err, PROFILE_FETCH_RULE);
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthOutlookCallback,
-      kind: classifyOAuthFailure(err, PROFILE_FETCH_RULE),
+      kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      reportError(err, { where: "route.outlook-callback", userId: await currentUserId(), words: "Couldn’t connect Microsoft — try again?" });
+    }
     redirectBase.searchParams.set("outlook", "error");
     redirectBase.searchParams.set(
       "reason",

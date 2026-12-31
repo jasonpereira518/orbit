@@ -3,7 +3,9 @@ import { recordAccountAudit } from "@/lib/account-audit";
 import { auth } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
-import { classifyOAuthFailure, NO_ORGANIZATION_RULE } from "@/lib/oauth-failure";
+import { classifyOAuthFailure, isOAuthFault, NO_ORGANIZATION_RULE } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { consumeEventbriteOAuthState } from "@/actions/events";
 import {
   exchangeEventbriteCode,
@@ -77,6 +79,9 @@ export async function GET(request: Request) {
       kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      reportError(err, { where: "route.eventbrite-callback", userId: await currentUserId(), words: "Couldn’t connect Eventbrite — try again?" });
+    }
     redirect.searchParams.set("eventbrite", "error");
     redirect.searchParams.set(
       "reason",

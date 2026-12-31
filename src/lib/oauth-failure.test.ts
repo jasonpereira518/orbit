@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { NO_ORGANIZATION_RULE, PROFILE_FETCH_RULE, classifyOAuthFailure } from "@/lib/oauth-failure";
+import { NO_ORGANIZATION_RULE, PROFILE_FETCH_RULE, classifyOAuthFailure, isOAuthFault } from "@/lib/oauth-failure";
 
 // Rows were first run against the three pre-consolidation copies in the Gmail, Outlook
 // and Eventbrite callback routes: [input, Gmail/Outlook kind, Eventbrite kind].
@@ -17,6 +17,11 @@ const TABLE: Array<[unknown, string, string]> = [
   [null, "other", "other"],
   [new Error("authorization code profile"), "missing_code", "missing_code"],
 ];
+
+it("isOAuthFault leaves out what the person did", () => {
+  for (const kind of ["provider_denied", "missing_code", "state_mismatch", "no_organization"]) assert.equal(isOAuthFault(kind), false, kind);
+  for (const kind of ["token_exchange_failed", "profile_fetch_failed", "other"]) assert.equal(isOAuthFault(kind), true, kind);
+});
 
 describe("classifyOAuthFailure", () => {
   for (const [input, mail, eb] of TABLE) {

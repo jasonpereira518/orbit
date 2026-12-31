@@ -129,7 +129,14 @@ const NO_FAULT = new Set([
   "AccountSuspendedError",
   "ExtensionUnauthorizedError",
   "GoneError",
+  // A contact that is gone (`@/lib/contact-writes`) and a page switched off since it was opened.
+  "ContactNotFoundError",
+  "SurfaceHiddenError",
 ]);
+
+function isNoFault(err: unknown): boolean {
+  return err instanceof Error && NO_FAULT.has(err.name);
+}
 
 /**
  * Whether Neon is refusing queries outright: HTTP 402, which it answers to every statement once
@@ -241,7 +248,7 @@ export function reportedFailure(
 ): { error: string; ref: string | null } {
   const worded = isWorded(err);
   const message = worded ? err.message : friendlyError(markDatabaseOutage(err), fallback);
-  if (err instanceof Error && NO_FAULT.has(err.name)) return { error: message, ref: null };
+  if (isNoFault(err)) return { error: message, ref: null };
   const refusal = ctx.where.startsWith("job.") ? null : theirRefusal(err, message);
   if (refusal) {
     return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message }) };
@@ -268,7 +275,7 @@ export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
  * faults. Returns the reference, or null when it stayed quiet.
  */
 export function reportUnlessQuiet(err: unknown, ctx: ReportContext): string | null {
-  if (isWorded(err)) return null;
+  if (isWorded(err) || isNoFault(err)) return null;
   if (isQuietFailureMessage(friendlyError(err, ""))) return null;
   return reportError(err, { level: "warning", ...ctx });
 }

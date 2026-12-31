@@ -44,7 +44,7 @@ export async function POST(request: Request, ctx: Params) {
   try {
     userId = await requireMeetingsUser();
   } catch (err) {
-    return authErrorResponse(err, "Sign in to record a meeting");
+    return authErrorResponse(err, "Sign in to record a meeting", "route.meeting-stream-token.gate");
   }
 
   const refused = sameOriginGuard(request, { message: "Cross-origin request refused" });

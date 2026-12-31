@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForSurface("page.chat");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to dictate");
+    return authErrorResponse(err, "Sign in to dictate", "route.speech-token.gate");
   }
 
   const refused = sameOriginGuard(request, { message: "Cross-origin request refused" });

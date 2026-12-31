@@ -8,6 +8,7 @@ import { encrypt } from "@/lib/crypto";
 import { DEFAULT_MODELS } from "@/lib/ai-providers";
 import { applyAiKeyChange } from "@/lib/ai-settings-write";
 import { OPENROUTER_STATE_COOKIE, decodeState } from "@/lib/openrouter-oauth";
+import { reportError } from "@/lib/report-error";
 
 /** Where the connect flow lands when there is no `returnTo` to trust. */
 const DEFAULT_AI_PAGE = "/settings?integration=ai";
@@ -70,13 +71,13 @@ export async function GET(request: Request) {
       }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) return errorRedirect(returnUrl, "exchange_failed");
+    if (!res.ok) throw new Error(`OpenRouter key exchange answered ${res.status}`);
     const body = (await res.json()) as { key?: unknown };
-    if (typeof body.key !== "string" || !body.key) {
-      return errorRedirect(returnUrl, "exchange_failed");
-    }
+    if (typeof body.key !== "string" || !body.key) throw new Error("OpenRouter key exchange returned no key");
     key = body.key;
-  } catch {
+  } catch (err) {
+    // Not saved: the settings page it lands on shows no words for this.
+    reportError(err, { where: "route.openrouter-callback", userId: sessionUserId });
     return errorRedirect(returnUrl, "exchange_failed");
   }
 

@@ -78,7 +78,7 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForSurface("page.capture");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to capture notes");
+    return authErrorResponse(err, "Sign in to capture notes", "route.capture-jobs.gate");
   }
 
   const refused = sameOriginGuard(request, { message: "Cross-origin upload refused" });

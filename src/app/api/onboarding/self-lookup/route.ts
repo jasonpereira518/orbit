@@ -4,6 +4,7 @@ import { lookUpSelfForUser } from "@/lib/about-you-server";
 import { requireUserId } from "@/lib/auth";
 import { sameOriginGuard } from "@/lib/api/same-origin";
 import { friendlyError } from "@/lib/errors";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
   } catch (err) {
     // lookUpSelfForUser only throws before the search (the URL write): the step treats any
     // failure as "couldn't confirm", so the message is for logs and devtools only.
+    reportUnlessQuiet(err, { where: "route.self-lookup", userId });
     return NextResponse.json({ error: friendlyError(err, "The lookup didn’t finish") }, { status: 502 });
   }
 }

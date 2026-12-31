@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getImportJobStatus } from "@/actions/imports";
 import { sameOriginGuard } from "@/lib/api/same-origin";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,7 +21,9 @@ export async function POST(request: Request, { params }: Params) {
   const { id } = await params;
   try {
     return NextResponse.json(await getImportJobStatus(id));
-  } catch {
+  } catch (err) {
+    // The next poll asks again, so reported and not saved.
+    reportUnlessQuiet(err, { where: "route.import-status", extra: { importId: id } });
     return NextResponse.json({ error: "Couldn't read that import's progress" }, { status: 500 });
   }
 }

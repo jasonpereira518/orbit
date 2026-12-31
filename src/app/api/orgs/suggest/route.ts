@@ -3,6 +3,7 @@ import { requireUserId } from "@/lib/auth";
 import { friendlyError } from "@/lib/errors";
 import { MAX_QUERY_CHARS, suggestOrgs } from "@/lib/org-suggest";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,6 +34,8 @@ export async function GET(request: Request) {
     await consumeBucket("org-suggest", userId, RATE_LIMITS.orgSuggest);
   } catch (err) {
     if (!isRateLimitedError(err)) {
+      // Asked at every keystroke, so reported and not saved.
+      reportUnlessQuiet(err, { where: "route.orgs-suggest", userId });
       return NextResponse.json({ error: friendlyError(err, "Suggestions aren’t available right now") }, { status: 500 });
     }
     localOnly = true;

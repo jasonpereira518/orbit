@@ -7,6 +7,7 @@ import { attachmentPrefixFor, isBlockedFilename } from "@/lib/email/attachment-p
 import { MAX_ATTACHMENT_BYTES_GMAIL } from "@/lib/email/config";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
+import { reportError } from "@/lib/report-error";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 
 export const runtime = "nodejs";
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
     // repeated verbatim (FIX_PLAN 3.2).
     const message = err instanceof Error ? err.message : "";
     const ours = message === "Invalid upload path" || message === "That file type can’t be sent by email";
+    if (!ours) reportError(err, { where: "route.email-attachment-upload", userId, words: "Didn’t upload" });
     return NextResponse.json({ error: ours ? message : "Upload refused" }, { status: 400 });
   }
 }

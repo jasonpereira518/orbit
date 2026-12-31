@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     ({ userId, settings } = await requireAuthenticatedUser());
     await requireVisibleSurface(userId, "page.chat");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to chat");
+    return authErrorResponse(err, "Sign in to chat", "route.chat.gate");
   }
 
   // Cookie-authenticated and reads JSON: refuse a cross-site caller before spending a bucket

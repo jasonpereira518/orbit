@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { importFiles } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { gunzipExportFile } from "@/lib/linkedin-export-store";
+import { reportError } from "@/lib/report-error";
 
 type Params = { params: Promise<{ fileId: string }> };
 
@@ -36,7 +37,8 @@ async function serve(_req: Request, { params }: Params) {
   let text: string;
   try {
     text = gunzipExportFile(file.gz);
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "route.import-file", userId, extra: { fileId }, level: "warning" });
     return new NextResponse(null, { status: 404 });
   }
   const name = (file.path.split("/").pop() ?? "linkedin.csv").replace(/[^\w.\- ]+/g, "_").slice(0, 120);

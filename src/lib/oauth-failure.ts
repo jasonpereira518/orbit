@@ -7,6 +7,14 @@ export const PROFILE_FETCH_RULE: OAuthFailureRule = [/profile|no email/i, "profi
 /** Eventbrite: the account has no organization to attach events to. */
 export const NO_ORGANIZATION_RULE: OAuthFailureRule = [/organization/i, "no_organization"];
 
+/** They said no, came back late or as someone else, or have nothing there to connect. */
+const NO_FAULT_KINDS = new Set(["provider_denied", "missing_code", "state_mismatch", "no_organization"]);
+
+/** Whether a connect that failed this way is one for Orbit to look into. */
+export function isOAuthFault(kind: string): boolean {
+  return !NO_FAULT_KINDS.has(kind);
+}
+
 /**
  * Keeps `error_events.kind` low-cardinality so the admin console can group on it.
  * The first three rules are shared by every OAuth callback; each provider adds its own

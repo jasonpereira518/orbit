@@ -31,7 +31,9 @@ import {
   userSettings,
 } from "../src/db/schema";
 import { encrypt } from "../src/lib/crypto";
+import { signOAuthState } from "../src/lib/connectors/oauth";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
+import { OPENROUTER_STATE_COOKIE, encodeState } from "../src/lib/openrouter-oauth";
 import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
@@ -48,9 +50,15 @@ process.env.ORBIT_DEMO_DATA = "off";
 
 const USER = "demo-user";
 const nodeRequire = createRequire(__filename);
-// Request-only Next APIs, shimmed so the actions can run outside a request.
+/** The request's cookies. Broken on demand: it is the first thing most sign-in callbacks read. */
+const jar = { cookies: new Map<string, string>(), broken: false };
+// Request-only Next APIs, shimmed so the actions and routes can run outside a request.
 (nodeRequire("next/server") as { after: (fn: unknown) => void }).after = () => {};
 (nodeRequire("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
+(nodeRequire("next/headers") as { cookies: () => Promise<unknown> }).cookies = async () => {
+  if (jar.broken) throw new Error("smoke refused");
+  return { get: (name: string) => (jar.cookies.has(name) ? { value: jar.cookies.get(name) } : undefined), set: () => {}, delete: () => {} };
+};
 
 const chatActions = nodeRequire("../src/actions/chat-actions") as typeof import("../src/actions/chat-actions");
 const { createChatThread, refineChatDraft } = nodeRequire("../src/actions/chat") as typeof import("../src/actions/chat");
@@ -62,6 +70,27 @@ const { bulkSendMailMergeAction, generateDueFollowUps } = nodeRequire("../src/ac
 const { refreshRadarNow, scanRadarOpportunitiesNow } = nodeRequire("../src/actions/radar") as typeof import("../src/actions/radar");
 const { AiAccess } = nodeRequire("../src/lib/ai-access") as typeof import("../src/lib/ai-access");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
+
+type Handler = (req: Request, ctx: never) => Promise<Response>;
+/** Calls a route as a page of Orbit's would. */
+const route = async (path: string, method: "GET" | "POST", opts: { at?: string; body?: unknown; headers?: Record<string, string>; params?: Record<string, string> } = {}) => {
+  const handler = (nodeRequire(`../src/app/api/${path}/route`) as Record<string, Handler>)[method]!;
+  const request = new Request(`http://localhost:3000${opts.at ?? `/api/${path}`}`, {
+    method,
+    headers: { host: "localhost:3000", origin: "http://localhost:3000", "content-type": "application/json", ...opts.headers },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+  return handler(request, { params: Promise.resolve(opts.params ?? {}) } as never);
+};
+/** A sign-in come back from its provider, with the cookies this browser holds unreadable. */
+const callback = (path: string) => async () => {
+  jar.broken = true;
+  try {
+    return await route(path, "GET", { at: `/api/${path}?code=smoke&state=smoke` });
+  } finally {
+    jar.broken = false;
+  }
+};
 
 /** Answers for the services, set per case. Anything else a case reaches is refused as offline. */
 let service: ((url: string) => Response | null) | null = null;
@@ -85,12 +114,16 @@ type Case = {
   call: () => Promise<unknown>;
   /** What the person reads, wherever the answer holds it. */
   words: string;
+  /** ...and when the page has the words, not the answer: what it says. */
+  read?: string;
   /** Where the saved error says it happened. Left out: nothing may be saved, and no code comes back. */
   place?: string;
   /** The saved error's own message, in part. */
   cause?: RegExp;
-  /** The answer has no room for a code (an empty list, a screen of text). */
+  /** The answer has no room for a code (an empty list, a screen of text, a redirect). */
   noCode?: true;
+  /** Reported, and not saved: nobody reads words there, or somebody else's code asks again. */
+  reportedOnly?: true;
   fixable?: true;
 };
 
@@ -297,12 +330,111 @@ run(async () => {
     },
   ];
 
+  cases.push(
+    {
+      name: "opening a chat while the account can't be read",
+      away: ["user_settings"],
+      call: () => route("chat", "POST", { body: {} }),
+      words: "Sign in to chat",
+      place: "route.chat.gate",
+    },
+    {
+      name: "...and a poll that meets the same",
+      away: ["user_settings"],
+      call: () => route("speech/usage", "POST", { body: {} }),
+      words: "Sign in to dictate",
+    },
+    {
+      name: "refreshing a brief",
+      away: ["relationship_digests"],
+      call: () => route("knowledge/refresh", "POST", { body: { contactId: ada!.id, force: true } }),
+      words: "Not found",
+      place: "route.knowledge-refresh",
+      cause: /relationship_digests/,
+    },
+    {
+      name: "...of somebody who is gone",
+      call: () => route("knowledge/refresh", "POST", { body: { contactId: "00000000-0000-4000-8000-00000000abcd", force: true } }),
+      words: "Not found",
+    },
+    {
+      name: "looking yourself up",
+      refuse: ["user_settings"],
+      call: () =>
+        route("onboarding/self-lookup", "POST", { body: { linkedinUrl: "https://www.linkedin.com/in/ada-lovelace-smoke" }, headers: { "x-orbit-research": "1" } }),
+      words: "The lookup didn’t finish",
+      place: "route.self-lookup",
+      reportedOnly: true,
+    },
+    {
+      name: "suggesting organizations",
+      away: ["rate_limit_buckets"],
+      call: () => route("orgs/suggest", "GET", { at: "/api/orgs/suggest?q=goo" }),
+      words: "Suggestions aren’t available right now",
+      place: "route.orgs-suggest",
+      reportedOnly: true,
+    },
+    {
+      name: "an import's progress",
+      away: ["imports"],
+      call: () => route("imports/[id]/status", "POST", { params: { id: "00000000-0000-4000-8000-00000000abcd" } }),
+      words: "Couldn't read that import's progress",
+      place: "route.import-status",
+      reportedOnly: true,
+    },
+    {
+      name: "coming back from OpenRouter",
+      service: (url) => (/openrouter/.test(url) ? new Response("no", { status: 500 }) : null),
+      call: () => {
+        jar.cookies.set(OPENROUTER_STATE_COOKIE, encodeState({ userId: USER, verifier: "smoke", returnTo: "/settings" }));
+        return route("openrouter/callback", "GET", { at: "/api/openrouter/callback?code=smoke" });
+      },
+      words: "reason=exchange_failed",
+      place: "route.openrouter-callback",
+      reportedOnly: true,
+    },
+    ...(
+      [
+        ["gmail", "gmail-callback", "reason=oauth_failed", "Couldn’t connect Google — try again?"],
+        ["outlook", "outlook-callback", "reason=oauth_failed", "Couldn’t connect Microsoft — try again?"],
+        ["events/eventbrite", "eventbrite-callback", "reason=oauth_failed", "Couldn’t connect Eventbrite — try again?"],
+        ["granola", "granola-callback", "granola=error", "That didn’t connect. Try again."],
+      ] as const
+    ).map(([path, place, words, read]): Case => ({
+      name: `coming back from ${path}`,
+      call: callback(`${path}/callback`),
+      words,
+      read,
+      place: `route.${place}`,
+      noCode: true,
+    })),
+    {
+      name: "coming back from Notion",
+      service: (url) => (/notion/.test(url) ? new Response("no", { status: 500 }) : null),
+      call: () =>
+        route("notion/callback", "GET", {
+          at: `/api/notion/callback?code=smoke&state=${encodeURIComponent(signOAuthState({ userId: USER, connectorId: "notion", returnTo: "/settings" }))}`,
+        }),
+      words: "notion=error",
+      read: "That didn’t connect. Try again.",
+      place: "route.notion-callback",
+      noCode: true,
+    },
+    {
+      name: "coming back too late",
+      call: () => route("gmail/callback", "GET", { at: "/api/gmail/callback?code=smoke&state=smoke" }),
+      words: "reason=oauth_failed",
+    }
+  );
+
   const kept: ErrorToSave[] = [];
   setErrorSaver((e) => kept.push(e));
   await db.execute(sql`create or replace function smoke_refuse() returns trigger as $$ begin raise exception 'smoke refused'; end $$ language plpgsql`);
+  let logged = "";
   const quietly = async (call: () => Promise<unknown>) => {
     const real = { error: console.error, warn: console.warn };
-    console.error = console.warn = () => {};
+    logged = "";
+    console.error = console.warn = (line: unknown) => void (logged += `${String(line)}\n`);
     try {
       return { answer: await call() };
     } catch (thrown) {
@@ -328,15 +460,23 @@ run(async () => {
     for (const table of c.refuse ?? []) await db.execute(sql.raw(`drop trigger smoke_refuse_t on ${table}`));
     for (const table of c.away ?? []) await db.execute(sql.raw(`alter table ${table}_away rename to ${table}`));
 
-    const said = JSON.stringify(got.answer instanceof Response ? await got.answer.json().catch(() => null) : (got.answer ?? null));
+    const answer = got.answer;
+    const said =
+      answer instanceof Response ? (answer.headers.get("location") ?? JSON.stringify(await answer.json().catch(() => null))) : JSON.stringify(answer ?? null);
     const mine = kept.filter((k) => !c.place || k.place === c.place);
     const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.words, k.fixable, String(k.err).slice(0, 160)]) });
     const reads = got.thrown === undefined && said.includes(JSON.stringify(c.words).slice(1, -1));
     t.check(`${c.name}: reads as before`, reads, reads ? "" : seen);
+    const words = c.read ?? c.words;
+    if (c.reportedOnly) {
+      const reported = kept.length === 0 && logged.includes(`[orbit:${c.place}]`);
+      t.check("...and what broke is reported, not saved", reported, reported ? "" : seen + logged.slice(0, 300));
+      continue;
+    }
     const saved = c.place
       ? mine.length === 1 &&
         Boolean(mine[0]!.words) &&
-        (!c.words || mine[0]!.words === c.words) &&
+        (!words || mine[0]!.words === words) &&
         mine[0]!.fixable === Boolean(c.fixable) &&
         (!c.cause || c.cause.test(`${mine[0]!.err} ${(mine[0]!.err as Error).cause ?? ""}`)) &&
         (c.noCode || said.includes(`"ref":"${mine[0]!.code}"`))
