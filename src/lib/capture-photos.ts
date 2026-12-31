@@ -20,14 +20,15 @@ import { getDb, rowsOf } from "@/db";
 import { capturePhotos } from "@/db/schema";
 import { hasBlobStorage } from "@/lib/contact-avatar";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { encodeImage, ImageEncoderUnavailableError, UndecodableImageError } from "@/lib/image-encoder";
+import { jpegDimensions } from "@/lib/jpeg-dimensions";
+import { reportError } from "@/lib/report-error";
 
-/**
- * Long edge of the stored copy. Big enough to read handwriting full-screen, small enough
- * that a photo is a few hundred kilobytes — which matters more than it looks, because with
- * no Blob store provisioned those kilobytes are base64 in a Postgres row.
- */
-export const CAPTURE_PHOTO_MAX_EDGE = 1600;
-const JPEG_QUALITY = 78;
+/** How long encoding one photo may take. A second or so, but it can land on a cold function. */
+const PHOTO_ENCODE_TIMEOUT_MS = 15_000;
+
+/** And all the photos of one upload: an encoder that hangs must not hold the capture up. */
+const UPLOAD_ENCODE_BUDGET_MS = 45_000;
 
 /** How long an unsaved capture's photos wait for the save that would claim them. */
 export const UNATTACHED_PHOTO_TTL_MS = 24 * 60 * 60 * 1000;
@@ -55,32 +56,31 @@ export type StoredCapturePhoto = {
  *
  * The re-encode is doing three jobs at once. It bounds the size. It strips metadata —
  * sharp writes none unless asked, so a phone photo's GPS position never reaches storage.
- * And it means the stored bytes are always a JPEG this function produced, so the serving
+ * And it means the stored bytes are always a JPEG the encoder produced, so the serving
  * route can state `image/jpeg` without trusting anything the client declared (the reason
  * `decodeScreenshot` sniffs magic bytes for feedback screenshots).
  *
- * Null when sharp cannot decode it (HEIC on a build without libheif, a corrupt file): that
- * photo simply is not kept. The capture already read its text; losing the thumbnail is not
- * worth failing it over.
+ * Null when the encoder cannot decode it (HEIC on a build without libheif, a corrupt file):
+ * that photo simply is not kept. The capture already read its text; losing the thumbnail is
+ * not worth failing it over.
+ *
+ * Throws when the encoder itself is broken. Never fall back to the original bytes, as contact
+ * photos do: they carry the metadata.
  */
 export async function encodeCapturePhoto(
-  input: Buffer
+  input: Buffer,
+  signal: AbortSignal = AbortSignal.timeout(PHOTO_ENCODE_TIMEOUT_MS)
 ): Promise<{ buf: Buffer; width: number; height: number } | null> {
+  let buf: Buffer;
   try {
-    const sharp = (await import("sharp")).default;
-    const { data, info } = await sharp(input)
-      .rotate()
-      .resize(CAPTURE_PHOTO_MAX_EDGE, CAPTURE_PHOTO_MAX_EDGE, {
-        fit: "inside",
-        withoutEnlargement: true,
-      })
-      .jpeg({ quality: JPEG_QUALITY, mozjpeg: true })
-      .toBuffer({ resolveWithObject: true });
-    if (data.byteLength === 0) return null;
-    return { buf: data, width: info.width, height: info.height };
-  } catch {
-    return null;
+    buf = await encodeImage(input, "capture", signal);
+  } catch (err) {
+    if (err instanceof UndecodableImageError) return null;
+    throw err;
   }
+  const size = jpegDimensions(buf);
+  if (!size) throw new ImageEncoderUnavailableError("The photo encoder did not send a JPEG");
+  return { buf, ...size };
 }
 
 function cleanFileName(name: string): string | null {
@@ -93,6 +93,9 @@ function cleanFileName(name: string): string | null {
  * Store the photos from one upload, unattached. Returns the ids of the ones that were kept,
  * in upload order; a photo that could not be decoded or stored is left out rather than
  * failing the rest.
+ *
+ * Photos lost to a broken encoder are reported, once per upload: they cannot be recovered, and
+ * for over three months from Sep 20 2026 every one was lost in production without a word.
  */
 export async function storeCapturePhotos(
   userId: string,
@@ -102,9 +105,20 @@ export async function storeCapturePhotos(
   const db = await getDb();
   const useBlob = hasBlobStorage();
   const stored: StoredCapturePhoto[] = [];
+  const budget = AbortSignal.timeout(UPLOAD_ENCODE_BUDGET_MS);
+  const encoderFaults: unknown[] = [];
 
   for (const [position, upload] of uploads.entries()) {
-    const encoded = await encodeCapturePhoto(Buffer.from(upload.base64, "base64"));
+    let encoded: Awaited<ReturnType<typeof encodeCapturePhoto>>;
+    try {
+      encoded = await encodeCapturePhoto(
+        Buffer.from(upload.base64, "base64"),
+        AbortSignal.any([budget, AbortSignal.timeout(PHOTO_ENCODE_TIMEOUT_MS)])
+      );
+    } catch (err) {
+      encoderFaults.push(err);
+      continue;
+    }
     if (!encoded) continue;
 
     // The id is minted here rather than by the insert so the Blob path can carry it, which
@@ -147,6 +161,13 @@ export async function storeCapturePhotos(
         message: err,
       });
     }
+  }
+  if (encoderFaults.length) {
+    reportError(encoderFaults[0], {
+      where: "capture.photo-encode",
+      userId,
+      extra: { lost: encoderFaults.length, photos: uploads.length },
+    });
   }
   return stored;
 }

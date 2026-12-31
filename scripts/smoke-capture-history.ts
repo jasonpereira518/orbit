@@ -3,6 +3,8 @@
  *
  * What this pins, in the order a capture lives it:
  *   - a photo is re-encoded on the way in: shrunk, JPEG, and stripped of its metadata
+ *   - on Vercel the encoder function does that. From Sep to Dec 2026 this code loaded `sharp`
+ *     itself, where a deploy has none, and every photo was dropped without a word
  *   - an upload stores photos unattached; a save claims them, and only its owner's
  *   - a forged or reused id cannot move a photo between captures or between people
  *   - the history pages newest-first with no repeats or gaps, even across rows that share
@@ -29,7 +31,6 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { captureJobs, capturePhotos, contacts, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
 import {
-  CAPTURE_PHOTO_MAX_EDGE,
   attachCapturePhotos,
   discardCapturePhotos,
   encodeCapturePhoto,
@@ -38,6 +39,9 @@ import {
   purgeCapturePhotosForUser,
   storeCapturePhotos,
 } from "../src/lib/capture-photos";
+import { CAPTURE_REQUEST_FILE_BYTES, PLATFORM_REQUEST_BODY_MAX_BYTES } from "../src/lib/capture-limits";
+import { AVATAR_ENCODE_MAX_INPUT_BYTES, CAPTURE_PHOTO_MAX_EDGE } from "../src/lib/avatar-encode";
+import { ENCODER_SECRET, ON_VERCEL, reportsFrom, setSharp, withEncoderStub, withEnv, type EncoderStub } from "./smoke/image-encoder";
 import { captureMethodFor, isCaptureBatchFor, listCaptureHistoryFor } from "../src/lib/capture-history";
 import { deleteNoteBatchForUser, saveNoteBatch } from "../src/lib/note-batch-save";
 import {
@@ -80,7 +84,10 @@ async function fixturePhotoBase64() {
   const buf = await sharp({
     create: { width: 3200, height: 1200, channels: 3, background: { r: 200, g: 180, b: 90 } },
   })
-    .withExif({ IFD0: { Copyright: "smoke fixture", Artist: "a phone with GPS on" } })
+    .withExif({
+      IFD0: { Copyright: "smoke fixture", Artist: "a phone with GPS on" },
+      IFD3: { GPSLatitudeRef: "N", GPSLatitude: "35/1 54/1 0/1", GPSLongitudeRef: "W", GPSLongitude: "79/1 3/1 0/1" },
+    })
     .jpeg()
     .toBuffer();
   return buf.toString("base64");
@@ -183,11 +190,89 @@ function pureChecks() {
   check("long notes cut on a word boundary with an ellipsis", long.endsWith("…") && long.length <= 41 && !long.includes("wor…"), long);
 }
 
+/**
+ * Storing photos the way a deployed function does: no `sharp` of its own, the encoder over HTTP.
+ * Runs first, because `sharp` cannot be made to go missing once the encoder has loaded it.
+ */
+async function onVercel(photo: string) {
+  const db = await getDb();
+  const upload = (...names: string[]) => names.map((filename) => ({ filename, base64: photo }));
+  const junk = { filename: "broken.heic", base64: Buffer.from("garbage").toString("base64") };
+  const rowCount = async () =>
+    (await db.select({ id: capturePhotos.id }).from(capturePhotos).where(eq(capturePhotos.userId, USER))).length;
+  const encodeReports = (reports: string[]) => reports.filter((r) => r.startsWith("[orbit:capture.photo-encode]"));
+  let kept: Awaited<ReturnType<typeof storeCapturePhotos>> = [];
+
+  console.log("\nThe encoder cannot load sharp");
+  setSharp("nowhere");
+  await withEnv(ON_VERCEL, () =>
+    withEncoderStub({ calls: [], mode: "route" }, async () => {
+      const reports = encodeReports(await reportsFrom(async () => {
+        kept = await storeCapturePhotos(USER, upload("a.jpg", "b.jpg"));
+      }));
+      check("nothing is kept, least of all the original with its GPS position", kept.length === 0 && (await rowCount()) === 0);
+      check("  and it is reported once, with how many were lost", reports.length === 1 && /"lost":2/.test(reports[0]!), JSON.stringify(reports));
+    })
+  );
+  const local = encodeReports(await reportsFrom(async () => {
+    kept = await storeCapturePhotos(USER, upload("a.jpg"));
+  }));
+  check("off Vercel a broken sharp is reported too", kept.length === 0 && local.length === 1, JSON.stringify(local));
+
+  console.log("\nOn Vercel, where only the encoder has sharp");
+  setSharp("encoder");
+  await withEnv(ON_VERCEL, async () => {
+    const up: EncoderStub = { calls: [], mode: "route" };
+    await withEncoderStub(up, async () => {
+      const reports = await reportsFrom(async () => {
+        kept = await storeCapturePhotos(USER, [...upload("whiteboard.jpg"), junk, ...upload("card.jpg")]);
+      });
+      check("photos are kept", kept.length === 2, String(kept.length));
+      check("  by asking the encoder, once per photo", up.calls.length === 3 && up.calls.every((c) => c.headers.get("authorization") === `Bearer ${ENCODER_SECRET}`));
+      check("  a photo that cannot be decoded is skipped quietly", reports.length === 0, JSON.stringify(reports));
+      const [row] = await db.select().from(capturePhotos).where(eq(capturePhotos.id, kept[0]!.id));
+      const bytes = Buffer.from(row!.inlineData!, "base64");
+      const meta = await sharp(bytes).metadata();
+      check("  what is stored is a JPEG shrunk to the cap, not cropped", meta.format === "jpeg" && meta.width === CAPTURE_PHOTO_MAX_EDGE && meta.height === 600, `${meta.width}x${meta.height}`);
+      check("  its recorded size is the real one", row!.width === meta.width && row!.height === meta.height, `${row!.width}x${row!.height}`);
+      check("  with no metadata, so no GPS position", !meta.exif && !bytes.includes("Exif"));
+    });
+
+    const flaky: EncoderStub = { calls: [], mode: (call) => (call === 1 ? "500" : "route") };
+    await withEncoderStub(flaky, async () => {
+      const reports = encodeReports(await reportsFrom(async () => {
+        kept = await storeCapturePhotos(USER, upload("lost.jpg", "kept.jpg"));
+      }));
+      check("one failed call costs one photo, not the rest", kept.length === 1, String(kept.length));
+      check("  and is reported", reports.length === 1 && /"lost":1/.test(reports[0]!), JSON.stringify(reports));
+    });
+
+    const before = await rowCount();
+    for (const mode of ["network", "html"] as const) {
+      await withEncoderStub({ calls: [], mode }, async () => {
+        const reports = encodeReports(await reportsFrom(async () => {
+          kept = await storeCapturePhotos(USER, upload("a.jpg"));
+        }));
+        check(`encoder ${mode}: not kept, and reported`, kept.length === 0 && reports.length === 1, JSON.stringify(reports));
+      });
+    }
+    check("no failure ever stored a row", (await rowCount()) === before);
+  });
+  setSharp("everywhere");
+  check(
+    "the largest photo an upload can carry fits in the encoder's request too",
+    CAPTURE_REQUEST_FILE_BYTES < PLATFORM_REQUEST_BODY_MAX_BYTES && CAPTURE_REQUEST_FILE_BYTES <= AVATAR_ENCODE_MAX_INPUT_BYTES
+  );
+  await purgeCapturePhotosForUser(USER);
+}
+
 async function main() {
   pureChecks();
   await reset();
   const db = await getDb();
   const photo = await fixturePhotoBase64();
+  check("the fixture photo carries metadata to strip", Boolean((await sharp(Buffer.from(photo, "base64")).metadata()).exif));
+  await onVercel(photo);
 
   console.log("\nEncoding");
   const encoded = await encodeCapturePhoto(Buffer.from(photo, "base64"));
