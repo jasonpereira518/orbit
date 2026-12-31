@@ -160,7 +160,7 @@ export function CaptureView({
             </div>
           ) : null}
 
-          <p className="mt-3 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
+          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
             <Zap size={10} className="shrink-0" />
             <span className="truncate">{provenanceLine}</span>
           </p>
@@ -233,7 +233,7 @@ export function CaptureView({
       </div>
 
       {error ? (
-        <div className="border-t border-[var(--border)] bg-[var(--accent)] px-3 py-2">
+        <div className="border-t border-[var(--border)] bg-[var(--accent)] px-4 py-2">
           <p className="flex items-center gap-1.5 text-[11px] text-[var(--foreground)]">
             {duplicates ? (
               <UserCheck size={11} className="shrink-0 text-[var(--muted-foreground)]" />
@@ -266,7 +266,7 @@ export function CaptureView({
         </div>
       ) : null}
 
-      <div className="border-t border-[var(--border)] p-2.5">
+      <div className="border-t border-[var(--border)] px-4 py-2.5">
         <Button
           size="lg"
           onClick={() => void save(false)}

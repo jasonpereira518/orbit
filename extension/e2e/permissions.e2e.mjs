@@ -129,7 +129,8 @@ try {
   await chrome.openTab("L", `${SITE_ONE}/late`);
   await chrome.activate("L");
   await chrome.clickAction("L");
-  r = await chrome.waitForPanel((t) => t.includes("This page"));
+  // Signed out, "Sign in once" is said only of a page that was read, and "if you know" only of a name on it.
+  r = await chrome.waitForPanel((t) => t.includes("Sign in once") && !t.includes("if you know"));
   check("the click reads what is there so far", r.ok, r.text);
   finishLoading();
   r = await chrome.waitForPanel((t) => t.includes("Dana Moss"));

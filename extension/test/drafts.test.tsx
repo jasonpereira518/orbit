@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import type {
   MeResponse,
   ResolveRequest,
@@ -173,7 +173,7 @@ it("someone added while their page finishes loading is not offered again", async
   expect(asked(p, "POST /resolve")).toBe(2); // read again before the save landed
   await land();
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("New to your orbit");
+  expect(p.text()).not.toContain("new to your orbit");
 });
 
 it("nor when the icon is clicked meanwhile", async () => {
@@ -181,7 +181,7 @@ it("nor when the icon is clicked meanwhile", async () => {
   await p.clickIcon();
   await land();
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("New to your orbit");
+  expect(p.text()).not.toContain("new to your orbit");
 });
 
 it("nor when that click's older answer arrives last", async () => {
@@ -191,7 +191,7 @@ it("nor when that click's older answer arrives last", async () => {
   await land();
   await older();
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("New to your orbit");
+  expect(p.text()).not.toContain("new to your orbit");
 });
 
 it("but a form read again meanwhile and typed in stays", async () => {
@@ -238,10 +238,10 @@ it("a follow-up saved while the page is read again still shows", async () => {
   });
   await p.click("Snooze");
   await p.clickIcon();
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
   await act(async () => landed());
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("saving someone new and then moving shows no warning", async () => {
@@ -405,7 +405,7 @@ it("so does one that goes straight to another account, until the note is dealt w
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
   api["POST /resolve"] = offline;
   await p.click("Cancel");
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
@@ -436,9 +436,9 @@ it("nor that it is offline, when it was before", async () => {
 it("the signed-out screen waits until the note is dealt with", async () => {
   const p = await typing();
   await p.setSignedIn(false);
-  expect(p.text()).not.toContain("Orbit isn't signed in");
+  expect(p.text()).not.toContain("Sign in to use Orbit here");
   await p.click("Cancel");
-  expect(p.text()).toContain("Orbit isn't signed in");
+  expect(p.text()).toContain("Sign in to use Orbit here");
 });
 
 it("a held note can be saved after signing in again, and the panel still moves on", async () => {
@@ -569,7 +569,7 @@ const failing = (api: TestApi) => {
 
 const expectAmara = (p: TestPanel) => {
   expect(p.text()).toContain(SUMMARY);
-  expect(p.text()).not.toContain("Might be someone you know");
+  expect(p.text()).not.toContain("Is this someone you know?");
   expect(p.text()).not.toContain("to your orbit"); // "New to", or a live "Add Amara to"
 };
 const expectBen = (p: TestPanel) => {
@@ -644,10 +644,10 @@ it("a reminder finished on someone shown that way stays gone", async () => {
   });
   api["POST /resolve"] = offline;
   await land();
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
   await p.click("Done");
   expect(p.text()).toContain("Marked done");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("clicking the icon while they are looked up shows them too, even if Orbit is then out of reach", async () => {
@@ -700,7 +700,7 @@ it("a different person at the same address is looked up afresh", async () => {
   api["POST /resolve"] = offline;
   await p.moveTo(AMARA);
   await p.clickIcon();
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain("Ben");
 });
 
@@ -809,10 +809,10 @@ it("a save that lands after signing out leaves no one behind for the next accoun
   };
   await p.setSignedIn(false);
   await land();
-  expect(p.text()).toContain("Orbit isn't signed in");
+  expect(p.text()).toContain("Sign in to use Orbit here");
   api["POST /resolve"] = offline;
   await p.setSignedIn(true);
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain(SUMMARY);
   expect(named(p)).not.toContain(AMARA_ID);
 });
@@ -866,7 +866,7 @@ it("but what was typed and is now saved no longer holds their own view up", asyn
   expect(p.field(HOW_MET).value).toBe("Met at a conference");
   await release();
   expect(p.text()).not.toContain("Met at a conference");
-  expect(p.text()).toContain("Might be someone you know"); // all this server ever says of a name
+  expect(p.text()).toContain("Is this someone you know?"); // all this server ever says of a name
   expectNothingOfAmaras(p);
 });
 
@@ -912,7 +912,7 @@ it("or over the person just added, when the same account signs in again", async 
   };
   await p.setSignedIn(false);
   await release();
-  expect(p.text()).toContain("Orbit isn't signed in");
+  expect(p.text()).toContain("Sign in to use Orbit here");
   api["POST /resolve"] = back;
   await p.setSignedIn(true);
   expect(p.button(ADD_AS_NEW).disabled).toBe(false);
@@ -945,7 +945,7 @@ it("a note that outlives an account leaves the seal open for the next one", asyn
     expect(p.text()).toContain("Amara Osei"); // the page is read, and the lookup is on its way
     expect(sealed()).toBe(false);
     await fail();
-    expect(p.text()).toContain("You're offline.");
+    expect(p.text()).toContain("You're offline");
     expect(sealed()).toBe(false);
   }
 });
@@ -958,7 +958,7 @@ it("a seal is open again for the next account, and once the person is no longer 
     api["POST /resolve"] = beforeAdding()["POST /resolve"]; // it knows no Amara
     for (const user of way) await p.signInAs(user);
     if (way.length === 0) await p.click("Refresh");
-    expect(p.text()).toContain("New to your orbit");
+    expect(p.text()).toContain("Amara is new to your orbit");
     expect(sealed()).toBe(false);
   }
 });
@@ -979,7 +979,7 @@ const typedAgain = async (server = nameOnly) => {
 const expectHeld = (p: TestPanel) => {
   expect(p.field(HOW_MET).value).toBe("Met at a conference");
   expect(p.text()).toContain(ALREADY_ADDED);
-  expect(p.text()).not.toContain("New to your orbit");
+  expect(p.text()).not.toContain("new to your orbit");
   expect(p.button("Add Amara to your orbit").disabled).toBe(true);
   expect(sealed()).toBe(false);
 };
@@ -1057,7 +1057,7 @@ it("nor is anything of it left for someone else who signs in", async () => {
   await p.moveTo(BEN);
   await p.click("Discard");
   await p.moveTo(AMARA);
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain(SUMMARY);
 });
 
@@ -1077,7 +1077,6 @@ it("a note on the person themselves is not a form to warn about", async () => {
 
   // Nor later on, when they are removed in Orbit and can be added again.
   api["POST /resolve"] = beforeAdding()["POST /resolve"];
-  await act(async () => void (await vi.advanceTimersByTimeAsync(2000))); // "Note added" covers the button
   await p.click("Refresh");
   expect(p.button("Add Amara to your orbit").disabled).toBe(false);
   expect(p.text()).not.toContain("isn't saved yet");
@@ -1101,5 +1100,5 @@ it("discarding never shows the guess again on the way", async () => {
   await land();
   p.browser.activeTab = () => new Promise(() => {}); // Chrome hasn't said which tab this is yet
   await p.click("Discard");
-  expect(p.text()).not.toContain("Might be someone you know");
+  expect(p.text()).not.toContain("Is this someone you know?");
 });

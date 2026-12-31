@@ -16,7 +16,7 @@ import type { MeResponse } from "@contract";
 import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { SiteAccessList } from "../components/SiteAccess";
-import { Avatar, Button, Meta, Section } from "../components/ui";
+import { Avatar, Button, Headline, Meta, Section } from "../components/ui";
 
 export function SettingsView({
   me,
@@ -48,19 +48,20 @@ export function SettingsView({
 
   return (
     <section aria-label="Settings" className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-[34px] shrink-0 items-center gap-2 border-b border-[var(--border)] px-3">
+      <div className="shrink-0 px-2.5 pt-2">
         <button
           autoFocus
           onClick={onClose}
-          className="inline-flex items-center gap-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+          className="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:outline-2 focus-visible:outline-[var(--ring)]"
         >
           <ArrowLeft size={12} />
           Back
         </button>
       </div>
 
-      {/* The section labels are 10px elsewhere. */}
-      <div className="scroll-area flex-1 [&_h2]:text-[11px]">
+      <Headline>Settings</Headline>
+
+      <div className="scroll-area flex-1">
         <Section title="Account" hairline={false}>
           {me ? (
             <>

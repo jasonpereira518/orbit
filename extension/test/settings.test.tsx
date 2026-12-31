@@ -349,7 +349,7 @@ it("nor is one the server refuses called signed in, and the note stays", async (
   expect(seen()).toContain("Not signed in");
   await p.click("Back");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  expect(seen()).not.toContain("Orbit isn't signed in");
+  expect(seen()).not.toContain("Sign in to use Orbit here");
 });
 
 it("nor does the scan card go by the last one's setting", async () => {

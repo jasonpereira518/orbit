@@ -113,13 +113,13 @@ it("Done says so where the person is, and Undo takes it back", async () => {
   await p.click("Done");
   expect(p.text()).toContain("Marked done");
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   await p.click("Undo");
   expect(sent(p, "POST /reminders").at(-1)?.body).toEqual({
     action: "reopen",
     completion: { ...COMPLETION, reminderId: "reminder-0" },
   });
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
   expect(() => p.button("Undo")).toThrow();
 });
 
@@ -128,7 +128,7 @@ it("the person stays up while they are read again after Done, without what was j
   const answer = p.hold("POST /resolve");
   await p.click("Done");
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   expect(p.button("Undo").disabled).toBe(false);
   await answer();
   expect(p.button("Undo").disabled).toBe(false);
@@ -152,12 +152,12 @@ it("a re-read from before Done never brings the reminder back, nor takes the Und
   const older = p.hold("POST /resolve");
   await p.click("Refresh");
   await p.click("Done");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   await older();
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   expect(p.button("Undo").disabled).toBe(false);
   await pass(10_000);
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   expect(noteBox(p).value).toBe("Owes me the RFC");
 });
 
@@ -170,9 +170,9 @@ it("the page finishing while it is marked done loses neither", async () => {
   await answer();
   await read();
   expect(p.text()).toContain("Marked done");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   await p.click("Undo");
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
 });
 
 const offline = () => {
@@ -186,7 +186,7 @@ it("what was marked done stays gone when they can't be read again", async () => 
   await p.click("Done");
   await pass(10_000);
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("and Undo still shows it again", async () => {
@@ -195,7 +195,7 @@ it("and Undo still shows it again", async () => {
   api["POST /resolve"] = offline;
   await p.click("Done");
   await p.click("Undo");
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
 });
 
 it("nor does a read asked for before Done bring it back by arriving last", async () => {
@@ -210,7 +210,7 @@ it("nor does a read asked for before Done bring it back by arriving last", async
   await older();
   await pass(10_000);
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("the read that follows a Done counts as asked for after it", async () => {
@@ -218,7 +218,7 @@ it("the read that follows a Done counts as asked for after it", async () => {
   const p = await mountPanel({ tab: AMARA, api });
   await p.click("Done");
   expect(sent(p, "POST /resolve")).toHaveLength(2);
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
 });
 
 it("one reopened in the app since shows again once they are read again", async () => {
@@ -227,9 +227,9 @@ it("one reopened in the app since shows again once they are read again", async (
   await p.click("Done");
   api["POST /reminders"]({ action: "reopen", completion: { ...COMPLETION, reminderId: "reminder-0" } });
   await pass(10_000);
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   await p.click("Refresh");
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
 });
 
 it.each([
@@ -268,13 +268,13 @@ const fromHome = async () => {
 it("Done on Home that lands beside that person reads them again", async () => {
   const { p, answer } = await fromHome();
   await p.moveTo(AMARA);
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
   const before = sent(p, "POST /resolve").length;
   await answer();
   expect(sent(p, "POST /resolve")).toHaveLength(before + 1);
   expect(p.text()).not.toContain("Marked done"); // that was said about a row on Home
   await pass(10_000);
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("and so does an Undo", async () => {
@@ -282,9 +282,9 @@ it("and so does an Undo", async () => {
   await answer();
   await p.click("Undo");
   await p.moveTo(AMARA);
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
   await answer();
-  expect(p.text()).toContain("Follow-up was due");
+  expect(p.text()).toContain("You were due to follow up");
 });
 
 it("a plan that changed meanwhile is told so in the server's words", async () => {
@@ -310,7 +310,7 @@ it.each([
   await answer();
   expect(p.text()).toContain(message);
   expect(p.text()).toContain("Amara rebuilds billing systems.");
-  expect(p.text()).not.toContain("Follow-up was due");
+  expect(p.text()).not.toContain("You were due to follow up");
 });
 
 it("if the person was removed too, a note about them stays until it is dealt with", async () => {
@@ -322,7 +322,7 @@ it("if the person was removed too, a note about them stays until it is dealt wit
   await p.click("Snooze");
   expect(noteBox(p).value).toBe("Owes me the RFC");
   await p.click("Cancel");
-  expect(p.text()).toContain("New to your orbit");
+  expect(p.text()).toContain("Amara is new to your orbit");
 });
 
 it.each(["Note", "Follow up"])('a note hidden by "%s" is shown while it holds the panel', async (toggle) => {
@@ -352,7 +352,7 @@ it("and while it keeps them up after they were removed in Orbit, saying so", asy
   expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
   expect(noteBox(p).value).toBe("Owes me the RFC");
   await p.click("Discard");
-  expect(p.text()).toContain("New to your orbit");
+  expect(p.text()).toContain("Amara is new to your orbit");
   expect(p.text()).not.toContain("Changed in Orbit");
 });
 

@@ -31,13 +31,13 @@ export function CandidateRow({
         </p>
       </div>
       {/* Same swap-on-hover language as RecordRow's Provenance dot. */}
-      <span className="relative flex h-[11px] w-[70px] shrink-0 items-center justify-end">
+      <span className="relative flex h-[11px] w-[80px] shrink-0 items-center justify-end">
         <span
           aria-hidden
           className="absolute right-0 h-2 w-2 rounded-full opacity-100 transition-opacity group-hover:opacity-0"
           style={{ background: strong ? "var(--primary)" : "var(--border)" }}
         />
-        <span className="absolute right-0 truncate text-[10px] text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover:opacity-100">
+        <span className="absolute right-0 truncate text-[11px]text-[var(--muted-foreground)] opacity-0 transition-opacity group-hover:opacity-100">
           {strong ? "strong match" : "possible match"}
         </span>
       </span>
@@ -51,22 +51,23 @@ export function CandidateRow({
  * is how a wrong LinkedIn URL ends up welded to the wrong contact.
  */
 export function AmbiguousView({
+  name,
   candidates,
   onPick,
   onCreateNew,
 }: {
+  /** Whoever the page is about. */
+  name: string | null;
   candidates: MatchCandidate[];
   onPick: (candidate: MatchCandidate) => void;
   onCreateNew: () => void;
 }) {
   return (
-    <div className="scroll-area flex-1 space-y-3 px-3 py-3">
-      <div>
-        <h2 className="text-[14px] font-medium">Is this someone you know?</h2>
-        <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
-          Orbit found {candidates.length === 1 ? "a possible match" : "a few possible matches"}.
-        </p>
-      </div>
+    <div className="scroll-area flex-1 space-y-3 px-4 pb-3">
+      <p className="text-[12px] text-[var(--muted-foreground)]">
+        Orbit found {candidates.length === 1 ? "a possible match" : "a few possible matches"}
+        {name ? ` for ${name}` : ""}.
+      </p>
 
       <ul className="space-y-2">
         {candidates.map((candidate) => (

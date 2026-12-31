@@ -59,8 +59,8 @@ it("a page about nobody shows what is due, recent people and search", async () =
   expect(p.text()).toContain("Send the deck");
   expect(p.text()).toContain("Chloe Park");
   expect(p.field(SEARCH).value).toBe("");
-  expect(p.text()).toContain("Not about a person");
-  expect(p.text()).not.toContain("New to your orbit");
+  expect(p.text()).toContain("1 thing due today");
+  expect(p.text()).not.toContain("new to your orbit");
   expect(p.text()).not.toContain(HINT);
 });
 
@@ -105,8 +105,7 @@ it("a null due list shows no due section", async () => {
   const locked: HomeResponse = { ...home, dueReminders: null, dueReminderTotal: 0 };
   const p = await mountPanel({ tab: NEWS, api: { ...SERVER, "GET /home": () => locked } });
   expect(p.text()).toContain("Chloe Park");
-  expect(p.text()).not.toContain("Due");
-  expect(p.text()).not.toContain("Nothing due");
+  expect(p.text()).not.toMatch(/due/i);
 });
 
 it("an empty one says nothing is due", async () => {
@@ -433,7 +432,8 @@ it("opened with no connection, it says it couldn't load, never that you're signe
   const p = await mountPanel({ tab: UNCLICKED, api: SERVER, sessionLoaded: false });
   expect(p.text()).toContain("Loading");
   await pass(6000);
-  expect(p.text()).toContain("Couldn't load your reminders. Orbit can't be reached.");
+  expect(p.text()).toContain("Couldn't load your reminders");
+  expect(p.text()).toContain("Orbit can't be reached.");
   for (const wrong of ["Loading", "Nothing due", "Sign in"]) expect(p.text()).not.toContain(wrong);
   await p.type(SEARCH, "ama");
   expect(p.text()).toContain("Couldn't search");

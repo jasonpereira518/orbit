@@ -1,14 +1,14 @@
 /**
- * "A newer build exists" — one band, only when true.
+ * "A newer build exists" — one strip, only when true.
  *
- * It sits below the verdict rather than in it: the verdict is the answer to
- * "do I know this person", and an update notice is never more important than
- * that answer.
+ * A strip rather than the headline, and the last of them: the headline is about
+ * whoever is on screen, and an update is never more important than that.
  */
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpCircle } from "lucide-react";
 import { browser, type UpdateCheck } from "@/lib/browser";
 import { updateOutcomeCopy } from "../state/update-status";
+import { Strip } from "./chassis";
 
 export function UpdateBand({
   unsaved,
@@ -43,21 +43,21 @@ export function UpdateBand({
   const told = outcome && updateOutcomeCopy(outcome).message;
 
   return (
-    <div className="flex min-h-[28px] shrink-0 items-center gap-2 border-b border-[var(--border)] px-3 py-1 text-[11px] leading-snug">
+    <Strip>
       <ArrowUpCircle size={11} className="shrink-0 text-[var(--primary)]" />
-      <span role="status" className="min-w-0 flex-1 text-[var(--muted-foreground)]">
-        {told ?? "A newer Orbit extension is ready"}
+      <span role="status" className="min-w-0 flex-1">
+        {told ??
+          `A newer Orbit extension is ready${unsaved ? ". Save or discard what you typed first." : ""}`}
       </span>
       {told ? null : (
         <button
           onClick={() => void update()}
           disabled={asking || unsaved}
-          title={unsaved ? "Save or discard what you typed first" : undefined}
           className="shrink-0 text-[var(--primary)] hover:underline disabled:opacity-50"
         >
           Update
         </button>
       )}
-    </div>
+    </Strip>
   );
 }

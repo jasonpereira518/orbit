@@ -72,8 +72,18 @@ body {
   to { opacity: 1; transform: none; }
 }
 
+/* The app's own clamp (src/app/theme.css): everything still lands where it was
+ * going, at once. */
 @media (prefers-reduced-motion: reduce) {
-  .reveal-stagger > * { animation: none; }
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
 }
 
 .scroll-area {

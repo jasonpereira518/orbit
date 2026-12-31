@@ -1,11 +1,12 @@
 /**
  * The orbit motif.
  *
- * Small, permanent, load-bearing — never decorative. It appears in exactly two
- * places: the verdict line (always), and the ring closing around the avatar
- * when a contact is created. No orbital backgrounds, no starfields, no
- * rotating anything. The landing page has the constellation set-piece; the
- * panel is the working tool and must not cosplay the marketing site.
+ * It appears in three places: the band's night sky, where the photo sits at the
+ * centre of its rings (SkyBand.tsx); the small mark beside the tier's name,
+ * under the headline; and the gold ring closing around the photo when a contact
+ * is created. The sky is one still drawing. Nothing in it moves, and there are
+ * no orbits anywhere below the band: the landing page has the constellation
+ * set-piece, and the panel is the working tool.
  *
  * Tier colours are taken from the app's
  * src/components/dashboard/closeness-tier-badge.tsx — emerald / sky / amber.
@@ -16,19 +17,11 @@
  * an imperfect scale. Consistency wins.
  */
 import type { ClosenessTier } from "@contract";
-import { cn } from "@/lib/cn";
 
 const TIER_LABEL: Record<ClosenessTier, string> = {
   inner: "Inner orbit",
   mid: "Mid orbit",
   outer: "Outer orbit",
-};
-
-/** Matches closeness-tier-badge.tsx exactly. */
-const TIER_PILL: Record<ClosenessTier, string> = {
-  inner: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  mid: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  outer: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
 };
 
 const TIER_STROKE: Record<ClosenessTier, string> = {
@@ -47,15 +40,7 @@ const RADII = [2.5, 5, 7.5];
  * that ring's circumference. The dot is the whole metaphor: a body in orbit,
  * not merely a highlighted circle. It costs twelve characters of SVG.
  */
-export function OrbitGlyph({
-  tier,
-  size = 18,
-  className,
-}: {
-  tier: ClosenessTier;
-  size?: number;
-  className?: string;
-}) {
+function OrbitGlyph({ tier }: { tier: ClosenessTier }) {
   const active = TIER_RING[tier];
   const r = RADII[active];
   // 45°, so the dot never collides with the label sitting to the right.
@@ -63,14 +48,7 @@ export function OrbitGlyph({
   const cy = 9 + r * Math.sin(-Math.PI / 4);
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 18 18"
-      className={cn("shrink-0", className)}
-      role="img"
-      aria-label={TIER_LABEL[tier]}
-    >
+    <svg width="16" height="16" viewBox="0 0 18 18" className="shrink-0" aria-hidden>
       {RADII.map((radius, i) => (
         <circle
           key={radius}
@@ -87,21 +65,11 @@ export function OrbitGlyph({
   );
 }
 
-export function TierPill({
-  tier,
-  className,
-}: {
-  tier: ClosenessTier;
-  className?: string;
-}) {
+/** The mark and its name, under the headline. */
+export function Tier({ tier }: { tier: ClosenessTier }) {
   return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.08em]",
-        TIER_PILL[tier],
-        className
-      )}
-    >
+    <span className="flex items-center gap-1.5 text-[12px] text-[var(--muted-foreground)]">
+      <OrbitGlyph tier={tier} />
       {TIER_LABEL[tier]}
     </span>
   );
@@ -111,17 +79,10 @@ export function TierPill({
  * The Seal: a ring drawing clockwise around the avatar as a contact is created.
  *
  * The panel's one hero animation, which is exactly why it lands. `drawn`
- * toggles the stroke offset; reversing it un-draws on a failed save.
+ * toggles the stroke offset; reversing it un-draws on a failed save. It closes
+ * over the dashed ring of someone new, and is the gold one they have from then on.
  */
-export function SealRing({
-  size,
-  drawn,
-  tier = "outer",
-}: {
-  size: number;
-  drawn: boolean;
-  tier?: ClosenessTier;
-}) {
+export function SealRing({ size, drawn }: { size: number; drawn: boolean }) {
   const r = size / 2 - 1;
   const circumference = 2 * Math.PI * r;
   return (
@@ -137,8 +98,8 @@ export function SealRing({
         cy={size / 2}
         r={r}
         fill="none"
-        stroke={TIER_STROKE[tier]}
-        strokeWidth="1.5"
+        stroke="var(--gold)"
+        strokeWidth="2"
         strokeLinecap="round"
         strokeDasharray={circumference}
         strokeDashoffset={drawn ? 0 : circumference}

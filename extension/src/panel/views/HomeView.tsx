@@ -3,11 +3,12 @@
  *
  * It replaces three dead ends: the unclicked-tab hint, "Orbit can't read this
  * page", and "Nothing to add here". Each said what the panel couldn't do and
- * stopped. Home says the same thing in one line and then is useful anyway,
- * because the panel's job is the user's network, not only the open tab:
+ * stopped. Home says the same thing in one line and is useful first, because
+ * the panel's job is the user's network, not only the open tab:
  *
+ *   due      what you owe people today, by the reminders page's own rule:
+ *            how many is the headline, and which ones are right under it
  *   hint     why this tab isn't being read, when that's the case
- *   due      what you owe people today, by the reminders page's own rule
  *   find     anyone: search, or the people you touched lately
  *   note     pick someone, jot what happened, done, from any page
  *
@@ -15,21 +16,29 @@
  * know. Bands, not cards, per the rules in components/ui.tsx.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, MousePointerClick, Search } from "lucide-react";
+import { MousePointerClick, Search } from "lucide-react";
 import type { ContactSearchResult, HomeResponse } from "@contract";
 import type { Asked, OrbitApi } from "@/lib/api";
 import { browser } from "@/lib/browser";
 import { cn } from "@/lib/cn";
 import { APP_URL } from "@/lib/env";
-import { shortAgo } from "@/lib/format";
-import { Avatar, Button, Meta, MicroLabel, Section } from "../components/ui";
+import { firstName, shortAgo } from "@/lib/format";
+import { StatusLine } from "../components/chassis";
+import {
+  Avatar,
+  Button,
+  Headline,
+  HeadlineSkeleton,
+  Meta,
+  MicroLabel,
+  Section,
+} from "../components/ui";
+import { homeHeadline, SIGN_IN } from "../state/headline";
 import type { HomeReason } from "../state/route";
-import type { Done } from "../state/useDone";
+import type { Done, Said } from "../state/useDone";
 
 /** How old Home's list may be before coming back to it loads it again. */
 const STALE_MS = 5 * 60_000;
-
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 
 function PersonRow({
   person,
@@ -83,7 +92,7 @@ function Hint({
 
   if (reason === "unreadable") {
     return (
-      <Section hairline={false}>
+      <Section>
         <p className="text-[13px] font-medium leading-snug">
           {lostAccess ? "This page reloaded" : "Orbit can't read this page"}
         </p>
@@ -97,7 +106,7 @@ function Hint({
   }
 
   return (
-    <Section hairline={false}>
+    <Section>
       <div className="flex items-start gap-2">
         <MousePointerClick size={15} className="mt-0.5 shrink-0 text-[var(--muted-foreground)]" />
         <div>
@@ -157,7 +166,7 @@ export function HomeView({
   const [selected, setSelected] = useState<ContactSearchResult | null>(null);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [flash, setFlash] = useState<string | null>(null);
+  const [flash, setFlash] = useState<Said | null>(null);
 
   // An unsaved note about someone holds the panel where it is, exactly as it
   // does on a contact: navigating must not silently drop it.
@@ -250,11 +259,11 @@ export function HomeView({
     setSaving(true);
     try {
       await api.logInteraction({ contactId: selected.id, rawNotes: note.trim() });
-      setFlash(`Note added for ${firstName(selected.fullName)}`);
+      setFlash({ text: `Note added for ${firstName(selected.fullName)}`, worked: true });
       closeNote();
       void loadHome();
     } catch {
-      setFlash("Couldn't save that");
+      setFlash({ text: "Couldn't save that", worked: false });
     } finally {
       setSaving(false);
     }
@@ -263,43 +272,53 @@ export function HomeView({
   const hint = (
     <Hint reason={reason} detail={detail} lostAccess={lostAccess} onOpenSettings={onOpenSettings} />
   );
-  // The first band under the panel's own rule needs no line of its own.
-  const underHint = reason !== "no-person";
 
   // A session that ends mid-note leaves the note up, to be copied or cancelled.
   if (userId === null && !unsaved) {
     return (
-      <div className="scroll-area flex-1">
-        {hint}
-        <Section title="Your orbit" hairline={underHint}>
-          <Meta className="mb-2 max-w-[38ch]">
-            Sign in to see what&apos;s due and find anyone in your orbit from here.
-          </Meta>
-          <Button size="sm" onClick={onSignIn}>
-            Sign in to Orbit
-          </Button>
-        </Section>
-      </div>
+      <>
+        <Headline>{SIGN_IN}</Headline>
+        <div className="scroll-area flex-1">
+          <Section hairline={false} className="!pt-0">
+            <Meta className="mb-2.5 max-w-[38ch]">
+              Sign in to see what&apos;s due and find anyone in your orbit from here.
+            </Meta>
+            <Button onClick={onSignIn}>Sign in to Orbit</Button>
+          </Section>
+          {hint}
+        </div>
+      </>
     );
   }
 
   const loaded = typeof home === "string" ? null : home;
   // Null once loaded: the plan has no Reminders, so there is nothing to say about them.
-  const showDue = userId !== null && loaded?.dueReminders !== null;
-  const due = loaded?.dueReminders?.filter((r) => !done.finishedSince(r.id, loaded.askedAt)) ?? [];
+  const failed = (home === "failed" || unreachable) && loaded?.dueReminders !== null;
+  const listed = loaded?.dueReminders ?? [];
+  const due = listed.filter((r) => !done.finishedSince(r.id, loaded!.askedAt));
+  const moreDue = loaded !== null && loaded.dueReminderTotal > listed.length;
   const people = isSearch ? (search?.results ?? []) : (loaded?.recentContacts ?? []);
-  const message = flash ?? done.message;
 
   return (
     <>
+      {userId === null ? (
+        <Headline>{SIGN_IN}</Headline>
+      ) : loaded || failed ? (
+        <Headline>
+          {homeHeadline({
+            total: loaded?.dueReminders ? loaded.dueReminderTotal - (listed.length - due.length) : null,
+            failed,
+          })}
+        </Headline>
+      ) : (
+        <HeadlineSkeleton />
+      )}
       <div className="scroll-area flex-1">
-        {hint}
-
-        {showDue ? (
-          <Section title="Due" hairline={underHint}>
-            {home === "failed" || unreachable ? (
+        {userId !== null && (failed || !loaded || due.length > 0 || moreDue) ? (
+          <Section hairline={false} className="!pt-0">
+            {failed ? (
               <Meta>
-                Couldn&apos;t load your reminders. {unreachable ? "Orbit can't be reached. " : null}
+                {unreachable ? "Orbit can't be reached. " : null}
                 <button
                   onClick={() => {
                     if (onReconnect) return onReconnect();
@@ -313,8 +332,6 @@ export function HomeView({
               </Meta>
             ) : !loaded ? (
               <Meta>Loading…</Meta>
-            ) : due.length === 0 ? (
-              <Meta>Nothing due today.</Meta>
             ) : (
               <>
                 {due.map((reminder) => (
@@ -348,7 +365,7 @@ export function HomeView({
                     </button>
                   </div>
                 ))}
-                {loaded.dueReminderTotal > (loaded.dueReminders?.length ?? 0) ? (
+                {moreDue ? (
                   <button
                     onClick={() => browser().openTab(`${APP_URL}/reminders`)}
                     className="mt-1 text-[11px] text-[var(--primary)] hover:underline"
@@ -361,7 +378,9 @@ export function HomeView({
           </Section>
         ) : null}
 
-        <Section hairline={underHint || showDue}>
+        {hint}
+
+        <Section>
           <label className="flex items-center gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--card)] px-2 py-1.5 focus-within:border-[var(--ring)]">
             <Search size={13} className="shrink-0 text-[var(--muted-foreground)]" />
             <input
@@ -391,7 +410,7 @@ export function HomeView({
                   </button>
                 </Meta>
               ) : null}
-              <div className="space-y-0.5">
+              <div className="-mx-2 space-y-0.5">
                 {people.map((person) => (
                   <PersonRow
                     key={person.id}
@@ -408,8 +427,10 @@ export function HomeView({
         </Section>
       </div>
 
+      <StatusLine said={flash ?? done.said} undo={flash ? null : done.undo} />
+
       {selected ? (
-        <div className="shrink-0 border-t border-[var(--border)] px-3 py-2.5">
+        <div className="shrink-0 border-t border-[var(--border)] px-4 py-2.5">
           <div className="mb-1.5 flex items-baseline justify-between gap-2">
             <MicroLabel>Note about {firstName(selected.fullName)}</MicroLabel>
             <button
@@ -441,24 +462,6 @@ export function HomeView({
               Save note
             </Button>
           </div>
-        </div>
-      ) : null}
-
-      {message ? (
-        <div
-          role="status"
-          className="flex shrink-0 items-center justify-center gap-1.5 border-t border-[var(--border)] px-3 py-3 text-[12px] text-[var(--primary)]"
-        >
-          <Check size={13} className="shrink-0" />
-          {message}
-          {!flash && done.undo ? (
-            <button
-              onClick={done.undo}
-              className="ml-2 text-[var(--muted-foreground)] underline-offset-2 hover:text-[var(--foreground)] hover:underline"
-            >
-              Undo
-            </button>
-          ) : null}
         </div>
       ) : null}
     </>

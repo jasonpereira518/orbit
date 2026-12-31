@@ -192,19 +192,6 @@ export function pageSubtitle(page: PageContext): string | null {
   return title ?? company ?? null;
 }
 
-const SITE_LABELS: Record<PageContext["site"], string> = {
-  linkedin: "LinkedIn",
-  x: "X",
-  gmail: "Gmail",
-  luma: "Luma",
-  partiful: "Partiful",
-  generic: "Web",
-};
-
-export function siteLabel(page: PageContext): string {
-  return SITE_LABELS[page.site];
-}
-
 /** True when the page isn't about a specific person we can act on. */
 export function isPersonPage(page: PageContext): boolean {
   return page.kind === "person" || page.kind === "thread" || page.kind === "post";

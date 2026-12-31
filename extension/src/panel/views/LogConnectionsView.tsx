@@ -114,7 +114,7 @@ export function LogConnectionsView({ page, api }: { page: PageContext; api: Orbi
   return (
     <div className="scroll-area flex-1">
       <SyncPhotosCard api={api} />
-      <div className="space-y-3 px-3 py-3">
+      <div className="space-y-3 px-4 py-3">
       <div>
         <MicroLabel>Log at an event</MicroLabel>
         <p className="mt-1 text-[14px] font-medium leading-snug">Who did you meet?</p>

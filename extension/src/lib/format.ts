@@ -1,13 +1,18 @@
+/** Counted in the reader's own days, so last night is a day ago even this morning. Null for no date. */
+function daysSince(iso: string | null, now: number): number | null {
+  if (!iso) return null;
+  const midnight = (time: string | number) => new Date(time).setHours(0, 0, 0, 0);
+  const days = Math.round((midnight(now) - midnight(iso)) / 86_400_000);
+  return Number.isNaN(days) ? null : days;
+}
+
 /** Human, never ISO — "6 weeks ago" reads like a person, "2026-03-04" doesn't. */
 export function relativeTime(iso: string | null): string | null {
-  if (!iso) return null;
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return null;
-  const days = Math.round((Date.now() - then) / 86_400_000);
+  const days = daysSince(iso, Date.now());
+  if (days === null) return null;
 
   if (days < 0) {
     const ahead = Math.abs(days);
-    if (ahead === 0) return "today";
     if (ahead === 1) return "tomorrow";
     if (ahead < 14) return `in ${ahead} days`;
     if (ahead < 60) return `in ${Math.round(ahead / 7)} weeks`;
@@ -21,21 +26,19 @@ export function relativeTime(iso: string | null): string | null {
   return "over a year ago";
 }
 
-/**
- * `relativeTime`, short enough for a narrow column: "5 mo", "3 wk", "2 d". Counted in the
- * reader's own days, so last night is "1 d" even this morning.
- */
+/** `relativeTime`, short enough for a narrow column: "5 mo", "3 wk", "2 d". */
 export function shortAgo(iso: string | null, now = Date.now()): string | null {
-  if (!iso) return null;
-  const midnight = (time: string | number) => new Date(time).setHours(0, 0, 0, 0);
-  const days = Math.round((midnight(now) - midnight(iso)) / 86_400_000);
-  if (Number.isNaN(days)) return null;
+  const days = daysSince(iso, now);
+  if (days === null) return null;
   if (days <= 0) return "today";
   if (days < 14) return `${days} d`;
   if (days < 60) return `${Math.round(days / 7)} wk`;
   if (days < 365) return `${Math.round(days / 30)} mo`;
   return `${Math.floor(days / 365)} yr`;
 }
+
+/** "" for no name. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0];
 
 export function initials(name: string | null | undefined): string {
   const parts = (name ?? "").trim().split(/\s+/).filter(Boolean);

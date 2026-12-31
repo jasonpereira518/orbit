@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, WifiOff } from "lucide-react";
-import type { MatchCandidate } from "@contract";
+import { WifiOff } from "lucide-react";
+import type { ContactSnapshot, MatchCandidate, PageContext } from "@contract";
 import { browser } from "@/lib/browser";
+import { cn } from "@/lib/cn";
 import { APP_URL } from "@/lib/env";
-import { relativeTime } from "@/lib/format";
-import { isConnectionsPage, isPersonPage, isScanPage } from "@/lib/page";
 import {
-  IdentityZone,
-  PanelHeader,
-  VerdictSkeleton,
-  VerdictZone,
-} from "./components/chassis";
-import { OrbitGlyph } from "./components/orbit";
+  isConnectionsPage,
+  isPersonPage,
+  isScanPage,
+  pageDisplayName,
+  pageSubtitle,
+} from "@/lib/page";
+import { Strip } from "./components/chassis";
 import { Notice } from "./components/Notice";
-import { Button, Meta, Skeleton } from "./components/ui";
+import { SkyBand } from "./components/SkyBand";
+import { Button, Headline, HeadlineSkeleton, Meta, Skeleton } from "./components/ui";
 import { UpdateBand } from "./components/UpdateBand";
 import { AmbiguousView } from "./views/AmbiguousView";
 import { CaptureView } from "./views/CaptureView";
@@ -23,17 +24,28 @@ import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
 import { SettingsView } from "./views/SettingsView";
+import { headlineFor } from "./state/headline";
 import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind } from "./state/route";
 import { isOutdated } from "./state/update-status";
 import { useDone } from "./state/useDone";
 import { usePanel } from "./state/usePanel";
 
-const TIER_WORD = {
-  inner: "Inner orbit",
-  mid: "Mid orbit",
-  outer: "Outer orbit",
-} as const;
+/** Who the band shows: what the page says of them, and what Orbit has where it says nothing. */
+function personOn(page: PageContext, contact: ContactSnapshot | null) {
+  const { title, company, photoUrl } = page.identity;
+  // Both from one place: today's title beside an employer they have left would be neither.
+  const role =
+    title?.value || company?.value || !contact
+      ? { title: title?.value, company: company?.value }
+      : contact;
+  return {
+    name: pageDisplayName(page) ?? contact?.fullName ?? null,
+    subtitle: [role.title, role.company].filter(Boolean).join(", ") || pageSubtitle(page),
+    photoUrl: photoUrl?.value ?? contact?.photoUrl ?? null,
+    company: role.company ?? null,
+  };
+}
 
 export function App() {
   const {
@@ -101,7 +113,18 @@ export function App() {
     setSeen({ key, settling: state.settling, resolving: state.resolving });
   }
 
-  const contact = state.resolved?.contact ?? null;
+  const answered = state.resolved?.contact ?? null;
+  const done = useDone(api, answered?.id ?? null, () => {
+    if (answered) void refresh({ inPlace: true });
+  });
+  // What Snooze moves and Done finishes: the one reminder exactly on the overdue date. With none,
+  // or a tie, Snooze leaves the server to pick by the same rule as the app, and Done isn't offered.
+  const onDueDate = answered?.openReminders.filter((r) => r.dueDate === answered.nextFollowUpAt) ?? [];
+  const dueReminderId = onDueDate.length === 1 ? onDueDate[0].id : undefined;
+  // Just marked done, while an answer from before that is still on screen.
+  const justDone =
+    dueReminderId !== undefined && done.finishedSince(dueReminderId, state.resolved?.askedAt ?? 0);
+  const contact = answered && justDone ? { ...answered, isFollowUpOverdue: false } : answered;
   // The seal is for someone in Orbit: an answer that names no one opens it again.
   if (sealed && state.resolved && !contact && !state.settling && !state.resolving) decide({ sealed: false });
   // Offline with prior data for *this same page* (usePanel only keeps
@@ -109,10 +132,6 @@ export function App() {
   // record to show, stale, instead of a dead end.
   const offlineError = state.phase === "error" && state.errorCode === "offline";
   const staleOffline = offlineError && Boolean(state.resolved);
-
-  const done = useDone(api, contact?.id ?? null, () => {
-    if (contact) void refresh({ inPlace: true });
-  });
 
   let pageKind: PageKind = null;
   if (state.page?.roster) pageKind = "roster";
@@ -140,90 +159,33 @@ export function App() {
     followPending();
   };
 
-  const verdict = () => {
-    // Once a draft exists the panel is bound to the draft, not to the tab —
-    // so navigating away asks rather than discarding what was typed.
-    if (alreadyAdded || state.pendingUrl || state.changedInOrbit) {
-      return (
-        <VerdictZone tone="accent">
-          <span className="flex-1 truncate">
-            {alreadyAdded ? "Already added to Orbit" : state.pendingUrl ? "You've moved on" : "Changed in Orbit"}{" "}
-            — this isn&apos;t saved yet
-          </span>
-          <button
-            onClick={discard}
-            className="shrink-0 text-[var(--primary)] hover:underline"
-          >
-            Discard
-          </button>
-        </VerdictZone>
-      );
-    }
-    if (state.phase === "signed-out") {
-      return <VerdictZone tone="accent">Not signed in</VerdictZone>;
-    }
-    if (state.phase === "needs-permission") {
-      return <VerdictZone tone="accent">Not read yet — click the icon</VerdictZone>;
-    }
-    if (state.phase === "unsupported") {
-      return <VerdictZone>Can&apos;t read this page</VerdictZone>;
-    }
-    if (state.phase === "error") {
-      return (
-        <VerdictZone tone="accent">
-          {offlineError ? <WifiOff size={11} /> : <CircleAlert size={11} />}
-          <span className="flex-1 truncate">
-            {offlineError
-              ? "Offline — showing what Orbit had"
-              : "Orbit couldn't check this one"}
-          </span>
-          {/* Only render a retry here when it's the sole one on screen — the
-              true-failure Notice below carries its own "Try again" button. */}
-          {staleOffline ? (
-            <button
-              onClick={retry}
-              disabled={retrying}
-              className="shrink-0 text-[var(--primary)] hover:underline disabled:opacity-50"
-            >
-              {retrying ? "Trying again…" : "Try again"}
-            </button>
-          ) : null}
-        </VerdictZone>
-      );
-    }
-    // An event page is about the room, not a person: no contact verdict to give.
-    if (route.name === "roster") return <VerdictZone>Event guest list</VerdictZone>;
-    if (route.name === "connections") return <VerdictZone>Your connections</VerdictZone>;
-    if (route.name === "home") return <VerdictZone>Not about a person</VerdictZone>;
-    if (state.resolving || !state.resolved) return <VerdictSkeleton />;
-
-    if (contact) {
-      const spoke = relativeTime(contact.lastInteractionAt);
-      return (
-        <VerdictZone tone={contact.isFollowUpOverdue ? "alert" : "default"}>
-          <OrbitGlyph tier={contact.closenessTier} size={16} />
-          <span className="flex-1 truncate">
-            {TIER_WORD[contact.closenessTier]}
-            {spoke ? ` · last spoke ${spoke}` : " · never spoken"}
-          </span>
-        </VerdictZone>
-      );
-    }
-    if (state.resolved.status === "ambiguous") {
-      return <VerdictZone tone="accent">Might be someone you know</VerdictZone>;
-    }
-    return <VerdictZone>New to your orbit</VerdictZone>;
-  };
+  const pageName = state.page && pageDisplayName(state.page);
+  const headline = headlineFor({
+    // Something typed keeps the add form up, but whoever was added isn't new any more.
+    route: alreadyAdded ? { name: "known" } : route,
+    contact: alreadyAdded ? (state.added?.resolved.contact ?? null) : contact,
+    pageName,
+    offline: offlineError,
+  });
+  // Beside anything else the band is Orbit's own.
+  const aboutSomeone =
+    route.name === "known" ||
+    route.name === "ambiguous" ||
+    route.name === "new" ||
+    (route.name !== "home" && state.page !== null && (isPersonPage(state.page) || contact !== null));
 
   const body = () => {
+    // These two headlines leave out the name, and it is never only in the band.
     if (route.name === "signed-out") {
       return (
         <Notice
-          title="Orbit isn't signed in"
           body={
-            signInClicked
-              ? undefined
-              : "Sign in once and the extension picks up your session automatically."
+            [
+              pageName && `Then Orbit can tell you if you know ${pageName}.`,
+              !signInClicked && "Sign in once and the extension picks up your session automatically.",
+            ]
+              .filter(Boolean)
+              .join(" ") || undefined
           }
           action={
             signInClicked ? (
@@ -270,9 +232,11 @@ export function App() {
     if (route.name === "error") {
       return (
         <Notice
-          icon={offlineError ? <WifiOff size={18} /> : <CircleAlert size={18} />}
-          title="Orbit is having a moment"
-          body={state.error ?? undefined}
+          body={
+            offlineError
+              ? `Orbit will ${pageName ? `look up ${pageName}` : "catch up"} when you're back.`
+              : [pageName && `${pageName} wasn't looked up.`, state.error].filter(Boolean).join(" ")
+          }
           action={
             <Button variant="outline" onClick={retry} disabled={retrying}>
               {retrying ? "Trying again…" : "Try again"}
@@ -289,7 +253,7 @@ export function App() {
 
     if (route.name === "loading" || !state.resolved || !state.page) {
       return (
-        <div className="flex-1 space-y-2 px-3 py-3">
+        <div className="flex-1 space-y-2 px-4 pb-3">
           <Skeleton className="h-2.5 w-24" />
           <Skeleton className="h-[86px] w-full" />
           <Skeleton className="h-[86px] w-full" />
@@ -302,7 +266,9 @@ export function App() {
         <KnownContactView
           key={contact.id}
           contact={contact}
+          dueReminderId={dueReminderId}
           page={state.page}
+          me={me}
           state={state}
           api={api}
           done={done}
@@ -317,6 +283,7 @@ export function App() {
     if (route.name === "ambiguous") {
       return (
         <AmbiguousView
+          name={pageName}
           candidates={state.resolved.candidates}
           onPick={(candidate: MatchCandidate) =>
             browser().openTab(`${APP_URL}/contacts/${candidate.id}`)
@@ -344,21 +311,30 @@ export function App() {
   };
 
   const content = body();
-  const main = content ? (
+  const main = (
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      // The Scan card comes right under the feed's headline, not at the foot of the panel.
+      className={cn("flex min-h-0 flex-col", content && "flex-1")}
       style={{
         opacity: state.settling ? 0.6 : 1,
         transition: "opacity var(--transition-duration-base, 180ms) var(--ease-house, cubic-bezier(0.22, 1, 0.36, 1))",
       }}
     >
+      {headline ? <Headline>{headline}</Headline> : route.name === "loading" ? <HeadlineSkeleton /> : null}
       {content}
     </div>
-  ) : null;
+  );
 
   return (
     <>
-      <PanelHeader
+      <SkyBand
+        person={
+          !settingsOpen && aboutSomeone && state.page
+            ? { ...personOn(state.page, contact), known: alreadyAdded || (contact !== null && !forceCreate) }
+            : null
+        }
+        sealed={sealed}
+        stale={staleOffline}
         onSettings={settingsOpen ? closeSettings : () => setSettingsOpen(true)}
         settingsRef={gearRef}
       />
@@ -375,13 +351,36 @@ export function App() {
       {/* Hidden, not unmounted: a capture draft or a half-typed note lives in
           this subtree, and opening Settings must not throw it away. */}
       <div hidden={settingsOpen} className="flex min-h-0 flex-1 flex-col">
-        <IdentityZone
-          page={state.page}
-          sealed={sealed}
-          stale={staleOffline}
-          unread={state.phase === "needs-permission" || state.phase === "unsupported"}
-        />
-        {verdict()}
+        {/* Once a draft exists the panel is bound to the draft, not to the tab —
+            so navigating away asks rather than discarding what was typed. */}
+        {alreadyAdded || state.pendingUrl || state.changedInOrbit ? (
+          <Strip>
+            <span className="min-w-0 flex-1">
+              {alreadyAdded
+                ? "Already added to Orbit"
+                : state.pendingUrl
+                  ? "Another page is waiting"
+                  : "Changed in Orbit"}{" "}
+              — this isn&apos;t saved yet
+            </span>
+            <button onClick={discard} className="shrink-0 text-[var(--primary)] hover:underline">
+              Discard
+            </button>
+          </Strip>
+        ) : null}
+        {staleOffline ? (
+          <Strip>
+            <WifiOff size={11} className="shrink-0" />
+            <span className="min-w-0 flex-1">Offline — showing what Orbit had</span>
+            <button
+              onClick={retry}
+              disabled={retrying}
+              className="shrink-0 text-[var(--primary)] hover:underline disabled:opacity-50"
+            >
+              {retrying ? "Trying again…" : "Try again"}
+            </button>
+          </Strip>
+        ) : null}
         {outdated ? <UpdateBand unsaved={unsaved} /> : null}
         {main}
         {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}

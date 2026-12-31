@@ -41,7 +41,7 @@ export function EventRosterView({ page, api }: { page: PageContext; api: OrbitAp
   };
 
   return (
-    <div className="scroll-area flex-1 space-y-3 px-3 py-3">
+    <div className="scroll-area flex-1 space-y-3 px-4 pb-3">
       <div>
         <MicroLabel>Guest list · {site}</MicroLabel>
         <p className="mt-1 text-[14px] font-medium leading-snug">{roster.title || "This event"}</p>

@@ -101,7 +101,7 @@ it("a guest list is up before Orbit has answered about the page", async () => {
   const p = await mount();
   p.hold("POST /resolve");
   await p.moveTo({ ...BEN, page: { ...BEN.page!, site: "luma", kind: "unknown", roster: { title: "Demo night", guests: [] } } });
-  expect(p.text()).toContain("Event guest list");
+  expect(p.text()).toContain("Who's on the guest list");
   expect(p.text()).toContain("Open the guest list first");
 });
 
@@ -117,6 +117,7 @@ it("the feed is the scan card and nothing else", async () => {
   const p = await mount();
   await p.moveTo(linkedIn("/feed/", { kind: "list" }));
   expect(p.text()).toContain("to scan this page for people you know");
+  expect(p.text()).not.toContain("new to your orbit");
   expect(() => p.field("Find anyone in your orbit")).toThrow();
 });
 
@@ -147,7 +148,7 @@ it("asks who you are once while you browse, and again after a sign-out", async (
   expect(asked(p, "GET /me")).toBe(1);
 
   await p.setSignedIn(false);
-  expect(p.text()).toContain("Orbit isn't signed in");
+  expect(p.text()).toContain("Sign in to use Orbit here");
   await p.setSignedIn(true);
   expect(asked(p, "GET /me")).toBe(2);
 });
@@ -161,8 +162,8 @@ it("names being offline by its code", async () => {
   const p = await mount({}, api);
   api["POST /resolve"] = offline;
   await p.moveTo(BEN);
-  expect(p.text()).toContain("You're offline.");
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("You're offline");
+  expect(p.text()).not.toContain("Offline — showing"); // it had nothing on Ben
 });
 
 it("offline, coming back to someone from a tab it can't read still shows what Orbit had", async () => {
@@ -181,7 +182,7 @@ it("signing out leaves no one's record behind for the next account", async () =>
   await p.setSignedIn(false);
   api["POST /resolve"] = offline;
   await p.setSignedIn(true);
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
@@ -191,7 +192,7 @@ it("nor does going straight to another account", async () => {
   api["POST /resolve"] = offline;
   await p.signInAs("user-b");
   expect(asked(p, "GET /me")).toBe(2);
-  expect(p.text()).toContain("You're offline.");
+  expect(p.text()).toContain("You're offline");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 

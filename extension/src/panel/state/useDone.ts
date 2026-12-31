@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ReminderCompletion } from "@contract";
 import { ApiError, tick, type OrbitApi } from "@/lib/api";
 
+/** What just happened, in words, and whether it is what was asked for. */
+export type Said = { text: string; worked: boolean };
+
 /** Marking reminders done. App holds it, for Home and the known-contact view alike. */
 export type Done = {
   complete: (reminderId: string) => Promise<void>;
@@ -9,7 +12,7 @@ export type Done = {
   busy: boolean;
   /** Marked done here since `askedAt`, so an answer asked for then may still list it. */
   finishedSince: (reminderId: string, askedAt: number) => boolean;
-  message: string | null;
+  said: Said | null;
   undo: (() => void) | null;
   /** Goes up whenever a reminder changed, so a list on screen knows to load again. */
   changes: number;
@@ -35,11 +38,9 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
   // or fail. It hides a reminder only from answers asked for before that. A later one that
   // lists it is right, since a reminder reopened in the app keeps its id.
   const [finished, setFinished] = useState<ReadonlyMap<string, number>>(new Map());
-  const [last, setLast] = useState<{
-    message: string;
-    where: string | null;
-    completion?: ReminderCompletion | null;
-  } | null>(null);
+  const [last, setLast] = useState<
+    (Said & { where: string | null; completion?: ReminderCompletion | null }) | null
+  >(null);
 
   useEffect(() => {
     if (!last) return;
@@ -64,10 +65,10 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
       const { completion } = await api.reminder({ action: "complete", reminderId: id });
       const at = tick(); // before anything below asks again
       setFinished((ids) => new Map(ids).set(id, at));
-      setLast({ message: "Marked done", where, completion });
+      setLast({ text: "Marked done", worked: true, where, completion });
       changed();
     } catch (error) {
-      setLast({ message: why(error, "Couldn't mark that done"), where });
+      setLast({ text: why(error, "Couldn't mark that done"), worked: false, where });
       // It was removed in Orbit since, so what is on screen is out of date.
       if (error instanceof ApiError && error.code === "not_found") changed();
     } finally {
@@ -81,11 +82,11 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     try {
       const { restored } = await api.reminder({ action: "reopen", completion });
       if (restored) setFinished((ids) => new Map([...ids].filter(([id]) => id !== completion.reminderId)));
-      else setLast({ message: "That reminder has changed since, so it stays done", where });
+      else setLast({ text: "That reminder has changed since, so it stays done", worked: false, where });
       changed();
     } catch (error) {
       // Still done, so the Undo is offered again.
-      setLast({ message: why(error, "Couldn't undo that"), where, completion });
+      setLast({ text: why(error, "Couldn't undo that"), worked: false, where, completion });
     } finally {
       setBusy(false);
     }
@@ -97,7 +98,7 @@ export function useDone(api: OrbitApi, where: string | null, onChanged: () => vo
     complete,
     busy,
     finishedSince: (id, askedAt) => (finished.get(id) ?? 0) > askedAt,
-    message: here?.message ?? null,
+    said: here,
     undo: completion ? () => void undo(completion) : null,
     changes,
   };
