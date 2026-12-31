@@ -103,6 +103,8 @@ export function usePanel() {
   const abortRef = useRef<AbortController | null>(null);
   // Something typed here isn't saved yet. Nothing may redraw the screen under it.
   const dirtyRef = useRef(false);
+  /** The same, for what has to be drawn differently meanwhile. */
+  const [unsaved, setUnsaved] = useState(false);
   // The session changed while something was typed, so the read it calls for is still to come.
   const readOwedRef = useRef(false);
   // The page on screen; null while the next one is being read. An answer about
@@ -130,7 +132,9 @@ export function usePanel() {
       const cached = meCacheRef.current;
       if (cached && Date.now() - cached.at < ME_TTL_MS) return cached.value;
       const value = await api.me(signal);
+      signal?.throwIfAborted(); // whoever this is about may be gone
       meCacheRef.current = { at: Date.now(), value };
+      setState((s) => ({ ...s, me: value }));
       return value;
     },
     [api]
@@ -183,6 +187,7 @@ export function usePanel() {
     setState((s) => ({
       ...s,
       account,
+      me: s.account === account ? s.me : null,
       pendingUrl: null,
       changedInOrbit: false,
       added: null,
@@ -225,6 +230,8 @@ export function usePanel() {
         page: null,
         resolved: null,
       }));
+      // Settings and the update notice are there beside any tab.
+      if (userId) void loadMe(controller.signal).catch(() => undefined);
       return;
     }
     const page = read.page;
@@ -520,6 +527,7 @@ export function usePanel() {
       if (state.page !== shownRef.current) return;
       const letGo = dirtyRef.current && !value;
       dirtyRef.current = value;
+      setUnsaved(value);
       if (!letGo) return;
       const readOwed = readOwedRef.current;
       readOwedRef.current = false;
@@ -560,6 +568,7 @@ export function usePanel() {
   /** Discard the held draft and move to the page the user is actually on. */
   const followPending = useCallback(() => {
     dirtyRef.current = false;
+    setUnsaved(false);
     readOwedRef.current = false;
     if (state.added) lastResolvedRef.current = state.added;
     // Nothing of the draft may stay up meanwhile, nor Home with it between two tabs Orbit can't read.
@@ -597,10 +606,13 @@ export function usePanel() {
     /** Who is signed in: null is nobody, and undefined is not known while the session is still loading. */
     userId: isLoaded ? userId : undefined,
     unreachable,
+    /** Something typed here isn't saved yet. */
+    unsaved,
     reload,
     refresh,
     setDirty,
     showAdded,
+    follow,
     followPending,
   };
 }

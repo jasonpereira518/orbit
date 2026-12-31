@@ -13,7 +13,7 @@
  *   COMPOSER   0↔auto  only on user action
  *   ACTIONS    fixed
  */
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { ExternalLink, Settings } from "lucide-react";
 import type { PageContext } from "@contract";
 import { browser } from "@/lib/browser";
@@ -23,7 +23,14 @@ import { pageDisplayName, pageSubtitle, siteLabel } from "@/lib/page";
 import { Avatar, CompanyMark, Skeleton } from "./ui";
 import { SealRing } from "./orbit";
 
-export function PanelHeader({ onSettings }: { onSettings?: () => void }) {
+export function PanelHeader({
+  onSettings,
+  settingsRef,
+}: {
+  onSettings?: () => void;
+  /** The gear, for giving focus back to it. */
+  settingsRef?: Ref<HTMLButtonElement>;
+}) {
   return (
     <header className="flex shrink-0 items-center justify-between border-b border-[var(--border)] px-3 py-2">
       {/* Fraunces moment 1 of 2. */}
@@ -36,6 +43,7 @@ export function PanelHeader({ onSettings }: { onSettings?: () => void }) {
       <span className="flex items-center gap-0.5">
         {onSettings ? (
           <button
+            ref={settingsRef}
             onClick={onSettings}
             title="Panel settings"
             className="rounded p-1 text-[var(--muted-foreground)] hover:bg-[var(--accent)]"

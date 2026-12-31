@@ -15,8 +15,8 @@ import { browser } from "./browser";
 
 /**
  * The sites Orbit knows how to read deeply. Must stay in lockstep with
- * `optional_host_permissions` in manifest.config.ts — an origin that is
- * requestable but not shown here would be granted invisibly by "allow all".
+ * `optional_host_permissions` in manifest.config.ts: Settings shows a switch
+ * for each of these, and Chrome refuses a request for one the manifest lacks.
  * (twitter.com is deliberately absent from both: it only 301s to x.com.)
  */
 export const KNOWN_SITES = [

@@ -174,9 +174,11 @@ export async function mountPanel({
     if (!found) throw new Error(`No ${kind} "${name}" in: ${container.textContent}`);
     return found;
   };
-  /** Nobody can click or type in an `inert` part of the screen; scripted events would get through. */
+  /** Nobody can click or type in an `inert` or hidden part of the screen; scripted events would get through. */
   const reachable = <T extends Element>(element: T, name: string) => {
-    if (element.closest("[inert]")) throw new Error(`"${name}" can't be reached: that part of the screen is inert`);
+    if (element.closest("[inert], [hidden]")) {
+      throw new Error(`"${name}" can't be reached: that part of the screen is inert or hidden`);
+    }
     return element;
   };
 

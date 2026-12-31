@@ -64,11 +64,11 @@ it("a page about nobody shows what is due, recent people and search", async () =
   expect(p.text()).not.toContain(HINT);
 });
 
-it("so does a tab nobody clicked, under the hint, with no way to Settings yet", async () => {
+it("so does a tab nobody clicked, under the hint, with a way to the site switches", async () => {
   const p = await mountPanel({ tab: UNCLICKED, api: SERVER });
   expect(p.text()).toContain(HINT);
   expect(p.text()).toContain("Send the deck");
-  expect(p.text()).not.toContain("Choose sites Orbit follows");
+  expect(p.text()).toContain("Choose sites Orbit follows");
 });
 
 it("and a page Orbit can't read, saying why", async () => {

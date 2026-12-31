@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CircleAlert, WifiOff } from "lucide-react";
 import type { MatchCandidate } from "@contract";
 import { browser } from "@/lib/browser";
@@ -14,6 +14,7 @@ import {
 import { OrbitGlyph } from "./components/orbit";
 import { Notice } from "./components/Notice";
 import { Button, Meta, Skeleton } from "./components/ui";
+import { UpdateBand } from "./components/UpdateBand";
 import { AmbiguousView } from "./views/AmbiguousView";
 import { CaptureView } from "./views/CaptureView";
 import { EventRosterView } from "./views/EventRosterView";
@@ -21,8 +22,10 @@ import { HomeView } from "./views/HomeView";
 import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
+import { SettingsView } from "./views/SettingsView";
 import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind } from "./state/route";
+import { isOutdated } from "./state/update-status";
 import { useDone } from "./state/useDone";
 import { usePanel } from "./state/usePanel";
 
@@ -33,7 +36,8 @@ const TIER_WORD = {
 } as const;
 
 export function App() {
-  const { state, api, userId, unreachable, reload, refresh, setDirty, showAdded, followPending } = usePanel();
+  const { state, api, userId, unreachable, unsaved, reload, refresh, setDirty, showAdded, follow, followPending } =
+    usePanel();
   const [signInClicked, setSignInClicked] = useState(false);
   const signIn = () => {
     browser().openTab(`${APP_URL}/sign-in`);
@@ -44,6 +48,16 @@ export function App() {
     setRetrying(true);
     void reload().finally(() => setRetrying(false));
   };
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const gearRef = useRef<HTMLButtonElement>(null);
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    gearRef.current?.focus();
+  };
+  // The session can load, or change, while Chrome's question about a site is still open.
+  const followRef = useRef(follow);
+  followRef.current = follow;
+  const outdated = isOutdated(state.me?.contractVersion);
   // What one account decided about a page is nothing to the next one.
   const key = state.page && `${state.account} ${pageKey(state.page)}`;
   const [scope, setScope] = useState(() => emptyScope(key));
@@ -224,6 +238,7 @@ export function App() {
           done={done}
           onSignIn={signIn}
           onReconnect={unreachable ? retry : undefined}
+          onOpenSettings={() => setSettingsOpen(true)}
           onDirtyChange={setDirty}
         />
       );
@@ -323,19 +338,38 @@ export function App() {
 
   return (
     <>
-      <PanelHeader />
-      <IdentityZone
-        page={state.page}
-        sealed={sealed}
-        stale={staleOffline}
-        unread={state.phase === "needs-permission" || state.phase === "unsupported"}
+      <PanelHeader
+        onSettings={settingsOpen ? closeSettings : () => setSettingsOpen(true)}
+        settingsRef={gearRef}
       />
-      {verdict()}
-      {main}
-      {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
-      {pageKind === "scan" && state.me && (
-        <ScanPageView api={api} enabled={state.me.capabilities.radarCaptureLinkedinActivity === true} />
-      )}
+      {settingsOpen ? (
+        <SettingsView
+          // While something typed holds the screen, `me` can still be the last account's.
+          me={state.account === userId ? state.me : null}
+          userId={userId}
+          outdated={outdated}
+          onClose={closeSettings}
+          onSignIn={signIn}
+          onTurnedOn={() => void followRef.current()}
+        />
+      ) : null}
+      {/* Hidden, not unmounted: a capture draft or a half-typed note lives in
+          this subtree, and opening Settings must not throw it away. */}
+      <div hidden={settingsOpen} className="flex min-h-0 flex-1 flex-col">
+        <IdentityZone
+          page={state.page}
+          sealed={sealed}
+          stale={staleOffline}
+          unread={state.phase === "needs-permission" || state.phase === "unsupported"}
+        />
+        {verdict()}
+        {outdated ? <UpdateBand unsaved={unsaved} /> : null}
+        {main}
+        {/* "Scan this page for people I know": the feed and a person's activity pages, signed in. */}
+        {pageKind === "scan" && state.me && (
+          <ScanPageView api={api} enabled={state.me.capabilities.radarCaptureLinkedinActivity === true} />
+        )}
+      </div>
     </>
   );
 }

@@ -26,7 +26,8 @@ import type { Done } from "@/panel/state/useDone";
 import { createFakeBrowser } from "./fake-browser";
 
 // A plain page has no chrome.*, so the panel talks to the fake instead.
-installBrowser(createFakeBrowser());
+// "unsupported" is what Chrome says about a copy loaded from a folder, and the longest answer.
+installBrowser(createFakeBrowser({ requestUpdateCheck: async () => "unsupported" }));
 
 // Deliberately NOT importing App: it reaches usePanel -> Clerk, which throws
 // outside a real extension. Every view below is imported directly instead.
@@ -39,6 +40,8 @@ const { Button, Meta, Skeleton } = await import("@/panel/components/ui");
 const { CaptureView } = await import("@/panel/views/CaptureView");
 const { KnownContactView } = await import("@/panel/views/KnownContactView");
 const { AmbiguousView } = await import("@/panel/views/AmbiguousView");
+const { SettingsView } = await import("@/panel/views/SettingsView");
+const { UpdateBand } = await import("@/panel/components/UpdateBand");
 import "@/styles/panel.css";
 
 /* -------------------------------------------------------------------------- */
@@ -416,6 +419,42 @@ function States() {
           title="Click the Orbit icon to read this tab"
           body="Orbit reads a page only when you ask."
         />
+      </Frame>
+
+      <Frame label="Settings" note="signed in, AI on, with an update waiting">
+        <PanelHeader onSettings={() => {}} />
+        <SettingsView
+          me={{
+            ...meCaptureOn,
+            user: { name: "Test Person", email: "test@example.com", imageUrl: null },
+            plan: { id: "orbit", label: "Orbit Pro", paid: true },
+          }}
+          userId="user-a"
+          outdated
+          onClose={() => {}}
+          onSignIn={() => {}}
+          onTurnedOn={() => {}}
+        />
+      </Frame>
+
+      <Frame label="Settings — signed out">
+        <PanelHeader onSettings={() => {}} />
+        <SettingsView
+          me={null}
+          userId={null}
+          outdated={false}
+          onClose={() => {}}
+          onSignIn={() => {}}
+          onTurnedOn={() => {}}
+        />
+      </Frame>
+
+      <Frame label="Update notice" note="press Update for what a hand-loaded copy says">
+        <PanelHeader onSettings={() => {}} />
+        <IdentityZone page={page()} />
+        <VerdictZone>New to your orbit</VerdictZone>
+        <UpdateBand unsaved={false} />
+        <CaptureView page={page()} state={panelState()} api={api} onSaved={() => {}} />
       </Frame>
 
       <Frame label="Loading" note="staged arrival, reserved heights">

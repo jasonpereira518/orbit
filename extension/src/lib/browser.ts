@@ -201,12 +201,14 @@ export const chromeBrowser: Browser = {
   },
 
   async requestUpdateCheck() {
+    // The Web Store puts this in the manifest. A copy loaded from a folder has none, and
+    // nothing to update from, though Chrome answers "no_update" for it all the same.
+    if (!chrome.runtime.getManifest().update_url) return "unsupported";
     try {
       const { status } = await chrome.runtime.requestUpdateCheck();
       return status as UpdateCheck;
     } catch {
-      // Unpacked builds have no update URL, and Chrome rejects the check.
-      return "unsupported";
+      return "no_update"; // Chrome still installs it by itself
     }
   },
 
