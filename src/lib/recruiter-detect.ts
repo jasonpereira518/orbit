@@ -108,14 +108,18 @@ export function isRealHumanName(name: string | null | undefined): { valid: boole
     }
   }
 
-  // Must consist of at least two words (First and Last name)
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
-  if (tokens.length < 2) {
+  // At least two words (first and last name), not counting initials ("Sarah J. Miller"), titles
+  // or suffixes.
+  const words = trimmed
+    .replace(/^((dr|mr|mrs|ms|mx|prof)\.? )+/i, "")
+    .replace(/,? (jr|sr|ii|iii|iv)\.?$/i, "")
+    .split(" ")
+    .filter((t) => !/^(\p{L}|(\p{L}\.)+)$/u.test(t));
+  if (words.length < 2) {
     return { valid: false, reason: "Requires at least a first and last name" };
   }
 
-  // Each token must have at least one valid letter character
-  if (!tokens.every((t) => /^[\p{L}'-]+$/u.test(t) && t.length >= 2)) {
+  if (!words.every((t) => /^[\p{L}'’-]{2,}$/u.test(t))) {
     return { valid: false, reason: "Tokens must be valid alphabetic name parts of at least 2 characters" };
   }
 

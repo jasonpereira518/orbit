@@ -136,6 +136,12 @@ async function runTests() {
     check("validates 'Jonathan Smith'", isRealHumanName("Jonathan Smith").valid);
     check("validates 'Alexandria O'Connor'", isRealHumanName("Alexandria O'Connor").valid);
     check("validates 'Mary Jane Watson'", isRealHumanName("Mary Jane Watson").valid);
+    for (const name of ["Sarah J. Miller", "Maria D Lopez", "Connor O’Brien", "Dr. Priya Nair", "J.P. Anne Moreau", "Sam Ortiz Jr."]) {
+      check(`validates '${name}'`, isRealHumanName(name).valid, isRealHumanName(name).reason);
+    }
+    for (const name of ["Sarah M.", "J. P.", "Dr. Priya", "Acme Co.", "J.P. Morgan"]) {
+      check(`rejects '${name}', which is no first and last name`, !isRealHumanName(name).valid);
+    }
 
     // ATS and automated systems
     check("rejects 'Greenhouse'", !isRealHumanName("Greenhouse").valid);
