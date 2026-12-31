@@ -24,9 +24,14 @@ import {
   aiResultCache,
   calendarEvents,
   calendarSources,
+  capturePhotos,
   chatMessages,
   chatThreads,
+  closenessCohorts,
+  companies,
+  constellationVersions,
   contacts,
+  errorEvents,
   eventAttendees,
   events,
   feedback,
@@ -37,8 +42,10 @@ import {
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
+  radarRuns,
   recommendations,
   recruiters,
+  reminderLists,
   reminders,
   userErrors,
   userRecruiterLinks,
@@ -1471,7 +1478,10 @@ run(async () => {
   // The next smoke of a batch reads the same database.
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
-  for (const table of [aiResultCache, calendarEvents, calendarSources, memoryChunks, contacts, gmailConnections, chatThreads, reminders, events, outreachCampaigns, userRecruiterLinks, feedback, userErrors, userSettings]) {
+  for (const table of [
+    aiResultCache, calendarEvents, calendarSources, capturePhotos, noteBatches, memoryChunks, contacts, companies, closenessCohorts, constellationVersions,
+    gmailConnections, chatThreads, reminders, reminderLists, radarRuns, events, outreachCampaigns, userRecruiterLinks, feedback, errorEvents, userErrors, userSettings,
+  ]) {
     await db.delete(table).where(eq(table.userId, USER));
   }
   t.done("silent failures");
