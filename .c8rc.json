@@ -4,6 +4,7 @@
   "include": ["src/**/*.ts", "src/**/*.tsx"],
   "exclude": ["src/**/*.d.ts"],
   "exclude-after-remap": true,
+  "merge-async": true,
   "reporter": ["json", "text-summary"],
   "report-dir": "coverage",
   "temp-directory": "coverage/.v8"

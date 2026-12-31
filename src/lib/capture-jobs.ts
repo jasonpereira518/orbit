@@ -209,12 +209,15 @@ export async function mergeCaptureBatchRows(
 ): Promise<CaptureJobRow | null> {
   const db = await getDb();
   const inBatch = and(eq(captureJobs.userId, userId), eq(captureJobs.batchGroupId, batchGroupId));
-  const busy = await db
-    .select({ id: captureJobs.id })
+  // In upload order. The database keeps microseconds and a Date does not, so its order is
+  // what settles two files that arrived in the same millisecond.
+  const files = await db
+    .select({ id: captureJobs.id, status: captureJobs.status })
     .from(captureJobs)
-    .where(and(inBatch, inArray(captureJobs.status, BATCH_BUSY)))
-    .limit(1);
-  if (busy.length) return null;
+    .where(inBatch)
+    .orderBy(captureJobs.createdAt, captureJobs.id);
+  if (files.some((f) => BATCH_BUSY.includes(f.status))) return null;
+  const order = files.map((f) => f.id);
 
   const claimed = await db
     .update(captureJobs)
@@ -223,7 +226,7 @@ export async function mergeCaptureBatchRows(
     .returning();
   const parts = claimed
     .filter((r) => r.result && r.sourceText)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || order.indexOf(a.id) - order.indexOf(b.id));
   const unusable = claimed.filter((r) => !parts.includes(r));
   if (unusable.length) {
     // A ready row always has both; if one somehow does not, it goes back rather than vanish.

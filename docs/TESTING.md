@@ -122,6 +122,10 @@ Locally: `npm run test:coverage`, then `npm run coverage:merge -- coverage`.
 It is a separate run, never the PR gate: instrumentation slows scripts several-fold, which
 breaks the wall-clock budgets in `smoke-constellation-match` (80s instrumented against ~13s).
 
+`merge-async` in `.c8rc.json` matters: without it c8 holds every process's raw coverage at once,
+and by December 2026 that was more than Node's 4 GB heap. A shard that writes no coverage fails
+its own job, so the report is never built from part of the suite.
+
 It reports and does not gate yet. The intended ratchet, once a few runs on `main` show the numbers
 are stable: fail the `coverage` job when line coverage in **auth & access**, **billing** or
 **connectors & sync** drops below the last `main` value minus one point.
