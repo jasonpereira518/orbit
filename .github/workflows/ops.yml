@@ -19,7 +19,8 @@
 # costs drift detection only. See docs/RUNBOOK.md → Scheduled workflows were disabled.
 #
 # Secrets: APP_URL (https://myorbitnetwork.com), CRON_SECRET (the same value as the
-# Vercel env var), SLACK_OPS_CRITICAL_WEBHOOK_URL (for the "app is down" fallback).
+# Vercel env var), SLACK_OPS_CRITICAL_WEBHOOK_URL (for the "app is down" fallback),
+# NEON_API_KEY + NEON_PROJECT_ID (the production project; for the quota check, last step).
 #
 # The repository is public, and so are these logs: each job step prints its HTTP status
 # only. What a job did (counts, condition ids, error refs) is in cron_runs and Sentry.
@@ -140,3 +141,22 @@ jobs:
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+      # Neon Free suspends the compute for the rest of the month once the project spends 100
+      # CU-hours or 5 GB of transfer, and every query then answers 402. That took production
+      # down on Nov 16 and Dec ~17, 2026 with no warning. This reads usage from Neon's API
+      # (which does not wake the compute) and ends the run red at 70% used or on a pace to pass
+      # 100% by the period's end: see scripts/neon-quota.mjs. `always()`: it matters most when
+      # the health probe has already failed, and it never blocks the sweep.
+      - name: Neon Free quota
+        if: always()
+        run: |
+          if [ -z "$NEON_API_KEY" ] || [ -z "$NEON_PROJECT_ID" ]; then
+            echo "::warning::NEON_API_KEY / NEON_PROJECT_ID unset - the Neon quota is not being watched."
+            exit 0
+          fi
+          curl -sS --fail --max-time 15 -H "Authorization: Bearer $NEON_API_KEY" \
+            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID" | node scripts/neon-quota.mjs
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
