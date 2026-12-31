@@ -407,8 +407,9 @@ export async function listPendingBatchJobs(limit = 25): Promise<AiBatchJobRow[]>
  */
 export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
   let result: AdapterPoll;
+  let grant: AiGrant | null = null;
   try {
-    const grant = (await resolveAiAccess(job.userId)).batchReader(job);
+    grant = (await resolveAiAccess(job.userId)).batchReader(job);
     if (!grant) {
       // The key that submitted this is gone. Nothing can read the batch, so stop holding the
       // work hostage to it.
@@ -477,12 +478,13 @@ export async function pollAiBatch(job: AiBatchJobRow): Promise<PollResult> {
  *
  * Only the success path used to clean up, so a failed or expired batch left the person's
  * prompts (recruiter email bodies, LinkedIn timelines, conversation digests) in the
- * provider's batch storage for its own retention window (privacy audit F-07). The two
- * failures with no usable key (key gone, provider switched) still cannot reach it; those are
+ * provider's batch storage for its own retention window (privacy audit F-07). A failure with
+ * no usable key (it is gone, or could not be looked up) still cannot reach it; that one is
  * left to that window.
  */
-async function failBatchJob(job: AiBatchJobRow, grant: AiGrant, reason: string): Promise<void> {
+async function failBatchJob(job: AiBatchJobRow, grant: AiGrant | null, reason: string): Promise<void> {
   await settleBatchJob(job, "failed", reason);
+  if (!grant) return;
   try {
     await ADAPTERS[job.provider].cleanup(grant, job);
   } catch (err) {

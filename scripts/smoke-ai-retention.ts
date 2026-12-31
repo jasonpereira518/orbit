@@ -63,9 +63,9 @@ console.log("\nAI batches clean up at the provider when they fail");
   const text = readFileSync("src/lib/ai-batch.ts", "utf8");
   const poll = text.slice(text.indexOf("export async function pollAiBatch"), text.indexOf("async function failBatchJob"));
   const bareFailures = [...poll.matchAll(/settleBatchJob\(job, "failed"/g)].length;
-  // The two that remain have no usable key to clean up with: the key is gone, or it belongs to
-  // a different provider than the one holding the batch.
-  check("only the two key-less failures settle without cleanup", bareFailures === 2, String(bareFailures));
+  // The one that remains has no key to clean up with: `batchReader` found none that can read
+  // the batch.
+  check("only the key-less failure settles without cleanup", bareFailures === 1, String(bareFailures));
   check("every other failure goes through failBatchJob", [...poll.matchAll(/failBatchJob\(job, grant/g)].length === 3);
   const fail = text.slice(text.indexOf("async function failBatchJob"));
   check("failBatchJob calls the provider's cleanup", /ADAPTERS\[job\.provider\]\.cleanup\(grant, job\)/.test(fail.slice(0, 600)));
