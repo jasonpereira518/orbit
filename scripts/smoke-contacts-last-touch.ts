@@ -28,10 +28,12 @@ Object.assign(process.env, { NODE_ENV: "development" });
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
 
+import { createRequire } from "node:module";
 import { eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, interactions, userSettings } from "../src/db/schema";
-import { listContactsPage } from "../src/actions/contacts";
+import { listContactsPage, updateInteraction } from "../src/actions/contacts";
+import { logInteractionForUser } from "../src/lib/contact-writes";
 import { buildSnapshot } from "../src/lib/extension/resolve";
 import {
   CONTACT_SORTS,
@@ -51,6 +53,9 @@ function check(label: string, ok: boolean, detail?: string) {
 function section(name: string) {
   console.log(`\n${name}`);
 }
+
+// The actions refresh pages when they finish, which only works inside a request.
+(createRequire(import.meta.url)("next/cache") as { revalidatePath: () => void }).revalidatePath = () => {};
 
 const USER = "demo-user";
 
@@ -241,6 +246,62 @@ async function dbChecks() {
     check("the extension's recent list holds what happened, not what is booked", snapshot.recentInteractions.length === 1 && daysOld(new Date(snapshot.recentInteractions[0]!.interactionDate!)) === 200, JSON.stringify(snapshot.recentInteractions));
     const paged = await walk({ sort: "last_touch" });
     check("paging past them drops and repeats nobody", paged.length === all.length && new Set(paged).size === all.length, `${paged.length} of ${all.length}`);
+  }
+
+  section("Correcting a note's date moves last touch with it");
+  {
+    const day = (n: number) => daysAgo(n).toISOString().slice(0, 10);
+    const person = async (fullName: string, lastInteractionAt: Date | null) => {
+      const [c] = await db.insert(contacts).values({ userId: USER, fullName, createdAt: daysAgo(400), lastInteractionAt }).returning();
+      return c!.id;
+    };
+    const quiet = { skipEmbedding: true, skipSummary: true, skipRevalidate: true };
+    const log = (contactId: string, days: number) =>
+      logInteractionForUser(USER, { contactId, rawNotes: "Coffee.", interactionType: "meeting", interactionDate: day(days) }, quiet);
+    const last = async (id: string) => {
+      const row = await db.query.contacts.findFirst({ where: eq(contacts.id, id) });
+      return row!.lastInteractionAt?.toISOString().slice(0, 10) ?? null;
+    };
+
+    const priya = await person("P Corrected", null);
+    const coffee = await log(priya, 2);
+    await updateInteraction(coffee.id, { interactionDate: day(200) });
+    check("back to when it was", (await last(priya)) === day(200), `${await last(priya)}, wanted ${day(200)}`);
+    check("  so the person is in Gone quiet", (await listContactsPage({ quiet: 90, sort: "last_touch", limit: 50 })).items.some((i) => i.id === priya));
+    await updateInteraction(coffee.id, { interactionDate: day(5) });
+    check("  and forward again", (await last(priya)) === day(5), String(await last(priya)));
+
+    const older = await log(priya, 30);
+    await updateInteraction(coffee.id, { interactionDate: day(90) });
+    check("another note still counts", (await last(priya)) === day(30), String(await last(priya)));
+    await updateInteraction(older.id, { rawNotes: "Coffee at Blue Bottle." });
+    check("  a change to the words moves nothing", (await last(priya)) === day(30), String(await last(priya)));
+
+    // A date still to come is no touch yet, and a row Orbit inferred never is one.
+    const ahead = await person("R Ahead", null);
+    const [before, moved] = [await log(ahead, 40), await log(ahead, 10)];
+    await updateInteraction(moved.id, { interactionDate: day(-30) });
+    check("a note moved ahead of today leaves the last one that happened", (await last(ahead)) === day(40), String(await last(ahead)));
+    await updateInteraction(before.id, { interactionDate: day(-20) });
+    check("  and never empties it", (await last(ahead)) !== null && (await last(ahead))! <= day(0), String(await last(ahead)));
+    const slip = await person("T Slip", null);
+    const only = await log(slip, 10);
+    await updateInteraction(only.id, { interactionDate: day(-30) });
+    await updateInteraction(only.id, { interactionDate: day(40) });
+    check("  and once the slip is put right the date is the note's", (await last(slip)) === day(40), String(await last(slip)));
+    const inferred = await person("S Inferred", daysAgo(200));
+    const [guess] = await db
+      .insert(interactions)
+      .values({ userId: USER, contactId: inferred, interactionType: "linkedin_message", source: "ai_derived", rawNotes: "Talked shop.", interactionDate: daysAgo(300) })
+      .returning();
+    await updateInteraction(guess!.id, { interactionDate: day(20) });
+    check("correcting a row Orbit inferred moves nothing", (await last(inferred)) === day(200), String(await last(inferred)));
+
+    // The import knew about a message that no note holds.
+    const imported = await person("Q Imported", daysAgo(3));
+    const old = await log(imported, 100);
+    await updateInteraction(old.id, { interactionDate: day(120) });
+    check("a later touch from an import stays", (await last(imported)) === day(3), String(await last(imported)));
   }
 
   await db.delete(contacts).where(eq(contacts.userId, USER));
