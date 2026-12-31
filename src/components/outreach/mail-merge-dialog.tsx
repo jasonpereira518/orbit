@@ -137,9 +137,8 @@ export function MailMergeDialog({
         size="sm"
         disabled={selectedProspects.length === 0}
         onClick={() => setOpen(true)}
-        className="h-8 text-xs gap-1.5 rounded-full"
       >
-        <Mail className="h-3.5 w-3.5" />
+        <Mail aria-hidden />
         Mail merge
         {selectedProspects.length > 0 && (
           <span className="ml-0.5 rounded-full bg-primary-foreground/20 px-1.5 py-0.5 text-3xs font-semibold">
@@ -184,7 +183,7 @@ export function MailMergeDialog({
                 <div className="h-2 w-full rounded-full bg-border overflow-hidden">
                   <div
                     className={`h-full transition-all ${
-                      quota.remaining === 0 ? "bg-destructive" : quota.remaining < 10 ? "bg-warning" : "bg-primary"
+                      quota.remaining === 0 ? "bg-destructive" : quota.remaining * 5 < quota.limit ? "bg-warning" : "bg-primary"
                     }`}
                     style={{ width: `${Math.min(100, (quota.used / quota.limit) * 100)}%` }}
                   />

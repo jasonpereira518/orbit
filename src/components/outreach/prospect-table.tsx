@@ -445,9 +445,8 @@ export function ProspectTable({
                             size="xs"
                             variant="outline"
                             onClick={() => setPreviewProspect(prospect)}
-                            className="rounded-full gap-1 text-2xs h-6 px-2.5 shadow-xs"
                           >
-                            <Eye className="h-3 w-3 text-primary" />
+                            <Eye className="text-primary" aria-hidden />
                             Preview
                           </Button>
                         </div>

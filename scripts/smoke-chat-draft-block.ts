@@ -90,6 +90,7 @@ async function main() {
   const reSubject = replaceDraftBlock(EMAIL, 0, { subject: "  A new\n subject ", body: "New body" })!;
   check("an email edit changes subject and body, the subject on one line", draftBlocksIn(reSubject)[0]?.subject === "A new subject" && draftBlocksIn(reSubject)[0]?.body === "New body");
   check("there is no such block: nothing to rewrite", replaceDraftBlock(EMAIL, 3, { body: "x" }) === null && replaceDraftBlock("no draft here", 0, { body: "x" }) === null);
+  check("nor an email cut short of its ending", cleanDraftEdit("email", { body: "x".repeat(5001) }) === null);
   check("an empty draft is not stored", replaceDraftBlock(EMAIL, 0, { body: "  \n " }) === null && cleanDraftEdit("email", { body: "" }) === null);
   check("fence lines typed into a draft cannot close it early", (() => { const t = replaceDraftBlock(EMAIL, 0, { body: "before\n```\nafter" })!; return draftBlocksIn(t).length === 1 && draftBlocksIn(t)[0]!.body.includes("after"); })());
   check("an unreadable edit shape is refused, not thrown", replaceDraftBlock(EMAIL, 0, { body: 42 as unknown as string }) === null);

@@ -1,6 +1,6 @@
 import type { NameGuess } from "@/lib/contact-name-guess";
 import type { PeerEdgeReason } from "@/lib/network-metrics";
-import { mentionsWord } from "@/lib/search-tokens";
+import { mentionsName, nameAliases } from "@/lib/name-mentions";
 
 export type RelatedReason =
   | PeerEdgeReason
@@ -77,23 +77,7 @@ function contactCorpus(c: RelatedContactCandidate) {
     c.notes || "",
     ...(c.sharedInterests || []),
   ]
-    .join(" ")
-    .toLowerCase();
-}
-
-/** The lowercased names a corpus is searched for when deciding "mentioned together". */
-export function nameAliases(c: RelatedContactCandidate) {
-  const names = new Set<string>();
-  const full = c.fullName.trim();
-  const preferred = (c.preferredName || "").trim();
-  if (full.length >= 3) names.add(full.toLowerCase());
-  if (preferred.length >= 3) names.add(preferred.toLowerCase());
-  const parts = full.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    const last = parts[parts.length - 1];
-    if (last.length >= 4) names.add(last.toLowerCase());
-  }
-  return [...names];
+    .join("\n");
 }
 
 /**
@@ -105,9 +89,8 @@ export function nameAliases(c: RelatedContactCandidate) {
  *
  * Why it is a superset, given a text piece `p` (a text column or one jsonb string element)
  * and the SQL side lowering `p` with `RELATED_SQL_LOWER` (related-contacts-sql.ts):
- *   - The corpus joins its pieces with U+0020, and a pattern is built from one
- *     U+0020-free segment of the alias, so any occurrence of that segment lies inside one
- *     piece — a match across a join boundary still leaves every segment whole in a piece.
+ *   - The corpus joins its pieces with a line break, which no name holds, so a match lies
+ *     inside one piece, and a pattern is built from one U+0020-free segment of the alias.
  *   - `String#toLowerCase` maps each code point to exactly one code point except U+0130
  *     (to "i" + U+0307), and sends a non-ASCII code point to ASCII only for U+0130 and
  *     U+212A (KELVIN SIGN, to "k"); verified over every code point. The SQL lowering does
@@ -190,7 +173,7 @@ export function relatedCandidateFilter(source: RelatedContactCandidate): {
     howMet: phrase(source.howMet, 3),
     school: phrase(source.school, 3),
     interests: interests.length >= 2 ? [...new Set(interests.map((t) => t.toLowerCase()))] : null,
-    corpus: contactCorpus(source),
+    corpus: contactCorpus(source).toLowerCase(),
   };
 }
 
@@ -220,6 +203,7 @@ export function interestTextPattern(lowered: string): string | null {
  */
 type ContactSignals = {
   corpus: string;
+  corpusLower: string;
   aliases: string[];
   tagSet: Set<string>;
   interestSet: Set<string>;
@@ -230,8 +214,10 @@ function buildContactSignals(
 ): Map<string, ContactSignals> {
   const map = new Map<string, ContactSignals>();
   for (const c of contacts) {
+    const corpus = contactCorpus(c);
     map.set(c.id, {
-      corpus: contactCorpus(c),
+      corpus,
+      corpusLower: corpus.toLowerCase(),
       aliases: nameAliases(c),
       tagSet: new Set((c.tags || []).map((t) => t.toLowerCase())),
       interestSet: new Set((c.sharedInterests || []).map((t) => t.toLowerCase())),
@@ -244,7 +230,7 @@ function mentionsOtherSignals(a: ContactSignals, b: ContactSignals) {
   if (!a.corpus) return false;
   return b.aliases.some((alias) => {
     if (alias.length < 3) return false;
-    return mentionsWord(a.corpus, alias);
+    return mentionsName(a.corpus, a.corpusLower, alias);
   });
 }
 
@@ -368,7 +354,7 @@ export function findRelatedContacts(
     const weight = REASON_WEIGHT[reason];
     const strengthBoost = (other.relationshipScore ?? 2) * 4;
 
-    const otherCorpus = otherSignals.corpus;
+    const otherCorpus = otherSignals.corpusLower;
     let introBoost = 0;
     if (goalTokens.length > 0 && otherCorpus) {
       const hits = goalTokens.filter((t) => otherCorpus.includes(t)).length;

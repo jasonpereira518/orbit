@@ -37,7 +37,8 @@ export function mergeSearchEnrichment<T extends { id: string; matchReason?: stri
     return base.map((c) => withReason(byId.get(c.id) ?? c));
   }
 
-  // A held row stays only while it is still part of this search (a refresh may have dropped it).
+  // A held row stays only while this search has it, in its first list or its final order (a refresh
+  // may have dropped it). The first list can hold ranked people whom the final order leaves out.
   const stillHere = lexicalRows.length ? new Set([...lexicalRows.map((r) => r.id), ...enrichment.order]) : null;
   const keep = current.slice(0, Math.max(0, frozen)).filter((c) => !stillHere || stillHere.has(c.id));
   const seen = new Set(keep.map((c) => c.id));

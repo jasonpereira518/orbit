@@ -10,6 +10,10 @@ export const STUB = `http://127.0.0.1:${process.env.E2E_AI_STUB_PORT ?? 3999}`;
  * `next dev` compiles each route on first visit, so an action can land on the server-rendered
  * markup before React attaches and silently do nothing — a click that never navigates, a
  * fill the controlled input never hears. Repeat the action until its effect shows.
+ *
+ * If the action can take its own button away, look for the button first and give the press a
+ * timeout. A press that lands late otherwise waits for a button that is gone, and no later pass
+ * ever runs.
  */
 export async function untilHydrated(action: () => Promise<void>, effect: () => Promise<void>): Promise<void> {
   await expect(async () => {
@@ -43,17 +47,23 @@ export async function ensureOnboarded(page: Page): Promise<void> {
     const skip = page.getByRole("button", { name: "Skip setup" });
     const consent = page.getByRole("checkbox", { name: /Terms of Service/ });
     const quick = page.getByRole("button", { name: "Set up quickly" });
+    // Each press has a limit, because the stage can move on between the look and the press (a
+    // cold server saves the chosen path slowly). Without one, the press waits for a button that
+    // is not coming back, and no later pass of the loop ever runs.
+    const press = { timeout: 5_000 };
+    let leaving = false;
     await untilHydrated(
       async () => {
         if (await skip.isVisible()) {
-          await skip.click();
+          await skip.click(press);
+          leaving = true;
           return;
         }
-        // Timeouts, so a step that moves on between the look and the press is only tried again.
-        if (await consent.isVisible()) await consent.check({ timeout: 5_000 });
-        if (await quick.isVisible()) await quick.click({ timeout: 5_000 });
+        if (await consent.isVisible()) await consent.check(press);
+        if (await quick.isVisible()) await quick.click(press);
       },
-      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: 5_000 })
+      // Skipping saves, then loads the whole dashboard, and a second press starts that load over.
+      () => expect(page).toHaveURL(/\/dashboard$/, { timeout: leaving ? 30_000 : 5_000 })
     );
   }
 }

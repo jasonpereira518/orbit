@@ -11,7 +11,7 @@
  * looks the way it does travelled with the code.
  */
 import { consumeDailyCap } from "@/lib/rate-limit";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders, type ReminderActionKind } from "@/db/schema";
 import {
@@ -154,6 +154,28 @@ export async function createReminderForUser(
 }
 
 /**
+ * The pending reminder a new follow-up date should move: Orbit's own "Follow up with …" (or
+ * "after …") when there is one, else the only reminder this person has. With several it is anyone's
+ * guess, so none moves and a follow-up is added. A meeting and its prep never move: their time was
+ * agreed with someone.
+ */
+export async function reminderToReschedule(userId: string, contactId: string): Promise<typeof reminders.$inferSelect | undefined> {
+  const db = await getDb();
+  const pending = await db.query.reminders.findMany({
+    where: and(
+      eq(reminders.userId, userId),
+      eq(reminders.contactId, contactId),
+      eq(reminders.status, "pending"),
+      ne(reminders.reminderType, "pre_meeting"),
+      or(isNull(reminders.actionKind), ne(reminders.actionKind, "meet")),
+      or(isNull(reminders.calendarEventKey), eq(reminders.reminderType, "post_meeting"))
+    ),
+    orderBy: [asc(reminders.dueDate), asc(reminders.id)],
+  });
+  return pending.find((r) => /^follow up (with|after) /i.test(r.title)) ?? (pending.length === 1 ? pending[0] : undefined);
+}
+
+/**
  * Put a contact back on the calendar in `days` days, reusing their pending reminder if one
  * exists.
  *
@@ -179,13 +201,7 @@ export async function scheduleContactFollowUpForUser(
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true, fullName: true, preferredName: true },
   }));
-  const existingRead = settle(db.query.reminders.findFirst({
-    where: and(
-      eq(reminders.userId, userId),
-      eq(reminders.contactId, contactId),
-      eq(reminders.status, "pending")
-    ),
-  }));
+  const existingRead = settle(reminderToReschedule(userId, contactId));
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);

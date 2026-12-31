@@ -6,7 +6,6 @@ import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { History, X } from "lucide-react";
-import { addDays } from "date-fns";
 import { longRelativeLabel } from "@/lib/relative-date";
 import { toast } from "@/lib/toast";
 import { useCornerClearanceAbove } from "@/lib/corner-clearance";
@@ -52,6 +51,8 @@ import { releaseScanPage, type ScanPage } from "@/lib/scan-page";
 import type { SaveNoteBatchOutput } from "@/lib/note-batch-save";
 import {
   pickLockedParticipant,
+  windowDueDate,
+  windowFromToday,
   withLockedSeedPerson,
   type PreviewMention,
 } from "@/lib/note-batches";
@@ -355,14 +356,14 @@ export function BulkNotesPanel({
    * show. The gate's own words (allowance spent, payment clearing) say more than the generic
    * key message; any other key-shaped error reads as the plain missing-key case.
    */
-  function refusalMessage(error: string): string {
+  function refusal({ error, ref }: { error: string; ref?: string | null }) {
     const denial = aiDenialFromMessage(error);
     if (denial) {
       setHasApiKey(false);
       setAiReason(denial);
     }
-    if (denial && denial !== "key_required") return error;
-    return isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error;
+    if (denial && denial !== "key_required") return { error, ref };
+    return { error: isMissingAiApiKeyError(error) ? MISSING_AI_API_KEY_MESSAGE : error, ref };
   }
 
   function focusNotesAtEnd() {
@@ -684,9 +685,9 @@ export function BulkNotesPanel({
           })),
         });
         if (!res.ok) {
-          const message = refusalMessage(res.error);
+          const shown = refusal(res);
           finishBackgroundJob(jobId, { status: "failed", error: res.error });
-          toast.error(message);
+          toast.failure(shown);
           return;
         }
         finishBackgroundJob(jobId, {
@@ -806,7 +807,7 @@ export function BulkNotesPanel({
   ) {
     const res = await ingestCaptureMediaInParts({ text: notes, files: payloads });
     if (!res.ok) {
-      toast.error(refusalMessage(res.error));
+      toast.failure(refusal(res));
       return;
     }
     setNotes(res.text);
@@ -847,7 +848,7 @@ export function BulkNotesPanel({
           : baseHints;
       const res = await parseBulkCaptureNotes(text, hints, parseOptions ?? {});
       if (!res.ok) {
-        toast.error(refusalMessage(res.error));
+        toast.failure(refusal(res));
         return;
       }
       setSharedNotes(res.sharedNotes || []);
@@ -924,7 +925,7 @@ export function BulkNotesPanel({
       // `res.ok === false` above — so the key message is no longer the
       // fallback. `friendlyError` still names a genuine missing key.
       const message = friendlyError(err, TOAST_COPY.notesReadFailed);
-      if (aiDenialFromMessage(message)) refusalMessage(message);
+      if (aiDenialFromMessage(message)) refusal({ error: message });
       toast.error(message);
     }
   }
@@ -1416,8 +1417,9 @@ export function BulkNotesPanel({
           {(() => {
             const itemCount = accepted.reduce((n, i) => n + i.parsed.action_items.length, 0);
             if (itemCount === 0) return null;
+            const anchorDay = new Date(`${anchorIso}T12:00:00`);
             const dueLabel = anchorIso
-              ? formatDay(addDays(new Date(`${anchorIso}T12:00:00`), 14))
+              ? formatDay(windowFromToday(windowDueDate(anchorDay), anchorDay, new Date()))
               : "in 2 weeks";
             return (
               <p className="text-xs text-muted-foreground">

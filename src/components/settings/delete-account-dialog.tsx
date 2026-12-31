@@ -20,11 +20,23 @@ import { toast } from "@/lib/toast";
  * The irreversible one. Same shape as DeleteDataDialog: an unconditional typed
  * confirmation, because there is no undo and no export step in between.
  */
-export function DeleteAccountDialog({ trigger }: { trigger: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function DeleteAccountDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const [typed, setTyped] = useState("");
   const [pending, start] = useTransition();
   const confirmed = typed.trim().toLowerCase() === ACCOUNT_DELETE_CONFIRMATION;
+
+  // Blank on every opening, whoever closed it: the phrase never outlives the dialog.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    setTyped("");
+  }
 
   const submit = () => {
     if (!confirmed || pending) return;
@@ -45,14 +57,7 @@ export function DeleteAccountDialog({ trigger }: { trigger: React.ReactNode }) {
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setTyped("");
-      }}
-    >
-      <span onClick={() => setOpen(true)}>{trigger}</span>
+    <Dialog open={open} onOpenChange={(next) => onOpenChange(next)}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-destructive">Delete your account</DialogTitle>
@@ -73,7 +78,7 @@ export function DeleteAccountDialog({ trigger }: { trigger: React.ReactNode }) {
           />
         </label>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={() => setOpen(false)} disabled={pending}>
+          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)} disabled={pending}>
             Cancel
           </Button>
           <Button variant="destructive" size="sm" onClick={submit} disabled={!confirmed || pending}>

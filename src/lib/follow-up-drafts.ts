@@ -5,6 +5,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { contacts, interactions, reminders, type CareerProfile } from "@/db/schema";
+import { hasHappened } from "@/lib/interaction-provenance";
 import { parseAiJson } from "@/lib/ai";
 import { cachedCompleteJson } from "@/lib/ai-result-cache";
 import { isAiAccessError, type AiAccess } from "@/lib/ai-access";
@@ -151,7 +152,8 @@ async function loadContactContext(userId: string, contactId: string) {
   const recent = await db.query.interactions.findMany({
     where: and(
       eq(interactions.userId, userId),
-      eq(interactions.contactId, contact.id)
+      eq(interactions.contactId, contact.id),
+      hasHappened()
     ),
     orderBy: [desc(interactions.interactionDate)],
     limit: 25,

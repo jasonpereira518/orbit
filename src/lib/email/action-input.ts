@@ -13,7 +13,7 @@
  *
  * Value-level rules stay where they were and still run after this, with the messages a person
  * can act on: every recipient goes through `normalizeRecipients` (one mailbox each, at most
- * `MAX_RECIPIENTS`), subject and body through `sanitizeDraft` and their caps ("That subject is
+ * `MAX_RECIPIENTS`), subject and body through `cleanMessage` and their caps ("That subject is
  * too long"), attachments through `verifyAttachmentRefs` (at most `MAX_ATTACHMENTS`, the user's
  * own uploads), a reply key through `resolveReplyTarget`, a chat send's recipient comes from the
  * contact record and never from the client (from the composer, To is only checked against it), and an agent draft's recipient is the one on the

@@ -19,7 +19,9 @@ import type { ParsedOpportunity } from "@/lib/ai-opportunity-schema";
 import { deriveMonthDay, resolveDate } from "@/lib/date-commitment-extract";
 import { startOfLocalDay } from "@/lib/dates";
 import { atLocalNoon } from "@/lib/interaction-date";
+import { isTakeBack } from "@/lib/offer-takeback";
 import {
+  isDeadline,
   looksLikeReferral,
   normalizeOpportunityDirection,
   normalizeOpportunityKind,
@@ -58,6 +60,8 @@ export type ExtractedOpportunity = {
 export type OpportunityRejectedCounts = {
   /** The excerpt was not in the note. The one guard that matters. */
   unverifiable: number;
+  /** The sentence takes an offer back ("she can no longer refer me") rather than makes one. */
+  takenBack: number;
   /** No usable label left after normalising. */
   empty: number;
   /** Same kind and label as one already kept. */
@@ -74,7 +78,7 @@ export type OpportunityExtractResult = {
 export function emptyOpportunityResult(): OpportunityExtractResult {
   return {
     opportunities: [],
-    rejected: { unverifiable: 0, empty: 0, duplicate: 0, capped: 0 },
+    rejected: { unverifiable: 0, takenBack: 0, empty: 0, duplicate: 0, capped: 0 },
   };
 }
 
@@ -99,6 +103,14 @@ export function resolveDuePhrase(phrase: string, opts: { today: Date; anchor: Da
   const relative = resolveRelativeDate(phrase, opts.anchor);
   if (!relative) return null;
   return relative.date < startOfLocalDay(opts.today) ? null : atLocalNoon(relative.date);
+}
+
+/**
+ * Whether a deadline was given and has gone by, where `resolveDuePhrase` says null for that and for
+ * words that name no day alike.
+ */
+export function duePhrasePassed(phrase: string, opts: { today: Date; anchor: Date }): boolean {
+  return !resolveDuePhrase(phrase, opts) && resolveDuePhrase(phrase, { ...opts, today: opts.anchor }) !== null;
 }
 
 /**
@@ -131,6 +143,11 @@ export function validateOpportunities(
       continue;
     }
 
+    if (isTakeBack(item.source_excerpt)) {
+      result.rejected.takenBack += 1;
+      continue;
+    }
+
     // A referral is decided HERE, not by the model.
     //
     // It is the single most valuable thing a conversation produces and the thing people go
@@ -157,7 +174,9 @@ export function validateOpportunities(
     seen.add(key);
 
     const rawDatePhrase = item.due_phrase?.replace(/\s+/g, " ").trim() || null;
-    const dueDate = rawDatePhrase ? resolveDuePhrase(rawDatePhrase, opts) : null;
+    // A deadline is kept when it has gone, read as of the note: it is what closes the offer.
+    const today = isDeadline(rawDatePhrase) ? opts.anchor : opts.today;
+    const dueDate = rawDatePhrase ? resolveDuePhrase(rawDatePhrase, { ...opts, today }) : null;
 
     result.opportunities.push({
       kind,

@@ -142,7 +142,7 @@ function PersonTools({
         saveDraft?.(result.body);
         setWritten(true);
         setDraftOpen(true);
-      } else toast.error(result.error);
+      } else toast.failure(result);
     } catch (err) {
       toast.error(friendlyError(err, TOAST_COPY.draftFollowUpFailed));
     } finally {

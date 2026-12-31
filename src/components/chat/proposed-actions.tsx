@@ -56,7 +56,7 @@ import { changeLines, changeVerb } from "@/lib/chat-change-copy";
 import { DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { openCompose } from "@/lib/compose-events";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { integrationHref } from "@/components/settings/sections";
 import { scrubPunctuation } from "@/lib/message-format";
 
@@ -123,6 +123,8 @@ type LiveAction = StoredProposedAction & { sentAt?: string | null };
 
 /** Commit one proposal and report the state the server settled it in. */
 async function commitOne(messageId: string, action: StoredProposedAction): Promise<StoredProposedAction> {
+  // It may be about a reminder, and so may its undo.
+  endReminderSaves("any");
   try {
     const res = await commitProposedAction(messageId, action.id);
     if (res.ok) return { ...action, status: "done", resultId: res.resultId ?? null, href: res.href, undo: res.undo };
@@ -299,6 +301,7 @@ export function ProposedActionsCard({
   async function undo() {
     if (busy || action.status !== "done" || !action.undo) return;
     setBusy(true);
+    endReminderSaves("any");
     try {
       const res = await undoProposedAction(messageId, action.id);
       if (res.ok) onSettled({ ...action, status: "undone" });
@@ -535,6 +538,7 @@ function ProposedActionsBundle({
   async function undoAll() {
     if (busy || undoable.length === 0) return;
     setProgress("Undoing…");
+    endReminderSaves("any");
     try {
       for (const a of undoable) {
         const res = await undoProposedAction(messageId, a.id).catch(() => ({ ok: false as const, reason: "Couldn’t undo that — try again?" }));

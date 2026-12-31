@@ -83,6 +83,8 @@ export type ImportJobSnapshot = {
   step?: { index: number; total: number };
   cancelling?: boolean;
   error?: string;
+  /** The code of what was reported, for Tell Jason. Never shown. */
+  ref?: string | null;
   /**
    * Set only when `error` came from an `isUserFacingError` catch — a message written on
    * purpose to be read, not raw driver/server text. `failureText` (see `src/lib/errors.ts`)
@@ -578,6 +580,7 @@ async function runServerOwnedImportJob(
       status: "failed",
       progress: null,
       error: status.errorMessage || "Import failed",
+      ref: status.errorRef,
     });
     return;
   }
@@ -631,7 +634,7 @@ async function stageAndStartChatImport(
     fileName: job.fileName,
     selfNames: job.selfNames,
   });
-  if ("error" in begun) throw new UserFacingError(begun.error);
+  if ("error" in begun) throw new UserFacingError(begun.error, { ref: begun.ref });
   // The server requires each chunk's startIndex to equal the rows already staged, so a chunk
   // is never retried: any error here is fatal for the job. ~1.5 MB of JSON per call keeps
   // every action well under the 4.5 MB function body limit.
@@ -641,7 +644,7 @@ async function stageAndStartChatImport(
   const flush = async () => {
     if (!batch.length) return;
     const res = await appendChatRows(begun.importId, index, batch);
-    if ("error" in res) throw new UserFacingError(res.error);
+    if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
     index += batch.length;
     batch = [];
     bytes = 0;
@@ -659,7 +662,7 @@ async function stageAndStartChatImport(
   }
   await flush();
   const started = await startChatImport(begun.importId);
-  if ("error" in started) throw new UserFacingError(started.error);
+  if ("error" in started) throw new UserFacingError(started.error, { ref: started.ref });
   return { importId: begun.importId, totalRows: started.totalRows };
 }
 
@@ -671,14 +674,14 @@ async function stageAndStartExport(
   job: Extract<ImportJobInput, { kind: "linkedin_export" }>,
 ): Promise<{ importId: string; totalRows: number }> {
   const begun = await beginLinkedInExport(job.fileName);
-  if ("error" in begun) throw new UserFacingError(begun.error);
+  if ("error" in begun) throw new UserFacingError(begun.error, { ref: begun.ref });
   let batch: { path: string; byteSize: number; gz: string }[] = [];
   let chars = 0;
   let tooLarge = 0;
   const flush = async () => {
     if (!batch.length) return;
     const res = await appendLinkedInExportFiles(begun.importId, batch);
-    if ("error" in res) throw new UserFacingError(res.error);
+    if ("error" in res) throw new UserFacingError(res.error, { ref: res.ref });
     batch = [];
     chars = 0;
   };
@@ -695,7 +698,7 @@ async function stageAndStartExport(
   }
   await flush();
   const started = await startLinkedInExport(begun.importId, { tooLarge, private: job.privateCount });
-  if ("error" in started) throw new UserFacingError(started.error);
+  if ("error" in started) throw new UserFacingError(started.error, { ref: started.ref });
   return started;
 }
 
@@ -744,7 +747,7 @@ function importStarter(
         });
       case "drive_docs":
         return startDriveImport(job.files).then((r) => {
-          if (!r.ok) throw new UserFacingError(r.error);
+          if (!r.ok) throw new UserFacingError(r.error, { ref: r.ref });
           return r.value;
         });
       case "chat":
@@ -809,6 +812,8 @@ export function startImportJob(
     } catch (err) {
       if (snapshot?.id !== jobId) return;
       cancelJobId = null;
+      // What an action handed back has its own code; of a thrown one, production leaves the digest.
+      const { ref, digest } = (err ?? {}) as { ref?: string | null; digest?: string };
       setSnapshot({
         id: jobId,
         kind,
@@ -816,6 +821,7 @@ export function startImportJob(
         status: "failed",
         progress: null,
         error: err instanceof Error ? err.message : "Import failed",
+        ref: ref ?? digest,
         userFacingError: isUserFacingError(err),
       });
     }

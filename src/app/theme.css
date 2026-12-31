@@ -19,13 +19,11 @@
   }
 }
 
-/* Landing layout gates decided by shape, not width alone. Keep each query in
- * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY,
- * HIW_PIN_QUERY): the CSS lays the page out, the hook gates the scrubs. */
+/* A landing layout gate decided by shape, not width alone. Keep the query in
+ * step with its JS twin in components/landing/use-is-lg.ts (HERO_SPLIT_QUERY):
+ * the CSS lays the page out, the hook gates the scrubs. */
 /* Hero copy and solar system side by side: any landscape window from md up. */
 @custom-variant hero-split (@media (min-width: 768px) and (min-aspect-ratio: 1/1));
-/* "How it works" pins the Earth orbit only where the ring fits with its labels clear. */
-@custom-variant hiw-pin (@media (min-width: 1024px) and (min-height: 720px));
 
 /* The desktop sidebar's wide form: the window is 64rem or wider AND the person has not closed
  * the sidebar to its icon rail (`data-collapsed` on `[data-app-sidebar]`, app-shell.tsx).
@@ -473,6 +471,10 @@
   );
   --orbit-corner-right: 0.75rem;
 
+  /* The toasts and the job widget are one column, so they share both edges. Wide enough for an
+     error's icon, a short line and its button to sit side by side. */
+  --orbit-corner-width: min(24rem, calc(100vw - 1.5rem));
+
   /* Raised by pages that put a primary action in this corner, so a toast can
      never cover it — see `lib/corner-clearance.ts`. Set on <html>, because the
      toaster is portalled to <body> and a wrapper override would never reach it. */
@@ -500,9 +502,14 @@
      by `cosmo/cosmo-root.tsx`. 0px when Cosmo is off or hidden. */
   --orbit-cosmo-height: 0px;
 
-  /* Where the job widget starts: above Cosmo. */
-  --orbit-stack-bottom: calc(
-    var(--orbit-corner-bottom) + var(--orbit-cosmo-height)
+  /* How far the Capture circle stands above the tab bar's band (1.125rem) and 4px to spare.
+     0 where there is no bar. */
+  --orbit-capture-rise: 1.375rem;
+
+  /* Where the job widget starts: above Cosmo, and on phones clear of the Capture circle. */
+  --orbit-stack-bottom: max(
+    calc(var(--orbit-corner-bottom) + var(--orbit-cosmo-height)),
+    calc(var(--orbit-bottom-nav) + var(--orbit-capture-rise))
   );
 
   /* Toasts stack ABOVE the job widget, never on it. */
@@ -542,6 +549,7 @@
     --orbit-toast-right: calc(var(--orbit-corner-right) + var(--orbit-corner-shift));
     /* The nav is `md:hidden`, so there is no band to avoid. */
     --orbit-bottom-nav: 0px;
+    --orbit-capture-rise: 0px;
   }
 }
 
@@ -2689,72 +2697,59 @@ html[data-motion="reduce"] .constellation-starfield-drift {
  * a vertical timeline) — and under-estimating is the direction that makes
  * scroll anchoring jump. Re-measure whenever a scene gains or loses content;
  * the audit snippet is in the plan's verification section. */
-/* This scene is md:min-h-[min(110svh,60rem)], so on all but the shortest
- * windows its size is that minimum — declaring it the same way stays exact at
- * every window height instead of being right at one. The 47rem floor is its
- * content (figure plus py-44) for windows shorter than that.
- * The lg sizes are in rem so they follow the big-screen root scale below. */
+/* All without their padding, which the browser adds on top. The lg sizes are in
+ * rem so they follow the big-screen root scale below. */
+/* Its figure. In all but short windows the scene's min-height is taller, and
+ * that applies while it is skipped too. */
 .scene-constellations {
-  --scene-size: max(47rem, min(110svh, 60rem));
+  --scene-size: 38.625rem;
 }
 .scene-comets {
-  --scene-size: 36rem;
+  --scene-size: 24rem;
 }
-/* The Earth-journey scene opts out of the skip entirely, so it needs no
- * --scene-size. Its height comes from the pin wrapper's explicit PIN_SVH
- * (how-it-works-choreography.ts), and contain-intrinsic-size would replace
- * exactly that with a guess while the section is off screen — the jump-past
- * hazard the sizes above exist to avoid. The pin only ever paints one
- * viewport, so there is nothing to save by skipping it. */
-.scene-how {
+/* The Earth story and the closing opt out of the skip entirely, so they need no
+ * --scene-size. Their heights are set in earth-story.css and closing.css, and
+ * contain-intrinsic-size would replace exactly that with a guess while the
+ * section is off screen, the jump-past hazard the sizes above exist to avoid. A
+ * pin only ever paints one viewport, so there is nothing to save by skipping it. */
+.scene-how,
+.scene-finale {
   content-visibility: visible;
 }
 .scene-features {
   --scene-size: 125rem;
 }
-/* Includes the closing wordmark, which grows with the column until max-w-5xl caps it. */
-.scene-finale {
-  --scene-size: 56.25rem;
-}
 
 /* Measured at 500x667 and biased up slightly, since narrower viewports wrap
- * more text. Below lg the constellation scene's content exceeds 90svh, so it
- * needs a px value rather than the viewport-driven one. */
+ * more text. */
 @media (width < 64rem) {
-  /* Stacked heading + figure: ~1000px measured at 820x1180 and 900x700, above the
-   * md:min-h-[min(110svh,60rem)] floor at every md window height. */
+  /* Stacked heading + figure: 867-893px measured from 768 to 1023 wide. */
   .scene-constellations {
-    --scene-size: 1020px;
+    --scene-size: 880px;
   }
   .scene-comets {
-    --scene-size: 540px;
+    --scene-size: 370px;
   }
   .scene-features {
     --scene-size: 2900px;
   }
-  .scene-finale {
-    --scene-size: 1140px;
-  }
 }
 
-/* Below md the mobile pass changed these scenes' heights: constellations lost
- * ~200px of padding, while comets (badge wraps to its own line) and finale
- * (closing CTA is now visible, stacked) grew. Measured at 320/375/767 with
+/* Below md the mobile pass changed these scenes' heights: constellations is 737
+ * (320 wide) to 873px (440 wide), while comets (the comet sits under the card below lg)
+ * grew. Measured at 320/375/767 with
  * content-visibility forced visible, then biased up to the tallest in range —
  * under-estimating is what makes scroll anchoring jump past a section.
  * The 64rem block above still owns 768-1023. */
 @media (width < 48rem) {
   .scene-constellations {
-    --scene-size: 840px;
+    --scene-size: 870px;
   }
   .scene-comets {
-    --scene-size: 660px;
+    --scene-size: 410px;
   }
   .scene-features {
     --scene-size: 3500px;
-  }
-  .scene-finale {
-    --scene-size: 1300px;
   }
 }
 
@@ -2771,8 +2766,8 @@ body:has(.landing-root) {
  * in rem, so raising the root size grows the whole composition instead of
  * leaving a small island in 700px gutters. Media queries ignore the root size,
  * so no breakpoint moves. The svh term stops short, wide windows from scaling
- * past what fits vertically (the "How it works" ring needs ~700 design px of
- * height). Continuous with 16px at 1600 wide; 22px from 2200 up. */
+ * past what fits vertically ("How it works" needs ~600 design px of height).
+ * Continuous with 16px at 1600 wide; 22px from 2200 up. */
 @media (min-width: 1600px) {
   html:has(.landing-root) {
     font-size: max(100%, min(1vw, 2.2svh, 22px));
@@ -3185,7 +3180,7 @@ html [data-sonner-toaster] {
    as the icon chip and the rail, so the control reads as part of the toast
    rather than as body text. `--toast-accent` is set per type on the toast
    itself and inherits; `default` toasts set none and fall back to the app
-   accent. Set from `maybeExpandableDescription` in lib/toast.tsx. */
+   accent. Set from `maybeExpandableDescription` in ui/toast-content.tsx. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-expander {
   color: var(--toast-accent, var(--primary));
 }
@@ -3200,18 +3195,43 @@ html [data-sonner-toaster] {
 
    `.orbit-toast-kept` is set per-toast from `lib/toast.tsx`, on exactly the
    toasts that get recorded, so the two outcomes look different. One more class
-   than the plain exit rules below, so it wins. */
+   than the plain exit rules below, so it wins.
+
+   An error closed by hand is not recorded, so it must not look as if it is, and
+   takes the plain exit. That is one being hovered (a hovered pop-up never times
+   out) or whose close button has focus. Focus elsewhere in a card doesn't stop
+   sonner's timer, so that card can still leave by itself and be recorded. */
 [data-sonner-toaster]
-  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"]:not(
+    [data-type="error"]:is(:hover, :has([data-close-button]:focus))
+  ) {
   --y: translate(1.5rem, -2.25rem) scale(0.92);
   opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Still a distinct exit, but without the travel: fade in place. */
-  [data-sonner-toaster] li.orbit-toast.orbit-toast-kept[data-removed="true"] {
+  /* Still a distinct exit, but without the travel: fade in place. The same selector
+     as the flight above, so that coming later it wins. */
+  [data-sonner-toaster]
+    li.orbit-toast.orbit-toast-kept[data-removed="true"][data-front="true"][data-swipe-out="false"]:not(
+      [data-type="error"]:is(:hover, :has([data-close-button]:focus))
+    ) {
     --y: translateY(0) scale(0.98);
   }
+}
+
+/* Sonner paints the close button black in dark, from an unlayered rule that no class can beat,
+   so it is restated here for both themes: clear at rest, the accent under the pointer. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast [data-close-button]:hover {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-foreground);
 }
 
 /* The content column scrolls once a message outgrows `max-h-40`. Keep that
@@ -3293,7 +3313,8 @@ html [data-sonner-toaster] {
  * `--toast-accent` is set per type by the `success`/`error`/`warning`/`info`
  * entries in the Toaster's `classNames`. `data-type="default"` (the dozen
  * `toast.message` call sites) sets none, and gets neither chip nor rail — that
- * is the quiet variant, and it should stay quiet. */
+ * is the quiet variant, and it should stay quiet. An error sets none either: see
+ * "Errors" below. */
 [data-sonner-toaster] li.orbit-toast .orbit-toast-icon {
   color: var(--toast-accent, var(--muted-foreground));
   background: color-mix(
@@ -3313,10 +3334,9 @@ html [data-sonner-toaster] {
  *
  * The rail runs down the left edge rather than across the top because in a
  * collapsed stack the toasts behind are clipped to the front one's height: their
- * icons are hidden, their left edge is not. That is what makes an error sitting
- * behind a success readable at a glance. `data-type="default"` (the dozen
- * `toast.message` call sites) never sets `--toast-accent`, so its rail resolves
- * to transparent and the quiet variant stays quiet. */
+ * icons are hidden, their left edge is not. `data-type="default"` (the dozen
+ * `toast.message` call sites) and errors never set `--toast-accent`, so their rail
+ * resolves to transparent and they stay quiet. */
 [data-sonner-toaster] li.orbit-toast {
   --orbit-toast-rail: inset 2px 0 0 0 var(--toast-accent, transparent);
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, var(--foreground) 10%, transparent);
@@ -3333,6 +3353,98 @@ html [data-sonner-toaster] {
   --orbit-toast-hairline: 0 0 0 1px color-mix(in oklab, #ffffff 12%, transparent);
   --orbit-toast-elevation:
     inset 0 1px 0 0 rgb(255 255 255 / 0.07), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+/* ── Errors: quiet cards ──
+ *
+ * No red edge and no red words. An error is a neutral square with what it is about, a small
+ * red dot on its corner, two plain lines and one button. The dot is decoration, the words
+ * carry the meaning. `components/ui/error-card.tsx` draws the words and the button.
+ *
+ * One row: the square, the words and the button share a center line, however many lines the
+ * words take. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] {
+  align-items: center;
+  padding: 0.75rem;
+  border-radius: 1rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon {
+  position: relative;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-top: 0;
+  border-radius: 10px;
+  color: var(--foreground);
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] .orbit-toast-icon::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--destructive);
+  /* Lifts it off the square. */
+  box-shadow: 0 0 0 2px var(--popover);
+}
+
+/* Jason has it now, so the dot stops asking for attention. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"]:has([data-slot="error-card"][data-phase="sent"]) .orbit-toast-icon::after {
+  background: var(--success);
+}
+
+/* The button has the right side, so the close button sits on the card's corner instead of in a
+   lane of its own. */
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button] {
+  top: -0.5rem;
+  right: -0.5rem;
+  border-radius: 9999px;
+  background: var(--popover);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 14%, transparent),
+    0 2px 6px -1px rgb(26 28 26 / 0.18);
+}
+
+[data-sonner-toaster][data-sonner-theme] li.orbit-toast[data-type="error"] [data-close-button]:hover {
+  background: var(--accent);
+}
+
+/* A finger gets more to hit, away from the card so it never covers the button. */
+@media (pointer: coarse) {
+  [data-sonner-toaster] li.orbit-toast[data-type="error"] [data-close-button]::after {
+    content: "";
+    position: absolute;
+    inset: -0.625rem -0.625rem 0 0;
+  }
+}
+
+/* For the few errors sent as plain words. A card sizes its own two lines. */
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-title] {
+  font-size: 0.875rem;
+}
+
+[data-sonner-toaster] li.orbit-toast[data-type="error"] [data-description] {
+  line-height: 1.1875rem;
+}
+
+/* The words scroll, not the whole column, so an opened message can't push the button out of
+   reach and the column can't cut off the button's focus ring. */
+[data-sonner-toaster] li.orbit-toast [data-content]:has([data-slot="error-card"]) {
+  max-height: none;
+  overflow: visible;
+}
+
+[data-sonner-toaster] li.orbit-toast [data-slot="error-card-words"] {
+  max-height: 11rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
 }
 
 /* Hover lifts by shadow and hairline only, never by transform — `transform`
@@ -3530,6 +3642,140 @@ html[data-celebration-handoff] [data-app-logo] {
   );
 }
 
+/* ── Event star maps ──
+ * The night sky on an event with no cover photo (components/events/event-star-map.tsx). */
+
+/* The faint background dust every sky shares. Each speck repeats on a tile of its own size, so
+ * they never line up into a grid. Far dimmer than any star that stands for somebody. */
+.event-sky::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(circle at 21% 34%, rgb(232 243 241 / 0.32) 0.5px, transparent 1px),
+    radial-gradient(circle at 63% 12%, rgb(232 243 241 / 0.22) 0.5px, transparent 1px),
+    radial-gradient(circle at 84% 71%, rgb(232 243 241 / 0.28) 0.5px, transparent 1px),
+    radial-gradient(circle at 38% 82%, rgb(232 243 241 / 0.2) 0.5px, transparent 1px),
+    radial-gradient(circle at 12% 63%, rgb(232 243 241 / 0.26) 0.5px, transparent 1px),
+    radial-gradient(circle at 57% 47%, rgb(232 243 241 / 0.18) 0.5px, transparent 1px);
+  background-size:
+    97px 131px,
+    149px 89px,
+    113px 167px,
+    181px 103px,
+    137px 73px,
+    211px 151px;
+}
+
+/* The header sizes its own contents, so the shape sits by the room it has, not the window's. */
+.event-star-hero {
+  container-type: inline-size;
+}
+
+/* Guests are spread over a box of any shape; this keeps their dots round and the same size. They
+ * dim behind the title, bottom left, so no white star sits hard against white lettering. */
+.event-star-field {
+  mask-image: radial-gradient(75% 95% at 8% 100%, rgb(0 0 0 / 0.3) 45%, black);
+}
+.event-star-field path {
+  vector-effect: non-scaling-stroke;
+}
+
+/* Phone: below the Theme color button, above the title. */
+.event-star-figure {
+  position: relative;
+  width: min(78%, 20rem);
+  margin: 2.75rem auto -0.75rem;
+}
+/* Wide: beside the title, and low and left enough to pass under that button. */
+@container (min-width: 40rem) {
+  .event-star-figure {
+    position: absolute;
+    top: calc(50% + 0.5rem);
+    right: 3.75rem;
+    width: min(44%, 28.75rem);
+    margin: 0;
+    transform: translateY(-50%);
+  }
+  .event-star-title {
+    max-width: 50%;
+  }
+}
+
+/* A gold star lights: its line and itself fade up, and the star grows into place. Each waits its
+ * turn (`--i`), the fourteenth and last included, inside a second. A star that arrives later, when
+ * someone is connected with the page open, is a new element, so it alone lights. */
+@keyframes event-star-light {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes event-star-grow {
+  from {
+    transform: scale(0.3);
+  }
+}
+.event-star-figure {
+  --star-time: 320ms;
+  --star-step: 45ms;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-star-light {
+    animation: event-star-light var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+  .event-star-light > g {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: event-star-grow var(--star-time) var(--ease-house) calc(var(--i) * var(--star-step)) both;
+  }
+}
+/* end event star maps */
+
+/* ── Who spoke ──
+ * The night panel on a meeting's page (components/meetings/meeting-trails.tsx), the same in light
+ * and dark mode. Its colours are TRAIL_SKY in lib/meeting-trails.ts, where each trail is checked
+ * against them. */
+.trail-sky {
+  background: radial-gradient(120% 140% at 70% 0%, #12264a 0%, #0a1020 60%, #070b16 100%);
+}
+
+/* The trails draw in from the start of the meeting to its end, once. The negative insets leave
+ * room for their glow. */
+@keyframes trail-draw {
+  from {
+    clip-path: inset(-14px 100% -14px -14px);
+  }
+  to {
+    clip-path: inset(-14px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail-draw {
+    animation: trail-draw 900ms var(--ease-house);
+  }
+}
+/* end who spoke */
+
+/* ── Sound wave ──
+ * The floating recorder (components/capture/sound-wave.tsx). You are teal in both themes, as in
+ * "Who spoke"; the call is gold, because gray and teal look the same to some colour-blind people. */
+.sound-wave {
+  --wave-you: #0b9480;
+  --wave-call: #c4861a;
+  /* Plain colours, all of them: a canvas reads these, and not every browser's can mix. */
+  --wave-quiet: rgba(87, 96, 102, 0.4);
+}
+.dark .sound-wave {
+  --wave-you: #38b499;
+  --wave-call: #bf9506;
+  --wave-quiet: rgba(200, 208, 214, 0.35);
+}
+/* The oldest sound fades out instead of being cut off. */
+.sound-wave canvas {
+  mask-image: linear-gradient(to right, transparent, black 16%);
+}
+/* end sound wave */
+
 /* How much room the contacts A-Z rail reserves beside the content column. The rail
  * is thinner below `md` (28px on phones) than on desktop (36px), so the gutter follows
  * it: the rail publishes `var(--content-rail-gutter-size)` rather than a number, and
@@ -3556,12 +3802,16 @@ html[data-celebration-handoff] [data-app-logo] {
 
 /*
  * A 44px touch target on an icon button smaller than that, without moving or resizing the
- * icon. Coarse pointers only: with a mouse the painted button is the target. The element
- * must be positioned (relative or absolute). Neighbours in one row need enough gap that two
- * enlarged areas never overlap: pointer-coarse:gap-4 beside 28px buttons, gap-3 beside 32px.
+ * icon. Coarse pointers only: with a mouse the painted button is the target. The area is laid
+ * out from the element, so it is made `relative` here; `:where` lets its own `absolute` or
+ * `sticky` win. Neighbours in one row need enough gap that two enlarged areas never overlap:
+ * pointer-coarse:gap-4 beside 28px buttons, gap-3 beside 32px.
  */
 @utility tap-target {
   @media (pointer: coarse) {
+    :where(&) {
+      position: relative;
+    }
     &::after {
       content: "";
       position: absolute;

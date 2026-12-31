@@ -9,7 +9,6 @@ import {
   contacts,
   interactions,
   meetingSessions,
-  meetingTranscriptSegments,
   emailSends,
 } from "@/db/schema";
 import { contactIdFromSendKey } from "@/lib/chat-send";
@@ -44,7 +43,15 @@ import {
 import { discardCountAfter, loadVersions, switchVersion } from "@/lib/chat-versions";
 import { isRefineKind, refineDraft } from "@/lib/chat-refine";
 import { loadWritingInstructions } from "@/lib/writing-instructions-store";
-import { loadEmailEventSnippet } from "@/lib/chat-evidence-snippet";
+import {
+  citedLines,
+  contactParts,
+  interactionParts,
+  loadEmailEventSnippet,
+  loadMeetingLines,
+  meetingParts,
+} from "@/lib/chat-evidence-snippet";
+import { openPassages } from "@/lib/chat-passages";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
@@ -343,13 +350,6 @@ export async function setChatMessageFeedback(
   return { feedback: next };
 }
 
-/**
- * The snippet behind one citation, fetched at click time rather than stored: `chat_messages`
- * carries only the id, not a copy of the note or interaction it points at (see the `evidence`
- * column). Re-reads the LIVE record, user-scoped, so a deleted or edited source reads as
- * "removed" or shows what it says today rather than a stale echo of what it said when the
- * answer was written.
- */
 /** A cited person's photo, the same browser-safe URL the activity scene uses. Decoration: never fails the snippet. */
 async function snippetPhoto(userId: string, contactId: string): Promise<string | null> {
   try {
@@ -359,6 +359,12 @@ async function snippetPhoto(userId: string, contactId: string): Promise<string |
   }
 }
 
+/**
+ * The snippet behind one citation, fetched at click time rather than stored: `chat_messages`
+ * carries only where the cited words sit, never a copy of them (see the `evidence` column).
+ * Re-reads the LIVE record, user-scoped: a deleted source reads as "removed", and one edited
+ * since says so in `change`, with the cited words when they are still there.
+ */
 export async function getEvidenceSnippet(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
@@ -374,7 +380,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
   if (source.kind === "contact") {
     const contact = await db.query.contacts.findFirst({
       where: and(eq(contacts.id, source.contactId), eq(contacts.userId, userId)),
-      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true },
+      columns: { id: true, fullName: true, preferredName: true, aiSummary: true, notes: true, keyFacts: true },
     });
     if (!contact) return { found: false as const };
     return {
@@ -383,7 +389,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       contactId: contact.id,
       contactName: contact.preferredName || contact.fullName,
       photoUrl: await snippetPhoto(userId, contact.id),
-      snippet: (contact.aiSummary || contact.notes || "").trim().slice(0, 600),
+      ...openPassages(contactParts(contact), source.passages, (contact.aiSummary || contact.notes || "").trim().slice(0, 600)),
     };
   }
 
@@ -397,18 +403,8 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       columns: { id: true, title: true, startedAt: true, digest: true },
     });
     if (!meeting) return { found: false as const };
-    // The line that was cited, when there is one; otherwise how the meeting went overall.
-    const line =
-      source.startMs === null
-        ? null
-        : await db.query.meetingTranscriptSegments.findFirst({
-            where: and(
-              eq(meetingTranscriptSegments.sessionId, meeting.id),
-              eq(meetingTranscriptSegments.userId, userId),
-              eq(meetingTranscriptSegments.startMs, source.startMs)
-            ),
-            columns: { text: true },
-          });
+    // The lines that were cited, when there are any; otherwise how the meeting went overall.
+    const lines = await loadMeetingLines(userId, [meeting.id], citedLines(source));
     return {
       found: true as const,
       kind: "meeting" as const,
@@ -417,7 +413,11 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
       contactName: null,
       title: meeting.title?.trim() || meeting.digest?.title?.trim() || "Untitled meeting",
       date: meeting.startedAt.toISOString().slice(0, 10),
-      snippet: (line?.text || meeting.digest?.summary || "").trim().slice(0, 600),
+      ...openPassages(
+        meetingParts(meeting.digest?.summary, lines),
+        source.passages,
+        (lines[0]?.text || meeting.digest?.summary || "").trim().slice(0, 600)
+      ),
     };
   }
 
@@ -439,7 +439,7 @@ export async function getEvidenceSnippet(messageId: string, id: string) {
     photoUrl: contact ? await snippetPhoto(userId, contact.id) : null,
     interactionType: row.interactionType,
     date: row.interactionDate.toISOString().slice(0, 10),
-    snippet: (row.aiSummary || row.rawNotes || "").trim().slice(0, 600),
+    ...openPassages(interactionParts(row), source.passages, (row.aiSummary || row.rawNotes || "").trim().slice(0, 600)),
   };
 }
 
@@ -716,7 +716,7 @@ export async function refineChatDraft(draft: string, kind: string) {
   } catch (err) {
     return {
       ok: false as const,
-      error: await actionFailure(err, TOAST_COPY.draftRefineFailed, "chat.refine-draft"),
+      ...(await actionFailure(err, TOAST_COPY.draftRefineFailed, "chat.refine-draft")),
     };
   }
 }

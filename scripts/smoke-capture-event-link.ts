@@ -23,6 +23,7 @@ import type { CaptureParseResult } from "../src/lib/capture/types";
 import { createEventForUser, listRosterForUser, upsertEventAttendees } from "../src/lib/events/store";
 import { parseRosterText } from "../src/lib/events/parse-roster";
 import { lastUnloggedEvent } from "../src/lib/meeting-context";
+import { produceInternalSignals } from "../src/lib/radar/signals/internal";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -118,6 +119,23 @@ async function main() {
   check("an unlogged event is offered the next morning", (await lastUnloggedEvent(USER, morning))?.eventId === event.id);
   check("but not before it has ended", (await lastUnloggedEvent(USER, new Date("2026-10-24T23:30:00Z"))) === null);
   check("nor two days later", (await lastUnloggedEvent(USER, new Date("2026-10-27T14:00:00Z"))) === null);
+  {
+    const dayOnly = await createEventForUser(USER, { title: "Offsite", startsAt: new Date("2026-11-13T00:00:00Z") });
+    const asked = async (at: string) => (await lastUnloggedEvent(USER, new Date(at), "America/New_York"))?.eventId === dayOnly.id;
+    check("a day-only event is not asked about the evening before", !(await asked("2026-11-13T03:30:00Z")));
+    check("  nor on the day itself", !(await asked("2026-11-13T18:00:00Z")));
+    check("  but the next morning", await asked("2026-11-14T14:00:00Z"));
+    // Radar's "after the event" is the same question. The saved zone answers there.
+    await ensureUserSettings(USER);
+    await db.update(userSettings).set({ radarDigestTz: "America/New_York" }).where(eq(userSettings.userId, USER));
+    const [guest] = await db.insert(contacts).values({ userId: USER, fullName: "Offsite Olu" }).returning();
+    await db.insert(eventAttendees).values({ userId: USER, eventId: dayOnly.id, contactId: guest!.id, fullName: "Offsite Olu", identityKey: "nm:offsite olu" } as typeof eventAttendees.$inferInsert);
+    const after = async (at: string) => (await produceInternalSignals(USER, new Date(at))).some((x) => x.kind === "post_event" && x.contactId === guest!.id);
+    check("Radar does not follow up on it the evening before", !(await after("2026-11-13T01:00:00Z")));
+    check("  but does the next morning", await after("2026-11-14T14:00:00Z"));
+    await db.delete(contacts).where(eq(contacts.id, guest!.id));
+    await db.delete(events).where(eq(events.id, dayOnly.id));
+  }
   const hidden = await createEventForUser(USER, { title: "Hidden", startsAt: new Date("2026-10-25T01:00:00Z") });
   await db.update(events).set({ dismissedAt: new Date() }).where(eq(events.id, hidden.id));
   check("a hidden event is never offered", (await lastUnloggedEvent(USER, morning))?.eventId === event.id);

@@ -239,7 +239,7 @@ export type ChatStreamEvent =
       /** Rule-derived next questions — see `deriveFollowUps`. Never model-generated. */
       followUps?: string[];
     }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; ref?: string | null };
 
 /** One event, as the `data:` line the browser's parser expects. JSON never contains a raw newline. */
 export function formatSse(event: ChatStreamEvent): string {

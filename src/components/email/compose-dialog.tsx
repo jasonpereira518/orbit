@@ -78,7 +78,7 @@ import type { TouchSnapshot } from "@/lib/follow-up-touch";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { buildLinkedInUrl, buildSmsUrl } from "@/lib/outreach-channels";
 import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
-import { toast } from "@/lib/toast";
+import { endReminderSaves, toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { cn } from "@/lib/utils";
@@ -623,6 +623,7 @@ export function ComposeDialog({
     const sent = current();
     setProblem(null);
     startSave(async () => {
+      endReminderSaves("any");
       try {
         const { remindersClosed: n, snapshot } = await completeFollowUpWithTouch(id, {
           // Copied with no address to send it to, so there is no knowing how it went out.
@@ -1081,6 +1082,7 @@ function offerUndo(message: string, snapshot: TouchSnapshot, restore: () => void
         // The toast takes a moment to leave, and its button with it.
         if (pressed) return;
         pressed = true;
+        endReminderSaves("any");
         undoFollowUpTouchAction(snapshot).then(
           ({ restored }) => {
             if (!restored) return void toast.message("That was already undone", { keep: false });

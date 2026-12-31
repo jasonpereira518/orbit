@@ -19,18 +19,23 @@ function isStripped(code: number): boolean {
 }
 
 /**
- * A draft, cleaned for display and editing: control characters and text that renders as
- * nothing (zero-width, bidirectional overrides) removed, line endings folded, runs of blank
- * lines collapsed, capped. Returns null for anything empty. Plain text stays plain — this does
- * not rewrite the prose, only removes what a reader could not see.
+ * A message, cleaned: control characters and text that renders as nothing (zero-width,
+ * bidirectional overrides) removed, line endings folded, runs of blank lines collapsed. Returns
+ * null for anything empty. Plain text stays plain — this does not rewrite the prose, only
+ * removes what a reader could not see. Not cut short: whoever sends it measures it, and says so.
  */
-export function sanitizeDraft(raw: unknown): string | null {
+export function cleanMessage(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   let kept = "";
   for (const ch of raw) {
     if (!isStripped(ch.codePointAt(0)!)) kept += ch;
   }
-  const cleaned = kept.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return kept.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim() || null;
+}
+
+/** A draft for display and editing: `cleanMessage`, cut to what a draft may be. */
+export function sanitizeDraft(raw: unknown): string | null {
+  const cleaned = cleanMessage(raw);
   if (!cleaned) return null;
   const chars = Array.from(cleaned);
   return (chars.length > DRAFT_MAX_CHARS ? chars.slice(0, DRAFT_MAX_CHARS).join("").trim() : cleaned) || null;

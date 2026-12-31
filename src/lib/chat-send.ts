@@ -1,5 +1,5 @@
 import { isPlaceholderAddress } from "@/lib/outreach-quality";
-import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
+import { cleanMessage, DRAFT_MAX_CHARS } from "@/lib/chat-draft";
 
 /**
  * The rules for sending a chat draft from the user's Gmail, kept pure so they can be pinned
@@ -11,6 +11,7 @@ import { DRAFT_MAX_CHARS, sanitizeDraft } from "@/lib/chat-draft";
 
 export const SEND_SUBJECT_MAX = 200;
 export const SEND_BODY_MAX = DRAFT_MAX_CHARS;
+export const TOO_LONG_TO_SEND = "That message is too long to send";
 export const DEFAULT_SEND_SUBJECT = "Following up";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,10 +68,10 @@ export type ContentCheck =
  * a follow-up. A subject is one line, so any line break becomes a space.
  */
 export function checkContent(input: { subject?: string | null; body: string }): ContentCheck {
-  const body = sanitizeDraft(input.body);
+  const body = cleanMessage(input.body);
   if (!body) return { ok: false, reason: "empty_body" };
   if (Array.from(body).length > SEND_BODY_MAX) return { ok: false, reason: "body_too_long" };
-  const oneLine = (sanitizeDraft(input.subject ?? "") ?? "").replace(/\s+/g, " ").trim();
+  const oneLine = (cleanMessage(input.subject) ?? "").replace(/\s+/g, " ").trim();
   if (Array.from(oneLine).length > SEND_SUBJECT_MAX) return { ok: false, reason: "subject_too_long" };
   return { ok: true, subject: oneLine || DEFAULT_SEND_SUBJECT, body };
 }

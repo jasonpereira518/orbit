@@ -2,11 +2,15 @@
  * The content-bearing words of a natural-language question.
  *
  * A leaf on purpose, for the same reason `chat-attention-match.ts` and `chat-roster-match.ts`
- * are: two sides now need the same answer and a second copy of this list would drift. The
- * search arms in `hybrid-search.ts` use it to OR-expand a `tsquery`; `note-window.ts` uses it
- * to decide which part of a long note the model actually gets to read. If those two disagreed
- * about what a query is "about", retrieval would find a note by a word the prompt then
- * trimmed away — which is precisely the bug the window was added to fix.
+ * are: several sides need the same answer and a second copy of this list would drift.
+ * `memory-search.ts` uses `contentTokens` to OR-expand a `tsquery` over the user's own writing,
+ * `note-window.ts` to decide which part of a long note the model actually gets to read, and
+ * Radar (`radar/connect.ts`, `radar/semantic-match.ts`) to see which words two texts share.
+ *
+ * The people search in `hybrid-search.ts` has no use for it: it reads what was typed with
+ * `search-request.ts`, which looks for other ways to say a word as well, and takes only
+ * `FTS_STOPWORDS` from here. So the word that finds a contact need not be one that
+ * `note-window.ts` looks for in their note.
  *
  * Nothing here may import anything that reaches the database: `hybrid-search.ts` imports
  * `@/db`, and a client component pulling this in through a pure sibling would fail the build
@@ -24,8 +28,16 @@ export const FTS_STOPWORDS = new Set([
   "i", "me", "my", "we", "our", "you", "your", "they", "them", "their", "it", "its",
   "know", "knows", "anyone", "someone", "somebody", "people", "person", "contact", "contacts",
   "can", "could", "would", "should", "have", "has", "had", "that", "this", "these", "those",
-  // Two letters. `contentTokens` keeps those, for AI, VC, EY and 3M; these are the ones that
-  // say nothing, with the tails an apostrophe leaves behind ("they're", "I've", "I'll").
+]);
+
+/**
+ * Two letters. `contentTokens` keeps those, for AI, VC, EY and 3M; these are the ones that
+ * say nothing, with the tails an apostrophe leaves behind ("they're", "I've", "I'll").
+ *
+ * Apart from `FTS_STOPWORDS`, because the people search reads that list and decides on short
+ * words by what stands around them: "Go developers", and "HI" after a town, do say something.
+ */
+const SHORT_STOPWORDS = new Set([
   "am", "as", "by", "go", "he", "hi", "if", "im", "no", "oh", "ok", "so", "up", "us", "vs",
   "ll", "re", "ve",
 ]);
@@ -37,7 +49,7 @@ export const FTS_STOPWORDS = new Set([
 export function contentTokens(query: string): string[] {
   return [...new Set(
     query.toLowerCase().split(/[^a-z0-9]+/)
-      .filter((t) => (t.length >= 3 || /^(?=.*[a-z])..$/.test(t)) && !FTS_STOPWORDS.has(t))
+      .filter((t) => (t.length >= 3 || /^(?=.*[a-z])..$/.test(t)) && !FTS_STOPWORDS.has(t) && !SHORT_STOPWORDS.has(t))
   )].slice(0, 8);
 }
 
@@ -46,12 +58,13 @@ const LATIN_WORD_CHAR = /[a-z0-9\u00c0-\u024f]/;
 /**
  * Whether `lowerText` contains `lowerWord` as a whole word (or run of words): what a NAME
  * needs, where `mentionsTerm`'s running on would find Tom King in "Kingston" and Ana Adams in
- * "Adam". The same Latin letters count as word characters, for the same reason.
+ * "Adam". The same Latin letters count as word characters, for the same reason. `counts` may
+ * turn a place down, and the next one is looked at.
  */
-export function mentionsWord(lowerText: string, lowerWord: string): boolean {
+export function mentionsWord(lowerText: string, lowerWord: string, counts?: (at: number) => boolean): boolean {
   if (!lowerWord) return false;
   for (let at = lowerText.indexOf(lowerWord); at !== -1; at = lowerText.indexOf(lowerWord, at + 1)) {
-    if (!LATIN_WORD_CHAR.test(lowerText.charAt(at - 1)) && !LATIN_WORD_CHAR.test(lowerText.charAt(at + lowerWord.length))) return true;
+    if (!LATIN_WORD_CHAR.test(lowerText.charAt(at - 1)) && !LATIN_WORD_CHAR.test(lowerText.charAt(at + lowerWord.length)) && (!counts || counts(at))) return true;
   }
   return false;
 }

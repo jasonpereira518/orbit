@@ -18,7 +18,6 @@ import {
 } from "@/actions/graph";
 import { decodeGraphPayload } from "@/lib/graph-wire";
 import type { GraphPayload } from "@/components/graph/graph-chart-types";
-import { toast } from "sonner";
 import { useCornerClearance } from "@/lib/corner-clearance";
 import Link from "next/link";
 import { searchDashboardContacts } from "@/actions/search";
@@ -68,6 +67,7 @@ import {
   registerGraphScopeController,
 } from "@/lib/graph/scope-signal";
 import { clusterBrandColor } from "@/lib/school-color";
+import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { refusalWithRefill } from "@/lib/ai-access-copy";
 import { useViewerPlan } from "@/components/viewer-plan";
@@ -225,6 +225,7 @@ export function NetworkGraph({
                   phone: detail.phone,
                   linkedinUrl: detail.linkedinUrl,
                   website: detail.website,
+                  lastInteractionAt: detail.lastInteractionAt ? new Date(detail.lastInteractionAt).toISOString() : null,
                 },
               }
             : prev

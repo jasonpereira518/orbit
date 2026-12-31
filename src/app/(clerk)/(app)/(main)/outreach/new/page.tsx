@@ -4,9 +4,10 @@ import { getEntitlements } from "@/lib/entitlements";
 import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { OutreachLocked } from "@/components/locked-feature";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
+import { PageHeader } from "@/components/layout/page-header";
 import { RenderStamp } from "@/components/layout/render-stamp";
 
-export const metadata = { title: "New outreach campaign" };
+export const metadata = { title: "New campaign" };
 
 export default async function NewOutreachPage() {
   // See `OutreachPage` for why this comes before the paywall, and `pageVisibilityGate`'s
@@ -20,14 +21,11 @@ export default async function NewOutreachPage() {
   return (
     <div className="space-y-6">
       <RenderStamp />
-      <div>
-        <h1 className="font-[family-name:var(--font-display)] text-3xl text-ink">
-          New outreach campaign
-        </h1>
-        <p className="mt-1 text-muted-foreground">
-          Connect with alumni, recruiters, engineers, and business leaders for coffee chats, internships, and referrals
-        </p>
-      </div>
+      <PageHeader
+        back={{ fallbackHref: "/outreach", label: "Outreach" }}
+        title="New campaign"
+        description="Reach alumni, recruiters, engineers and business leaders for coffee chats, internships and referrals."
+      />
       <OutreachWizard />
     </div>
   );

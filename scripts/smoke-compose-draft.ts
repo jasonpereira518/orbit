@@ -441,7 +441,7 @@ check(
 
   const waiting: PendingSend = {
     id: "s1", status: "queued", subject: "Berlin", to: ben.to, sendAt: "2026-12-29T09:00:00.000Z", failureKind: null, origin: "chat",
-    chatMessageId: null, bodyText: "Now", scheduledFor: "2026-12-29T09:00:00.000Z", attachments: [], replyKey: null,
+    chatMessageId: null, bodyText: "Now", scheduledFor: "2026-12-29T09:00:00.000Z", retrying: false, attachments: [], replyKey: null,
   };
   check("Edit on a waiting chat email keeps its answer", editRequest(C, { ...waiting, chatMessageId: M }).chat?.messageId === M && editRequest(C, { ...waiting, chatMessageId: null }).chat === undefined);
   const again = editRequest(C, { ...waiting, origin: "follow_up", replyKey: "copy:s1" });

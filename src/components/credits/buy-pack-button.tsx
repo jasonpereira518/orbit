@@ -4,8 +4,11 @@ import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { startCreditPackCheckout } from "@/actions/billing";
 import { Button } from "@/components/ui/button";
+import { InlineError } from "@/components/ui/error-card";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { CREDIT_PACK_PRICE_LABEL } from "@/lib/stripe-config";
+import { cn } from "@/lib/utils";
 
 /**
  * "Buy a pack ($5)" — one Stripe Checkout for one pack of credits. Never automatic: the person
@@ -21,16 +24,20 @@ export function BuyPackButton({
   label?: string;
 }) {
   const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ words: string; ref?: string | null } | null>(null);
+  // A refusal has no `ref` at all and is only words. Anything else is a card, code or not.
+  const broke = error?.ref !== undefined;
   return (
-    <span className="inline-flex flex-col gap-1">
+    // The card takes a line of its own, so it doesn't sit beside its neighbours in a row.
+    <div className={cn("inline-flex flex-col gap-1", broke && "w-full items-start gap-3")}>
       <Button
         size={size}
         variant={variant}
         disabled={pending}
-        onClick={() =>
+        onClick={() => {
+          // Outside the transition, which would hold the update until checkout answered.
+          setError(null);
           start(async () => {
-            setError(null);
             try {
               const result = await startCreditPackCheckout();
               if ("url" in result) {
@@ -38,21 +45,25 @@ export function BuyPackButton({
                 window.location.href = result.url;
                 return;
               }
-              setError(result.error);
+              setError({ words: result.error, ref: result.ref });
             } catch (err) {
-              setError(friendlyError(err, "Couldn’t start checkout — try again"));
+              const words = friendlyError(err, "Checkout didn’t open — try again");
+              setError({ words, ref: takeRef(words) });
             }
-          })
-        }
+          });
+        }}
       >
         {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />}
         {pending ? "Opening checkout…" : label}
       </Button>
-      {error && (
+      {error && broke ? (
+        // The color is set here because this can sit in a line of muted text.
+        <InlineError signedIn problem={error} className="text-foreground" />
+      ) : error ? (
         <span role="alert" className="text-xs text-destructive">
-          {error}
+          {error.words}
         </span>
-      )}
-    </span>
+      ) : null}
+    </div>
   );
 }

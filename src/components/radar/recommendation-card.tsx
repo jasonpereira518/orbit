@@ -70,7 +70,7 @@ export type RecommendationCardData = {
   aiAngle?: string | null;
   /** A message Radar wrote overnight. The composer opens with it, no model call. */
   draft?: RadarDraft | null;
-  /** Suggested calendar invite for 1-click execution */
+  /** The meeting "Add to calendar" puts on the user's own calendar */
   suggestedCalendarInvite?: RadarCalendarInvite | null;
   secondaryContactId?: string | null;
   secondaryContactName?: string | null;
@@ -408,10 +408,10 @@ export function RecommendationCard({
                         className={slots.length > 1 ? "h-8 gap-1.5 rounded-r-none pr-2" : "h-8 gap-1.5"}
                         disabled={pending}
                         onClick={() => actions.confirmInvite({ startTime: firstSlot.startTime })}
-                        title={`Send calendar invite for ${firstSlot.label}`}
+                        title={`Puts ${firstSlot.label} on your calendar. ${rec.contactName} isn’t emailed.`}
                       >
                         <CalendarPlus className="size-3.5" aria-hidden />
-                        <span>Invite · {firstSlot.label}</span>
+                        <span>Add to calendar · {firstSlot.label}</span>
                       </Button>
                       {slots.length > 1 && (
                         <DropdownMenu>

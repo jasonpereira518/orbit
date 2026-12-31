@@ -33,7 +33,8 @@ export type ChatStreamHandlers = {
   /** What the answer's `::people` / `::list` blocks show — see `@/lib/chat-directives`. */
   onBlocks?: (blocks: ChatBlocks) => void;
   onDone: (info: DoneInfo) => void;
-  onError: (message: string) => void;
+  /** `ref` is the code of the server's report, when the failure was one. */
+  onError: (message: string, ref?: string | null) => void;
 };
 
 export const CHAT_SIGNED_OUT_MESSAGE = "You’re signed out — sign in again to keep chatting";
@@ -197,7 +198,7 @@ function dispatch(event: ChatStreamEvent, handlers: ChatStreamHandlers) {
       handlers.onDone(event);
       return;
     case "error":
-      handlers.onError(event.message);
+      handlers.onError(event.message, event.ref);
       return;
   }
 }

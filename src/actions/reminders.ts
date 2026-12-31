@@ -42,6 +42,7 @@ import {
   clearContactFollowUpForUser,
   trackFollowUpSet,
   undoClearContactFollowUpForUser,
+  reminderToReschedule,
   requireReminderTitle,
   type ClearFollowUpSnapshot,
 } from "@/lib/reminder-writes";
@@ -639,13 +640,7 @@ export async function scheduleContactFollowUpAt(
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true, fullName: true, preferredName: true },
   }));
-  const existingRead = settle(db.query.reminders.findFirst({
-    where: and(
-      eq(reminders.userId, userId),
-      eq(reminders.contactId, contactId),
-      eq(reminders.status, "pending")
-    ),
-  }));
+  const existingRead = settle(reminderToReschedule(userId, contactId));
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);

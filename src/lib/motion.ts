@@ -68,3 +68,9 @@ export const CAMERA_MS = {
 export function scrub01(v: number, a: number, b: number) {
   return Math.min(1, Math.max(0, (v - a) / (b - a)));
 }
+
+/** `scrub01` with soft ends: 0 before `a`, 1 after `b`. */
+export function ease(v: number, a: number, b: number) {
+  const t = scrub01(v, a, b);
+  return t * t * (3 - 2 * t);
+}
