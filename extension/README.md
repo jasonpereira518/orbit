@@ -46,8 +46,8 @@ reload arrow on Orbit's card in `chrome://extensions`.
 | Variable | Purpose |
 | --- | --- |
 | `VITE_ORBIT_APP_URL` | The Orbit deployment to talk to. Also becomes a host permission. |
-| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk key for that same deployment. The extension shares the web app's session via `syncHost`. |
-| `VITE_CLERK_FRONTEND_API` | Clerk's address for that deployment. Required for production builds, and also a host permission: without it sign-in never completes. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clerk key for that same deployment. The panel shares the web app's session through Clerk's `syncHost`, the address whose cookie holds it: `VITE_CLERK_FRONTEND_API` with a `pk_live_` key, `VITE_ORBIT_APP_URL` with any other. |
+| `VITE_CLERK_FRONTEND_API` | Clerk's address for that deployment. Required for production builds. The panel looks for the session there, and it becomes a host permission: without it sign-in never completes. |
 | `VITE_EXTENSION_KEY` | Public key that pins the extension ID (see [Pinning the extension ID](#pinning-the-extension-id)). |
 | `VITE_ORBIT_DEV_SECRET` | `npm run dev` only. Sent as `x-orbit-dev-secret` so the panel can talk to a dev server that has no Clerk session. Must match `EXTENSION_DEV_SECRET` in the app. |
 
@@ -79,9 +79,27 @@ with made-up people.
 2. `npm run build`.
 3. In `chrome://extensions`, turn on Developer mode, press **Load unpacked** and
    choose `dist/`, or a copy of it somewhere no cleanup will touch.
-4. The ID on Orbit's card should be `fejfkcfknmjojkmemacbgnddnmjgcmbo`.
-5. Sign in to Orbit in the same Chrome. The panel uses that session. If it was
-   open while you signed in and hasn't noticed, close it and click the icon.
+4. The ID on Orbit's card should be `fejfkcfknmjojkmemacbgnddnmjgcmbo`. Two lists
+   must have it, as `chrome-extension://<id>`, or nobody can use the panel signed in:
+   - **Clerk's allowed origins:** `allowed_origins` on the production instance, set
+     through Clerk's Backend API. Without it Clerk refuses the panel, which says
+     "Orbit can't be reached".
+   - **`EXTENSION_ORIGIN`** in the app's production environment. Without it Orbit
+     refuses the session, and beside someone's page the panel asks you to sign in
+     though you already are.
+
+   The first can be checked from outside. This answers `origin_invalid` if the ID
+   is missing, and 200 if it is there:
+
+   ```bash
+   curl -i -H "Origin: chrome-extension://<id>" "<VITE_CLERK_FRONTEND_API>/v1/client?_is_native=1"
+   ```
+
+   Don't use `/v1/environment` for it: that answer is cached, and is the same 200
+   for any ID.
+5. Sign in to Orbit in the same Chrome, then click the Orbit icon. The panel uses
+   that session. One that was already open may not notice the sign-in by itself, but
+   the click makes it look again, and so does **I've signed in**.
 
 A copy loaded this way never updates itself. Put the new files in the same folder
 and press the reload arrow on Orbit's card.
@@ -173,7 +191,8 @@ the panel needs that address to talk to Orbit, but the panel leaves them alone a
 shows Home.
 
 Beside any other tab Chrome doesn't even say what the page is. The panel shows
-Home, and asks for a click.
+Home, and asks for a click. (The exception is a tab at Clerk's own address, which
+the panel needs for signing in: it would read that one without a click.)
 
 If you have typed something and not saved it, the panel stays with it when the
 tab changes, says another page is waiting, and moves on once you save or discard.
@@ -207,9 +226,19 @@ When you are signed in, each read sends Orbit the page's address, the details it
 found about the person, and up to 10,000 characters of the page's text (or of what
 you have selected). For an account with AI on, that text goes on to an AI provider.
 
-The names in a list stay in the browser: an event's guests, your connections, the
-people a search found. Only **Save** on a guest list sends Orbit the guests (400 at
-most), and **Log** on your connections the people you ticked.
+On these pages the names in the list stay in the browser, because a read there sends
+none of the page's text:
+
+- **LinkedIn's list pages:** My Network, with your connections, and the people
+  search. (Text you have selected is still sent.)
+- **Luma and Partiful event pages:** the guests.
+
+Only **Save** on a guest list sends Orbit the guests (400 at most), and **Log** on
+your connections the people you ticked.
+
+Everywhere else a list is part of the page's text and goes where that goes, to Orbit
+and, with AI on, to the AI provider: GitHub's search and people pages, someone's
+followers on X, an attendee list on another site.
 
 On LinkedIn two more things happen:
 
@@ -226,7 +255,9 @@ On LinkedIn two more things happen:
 - **What you save:** people, notes, follow-ups, an event's guests, and posts in
   Radar.
 - **LinkedIn photos of people already in your contacts,** when Orbit has none that
-  works. An ordinary read is enough for that.
+  works. An ordinary read is enough for that. **Sync connection photos** with "Also
+  refresh existing photos" ticked replaces photos that work too, but never one you
+  uploaded.
 - **The AI's answers about a page.** They are used again for a week when the same
   page is read, and deleted after about 90 days. They can hold details of someone
   you never saved.
@@ -244,7 +275,7 @@ The page's text itself isn't kept.
 | `scripting` | Reads the page there, and on the sites you have switched on. |
 | `sidePanel` | The panel. |
 | `storage` | Clerk's session cache, a marker that the extension was just installed, and passing a click from the service worker to the panel. |
-| `cookies` | Clerk's `syncHost` reads Orbit's own session cookie. It reaches only the hosts below. |
+| `cookies` | Clerk's `syncHost` reads the cookie that holds your Orbit session: at Clerk's address on the live site, at the app's in development. It reaches only the hosts below. |
 | Host permissions | The Orbit app and Clerk, to talk to them. |
 | Optional host permissions | The sites in Settings. Asked for one at a time, when you turn a switch on. |
 

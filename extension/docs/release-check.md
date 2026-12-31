@@ -18,8 +18,10 @@ posts of theirs in Radar. Nothing is sent to anyone.
       without asking, so section 8 works once for each fresh copy. (Removing it and
       loading it can each open a tab. Close them.)
 - [ ] `chrome://extensions` shows the new version on Orbit's card, with no errors.
-- [ ] You are signed in to Orbit in this Chrome, and have a second Orbit account
-      to switch to later.
+- [ ] You are signed in to Orbit in this Chrome, and the panel's Settings show your
+      account. If they don't, check the
+      [two lists the copy's ID must be in](../README.md#loading-a-copy-by-hand).
+- [ ] You have a second Orbit account to switch to later.
 - [ ] In the panel's Settings, every site under "Read these sites without asking"
       is off.
 - [ ] In Orbit, "Save LinkedIn posts from the extension" is on in Radar's
@@ -102,7 +104,10 @@ posts of theirs in Radar. Nothing is sent to anyone.
 - [ ] Turn on VoiceOver (`⌘F5`). It reads the large line as a heading.
 - [ ] Press **Done** on one reminder, then on another. VoiceOver says "Marked
       done" both times.
-- [ ] Undo the second one. It comes back to the list. Turn VoiceOver off.
+- [ ] Press **Undo** before it goes. The second one comes back to the list. Turn
+      VoiceOver off.
+- [ ] Undo the first one too. The panel no longer offers that, so press **Reopen**
+      on it in Orbit's Reminders.
 - [ ] Search for someone by name. They appear, and pressing their row opens a box
       for a note about them.
 - [ ] Open Orbit itself in this tab and click the icon. The panel stays on Home and
@@ -151,16 +156,21 @@ posts of theirs in Radar. Nothing is sent to anyone.
 ## 9. Signing out and in
 
 The panel can be about a minute late to notice that you signed out: until then it
-holds a pass that is still good. A sign-in it may not notice at all while it is
-open. If it still asks you to sign in after a minute, close it and click the icon.
+holds a pass that is still good. A sign-in it may not notice by itself at all. A click
+on the icon, or **I've signed in**, makes it look again.
 
 - [ ] Sign out of Orbit in another tab, and come back to someone you know. Within
       about a minute the panel says "Sign in to use Orbit here". The band keeps the
       name and photo the page itself shows, and nothing Orbit knows about them is
       left.
-- [ ] Sign in as the second account. The panel shows that account's own answer.
-      Nothing from the first one shows, on Home, in the search or in Settings.
-- [ ] Sign out, and back in as the first account. Its people are back.
+- [ ] Press **Sign in to Orbit**. Beside the tab it opens, the panel says "Waiting
+      for you to finish signing in…". Sign in there as the second account and click the
+      icon: Home shows that account's own list.
+- [ ] Go back to the person. The panel shows the second account's own answer. Nothing
+      from the first one shows, on Home, in the search or in Settings.
+- [ ] Sign out, and wait until the panel says so. Press **Sign in to Orbit**, sign in
+      as the first account, and this time press **I've signed in**. Its people are
+      back.
 
 ## 10. The update notice
 
