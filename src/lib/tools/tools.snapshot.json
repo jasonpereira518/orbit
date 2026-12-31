@@ -1931,7 +1931,8 @@
           "total",
           "drafts",
           "top",
-          "topFinds"
+          "topFinds",
+          "heldBack"
         ]
       },
       "surfaceKey": null,
@@ -2060,7 +2061,6 @@
           "recruiterId",
           "name",
           "firm",
-          "specialty",
           "status",
           "personalRating",
           "updated"
@@ -2146,7 +2146,8 @@
           "subject",
           "status",
           "date",
-          "from"
+          "from",
+          "why"
         ]
       },
       "surfaceKey": null,

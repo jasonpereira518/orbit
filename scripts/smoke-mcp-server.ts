@@ -18,12 +18,20 @@ import { eventSchemas } from "../src/lib/product-event-schemas";
 import { ORBIT_TOOLS } from "../src/lib/tools/definitions";
 import { mcpClientFrom, resetMcpClientCache } from "../src/lib/mcp/client";
 import { resultCountOf } from "../src/lib/mcp/events";
-import { generateApiKey } from "../src/lib/api/keys";
+import { generateApiKey, hashApiKey } from "../src/lib/api/keys";
+import {
+  credentialOf,
+  listAssistantConnections,
+  recordAssistantSeen,
+  resetAssistantSeenThrottle,
+} from "../src/lib/assistants/connections";
 import { sanitizeAgentText } from "../src/lib/mcp/sanitize";
 import { POST } from "../src/app/api/mcp/route";
 import { POST as TOKEN_POST } from "../src/app/api/mcp/[token]/route";
 
 const USER = "mcp-smoke-user";
+/** A second account, which must never see or touch the first one's connections. */
+const OTHER_USER = "mcp-smoke-user-other";
 
 let failures = 0;
 function check(label: string, ok: boolean, detail = "") {
@@ -539,6 +547,7 @@ run(async () => {
       mcpClientFrom({ clientId: "oac_learned", userAgent: "node-fetch" }) === "claude"
   );
   check("a result's item count is a length, never content", resultCountOf([1, 2, 3]) === 3 && resultCountOf({ goals: ["a", "b"] }) === 2 && resultCountOf({ a: [1], b: [2] }) === undefined && resultCountOf({ created: true }) === undefined && resultCountOf("x") === undefined);
+  check("  and leaves out the item that counts what was held back", resultCountOf([1, 2, { heldBack: 4, why: "from your email" }]) === 2);
 
   // Connections. The earlier requests were all this one key with no recognisable assistant.
   await settle("mcp_connected", 1);
@@ -590,6 +599,229 @@ run(async () => {
   // The key still stamps last_used_at, as before.
   const stamped = await db.execute(sql`SELECT count(*)::int AS n FROM api_keys WHERE user_id = ${USER} AND last_used_at IS NOT NULL`);
   check("an API key still stamps last_used_at", (stamped.rows[0] as { n: number }).n >= 1);
+
+  // --- Which assistants are connected -----------------------------------------------------------
+  console.log("\nassistant connections");
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id IN (${USER}, ${OTHER_USER})`);
+  await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`mcp:${USER}`}`);
+  resetAssistantSeenThrottle();
+  resetMcpClientCache();
+  const rowsFor = async (userId: string) => listAssistantConnections(userId);
+  const rowFor = async (userId: string, credential: string) =>
+    (await rowsFor(userId)).find((r) => r.credential === credential);
+  const rowBecomes = async (credential: string) => {
+    for (let i = 0; i < 80; i++) {
+      if (await rowFor(USER, credential)) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return rowFor(USER, credential);
+  };
+
+  check(
+    "a sign-in is its OAuth client or its key, never its name",
+    credentialOf({ via: "oauth", clientId: "c1", keyId: null }) === "oauth:c1" &&
+      credentialOf({ via: "api_key", clientId: null, keyId: "k1" }) === "key:k1" &&
+      credentialOf({ via: "oauth", clientId: null, keyId: null }) === "oauth:unknown"
+  );
+
+  // Through the handler: each key is its own row, and only an authenticated, admitted request writes one.
+  const keyIdOf = async (token: string) => {
+    const r = await db.execute(sql`SELECT id FROM api_keys WHERE key_hash = ${hashApiKey(token)}`);
+    return (r.rows[0] as { id: string }).id;
+  };
+  const firstCredential = `key:${await keyIdOf(writeKey)}`;
+  const secondCredential = `key:${await keyIdOf(readKey)}`;
+
+  await rpc(null, "initialize", INITIALIZE);
+  await db.execute(sql`
+    INSERT INTO rate_limit_buckets (bucket, window_started_at, count) VALUES (${`mcp:${USER}`}, now(), 100000)
+  `);
+  const limited = await rpc(writeKey, "tools/list");
+  await new Promise((r) => setTimeout(r, 150));
+  check("a refused or rate-limited request records nothing", limited.status === 429 && (await rowsFor(USER)).length === 0, `${limited.status}`);
+  await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`mcp:${USER}`}`);
+
+  await rpc(writeKey, "initialize", { ...INITIALIZE, clientInfo: { name: "Claude", version: "1" } });
+  const keyRow = await rowBecomes(firstCredential);
+  check(
+    "a key caller is recorded under its key, via api_key, with no tool use yet",
+    keyRow?.client === "claude" && keyRow.via === "api_key" && keyRow.lastToolAt === null && keyRow.canSave === false,
+    JSON.stringify(keyRow)
+  );
+  await rpc(writeKey, "tools/call", { name: "search_contacts", arguments: { query: "Ada" } });
+  for (let i = 0; i < 80 && !(await rowFor(USER, firstCredential))?.lastToolAt; i++) {
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  check("a tool call stamps last_tool_at", !!(await rowFor(USER, firstCredential))?.lastToolAt);
+  await rpc(readKey, "tools/list");
+  await rowBecomes(secondCredential);
+  check("a second key is a second row", (await rowsFor(USER)).length === 2);
+
+  // A database error is reported, and the response is what it would have been.
+  const listing = async () => {
+    const res = await rawPost(writeKey, "tools/list");
+    const body = (await res.text()).replace(/"id":\d+/, '"id":0');
+    return `${res.status} ${res.headers.get("content-type")} ${body}`;
+  };
+  const healthy = await listing();
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id = ${USER}`);
+  // Caught here so the report itself can be checked. It is a warning, written once a minute.
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(String(args[0]));
+  // Refuses this account's rows only, so nothing else in the database notices.
+  await db.execute(sql`ALTER TABLE assistant_connections ADD CONSTRAINT smoke_refuse CHECK (user_id <> ${sql.raw(`'${USER}'`)}) NOT VALID`);
+  resetAssistantSeenThrottle();
+  const broken = await listing();
+  await new Promise((r) => setTimeout(r, 200));
+  const settled = await recordAssistantSeen({ userId: USER, credential: "oauth:broken", client: "claude", via: "oauth", toolCalls: 0 }).then(
+    () => true,
+    () => false
+  );
+  check(
+    "the recorder reports its own failure and does not throw",
+    settled && warnings.some((line) => line.startsWith("[orbit:mcp.record_assistant_seen]")),
+    warnings.join(" | ").slice(0, 160)
+  );
+  const whileBroken = (await rowsFor(USER)).length;
+  await db.execute(sql`ALTER TABLE assistant_connections DROP CONSTRAINT smoke_refuse`);
+  console.warn = warn;
+  check("a failed write leaves the response as it was", broken === healthy && healthy.startsWith("200 ") && whileBroken === 0, broken.slice(0, 160));
+  // No reset here: the failed write must have dropped its own throttle entry.
+  await rpc(writeKey, "tools/list");
+  check("…and the next request tries again", !!(await rowBecomes(firstCredential)));
+
+  // The recorder itself, on a clock of its own.
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id = ${USER}`);
+  resetAssistantSeenThrottle();
+  const t0 = Date.UTC(2026, 0, 10, 12);
+  const minute = 60_000;
+  const seen = (
+    userId: string,
+    credential: string,
+    client: "claude" | "chatgpt" | "other",
+    atMinute: number,
+    toolCalls = 0
+  ) => {
+    const via = credential.startsWith("key:") ? ("api_key" as const) : ("oauth" as const);
+    return recordAssistantSeen({ userId, credential, client, via, toolCalls, now: t0 + atMinute * minute });
+  };
+  const stamps = async (credential: string) => {
+    const r = await rowFor(USER, credential);
+    return {
+      client: r?.client,
+      first: r ? (r.firstSeenAt.getTime() - t0) / minute : null,
+      seen: r ? (r.lastSeenAt.getTime() - t0) / minute : null,
+      tool: r?.lastToolAt ? (r.lastToolAt.getTime() - t0) / minute : null,
+    };
+  };
+
+  await seen(USER, "oauth:c1", "claude", 0);
+  await seen(USER, "oauth:c2", "claude", 0);
+  check("two sign-ins that both say Claude stay two rows", (await rowsFor(USER)).length === 2);
+  check("another account sees none", (await rowsFor(OTHER_USER)).length === 0);
+
+  await seen(USER, "oauth:c1", "claude", 4);
+  check("a repeat within five minutes writes nothing", (await stamps("oauth:c1")).seen === 0);
+  await seen(USER, "oauth:c1", "chatgpt", 4);
+  check("…whatever the caller now calls itself", (await stamps("oauth:c1")).client === "claude");
+  await seen(USER, "oauth:c1", "claude", 4, 1);
+  check("a tool call is throttled apart from a plain request", (await stamps("oauth:c1")).tool === 4);
+  await seen(USER, "oauth:c2", "claude", 4, 1);
+  check("…and each sign-in apart from another", (await stamps("oauth:c2")).tool === 4);
+  await seen(USER, "oauth:c1", "claude", 8, 1);
+  check("a second tool call within five minutes writes nothing", (await stamps("oauth:c1")).tool === 4);
+  await seen(OTHER_USER, "oauth:c1", "chatgpt", 4);
+  check(
+    "one account's write never lands on another's row with the same credential",
+    (await rowsFor(OTHER_USER)).length === 1 && (await stamps("oauth:c1")).client === "claude" && (await stamps("oauth:c1")).seen === 4
+  );
+
+  await seen(USER, "oauth:c1", "other", 20);
+  const unnamed = await stamps("oauth:c1");
+  check(
+    "a later request with no name keeps the name, the first sighting and the last tool call",
+    unnamed.client === "claude" && unnamed.first === 0 && unnamed.seen === 20 && unnamed.tool === 4,
+    JSON.stringify(unnamed)
+  );
+  await seen(USER, "oauth:c1", "chatgpt", 30);
+  check("a named assistant does replace the name", (await stamps("oauth:c1")).client === "chatgpt");
+  await seen(USER, "oauth:c3", "other", 30);
+  await seen(USER, "oauth:c3", "claude", 40);
+  check("…and an unnamed row takes a name once one is known", (await stamps("oauth:c3")).client === "claude");
+
+  // A name that arrives inside the window is let through, once: it may not be offered again.
+  await seen(USER, "oauth:c4", "other", 0);
+  await seen(USER, "oauth:c4", "other", 1);
+  check("an unnamed repeat is still throttled", (await stamps("oauth:c4")).seen === 0);
+  await seen(USER, "oauth:c4", "claude", 2);
+  check("the first name within five minutes is written", (await stamps("oauth:c4")).client === "claude" && (await stamps("oauth:c4")).seen === 2);
+  await seen(USER, "oauth:c4", "chatgpt", 3);
+  check("…and nothing after it until the window passes", (await stamps("oauth:c4")).client === "claude" && (await stamps("oauth:c4")).seen === 2);
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id = ${USER} AND credential = 'oauth:c4'`);
+
+  await seen(USER, "oauth:c1", "other", 35, 1);
+  await seen(USER, "oauth:c2", "claude", 45);
+  check(
+    "the list is newest used first: the last tool call, else the last request",
+    (await rowsFor(USER)).map((r) => r.credential).join() === "oauth:c3,oauth:c1,oauth:c2"
+  );
+  await seen(USER, "oauth:c2", "claude", 50, 1);
+  check("…so a tool call moves a row up", (await rowsFor(USER))[0]?.credential === "oauth:c2");
+
+  await db.execute(sql`
+    UPDATE assistant_connections SET can_save = 1, changes_read_at = now(), changes_window_from = now()
+    WHERE user_id = ${USER} AND credential = 'oauth:c2'
+  `);
+  await seen(USER, "oauth:c2", "claude", 60, 1);
+  const kept = await db.execute(sql`
+    SELECT can_save, changes_read_at IS NOT NULL AS read, changes_window_from IS NOT NULL AS window_from
+    FROM assistant_connections WHERE user_id = ${USER} AND credential = 'oauth:c2'
+  `);
+  const keptRow = kept.rows[0] as { can_save: number; read: boolean; window_from: boolean };
+  check(
+    "a later sighting leaves what was granted and read alone",
+    keptRow.can_save === 1 && keptRow.read === true && keptRow.window_from === true && (await rowFor(USER, "oauth:c2"))?.canSave === true
+  );
+  // A key's row says what became of the key. Orbit's own Settings revokes it, so it knows.
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id IN (${USER}, ${OTHER_USER})`);
+  resetAssistantSeenThrottle();
+  const addKey = async (userId: string, name: string, revoked = false) => {
+    const key = generateApiKey("api");
+    await db.execute(sql`
+      INSERT INTO api_keys (user_id, name, kind, prefix, key_hash, scopes, revoked_at)
+      VALUES (${userId}, ${name}, 'api', ${key.prefix}, ${key.keyHash}, '["read"]'::jsonb,
+              ${revoked ? sql`now()` : sql`NULL`})
+    `);
+    return { ...key, credential: `key:${await keyIdOf(key.token)}` };
+  };
+  const live = await addKey(USER, "  Work laptop ");
+  const gone = await addKey(USER, "Old phone", true);
+  const unnamedKey = await addKey(USER, "   ");
+  const theirs = await addKey(OTHER_USER, "Their laptop");
+  const missingKey = "key:00000000-0000-4000-8000-000000000000";
+  const keyCredentials = [live.credential, gone.credential, unnamedKey.credential, theirs.credential, missingKey, "key:not-a-uuid", "key:null"];
+  for (const credential of [...keyCredentials, "oauth:c1"]) await seen(USER, credential, "claude", 0);
+  const keyList = await rowsFor(USER).catch((err: unknown) => String(err));
+  check("a malformed key credential does not break the list", Array.isArray(keyList) && keyList.length === 8, String(keyList).slice(0, 160));
+  const keyFacts = (credential: string) => {
+    const r = Array.isArray(keyList) ? keyList.find((c) => c.credential === credential) : undefined;
+    return r ? `${r.revoked} ${r.keyName}` : "missing";
+  };
+  check("a live key is listed under its name", keyFacts(live.credential) === "false Work laptop", keyFacts(live.credential));
+  check("a revoked key stays listed, as revoked", keyFacts(gone.credential) === "true Old phone", keyFacts(gone.credential));
+  check("an empty key name is no name", keyFacts(unnamedKey.credential) === "false null", keyFacts(unnamedKey.credential));
+  check("a key no longer on file counts as revoked", keyFacts(missingKey) === "true null" && keyFacts("key:not-a-uuid") === "true null" && keyFacts("key:null") === "true null");
+  check("another account's key is never looked up", keyFacts(theirs.credential) === "true null", keyFacts(theirs.credential));
+  check("a sign-in has no key to revoke", keyFacts("oauth:c1") === "false null", keyFacts("oauth:c1"));
+  check(
+    "nothing secret about a key comes with the list",
+    [live, gone, unnamedKey].every((k) => !JSON.stringify(keyList).includes(k.prefix) && !JSON.stringify(keyList).includes(k.keyHash))
+  );
+
+  await db.execute(sql`DELETE FROM api_keys WHERE user_id = ${OTHER_USER}`);
+  await db.execute(sql`DELETE FROM assistant_connections WHERE user_id IN (${USER}, ${OTHER_USER})`);
+  await db.execute(sql`DELETE FROM rate_limit_buckets WHERE bucket = ${`mcp:${USER}`}`);
 
   await db.execute(sql`DELETE FROM product_events WHERE user_id = ${USER}`);
   await db.execute(sql`DELETE FROM api_keys WHERE user_id = ${USER}`);

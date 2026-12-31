@@ -38,6 +38,9 @@ import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
 import { getDb, runAtomicWrite, type AtomicStatement, type AtomicWriter } from "@/db";
 import { contactMerges, contacts, duplicateSuggestions } from "@/db/schema";
+import { unstampedIsHeld } from "@/lib/assistants/share-rules";
+import type { FieldKey, FieldSources, FieldStamp } from "@/lib/contact-fields";
+import { MERGE_UNDONE } from "@/lib/duplicates";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { shouldReplaceName } from "@/lib/names/compare";
 import { deleteAvatarBlobs, isAvatarBlobUrl } from "@/lib/avatar-blob";
@@ -164,6 +167,46 @@ const WINNER_NAME_KEY = "contacts.winner_name";
 const FILLED_KEY = "contacts.filled";
 /** `repointed` key holding whom those were filled on, and that contact's first and last touch and score before. */
 const FILLED_ON_KEY = "contacts.filled_on";
+/**
+ * `repointed` key holding the winner's stamps before anyone filled its blanks, as JSON text in a
+ * list of one. A null says there was none. A field that is missing was not recorded: merges made
+ * before stamps were carried have no key, and gain one for what an undo hands on to them.
+ */
+const FILLED_STAMPS_KEY = "contacts.filled_stamps";
+type StampRecord = Partial<Record<FieldKey, FieldStamp | null>>;
+const recordedStamps = (repointed: Record<string, string[]>) => JSON.parse(repointed[FILLED_STAMPS_KEY]?.[0] ?? "{}") as StampRecord;
+
+/** The filled columns that say in `field_sources` where they came from, by their key there. */
+const STAMPED_COLUMNS: Record<string, FieldKey> = {
+  company: "company",
+  title: "title",
+  email: "email",
+  phone: "phone",
+  linkedin_url: "linkedinUrl",
+  x_handle: "xHandle",
+  website: "website",
+  location: "location",
+  school: "school",
+  industry: "industry",
+};
+
+/**
+ * What stands in for a missing stamp when a value moves to another contact. Unstamped details
+ * of someone from the mailbox are known to be from mail only by that contact's `source`, which
+ * the value leaves behind.
+ */
+const stampInTransit = (source: string | null, key: FieldKey): FieldStamp | null =>
+  unstampedIsHeld(source, key) ? { s: "signature", at: new Date().toISOString() } : null;
+
+/** `w.field_sources` with these fields' stamps swapped, each where `when` holds; a null stamp leaves none. */
+function restamped(swaps: { key: FieldKey; when: SQL; stamp: SQL }[]): SQL {
+  const gone = swaps.map(({ key, when }) => sql`CASE WHEN ${when} THEN ${key}::text END`);
+  const come = swaps.map(({ key, when, stamp }) => sql`${key}::text, CASE WHEN ${when} THEN ${stamp} END`);
+  return sql`NULLIF(
+    (COALESCE(w.field_sources, '{}'::jsonb) - array_remove(ARRAY[${sql.join(gone, sql`, `)}]::text[], NULL))
+      || jsonb_strip_nulls(jsonb_build_object(${sql.join(come, sql`, `)})), '{}'::jsonb)`;
+}
+
 /** What a merge only fills where the winner has nothing. The photo's source goes with the photo. */
 const FILLED_COLUMNS = [
   "company", "company_id", "title", "email", "phone", "linkedin_url", "x_handle", "website", "location", "school",
@@ -201,6 +244,7 @@ export async function mergeContacts(
       lastName: contacts.lastName,
       email: contacts.email,
       nameGuess: contacts.nameGuess,
+      source: contacts.source,
       keyFacts: contacts.keyFacts,
       sharedInterests: contacts.sharedInterests,
       opportunities: contacts.opportunities,
@@ -293,7 +337,8 @@ export async function mergeContacts(
                     WHERE to_jsonb(w) ->> col IS NULL AND to_jsonb(c) ->> col IS NOT NULL
                       AND NOT (col = 'constellation_pin' AND c.constellation_pin = 'out')
                  ) || ${JSON.stringify(filledHere)}::jsonb,
-                 ${FILLED_ON_KEY}::text, jsonb_build_array(w.id, w.first_interaction_at, w.last_interaction_at, w.relationship_score::text)
+                 ${FILLED_ON_KEY}::text, jsonb_build_array(w.id, w.first_interaction_at, w.last_interaction_at, w.relationship_score::text),
+                 ${FILLED_STAMPS_KEY}::text, jsonb_build_array(jsonb_build_object(${sql.join(Object.values(STAMPED_COLUMNS).map((key) => sql`${key}::text, w.field_sources -> ${key}::text`), sql`, `)})::text)
                ),
                '{}'::jsonb, 'in_progress', ${reason}::text, ${confidence}::real
           FROM contacts c JOIN contacts w ON w.id = ${winnerId}::uuid AND w.user_id = c.user_id
@@ -316,6 +361,16 @@ export async function mergeContacts(
                website              = COALESCE(w.website, l.website),
                location             = COALESCE(w.location, l.location),
                school               = COALESCE(w.school, l.school),
+               -- Where a value came from travels with it, or a detail read out of mail would
+               -- pass for one the winner's own source vouches for.
+               field_sources        = ${restamped(
+                 Object.entries(STAMPED_COLUMNS).map(([name, key]) => ({
+                   key,
+                   when: sql`w.${sql.identifier(name)} IS NULL AND l.${sql.identifier(name)} IS NOT NULL`,
+                   // One that names no source says no more than none.
+                   stamp: sql`CASE WHEN l.field_sources -> ${key}::text ->> 's' <> '' THEN l.field_sources -> ${key}::text ELSE ${JSON.stringify(stampInTransit(loserRow.source, key))}::jsonb END`,
+                 }))
+               )},
                ${takeLoserName
                  ? sql`full_name = l.full_name, name_guess = l.name_guess, name_pronunciation = l.name_pronunciation,
                first_name           = COALESCE(l.first_name, w.first_name),
@@ -944,7 +999,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
   if (!merge) throw new Error(`unmergeContacts: merge ${mergeId} not found`);
 
   const [winner] = await db
-    .select({ id: contacts.id })
+    .select({ id: contacts.id, fieldSources: contacts.fieldSources })
     .from(contacts)
     .where(and(eq(contacts.userId, userId), eq(contacts.id, merge.winnerContactId)))
     .limit(1);
@@ -989,11 +1044,21 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       .orderBy(contactMerges.mergedAt)
   ).filter((other) => other.repointed[FILLED_ON_KEY]?.[0] === winnerId);
   const rest: Record<string, unknown> = {};
+  // The stamp each blank goes back to: that of whoever's value takes its place, or else the
+  // winner's own from before. A merge that didn't record that one didn't change it either.
+  const recorded = recordedStamps(repointed);
+  const ownStamps: StampRecord = {};
+  const nextStamps: StampRecord = {};
   for (const name of filled) {
     // Those come with the column they go with. A photo may have been deleted with the contact.
     if (name === "company_id" || name === "relationship_score" || name === "profile_image_url") continue;
     const from = others.find((other) => other.loserSnapshot[name])?.loserSnapshot;
     if (from) for (const column of [name, ...(GOES_WITH[name] ?? [])]) rest[column] = from[column];
+    const key = STAMPED_COLUMNS[name];
+    if (!key) continue;
+    ownStamps[key] = key in recorded ? recorded[key] : (winner.fieldSources?.[key] ?? null);
+    const theirs = (from?.field_sources as FieldSources | null | undefined)?.[key];
+    nextStamps[key] = from ? (theirs?.s ? theirs : stampInTransit(from.source as string | null, key)) : ownStamps[key];
   }
   const touches = (name: string) => others.flatMap((other) => (other.loserSnapshot[name] ? [new Date(other.loserSnapshot[name] as string).toISOString()] : [])).sort();
   rest.first_interaction_at = touches("first_interaction_at")[0] ?? null;
@@ -1047,6 +1112,15 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
         SELECT ${columnList}
           FROM jsonb_populate_record(NULL::contacts, ${JSON.stringify(restorePayload)}::jsonb)
         ON CONFLICT (id) DO NOTHING
+      `)
+    );
+
+    // 1a. Both sides say so on their own row. A description may have been copied from the other, or
+    //     written from their mail, and the record of this merge goes when either of them is deleted.
+    statements.push(
+      tx.execute(sql`
+        UPDATE contacts SET merge_undone = 1
+         WHERE user_id = ${userId} AND id IN (${winnerId}::uuid, ${loserId}::uuid)
       `)
     );
 
@@ -1129,6 +1203,15 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
         emptied.push(sql`${column(list)} = (SELECT coalesce(jsonb_agg(f.v ORDER BY f.i), '[]'::jsonb)
           FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.${column(list)}) = 'array' THEN w.${column(list)} ELSE '[]'::jsonb END) WITH ORDINALITY f(v, i) WHERE NOT ${JSON.stringify(gone)}::jsonb @> f.v),`);
       }
+      const sourced = filled.filter((name) => STAMPED_COLUMNS[name]);
+      if (sourced.length) {
+        const swaps = sourced.map((name) => ({
+          key: STAMPED_COLUMNS[name],
+          when: sql`w.${column(name)} = l.${column(name)}`,
+          stamp: sql`${JSON.stringify(nextStamps[STAMPED_COLUMNS[name]] ?? null)}::jsonb`,
+        }));
+        emptied.push(sql`field_sources = ${restamped(swaps)},`);
+      }
       if (filled.includes("profile_image_url")) {
         emptied.push(sql`profile_image_source = CASE WHEN w.profile_image_url = l.profile_image_url THEN NULL ELSE w.profile_image_source END,`);
       }
@@ -1159,11 +1242,15 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       for (const other of others) {
         const theirFilled = [...new Set([...(other.repointed[FILLED_KEY] ?? []), ...filled])];
         const since = other.mergedAt < merge.mergedAt ? other.repointed[FILLED_ON_KEY] : repointed[FILLED_ON_KEY];
+        // Their record was taken with this merge's stamps on the blanks it now takes over, so it
+        // gives way to this one's. Where this one has none, theirs is the winner's own.
+        const known = Object.fromEntries(Object.entries(ownStamps).filter(([key]) => key in recorded));
+        const stamps = [JSON.stringify({ ...ownStamps, ...recordedStamps(other.repointed), ...known })];
         const theirAdded = Object.fromEntries(Object.keys(JOINED_LISTS).map((list) =>
           [addedKey(list), [...new Set([...(other.repointed[addedKey(list)] ?? []), ...(repointed[addedKey(list)] ?? [])])]]));
         statements.push(
           tx.execute(sql`
-            UPDATE contact_merges SET repointed = repointed || ${JSON.stringify({ [FILLED_KEY]: theirFilled, [FILLED_ON_KEY]: since, ...theirAdded })}::jsonb
+            UPDATE contact_merges SET repointed = repointed || ${JSON.stringify({ [FILLED_KEY]: theirFilled, [FILLED_ON_KEY]: since, [FILLED_STAMPS_KEY]: stamps, ...theirAdded })}::jsonb
              WHERE id = ${other.id}::uuid AND user_id = ${userId}
           `)
         );
@@ -1283,6 +1370,22 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
       );
     }
 
+    // 3b. The winner's description just came back with the mark it had. Where somebody else's
+    //     summary, filled in by a merge, now stands beside it, that mark isn't true of both, and a
+    //     hash that still matched would give it back.
+    const winnerBrief = (deleted.contact_briefs as { contact_id: string; generated_at: string }[] | undefined)?.find((row) => row.contact_id === winnerId);
+    if (winnerBrief && [filled, ...others.map((other) => other.repointed[FILLED_KEY] ?? [])].some((names) => names.includes("ai_summary"))) {
+      statements.push(
+        tx.execute(sql`
+          UPDATE contact_briefs b SET mail_free = NULL, input_hash = NULL
+            FROM contacts w
+           WHERE b.contact_id = ${winnerId}::uuid AND b.user_id = ${userId}
+             AND b.generated_at = ${winnerBrief.generated_at}::timestamptz
+             AND w.id = b.contact_id AND w.user_id = b.user_id AND w.ai_summary IS NOT NULL
+        `)
+      );
+    }
+
     // 4. Undo the path compression this merge applied, so an older archive row in the chain
     //    points back at the contact that has just come back.
     const compressedIds = repointed.contact_merges ?? [];
@@ -1315,7 +1418,7 @@ export async function unmergeContacts(userId: string, mergeId: string): Promise<
   // neither the sweep (which re-runs on every duplicates-page render and skips only
   // dismissed pairs) nor a decision-model merge puts them back together — before this, an
   // undone automatic merge came straight back on the page refresh that followed the Undo.
-  await dismissDuplicatePair(userId, winnerId, loserId, "Merge undone");
+  await dismissDuplicatePair(userId, winnerId, loserId, MERGE_UNDONE);
 
   // Both contacts changed; both need rescoring.
   await invalidateAfterMerge(userId, winnerId);

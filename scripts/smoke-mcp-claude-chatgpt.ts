@@ -6,9 +6,11 @@
  * 3. Protocol resilience: requests with Accept: application/json, Accept: * / *, or missing Accept do not get 406.
  * 4. CORS preflight: OPTIONS on /api/mcp and .well-known routes returns 204.
  * 5. OpenID discovery: /.well-known/openid-configuration route exists and responds with CORS.
- * 6. OpenAPI for Custom GPT Actions: every endpoint in /api/v1/openapi.json has a unique operationId.
+ * 6. REST OpenAPI schema: every endpoint in /api/v1/openapi.json has a unique operationId.
+ * 7. The setup instructions: neither page suggests a Custom GPT or gives ChatGPT's old menu path.
  */
 import "./smoke/_env";
+import { readFileSync } from "node:fs";
 import { run } from "./smoke/_env";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -235,7 +237,7 @@ run(async () => {
     allEvents.some((e) => (e.properties as { client?: string })?.client === "chatgpt")
   );
 
-  console.log("\n6. OpenAPI spec for Custom GPT Actions");
+  console.log("\n6. OpenAPI spec for the REST API");
 
   const openapiRes = await GET_OPENAPI();
   check("/api/v1/openapi.json returns 200", openapiRes.status === 200);
@@ -262,6 +264,16 @@ run(async () => {
   check("all OpenAPI operations have an operationId", allHaveOperationId);
   const uniqueIds = new Set(operationIds);
   check("all operationIds are unique", uniqueIds.size === operationIds.length, `${operationIds.length} operations`);
+
+  console.log("\n7. Setup instructions");
+
+  for (const file of ["src/app/(site)/connect/page.tsx", "src/components/settings/assistants-settings.tsx"]) {
+    // Line breaks in JSX are spaces on the page, so a phrase split over two lines still counts.
+    const text = readFileSync(file, "utf8").replace(/\s+/g, " ").toLowerCase();
+    for (const banned of ["custom gpt", "openapi", "openapi.json", "settings → apps → advanced settings → developer mode"]) {
+      check(`${file} does not say "${banned}"`, !text.includes(banned));
+    }
+  }
 
   if (failures > 0) {
     console.error(`\n${failures} check(s) failed.`);

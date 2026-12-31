@@ -595,7 +595,13 @@ export default function PrivacyPage() {
             and where your histories overlap.
             Orbit sends nothing on its own: a connected assistant
             can draft a message, but it waits for you to read and approve it before anything
-            leaves. You can disconnect an assistant from its own settings, and revoke any API
+            leaves. Orbit keeps a short record of each assistant that connects: whether it looks
+            like Claude, ChatGPT or another, which app or API key it signed in with, and when it
+            first connected, was last seen and last used a tool. You can see this list in Settings.
+            Choosing API keys and webhooks under Delete data clears it. That also deletes your API
+            keys, so an assistant that uses one stops working. An assistant you signed in to Orbit
+            from keeps its access until you disconnect it.
+            You can disconnect an assistant from its own settings, and revoke any API
             key from Orbit&rsquo;s.
           </p>
         </DocSection>

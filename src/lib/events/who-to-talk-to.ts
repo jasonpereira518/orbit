@@ -16,10 +16,12 @@
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { goalRelevanceComponent } from "@/lib/closeness";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { companyMatchKeys, eventKindOf } from "@/lib/events/company-list-parse";
 import { loadTargetKeys } from "@/lib/events/companies";
 import { eventsTogetherForRoster } from "@/lib/events/people-store";
+import { attendeeColumn } from "@/lib/events/store";
 import { listSchools } from "@/lib/events/target-companies";
 import { scoreAttendee, type RelevanceReason } from "@/lib/events/relevance";
 import { loadUserFocus } from "@/lib/career-profile-server";
@@ -67,21 +69,25 @@ type RosterRow = {
 export async function whoToTalkTo(
   userId: string,
   event: EventRecord,
-  options: { limit?: number } = {}
+  /** `shown`: the fields as this reader may see them. The reasons rest on them too. */
+  options: { limit?: number; shown?: FieldColumn } = {}
 ): Promise<WhoToTalkTo> {
   const limit = options.limit ?? 5;
+  const shown = options.shown ?? asStored;
   const db = await getDb();
 
   const [roster, goals, targetKeys, history, userSchools, focus] = await Promise.all([
     db
       .execute(
         sql`
-          SELECT a.id, a.full_name, a.company, a.title, a.linkedin_url, a.attendee_role, a.contact_id,
+          SELECT a.id, a.full_name, ${attendeeColumn(shown, "company", "a", "c")} AS company,
+                 ${attendeeColumn(shown, "title", "a", "c")} AS title,
+                 ${attendeeColumn(shown, "linkedinUrl", "a", "c")} AS linkedin_url, a.attendee_role, a.contact_id,
                  COALESCE(a.contact_id, ci.contact_id) AS matched_contact_id,
                  c.closeness_tier, c.last_interaction_at,
-                 c.company AS contact_company, c.title AS contact_title,
-                 c.notes AS contact_notes, c.industry AS contact_industry,
-                 c.school AS schools
+                 ${shown("company", sql`c.company`, "c")} AS contact_company, ${shown("title", sql`c.title`, "c")} AS contact_title,
+                 c.notes AS contact_notes, ${shown("industry", sql`c.industry`, "c")} AS contact_industry,
+                 ${shown("school", sql`c.school`, "c")} AS schools
             FROM event_attendees a
             -- The same join "people you keep seeing" uses: a roster row resolves to a known
             -- contact through contact_identities long before anybody presses connect.
@@ -111,7 +117,8 @@ export async function whoToTalkTo(
   // in one grouped read rather than one per row.
   const knownAtCompany = await contactsPerCompany(
     userId,
-    roster.flatMap((row) => companyMatchKeys(row.company))
+    roster.flatMap((row) => companyMatchKeys(row.company)),
+    shown
   );
 
   const kind = event.kind ?? eventKindOf(event);
@@ -188,21 +195,24 @@ function eventIsUpcoming(event: EventRecord): boolean {
 
 async function contactsPerCompany(
   userId: string,
-  keys: string[]
+  keys: string[],
+  shown: FieldColumn
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const unique = [...new Set(keys.filter(Boolean))];
   if (unique.length === 0) return out;
   const db = await getDb();
+  const company = shown("company", sql`contacts.company`);
+  const companyKey = sql`trim(regexp_replace(regexp_replace(lower(${company}), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g'))`;
 
   const rows = rowsOf<{ key: string; n: string | number }>(
     await db.execute(sql`
-      SELECT trim(${sql.raw("regexp_replace(regexp_replace(lower(company), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g')")}) AS key,
+      SELECT ${companyKey} AS key,
              COUNT(*) AS n
         FROM contacts
        WHERE user_id = ${userId}
-         AND company IS NOT NULL
-         AND trim(${sql.raw("regexp_replace(regexp_replace(lower(company), '[^a-z0-9\\s]', ' ', 'g'), '\\s+', ' ', 'g')")})
+         AND ${company} IS NOT NULL
+         AND ${companyKey}
              IN (${sql.join(
                unique.map((key) => sql`${key}`),
                sql`, `

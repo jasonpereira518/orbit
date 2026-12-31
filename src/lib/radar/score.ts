@@ -28,12 +28,16 @@
  */
 import { daysBetweenYmd, ymdInZone } from "@/lib/reminder-due-bucket";
 import {
+  CONNECT_WHY,
   CONTEXT_CODES,
+  FOCUS_TAG,
   JOB_LEFT_CODE,
   JOB_MOVE_CODE,
   KIND_PRIORITY,
   LANE_OF_KIND,
   leadReason,
+  PROJECT_LINE,
+  PROJECT_TAG,
   type RadarAiNote,
   type RadarCalendarInvite,
   type RadarEvidence,
@@ -515,7 +519,7 @@ export function scoreContactKinds(
             : null;
         put(
           s.connectType,
-          { code, label: `${verb}${s.why ? `: ${s.why}` : ""}`.slice(0, 200), points: W.connect[s.connectType] },
+          { code, label: `${verb}${s.why ? `${CONNECT_WHY}${s.why}` : ""}`.slice(0, 200), points: W.connect[s.connectType] },
           { label: "From your note on them", at: iso(s.at) },
           null,
           { secondaryContactId: s.other.contactId, playType, playState }
@@ -560,7 +564,7 @@ export function scoreContactKinds(
       }
       case "semantic_match": {
         const pts = Math.round(W.semanticMatch * Math.min(1, Math.max(0.4, s.similarity)));
-        const tag = s.projectTitle ? `Project match (${s.projectTitle})` : "Strong match with your focus";
+        const tag = s.projectTitle ? `${PROJECT_TAG}${s.projectTitle})` : FOCUS_TAG;
         const detail = s.matchedLabels.length ? `: ${s.matchedLabels.join(", ")}` : "";
         put(
           "opportunity",
@@ -745,7 +749,7 @@ export function scoreContactKinds(
     if (contact.projectFit && contact.projectFit.score > 0) {
       reasons.push({
         code: "project_match",
-        label: `Matches your active project: ${contact.projectFit.projectTitle}`,
+        label: `${PROJECT_LINE}${contact.projectFit.projectTitle}`,
         points: Math.min(contact.projectFit.score, 18),
       });
     }

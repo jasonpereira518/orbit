@@ -46,7 +46,7 @@ export function ContactBriefCard({ contactId, standing, nextStep, recentDiscussi
             onClick={() => start(async () => {
               try {
                 const res = await regenerateContactSummary(contactId);
-                if (res.aiError) toast.error(res.aiError);
+                if (res.aiError) toast.failure({ error: res.aiError, ref: res.ref });
                 else toast.success("Brief updated");
               }
               catch (err) { toast.error(friendlyError(err, "Couldn’t refresh that — try again?")); }

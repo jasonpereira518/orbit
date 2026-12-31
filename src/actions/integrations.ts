@@ -132,8 +132,9 @@ export async function getIntegrationStatuses(): Promise<IntegrationStatuses> {
 
   pages.linkedin = linkedin === "unknown" ? "unknown" : linkedinPageStatus(linkedin, now);
 
-  // Assistants sign in through Clerk and leave no record in Orbit, so there is nothing to report.
-  pages.assistants = { state: "none", detail: "Works on every plan" };
+  // `assistant_connections` says which assistant has called Orbit, not which one still can: a
+  // sign-in is ended on the assistant's side and its row stays. So no state is claimed here.
+  pages.assistants = { state: "none", detail: "Works on every Orbit plan" };
 
   // --- the connector catalog ------------------------------------------------------------
   // Keyed by connector id, not by page: the catalog answers for things that are not pages

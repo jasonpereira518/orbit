@@ -14,6 +14,7 @@ import { deterministicEventId } from "@/lib/product-event-ids";
 import { track } from "@/lib/product-events";
 import { reportError } from "@/lib/report-error";
 import type { McpClient } from "@/lib/mcp/client";
+import { isHeldBack } from "@/lib/tools/registry";
 
 /** (user, client, via) pairs this instance has announced. Bounded; the event id dedupes across instances. */
 const announced = new Set<string>();
@@ -66,7 +67,7 @@ export function trackMcpDisconnected(input: { userId: string; client: McpClient;
  * object holds. Anything else (a confirmation, a record) has no count and is left out.
  */
 export function resultCountOf(result: unknown): number | undefined {
-  if (Array.isArray(result)) return result.length;
+  if (Array.isArray(result)) return result.filter((item) => !isHeldBack(item)).length;
   if (result && typeof result === "object") {
     const arrays = Object.values(result as Record<string, unknown>).filter(Array.isArray);
     if (arrays.length === 1) return (arrays[0] as unknown[]).length;

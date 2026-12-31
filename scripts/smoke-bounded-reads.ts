@@ -353,7 +353,7 @@ async function dashboardSection() {
   await db.insert(reminders).values(rem({ userId: OTHER, title: "not yours", dueDate: at(-20) }));
 
   const sug = (over: Partial<typeof aiSuggestions.$inferInsert>) => ({
-    userId: DASH_USER, suggestionType: "dormant_high_value", title: "s", status: "pending", ...over,
+    userId: DASH_USER, suggestionType: "dormant_high_value" as const, title: "s", status: "pending", ...over,
   });
   await db.insert(aiSuggestions).values([
     sug({ title: "dup low", relatedContactIds: [notDue.id], confidenceScore: 50 }),

@@ -1,7 +1,9 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
 import { userProjects, type UserProject } from "@/db/schema";
+import { accountHasMail, anyHoldsMail, askMail } from "@/lib/assistants/account-mail";
 import { markRadarDirty } from "@/lib/radar/triggers";
+import { reportError } from "@/lib/report-error";
 import { FTS_STOPWORDS, mentionsTerm } from "@/lib/search-tokens";
 
 export type { UserProject };
@@ -30,16 +32,48 @@ export type UpsertProjectInput = {
   sourceRefs?: Array<{ type: string; id: string; snippet?: string }>;
   confidence?: number;
   lastActivityAt?: Date;
+  /** Whether mail was in what this was written from: 1 yes, 0 no. */
+  mailInInput: 0 | 1;
 };
+
+const MAX_TOPICS = 15;
+
+/**
+ * What to write over a project already on file. Its mark covers everything in the row, so where
+ * the row may hold mail and the new words don't, they replace the old ones instead of joining them.
+ */
+function wordsOver(matched: UserProject, input: UpsertProjectInput, mayHoldMail: boolean): Partial<UserProject> {
+  if (input.mailInInput === 0 && mayHoldMail) {
+    // The owner's own text is not written over, so the row stays as it was marked.
+    if (matched.detectedFrom === "manual") return {};
+    return {
+      title: input.title.trim(),
+      summary: input.summary?.trim() || null,
+      topics: input.topics.slice(0, MAX_TOPICS),
+      sourceRefs: input.sourceRefs ?? [],
+      detectedFrom: input.detectedFrom,
+      confidence: input.confidence ?? 80,
+      mailInInput: 0,
+    };
+  }
+  return {
+    summary: input.summary ?? matched.summary,
+    topics: Array.from(new Set([...(matched.topics || []), ...(input.topics || [])])).slice(0, MAX_TOPICS),
+    sourceRefs: [...(matched.sourceRefs || []), ...(input.sourceRefs || [])].slice(-10),
+    mailInInput: input.mailInInput,
+  };
+}
 
 /**
  * Upserts a project: matches by title similarity or exact title (case-insensitive) for the user.
- * If found, updates the lastActivityAt, merges topics, updates summary, and updates confidence.
+ * If found, updates the lastActivityAt, merges topics, updates summary, and updates confidence;
+ * `wordsOver` says when its text is replaced instead.
  * If not found, creates a new project.
  */
 export async function upsertProjectForUser(
   userId: string,
-  input: UpsertProjectInput
+  input: UpsertProjectInput,
+  hasMail = askMail(userId)
 ): Promise<UserProject> {
   const db = await getDb();
   const titleNorm = input.title.trim().toLowerCase();
@@ -57,24 +91,13 @@ export async function upsertProjectForUser(
   const activityAt = input.lastActivityAt ?? now;
 
   if (matched) {
-    // Merge topics
-    const mergedTopics = Array.from(
-      new Set([...(matched.topics || []), ...(input.topics || [])])
-    ).slice(0, 15);
-
-    const mergedRefs = [
-      ...(matched.sourceRefs || []),
-      ...(input.sourceRefs || []),
-    ].slice(-10);
-
+    const mayHoldMail = input.mailInInput === 0 && (await anyHoldsMail([matched.mailInInput], hasMail));
     const [updated] = await db
       .update(userProjects)
       .set({
-        summary: input.summary ?? matched.summary,
-        topics: mergedTopics,
         status: input.status ?? matched.status,
-        sourceRefs: mergedRefs,
         confidence: Math.max(matched.confidence, input.confidence ?? 80),
+        ...wordsOver(matched, input, mayHoldMail),
         lastActivityAt: activityAt > matched.lastActivityAt ? activityAt : matched.lastActivityAt,
         updatedAt: now,
       })
@@ -91,17 +114,50 @@ export async function upsertProjectForUser(
       userId,
       title: input.title.trim(),
       summary: input.summary?.trim() || null,
-      topics: input.topics.slice(0, 15),
+      topics: input.topics.slice(0, MAX_TOPICS),
       status: input.status ?? "active",
       detectedFrom: input.detectedFrom,
       sourceRefs: input.sourceRefs ?? [],
       confidence: input.confidence ?? 80,
       lastActivityAt: activityAt,
+      mailInInput: input.mailInInput,
     })
     .returning();
 
   await markRadarDirty(userId);
   return inserted;
+}
+
+/** Projects from before there were marks, whatever their status. */
+const unmarked = (userId: string) => and(eq(userProjects.userId, userId), isNull(userProjects.mailInInput));
+
+/** Whether there is mail on the account, or null where no project is unmarked and nothing rests on it. */
+async function mailBehindUnmarked(userId: string): Promise<boolean | null> {
+  const db = await getDb();
+  const found = await db.select({ id: userProjects.id }).from(userProjects).where(unmarked(userId)).limit(1);
+  return found.length ? accountHasMail(userId) : null;
+}
+
+async function markUnmarked(userId: string, mark: 0 | 1): Promise<void> {
+  const db = await getDb();
+  await db.update(userProjects).set({ mailInInput: mark }).where(unmarked(userId));
+}
+
+/** Marks every project that has no mark: 1 where there is mail on the account, 0 where there is none. */
+export async function settleProjectMarks(userId: string): Promise<void> {
+  const hasMail = await mailBehindUnmarked(userId);
+  if (hasMail !== null) await markUnmarked(userId, hasMail ? 1 : 0);
+}
+
+/**
+ * For what deletes mail in bulk and leaves the projects, before it does: only the mail on the account
+ * says that an unmarked one may hold some. A check that fails counts as mail, which at worst holds
+ * back more than it had to. Nothing here may stop what the owner deletes.
+ */
+export async function markProjectsBeforeMailGoes(userId: string): Promise<void> {
+  const report = (err: unknown) => reportError(err, { where: "markProjectsBeforeMailGoes", userId });
+  const mayHoldMail = await mailBehindUnmarked(userId).catch((err) => (report(err), true));
+  if (mayHoldMail) await markUnmarked(userId, 1).catch(report);
 }
 
 /**

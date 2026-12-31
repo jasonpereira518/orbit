@@ -406,7 +406,8 @@ export async function deleteOpportunityForUser(userId: string, id: string): Prom
 
 /**
  * Undo for the delete: re-inserted under a NEW id, without the original `itemHash` — keeping
- * it would let a restored row block a legitimate re-paste of the note it came from.
+ * it would let a restored row block a legitimate re-paste of the note it came from. A row that
+ * names no note or conversation keeps it: it was saved from Radar, and nothing else says so.
  */
 export async function restoreOpportunityForUser(
   userId: string,
@@ -415,7 +416,7 @@ export async function restoreOpportunityForUser(
     ContactOpportunity,
     "contactId" | "label" | "sourceInteractionId" | "noteBatchId" | "sourceExcerpt" | "rawDatePhrase"
     | "confidenceScore" | "createdBy"
-  > & { kind: string; status: string; direction: string | null; dueDate: Date | string | null }
+  > & Partial<Pick<ContactOpportunity, "itemHash">> & { kind: string; status: string; direction: string | null; dueDate: Date | string | null }
 ): Promise<ContactOpportunity> {
   if (!row || typeof row.contactId !== "string") throw new UserFacingError("Nothing to restore");
   // The row comes back from the client (the Undo snapshot, or chat's undo record), so its links
@@ -452,7 +453,7 @@ export async function restoreOpportunityForUser(
       rawDatePhrase: row.rawDatePhrase,
       confidenceScore: row.confidenceScore,
       createdBy: row.createdBy,
-      itemHash: null,
+      itemHash: row.sourceInteractionId || row.noteBatchId ? null : (row.itemHash ?? null),
     },
   ]);
   if (!restored) throw new UserFacingError("Couldn’t restore that opportunity");

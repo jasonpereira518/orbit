@@ -1,6 +1,7 @@
 import { cancelBatchJobsFor } from "@/lib/ai-batch";
 import { contactCountChanged } from "@/lib/contact-count-memo";
 import { forgetDuplicateCount } from "@/lib/duplicate-count-memo";
+import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
 import { retireStripeCustomer } from "@/lib/stripe-customer-retire";
 import { del } from "@/lib/blob-lazy";
@@ -23,6 +24,7 @@ import {
   apiIdempotencyKeys,
   agentSendRequests,
   apiKeys,
+  assistantConnections,
   appleConnections,
   billingEvents,
   creditAccounts,
@@ -618,6 +620,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
   api: {
     exports: [
       own(apiKeys),
+      own(assistantConnections, "credential"),
       own(webhookEndpoints),
       own(outboundWebhookDeliveries),
       own(apiIdempotencyKeys, "idempotency_key"),
@@ -626,6 +629,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     ],
     counts: [
       apiKeys,
+      assistantConnections,
       webhookEndpoints,
       outboundWebhookDeliveries,
       apiIdempotencyKeys,
@@ -643,6 +647,7 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // rule here admits no exceptions that are not written down — and this is the fifth
       // user-scoped table family caught by `scripts/smoke-purge.ts` rather than by review.
       await db.delete(apiKeys).where(eq(apiKeys.userId, userId));
+      await db.delete(assistantConnections).where(eq(assistantConnections.userId, userId));
       // Drafts an assistant wrote. They hold message bodies the user never sent, which is
       // exactly the kind of content a deletion is meant to take with it.
       await db.delete(agentSendRequests).where(eq(agentSendRequests.userId, userId));
@@ -1114,6 +1119,8 @@ export async function purgeUserData(
   if (selected.size === 0) return { runId: null, completed: [] };
   const fullPurge = selected.size === DATA_CATEGORY_IDS.length;
   const db = await getDb();
+  // `insights` takes the projects along. Ahead of the run's own row, so that a run picked up later has had this.
+  if (!selected.has("insights")) await markProjectsBeforeMailGoes(userId);
 
   const [run] = await db
     .insert(dataPurgeRuns)

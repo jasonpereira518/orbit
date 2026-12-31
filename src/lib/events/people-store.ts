@@ -218,6 +218,8 @@ export type EventTogether = {
   timezone: string | null;
   /** Whether the user marked themselves as having spoken to this person there. */
   spokeTo: boolean;
+  /** Where the event was found; null when the user added it. */
+  discoveredVia: string | null;
 };
 
 /**
@@ -239,10 +241,11 @@ export async function listEventsTogetherForContact(
     starts_at: string | Date | null;
     timezone: string | null;
     spoke_to: number | boolean;
+    discovered_via: string | null;
   }>(
     await db.execute(sql`
       SELECT DISTINCT ON (e.id)
-             e.id AS event_id, e.title, e.starts_at, e.timezone, a.spoke_to
+             e.id AS event_id, e.title, e.starts_at, e.timezone, a.spoke_to, e.discovered_via
         FROM event_attendees a
         JOIN events e ON e.id = a.event_id AND e.user_id = ${userId} AND ${attendedEventFilter()}
        WHERE a.user_id = ${userId}
@@ -271,6 +274,7 @@ export async function listEventsTogetherForContact(
       startsAt: row.starts_at ? new Date(row.starts_at) : null,
       timezone: row.timezone,
       spokeTo: row.spoke_to === 1 || row.spoke_to === true,
+      discoveredVia: row.discovered_via,
     }))
     .sort((a, b) => (b.startsAt?.getTime() ?? 0) - (a.startsAt?.getTime() ?? 0));
 }

@@ -16,10 +16,11 @@
  * scheduler and smoke scripts both load this module. `revalidatePath` belongs to whichever
  * caller has a request.
  */
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { contacts, eventAttendees, events, type EventRecord } from "@/db/schema";
 import { del } from "@/lib/blob-lazy";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { attendeeIdentityKey } from "@/lib/events/identity";
 import { personKeyOf } from "@/lib/events/people";
 import { UserFacingError } from "@/lib/errors";
@@ -235,20 +236,49 @@ export class EventNotFoundError extends UserFacingError {
   }
 }
 
+const ATTENDEE_COLUMNS = {
+  email: "email",
+  company: "company",
+  title: "title",
+  linkedinUrl: "linkedin_url",
+  xHandle: "x_handle",
+} as const;
+
+/**
+ * One detail of a roster row as `shown` allows. `recordMetAtEvent` copies the contact's details
+ * onto the roster, so what is held on a contact could be read back off an event: a copied row
+ * reads as the contact does now, and any other is blank while the contact's own is held.
+ * `attendee` and `person` are what the query calls the two tables.
+ */
+export function attendeeColumn(
+  shown: FieldColumn,
+  key: keyof typeof ATTENDEE_COLUMNS,
+  attendee = "event_attendees",
+  person = "contacts"
+): SQL<string | null> {
+  const column = sql.identifier(ATTENDEE_COLUMNS[key]);
+  const own = sql<string | null>`${sql.identifier(attendee)}.${column}`;
+  if (shown === asStored) return own;
+  const theirs = sql`${sql.identifier(person)}.${column}`;
+  return sql`case when ${sql.identifier(attendee)}.source = 'capture' then ${shown(key, theirs, person)}
+                  else ${shown(key, own, person)} end`;
+}
+
 export async function listRosterForUser(
   userId: string,
-  eventId: string
+  eventId: string,
+  { shown = asStored }: { shown?: FieldColumn } = {}
 ): Promise<RosterRow[]> {
   const db = await getDb();
   const rows = await db
     .select({
       id: eventAttendees.id,
       fullName: eventAttendees.fullName,
-      email: eventAttendees.email,
-      company: eventAttendees.company,
-      title: eventAttendees.title,
-      linkedinUrl: eventAttendees.linkedinUrl,
-      xHandle: eventAttendees.xHandle,
+      email: attendeeColumn(shown, "email"),
+      company: attendeeColumn(shown, "company"),
+      title: attendeeColumn(shown, "title"),
+      linkedinUrl: attendeeColumn(shown, "linkedinUrl"),
+      xHandle: attendeeColumn(shown, "xHandle"),
       attendeeRole: eventAttendees.attendeeRole,
       source: eventAttendees.source,
       spokeTo: eventAttendees.spokeTo,

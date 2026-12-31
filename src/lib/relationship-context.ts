@@ -7,7 +7,7 @@
  * line one capped line; callers place the block inside their existing fence, never a system
  * prompt. Deep read off: the loader returns nothing, so every caller renders as before.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
   contactExperiences,
@@ -18,6 +18,7 @@ import {
 } from "@/db/schema";
 import { cleanSingleLine } from "@/lib/ai-security";
 import { loadYouCurrent } from "@/lib/career-profile-server";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { deepReadOn } from "@/lib/deep-read";
 import { historyOverlaps, overlapLine, type OverlapExperience } from "@/lib/history-overlap";
 
@@ -64,7 +65,8 @@ export function renderRelationshipBlock(ctx: RelationshipContext | null | undefi
 export async function loadRelationshipContexts(
   userId: string,
   contactIds: readonly string[],
-  opts: { deepRead?: boolean; now?: Date } = {}
+  /** `shown`: the fields as this reader may see them, since an overlap can rest on one. */
+  opts: { deepRead?: boolean; now?: Date; shown?: FieldColumn } = {}
 ): Promise<Map<string, RelationshipContext>> {
   const out = new Map<string, RelationshipContext>();
   const ids = [...new Set(contactIds)];
@@ -73,6 +75,7 @@ export async function loadRelationshipContexts(
   if (!deepRead) return out;
 
   const db = await getDb();
+  const shown = opts.shown ?? asStored;
   const [digests, people, you, rows] = await Promise.all([
     db
       .select({
@@ -86,7 +89,11 @@ export async function loadRelationshipContexts(
       .from(relationshipDigests)
       .where(and(eq(relationshipDigests.userId, userId), inArray(relationshipDigests.contactId, ids))),
     db
-      .select({ id: contacts.id, company: contacts.company, school: contacts.school })
+      .select({
+        id: contacts.id,
+        company: sql<string | null>`${shown("company", sql`contacts.company`)}`,
+        school: sql<string | null>`${shown("school", sql`contacts.school`)}`,
+      })
       .from(contacts)
       .where(and(eq(contacts.userId, userId), inArray(contacts.id, ids))),
     loadYouCurrent(userId),

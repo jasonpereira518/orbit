@@ -110,6 +110,8 @@ check("the LinkedIn deep read is described", privacy.includes("Your LinkedIn exp
 check("the way to remove a relationship kind is named", privacy.includes("Not right?"));
 check("connected assistants are said to get the relationship description", privacy.includes("how you met, the kind of relationship"));
 check("…including what they are working on (the block sends it)", privacy.includes("what they are working on"));
+check("the record of connected assistants is described", privacy.includes("Orbit keeps a short record of each assistant that connects"));
+check("…and that clearing it deletes API keys too", /That also deletes your API\s+keys/.test(privacy));
 check("no Undo is promised for the LinkedIn read", !/LinkedIn[^.]*\bUndo\b/.test(privacy));
 check("the date comes from legal.ts", privacy.includes("LEGAL_LAST_UPDATED"));
 

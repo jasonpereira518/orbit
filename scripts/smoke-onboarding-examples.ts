@@ -604,6 +604,8 @@ async function main() {
   check("every example contact is marked", (await exampleIds()).length === EXAMPLE_PEOPLE.length);
   check("interactions, briefs, reminders and identities came with them",
     after.interactions > before.interactions && after.briefs === EXAMPLE_PEOPLE.length && after.reminders === 3 && after.identities >= EXAMPLE_PEOPLE.length);
+  const marks = await db.select({ mailFree: contactBriefs.mailFree }).from(contactBriefs).where(eq(contactBriefs.userId, USER));
+  check("their briefs are marked as written without mail", marks.length > 0 && marks.every((b) => b.mailFree === 1));
   check("seeding again is a no-op", (await seedTourExamples(USER)).seeded === 0 && (await counts()).contacts === after.contacts);
   check("countTourExamples sees six", (await countTourExamples(USER)) === 6);
 

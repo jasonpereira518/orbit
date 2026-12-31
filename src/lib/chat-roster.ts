@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import {
@@ -7,6 +7,7 @@ import {
   questionMentionsOrg,
 } from "@/lib/chat-roster-match";
 import { canonicalCompanyClusterName } from "@/lib/company-family";
+import { asStored, type FieldColumn } from "@/lib/contact-fields";
 import { foldSchoolNames } from "@/lib/school-name";
 import { normalizeCompanyName } from "@/lib/company-name";
 import { settle, unwrap } from "@/lib/settled";
@@ -47,13 +48,25 @@ type OrgRow = { name: string; kind: "company" | "school"; total: number };
 export async function findOrgRosters(
   userId: string,
   question: string,
-  /** Who is listed first, and so who a big company's listing cap keeps. */
-  { recentFirst = false }: { recentFirst?: boolean } = {}
+  {
+    recentFirst = false,
+    shown = asStored,
+  }: {
+    /** Who is listed first, and so who a big company's listing cap keeps. */
+    recentFirst?: boolean;
+    /**
+     * The fields as this reader may see them. Nobody is listed or counted for a held value,
+     * and an organisation known only from held values is not found.
+     */
+    shown?: FieldColumn;
+  } = {}
 ): Promise<OrgRoster[]> {
   const haystack = normalizeQuestionForOrgs(question);
   if (haystack.trim().length < MIN_ORG_NAME_LEN) return [];
 
   const db = await getDb();
+  const employer = shown("company", sql`contacts.company`);
+  const school = shown("school", sql`contacts.school`);
 
   // Two grouped scans rather than one, because a contact belongs to their employer AND
   // their school. This was `coalesce(company, school)` with a `case` for the kind, which
@@ -61,10 +74,7 @@ export async function findOrgRosters(
   // every employed alum while the roster fetch below, keyed on `school` alone, listed them.
   // The block still printed "(complete)", over a number the system prompt calls
   // "authoritative and exhaustive". Two scans is the price of the count being true.
-  const groupedBy = (
-    column: typeof contacts.company | typeof contacts.school,
-    kind: "company" | "school"
-  ) =>
+  const groupedBy = (column: SQL, kind: "company" | "school") =>
     db
       .select({
         name: sql<string>`${column}`,
@@ -73,11 +83,12 @@ export async function findOrgRosters(
       })
       .from(contacts)
       .where(and(eq(contacts.userId, userId), isNotNull(column)))
-      .groupBy(column);
+      // By position: a column with parameters in it is not the same expression twice.
+      .groupBy(sql`1`);
 
   const [companyRows, schoolRows] = await Promise.all([
-    groupedBy(contacts.company, "company"),
-    groupedBy(contacts.school, "school"),
+    groupedBy(employer, "company"),
+    groupedBy(school, "school"),
   ]);
   const orgRows = [...companyRows, ...schoolRows];
 
@@ -132,17 +143,17 @@ export async function findOrgRosters(
       where: and(
         eq(contacts.userId, userId),
         entry.kind === "company"
-          ? inArray(contacts.company, variants)
-          : inArray(contacts.school, variants),
+          ? inArray(employer, variants)
+          : inArray(school, variants),
         entry.kind === "company" ? isNotNull(contacts.company) : isNotNull(contacts.school)
       ),
       columns: {
         id: true,
         fullName: true,
         preferredName: true,
-        title: true,
         closeness: true,
       },
+      extras: { title: sql<string | null>`${shown("title", sql`contacts.title`)}`.as("title") },
       orderBy: (c, { desc }) =>
         recentFirst ? [sql`${c.lastInteractionAt} desc nulls last`, desc(c.closeness)] : [desc(c.closeness)],
       limit: ROSTER_PEOPLE_CAP,

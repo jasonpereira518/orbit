@@ -38,6 +38,9 @@ export type DuplicateSubject = Pick<
  */
 export const DUPLICATE_MERGE_CONFIDENCE = 0.85;
 
+/** The `reason` on a pair whose merge was undone. `descriptionsHeldBack` finds the ones from before `contacts.mergeUndone` by it. */
+export const MERGE_UNDONE = "Merge undone";
+
 /** Where a match is worth putting in front of a person, though never acting on unattended. */
 export const DUPLICATE_REVIEW_CONFIDENCE = 0.7;
 

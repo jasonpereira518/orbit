@@ -5,6 +5,7 @@ import { resolveOrCreateContact } from "@/lib/contact-resolve";
 import { requirePageUser } from "@/lib/plan-guards";
 import { UserFacingError, asActionResult, type ActionResult } from "@/lib/errors";
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
 import {
   clientContactInputSchema,
   clientContactPatchSchema,
@@ -115,6 +116,7 @@ import {
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
 import { reportAndContinue, reportError } from "@/lib/report-error";
+import { TOAST_COPY } from "@/lib/toast-copy";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
 import { nameAliases } from "@/lib/name-mentions";
@@ -1133,11 +1135,15 @@ export async function regenerateContactSummary(contactId: string) {
   const userId = await requirePageUser("page.contacts");
   const out = await generateAndStoreContactBrief(userId, contactId, {
     force: true,
+    // It throws, with nothing written yet, when it can't tell what came out of mail.
+  }).catch(async (err) => {
+    const { error, ref } = await actionFailure(err, TOAST_COPY.summaryFailed, "contacts.regenerate-summary");
+    return { summary: null, aiError: error, ref };
   });
   revalidatePath(`/contacts/${contactId}`);
   revalidatePath("/graph");
   revalidatePath("/dashboard");
-  return { summary: out?.summary ?? null, aiError: out?.aiError ?? null };
+  return { summary: out?.summary ?? null, aiError: out?.aiError ?? null, ref: out && "ref" in out ? out.ref : null };
 }
 
 export type LinkedInRefreshTarget = {

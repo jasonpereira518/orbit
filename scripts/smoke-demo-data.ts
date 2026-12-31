@@ -178,6 +178,8 @@ async function main() {
     check("API keys seeded", (await rows(apiKeys, apiKeys.userId)) === 2);
 
     check("every contact has a brief", (await rows(contactBriefs, contactBriefs.userId)) === people.length);
+    const marks = await db.select({ mailFree: contactBriefs.mailFree }).from(contactBriefs).where(eq(contactBriefs.userId, FRESH));
+    check("…each marked as written without mail", marks.every((b) => b.mailFree === 1));
     check("work history seeded", (await rows(contactExperiences, contactExperiences.userId)) > people.length);
     check("open action items seeded", (await rows(actionItems, actionItems.userId)) > 0);
     check("reminders seeded", (await rows(reminders, reminders.userId)) >= 8);

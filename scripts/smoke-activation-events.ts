@@ -267,14 +267,14 @@ async function main() {
   check("…and a repeat adds none", withReminder(await events(DEMO, "followup_dismissed"), toDiscard.id).length === 1);
 
   const [nudge] = await db.insert(aiSuggestions)
-    .values({ userId: DEMO, suggestionType: "reconnect", title: "Reconnect with Ada", relatedContactIds: [person.id], status: "pending" })
+    .values({ userId: DEMO, suggestionType: "dormant_high_value", title: "Reconnect with Ada", relatedContactIds: [person.id], status: "pending" })
     .returning();
   await actions.dismissSuggestion(nudge.id);
   await actions.dismissSuggestion(nudge.id);
   check("dismissSuggestion records one followup_dismissed", withReminder(await events(DEMO, "followup_dismissed"), nudge.id).length === 1);
   const [suggestee] = await db.insert(contacts).values({ userId: DEMO, fullName: "Suggested Person" }).returning();
   const [accepted] = await db.insert(aiSuggestions)
-    .values({ userId: DEMO, suggestionType: "reconnect", title: "Reconnect with them", relatedContactIds: [suggestee.id], status: "pending" })
+    .values({ userId: DEMO, suggestionType: "dormant_high_value", title: "Reconnect with them", relatedContactIds: [suggestee.id], status: "pending" })
     .returning();
   const acceptedResult = await actions.scheduleFromSuggestion(accepted.id, 5);
   check("accepting a suggestion is a followup_set (suggestion), not a dismissal",

@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Check, Copy, ExternalLink, Terminal } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { AccountHeader, BrandStrip, FeatureRow } from "@/components/settings/account-page";
+import { AssistantConnectionsList } from "@/components/settings/assistant-connections-list";
 import { PROVIDER_THEMES } from "@/components/settings/provider-themes";
 import { cn } from "@/lib/utils";
 import { SegmentedControl } from "@/components/settings/account-rows";
@@ -41,8 +42,8 @@ const ASSISTANTS: Record<
     label: "ChatGPT",
     settingsHref: "https://chatgpt.com/plugins",
     settingsLabel: "Open ChatGPT",
-    addPath: "Settings → Apps → Advanced settings → Developer mode, then Create (or Custom GPT Action)",
-    note: "Developer mode needs a paid ChatGPT plan · Custom GPTs can also use Orbit's OpenAPI schema",
+    addPath: "Plugins → + → Add custom MCP server → name it, paste the link → Create as a plugin",
+    note: "OpenAI lists this for ChatGPT Business, Enterprise and Edu, on the web. On Business, an admin or owner adds it.",
   },
   notion: {
     label: "Notion AI",
@@ -95,7 +96,7 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
         name={withNotion ? "AI assistants" : "Claude and ChatGPT"}
         mark={<AssistantsMark />}
         accountLine={null}
-        status={{ state: "on", detail: "Works on every plan · no key needed" }}
+        status={{ state: "on", detail: "Works on every Orbit plan · no key needed" }}
         menuItems={[]}
       />
       <div className="text-ink">
@@ -199,18 +200,8 @@ export function AssistantsSettings({ withNotion = false }: { withNotion?: boolea
         </div>
       ) : null}
 
-      {assistant === "chatgpt" && url ? (
-        <div className="rounded-lg border border-border/60 bg-muted/30 p-4 text-xs space-y-2">
-          <div className="font-medium text-foreground">Two ways to connect ChatGPT</div>
-          <p className="text-muted-foreground">
-            1. <strong>Developer Mode (MCP):</strong> Use your connector link above in Settings → Apps → Advanced settings → Developer mode.
-          </p>
-          <p className="text-muted-foreground">
-            2. <strong>Custom GPT Actions:</strong> When creating a Custom GPT, import Orbit’s OpenAPI spec at{" "}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-2xs">{url.replace("/mcp", "/v1/openapi.json")}</code> and authenticate with an Orbit API key.
-          </p>
-        </div>
-      ) : null}
+      {/* Last on the page: it arrives after the first paint, so nothing may sit under it. */}
+      <AssistantConnectionsList />
     </div>
   );
 }

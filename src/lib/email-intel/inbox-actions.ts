@@ -29,7 +29,9 @@ export type InboxAddResult =
 
 export const INBOX_GONE_MESSAGE = "That suggestion has already changed — refresh to see the latest";
 
-const WRITE_OPTIONS = { skipRevalidate: true, skipEmbedding: true, skipSummary: true } as const;
+// The title was read out of an email, as a signature's is, so a better source may replace it and
+// a connected assistant is not told it.
+const WRITE_OPTIONS = { skipRevalidate: true, skipEmbedding: true, skipSummary: true, sourceOf: { title: "signature" } } as const;
 
 export async function addInboxPersonForUser(userId: string, key: string, now: Date = new Date()): Promise<InboxAddResult> {
   const person = await findInboxPerson(userId, key, now);

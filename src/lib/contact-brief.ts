@@ -1,11 +1,16 @@
 import { promptNow } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, inArray, not, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { isAiAccessError } from "@/lib/ai-access";
 import { getDb } from "@/db";
 import { contactBriefs, contactOpportunities, contacts, interactions, relationshipDigests, reminders } from "@/db/schema";
+import { askMail, mailReminderSql } from "@/lib/assistants/account-mail";
+import { withoutFindReasons } from "@/lib/assistants/find-reasons";
+import { descriptionsHeldBack, mailAbout } from "@/lib/assistants/mail-about";
+import { conversationsOf } from "@/lib/assistants/share-cards";
+import { DERIVED_ORBIT_TYPE, sharedFields, sharedJobMove, sharedSummary } from "@/lib/assistants/share-rules";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { completeJson } from "@/lib/ai";
 import { resolveAiAccess } from "@/lib/ai-access";
@@ -314,6 +319,10 @@ function buildDeterministicSummary(input: {
  * what you've talked about, and where things currently stand. Persists to
  * `contacts.ai_summary` (the narrative summary) and `contact_briefs` (summary +
  * standing + deterministic recent discussions).
+ *
+ * Nothing read out of email goes in (`mailAbout`), because an assistant the person connects may
+ * read the result. It is marked `mail_free` to say so. The recent discussions still list mail: the
+ * app shows them, and an assistant is given each only if its conversation may be shared.
  */
 export async function generateAndStoreContactBrief(
   userId: string,
@@ -332,9 +341,11 @@ export async function generateAndStoreContactBrief(
   // Projected to exactly what the prompt, the deterministic fallback and the stored brief
   // read. Unprojected, the contact brought its inline avatar and every enrichment column,
   // and the tag join its whole tag rows, to a function that reads names and a few fields.
-  const contact = await db.query.contacts.findFirst({
+  const stored = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: {
+      source: true,
+      fieldSources: true,
       fullName: true,
       preferredName: true,
       title: true,
@@ -352,7 +363,11 @@ export async function generateAndStoreContactBrief(
       contactTags: { columns: { tagId: true }, with: { tag: { columns: { name: true } } } },
     },
   });
-  if (!contact) return null;
+  if (!stored) return null;
+  const accountMail = askMail(userId);
+  const [mail, [notes]] = await Promise.all([mailAbout(userId, [contactId], accountMail), withoutFindReasons(userId, [stored.notes], accountMail)]);
+  const contact = { ...sharedFields(stored), notes };
+  const hasMail = mail.people.has(contactId);
 
   // The conversation digest stands in for the raw message threads it already covers.
   const digest = await db.query.relationshipDigests.findFirst({
@@ -364,6 +379,9 @@ export async function generateAndStoreContactBrief(
     id: true,
     interactionDate: true,
     interactionType: true,
+    source: true,
+    direction: true,
+    externalId: true,
     aiSummary: true,
     rawNotes: true,
   } as const;
@@ -376,16 +394,19 @@ export async function generateAndStoreContactBrief(
       orderBy: [desc(interactions.interactionDate)],
       limit: 20,
     });
-    // The prompt's transcript only: with a digest, raw chat messages are left out. Excluded in
-    // SQL, not after the limit, so dozens of messages cannot push a meeting out of the newest
-    // 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
-    const promptInteractions = hasDigest
+    // The prompt's transcript only: mail is left out, and with a digest raw chat messages are too.
+    // Excluded in SQL, not after the limit, so dozens of messages cannot push a meeting out of the
+    // newest 20. coalesce keeps NULL-source rows (NOT over NULL would drop them).
+    const forPrompt = hasDigest || mail.notMail
       ? await db.query.interactions.findMany({
           where: and(
             eq(interactions.userId, userId),
             eq(interactions.contactId, contactId),
             hasHappened(),
-            sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
+            mail.notMail,
+            hasDigest
+              ? sql`NOT (${interactions.interactionType} = 'linkedin_message' OR (${interactions.interactionType} = 'message' AND coalesce(${interactions.source}, '') IN ('whatsapp', 'imessage')))`
+              : undefined
           ),
           columns: recentColumns,
           orderBy: [desc(interactions.interactionDate)],
@@ -393,12 +414,13 @@ export async function generateAndStoreContactBrief(
         })
       : recent;
     // The next one on the calendar, told to the model as booked: it is often the next step.
-    const booked = await db.query.interactions.findFirst({
-      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), not(hasHappened())),
+    const next = await db.query.interactions.findFirst({
+      where: and(eq(interactions.userId, userId), eq(interactions.contactId, contactId), not(hasHappened()), mail.notMail),
       columns: recentColumns,
       orderBy: [asc(interactions.interactionDate)],
     });
-    return { recent, promptInteractions, booked };
+    // Asked of the rows themselves as well: one can arrive after `mailAbout` has read.
+    return { recent, promptInteractions: forPrompt.filter((i) => !mail.isMail(i)), booked: next && !mail.isMail(next) ? next : undefined };
   };
   const { recent, promptInteractions, booked } = await readInteractions();
 
@@ -408,6 +430,7 @@ export async function generateAndStoreContactBrief(
   const [openOpportunities, pendingReminders, openItems, careerLines, moveLines, goals] = await Promise.all([
     db
       .select({
+        id: contactOpportunities.id,
         kind: contactOpportunities.kind,
         label: contactOpportunities.label,
         dueDate: contactOpportunities.dueDate,
@@ -418,11 +441,14 @@ export async function generateAndStoreContactBrief(
         and(
           eq(contactOpportunities.userId, userId),
           eq(contactOpportunities.contactId, contactId),
-          inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES])
+          inArray(contactOpportunities.status, [...OPEN_OPPORTUNITY_STATUSES]),
+          mail.heldOpportunities.size ? notInArray(contactOpportunities.id, [...mail.heldOpportunities]) : undefined
         )
       )
       .orderBy(asc(contactOpportunities.dueDate))
       .limit(OPEN_ITEM_LIMIT)
+      // One can be saved from an email's card after `mailAbout` has read.
+      .then((rows) => rows.filter((o) => mail.clearOpportunities.has(o.id)))
       .catch(() => []),
     db
       .select({ title: reminders.title, dueDate: reminders.dueDate })
@@ -431,17 +457,25 @@ export async function generateAndStoreContactBrief(
         and(
           eq(reminders.userId, userId),
           eq(reminders.contactId, contactId),
-          eq(reminders.status, "pending")
+          eq(reminders.status, "pending"),
+          not(mailReminderSql)
         )
       )
       .orderBy(asc(reminders.dueDate))
       .limit(OPEN_ITEM_LIMIT)
       .catch(() => []),
-    listOpenActionItems(userId, contactId).catch(() => []),
+    listOpenActionItems(userId, contactId)
+      .then(async (items) => {
+        const from = await conversationsOf(userId, items.map((i) => i.interactionId));
+        const clear = new Set(from.filter((c) => !mail.isMail(c)).map((c) => c.id));
+        return items.filter((i) => clear.has(i.interactionId));
+      })
+      .catch(() => []),
     // The one-line work history ("Stripe, ex-Google · MIT") stored from LinkedIn, so the
     // brief can place someone by their career, not only by their current title.
     getCareerLines(userId, [contactId]).catch(() => new Map<string, string>()),
-    getRecentMoveLines(userId, [contactId]).catch(() => new Map<string, string>()),
+    // The job they left can be a detail read out of mail, and the move doesn't say.
+    getRecentMoveLines(userId, [contactId], undefined, hasMail ? sharedJobMove : undefined).catch(() => new Map<string, string>()),
     // Newest first, bounded: what the fit is judged against. A failed read costs the goal
     // fit, not the brief.
     listActiveGoalsForUser(userId, { limit: GOAL_FIT_GOAL_LIMIT }).catch(() => []),
@@ -466,7 +500,8 @@ export async function generateAndStoreContactBrief(
   const BOOKED = " · booked, has not happened yet";
   const interactionSnippets = [...(booked ? [booked] : []), ...promptInteractions]
     .map((i) => {
-      const text = (i.aiSummary || i.rawNotes || "").trim();
+      const words = hasMail && i.interactionType === DERIVED_ORBIT_TYPE ? sharedSummary(i) : i.aiSummary || i.rawNotes;
+      const text = (words || "").trim();
       if (!text) return null;
       const when = i.interactionDate
         ? new Date(i.interactionDate).toISOString().slice(0, 10)
@@ -557,13 +592,17 @@ export async function generateAndStoreContactBrief(
   const inputHash = briefInputHash(userPrompt, system);
 
   if (!options?.force) {
-    const onFile = await getContactBrief(userId, contactId);
+    const written = await getContactBrief(userId, contactId);
+    // One that may hold mail is written again. Its hash can't clear it: the gate below keeps an
+    // old text under a new hash.
+    const mayHoldMail = written !== null && written.mailFree !== 1 && (await descriptionsHeldBack(userId, [contactId], accountMail, async () => mail)).has(contactId);
+    const onFile = mayHoldMail ? null : written;
     if (onFile?.inputHash === inputHash) {
       // Same question, same answer: mark it current so the page stops asking, and skip the
-      // model entirely.
+      // model entirely. The question had no mail in it, so the answer is marked as well.
       await db
         .update(contactBriefs)
-        .set({ generatedAt: new Date() })
+        .set({ generatedAt: new Date(), mailFree: 1 })
         .where(and(eq(contactBriefs.contactId, contactId), eq(contactBriefs.userId, userId)));
       return { summary: contact.aiSummary, standing: onFile.standing, nextStep: onFile.nextStep, aiError: null };
     }
@@ -572,7 +611,7 @@ export async function generateAndStoreContactBrief(
     // says costs a full-model call. With a decision model, a confident "nothing new here"
     // keeps the brief on file and marks it current against the new input. Without one, or
     // on any less certain answer, it regenerates exactly as it always has. `force` (the
-    // Regenerate button) never reaches this.
+    // Regenerate button) never reaches this. The text stays, so `mail_free` does too.
     // A goal added since the fit was judged is new information the gate cannot see: the
     // brief text itself may be unchanged while the person now bears on a new goal.
     const goalsUnjudged = goalFitOutOfDate(goals, onFile?.goalFit ?? null);
@@ -710,6 +749,7 @@ export async function generateAndStoreContactBrief(
       model,
       inputHash: briefHash,
       goalFit,
+      mailFree: 1,
     })
     .onConflictDoUpdate({
       target: contactBriefs.contactId,
@@ -722,6 +762,7 @@ export async function generateAndStoreContactBrief(
         model,
         inputHash: briefHash,
         goalFit,
+        mailFree: 1,
       },
     });
 

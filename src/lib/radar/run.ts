@@ -69,7 +69,7 @@ import { focusFromCareerProfile } from "@/lib/career-profile-server";
 import { resolvePlan } from "@/lib/entitlements";
 import { getRadarLimitsForPlan } from "@/lib/plans/plan-config";
 import { focusFitComponent, type UserFocus } from "@/lib/focus-fit";
-import { listActiveProjectsForUser, scoreProjectMatch, type UserProject } from "@/lib/projects/store";
+import { listActiveProjectsForUser, scoreProjectMatch, settleProjectMarks, type UserProject } from "@/lib/projects/store";
 import { extractActiveProjectsForUser } from "@/lib/projects/extract";
 import {
   loadBusyCalendarEvents,
@@ -452,7 +452,12 @@ export async function runRadarForUser(userId: string, opts: RadarRunOptions): Pr
             return null;
           }),
           settingsRead,
-          listActiveProjectsForUser(userId).catch(() => [] as UserProject[]),
+          // Settled first, whether or not this run looks for projects, while the account can still say
+          // what an unmarked one may hold. The search is then handed them with their marks.
+          settleProjectMarks(userId)
+            .catch((err) => reportError(err, { where: "settleProjectMarks", userId }))
+            .then(() => listActiveProjectsForUser(userId))
+            .catch(() => [] as UserProject[]),
           loadBusyCalendarEvents(userId, now).catch(() => [] as BusyCalendarEvent[]),
           loadPersonalCadence(userId, now).catch(() => new Map<string, PersonalCadence>()),
         ]);

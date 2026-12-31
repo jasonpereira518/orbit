@@ -88,7 +88,7 @@ run(async () => {
     await insertInteraction(db, B, b.id, { rawNotes: `${MARK} interaction` });
     await insertReminder(db, B, b.id, { title: `${MARK} reminder` });
     await db.insert(contactOpportunities).values({ userId: B, contactId: b.id, kind: "referral", label: `${MARK} opportunity` });
-    await db.insert(aiSuggestions).values({ userId: B, suggestionType: "reconnect", title: `${MARK} suggestion`, relatedContactIds: [b.id] });
+    await db.insert(aiSuggestions).values({ userId: B, suggestionType: "dormant_high_value", title: `${MARK} suggestion`, relatedContactIds: [b.id] });
     const [thread] = await db.insert(chatThreads).values({ userId: B, title: `${MARK} thread` }).returning();
     await db.insert(chatMessages).values({ threadId: thread.id, userId: B, role: "user", content: `${MARK} chat message` });
     await db.insert(userSettings).values({ userId: B, email: "zxq-owner-b@orbit.test" });

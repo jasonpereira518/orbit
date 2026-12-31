@@ -7,6 +7,7 @@ import {
   rowsOf,
 } from "@/db";
 import { contacts, contactEmbeddings, interactions } from "@/db/schema";
+import { asStored, type FieldColumn, type FieldKey } from "@/lib/contact-fields";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { opensAhead } from "@/lib/viewer-time-zone";
 import {
@@ -212,8 +213,8 @@ function anyNamed(column: SQL, values: string[], opts: { inside?: boolean } = {}
  * School filter, so the two can't disagree about who is an alum. By word (`anyNamed`).
  * The outer query must read FROM `contacts` unaliased.
  */
-export function schoolCondition(userId: string, schools: string[]): SQL {
-  return sql`(${anyNamed(sql`lower(coalesce(contacts.school, ''))`, schools)} or ${experienceExists(
+export function schoolCondition(userId: string, schools: string[], shown: FieldColumn = asStored): SQL {
+  return sql`(${anyNamed(sql`lower(coalesce(${shown("school", sql`contacts.school`)}, ''))`, schools)} or ${experienceExists(
     userId,
     schools,
     ["education"]
@@ -240,7 +241,9 @@ function experienceExists(userId: string, values: string[], kinds: readonly stri
  */
 function filterCondition(
   userId: string,
-  filters: SearchFilters | null | undefined
+  filters: SearchFilters | null | undefined,
+  /** Someone who matches only on a field the reader may not see does not match. */
+  shown: FieldColumn = asStored
 ): SQL | null {
   if (!filters) return null;
   const parts: SQL[] = [];
@@ -250,7 +253,7 @@ function filterCondition(
   const companies = clean(filters.companies);
   if (companies.length) {
     parts.push(
-      sql`(${anyNamed(sql`lower(coalesce(contacts.company, ''))`, companies)} or ${experienceExists(
+      sql`(${anyNamed(sql`lower(coalesce(${shown("company", sql`contacts.company`)}, ''))`, companies)} or ${experienceExists(
         userId,
         companies,
         ["role"]
@@ -258,12 +261,12 @@ function filterCondition(
     );
   }
   const industries = clean(filters.industries);
-  if (industries.length) parts.push(anyNamed(sql`lower(coalesce(contacts.industry, ''))`, industries, { inside: true }));
+  if (industries.length) parts.push(anyNamed(sql`lower(coalesce(${shown("industry", sql`contacts.industry`)}, ''))`, industries, { inside: true }));
   const schools = clean(filters.schools);
-  if (schools.length) parts.push(schoolCondition(userId, schools));
+  if (schools.length) parts.push(schoolCondition(userId, schools, shown));
   // A country arrives as itself plus its cities (chat-retrieval's understandQuery): up to 8.
   const locations = clean(filters.locations, 8);
-  if (locations.length) parts.push(anyNamed(sql`lower(coalesce(contacts.location, ''))`, locations));
+  if (locations.length) parts.push(anyNamed(sql`lower(coalesce(${shown("location", sql`contacts.location`)}, ''))`, locations));
 
   const tagNames = clean(filters.tags);
   if (tagNames.length) {
@@ -1052,11 +1055,16 @@ export type ContactQuery = {
   addedBefore?: string;
   /** No interaction logged at all. */
   neverInteracted?: boolean;
-  /** Contacts with each of these fields blank. */
+  /** Contacts with each of these fields blank, or held from this reader. */
   missing?: ContactMissingField[];
   sort?: (typeof CONTACT_SORTS)[number];
   groupBy?: ContactGroup;
   limit?: number;
+  /**
+   * The fields as this reader may see them. Filters, groups and rows read them that way, so a
+   * held value lists nobody, counts nobody and names no group, and is as good as missing.
+   */
+  shown?: FieldColumn;
 };
 
 export type ContactQueryResult = {
@@ -1077,12 +1085,12 @@ export type ContactQueryResult = {
   }>;
 };
 
-const MISSING_COLUMN: Record<ContactMissingField, SQL> = {
-  email: sql`contacts.email`,
-  phone: sql`contacts.phone`,
-  company: sql`contacts.company`,
-  title: sql`contacts.title`,
-  linkedin: sql`contacts.linkedin_url`,
+const MISSING_COLUMN: Record<ContactMissingField, [FieldKey, SQL]> = {
+  email: ["email", sql`contacts.email`],
+  phone: ["phone", sql`contacts.phone`],
+  company: ["company", sql`contacts.company`],
+  title: ["title", sql`contacts.title`],
+  linkedin: ["linkedinUrl", sql`contacts.linkedin_url`],
 };
 
 /**
@@ -1094,16 +1102,17 @@ const MISSING_COLUMN: Record<ContactMissingField, SQL> = {
  */
 export async function queryContacts(userId: string, q: ContactQuery): Promise<ContactQueryResult> {
   const lastAt = lastTouchSql(userId);
+  const shown = q.shown ?? asStored;
   const conditions = [
     sql`contacts.user_id = ${userId}`,
-    filterCondition(userId, q.filters),
+    filterCondition(userId, q.filters, shown),
     q.window ? await windowCondition(userId, q.window) : null,
     q.addedAfter ? sql`contacts.created_at >= ${dayStart(q.addedAfter)}::timestamptz` : null,
     q.addedBefore ? sql`contacts.created_at < ${dayAfter(q.addedBefore)}::timestamptz` : null,
     q.neverInteracted
       ? sql`not exists (select 1 from interactions i where i.user_id = ${userId} and i.contact_id = contacts.id and ${hasHappened(I)})`
       : null,
-    ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${MISSING_COLUMN[field]}, '')), '') is null`),
+    ...(q.missing ?? []).map((field) => sql`nullif(trim(coalesce(${shown(...MISSING_COLUMN[field])}, '')), '') is null`),
   ].filter((c): c is SQL => c !== null);
   const where = sql.join(conditions, sql` and `);
   const limit = Math.min(Math.max(q.limit ?? 25, 0), 50);
@@ -1118,14 +1127,15 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   const db = await getDb();
   const [rowsResult, groupsResult] = await Promise.all([
     db.execute(sql`
-      select contacts.id, contacts.full_name, contacts.title, contacts.company, contacts.closeness_tier,
+      select contacts.id, contacts.full_name, ${shown("title", sql`contacts.title`)} as title,
+             ${shown("company", sql`contacts.company`)} as company, contacts.closeness_tier,
              contacts.created_at, count(*) over() as total, ${lastAt} as last_at
         from contacts
        where ${where}
        order by ${order}
        limit ${Math.max(limit, 1)}
     `),
-    q.groupBy ? db.execute(groupQuery(q.groupBy, where)) : Promise.resolve(null),
+    q.groupBy ? db.execute(groupQuery(q.groupBy, where, shown)) : Promise.resolve(null),
   ]);
   const rows = rowsOf<{
     id: string;
@@ -1162,7 +1172,7 @@ export async function queryContacts(userId: string, q: ContactQuery): Promise<Co
   };
 }
 
-function groupQuery(group: ContactGroup, where: SQL): SQL {
+function groupQuery(group: ContactGroup, where: SQL, shown: FieldColumn): SQL {
   if (group === "tag") {
     return sql`
       select t.name as key, count(distinct contacts.id) as count
@@ -1175,10 +1185,10 @@ function groupQuery(group: ContactGroup, where: SQL): SQL {
        limit 25`;
   }
   const column = {
-    company: sql`contacts.company`,
-    industry: sql`contacts.industry`,
-    school: sql`contacts.school`,
-    location: sql`contacts.location`,
+    company: shown("company", sql`contacts.company`),
+    industry: shown("industry", sql`contacts.industry`),
+    school: shown("school", sql`contacts.school`),
+    location: shown("location", sql`contacts.location`),
     tier: sql`contacts.closeness_tier`,
   }[group];
   return sql`

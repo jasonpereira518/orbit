@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { emailEvents, emailThreads, ignoredPeople, recruitingOverrides, userSettings } from "@/db/schema";
+import { markProjectsBeforeMailGoes } from "@/lib/projects/store";
 import { isTerminalStage } from "@/lib/recruiter-stages";
 import { deleteEmailEventChunks } from "./search-index";
 import { INBOX_IGNORED_CONTEXT, statusFor, type ExtractedEvent, type ThreadResult } from "./types";
@@ -140,6 +141,7 @@ export async function enableEmailIntel(userId: string): Promise<void> {
 /** Everything the feature recorded for one account, and the switch itself. */
 export async function deleteEmailIntelData(userId: string): Promise<void> {
   const db = await getDb();
+  await markProjectsBeforeMailGoes(userId);
   await db.delete(emailEvents).where(eq(emailEvents.userId, userId));
   await db.delete(emailThreads).where(eq(emailThreads.userId, userId));
   // The Recruiting board's corrections are about those events: a company's name taken from mail.

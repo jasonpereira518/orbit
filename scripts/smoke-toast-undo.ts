@@ -346,7 +346,7 @@ async function main() {
   {
     const [s] = await db
       .insert(aiSuggestions)
-      .values({ userId: USER, suggestionType: "follow_up", title: "Reconnect with Ana", status: "pending" })
+      .values({ userId: USER, suggestionType: "dormant_high_value", title: "Reconnect with Ana", status: "pending" })
       .returning();
     await dismissSuggestion(s.id);
     const dismissed = await db.query.aiSuggestions.findFirst({ where: eq(aiSuggestions.id, s.id) });

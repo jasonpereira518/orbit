@@ -64,6 +64,7 @@ import { sql } from "drizzle-orm";
   "email_events",
   "recruiting_overrides",
   "draft_fingerprints",
+  "assistant_connections",
 ] as const;
 
 async function main() {

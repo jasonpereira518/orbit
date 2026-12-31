@@ -76,6 +76,19 @@ export function isToolError(value: unknown): value is ToolError {
   return keys.length === 1 && keys[0] === "error" && typeof (value as ToolError).error === "string";
 }
 
+/** The last item of a list that left rows out: how many, in Orbit's own words. */
+export type HeldBack = { heldBack: number; why: typeof HELD_BACK_WHY | typeof UNTRACED_WHY };
+export const HELD_BACK_WHY = "from your email";
+/** For opportunities: one saved from a card that is gone is left out too, and may not be mail's. */
+export const UNTRACED_WHY = "from your email, or Orbit can't tell where it came from";
+
+/** Strict for the same reason as `isToolError`: it skips the allowlist, so it may hold nothing else. */
+export function isHeldBack(value: unknown): value is HeldBack {
+  if (typeof value !== "object" || value === null || Object.keys(value).length !== 2) return false;
+  const { heldBack, why } = value as Partial<HeldBack>;
+  return typeof heldBack === "number" && (why === HELD_BACK_WHY || why === UNTRACED_WHY);
+}
+
 export type OrbitTool = {
   name: string;
   title: string;
@@ -151,7 +164,7 @@ export function project<T>(value: T, allow: readonly string[] | undefined): unkn
       Object.entries(record as Record<string, unknown>).filter(([k]) => allowed.has(k))
     );
   };
-  return Array.isArray(value) ? value.map(one) : one(value);
+  return Array.isArray(value) ? value.map((item) => (isHeldBack(item) ? item : one(item))) : one(value);
 }
 
 /**

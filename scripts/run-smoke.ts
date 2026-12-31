@@ -723,6 +723,10 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-extension-log-connections": "pglite",
   "smoke-extension-telemetry": "pglite",
   "smoke-tool-registry": "pglite",
+  "smoke-assistant-leaks": "pglite",
+  "smoke-assistant-people": "pglite", // filters, groups and lookups about people, over MCP
+  "smoke-assistant-cards": "pglite", // which cards, opportunities, reminders, events and recruiters, over MCP
+  "smoke-project-marks": "pglite", // whether mail was in what a project was written from
   "smoke-memory-search": "pglite",
   "smoke-memory-embedding": "pglite",
   "smoke-chat-agent-loop": "pglite",

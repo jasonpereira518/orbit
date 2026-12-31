@@ -162,6 +162,7 @@ export async function seedTourExamples(userId: string): Promise<{ seeded: number
       // A static brief. `inputHash` stays null, so a later real regeneration (which only
       // happens with AI available) replaces it rather than trusting it.
       model: TOUR_EXAMPLE_SOURCE,
+      mailFree: 1, // made up, so no email is behind it
     });
   }
   if (interactionRows.length) await db.insert(interactions).values(interactionRows);

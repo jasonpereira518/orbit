@@ -900,6 +900,11 @@ export const contacts = pgTable(
     source: text("source"),
     industry: text("industry"),
     /**
+     * 1 on both contacts once a merge of theirs is undone (schema 267), and never taken off: their
+     * description may have been written from each other's mail. Only `descriptionsHeldBack` reads it.
+     */
+    mergeUndone: integer("merge_undone"),
+    /**
      * The user's manual override of constellation eligibility: `'in'` forces the contact onto
      * the star chart however little evidence there is, `'out'` keeps them off it however much
      * there is. NULL — the default — means "decide automatically", which
@@ -1345,6 +1350,8 @@ export const userProjects = pgTable(
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).defaultNow().notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    /** Whether mail was in what this was read from: 1 yes, 0 no, null not known. */
+    mailInInput: integer("mail_in_input"),
   },
   (t) => [
     index("user_projects_user_status_idx").on(t.userId, t.status),
@@ -2175,6 +2182,11 @@ export const contactBriefs = pgTable("contact_briefs", {
    * here maps to your goals".
    */
   goalFit: jsonb("goal_fit").$type<{ judged: string[]; items: { goalId: string; why: string }[] } | null>(),
+  /**
+   * 1 when this and `contacts.ai_summary` were written without anything read out of email
+   * (`lib/assistants/mail-about.ts`). Null means not known, and `descriptionsHeldBack` decides.
+   */
+  mailFree: integer("mail_free"),
 });
 
 export type RelationshipTopic = { label: string; lastDiscussedAt: string };
@@ -3113,12 +3125,22 @@ export const calendarSubscriptions = pgTable(
   (t) => [index("calendar_subscriptions_user_idx").on(t.userId)]
 );
 
+/** Every suggestion Orbit makes. A new one has to be decided on in `lib/assistants/share-rules.ts`. */
+export type SuggestionType =
+  | "dormant_high_value"
+  | "post_event"
+  | "linkedin_thread_quiet"
+  | "awaiting_reply"
+  | "job_change_congrats"
+  | "job_posting_signal"
+  | "score_bump"; // nothing makes these any more, but old rows are still read
+
 export const aiSuggestions = pgTable(
   "ai_suggestions",
   {
     id: uuid("id").defaultRandom().primaryKey(),
     userId: text("user_id").notNull(),
-    suggestionType: text("suggestion_type").notNull(),
+    suggestionType: text("suggestion_type").$type<SuggestionType>().notNull(),
     title: text("title").notNull(),
     description: text("description"),
     relatedContactIds: jsonb("related_contact_ids").$type<string[]>().default([]),
@@ -4638,6 +4660,28 @@ export const apiKeys = pgTable(
     uniqueIndex("api_keys_hash_uidx").on(t.keyHash),
     index("api_keys_user_idx").on(t.userId),
   ]
+);
+
+/**
+ * An OAuth client or API key an assistant has used: `oauth:<client id>` or `key:<api key id>`.
+ * A client id names an app, not one connection to it. See `src/lib/assistants/connections.ts`.
+ */
+export const assistantConnections = pgTable(
+  "assistant_connections",
+  {
+    userId: text("user_id").notNull(),
+    credential: text("credential").notNull(),
+    via: text("via").$type<"oauth" | "api_key">().notNull(),
+    /** What the caller looks like. For display only: nothing is decided by it. */
+    client: text("client").$type<"claude" | "chatgpt" | "other">().notNull(),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+    lastToolAt: timestamp("last_tool_at", { withTimezone: true }),
+    changesReadAt: timestamp("changes_read_at", { withTimezone: true }),
+    changesWindowFrom: timestamp("changes_window_from", { withTimezone: true }),
+    canSave: integer("can_save").default(0).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.credential] })]
 );
 
 /**

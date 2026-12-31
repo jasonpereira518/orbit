@@ -10,6 +10,7 @@ import { getDb, rowsOf } from "@/db";
 import { completeJson } from "@/lib/ai";
 import type { AiAccess } from "@/lib/ai-access";
 import { cleanSingleLine, fenceUntrusted } from "@/lib/ai-security";
+import { anyHoldsMail, anyMail, askMail, type AskMail } from "@/lib/assistants/account-mail";
 import { listActiveGoalTextsForUser } from "@/lib/user-goals";
 import { listActiveProjectsForUser, upsertProjectForUser, type UserProject } from "@/lib/projects/store";
 import { reportError } from "@/lib/report-error";
@@ -34,9 +35,10 @@ type ActivitySnippet = {
 };
 
 /**
- * Loads recent communications and notes since a given date (or fallback window).
+ * Loads recent communications and notes since a given date (or fallback window), and whether any
+ * of it is mail. The projects are for the owner, so mail is read; an assistant is told by the mark.
  */
-async function loadRecentActivity(userId: string, since: Date): Promise<ActivitySnippet[]> {
+async function loadRecentActivity(userId: string, since: Date, accountMail: AskMail): Promise<{ snippets: ActivitySnippet[]; hasMail: boolean }> {
   const db = await getDb();
   const snippets: ActivitySnippet[] = [];
 
@@ -44,11 +46,14 @@ async function loadRecentActivity(userId: string, since: Date): Promise<Activity
   const recentInteractions = rowsOf<{
     id: string;
     interaction_type: string;
+    source: string | null;
+    direction: string | null;
+    external_id: string | null;
     ai_summary: string | null;
     interaction_date: Date | string;
   }>(
     await db.execute(sql`
-      SELECT id, interaction_type, ai_summary, interaction_date
+      SELECT id, interaction_type, source, direction, external_id, ai_summary, interaction_date
         FROM interactions
        WHERE user_id = ${userId}
          AND interaction_date >= ${since}
@@ -120,7 +125,14 @@ async function loadRecentActivity(userId: string, since: Date): Promise<Activity
     });
   }
 
-  return snippets;
+  const conversations = recentInteractions.map((row) => ({ interactionType: row.interaction_type, source: row.source, direction: row.direction, externalId: row.external_id, aiSummary: row.ai_summary }));
+  const hasMail =
+    recentEmails.length > 0 ||
+    (await anyMail(userId, conversations, accountMail).catch((err) => {
+      reportError(err, { where: "loadRecentActivity", userId });
+      return true;
+    }));
+  return { snippets, hasMail };
 }
 
 /**
@@ -190,11 +202,12 @@ export async function extractActiveProjectsForUser(
   options: { since?: Date; force?: boolean; goals?: string[]; existingProjects?: UserProject[] } = {}
 ): Promise<UserProject[]> {
   try {
+    const accountMail = askMail(userId);
     const since = options.since ?? new Date(Date.now() - LOOKBACK_DEFAULT_DAYS * DAY_MS);
 
     // Without AI access we never scan activity snippets (heuristic fallback only inspects goals/existing rows).
-    const [snippets, goals, existingProjects] = await Promise.all([
-      access ? loadRecentActivity(userId, since) : Promise.resolve([] as ActivitySnippet[]),
+    const [{ snippets, hasMail }, goals, existingProjects] = await Promise.all([
+      access ? loadRecentActivity(userId, since, accountMail) : Promise.resolve({ snippets: [] as ActivitySnippet[], hasMail: false }),
       options.goals ? Promise.resolve(options.goals) : listActiveGoalTextsForUser(userId),
       options.existingProjects ? Promise.resolve(options.existingProjects) : listActiveProjectsForUser(userId),
     ]);
@@ -218,6 +231,7 @@ export async function extractActiveProjectsForUser(
             status: "active",
             detectedFrom: "manual",
             confidence: 90,
+            mailInInput: 0,
           });
         }
         return listActiveProjectsForUser(userId);
@@ -226,6 +240,8 @@ export async function extractActiveProjectsForUser(
     }
 
     const prompt = buildProjectExtractionPrompt(snippets, goals, existingProjects);
+    // The projects on file are in the prompt too, with whatever they were written from.
+    const mailInInput = hasMail || (await anyHoldsMail(existingProjects.map((p) => p.mailInInput), accountMail)) ? 1 : 0;
 
     const raw = await completeJson(userId, {
       system: prompt.system,
@@ -257,15 +273,20 @@ export async function extractActiveProjectsForUser(
         const status = ["active", "dormant", "completed"].includes(proj.status) ? proj.status : "active";
         const detectedFrom = ["gmail", "calendar", "notes"].includes(proj.detectedFrom) ? proj.detectedFrom : "notes";
         const confidence = Number.isFinite(proj.confidence) ? Math.max(0, Math.min(100, Math.round(proj.confidence))) : 80;
-        await upsertProjectForUser(userId, {
-          title,
-          summary: cleanSingleLine(proj.summary, 300) ?? undefined,
-          topics,
-          status,
-          detectedFrom,
-          confidence,
-          lastActivityAt: new Date(),
-        });
+        await upsertProjectForUser(
+          userId,
+          {
+            title,
+            summary: cleanSingleLine(proj.summary, 300) ?? undefined,
+            topics,
+            status,
+            detectedFrom,
+            confidence,
+            lastActivityAt: new Date(),
+            mailInInput,
+          },
+          accountMail
+        );
       }
     }
 

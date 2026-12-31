@@ -50,6 +50,9 @@ import {
   MAX_BODY_CHARS,
 } from "@/lib/agent-sends";
 import { toolError, type OrbitTool } from "@/lib/tools/registry";
+import { mailReminderSql } from "@/lib/assistants/account-mail";
+import { askMail, descriptionsHeldBack, fieldsFor, peopleFor, sharedDescriptions, sharedReminders, summariesFor, withoutFindReasons } from "@/lib/assistants/share-data";
+import { isPassageSource, sharedFields } from "@/lib/assistants/share-rules";
 import { FEATURE_TOOLS } from "@/lib/tools/definitions-features";
 import { MCP_CHAT_WRITE_TOOLS } from "@/lib/tools/chat-writes";
 import { searchMemories } from "@/lib/memory-search";
@@ -172,7 +175,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         // MCP's allowlist drops `notes`, so it is not read for that surface at all.
         withProse: ctx.surface === "chat",
       });
-      return ranked.map((c) => ({
+      // Words may still find someone by a held value; the value itself comes back blank.
+      const people = await peopleFor(ctx.surface, userId, ranked);
+      const shared = ctx.surface === "chat" ? null : await sharedDescriptions(userId, people.filter((c) => c.aiSummary).map((c) => c.id));
+      return people.map((c) => ({
         id: c.id,
         name: c.fullName,
         company: c.company,
@@ -181,7 +187,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         location: c.location,
         closenessTier: c.closenessTier ?? null,
         relevance: c.relevance,
-        summary: c.aiSummary ?? null,
+        summary: (shared ? shared.get(c.id) : c.aiSummary) ?? null,
         notes: c.notes ?? null,
       }));
     },
@@ -200,9 +206,13 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     resultLabel: "contact",
     async run(userId, args: { contactId: string }, ctx) {
       const db = await getDb();
+      const wide = ctx.surface === "chat";
+      const hasMail = askMail(userId);
+      // Asked before the words are read: see `descriptionsHeldBack`.
+      const describe = wide || !(await descriptionsHeldBack(userId, [args.contactId], hasMail)).size;
       // Both reads at once: the interactions are scoped by userId too, so a contact that is
       // not the caller's reads nothing of anyone else's and the result is simply discarded.
-      const [contact, recent] = await Promise.all([
+      const [stored, recent] = await Promise.all([
         // Scoped by userId as well as id: an id is guessable in principle, and this is the
         // one tool that returns free-text notes. Only the fields returned below — the row
         // also carries the stored avatar, up to ~120 KB of base64 this never used.
@@ -220,6 +230,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             closenessTier: true,
             notes: true,
             aiSummary: true,
+            source: true,
+            fieldSources: true,
           },
         }),
         db.query.interactions.findMany({
@@ -230,22 +242,26 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             interactionType: true,
             interactionDate: true,
             source: true,
+            direction: true,
+            externalId: true,
             aiSummary: true,
             rawNotes: true,
           },
         }),
       ]);
-      if (!contact) return toolError("No such contact.");
+      if (!stored) return toolError("No such contact.");
 
       // Truncated for MCP: that is the field an attacker can write to, and there is no
       // reason an outside model needs more than this much of it at once. Chat gets the
       // whole thing — it is one person, asked for by id, and the answer is only as good as
       // the record it was given.
-      const wide = ctx.surface === "chat";
+      const contact = wide ? stored : sharedFields(stored);
+      const [notes] = wide ? [stored.notes] : await withoutFindReasons(userId, [stored.notes], hasMail);
       const noteCap = wide ? Number.POSITIVE_INFINITY : 2000;
       const entryCap = wide ? Number.POSITIVE_INFINITY : 500;
       const clip = (value: string | null, cap: number) =>
         value ? (Number.isFinite(cap) ? value.slice(0, cap) : value) : null;
+      const summaryOf = wide ? (i: (typeof recent)[number]) => i.aiSummary : await summariesFor(userId);
 
       return {
         id: contact.id,
@@ -257,14 +273,14 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         location: contact.location,
         linkedinUrl: contact.linkedinUrl,
         closenessTier: contact.closenessTier,
-        notes: clip(contact.notes, noteCap),
-        summary: contact.aiSummary,
+        notes: clip(notes, noteCap),
+        summary: describe ? contact.aiSummary : null,
         // LinkedIn deep read: how you met, kind, overlap, topics, on both surfaces (/privacy,
         // "Assistants you connect yourself"). At most six short lines (`renderRelationshipBlock`).
         // Absent (not null) when there is nothing, so deep read off is today's shape; a failed
         // read never fails the tool.
         ...(await (async () => {
-          const contexts = await loadRelationshipContexts(userId, [contact.id]).catch(() => null);
+          const contexts = await loadRelationshipContexts(userId, [contact.id], { shown: fieldsFor(ctx.surface) }).catch(() => null);
           const relationship = renderRelationshipBlock(contexts?.get(contact.id));
           return relationship ? { relationship } : {};
         })()),
@@ -274,8 +290,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           // Provenance is surfaced so a reader can weigh a note an integration wrote
           // differently from one the user typed.
           source: i.source,
-          summary: i.aiSummary,
-          notes: clip(i.rawNotes, entryCap),
+          // Over MCP, mail and imported messages say only that they happened.
+          summary: summaryOf(i),
+          notes: wide || isPassageSource(i) ? clip(i.rawNotes, entryCap) : null,
         })),
       };
     },
@@ -294,10 +311,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "rosters",
-    async run(userId, args: { company: string; limit: number }) {
+    async run(userId, args: { company: string; limit: number }, ctx) {
       // `findOrgRosters` takes the raw question and extracts organisation names itself, so
       // the company is passed through as prose rather than pre-parsed.
-      const rosters = await findOrgRosters(userId, args.company);
+      const rosters = await findOrgRosters(userId, args.company, { shown: fieldsFor(ctx.surface) });
       return rosters.map((r) => ({ ...r, people: r.people.slice(0, args.limit) }));
     },
   },
@@ -314,9 +331,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "followups",
-    async run(userId, args: { limit: number }) {
+    async run(userId, args: { limit: number }, ctx) {
       const due = await loadDueFollowUps(userId);
-      return due.slice(0, args.limit).map((c) => ({
+      return (await peopleFor(ctx.surface, userId, due.slice(0, args.limit))).map((c) => ({
         contactId: c.id,
         name: c.fullName,
         company: c.company,
@@ -349,8 +366,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     resultLabel: "reminders",
     async run(
       userId,
-      args: { view: "today" | "upcoming" | "anytime" | "done"; contactId?: string; query?: string; limit: number }
+      args: { view: "today" | "upcoming" | "anytime" | "done"; contactId?: string; query?: string; limit: number },
+      ctx
     ) {
+      const chat = ctx.surface === "chat";
       const db = await getDb();
       const inboxId = await getInboxListId(userId);
       // The user's day: the cookie in chat, the zone the app last saved for an assistant
@@ -366,9 +385,10 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           limit: args.limit,
           tz: await viewerTimeZone(userId),
         },
-        { inboxId }
+        { inboxId, ...(chat ? {} : { hiddenWords: mailReminderSql }) }
       );
-      return page.items.map((r) => ({
+      const items = chat ? page.items : await sharedReminders(userId, page.items, (r) => r.id);
+      return items.map((r) => ({
         id: r.id,
         title: r.title,
         description: r.description,
@@ -392,7 +412,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "overview",
-    async run(userId) {
+    async run(userId, _args, ctx) {
       // Neither half loads the whole network's scores any more when the stored ones are
       // current (`storedCohortSummary`, `storedScoresAreCurrent`), so there is no shared
       // cohort read to pass between them.
@@ -405,7 +425,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         stats: stats.items.map((i) => ({ label: i.label, value: i.value })),
         dueFollowUpCount: due.length,
-        recentContacts: due.slice(0, 5).map((c) => ({
+        recentContacts: (await peopleFor(ctx.surface, userId, due.slice(0, 5))).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,
@@ -463,6 +483,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
             interactionType: true,
             interactionDate: true,
             source: true,
+            direction: true,
+            externalId: true,
             aiSummary: true,
             rawNotes: true,
           },
@@ -475,8 +497,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       // documented exception to the fan-out rule — one person, by id, capped — and a
       // timeline is a wider window on the same field for the same person. Widening an
       // exception is how it stops being one, so MCP gets the dates, the kinds and the
-      // summaries, which is enough to say when and how often without quoting anything.
+      // summaries `summariesFor` allows, which is enough to say when and how often.
       const wide = ctx.surface === "chat";
+      const summaryOf = wide ? (i: (typeof rows)[number]) => i.aiSummary : await summariesFor(userId);
       return {
         contactId: contact.id,
         name: contact.fullName,
@@ -485,7 +508,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           at: i.interactionDate ? new Date(i.interactionDate).toISOString() : null,
           type: i.interactionType,
           source: i.source,
-          summary: i.aiSummary,
+          summary: summaryOf(i),
           ...(wide ? { notes: i.rawNotes } : {}),
         })),
       };
@@ -532,20 +555,19 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
     surfaces: BOTH,
     scope: "read",
     resultLabel: "paths",
-    async run(userId, args: { target: string; limit: number }) {
+    async run(userId, args: { target: string; limit: number }, ctx) {
       // Two readings of one string, because "how do I get to Stripe" and "how do I get to
       // Dana Wu" are the same question with different answers, and the caller should not
       // have to know which kind of name they are holding.
       const [rosters, named] = await Promise.all([
-        findOrgRosters(userId, args.target),
+        findOrgRosters(userId, args.target, { shown: fieldsFor(ctx.surface) }),
         matchContactsByName(userId, args.target),
       ]);
 
       // The shortest path is no path: if the target is already a contact, say so first.
       // Only a strong name match ("Dana" ↔ "Dana Wu") counts: a shared surname is not
       // "already known", and a path search for the person should still run.
-      const alreadyKnown = named.strong
-        .slice(0, 3)
+      const alreadyKnown = (await peopleFor(ctx.surface, userId, named.strong.slice(0, 3)))
         .map((c) => ({ contactId: c.id, name: c.name, company: c.company, title: c.title }));
 
       const known = new Set(alreadyKnown.map((c) => c.contactId));
@@ -575,7 +597,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
       return {
         target: args.target,
         alreadyKnown,
-        introducers: (await withShownLastTouch(userId, ranked)).map((c) => ({
+        introducers: (await peopleFor(ctx.surface, userId, await withShownLastTouch(userId, ranked))).map((c) => ({
           contactId: c.id,
           name: c.fullName,
           company: c.company,

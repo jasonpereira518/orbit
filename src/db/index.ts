@@ -210,6 +210,7 @@ CREATE TABLE IF NOT EXISTS contacts (
   priority_level integer NOT NULL DEFAULT 0,
   source text,
   industry text,
+  merge_undone integer,
   constellation_pin text,
   met_context text,
   date_met timestamptz,
@@ -267,7 +268,8 @@ CREATE TABLE IF NOT EXISTS user_projects (
   confidence integer NOT NULL DEFAULT 80,
   last_activity_at timestamptz NOT NULL DEFAULT now(),
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now()
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  mail_in_input integer
 );
 CREATE INDEX IF NOT EXISTS user_projects_user_status_idx ON user_projects(user_id, status);
 CREATE INDEX IF NOT EXISTS user_projects_user_activity_idx ON user_projects(user_id, last_activity_at);
@@ -519,7 +521,8 @@ CREATE TABLE IF NOT EXISTS contact_briefs (
   generated_at timestamptz NOT NULL DEFAULT now(),
   basis_interaction_id uuid,
   model text,
-  input_hash text
+  input_hash text,
+  mail_free integer
 );
 CREATE TABLE IF NOT EXISTS relationship_digests (
   contact_id uuid PRIMARY KEY REFERENCES contacts(id) ON DELETE CASCADE,
@@ -1253,6 +1256,19 @@ CREATE TABLE IF NOT EXISTS account_audit_log (
 );
 CREATE INDEX IF NOT EXISTS account_audit_log_subject_idx ON account_audit_log(subject_user_id, created_at);
 CREATE INDEX IF NOT EXISTS account_audit_log_action_idx ON account_audit_log(action, created_at);
+CREATE TABLE IF NOT EXISTS assistant_connections (
+  user_id text NOT NULL,
+  credential text NOT NULL,
+  via text NOT NULL,
+  client text NOT NULL,
+  first_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_seen_at timestamptz NOT NULL DEFAULT now(),
+  last_tool_at timestamptz,
+  changes_read_at timestamptz,
+  changes_window_from timestamptz,
+  can_save integer NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, credential)
+);
 CREATE TABLE IF NOT EXISTS api_keys (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3323,7 +3339,17 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-export const SCHEMA_VERSION = 265;
+// 267 = contact_briefs.mail_free (the description was written without anything read out of email,
+// so a connected assistant may read it), user_projects.mail_in_input (the same question about a
+// project) and contacts.merge_undone (this contact's description may be from another's mail). The
+// three are nullable with no default: null is "not known", and undoing a merge made before this
+// restores a contact and a brief that have no such key. Also assistant_connections: one row for
+// each OAuth client or API key an assistant has used. Scanned every remote ref on
+// Dec 30 2026: main holds 263, the highest branch 266.
+// 268 = the same DDL as 265 and 267 together. The branch that holds 267 was built without 265's
+// tables, so a database stamped 267 by it must run once more. Scanned every ref on Dec 31 2026:
+// main holds 265, the highest branch 267.
+export const SCHEMA_VERSION = 268;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -6105,6 +6131,10 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  // Schema v267: whether anything read out of email went into a description or a project.
+  `ALTER TABLE contact_briefs ADD COLUMN IF NOT EXISTS mail_free integer`,
+  `ALTER TABLE user_projects ADD COLUMN IF NOT EXISTS mail_in_input integer`,
+  `ALTER TABLE contacts ADD COLUMN IF NOT EXISTS merge_undone integer`,
 ];
 
 /**

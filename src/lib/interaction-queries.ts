@@ -5,12 +5,15 @@
  * cannot count events; this does, exactly, user-scoped.
  *
  * Rows carry the short AI summary, never `raw_notes`: a listing fans out over many people,
- * and the raw note is the most attacker-writable text in the product.
+ * and the raw note is the most attacker-writable text in the product. A caller answering an
+ * outside assistant passes `summaryFor`, because some summaries are mail or message text.
+ * It is told a job move's notes only where they are word for word its summary.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb, rowsOf } from "@/db";
 import { interactions } from "@/db/schema";
+import { DERIVED_ORBIT_TYPE, type ConversationRow } from "@/lib/assistants/share-rules";
 import { hasHappened } from "@/lib/interaction-provenance";
 import { opensAhead } from "@/lib/viewer-time-zone";
 
@@ -28,6 +31,8 @@ export type InteractionQuery = {
   groupBy?: InteractionGroup;
   /** 0 returns the count (and groups) only. */
   limit?: number;
+  /** What each row's summary may say. Absent: the stored summary. */
+  summaryFor?: (row: ConversationRow) => string | null;
 };
 
 export type InteractionQueryResult = {
@@ -69,7 +74,9 @@ export async function queryInteractions(userId: string, q: InteractionQuery): Pr
     limit
       ? db.execute(sql`
           select i.id, i.interaction_date, i.interaction_type, i.source, i.contact_id, c.full_name,
-                 left(i.ai_summary, 240) as summary
+                 i.direction, i.external_id, left(i.ai_summary, 240) as summary,
+                 case when i.interaction_type = ${DERIVED_ORBIT_TYPE} and i.raw_notes = i.ai_summary
+                      then left(i.raw_notes, 240) end as move_line
             from interactions i
             left join contacts c on c.id = i.contact_id and c.user_id = ${userId}
            where ${where}
@@ -97,9 +104,12 @@ export async function queryInteractions(userId: string, q: InteractionQuery): Pr
           interaction_date: Date | string;
           interaction_type: string;
           source: string | null;
+          direction: string | null;
+          external_id: string | null;
           contact_id: string | null;
           full_name: string | null;
           summary: string | null;
+          move_line: string | null;
         }>(list).map((r) => ({
           id: String(r.id),
           date: new Date(r.interaction_date).toISOString().slice(0, 10),
@@ -107,7 +117,16 @@ export async function queryInteractions(userId: string, q: InteractionQuery): Pr
           source: r.source,
           contactId: r.contact_id ? String(r.contact_id) : null,
           contactName: r.full_name,
-          summary: r.summary,
+          summary: q.summaryFor
+            ? q.summaryFor({
+                interactionType: r.interaction_type,
+                source: r.source,
+                direction: r.direction,
+                externalId: r.external_id,
+                aiSummary: r.summary,
+                rawNotes: r.move_line,
+              })
+            : r.summary,
         }))
       : [],
   };
