@@ -12,10 +12,10 @@ export const runtime = "nodejs";
 /**
  * What really happened behind an error, by the code that travels beside its words.
  *
- * IT GATES ITSELF, like every handler under `/api/admin`, and this is the only way a saved cause
- * leaves the server. Everyone but an admin gets the export's 404, always the same one and before
- * anything is looked up, so nobody can use it to find out which codes exist. An admin who views the
- * app as a user is everyone else.
+ * IT GATES ITSELF, like every handler under `/api/admin`, and beside the Errors page this is the only
+ * way a saved cause leaves the server. Everyone but an admin gets the export's 404, always the same
+ * one and before anything is looked up, so nobody can use it to find out which codes exist. An admin
+ * who views the app as a user is everyone else.
  */
 
 const PRIVATE = { "Cache-Control": "private, no-store" };

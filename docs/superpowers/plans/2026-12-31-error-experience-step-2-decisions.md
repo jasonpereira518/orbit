@@ -105,7 +105,7 @@ Where a reply came out, the status and up to three of the provider's own codes s
 - **Words shown without a card are told of through `plainErrorRead`:** Compose, "About you", the key fields, the recorder's banner and the file chips in chat. They look as before.
 
 ## Details, on the server
-- **`GET /api/admin/error-details` is the only way a saved cause leaves the server.** It decides by the session and by "View as a general user", and reads nothing else of the request but the code.
+- **`GET /api/admin/error-details` is the only way a saved cause leaves the server,** beside the Errors page. It decides by the session and by "View as a general user", and reads nothing else of the request but the code.
 - **Everyone but an admin gets the export's 404, always the same one,** with `private, no-store` on it too, and before anything is looked up. The test compares the whole answers with each other, headers included.
 - **In production a signed-out visitor doesn't get that far.** The proxy answers every address under `/api` that isn't public with the same 401, also one that doesn't exist. Making this route public, so that its own 404 is seen, would tell a stranger that it is there. The route still refuses by itself, if the proxy ever lets someone through.
 - **What is no code is answered like a code that isn't there,** `{ found: false }`, without a lookup. A code is up to 64 letters, digits, dashes and underscores, as the browser's report takes them.
@@ -131,3 +131,16 @@ Where a reply came out, the status and up to three of the provider's own codes s
 - **It is outside what is read aloud** when an error appears. What it says after it was opened is read aloud, because someone asked for it.
 - **Copy takes the words, the lines and the code.** The words are what Tell Jason sends, with the caller's own second line. The code is only there.
 - **The line's own code is about 700 bytes for everyone** (compressed, on every app page), and the rest is downloaded by admins only.
+
+## The Errors page
+- **The page asks for an admin itself, before anything is looked up.** An admin who views the app as a user still gets it, as every page of the console, because the way back is there.
+- **A row's numbers are those of Details:** every time in 30 days, seen or not. What it says a person read, and on which page, is only what somebody really saw. A problem nobody saw says "No words were shown", also when words were saved with it.
+- **"They can fix this" needs everyone who had it to be able to.** A missing AI model is the person's to fix with their own key and Orbit's with Orbit's, and it can be the same problem. Then it isn't marked. The tab looks only at what was seen in the last 24 hours, so it counts such a problem when somebody in that time had it and couldn't fix it.
+- **The number on the tab counts a day's row by its last time,** as everything about these rows does. It is one statement on the index by time, and the shell asks for it once per request. When it breaks, the tab has no number, and nothing says that something is wrong.
+- **A search looks at every occurrence, not only at the words in the row.** So an older wording finds its problem too, and a name finds what that person had, with everyone's numbers. A straight apostrophe finds a curly one. An account without a name or an email is shown by its id, so the id is found as well.
+- **Every code of a problem counts for its Tell Jason messages,** though the row shows five. Only messages of the last 30 days do, because an uncaught error keeps its code for ever. An uncaught error on two pages is two problems with one code: the message is shown with the one whose page it was sent from, and with both when that doesn't tell. Only problems in the list are compared, so when a search leaves the right one out, the message is with the other. A message can also lose its row: a saved row keeps the last five codes of a person's day, so five more failures on that day push out the code it was sent with.
+- **A code shows every problem that has it, opened.** An uncaught error on two pages is two problems with one code, and nothing says which one was meant.
+- **"The newest 100 are listed" also stands there when there are exactly 100.** It is true then too, and saves counting the rest.
+- **The search and the switch are two buttons of one GET form.** The search button comes first, so Enter presses it, and it keeps the switch as it is. So the page needs no code of its own in the browser. With JavaScript off nothing is shown, though: like every tab of the console it comes after a loading screen, and Next swaps that with a script.
+- **When the list can't be read it is reported, but not saved,** as for Details: looking at errors must not make one.
+- **The console is always light,** so the page has no dark look.

@@ -4,11 +4,12 @@ import { OpsTabs } from "@/components/admin/admin-tabs";
 import { AdminPageHeader } from "@/components/admin/primitives";
 import { lastProviderProblemCount } from "@/lib/admin-providers";
 import { cn } from "@/lib/utils";
-import { loadCron, loadHealth, loadOps, loadWebhooks } from "./data";
+import { loadCron, loadErrorCount, loadHealth, loadOps, loadWebhooks } from "./data";
 import { OpsRefreshButton } from "./refresh-button";
 
 const ACCOUNTS = "/admin/health";
 const SYSTEMS = "/admin/health/systems";
+const ERRORS = "/admin/health/errors";
 const AI = "/admin/health/ai";
 
 /**
@@ -28,11 +29,12 @@ export async function OpsShell({
   providerProblems?: number;
   children: React.ReactNode;
 }) {
-  const [health, ops, cron, webhooks, providersDown] = await Promise.all([
+  const [health, ops, cron, webhooks, errorsSeen, providersDown] = await Promise.all([
     loadHealth(),
     loadOps(),
     loadCron(),
     loadWebhooks(),
+    loadErrorCount(),
     providerProblems ?? lastProviderProblemCount().catch(() => 0),
   ]);
 
@@ -68,6 +70,9 @@ export async function OpsShell({
   if (webhooksBad) problems.push({ label: "Webhook failures", href: SYSTEMS, tone: "danger" });
   if (providersDown > 0) {
     problems.push({ label: `${plural(providersDown, "provider")} down`, href: SYSTEMS, tone: "danger" });
+  }
+  if (errorsSeen) {
+    problems.push({ label: `${plural(errorsSeen, "error")} people saw`, href: ERRORS, tone: "warn" });
   }
   if (health.aiErrors.length > 0) {
     problems.push({ label: plural(health.aiErrors.length, "AI failure group"), href: AI, tone: "warn" });
@@ -158,6 +163,7 @@ export async function OpsShell({
         counts={{
           [ACCOUNTS]: openAlerts + accountIssues,
           [SYSTEMS]: systemIssues,
+          [ERRORS]: errorsSeen ?? 0,
           [AI]: health.aiErrors.length,
         }}
       />

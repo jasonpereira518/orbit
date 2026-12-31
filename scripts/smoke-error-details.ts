@@ -1,10 +1,10 @@
 /**
  * `GET /api/admin/error-details`: what really happened behind an error, for an admin and nobody else.
  *
- * It is the only way a saved cause leaves the server, so what matters most here is the refusal. A
- * signed-out visitor, an ordinary account and an admin who views the app as a user get one and the
- * same 404, whether the code exists or not, before anything is looked up. The rest is what an admin
- * gets: which row speaks for a code, and how the numbers are counted.
+ * It is the only way a saved cause leaves the server, beside the admin's Errors page, so what matters
+ * most here is the refusal. A signed-out visitor, an ordinary account and an admin who views the app
+ * as a user get one and the same 404, whether the code exists or not, before anything is looked up.
+ * The rest is what an admin gets: which row speaks for a code, and how the numbers are counted.
  *
  * The real route on local PGlite. Clerk's `auth()` and Next's `cookies()` are stubbed.
  * Run: npx tsx scripts/smoke-error-details.ts

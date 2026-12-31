@@ -6,6 +6,7 @@ import { ChevronDown } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { withTimeout } from "@/lib/async";
 import { copyText } from "@/lib/clipboard";
+import { howOften } from "@/lib/user-errors/how-often";
 import type { ErrorDetails as SavedError } from "@/lib/user-errors/read";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ export function whoAndHowOften({ people, yours, times }: Pick<SavedError, "peopl
   let who = yours > 0 ? `You and ${them}` : them;
   // An error can be saved without its account, so what isn't the viewer's may be anyone's.
   if (others === 0) who = yours === 0 ? "Not known who" : yours === times ? "Only you" : "You and maybe others";
-  return `${who}, ${times === 1 ? "once" : `${times === 2 ? "twice" : `${times} times`} in 30 days`}`;
+  return `${who}, ${howOften(times)}${times === 1 ? "" : " in 30 days"}`;
 }
 
 /**
