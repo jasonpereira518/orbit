@@ -296,6 +296,16 @@ export function ProviderCard({
         </div>
       ) : null}
 
+      {/* Orbit's privacy policy says content is not used to train AI models. On a person's own
+          key that is their agreement with the provider, and Google's free Gemini API tier
+          allows it, so say so where the key is entered (privacy audit F-07). */}
+      {provider.id === "gemini" && (showKeyField || hasKey) ? (
+        <p className="text-xs text-muted-foreground">
+          Google may use what is sent on a free-tier Gemini key to improve its products. A key from a
+          Google Cloud project with billing turned on keeps your notes and contacts out of that.
+        </p>
+      ) : null}
+
       {hasKey ? (
         <div className="mt-auto flex flex-wrap gap-2">
           {replacing ? (
