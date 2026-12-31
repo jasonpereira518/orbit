@@ -24,7 +24,10 @@ export default defineConfig({
       name: "preview-session",
       enforce: "pre",
       resolveId: (id) => (id === "@clerk/chrome-extension" ? "\0preview-session" : null),
-      load: (id) => (id === "\0preview-session" ? "export const useAuth = () => window.previewSession;" : null),
+      load: (id) =>
+        id === "\0preview-session"
+          ? "export const useAuth = () => window.previewSession; export const useClerk = () => ({});"
+          : null,
     },
   ],
   // Any value: it is what makes the panel ask Clerk rather than the dev server's shared secret.

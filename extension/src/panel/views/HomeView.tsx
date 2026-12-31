@@ -274,7 +274,7 @@ export function HomeView({
     <Hint reason={reason} detail={detail} lostAccess={lostAccess} onOpenSettings={onOpenSettings} />
   );
 
-  // A session that ends mid-note leaves the note up, to be copied or cancelled.
+  // A session that ends mid-note leaves the note up, to be saved once they are back.
   if (userId === null && !unsaved) {
     return (
       <>

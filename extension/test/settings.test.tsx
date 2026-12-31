@@ -265,6 +265,25 @@ it("signed out, it says that and offers to sign in", async () => {
   expect(seen()).not.toContain("Orbit still recognizes");
   await p.click("Sign in to Orbit");
   expect(p.browser.log.at(-1)?.args[0]).toMatch(/\/sign-in$/);
+  // From here on like the screens underneath: it waits, then looks for them.
+  expect(seen()).toContain("Waiting for you to finish signing in…");
+  expect(seen()).not.toContain("Sign in to Orbit");
+  p.elsewhere(() => "user-a");
+  await p.click("I've signed in");
+  expect(seen()).toContain("Ada Quill");
+});
+
+it("signing in from there leaves a half-typed note as it was", async () => {
+  const p = await typing();
+  await p.setSignedIn(false);
+  await p.click(GEAR);
+  await p.click("Sign in to Orbit");
+  p.elsewhere(() => "user-a");
+  await p.click("I've signed in");
+  expect(seen()).toContain("Test Person");
+  await p.click("Back");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  expect(asked(p, "POST /resolve")).toBe(1);
 });
 
 it("never calls someone signed out while the session loads, or when Orbit can't be reached", async () => {

@@ -338,6 +338,12 @@ const STATES: Record<string, State> = {
     api: knows(overdue),
     steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }],
   },
+  "known-note-signed-out": {
+    label: "Known, signed out while writing a note",
+    page: amara,
+    api: knows(overdue),
+    steps: ["Note", { type: "Owes me the RFC", into: "What happened?" }, "sign-out"],
+  },
   "known-done": {
     label: "Known, just marked done",
     page: amara,
@@ -394,10 +400,10 @@ const STATES: Record<string, State> = {
   },
   update: { label: "A newer version", page: luis, api: outdated },
   strips: {
-    label: "All three strips",
+    label: "All four strips",
     page: luis,
     api: outdated,
-    steps: [{ answer: { "POST /resolve": offline } }, "icon", draft, "move"],
+    steps: [{ answer: { "POST /resolve": offline } }, "icon", draft, "move", "sign-out"],
   },
   settings: { label: "Settings", page: amara, api: { ...knows(overdue), ...outdated }, steps: ["Panel settings"] },
   "settings-signed-out": { label: "Settings, signed out", page: null, signedOut: true, steps: ["Panel settings"] },
@@ -424,9 +430,8 @@ async function show({ page, api = {}, signedOut, steps = [] }: State) {
       return Response.json({ ok: false, error: { code: "server_error", message: (error as Error).message } }, { status: 500 });
     }
   };
-  Object.assign(window, {
-    previewSession: { isLoaded: true, userId: signedOut ? null : "preview", getToken: async () => null },
-  });
+  const session = { isLoaded: true, userId: signedOut ? null : "preview", getToken: async () => null };
+  Object.assign(window, { previewSession: session });
 
   let tab = { id: 1, url: page === null ? "" : typeof page === "string" ? page : page.url, status: "complete" as const };
   let moved = () => {};
@@ -448,11 +453,14 @@ async function show({ page, api = {}, signedOut, steps = [] }: State) {
     })
   );
 
-  createRoot(document.getElementById("root")!).render(
-    <StrictMode>
-      <App />
-    </StrictMode>
-  );
+  const root = createRoot(document.getElementById("root")!);
+  const render = () =>
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>
+    );
+  render();
 
   for (const step of steps) {
     await wait(500);
@@ -461,6 +469,9 @@ async function show({ page, api = {}, signedOut, steps = [] }: State) {
     } else if (step === "move") {
       tab = { ...tab, id: 2, url: `${tab.url}-else` };
       moved();
+    } else if (step === "sign-out") {
+      session.userId = null;
+      render();
     } else if (typeof step === "string") {
       const button = [...document.querySelectorAll("button")].find(
         (b) => b.textContent?.trim() === step || b.getAttribute("aria-label") === step

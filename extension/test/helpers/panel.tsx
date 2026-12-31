@@ -27,7 +27,12 @@ import type { Intent } from "@/lib/intents";
 import { App } from "@/panel/App";
 import { createFakeBrowser } from "../../dev/fake-browser";
 
-const session = { isLoaded: true, userId: "user-a" as string | null, getToken: async () => null };
+const session = {
+  isLoaded: true,
+  userId: "user-a" as string | null,
+  getToken: async () => null,
+  lookAgain: async () => {},
+};
 vi.mock("@/panel/state/useSession", () => ({ useSession: () => session }));
 
 /**
@@ -57,12 +62,16 @@ export type TestPanel = {
   type(placeholder: string, value: string): Promise<void>;
   /** The same id again is the tab itself navigating or loading; another id is a switch. */
   moveTo(tab: TestTab): Promise<void>;
-  /** `at` is when, if not now: the panel can hear of a click late. */
-  clickIcon(at?: number): Promise<void>;
+  clickIcon(): Promise<void>;
   /** Out, or in again as the same person. */
   setSignedIn(value: boolean): Promise<void>;
   /** Null is signed out. Another id is another account, with no signed-out moment between the two. */
   signInAs(userId: string | null): Promise<void>;
+  /**
+   * Who has signed in in another tab, which the panel only learns by looking. Null is nobody;
+   * one that throws is a look that fails.
+   */
+  elsewhere(who: () => string | null): void;
   /** The session a panel opened with `sessionLoaded: false` was waiting for. */
   loadSession(): Promise<void>;
   /** The next answer on this route waits until the returned function runs. */
@@ -94,7 +103,6 @@ export async function mountPanel({
   granted,
   sessionLoaded = true,
   signedIn = true,
-  clickedAt,
 }: {
   tab: TestTab;
   api: TestApi;
@@ -102,17 +110,15 @@ export async function mountPanel({
   /** False is Clerk with no network: it never says who is signed in. */
   sessionLoaded?: boolean;
   signedIn?: boolean;
-  /** When the click was made that the panel finds waiting for it as it opens. */
-  clickedAt?: number;
 }): Promise<TestPanel> {
   await unmount();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   session.userId = signedIn ? "user-a" : null;
   session.isLoaded = sessionLoaded;
+  session.lookAgain = async () => {};
 
   let tab = opened;
-  const click = (at: number): Intent => ({ id: crypto.randomUUID(), at, kind: "action", tabId: tab.id, windowId: 1 });
   // More than one part of the panel listens to the tabs.
   const event = <T extends (...args: never[]) => void>() => {
     const heard = new Set<T>();
@@ -157,7 +163,6 @@ export async function mountPanel({
     // Every read hands over a new object, even for the same page.
     runExtractor: async () => ({ page: structuredClone(tab.page) }),
     onTabChange: chromeBrowser.onTabChange,
-    readIntent: async () => clickedAt && click(clickedAt),
     onIntent: (listener) => {
       iconClicked = listener;
       return () => {};
@@ -216,11 +221,11 @@ export async function mountPanel({
         const url = next.url && next.url !== last.url ? { url: next.url } : {};
         onUpdated.fire(next.id, { status: next.status ?? "complete", ...url }, { active: true } as chrome.tabs.Tab);
       }),
-    clickIcon: (at = Date.now()) =>
+    clickIcon: () =>
       after(() => {
         // The click is what lets Orbit see the address.
         tab = { ...tab, url: tab.url || (tab.page?.url ?? "") };
-        iconClicked(click(at));
+        iconClicked({ id: crypto.randomUUID(), at: Date.now(), kind: "action", tabId: tab.id, windowId: 1 });
       }),
     setSignedIn: (value) => panel.signInAs(value ? "user-a" : null),
     signInAs: (userId) =>
@@ -228,6 +233,14 @@ export async function mountPanel({
         session.userId = userId;
         root.render(<App />);
       }),
+    elsewhere: (who) => {
+      session.lookAgain = async () => {
+        const found = who();
+        if (!found) return;
+        session.userId = found;
+        root.render(<App />);
+      };
+    },
     loadSession: () =>
       after(() => {
         session.isLoaded = true;

@@ -67,14 +67,17 @@ export function App() {
     browser().openTab(`${APP_URL}/sign-in`);
     setSignInClicked(true);
   };
-  /** Beside a page, and on Home, which is what the panel shows beside the tab `signIn` opens. */
+  /** "I've signed in". If that isn't so, the sign-in page is offered again. */
+  const signedIn = () => void reload().finally(() => setSignInClicked(false));
+  // A click on the icon finds them too, and then it is over until they next sign out.
+  useEffect(() => {
+    if (userId) setSignInClicked(false);
+  }, [userId]);
+  /** Beside a page, in Settings, and on Home, which is what the panel shows beside the tab `signIn` opens. */
   const signInStep = signInClicked ? (
     <div className="space-y-2">
       <Meta>Waiting for you to finish signing in…</Meta>
-      <button
-        onClick={() => void reload()}
-        className="text-[12px] text-[var(--primary)] hover:underline"
-      >
+      <button onClick={signedIn} className="text-[12px] text-[var(--primary)] hover:underline">
         I&apos;ve signed in
       </button>
     </div>
@@ -349,7 +352,7 @@ export function App() {
           signedOut={signedOut}
           outdated={outdated}
           onClose={closeSettings}
-          onSignIn={signIn}
+          signInStep={signInStep}
           onTurnedOn={() => void followRef.current()}
         />
       ) : null}
@@ -370,6 +373,19 @@ export function App() {
             </span>
             <button onClick={discard} className="shrink-0 text-[var(--primary)] hover:underline">
               Discard
+            </button>
+          </Strip>
+        ) : null}
+        {unsaved && userId === null ? (
+          <Strip>
+            <span className="min-w-0 flex-1">
+              Signed out — sign in, then click the Orbit icon again to save this
+            </span>
+            <button
+              onClick={signInClicked ? signedIn : signIn}
+              className="shrink-0 text-[var(--primary)] hover:underline"
+            >
+              {signInClicked ? "I've signed in" : "Sign in"}
             </button>
           </Strip>
         ) : null}

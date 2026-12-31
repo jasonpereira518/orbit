@@ -11,19 +11,20 @@
  * view underneath stays mounted while this is open, so a half-written capture
  * is exactly where it was when the user comes back.
  */
+import type { ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { MeResponse } from "@contract";
 import { browser } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
 import { SiteAccessList } from "../components/SiteAccess";
-import { Avatar, Button, Headline, Meta, Section } from "../components/ui";
+import { Avatar, Headline, Meta, Section } from "../components/ui";
 
 export function SettingsView({
   me,
   signedOut,
   outdated,
   onClose,
-  onSignIn,
+  signInStep,
   onTurnedOn,
 }: {
   /** What `/me` said about whoever is signed in; null until it has. */
@@ -32,7 +33,8 @@ export function SettingsView({
   signedOut: boolean;
   outdated: boolean;
   onClose: () => void;
-  onSignIn: () => void;
+  /** What to press with nobody signed in. */
+  signInStep: ReactNode;
   /** Chrome said yes to following a site. */
   onTurnedOn: () => void;
 }) {
@@ -89,9 +91,7 @@ export function SettingsView({
           ) : signedOut ? (
             <>
               <Meta className="mb-2">Not signed in. The extension uses your Orbit session.</Meta>
-              <Button size="sm" onClick={onSignIn}>
-                Sign in to Orbit
-              </Button>
+              {signInStep}
             </>
           ) : (
             // The session or `/me` is still on its way, or Orbit can't be reached.

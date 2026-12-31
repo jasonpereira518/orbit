@@ -658,6 +658,19 @@ it("a session that ends mid-note keeps the note", async () => {
   expect(p.button("Sign in to Orbit").disabled).toBe(false);
 });
 
+it("says how to go on, and it can be saved once they are back", async () => {
+  const p = await noting();
+  await p.setSignedIn(false);
+  expect(p.text()).toContain("Signed out — sign in, then click the Orbit icon again to save this");
+  p.elsewhere(() => "user-a");
+  await p.clickIcon();
+  expect(p.text()).not.toContain("Signed out");
+  expect(p.field(NOTE).value).toBe("Wants an intro");
+  await p.click("Save note");
+  expect(sent(p, "POST /interactions")).toHaveLength(1);
+  expect(p.text()).toContain("Note added for Chloe");
+});
+
 it("moving on to someone's page leaves Home for them", async () => {
   const p = await mountPanel({ tab: NEWS, api: SERVER });
   await p.moveTo(AMARA);

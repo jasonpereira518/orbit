@@ -202,6 +202,8 @@ export function usePanel() {
     setState((s) => ({
       ...s,
       account,
+      // Someone has just signed in, so that screen is over before Orbit answers about the page.
+      phase: s.phase === "signed-out" && s.account !== account ? "loading" : s.phase,
       resolved: s.account === account ? s.resolved : null,
       pendingUrl: null,
       changedInOrbit: false,
@@ -365,6 +367,13 @@ export function usePanel() {
   }, [run, forgetAccount, userId]);
 
   /**
+   * Has someone signed in in another tab since? Finding them changes the session, and the effect
+   * above does the rest: it reads the page, or leaves what is typed on screen and owes it that
+   * read. If it can't be asked, they are still signed out, as the screen says.
+   */
+  const lookAgain = useCallback(() => sessionRef.current.lookAgain().catch(() => undefined), []);
+
+  /**
    * Follow the tab.
    *
    * Unlike a popup, the panel stays open while the user browses profile after
@@ -477,19 +486,18 @@ export function usePanel() {
 
     const unsubscribe = browser().onIntent((value) => {
       if (!accept(value)) return;
-      // With nobody signed in, this is what someone does who has just signed in in another tab,
-      // so look again as `reload` does. The click that opened this page, or came just before it
-      // last started over, is older than the page, so one click never does it twice.
-      const { isLoaded, userId } = sessionRef.current;
-      const nobody = isLoaded && !userId;
-      if (nobody && !dirtyRef.current && value.at > performance.timeOrigin) window.location.reload();
-      else void follow(true);
+      // With nobody signed in, this is also what someone does who has just signed in in another
+      // tab. The tab is read first: finding them reads it again, as them.
+      void follow(true).then(() => {
+        const { isLoaded, userId } = sessionRef.current;
+        if (isLoaded && !userId) return lookAgain();
+      });
     });
     return () => {
       cancelled = true;
       unsubscribe();
     };
-  }, [follow]);
+  }, [follow, lookAgain]);
 
   /**
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
@@ -534,14 +542,14 @@ export function usePanel() {
     }
   }, [api, state.page]);
 
-  /** Read the page again: "Try again", or "I've signed in". */
+  /** "Try again", or "I've signed in": read the page again, once there is someone to read it for. */
   const reload = useCallback(async () => {
+    if (isLoaded && !userId) return lookAgain();
     if (dirtyRef.current) return refresh();
-    // Clerk gives up for good when it can't load, and may miss a sign-in made in another tab.
-    // Only opening the panel afresh asks again.
-    if (!isLoaded || !userId) return window.location.reload();
+    // Clerk gives up for good when it can't load. Only opening the panel afresh asks again.
+    if (!isLoaded) return window.location.reload();
     return run();
-  }, [refresh, run, isLoaded, userId]);
+  }, [lookAgain, refresh, run, isLoaded, userId]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it

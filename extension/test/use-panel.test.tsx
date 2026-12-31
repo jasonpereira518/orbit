@@ -2,9 +2,20 @@
 import { act } from "react";
 import { expect, it, onTestFinished, vi } from "vitest";
 import type { MeResponse, PageContext, ResolveResponse } from "@contract";
+import { ApiError } from "@/lib/api";
 import type { ExtractorBundle } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
-import { AMARA, BEN, mountPanel, SERVER, type TestApi, type TestPanel, type TestTab, typing } from "./helpers/panel";
+import {
+  AMARA,
+  AMARA_ID,
+  BEN,
+  mountPanel,
+  SERVER,
+  type TestApi,
+  type TestPanel,
+  type TestTab,
+  typing,
+} from "./helpers/panel";
 
 const HINT = "Click the Orbit icon to read this tab";
 /** Ben's tab before anyone clicked the icon on it: Chrome hides the address. */
@@ -270,10 +281,13 @@ it('"add as new" on one page never carries to the next', async () => {
 });
 
 /* -------------------------------------------------------------------------- */
-/* Signing in, which Clerk may only notice when the panel opens               */
+/* Signing in in another tab, which the panel only learns by looking          */
 /* -------------------------------------------------------------------------- */
 
 const ORBIT: TestTab = { id: 9, url: `${APP_URL}/sign-in` };
+const NOTE = "What happened?";
+const SIGNED_OUT = "Signed out — sign in, then click the Orbit icon again to save this";
+/** Starting over would take whatever is typed with it. */
 const spyOnReload = () => {
   const startOver = vi.spyOn(window.location, "reload").mockImplementation(() => {});
   onTestFinished(() => startOver.mockRestore());
@@ -281,9 +295,9 @@ const spyOnReload = () => {
 };
 
 it.each([
-  ["the page you were on", AMARA],
-  ["the Orbit tab that Sign in opens", ORBIT],
-])("beside %s it waits for you to sign in, then starts over", async (_, tab) => {
+  ["the page you were on", AMARA, "Amara rebuilds billing systems."],
+  ["the Orbit tab that Sign in opens", ORBIT, "Send the deck"],
+])("beside %s it waits for you to sign in, then goes on from there", async (_, tab, shown) => {
   const startOver = spyOnReload();
   const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false });
   expect(p.text()).toContain("Sign in once, then click the Orbit icon again.");
@@ -291,46 +305,128 @@ it.each([
   if (tab !== AMARA) await p.moveTo(tab);
   expect(p.text()).toContain("Waiting for you to finish signing in…");
   expect(p.text()).not.toContain("Sign in to Orbit");
-  expect(startOver).not.toHaveBeenCalled();
+  p.elsewhere(() => "user-a");
   await p.click("I've signed in");
-  expect(startOver).toHaveBeenCalledOnce();
+  expect(p.text()).toContain(shown);
+  expect(startOver).not.toHaveBeenCalled();
 });
 
-it("a click on the icon starts over too, but only with nobody signed in", async () => {
+it("pressed too early, it offers the sign-in page again", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false });
+  await p.click("Sign in to Orbit");
+  await p.click("I've signed in");
+  expect(p.button("Sign in to Orbit").disabled).toBe(false);
+});
+
+it("a click on the icon looks too, but only with nobody signed in", async () => {
   const startOver = spyOnReload();
   const p = await mount();
+  const who = vi.fn(() => "user-b");
+  p.elsewhere(who);
   await p.clickIcon();
-  expect(startOver).not.toHaveBeenCalled();
+  expect(who).not.toHaveBeenCalled();
   await p.setSignedIn(false);
+  await p.click("Sign in to Orbit");
+  const before = asked(p, "POST /resolve");
   await p.clickIcon();
-  expect(startOver).toHaveBeenCalledOnce();
-});
-
-it("nor does it while the session is still loading", async () => {
-  const startOver = spyOnReload();
-  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false, signedIn: false });
-  await p.clickIcon();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(asked(p, "POST /resolve")).toBe(before + 1);
   expect(startOver).not.toHaveBeenCalled();
+
+  // The next sign-out starts from the beginning.
+  await p.setSignedIn(false);
+  expect(p.button("Sign in to Orbit").disabled).toBe(false);
 });
 
-it("nor over something typed", async () => {
+it("nor while the session is still loading", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, sessionLoaded: false, signedIn: false });
+  const who = vi.fn(() => "user-a");
+  p.elsewhere(who);
+  await p.clickIcon();
+  expect(who).not.toHaveBeenCalled();
+});
+
+it("they are on their way, not signed out, while Orbit is asked about the page", async () => {
+  const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false });
+  p.elsewhere(() => "user-a");
+  const answer = p.hold("POST /resolve");
+  await p.clickIcon();
+  expect(p.text()).not.toMatch(/sign in/i);
+  await answer();
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+});
+
+const noteSaved = (p: TestPanel) => p.requests.filter((r) => r.route === "POST /interactions").map((r) => r.body);
+
+it.each([
+  ["a click on the icon", (p: TestPanel) => p.clickIcon()],
+  ["the strip's own buttons", (p: TestPanel) => p.click("Sign in").then(() => p.click("I've signed in"))],
+])("a half-typed note is kept through a sign-out and, by %s, a sign-in, then saved", async (_, signIn) => {
   const startOver = spyOnReload();
   const p = await typing();
   await p.setSignedIn(false);
-  await p.clickIcon();
+  expect(p.text()).toContain(SIGNED_OUT);
+  const box = p.field(NOTE);
+  p.elsewhere(() => "user-a");
+  await signIn(p);
+  expect(p.text()).not.toContain("Signed out");
+  expect(p.field(NOTE)).toBe(box);
+  expect(box.value).toBe("Owes me the RFC");
+  await p.click("Save note");
+  expect(noteSaved(p)).toEqual([expect.objectContaining({ contactId: AMARA_ID, rawNotes: "Owes me the RFC" })]);
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(() => p.field(NOTE)).toThrow();
   expect(startOver).not.toHaveBeenCalled();
-  expect(p.field("What happened?").value).toBe("Owes me the RFC");
 });
 
-it("and the click that opened the panel, or came just before it started over, never does", async () => {
+it("so it is when another account signs in, who can't save it to anyone of theirs", async () => {
   const startOver = spyOnReload();
-  const clickedAt = Date.now() - 1;
-  const p = await mountPanel({ tab: AMARA, api: SERVER, signedIn: false, clickedAt });
-  expect(startOver).not.toHaveBeenCalled(); // waiting as the panel opened
-  await p.clickIcon(clickedAt);
-  expect(startOver).not.toHaveBeenCalled(); // or heard of a moment later
+  const api = { ...SERVER };
+  const p = await mountPanel({ tab: AMARA, api });
+  await p.click("Note");
+  await p.type(NOTE, "Owes me the RFC");
+  await p.setSignedIn(false);
+  // The Amara Orbit knows is the first account's alone.
+  api["POST /resolve"] = () => SERVER["POST /resolve"]({ page: { url: "" } });
+  api["POST /interactions"] = () => {
+    throw new ApiError(404, "not_found", "Contact not found");
+  };
+  p.elsewhere(() => "user-b");
   await p.clickIcon();
-  expect(startOver).toHaveBeenCalledOnce();
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  await p.click("Save note");
+  expect(p.text()).toContain("Couldn't save that");
+  expect(noteSaved(p)).toEqual([expect.objectContaining({ contactId: AMARA_ID })]); // the first account's Amara
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  await p.click("Cancel");
+  expect(p.text()).toContain("Amara is new to your orbit");
+  expect(p.text()).not.toContain("Amara rebuilds billing systems.");
+  expect(startOver).not.toHaveBeenCalled();
+});
+
+it("a look that fails loses nothing typed, and the next one can still find them", async () => {
+  const startOver = spyOnReload();
+  const p = await typing();
+  await p.setSignedIn(false);
+  p.elsewhere(offline);
+  await p.clickIcon();
+  await p.click("Sign in");
+  await p.click("I've signed in");
+  expect(p.field(NOTE).value).toBe("Owes me the RFC");
+  expect(p.text()).toContain(SIGNED_OUT);
+  expect(startOver).not.toHaveBeenCalled();
+  p.elsewhere(() => "user-a");
+  await p.clickIcon();
+  await p.click("Save note");
+  expect(noteSaved(p)).toHaveLength(1);
+});
+
+it("and the click still reads the tab", async () => {
+  const p = await mountPanel({ tab: { ...AMARA, url: "" }, api: SERVER, signedIn: false });
+  expect(p.text()).not.toContain("Amara");
+  p.elsewhere(offline);
+  await p.clickIcon();
+  expect(p.text()).toContain("Then Orbit can tell you if you know Amara Osei.");
 });
 
 /* -------------------------------------------------------------------------- */
