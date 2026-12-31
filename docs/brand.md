@@ -66,6 +66,11 @@ npx tsx scripts/brand/pack-solar-system.ts /tmp/solar-system
 ```bash
 npx tsx scripts/brand/render-share-card.ts --out public/brand/orbit-share-2.jpg
 ```
+- **Email header:** every email Orbit sends opens in night blue (`#050a1c`), with faint stars behind the words and, on the tall header, the link picture's sunrise under them. The files are `public/brand/mail-sunrise-1.jpg` (shown 600px wide, its top edge the header's own colour), `public/brand/mail-stars-1.png` (the header's background) and `public/brand/fraunces-500.woff2` (the headline's font, the one file other origins may read). The two pictures come from the link picture's script. Mail apps and sent emails remember a picture by its address, so a changed picture gets a new number, in the script and wherever the email names it:
+
+```bash
+npx tsx scripts/brand/render-share-card.ts --mail public/brand
+```
 - **Descriptor:** "Personal Networking Intelligence", everywhere.
 
 ## Names and wording

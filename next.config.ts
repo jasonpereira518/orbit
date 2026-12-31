@@ -38,6 +38,15 @@ const staticAssetCaching = [
   "/orbit-logo.png",
 ].map((source) => ({ source, headers: [{ key: "Cache-Control", value: STATIC_IMAGE_CACHE }] }));
 
+/**
+ * Emails set their headline in Fraunces, loaded from here. A mail app reads the page from an origin
+ * of its own, and a browser refuses a font from another origin unless the answer allows it.
+ */
+const mailFontAccess = {
+  source: "/brand/fraunces-500.woff2",
+  headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+};
+
 const realNodeModulesDir = (() => {
   try {
     const target = fs.realpathSync(path.join(import.meta.dirname, "node_modules"));
@@ -80,7 +89,7 @@ const nextConfig: NextConfig = {
     };
     const appHeaders = buildSecurityHeaders(base);
     const host = waitlistHost();
-    if (!host) return [{ source: "/(.*)", headers: appHeaders }, ...staticAssetCaching];
+    if (!host) return [{ source: "/(.*)", headers: appHeaders }, ...staticAssetCaching, mailFontAccess];
     const match = [{ type: "host" as const, value: hostMatchValue(host) }];
     return [
       {
@@ -90,6 +99,7 @@ const nextConfig: NextConfig = {
       },
       { source: "/(.*)", missing: match, headers: appHeaders },
       ...staticAssetCaching,
+      mailFontAccess,
     ];
   },
   // The waitlist host serves the waitlist and nothing else. Redirects run before the proxy

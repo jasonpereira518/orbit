@@ -76,6 +76,18 @@ function main() {
   check("dev without Clerk keys still produces a valid policy", devCsp.length > 0 && !/undefined/.test(devCsp));
   check("no HSTS in development", header(dev, "Strict-Transport-Security") === null);
 
+  console.log("\nWhat mail apps load from outside...");
+  const config = readFileSync("next.config.ts", "utf8");
+  // A mail app's page is another origin, and a browser refuses its fonts without this.
+  check("the email's font may be read from any origin",
+    /source: "\/brand\/fraunces-500\.woff2",\s*headers: \[\{ key: "Access-Control-Allow-Origin", value: "\*" \}\]/.test(config));
+  // Listed in both answers of `headers()`: with a waitlist domain and without one.
+  check("that rule is sent with and without a waitlist domain", (config.match(/(?<!const )\bmailFontAccess\b/g) ?? []).length === 2);
+  check("only that one file is opened to other origins", (config.match(/Access-Control-Allow-Origin/g) ?? []).length === 1);
+  // `same-origin` here would leave every picture in a mail app broken.
+  check("nothing keeps other origins from loading Orbit's pictures",
+    ![config, readFileSync("src/lib/security-headers.ts", "utf8")].some((s) => s.includes("Cross-Origin-Resource-Policy")));
+
   console.log("\nThe waitlist's own domain...");
   // Response headers are public. The app's policy names its Clerk domain and, origin by
   // origin, what the product does; the waitlist's must name nothing but itself.
