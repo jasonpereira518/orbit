@@ -266,11 +266,11 @@ export default function PrivacyPage() {
               to write. Those can name people on your list, by first name in the subject, and can show
               their photo through a private link that works for 90 days. For each of these, Orbit keeps
               which one it was, when it went, whether it was delivered, bounced or was reported as
-              spam, whether you used its link to turn those emails off, and whether it brought you
-              back within a day. It keeps neither the subject nor
-              the text, and does not record whether you opened it. Emails you could get again have a
-              link that turns them off, except the ones about payments, your plan and signing in, and
-              replies to feedback you sent.
+              spam, whether you then turned those emails off from a link in one of them, and whether
+              it brought you back within a day. It keeps neither the subject nor the text, and does
+              not record whether you opened it. Emails you could get again have a link that turns
+              them off, except the ones about payments, your plan and signing in, and replies to
+              feedback you sent.
             </li>
             <li>
               <strong>The browser extension</strong> — when you open its panel on a LinkedIn profile,
@@ -767,10 +767,9 @@ export default function PrivacyPage() {
             link in one of its emails, a cookie, <code>orbit_mail</code>, holds a signed id of that
             email for up to a day, so Orbit can count that the email brought you back. It is removed
             as soon as it is counted. A few more hold small things: whether your sidebar is open,
-            your time zone and that you answered the waitlist&apos;s poll, for a year, and your
-            place while you connect an account or move between pages, for ten minutes at most. The
-            app also stores
-            preferences on your device in <code>localStorage</code> —
+            your time zone and a random id for your vote on the waitlist&apos;s poll, for a year, and
+            what is needed to finish connecting an account or moving between pages, for ten minutes
+            at most. The app also stores preferences on your device in <code>localStorage</code> —
             theme flash helpers, saved graph layout positions, and per-device
             notification opt-in. Delivered notification history and account
             preferences live with your account instead. If you turn on push, Orbit stores your
