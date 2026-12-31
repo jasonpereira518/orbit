@@ -338,6 +338,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     ...(chat && input.contactId
       ? { idempotencyKey: chatSendExternalId(chat.messageId, input.contactId), contactIds: [input.contactId] }
       : {}),
+    aboutContactId: input.contactId,
     provider: input.provider,
     delayMs: UNDO_DELAY_MS,
     sendAt,

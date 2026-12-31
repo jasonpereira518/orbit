@@ -289,6 +289,21 @@ export async function disarmSync(
 }
 
 /**
+ * Switches back on the Google connections an expired address-book token had disarmed. Google
+ * says "expired" with a 400, which counted as a failure until `google-contacts.ts` learned to
+ * start over on it, and only reconnecting brought those connections back.
+ */
+export async function rearmExpiredTokenSyncs(now: Date): Promise<void> {
+  const db = await getDb();
+  await db.execute(sql`
+    UPDATE gmail_connections
+       SET sync_status = 'idle', sync_error = NULL, sync_failures = 0, next_sync_at = ${now}, updated_at = ${now}
+     WHERE status = 'active' AND sync_status = 'error' AND next_sync_at IS NULL
+       AND sync_error LIKE 'Google People 400:%' AND sync_error ILIKE '%sync token is expired%'
+  `);
+}
+
+/**
  * The person switched meetings off. Distinct from `disarmSync`, which is the scheduler giving
  * up: no error is recorded, and the row is taken out of the queue rather than marked broken,
  * because the claim predicate only skips rows that are already syncing.

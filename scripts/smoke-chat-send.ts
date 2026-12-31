@@ -529,5 +529,12 @@ async function main() {
   console.log("\nAll chat send checks passed");
 }
 
-// Every script of a run shares one database, and the next one's drain would send what waits here.
-run(() => main().finally(async () => (await getDb()).delete(emailSends).where(eq(emailSends.userId, USER))));
+// Every script of a run shares one database: the next one's drain would send what waits here, and
+// a script that connects its own Gmail for `demo-user` would find this one's in the way.
+run(() =>
+  main().finally(async () => {
+    const db = await getDb();
+    await db.delete(emailSends).where(eq(emailSends.userId, USER));
+    await db.delete(gmailConnections).where(eq(gmailConnections.userId, USER));
+  })
+);

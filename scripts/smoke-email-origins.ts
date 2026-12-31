@@ -8,8 +8,15 @@ import { run } from "./smoke/_env";
 import { readFileSync } from "node:fs";
 
 import { and, eq, sql } from "drizzle-orm";
+import {
+  discardRecruiterDrafts,
+  listRecruiterDrafts,
+  sendRecruiterDrafts,
+  updateRecruiterDraft,
+} from "../src/actions/recruiter-messages";
 import { getDb } from "../src/db";
 import * as schema from "../src/db/schema";
+import { requireUserId } from "../src/lib/auth";
 import { encrypt } from "../src/lib/crypto";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import "../src/lib/email/origin-registrations";
@@ -205,6 +212,75 @@ async function cancelSection() {
   }
 }
 
+/** The compose page's own actions, which run as the signed-in person. */
+async function failedDraftSection() {
+  console.log("a recruiter draft that failed to send");
+  const db = await getDb();
+  // Demo mode signs the actions in as `demo-user`, as in smoke-batched-writes.
+  process.env.ORBIT_DEMO_DATA = "off";
+  (process.env as Record<string, string>).NODE_ENV = "development";
+  const me = await requireUserId();
+  // Each action ends in `revalidatePath`, which throws outside a request, after its writes.
+  const act = (work: Promise<unknown>) => work.catch(() => undefined);
+  const [rec] = await db.insert(schema.recruiters).values({ fullName: "Riley Retry", nameNormalized: "riley retry" }).returning();
+  try {
+    await db.insert(schema.userRecruiterLinks).values({ userId: me, recruiterId: rec!.id, email: "riley@talent-co.io" });
+    await db.insert(schema.gmailConnections).values({
+      userId: me,
+      emailAddress: "me@x.org",
+      accessTokenEncrypted: encrypt("t"),
+      refreshTokenEncrypted: encrypt("r"),
+      tokenExpiresAt: new Date(Date.now() + 3_600_000),
+      scopes: GOOGLE_SCOPES.gmailSend,
+      status: "active",
+    });
+    const draft = async (body: string) =>
+      (await db.insert(schema.recruiterMessages).values({ userId: me, recruiterId: rec!.id, intent: "set_up_chat", subject: "Chat?", body }).returning())[0]!.id;
+    const load = async (id: string) => (await db.select().from(schema.recruiterMessages).where(eq(schema.recruiterMessages.id, id)))[0];
+
+    const id = await draft("Hand-edited");
+    fail = "permanent";
+    await act(sendRecruiterDrafts([id]));
+    fail = null;
+    const listed = (await listRecruiterDrafts()).find((d) => d.id === id);
+    check("it is still on the page, with the edits and what went wrong", listed?.body === "Hand-edited" && Boolean(listed.errorMessage), JSON.stringify(listed));
+    await act(updateRecruiterDraft(id, { body: "Edited again" }));
+    check("it can be edited", (await load(id))?.body === "Edited again", (await load(id))?.body);
+    await act(sendRecruiterDrafts([id]));
+    const resent = await load(id);
+    check("it can be sent again", resent?.status === "sent" && resent.errorMessage === null, JSON.stringify([resent?.status, resent?.errorMessage]));
+
+    const maybe = await draft("Did it go?");
+    fail = "ambiguous";
+    await act(sendRecruiterDrafts([maybe]));
+    // The outbox tries again before it gives up on one that may have arrived. Until it does, the
+    // mail is on its way: a page that offered to edit or discard it would not be stopping it.
+    check("one being retried is off the page", !(await listRecruiterDrafts()).some((d) => d.id === maybe));
+    await act(updateRecruiterDraft(maybe, { body: "Too late" }));
+    await act(discardRecruiterDrafts([maybe]));
+    check("…and is neither edited nor dropped behind the mail's back", (await load(maybe))?.body === "Did it go?", JSON.stringify(await load(maybe)));
+    for (let i = 0; i < 6 && (await load(maybe))?.status !== "failed"; i++) {
+      const [send] = await db.update(schema.emailSends).set({ sendAt: new Date(Date.now() - 1000) }).where(eq(schema.emailSends.originRef, maybe)).returning();
+      await dispatchEmailSend(send!.id);
+    }
+    fail = null;
+    await act(sendRecruiterDrafts([maybe]));
+    const maybeRow = await load(maybe);
+    check("one that may have arrived is not sent twice, and says so", maybeRow?.status === "failed" && /^May have sent/.test(maybeRow.errorMessage ?? ""), JSON.stringify([maybeRow?.status, maybeRow?.errorMessage]));
+
+    const unwanted = await draft("Never mind");
+    fail = "permanent";
+    await act(sendRecruiterDrafts([unwanted]));
+    fail = null;
+    await act(discardRecruiterDrafts([unwanted, id]));
+    check("it can be discarded, and a sent one cannot", (await load(unwanted)) === undefined && (await load(id))?.status === "sent");
+  } finally {
+    await db.delete(schema.recruiters).where(eq(schema.recruiters.id, rec!.id));
+    await db.delete(schema.emailSends).where(eq(schema.emailSends.userId, me));
+    await db.delete(schema.gmailConnections).where(eq(schema.gmailConnections.userId, me));
+  }
+}
+
 async function main() {
   const db = await getDb();
   await purgeUserData(USER, { keepSettings: false }).catch(() => {});
@@ -223,6 +299,7 @@ async function main() {
     await chatSection();
     await recruiterSection();
     await cancelSection();
+    await failedDraftSection();
   } finally {
     setProviderOverride("gmail", null);
     await resetBucket();
