@@ -11,6 +11,7 @@
  *  - Moving to the engine tells nobody twice: the old marks are read and still written, and a
  *    mark that could not be saved never costs a second email.
  *  - A blocked address, or a level that stopped being true before the send, gets nothing.
+ *  - An account deleted during the run gets nothing and stays deleted. A suspended one isn't listed.
  *  - An account that breaks doesn't keep the ones after it from their email.
  *  - Unsubscribe links are signed, verified, turn the email off and are counted on it.
  *
@@ -45,6 +46,8 @@ const STUCK = `${P}stuck`;
 const DOWN = `${P}down`;
 const UNSURE = `${P}unsure`;
 const AFTER = `${P}after`;
+const GONE = `${P}gone`;
+const SUSPENDED = `${P}suspended`;
 const DAY = 86_400_000;
 
 run(async () => {
@@ -55,13 +58,14 @@ run(async () => {
   const { createMailer } = await import("../src/lib/orbit-mail/send");
   const { getAppBaseUrl } = await import("../src/lib/app-url");
   const { blockAddress } = await import("../src/lib/orbit-mail/blocked");
+  const { purgeUserData } = await import("../src/lib/user-data");
 
   check("below 80% is nothing", notices.noticeLevelFor(2_000_000, 500_000) === 0);
   check("80% used is the first level", notices.noticeLevelFor(2_000_000, 400_000) === 80);
   check("all used is 100", notices.noticeLevelFor(2_000_000, 0) === 100 && notices.noticeLevelFor(2_000_000, -5) === 100);
 
   const db = await getDb();
-  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK, DOWN, UNSURE, AFTER];
+  const users = [LOW, JUMP, PACKS, OPTED_OUT, FREE, LIFETIME, REFUSED, MAX, STAMPED, BOUNCED, FIXED, MOVED, STUCK, DOWN, UNSURE, AFTER, GONE, SUSPENDED];
   const reset = async () => {
     await db.delete(schema.creditGrants).where(inArray(schema.creditGrants.userId, users));
     await db.delete(schema.orbitEmails).where(inArray(schema.orbitEmails.userId, users));
@@ -83,7 +87,7 @@ run(async () => {
     { userId: LIFETIME, email: `${LIFETIME}@example.test`, lifetimePurchasedAt: periodStart },
     { ...pro(MAX), subscriptionPlan: "max" },
     pro(STAMPED, { creditNoticePeriodStart: periodStart, creditNoticeLevel: 80 }),
-    pro(BOUNCED), pro(FIXED),
+    pro(BOUNCED), pro(FIXED), pro(GONE), pro(SUSPENDED, { suspendedAt: periodStart }),
   ]);
   const allowance = (userId: string, usedCredits: number, granted = 200) => ({
     userId, kind: "allowance" as const, grantKey: `${P}allow-${userId}`, plan: "orbit" as const,
@@ -102,6 +106,8 @@ run(async () => {
     allowance(STAMPED, 170),
     allowance(BOUNCED, 180),
     allowance(FIXED, 180),
+    allowance(GONE, 180),
+    allowance(SUSPENDED, 180),
   ]);
 
   type Sent = import("../src/lib/orbit-mail/resend").MailMessage;
@@ -146,10 +152,17 @@ run(async () => {
 
   console.log("\nBetween the list and the send");
   await blockAddress(`${BOUNCED}@example.test`, "bounced");
-  const listed = (await notices.loadCreditNoticeCandidates(now)).filter((c) => c.user_id === FIXED);
+  const everyone = await notices.loadCreditNoticeCandidates(now);
+  const listed = everyone.filter((c) => c.user_id === FIXED);
   await giveBackCredits(FIXED);
   await notices.sendCreditNotices({ mailer, now, candidates: listed });
   check("no longer true: nothing", listed.length === 1 && to(FIXED).length === 0 && (await mailRows(FIXED)).length === 0);
+  const leaving = everyone.filter((c) => c.user_id === GONE);
+  await purgeUserData(GONE, { keepSettings: false });
+  const without = await notices.sendCreditNotices({ mailer, now, candidates: leaving });
+  check("account deleted: nothing", leaving.length === 1 && without.skipped === 1 && to(GONE).length === 0 && (await mailRows(GONE)).length === 0, without);
+  check("…and it stays deleted", (await settingsOf(GONE)) === undefined);
+  check("a suspended account isn't listed", !everyone.some((c) => c.user_id === SUSPENDED));
 
   console.log("\nThe first run");
   const first = await runOnce();

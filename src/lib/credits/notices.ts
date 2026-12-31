@@ -1,10 +1,11 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
+import { userSettings } from "@/db/schema";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { hashIdToken, signIdToken, verifyIdToken, type SignedIdTokenSpec } from "@/lib/signed-id-token";
 import { getCreditBalance } from "@/lib/credits/ledger";
 import { MICROS_PER_CREDIT } from "@/lib/credits/grants";
-import { getEntitlements } from "@/lib/entitlements";
+import { entitlementsFromSettings } from "@/lib/entitlements";
 import { mailLink } from "@/lib/orbit-mail/links";
 import { createMailer, type BuiltMail, type MailLink, type Mailer } from "@/lib/orbit-mail/send";
 import { renderMail, type MailTheme } from "@/lib/orbit-mail/template";
@@ -30,8 +31,6 @@ import { CREDIT_PACK_CREDITS, CREDIT_PACK_PRICE_CENTS } from "@/lib/stripe-confi
  *  - One-click unsubscribe (RFC 8058) through `/api/credits/email/unsubscribe`, with a token
  *    that is an HMAC of the account id, bound to the account by its stored hash; the Settings
  *    switch turns it back on.
- *
- * No `next/server`: the route and the smoke both drive this.
  */
 
 export type NoticeLevel = 80 | 100;
@@ -170,22 +169,23 @@ export function buildCreditEmail(
 
 export type Candidate = {
   user_id: string;
-  email: string;
   period_start: Date | string;
-  period_end: Date | string;
   granted: number;
   remaining: number;
   last_period: Date | string | null;
   last_level: number;
 };
 
-/** Accounts at 80% or more of their allowance that want email and have not yet been told about their current level. */
+/**
+ * Accounts at 80% or more of their allowance that want email and have not yet been told about
+ * their current level. One that every run skips (on Free or Lifetime, or with a blocked address)
+ * is never marked as told, so it stays listed until its period ends or its credits come back.
+ */
 export async function loadCreditNoticeCandidates(now: Date, limit = 150): Promise<Candidate[]> {
   const db = await getDb();
   return rowsOf<Candidate>(
     await db.execute(sql`
-      SELECT s.user_id, s.email, g.period_start, g.period_end,
-             g.micros_granted AS granted, g.micros_remaining AS remaining,
+      SELECT s.user_id, g.period_start, g.micros_granted AS granted, g.micros_remaining AS remaining,
              s.credit_notice_period_start AS last_period, s.credit_notice_level AS last_level
         FROM credit_grants g
         JOIN user_settings s ON s.user_id = g.user_id
@@ -194,6 +194,7 @@ export async function loadCreditNoticeCandidates(now: Date, limit = 150): Promis
          AND g.micros_granted > 0
          AND (g.micros_granted - g.micros_remaining) * 5 >= g.micros_granted * 4
          AND s.credit_email_enabled = 1
+         AND s.suspended_at IS NULL
          AND coalesce(trim(s.email), '') <> ''
          -- Not yet told about this level this cycle (the per-account check below stays as the guard),
          -- so an empty result means the run has nothing to do. Mirrors noticeLevelFor.
@@ -277,9 +278,13 @@ async function noticeAccount(c: Candidate, mailer: Mailer, now: Date): Promise<"
   const level = noticeLevelFor(Number(c.granted), Number(c.remaining));
   const sameCycle = c.last_period !== null && new Date(c.last_period).getTime() === periodStart.getTime();
   if (level === 0 || (sameCycle && Number(c.last_level) >= level)) return "skipped";
+  const db = await getDb();
+  // Only read: `getEntitlements` would make a new row for an account deleted since the list was.
+  const settings = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, c.user_id) });
+  if (!settings) return "skipped";
   // Only Pro and Max hear about credits by email. Free (in-app only, by design) and Lifetime
   // (no packs to offer) see the in-app notice.
-  const ent = await getEntitlements(c.user_id);
+  const ent = entitlementsFromSettings(c.user_id, settings, await getEffectivePlanConfig());
   if (!ent.canUseHostedAi || !ent.canBuyCreditPacks || ent.plan === "free") return "skipped";
   const outcome = await mailer.send({
     mail: "credits",

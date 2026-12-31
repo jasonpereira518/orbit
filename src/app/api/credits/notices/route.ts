@@ -26,7 +26,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  // Idle runs (no mail configured, or nobody past 80%) write no ledger rows.
+  // Idle runs (no mail configured, or nobody listed) write no ledger rows. An account that every
+  // run skips stays listed until its period ends, so while there is one, a run is never idle.
   if (!mailConfigured()) return NextResponse.json({ ok: true, notConfigured: true });
   // A failed read falls through: the run below reloads, and records the failure in the ledger.
   const candidates = await loadCreditNoticeCandidates(new Date()).catch(() => undefined);
