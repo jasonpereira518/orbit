@@ -10,7 +10,7 @@ import type { EmailFailureKind, EmailOrigin, EmailSendRecord } from "@/db/schema
  */
 export type OriginHooks = {
   interactionSource: string;
-  interactionExternalId(send: EmailSendRecord, contactId: string): string;
+  interactionExternalId(send: Pick<EmailSendRecord, "id" | "originRef" | "idempotencyKey">, contactId: string): string;
   onSent?(send: EmailSendRecord): Promise<void>;
   onFailed?(send: EmailSendRecord, kind: EmailFailureKind, message: string): Promise<void>;
 };

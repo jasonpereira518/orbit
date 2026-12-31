@@ -171,6 +171,12 @@ export function parseLinkedInMessagesCsv(csvText: string): {
   }
 
   const messages = parsed.data
+    // The export carries unsent drafts beside real messages. Nobody ever received them.
+    .filter(
+      (row) =>
+        !/^(yes|true)$/i.test(csvGet(row, "IS MESSAGE DRAFT")) &&
+        !/^(yes|true)$/i.test(csvGet(row, "IS CONVERSATION DRAFT"))
+    )
     .map(mapLinkedInMessageRow)
     // Require a conversation id and some identity signal — not subject/content alone
     .filter(
@@ -195,6 +201,12 @@ export function parseLinkedInMessagesCsv(csvText: string): {
 export type ConversationResolution = {
   conversationId: string;
   conversationTitle: string;
+  /**
+   * What belongs on the primary person's timeline: their messages and the owner's. In a group
+   * chat, what a third person wrote is left out, or it would read as the primary's words.
+   */
+  messages: ParsedLinkedInMessage[];
+  /** Of `messages`, as are the date and the sample. */
   messageCount: number;
   latestDate: Date | null;
   /** Non-self LinkedIn profile URLs in this thread */
@@ -212,7 +224,6 @@ export type ConversationResolution = {
       }
     | null;
   sampleContent: string;
-  skippedReason?: string;
 };
 
 function allProfileUrlsInMessage(m: ParsedLinkedInMessage): string[] {
@@ -323,19 +334,6 @@ export function resolveSelfIdentity(
 }
 
 /**
- * The account owner's profile URL, or "" if none could be formed.
- *
- * Thin wrapper kept for the participant-resolution callers, which want a URL and have no use
- * for the confidence flag. Anything labelling messages must use `resolveSelfIdentity`.
- */
-export function inferSelfLinkedInUrl(
-  messages: ParsedLinkedInMessage[],
-  explicit?: string | null
-): string {
-  return resolveSelfIdentity(messages, explicit).url;
-}
-
-/**
  * Who sent one message: `"out"` from the account owner, `"in"` from the other party.
  *
  * Returns null — never a guess — when the sender cannot be established: no self identity, an
@@ -398,8 +396,8 @@ export function resolveConversations(
   existing: DuplicateSubject[],
   selfLinkedInUrl?: string | null
 ): ConversationResolution[] {
-  const selfUrl = inferSelfLinkedInUrl(messages, selfLinkedInUrl);
-  const selfSlug = linkedinSlug(selfUrl);
+  const self = resolveSelfIdentity(messages, selfLinkedInUrl);
+  const selfSlug = self.slug;
   const urlNames = buildUrlNameMap(messages);
   const byConv = new Map<string, ParsedLinkedInMessage[]>();
 
@@ -419,11 +417,15 @@ export function resolveConversations(
 
   for (const [conversationId, msgs] of byConv) {
     const urlSet = new Set<string>();
+    let ownerSeen = false;
     for (const m of msgs) {
       for (const url of allProfileUrlsInMessage(m)) {
         const slug = linkedinSlug(url);
         if (!slug) continue;
-        if (selfSlug && slug === selfSlug) continue;
+        if (selfSlug && slug === selfSlug) {
+          ownerSeen = true;
+          continue;
+        }
         urlSet.add(url);
       }
     }
@@ -437,29 +439,8 @@ export function resolveConversations(
     const counterpartUrls = [...bySlug.values()];
 
     const conversationTitle = msgs[0]?.conversationTitle || "";
-    const dated = msgs
-      .map((m) => m.parsedDate)
-      .filter((d): d is Date => !!d)
-      .sort((a, b) => b.getTime() - a.getTime());
-    const withContent = msgs.find((m) => m.content)?.content || "";
-
-    if (counterpartUrls.length === 0) {
-      // System / LinkedIn notifications without another /in/ profile — skip
-      resolutions.push({
-        conversationId,
-        conversationTitle,
-        messageCount: msgs.length,
-        latestDate: dated[0] || null,
-        participantUrls: [],
-        participantNames: [],
-        primaryUrl: null,
-        primaryName: null,
-        match: null,
-        sampleContent: withContent.slice(0, 160),
-        skippedReason: "No other LinkedIn profile in this thread",
-      });
-      continue;
-    }
+    // System / LinkedIn notifications without another /in/ profile — skip
+    if (counterpartUrls.length === 0) continue;
 
     // Prefer the other person who sent the most messages in this thread
     const sendCounts = new Map<string, number>();
@@ -478,6 +459,22 @@ export function resolveConversations(
         primaryUrl = url;
       }
     }
+
+    // A blank sender stays: real exports have them, and they are logged as "unknown". So does
+    // everyone when the owner is a guess, or is not in the thread at all (an old link in
+    // Settings): the "third person" could be the owner.
+    const primarySlug = linkedinSlug(primaryUrl);
+    const theirs =
+      self.confident && ownerSeen
+        ? msgs.filter((m) => {
+            const slug = linkedinSlug(m.senderProfileUrl);
+            return !slug || slug === selfSlug || slug === primarySlug;
+          })
+        : msgs;
+    const dated = theirs
+      .map((m) => m.parsedDate)
+      .filter((d): d is Date => !!d)
+      .sort((a, b) => b.getTime() - a.getTime());
 
     const participantNames = counterpartUrls.map((url) =>
       resolveNameForUrl(url, urlNames, conversationTitle, counterpartUrls.length)
@@ -517,14 +514,15 @@ export function resolveConversations(
     resolutions.push({
       conversationId,
       conversationTitle,
-      messageCount: msgs.length,
+      messages: theirs,
+      messageCount: theirs.length,
       latestDate: dated[0] || null,
       participantUrls: counterpartUrls,
       participantNames,
       primaryUrl,
       primaryName,
       match,
-      sampleContent: withContent.slice(0, 160),
+      sampleContent: (theirs.find((m) => m.content)?.content || "").slice(0, 160),
     });
   }
 

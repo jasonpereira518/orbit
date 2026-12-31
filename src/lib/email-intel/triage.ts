@@ -50,33 +50,52 @@ function participantsOf(headers: GmailHeaderSummary[], userEmail: string): strin
   return [...seen];
 }
 
-function ruleEvent(headers: GmailHeaderSummary[], userEmail: string): RuleEvent | null {
+/**
+ * From anyone but an ATS vendor, "your application has been received" may not be about a job: a
+ * bank's no-reply is a credit card, and it used to become "Applied — Chase".
+ */
+function isAboutSomethingElse(h: GmailHeaderSummary): boolean {
+  return !isAtsVendorDomain(domainOf(h.from)) && isNonJobApplication(`${h.from} ${h.subject} ${h.snippet}`);
+}
+
+/**
+ * What the rules make of an automated thread: the last stage it states, and whether the newest
+ * mail says something they cannot read ("pick a time to talk with our recruiter"). That mail
+ * used to erase the stage before it and reach nobody, so the company left the board. Now the
+ * stage stays, and the thread goes to the extractor when it is plainly about hiring: it stated a
+ * stage before, or an ATS vendor sent it. Nothing older counts than a mail that is plainly about
+ * something else (a card, a lease).
+ */
+function readByRule(headers: GmailHeaderSummary[], userEmail: string): { event: RuleEvent | null; unread: boolean } {
   const me = userEmail.trim().toLowerCase();
-  const inbound = headers.filter((h) => !(me && h.from.toLowerCase().includes(me)));
-  const latest = inbound[inbound.length - 1];
-  if (!latest) return null;
-  const stage = deriveAtsStage(`${latest.subject} ${latest.snippet}`);
-  if (!stage) return null;
-  // From anyone but an ATS vendor, "your application has been received" may not be about a
-  // job: a bank's no-reply is a credit card, and it used to become "Applied — Chase".
-  if (!isAtsVendorDomain(domainOf(latest.from)) && isNonJobApplication(`${latest.from} ${latest.subject} ${latest.snippet}`)) return null;
-  // An ATS vendor is never the employer, so `companyFromSender` gives up on it — and an event
-  // with no company is one nothing can group by. The subject, the display name or the Workday
-  // tenant in the address usually names the company.
-  const company =
-    companyFromSender(latest.from) ??
-    atsCompanyOf({ from: latest.from, subject: latest.subject, text: latest.snippet });
-  const label = STAGE_LABELS[stage];
-  const preview = (latest.snippet.trim() || latest.subject.trim()).slice(0, EVIDENCE_MAX);
-  return {
-    kind: "process_update",
-    stage,
-    company,
-    summary: company ? `${label} — ${company}` : label,
-    evidenceQuote: preview,
-    occurredAt: new Date(latest.internalDate ?? Date.now()),
-    confidence: 0.9,
-  };
+  const newestFirst = headers.filter((h) => !(me && h.from.toLowerCase().includes(me))).reverse();
+  const latest = newestFirst[0];
+  for (const mail of newestFirst) {
+    if (isAboutSomethingElse(mail)) return { event: null, unread: false };
+    const stage = deriveAtsStage(`${mail.subject} ${mail.snippet}`);
+    if (!stage) continue;
+    // An ATS vendor is never the employer, so `companyFromSender` gives up on it — and an event
+    // with no company is one nothing can group by. The subject, the display name or the Workday
+    // tenant in the address usually names the company.
+    const company =
+      companyFromSender(mail.from) ??
+      atsCompanyOf({ from: mail.from, subject: mail.subject, text: mail.snippet });
+    const label = STAGE_LABELS[stage];
+    const preview = (mail.snippet.trim() || mail.subject.trim()).slice(0, EVIDENCE_MAX);
+    return {
+      unread: mail !== latest,
+      event: {
+        kind: "process_update",
+        stage,
+        company,
+        summary: company ? `${label} — ${company}` : label,
+        evidenceQuote: preview,
+        occurredAt: new Date(mail.internalDate ?? Date.now()),
+        confidence: 0.9,
+      },
+    };
+  }
+  return { event: null, unread: Boolean(latest) && isAtsVendorDomain(domainOf(latest.from)) };
 }
 
 export function assessThread(thread: GmailThreadSummary, userEmail: string): ThreadResult {
@@ -98,12 +117,13 @@ export function assessThread(thread: GmailThreadSummary, userEmail: string): Thr
   if (outcome.decision !== "ats_rule" && outcome.decision !== "classify") {
     return { ...base, subject: "", participants: [], decision: "skipped", triageScore: outcome.score, event: null };
   }
+  const ruled = outcome.decision === "ats_rule" ? readByRule(headers, userEmail) : null;
   return {
     ...base,
     subject: (headers[0]?.subject ?? "").trim(),
     participants: participantsOf(headers, userEmail),
-    decision: outcome.decision,
+    decision: ruled?.unread ? "classify" : outcome.decision,
     triageScore: outcome.score,
-    event: outcome.decision === "ats_rule" ? ruleEvent(headers, userEmail) : null,
+    event: ruled?.event ?? null,
   };
 }

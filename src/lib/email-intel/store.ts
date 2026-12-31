@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { emailEvents, emailThreads, ignoredPeople, recruitingOverrides, userSettings } from "@/db/schema";
+import { isTerminalStage } from "@/lib/recruiter-stages";
 import { deleteEmailEventChunks } from "./search-index";
 import { INBOX_IGNORED_CONTEXT, statusFor, type ExtractedEvent, type ThreadResult } from "./types";
 
@@ -81,6 +82,14 @@ export async function upsertThreadResult(userId: string, result: ThreadResult): 
           updatedAt: now,
         },
       });
+    // What the extractor read stays (it may be all that names the company), except what they
+    // were asking for: after "we will not be moving forward" there is no time left to pick.
+    if (e.stage && isTerminalStage(e.stage)) {
+      await db
+        .update(emailEvents)
+        .set({ asks: [], dueAt: null, updatedAt: now })
+        .where(and(eq(emailEvents.threadRowId, row.id), eq(emailEvents.source, "ai")));
+    }
   } else {
     // The thread no longer reads as an event (it went quiet, or became irrelevant).
     await db.delete(emailEvents).where(and(eq(emailEvents.threadRowId, row.id), eq(emailEvents.source, "rule")));
