@@ -90,7 +90,7 @@ export function ContactProfileOverview({
                 start(async () => {
                   try {
                     const res = await regenerateContactSummary(contactId);
-                    if (res.aiError) toast.error(res.aiError);
+                    if (res.aiError) toast.failure({ error: res.aiError, ref: res.ref });
                     else toast.success("Summary updated");
                     router.refresh();
                   } catch (err) {

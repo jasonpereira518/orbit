@@ -585,7 +585,7 @@ function ContactPanelBody({
       try {
         const res = await regenerateContactSummary(id);
         if (res.aiError) {
-          toast.error(res.aiError);
+          toast.failure({ error: res.aiError, ref: res.ref });
         } else if (res.summary) {
           setSummaryText(res.summary);
           onContactPatch?.(id, { aiSummary: res.summary });

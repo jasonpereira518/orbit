@@ -316,7 +316,8 @@ async function main() {
   }
   check("regenerateContactSummary: a check for email that fails is told in Orbit's own words",
     typeof told !== "string" && Boolean(told.aiError?.startsWith(TOAST_COPY.summaryFailed)) && !told.aiError?.includes("database"), told);
-  check("  and is reported", faults.filter((f) => f.startsWith("[orbit:action.contacts.regenerate-summary]")).length === 1, faults);
+  check("  and is reported, under the code it came back with",
+    typeof told !== "string" && Boolean(told.ref) && faults.filter((f) => f.startsWith(`[orbit:action.contacts.regenerate-summary] ref=${told.ref}`)).length === 1, { told, faults });
   check("  the old description stays", (await db.query.contacts.findFirst({ where: eq(contacts.id, contactId) }))?.aiSummary === "What was written before");
   check("  and any other caller is still thrown to", others.includes("the database is away"), others);
 

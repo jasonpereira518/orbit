@@ -1141,14 +1141,14 @@ export async function regenerateContactSummary(contactId: string) {
   const out = await generateAndStoreContactBrief(userId, contactId, {
     force: true,
     // It throws, with nothing written yet, when it can't tell what came out of mail.
-  }).catch(async (err) => ({
-    summary: null,
-    aiError: await actionFailure(err, TOAST_COPY.summaryFailed, "contacts.regenerate-summary"),
-  }));
+  }).catch(async (err) => {
+    const { error, ref } = await actionFailure(err, TOAST_COPY.summaryFailed, "contacts.regenerate-summary");
+    return { summary: null, aiError: error, ref };
+  });
   revalidatePath(`/contacts/${contactId}`);
   revalidatePath("/graph");
   revalidatePath("/dashboard");
-  return { summary: out?.summary ?? null, aiError: out?.aiError ?? null };
+  return { summary: out?.summary ?? null, aiError: out?.aiError ?? null, ref: out && "ref" in out ? out.ref : null };
 }
 
 export type LinkedInRefreshTarget = {
