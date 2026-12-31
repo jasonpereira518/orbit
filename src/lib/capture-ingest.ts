@@ -13,7 +13,7 @@ import {
   scanSourceLabel,
 } from "@/lib/scan-image";
 import { UserFacingError } from "@/lib/errors";
-import { reportUnlessQuiet } from "@/lib/report-error";
+import { firstFault, reportError } from "@/lib/report-error";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { nowInZone } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
@@ -465,7 +465,7 @@ export async function normalizeCaptureInput(
     );
 
     const succeeded = pages.filter((page) => page.ok && page.text.trim()).length;
-    const broke = pages.find((page) => page.fault);
+    const fault = firstFault(pages.flatMap((page) => page.fault ?? []));
     // A page that failed leaves a visible marker rather than vanishing: to the extraction
     // pass downstream, and to the person reading the transcript, a silent gap is
     // indistinguishable from a page that simply had no people on it.
@@ -496,15 +496,16 @@ export async function normalizeCaptureInput(
         (images.length === 1
           ? "Couldn’t read that photo — try a clearer, better-lit shot"
           : "Couldn’t read any of those photos — try clearer, better-lit shots");
-      if (refusal || !broke) throw new UserFacingError(words, refusal ? { cause: refusal } : {});
-      throw new UserFacingError(words, { ref: reportUnlessQuiet(broke.fault, { where: "capture.photo-pages", userId, words }) });
+      if (refusal || !fault) throw new UserFacingError(words, refusal ? { cause: refusal } : {});
+      throw new UserFacingError(words, { ref: reportError(fault, { where: "capture.photo-pages", level: "warning", userId, words }) });
     }
-    if (broke) {
-      reportUnlessQuiet(broke.fault, {
+    if (fault) {
+      reportError(fault, {
         where: "capture.photo-pages",
+        level: "warning",
         userId,
         extra: { read: succeeded, pages: images.length },
-        words: pageUnreadableMarker(broke.pageNumber),
+        words: "Some pages could not be read",
       });
     }
 

@@ -21,7 +21,7 @@ import { updateAttendeeForUser } from "@/lib/events/store";
 import { companiesMatch, jobCompanyKeys } from "@/lib/jobs/company-match";
 import { nameTokens } from "@/lib/names/key";
 import { citedLinkedInUrl } from "@/lib/profile-match";
-import { reportUnlessQuiet } from "@/lib/report-error";
+import { firstFault, reportError, reportUnlessQuiet } from "@/lib/report-error";
 
 export type FindLinkedInResult = {
   ok: boolean;
@@ -422,9 +422,11 @@ export async function batchFindRosterLinkedIns(
     }
   }
 
-  if (broke.length > 0) {
-    reportUnlessQuiet(broke[0], {
+  const fault = firstFault(broke);
+  if (fault) {
+    reportError(fault, {
       where: "events.linkedin-finder.batch",
+      level: "warning",
       userId,
       extra: { eventId, broke: broke.length, asked: missing.length },
       // What the roster says when nothing came back; with some found, nobody read of a failure.

@@ -11,6 +11,7 @@ import {
 } from "@/lib/errors";
 import {
   GoneError,
+  firstFault,
   markDatabaseOutage,
   reportAndContinue,
   reportError,
@@ -159,6 +160,16 @@ describe("reportUnlessQuiet", () => {
     const ref = reportUnlessQuiet(new Error("kaboom"), { where: "test.uq3" });
     assert.match(ref ?? "", /^[0-9a-f]{8}$/);
     assert.equal(warn.mock.callCount(), 1);
+  });
+});
+
+describe("firstFault", () => {
+  it("passes over the refusals met before it", () => {
+    const refused = aiProviderError(Object.assign(new Error("401 invalid key"), { status: 401 }), "Gemini");
+    const broke = new Error("kaboom");
+    assert.equal(firstFault([new UserFacingError("nope"), new GoneError("Guest not found"), refused, broke, new Error("later")]), broke);
+    assert.equal(firstFault([new UserFacingError("nope"), refused]), undefined);
+    assert.equal(firstFault([]), undefined);
   });
 });
 

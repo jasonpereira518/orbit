@@ -921,7 +921,7 @@ export async function rateContacts(
         where: "action.contacts.rate",
         userId,
         extra: { failed },
-        words: failed === 1 ? "1 rating didn’t save — try again?" : `${failed} ratings didn’t save — try again?`,
+        words: "Some ratings didn’t save — try again?",
       })
     : undefined;
 
@@ -1820,7 +1820,7 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
         where: "action.contacts.linkedin-refresh",
         userId,
         extra: { failed },
-        words: `${failed} contact${failed === 1 ? "" : "s"} didn’t refresh — try again?`,
+        words: "Some contacts didn’t refresh — try again?",
       })
     : undefined;
 

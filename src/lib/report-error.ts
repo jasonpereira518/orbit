@@ -279,8 +279,19 @@ export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
  * faults. Returns the reference, or null when it stayed quiet.
  */
 export function reportUnlessQuiet(err: unknown, ctx: ReportContext): string | null {
-  if (isWorded(err) || isNoFault(err)) return null;
+  return isQuiet(err) ? null : reportError(err, { level: "warning", ...ctx });
+}
+
+function isQuiet(err: unknown): boolean {
+  if (isWorded(err) || isNoFault(err)) return true;
   const message = friendlyError(err, "");
-  if (isQuietFailureMessage(message) && !aiProviderBroke(err, message)) return null;
-  return reportError(err, { level: "warning", ...ctx });
+  return isQuietFailureMessage(message) && !aiProviderBroke(err, message);
+}
+
+/**
+ * Of a batch's failures, the one to report: the first that `reportUnlessQuiet` would, so that a
+ * refusal met before it doesn't hide it. One for the batch, as what breaks one item breaks the next.
+ */
+export function firstFault(failures: readonly unknown[]): unknown {
+  return failures.find((err) => !isQuiet(err));
 }
