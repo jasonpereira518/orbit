@@ -28,7 +28,9 @@ test("a picture of your Earth, to save or to copy", async ({ page, context, brow
   await openEarth(page);
 
   const sent: string[] = [];
-  const watch = (r: Request) => void (r.method() !== "GET" && sent.push(`${r.method()} ${r.url()}`));
+  // Orbit's own count of page visits reports when it likes. It is a few hundred characters; a picture is not.
+  const visit = (r: Request) => new URL(r.url()).pathname === "/api/p/v" && (r.postDataBuffer()?.length ?? 0) < 2_000;
+  const watch = (r: Request) => void (r.method() !== "GET" && !visit(r) && sent.push(`${r.method()} ${r.url()}`));
   page.on("request", watch);
   await share(page).click();
   const box = sheet(page);
