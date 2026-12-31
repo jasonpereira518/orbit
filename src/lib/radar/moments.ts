@@ -10,8 +10,11 @@
  *     rather than repeating one.
  *   - Only in the person's waking hours (`RADAR_MOMENT_WINDOW`, their own time zone), so the
  *     5am pass that finds a moment does not buzz anyone's phone at 5am.
- *   - The email: at most one a local day, claimed on `radar_moment_last_day` with a single
- *     statement before sending (the Monday email's rule), only with the person's switch on.
+ *   - The email: at most one a local day, only with the person's switch on. The engine
+ *     (`orbit-mail/send.ts`) claims it in `orbit_emails` before sending, gives way to any other
+ *     email that brings people back that day (Monday's among them), and reads the cards again
+ *     before writing it. `radar_moment_last_day` is marked once it has gone. The push never
+ *     waits on the email.
  *   - Nothing names anyone where a lock screen could show it: the push says what kind of
  *     moment it is; the email subject only counts.
  *
@@ -20,21 +23,15 @@
  */
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
-import { getAppBaseUrl } from "@/lib/app-url";
 import { bucketCount, consumeBucket } from "@/lib/rate-limit";
 import { sendPushToUser, type PushPayload, type PushTransport } from "@/lib/push";
-import {
-  localClock,
-  radarDigestConfigured,
-  radarMomentUnsubscribeUrl,
-  reportRefusal,
-  resendDeliver,
-  type DigestDeliver,
-  type DigestReport,
-} from "@/lib/radar/digest";
+import { mailConfigured } from "@/lib/orbit-mail/resend";
+import { createMailer, type Mailer } from "@/lib/orbit-mail/send";
+import { localClock, radarMomentUnsubscribeUrl } from "@/lib/radar/digest";
 import { buildRadarMomentEmail } from "@/lib/radar/digest-email";
 import { digestLineFor } from "@/lib/radar/email-text";
 import { liveFindSql } from "@/lib/radar/opportunity-score";
+import { reportError } from "@/lib/report-error";
 import type { RadarReason, RecommendationKind } from "@/lib/radar/types";
 
 /** Local hours [from, to) in which an alert may go out. */
@@ -187,40 +184,30 @@ export async function claimMomentCards(userId: string, ymd: string, cards: reado
   return picked;
 }
 
-/** The day's email claim: one statement, won once per local day, and only with the switch on. */
-async function claimMomentEmailDay(userId: string, ymd: string): Promise<{ prev: string | null } | undefined> {
-  const db = await getDb();
-  const [row] = rowsOf<{ prev: string | null }>(
+/** Marks the day's email as gone, never over a later day's mark. A failure is only reported, as for Monday's. */
+async function markDaySent(userId: string, ymd: string): Promise<void> {
+  try {
+    const db = await getDb();
     await db.execute(sql`
-      UPDATE user_settings u
-         SET radar_moment_last_day = ${ymd}
-        FROM (SELECT radar_moment_last_day AS prev FROM user_settings WHERE user_id = ${userId}) p
-       WHERE u.user_id = ${userId}
-         AND u.radar_moment_email_enabled = 1
-         AND u.radar_moment_last_day IS DISTINCT FROM ${ymd}
-      RETURNING p.prev
-    `)
-  );
-  return row ? { prev: row.prev } : undefined;
-}
-
-async function releaseMomentEmailDay(userId: string, ymd: string, prev: string | null) {
-  const db = await getDb();
-  await db.execute(sql`UPDATE user_settings SET radar_moment_last_day = ${prev} WHERE user_id = ${userId} AND radar_moment_last_day = ${ymd}`);
+      UPDATE user_settings SET radar_moment_last_day = ${ymd}
+       WHERE user_id = ${userId} AND (radar_moment_last_day IS NULL OR radar_moment_last_day < ${ymd})
+    `);
+  } catch (err) {
+    const kind = err instanceof Error ? err.constructor.name : typeof err;
+    reportError(new Error(`A same-day email's mark could not be saved (${kind}).`), { where: "job.radar.moments", userId });
+  }
 }
 
 export type RadarMomentStats = { people: number; alerted: number; pushed: number; emailed: number; failed: number; budgetExhausted: boolean };
 
 export async function sendRadarMoments(
   now: Date = new Date(),
-  opts: { push?: PushTransport; deliver?: DigestDeliver; report?: DigestReport; budgetMs?: number } = {}
+  opts: { mailer?: Mailer; push?: PushTransport; budgetMs?: number } = {}
 ): Promise<RadarMomentStats> {
   const stats: RadarMomentStats = { people: 0, alerted: 0, pushed: 0, emailed: 0, failed: 0, budgetExhausted: false };
-  const deliver = opts.deliver ?? (radarDigestConfigured() ? resendDeliver : null);
-  const report = opts.report ?? reportRefusal;
+  // Without Resend the pushes still go.
+  const mailer = opts.mailer ?? (mailConfigured() ? createMailer() : null);
   const deadline = Date.now() + (opts.budgetMs ?? RADAR_MOMENTS_BUDGET_MS);
-  const appUrl = getAppBaseUrl();
-  let reported = false;
   let cursor = "";
   for (;;) {
     const batch = await candidates(cursor, now);
@@ -240,22 +227,23 @@ export async function sendRadarMoments(
         const r = await sendPushToUser(person.user_id, momentPushText(card), opts.push);
         stats.pushed += r.sent;
       }
-      const email = person.email?.trim();
-      if (!deliver || !email || person.email_on !== 1 || person.last_day === clock.ymd) continue;
-      const claim = await claimMomentEmailDay(person.user_id, clock.ymd);
-      if (!claim) continue;
-      const unsubscribeUrl = radarMomentUnsubscribeUrl(person.user_id);
-      const message = buildRadarMomentEmail(cards, { appUrl, unsubscribeUrl });
-      const result = await deliver({ to: email, ...message, unsubscribeUrl });
-      if (result.ok) {
-        stats.emailed++;
-        continue;
-      }
-      stats.failed++;
-      await releaseMomentEmailDay(person.user_id, clock.ymd, claim.prev);
-      if (!reported) {
-        reported = true;
-        await report({ userId: person.user_id, error: result.error ?? "Send refused." });
+      if (!mailer || !person.email?.trim() || person.email_on !== 1 || person.last_day === clock.ymd) continue;
+      const outcome = await mailer.send({
+        mail: "radar_same_day",
+        userId: person.user_id,
+        occasion: clock.ymd,
+        timeZone: person.tz,
+        build: async (link) => {
+          const alerted = new Set(cards.map((c) => c.id));
+          const waiting = (await loadTodayCards(person.user_id, now)).filter((c) => alerted.has(c.id));
+          if (waiting.length === 0) return null;
+          return buildRadarMomentEmail(waiting, { link, turnOffUrl: radarMomentUnsubscribeUrl(person.user_id) });
+        },
+      });
+      if (outcome.status === "sent") stats.emailed++;
+      else if (outcome.status === "failed") stats.failed++;
+      if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
+        await markDaySent(person.user_id, clock.ymd);
       }
     }
     if (batch.length < BATCH) break;

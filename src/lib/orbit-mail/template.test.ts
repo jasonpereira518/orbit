@@ -136,3 +136,10 @@ test("an email nobody can turn off doesn't offer it", () => {
   assert.ok(mail.html.includes("Choose what Orbit sends you</a>."));
   assert.equal(mail.turnOffUrl, null);
 });
+
+test("a row whose title says it all has no empty second line", () => {
+  const rows = [{ title: "Six events", path: "/radar", line: "" }];
+  const mail = renderMail({ ...sample, blocks: [{ kind: "rows", rows }] }, { header: "tall", link });
+  assert.ok(!/<div[^>]*><\/div><\/td>/.test(mail.html));
+  assert.ok(mail.text.includes(`Six events\n  ${link("/radar")}\n`));
+});

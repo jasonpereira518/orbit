@@ -23,6 +23,7 @@ export type MailRow = {
   path?: string;
   /** A smaller line between the title and `line`. */
   quiet?: string | null;
+  /** Empty when the title says it all. */
   line: string;
 };
 export type MailBlock = { kind: "text"; text: string } | { kind: "rows"; heading?: string; rows: MailRow[] };
@@ -184,7 +185,10 @@ function renderRow(row: MailRow, { top, line }: { top: number; line?: boolean },
   const quiet = row.quiet
     ? `<div class="quiet" style="font-size:13px;line-height:1.5;color:${LIGHT.quiet};">${escapeHtml(row.quiet)}</div>`
     : "";
-  return `<tr><td class="row" style="padding:${top}px 0 17px;${line ? `border-top:1px solid ${LIGHT.line};` : ""}${SANS};${BREAK};"><div class="ink" style="font-size:16px;line-height:1.35;font-weight:600;color:${LIGHT.ink};">${name}</div>${quiet}<div class="quiet" style="font-size:15px;line-height:1.5;color:${LIGHT.quiet};">${escapeHtml(row.line)}</div></td></tr>`;
+  const line2 = row.line
+    ? `<div class="quiet" style="font-size:15px;line-height:1.5;color:${LIGHT.quiet};">${escapeHtml(row.line)}</div>`
+    : "";
+  return `<tr><td class="row" style="padding:${top}px 0 17px;${line ? `border-top:1px solid ${LIGHT.line};` : ""}${SANS};${BREAK};"><div class="ink" style="font-size:16px;line-height:1.35;font-weight:600;color:${LIGHT.ink};">${name}</div>${quiet}${line2}</td></tr>`;
 }
 
 /** Outlook on Windows ignores a link's padding, so there the cell has it. */
@@ -204,7 +208,7 @@ function renderFooter({ why, turnOffUrl }: MailContent, chooseUrl: string): stri
 function renderText({ headline, blocks, button, why, turnOffUrl }: MailContent, link: MailLink, chooseUrl: string): string {
   const row = ({ title, path, quiet, line }: MailRow) => [
     quiet ? `${title} — ${quiet}` : title,
-    `  ${line}`,
+    ...(line ? [`  ${line}`] : []),
     ...(path ? [`  ${link(path)}`] : []),
     "",
   ];

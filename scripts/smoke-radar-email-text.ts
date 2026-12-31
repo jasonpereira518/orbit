@@ -9,6 +9,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { contacts, emailEvents, interactions, emailThreads, radarRuns, recommendations, userSettings } from "../src/db/schema";
 import { syncIdentitiesForContact } from "../src/lib/contact-identity";
+import { buildRadarDigestEmail } from "../src/lib/radar/digest-email";
 import { upsertThreadResult } from "../src/lib/email-intel/store";
 import { draftIntent } from "../src/lib/radar/types";
 import { loadDigestContent } from "../src/lib/radar/digest";
@@ -94,6 +95,9 @@ async function main() {
   const line = digest!.people.find((p) => p.name === "Dana Kim")!.line;
   check("under the fixed line", line === EMAIL_DIGEST_LINE, line);
   check("and nothing from the mail or the AI's sentence about it", !JSON.stringify(digest).includes("Northwind is hiring") && !JSON.stringify(digest).includes("wrote to you"));
+  const email = buildRadarDigestEmail(digest!, { link: (path) => path, turnOffUrl: "https://orbit.example/u" });
+  const words = email.subject + email.html + email.text;
+  check("nor does the email written from it", words.includes(EMAIL_DIGEST_LINE) && !words.includes("Northwind is hiring") && !words.includes("wrote to you"));
 
   await db.delete(radarRuns).where(eq(radarRuns.userId, U));
   await db.delete(emailThreads).where(eq(emailThreads.userId, U));

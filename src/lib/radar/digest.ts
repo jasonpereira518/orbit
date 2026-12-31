@@ -8,29 +8,36 @@
  * clock is in that window right now, and the people in them who have the email on, used Orbit
  * in the last month, and hold at least one card for today or soon.
  *
- * AT MOST ONCE A WEEK PER PERSON, which is the one thing this file must never get wrong. Each
- * person is claimed with a single statement that stamps the ISO week of their local Monday
- * (`radar_digest_last_week`) only if it isn't already stamped, before their message is
- * built: two overlapping runs cannot both win it, and a run that dies loses a send rather
- * than repeating one. A send Resend refuses releases the claim, so the next hour tries again.
+ * AT MOST ONCE A WEEK PER PERSON, which is the one thing this file must never get wrong. The
+ * engine (`orbit-mail/send.ts`) claims each email in `orbit_emails` under the ISO week of their
+ * local Monday before it is written: two overlapping runs cannot both win it, and a run that
+ * dies loses a send rather than repeating one. A send Resend refuses is tried again the next
+ * hour. It also lets only one email that brings people back reach a person in a day. Once the
+ * email has gone the week is marked on `user_settings` as well (`radar_digest_last_week`): that
+ * takes an account off the list, and is what the code before the engine reads, so neither side
+ * of a deploy or a rollback sends a second one.
  *
  * The timezone is the browser's, captured from the `orbit-tz` cookie when the person opens
  * Radar or Settings (`captureRadarTimeZone`); UTC until then.
  *
  * Unsubscribing is one click (RFC 8058) through `/api/radar/digest/unsubscribe`, with a token
  * that is an HMAC of the account id under a per-purpose key, so every week's email carries
- * the same working link without a secret being stored. Its hash is recorded when a digest is
- * claimed, and the route honours only a token whose hash matches: a link works for an account
+ * the same working link without a secret being stored. Its hash is recorded before a digest
+ * leaves, and the route honours only a token whose hash matches: a link works for an account
  * that was actually sent one.
+ *
+ * The app's layout imports this file for the time zone and the Radar switch, so the email
+ * itself and the engine are loaded only by a run.
  */
 import { sql } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { hashIdToken, signIdToken, verifyIdToken, type SignedIdTokenSpec } from "@/lib/signed-id-token";
-import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { localClock } from "@/lib/local-clock";
 import { isValidTimeZone } from "@/lib/reminder-due-bucket";
-import { buildRadarDigestEmail, type DigestContent } from "@/lib/radar/digest-email";
+import type { DigestContent } from "@/lib/radar/digest-email";
+import type { Mailer } from "@/lib/orbit-mail/send";
+import { reportError } from "@/lib/report-error";
 import { digestLineFor } from "@/lib/radar/email-text";
 import { liveFindSql } from "@/lib/radar/opportunity-score";
 import type { RadarReason, RecommendationKind } from "@/lib/radar/types";
@@ -44,8 +51,6 @@ export const RADAR_DIGEST_WINDOW = { fromHour: 6, toHour: 9 } as const;
 export const RADAR_DIGEST_ACTIVE_DAYS = 30;
 /** Stop starting sends after this, well inside the route's 300 s. */
 export const RADAR_DIGEST_BUDGET_MS = 240_000;
-/** Between sends, to stay under Resend's default of two requests a second. */
-const SEND_GAP_MS = 550;
 const DAY_MS = 86_400_000;
 
 const UNSUBSCRIBE_LABEL = "orbit:radar-digest-unsubscribe:v1";
@@ -147,13 +152,19 @@ export async function unsubscribeRadarDigest(token: string | null | undefined): 
 
 // The same-day email's own link (`moments.ts`): a different key, so a Monday-email link can
 // never turn the same-day email off or the other way round. Honoured only for an account that
-// has been sent one (`radar_moment_last_day` set), the binding the Monday link gets from its
-// stored hash.
+// has been sent one, the binding the Monday link gets from its stored hash: its day is marked
+// (`radar_moment_last_day`), or the engine has a row for it. The row is there before the email
+// leaves, and the mark only after.
 const MOMENT_UNSUBSCRIBE_TOKEN: SignedIdTokenSpec = { label: "orbit:radar-moment-unsubscribe:v1", devFallback: "orbit-dev-radar-moment" };
 
 export function radarMomentUnsubscribeUrl(userId: string): string {
   const token = signIdToken(MOMENT_UNSUBSCRIBE_TOKEN, userId);
   return `${getAppBaseUrl()}/api/radar/digest/unsubscribe?kind=moment&token=${encodeURIComponent(token)}`;
+}
+
+/** The account a same-day link was issued for, or null when it is not one this app signed. */
+export function readRadarMomentUnsubscribeToken(token: string | null | undefined): string | null {
+  return verifyIdToken(MOMENT_UNSUBSCRIBE_TOKEN, token)?.id ?? null;
 }
 
 /** Turn the same-day email off for the account a token names. False for a token this app did not sign. */
@@ -164,7 +175,9 @@ export async function unsubscribeRadarMoments(token: string | null | undefined):
   const rows = rowsOf<{ user_id: string }>(
     await db.execute(sql`
       UPDATE user_settings SET radar_moment_email_enabled = 0
-       WHERE user_id = ${verified.id} AND radar_moment_last_day IS NOT NULL
+       WHERE user_id = ${verified.id}
+         AND (radar_moment_last_day IS NOT NULL
+              OR EXISTS (SELECT 1 FROM orbit_emails e WHERE e.user_id = ${verified.id} AND e.mail = 'radar_same_day'))
       RETURNING user_id
     `)
   );
@@ -172,55 +185,6 @@ export async function unsubscribeRadarMoments(token: string | null | undefined):
 }
 
 // ---- Sending -----------------------------------------------------------------------------
-
-export type DigestMessage = { to: string; subject: string; html: string; text: string; unsubscribeUrl: string };
-export type DigestDeliver = (message: DigestMessage) => Promise<{ ok: boolean; error?: string }>;
-/** Where a refused send is recorded: the error log, which the ops sweep alerts on. */
-export type DigestReport = (failure: { userId: string; error: string }) => Promise<void>;
-
-export const reportRefusal: DigestReport = ({ userId, error }) =>
-  recordErrorEvent({
-    source: ERROR_SOURCES.resendRejected,
-    kind: "radar.digest",
-    userId,
-    message: error,
-    context: { phase: "rejected" },
-  });
-
-/** The app's sender, named "Orbit" when it is a bare address; the same one the invitation uses. */
-export function radarDigestSender(): string | null {
-  const configured = process.env.RESEND_FROM_EMAIL?.trim();
-  if (!configured) return null;
-  return configured.includes("<") ? configured : `Orbit <${configured}>`;
-}
-
-export function radarDigestConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY?.trim() && radarDigestSender());
-}
-
-export const resendDeliver: DigestDeliver = async (message) => {
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  const from = radarDigestSender();
-  if (!apiKey || !from) return { ok: false, error: "Resend is not configured." };
-  try {
-    // Loaded on send: the SDK stays off every cold start that sends nothing.
-    const { Resend } = await import("resend");
-    const { error } = await new Resend(apiKey).emails.send({
-      from,
-      to: message.to,
-      subject: message.subject,
-      html: message.html,
-      text: message.text,
-      headers: {
-        "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
-        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-      },
-    });
-    return error ? { ok: false, error: error.message } : { ok: true };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Send threw." };
-  }
-};
 
 /**
  * What one person's email says, or null when they no longer have a card to mention. An event is
@@ -307,6 +271,7 @@ export type RadarDigestStats = {
   /** Zones in the Monday window this run. */
   zones: number;
   eligible: number;
+  /** Handed to the mailer and not skipped before it claimed their email. */
   claimed: number;
   sent: number;
   failed: number;
@@ -332,12 +297,12 @@ async function eligibleBatch(
   week: string,
   after: string,
   now: Date
-): Promise<Array<{ user_id: string; email: string; tz: string }>> {
+): Promise<Array<{ user_id: string; tz: string }>> {
   const db = await getDb();
   const activeSince = new Date(now.getTime() - RADAR_DIGEST_ACTIVE_DAYS * DAY_MS).toISOString();
-  return rowsOf<{ user_id: string; email: string; tz: string }>(
+  return rowsOf<{ user_id: string; tz: string }>(
     await db.execute(sql`
-      SELECT s.user_id, s.email, coalesce(s.radar_digest_tz, 'UTC') AS tz
+      SELECT s.user_id, coalesce(s.radar_digest_tz, 'UTC') AS tz
         FROM user_settings s
        WHERE s.radar_digest_enabled = 1
          AND s.radar_paused = 0
@@ -374,39 +339,25 @@ async function eligibleBatch(
 }
 
 /**
- * The week claim: one statement, won by exactly one caller. Returns the week it replaced
- * (so a failed send can put it back), or undefined when someone else already has it or the
- * person turned the email off meanwhile.
+ * Marks this week's email as gone, never over a later week's mark. A failure is only reported:
+ * the email has gone and its row in `orbit_emails` already stops a second one, so the account is
+ * merely listed again until the mark is saved.
  */
-export async function claimRadarDigestWeek(
-  userId: string,
-  week: string,
-  tokenHash: string
-): Promise<{ prev: string | null } | undefined> {
-  const db = await getDb();
-  const [row] = rowsOf<{ prev: string | null }>(
+async function markWeekSent(userId: string, week: string): Promise<void> {
+  try {
+    const db = await getDb();
+    // ISO weeks written this way sort as text.
     await db.execute(sql`
-      UPDATE user_settings u
-         SET radar_digest_last_week = ${week}, radar_digest_unsub_token_hash = ${tokenHash}
-        FROM (SELECT radar_digest_last_week AS prev FROM user_settings WHERE user_id = ${userId}) p
-       WHERE u.user_id = ${userId}
-         AND u.radar_digest_enabled = 1
-         AND u.radar_digest_last_week IS DISTINCT FROM ${week}
-      RETURNING p.prev
-    `)
-  );
-  return row ? { prev: row.prev } : undefined;
+      UPDATE user_settings SET radar_digest_last_week = ${week}
+       WHERE user_id = ${userId} AND (radar_digest_last_week IS NULL OR radar_digest_last_week < ${week})
+    `);
+  } catch (err) {
+    // Fixed words and the error's class: a database error's own message can quote the whole row,
+    // address and all.
+    const kind = err instanceof Error ? err.constructor.name : typeof err;
+    reportError(new Error(`A Monday email's mark could not be saved (${kind}).`), { where: "job.radar.digest", userId });
+  }
 }
-
-async function releaseRadarDigestWeek(userId: string, week: string, prev: string | null): Promise<void> {
-  const db = await getDb();
-  await db.execute(sql`
-    UPDATE user_settings SET radar_digest_last_week = ${prev}
-     WHERE user_id = ${userId} AND radar_digest_last_week = ${week}
-  `);
-}
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * One run: every person whose Monday morning it is, not yet sent this week, up to the budget.
@@ -414,16 +365,16 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 export async function sendRadarDigests(
   now: Date = new Date(),
-  opts: { deliver?: DigestDeliver; report?: DigestReport; budgetMs?: number; gapMs?: number } = {}
+  opts: { mailer?: Mailer; budgetMs?: number } = {}
 ): Promise<RadarDigestStats> {
-  const deliver = opts.deliver ?? resendDeliver;
-  const report = opts.report ?? reportRefusal;
+  const [{ createMailer }, { buildRadarDigestEmail }] = await Promise.all([
+    import("@/lib/orbit-mail/send"),
+    import("@/lib/radar/digest-email"),
+  ]);
+  // One for the whole run: it keeps the pace and logs a failure once.
+  const mailer = opts.mailer ?? createMailer();
   const deadline = Date.now() + (opts.budgetMs ?? RADAR_DIGEST_BUDGET_MS);
-  const gapMs = opts.gapMs ?? SEND_GAP_MS;
-  const appUrl = getAppBaseUrl();
   const stats: RadarDigestStats = { zones: 0, eligible: 0, claimed: 0, sent: 0, failed: 0, empty: 0, budgetExhausted: false };
-  let reportedFailure = false;
-  let sentAny = false;
 
   for (const [week, zones] of await openZones(now)) {
     stats.zones += zones.length;
@@ -437,30 +388,38 @@ export async function sendRadarDigests(
           stats.budgetExhausted = true;
           return stats;
         }
-        const token = radarDigestUnsubscribeToken(person.user_id);
-        const claim = await claimRadarDigestWeek(person.user_id, week, hashRadarDigestToken(token));
-        if (!claim) continue;
-        stats.claimed++;
-        const content = await loadDigestContent(person.user_id, person.tz);
-        if (!content) {
-          stats.empty++;
-          continue;
-        }
-        const unsubscribeUrl = radarDigestUnsubscribeUrl(token);
-        const message = buildRadarDigestEmail(content, { appUrl, unsubscribeUrl });
-        if (sentAny && gapMs > 0) await pause(gapMs);
-        sentAny = true;
-        const result = await deliver({ to: person.email.trim(), ...message, unsubscribeUrl });
-        if (result.ok) {
+        const outcome = await mailer.send({
+          mail: "radar_monday",
+          userId: person.user_id,
+          occasion: week,
+          timeZone: person.tz,
+          build: async (link) => {
+            const content = await loadDigestContent(person.user_id, person.tz);
+            if (!content) return null;
+            // Saved before the email leaves, so its link works the moment it arrives.
+            const token = radarDigestUnsubscribeToken(person.user_id);
+            const db = await getDb();
+            await db.execute(sql`
+              UPDATE user_settings SET radar_digest_unsub_token_hash = ${hashRadarDigestToken(token)}
+               WHERE user_id = ${person.user_id}
+            `);
+            return buildRadarDigestEmail(content, { link, turnOffUrl: radarDigestUnsubscribeUrl(token) });
+          },
+        });
+        if (outcome.status === "sent") {
+          stats.claimed++;
           stats.sent++;
-          continue;
+        } else if (outcome.status === "failed") {
+          stats.claimed++;
+          stats.failed++;
+        } else if (outcome.why === "not_true") {
+          stats.claimed++;
+          stats.empty++;
         }
-        stats.failed++;
-        await releaseRadarDigestWeek(person.user_id, week, claim.prev);
-        // Once per run: when Resend is down, every send fails the same way.
-        if (!reportedFailure) {
-          reportedFailure = true;
-          await report({ userId: person.user_id, error: result.error ?? "Send refused." });
+        // "Already sent" also covers an email whose run died, and marking that one too takes the
+        // account off the list.
+        if (outcome.status === "sent" || (outcome.status === "skipped" && outcome.why === "already_sent")) {
+          await markWeekSent(person.user_id, week);
         }
       }
       if (batch.length < RADAR_DIGEST_BATCH) break;

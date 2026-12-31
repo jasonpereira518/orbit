@@ -1,6 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { escapeHtml } from "@/lib/interest-list-email";
-import { unsubscribeRadarDigest, unsubscribeRadarMoments } from "@/lib/radar/digest";
+import { noteTurnedOff } from "@/lib/orbit-mail/record";
+import {
+  readRadarDigestUnsubscribeToken,
+  readRadarMomentUnsubscribeToken,
+  unsubscribeRadarDigest,
+  unsubscribeRadarMoments,
+} from "@/lib/radar/digest";
+import { reportError } from "@/lib/report-error";
 import { recordUnsubscribeMiss, unsubscribeAttemptsExhausted } from "@/lib/unsubscribe-guard";
 
 // Clicked from Radar's Monday email, often in a mail client with no session. Authenticated
@@ -86,6 +93,13 @@ export async function POST(request: NextRequest) {
     // The same answer whether the token was mistyped, forged or never issued.
     await recordUnsubscribeMiss(request);
     return new NextResponse(page("This link is invalid."), { status: 404, headers: HTML_HEADERS });
+  }
+  // Counting it is Orbit's business, and never a reason to tell someone it did not work.
+  const userId = (moment ? readRadarMomentUnsubscribeToken : readRadarDigestUnsubscribeToken)(token);
+  if (userId) {
+    await noteTurnedOff(userId, moment ? "radar_same_day" : "radar_monday").catch((err) =>
+      reportError(err, { where: "route.radar.unsubscribe", userId })
+    );
   }
   return new NextResponse(
     page(
