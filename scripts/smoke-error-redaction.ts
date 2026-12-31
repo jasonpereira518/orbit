@@ -3,9 +3,8 @@
  * go: the log, Sentry, `error_events`, or Slack.
  *
  * Drizzle's `DrizzleQueryError` message ends with `params: <values>`, and those values are
- * often a note about a named person. `privacy/probe-log-scrub.ts` found the name, a phone
- * number and the note itself surviving the Sentry scrubber (only the email was removed), and
- * the same message reached the console, `error_events.message` and the Slack fallback.
+ * often a note about a named person. A write grouped with others skips Drizzle's wrapper and
+ * throws the driver's own error, which has the row in its fields.
  *
  * (The feedback Slack DM is not covered here: main deliberately sends the feedback text to
  * the operator, and the privacy page discloses it.)
@@ -19,6 +18,7 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { inspect } from "node:util";
+import * as Sentry from "@sentry/nextjs";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { desc } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -49,6 +49,23 @@ function failedInsert() {
     detail: `Key (content)=(${NOTE}) already exists.`,
   });
   return new DrizzleQueryError('insert into "memory_chunks" ("user_id", "content") values ($1, $2)', ["user_2smoke", NOTE], pg);
+}
+
+/** What Neon's driver throws. Every field that Postgres can quote the row in does. */
+function driverError() {
+  return Object.assign(new Error('duplicate key value violates unique constraint "memory_chunks_pkey"'), {
+    name: "NeonDbError",
+    severity: "ERROR",
+    code: "23505",
+    detail: `Key (content)=(${NOTE}) already exists.`,
+    hint: `Change "${NOTE}".`,
+    internalQuery: `select check_note('${NOTE}')`,
+    where: `SQL statement "select check_note('${NOTE}')"`,
+    schema: "public",
+    table: "memory_chunks",
+    column: "content",
+    constraint: "memory_chunks_pkey",
+  });
 }
 
 /** All an error holds, down every cause: more than a console prints. */
@@ -116,6 +133,26 @@ async function main() {
   const pattern = new DrizzleQueryError("select '$&', '$`' where note = $1", [NOTE]);
   check("SQL that reads like a replacement pattern brings no values back", leaks(everything(redactDbError(pattern))).length === 0);
 
+  console.log("\nThe driver's own error, with no failed query around it");
+  const driver = driverError();
+  const { message, stack } = driver;
+  const grouped = wrapped(driver, 1);
+  for (const [label, safe] of [
+    ["thrown raw", redactDbError(driver)],
+    ["under another error", (redactDbError(grouped) as Error).cause],
+  ] as const) {
+    check(`${label}, it loses the row`, leaks(everything(safe)).length === 0, everything(safe).slice(0, 400));
+    check(
+      `${label}, it keeps its name, message, stack, code and the names from the schema`,
+      safe !== driver && (["name", "message", "stack", "code", "table", "column", "constraint"] as const).every((key) => (safe as typeof driver)[key] === driver[key])
+    );
+  }
+  check("the original keeps its fields", driver.detail.includes("Priya Raman") && driver.message === message && driver.stack === stack && grouped.cause === driver);
+  for (const field of ["detail", "where", "internalQuery"]) {
+    const only = Object.assign(new Error("refused"), { [field]: NOTE });
+    check(`\`${field}\` alone is enough`, leaks(everything(redactDbError(only))).length === 0);
+  }
+
   const plain = wrapped({ status: 503 }, 3);
   const selfCaused = new Error("round and round");
   selfCaused.cause = selfCaused;
@@ -123,6 +160,7 @@ async function main() {
     ["an error with causes", plain],
     ["an error that is its own cause", selfCaused],
     ["an error already redacted", outerSafe],
+    ["a driver's error with no row in it", Object.assign(new Error("Server error (HTTP status 402): {}"), { name: "NeonDbError", code: undefined, detail: undefined })],
     ["a thrown string", "boom"],
     ["nothing", undefined],
   ] as const) {
@@ -145,6 +183,15 @@ async function main() {
 
   console.log("\nThe log (reportError)");
   const logged: string[] = [];
+  // What Sentry is handed, and the event it makes of that before any scrubbing. Without the lines
+  // of source around an error: those of this file have the note in them. Nothing is sent.
+  const handed: string[] = [];
+  process.env.SENTRY_DSN = "https://public@sentry.invalid/0";
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    integrations: (defaults) => defaults.filter((integration) => integration.name !== "ContextLines"),
+    beforeSend: (made, hint) => (handed.push(everything([hint.originalException, made])), null),
+  });
   const realError = console.error;
   console.error = (...args: unknown[]) => {
     logged.push(args.map((a) => (typeof a === "string" ? a : everything(a))).join(" "));
@@ -152,6 +199,10 @@ async function main() {
   try {
     reportError(err, { where: "smoke.error-redaction", extra: { lastError: err.message } });
     reportError(outer, { where: "smoke.error-redaction", extra: { attempts: [{ error: err.message }], at: new Date(0) } });
+    reportError(driver, { where: "smoke.error-redaction" });
+    reportError(grouped, { where: "smoke.error-redaction" });
+    // Sentry is imported on the first report.
+    for (let tries = 0; handed.length < 4 && tries < 100; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
   } finally {
     console.error = realError;
   }
@@ -159,6 +210,10 @@ async function main() {
   check("the log line carries no values", leaks(logged[0]).length === 0, logged[0].slice(0, 400));
   check("...nor does one whose cause and nested extra held them", leaks(logged[1]).length === 0, logged[1].slice(0, 400));
   check("...and an extra that is a date is still one", logged[1].includes("1970-01-01T00:00:00.000Z"));
+  check("...nor do the driver's own error and one caused by it", logged.length === 4 && leaks(logged.join("\n")).length === 0, logged.slice(2).join("\n").slice(0, 400));
+  check("...which still say what was refused", logged.slice(2).every((l) => ["23505", "memory_chunks_pkey"].every((name) => l.includes(name))));
+  check("Sentry is handed all four", handed.length === 4, `${handed.length}`);
+  check("...without the values", leaks(handed.join("\n")).length === 0, leaks(handed.join("\n")).join(", "));
 
   console.log("\nerror_events");
   await recordErrorEvent({ source: "smoke", kind: "smoke.redaction", message: err.message });

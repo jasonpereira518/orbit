@@ -6,13 +6,13 @@
  * person, a transcript passage, a phone number. That message went verbatim to Vercel's logs,
  * to Sentry (whose scrubber only removed email addresses), into `error_events.message`, and
  * — for an uncaught error with no Sentry DSN — into a Slack message.
- * `privacy/probe-log-scrub.ts` showed a name, a phone number and a sensitive note surviving
- * the scrubber intact.
  *
  * The SQL text itself is kept: it names the table and columns, which is what debugging
  * needs. Everything after `params:` goes. Every error around and under the failed query is
  * rebuilt from a few known fields, because Postgres puts the offending values in `detail`
- * ("Key (email)=(…) already exists") and the driver copies them onto the error object.
+ * ("Key (email)=(…) already exists") and the driver copies them onto the error object. In
+ * production a grouped write (`runAtomicWrite`) throws that object by itself, with no failed
+ * query around it, so those fields are looked for too.
  *
  * Import-free on purpose: the server, edge and browser Sentry configs all load
  * `sentry-scrub.ts`, which uses this.
@@ -27,11 +27,16 @@ export function redactQueryParams(text: string): string {
 
 /** As many causes as Sentry follows. */
 const MAX_CAUSES = 5;
-const KEPT_FIELDS = ["code", "status", "digest"];
+/** Where Postgres quotes the row, or a statement that has it. */
+const VALUE_FIELDS = ["detail", "where", "internalQuery"];
+/** The last three are names from the schema. */
+const KEPT_FIELDS = ["code", "status", "digest", "constraint", "table", "column"];
 
-function isFailedQuery(link: unknown): boolean {
-  const text = link instanceof Error ? String(link.message) : link;
-  return typeof text === "string" && redactQueryParams(text) !== text;
+function holdsValues(link: unknown): boolean {
+  if (typeof link === "string") return redactQueryParams(link) !== link;
+  if (typeof link !== "object" || link === null) return false;
+  if (VALUE_FIELDS.some((field) => typeof Reflect.get(link, field) === "string")) return true;
+  return link instanceof Error && holdsValues(String(link.message));
 }
 
 /** One link of a chain again, with `cause` under it and none of its fields but the known ones. */
@@ -54,9 +59,9 @@ function withoutValues(link: unknown, cause: unknown): unknown {
 
 /**
  * The error to hand to a logger or Sentry in place of `err`. When it, or one of its first five
- * causes, is a failed query, all of them come back as copies without the values, and any cause
- * after those is dropped unread. Anything else is returned untouched. Never mutates `err`: the
- * caller may still be reading its message.
+ * causes, holds a failed statement's values, all of them come back as copies without, and any
+ * cause after those is dropped unread. Anything else is returned untouched. Never mutates
+ * `err`: the caller may still be reading its message.
  */
 export function redactDbError(err: unknown): unknown {
   const chain: unknown[] = [];
@@ -65,6 +70,6 @@ export function redactDbError(err: unknown): unknown {
     chain.push(next);
     next = next instanceof Error ? next.cause : undefined;
   }
-  if (!chain.some(isFailedQuery)) return err;
+  if (!chain.some(holdsValues)) return err;
   return chain.reduceRight<unknown>((cause, link) => withoutValues(link, cause), undefined);
 }
