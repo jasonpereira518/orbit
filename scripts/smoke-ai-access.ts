@@ -679,6 +679,27 @@ async function realGate() {
   check("own Gemini key: transcription on their key", r.req?.key === USER_KEY, r.req?.key ?? r.err);
   r = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
   check("Free + no key: transcription on Orbit's OpenAI key", r.req?.key === OPENAI_MANAGED, r.req?.key ?? r.err);
+
+  // Orbit's own service comes first where it is set up, and theirs or Orbit's Whisper takes over.
+  const others = globalThis.fetch;
+  const warn = console.warn;
+  process.env.DEEPGRAM_API_KEY = "smoke";
+  let deepgram = () => new Response("no", { status: 503 });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes("deepgram") ? deepgram() : others(input, init))) as typeof fetch;
+  let warned: string[] = [];
+  console.warn = (line: unknown) => void warned.push(String(line));
+  const down = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
+  const reports = warned.filter((line) => line.includes("[orbit:ai.transcribe.deepgram]"));
+  warned = [];
+  deepgram = () => Response.json({ results: {} });
+  const silence = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
+  const silent = warned.filter((line) => line.includes("deepgram"));
+  console.warn = warn;
+  globalThis.fetch = others;
+  delete process.env.DEEPGRAM_API_KEY;
+  check("Orbit's own transcription down: Whisper takes over, and one warning says why", down.req?.key === OPENAI_MANAGED && reports.length === 1 && reports[0]!.includes(`user=${U.freeNone}`), down.err ?? reports);
+  check("nothing said: Whisper is asked as well, and it is no fault", silence.req?.key === OPENAI_MANAGED && silent.length === 0, silence.err ?? silent);
+
   r = await lastSent(() => transcribeImagePages(U.freeNone, [{ mimeType: "image/jpeg", base64: "AAAA" }]));
   check("photo OCR with no key goes out on the managed key, not a key-missing page", r.req?.key === MANAGED, r.req?.key ?? r.err);
   r = await lastSent(() => transcribeImagePages(U.lifetimeNone, [{ mimeType: "image/jpeg", base64: "AAAA" }]));

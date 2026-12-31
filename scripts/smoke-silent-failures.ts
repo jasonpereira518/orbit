@@ -55,7 +55,7 @@ import { encrypt } from "../src/lib/crypto";
 import { signOAuthState } from "../src/lib/connectors/oauth";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import { OPENROUTER_STATE_COOKIE, encodeState } from "../src/lib/openrouter-oauth";
-import { noteParseSchema, transcribeAudioWithAI } from "../src/lib/ai";
+import { noteParseSchema } from "../src/lib/ai";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { assertDeliverable } from "../src/lib/net-guard";
 import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
@@ -404,29 +404,6 @@ run(async () => {
       call: async () => JSON.stringify([await getEvidenceSnippet(cited!.id, "email_events"), await getEvidenceSnippet(cited!.id, "interactions")]) === '[{"found":false},{"found":false}]' ? "removed" : "something else",
       words: "removed",
       quiet: true,
-    },
-    {
-      name: "dictating nothing",
-      broken: () => {
-        process.env.DEEPGRAM_API_KEY = "smoke";
-        return () => void delete process.env.DEEPGRAM_API_KEY;
-      },
-      service: (url) => (/deepgram/.test(url) ? Response.json({ results: {} }) : /openai/.test(url) ? Response.json({ text: "Hm" }) : null),
-      call: () => transcribeAudioWithAI(USER, { mimeType: "audio/webm", base64: "AAAA" }),
-      has: { text: "Hm" },
-      quiet: true,
-    },
-    {
-      name: "dictating when Orbit's own transcription breaks",
-      broken: () => {
-        process.env.DEEPGRAM_API_KEY = "smoke";
-        return () => void delete process.env.DEEPGRAM_API_KEY;
-      },
-      service: (url) => (/deepgram/.test(url) ? new Response("no", { status: 503 }) : /openai/.test(url) ? Response.json({ text: "Coffee with Ada" }) : null),
-      call: () => transcribeAudioWithAI(USER, { mimeType: "audio/webm", base64: "AAAA" }),
-      has: { text: "Coffee with Ada", engine: "whisper" },
-      place: "ai.transcribe.deepgram",
-      reportedOnly: true,
     },
     {
       name: "people found, and not matched to your network",
@@ -1472,7 +1449,7 @@ run(async () => {
   const typo = await quietly(() => assertDeliverable("https://nothing.invalid/hook"));
   t.check("a webhook address nobody answers for is said in words, not the resolver's", (typo.thrown as Error | undefined)?.message === "Host did not resolve", String(typo.thrown));
   const resolver = (typo.thrown as Error | undefined)?.cause as NodeJS.ErrnoException | undefined;
-  t.check("...with the resolver's behind them, which says whether the name is wrong or the resolver is", resolver?.syscall === "getaddrinfo", String(resolver));
+  t.check("...with the resolver's behind them, which says whether the name is wrong or the resolver is", resolver?.code === "ENOTFOUND", String(resolver));
 
   setErrorSaver(null);
   // The next smoke of a batch reads the same database.
