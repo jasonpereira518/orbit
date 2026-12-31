@@ -57,15 +57,18 @@ function looksOpening(text: string, i: number): boolean {
  * Where the quote that opens at `start` ends, or -1. Its own kind of mark may be inside it, in
  * pairs (`"Ada "the great" Lovelace"`) or alone (`'the users' notes'`): of two marks that could
  * both close it the later one does, since a few words too many are better than a name too few.
+ * In JSON a mark that is part of the value has a backslash before it.
  */
 function endOfQuote(text: string, start: number): number {
   const open = text[start];
   const close = CLOSES[open];
+  const isEscaped = (i: number) => text[i - 1] === "\\";
   let depth = 1;
   let end = -1;
   for (let i = start + 1; i < text.length; i++) {
     const char = text[i];
     if ((char !== open && char !== close) || isApostrophe(text, i)) continue;
+    if (isEscaped(i) && !isEscaped(start)) continue;
     const opens = open === close ? looksOpening(text, i) : char === open;
     if (end !== -1) {
       if (opens) return end;
@@ -82,7 +85,7 @@ function endOfQuote(text: string, start: number): number {
 /** `contacts_user_email_uidx` and `c.user_id`, but not `ada_lovelace_cv.pdf`. */
 const IDENTIFIER = /^[A-Za-z0-9_.]*_[A-Za-z0-9_]*$/;
 const PLAIN_NAME = /^[A-Za-z0-9_.]+$/;
-const NAMES_CODE = /\b(?:column|relation|constraint|table|index|property|reading|module|function)\s+$/i;
+const NAMES_CODE = /\b(?:column|relation|constraint|table|index|property|reading|evaluating|module|function)\s+$/i;
 
 /** Every quoted value as `“…”`. With `keepCode`, one that names a part of the code or the database stays. */
 function hideQuoted(text: string, keepCode: boolean): string {
@@ -114,33 +117,43 @@ function hideSqlText(sql: string): string {
 const JSON_EXCERPT = /Unexpected token [\s\S]{1,80}? is not valid JSON/g;
 /** `scrubText` knows ASCII addresses only, and leaves the "jos" of one that starts "josé". */
 const EMAIL = /[^\s"“”‘’`<>()[\],;:=/]{0,64}(?:\[email\]|(?:@|%40)(?:[\p{L}\p{N}-]{1,63}\.){1,8}\p{L}{2,})/gu;
-/** With a scheme, with a path, on a common ending, or where a network error names its host. */
+/** With a scheme, with a path, on a common ending, or where a network's or a certificate's error names its host. */
 const ADDRESS =
-  /(?:\b[a-z][a-z\d+.-]{1,20}:\/\/|\bwww\.)[^\s"“”<>]*[^\s"“”<>.,;:!?)]|\b(?:[\w-]{1,63}\.){1,8}(?:[a-z]{2,}\/[^\s"“”<>]*[^\s"“”<>.,;:!?)]|(?:com|org|net|edu|gov)\b)|(?<=\b(?:ENOTFOUND|EAI_AGAIN|address:) )[^\s,;)]+/gi;
+  /(?:\b[a-z][a-z\d+.-]{1,20}:\/\/|\bwww\.)[^\s"“”<>]*[^\s"“”<>.,;:!?)]|\b(?:[\w-]{1,63}\.){1,8}(?:[a-z]{2,}\/[^\s"“”<>]*[^\s"“”<>.,;:!?)]|(?:com|org|net|edu|gov)\b)|(?<=\b(?:(?:ENOTFOUND|EAI_AGAIN|address:|Host:) |DNS:))[^\s,;)]+/gi;
 /** Longer than any id of Orbit's or a provider's that is worth reading. */
 const LONG_RUN = /[\w~-]{40,}/g;
-/** Seven digits or more, however they are grouped. An id and a date, which also look so, stay. */
+/** Seven digits or more, however they are grouped, with an extension. An id and a date, which also look so, stay. */
 const NUMBER =
-  /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![\w.])(?:\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[\d:.]*Z?)?(?![\d-])|([+(]{0,2}\d(?:[\s()./\u2010-\u2015-]{0,3}\d){6,})(?!\w))/gi;
+  /[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![\w.])(?:\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d[\d:.]*Z?)?(?![\d-])|([+(]{0,2}\d(?:[\s()./\u2010-\u2015-]{0,3}\d){6,}(?: ?(?:x|ext\.?) ?\d{1,6})?)(?!\w))/gi;
 
 /** What a person could be found by, in no quotes. `scrubText` leaves these to an error that helps. */
 function hideBare(text: string): string {
   return text
     .replace(EMAIL, "[email]")
     .replace(ADDRESS, (address) => {
-      const host = address.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").replace(/[/:?#][\s\S]*$/, "");
+      const host = address.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").replace(/\.?(?:[/:?#][\s\S]*)?$/, "");
       return API_HOST.test(host) ? address : "[address]";
     })
     .replace(LONG_RUN, (run) => (/\d/.test(run) && /[a-z]/.test(run) && /[A-Z]/.test(run) ? "[token]" : run))
     .replace(NUMBER, (whole, phone?: string) => (phone === undefined ? whole : "[number]"));
 }
 
-/** The start of a text, without the half of a word that the cut leaves: it could be half an address. */
-function shorten(text: string): string {
+/**
+ * The start of a text, without the half of a word that the cut leaves: it could be half an address.
+ * What follows the first quote goes too. The quote may end past the cut, as may the JSON around it,
+ * and a mark inside it (`6'2" tall`) would pass for its end. A failed query keeps its quotes: they
+ * hold names from the schema, and `redactQueryParams` finds its values.
+ */
+function shorten(text: string, keepQuery = false): string {
   if (text.length <= READ_MAX) return text;
-  const start = text.slice(0, READ_MAX);
+  let start = text.slice(0, READ_MAX);
   const lastGap = Math.max(start.lastIndexOf(" "), start.lastIndexOf("\n"));
-  return lastGap > 0 ? start.slice(0, lastGap) : start;
+  if (lastGap > 0) start = start.slice(0, lastGap);
+  const query = keepQuery ? start.indexOf(FAILED_QUERY) : -1;
+  for (let i = 0; i < start.length && i !== query; i++) {
+    if (opensQuote(start, i)) return start.slice(0, i) + HIDDEN;
+  }
+  return start;
 }
 
 /** On one line. The database takes no NUL, and no half of an emoji. */
@@ -148,35 +161,46 @@ const oneLine = (text: string) => text.replace(/[\s\p{Cc}]+/gu, " ").trim();
 const cut = (text: string, max: number) => text.slice(0, max).toWellFormed();
 
 function cleanMessage(message: string): string {
-  const text = scrubText(shorten(message));
+  const text = scrubText(shorten(message, true));
   const at = text.indexOf(FAILED_QUERY);
   const own = hideQuoted((at === -1 ? text : text.slice(0, at)).replace(JSON_EXCERPT, `Unexpected token ${HIDDEN} is not valid JSON`), true);
   if (at === -1) return oneLine(hideBare(own));
-  const sql = oneLine(hideBare(hideSqlText(text.slice(at + FAILED_QUERY.length).split("\nparams: ")[0])));
+  const sql = oneLine(hideBare(hideSqlText(text.slice(at + FAILED_QUERY.length).split(/(?:\n|\\n)params: /)[0])));
   return oneLine(`${hideBare(own)} ${FAILED_QUERY}${sql.length > SQL_MAX ? `${sql.slice(0, SQL_MAX)}…` : sql}`);
 }
 
 const SHORT_CODE = /^[\w.-]{1,40}$/;
+const shortCode = (value: unknown) => (typeof value === "string" && SHORT_CODE.test(value) ? value : undefined);
 
 /** `AggregateError (code ECONNREFUSED)`: the only two fields worth having, when they are what they should be. */
 function withFacts(name: string, thrown: object): string {
   const facts = ["code", "status"].flatMap((field) => {
     const value: unknown = Reflect.get(thrown, field);
-    return typeof value === "number" || (typeof value === "string" && SHORT_CODE.test(value)) ? [`${field} ${value}`] : [];
+    const fact = typeof value === "number" ? value : shortCode(value);
+    return fact === undefined ? [] : [`${field} ${fact}`];
   });
   return facts.length ? `${name} (${facts.join(", ")})` : name;
 }
 
 function describeLink(link: unknown): string {
   if (link instanceof Error) {
-    const name = SHORT_CODE.test(link.name) ? link.name : "Error";
-    const message = cleanMessage(String(link.message));
+    const name = shortCode(link.name) ?? "Error";
+    const message = typeof link.message === "string" ? cleanMessage(link.message) : "";
     return message ? `${name}: ${message}` : withFacts(name, link);
   }
   if (typeof link === "function" || (typeof link === "object" && link !== null)) {
-    return withFacts(Object.getPrototypeOf(link)?.constructor?.name || "Object", link);
+    return withFacts(shortCode(Object.getPrototypeOf(link)?.constructor?.name) ?? "Object", link);
   }
   return cleanMessage(String(link)) || typeof link;
+}
+
+/** What is thrown can be anything: a getter that throws, a proxy that was revoked. */
+function readable<T>(read: () => T, otherwise: T): T {
+  try {
+    return read();
+  } catch {
+    return otherwise;
+  }
 }
 
 /**
@@ -187,11 +211,11 @@ export function cleanCause(err: unknown): string {
   const links: unknown[] = [err];
   while (links.length <= MAX_CAUSES) {
     const last = links[links.length - 1];
-    const cause = last instanceof Error ? last.cause : undefined;
+    const cause = readable(() => (last instanceof Error ? last.cause : undefined), undefined);
     if (cause === undefined || cause === null || links.includes(cause)) break;
     links.push(cause);
   }
-  return cut(links.map(describeLink).join(" ← "), CAUSE_MAX);
+  return cut(links.map((link) => readable(() => describeLink(link), "Unreadable error")).join(" ← "), CAUSE_MAX);
 }
 
 /** The words a person read. They never quote a part of the code, so everything in quotes goes. */
@@ -200,15 +224,16 @@ export function plainWords(words: string): string {
   return cut(oneLine(hideBare(hideQuoted(message, false))), WORDS_MAX);
 }
 
+/** The first part takes a number that says what went wrong, and hands it back: `HTTP 502`, `code -32602`, `error #418`. */
 const IDS_AND_NUMBERS =
-  /\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
+  /(?<=\b(?:HTTP|[Ss]tatus(?: ?[Cc]ode)?|[Cc]ode)[ :=]{1,2}-?|\b[Ee]rror #)(\d+)(?![\w-])|\[number\]|[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}|(?<![A-Za-z\d])(?:[a-z]+_)+(?=[a-z]*[A-Z\d])[A-Za-z\d]{12,}|(?<![A-Za-z\d])[\dA-Fa-f]{8,}(?![A-Za-z\d])|\d+/g;
 
 /**
  * The same for every time one problem happens. `cause` comes from `cleanCause`. One that filled its
  * space was cut where the length of its ids and numbers put the end, so only its start counts.
  */
 export function problemKey(place: string, cause: string): string {
-  const shape = cause.slice(0, CAUSE_MAX).replace(IDS_AND_NUMBERS, "#");
+  const shape = cause.slice(0, CAUSE_MAX).replace(IDS_AND_NUMBERS, (_whole, said?: string) => said ?? "#");
   return createHash("sha256")
     .update(JSON.stringify([place, cause.length < CAUSE_MAX ? shape : shape.slice(0, KEY_MAX)]))
     .digest("hex")

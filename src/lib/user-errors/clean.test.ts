@@ -65,9 +65,16 @@ describe("cleanCause", () => {
       "Cannot read properties of undefined (reading 'fullName')",
       'violates unique constraint "contacts_user_email_uidx"',
       'null value in column "email" of relation "contacts" violates not-null constraint',
+      "undefined is not an object (evaluating 'e.contact.fullName')",
       "Set `GOOGLE_CLIENT_ID` first",
     ]) {
       assert.equal(cleanCause(new Error(message)), `Error: ${message}`);
+    }
+  });
+
+  it("hides the text inside a piece of code", () => {
+    for (const code of [`'find("Ada")'`, `"find('Ada')"`, `'people["Ada Lovelace"].id'`]) {
+      assert.equal(cleanCause(new Error(`null is not an object (evaluating ${code})`)), "Error: null is not an object (evaluating “…”)");
     }
   });
 
@@ -105,6 +112,37 @@ describe("cleanCause", () => {
     assert.equal(cleanCause(new Error(`Could not save "Ada`, { cause: new Error("socket closed") })), "Error: Could not save “…” ← Error: socket closed");
   });
 
+  it("hides a long text whose end is not read, whatever marks are in it", () => {
+    // An inch mark and a quote before a symbol both look like the end of the quote they are in.
+    const long = (inch: string, quoted: string) =>
+      `Ada is 6'2${inch} tall and Priya is leaving. A ${quoted} "Great" {offer} for Raman. ${"We talked about the roadmap. ".repeat(90)}`;
+    const note = long('"', '"$5M"');
+    const said = "Streamable HTTP error: Error POSTing to endpoint: ";
+    for (const [body, start] of [
+      [{ note }, "{"],
+      [{ people: [{ id: 1 }], note }, "{"],
+      [[note, "Ada"], "["],
+      [[{ id: 1 }, note], "[{"],
+    ] as const) {
+      const text = said + JSON.stringify(body);
+      assert.equal(cleanCause(new Error(text)), `Error: ${said}${start}“…”`);
+      assert.equal(plainWords(text), `${said}${start}“…”`);
+    }
+    for (const quoted of [`"${note}"`, `'${note}'`, `“${long("”", "“$5M”")}”`]) {
+      const text = `Could not save ${quoted} now`;
+      assert.equal(cleanCause(new Error(text)), "Error: Could not save “…”");
+      assert.equal(plainWords(text), "Could not save “…”");
+    }
+  });
+
+  it("hides a list from a provider, with escaped quotes in it", () => {
+    const body = JSON.stringify([`Ada is 6'2" tall, a "Great" hire, and Priya is leaving`, "Raman"]);
+    assert.equal(cleanCause(new Error(`Refused: ${body} at once`)), "Error: Refused: [“…”,“…”] at once");
+    const query = JSON.stringify(["Failed query: select 1\nparams: Ada"]);
+    assert.equal(cleanCause(new Error(query)), "Error: [“…” Failed query: select 1");
+    assert.equal(cleanCause(new Error(String.raw`Could not save \"Ada\" now`)), String.raw`Error: Could not save \“…” now`);
+  });
+
   it("hides the piece of the text that JSON.parse quotes", () => {
     for (const text of ["Ada Lovelace", '{"name": "Ada" Lovelace, "x": 1, "y": 2}', '["Priya", "Ada" "Raman"]']) {
       let thrown: unknown;
@@ -125,6 +163,8 @@ describe("cleanCause", () => {
       "+1 (415) 555-0134",
       "4155550134",
       "415.555.0134",
+      "415-555-0134x123",
+      "(415) 555-0134ext.123",
       "020 7946 0958",
       "https://www.linkedin.com/in/ada-lovelace",
       "https://ada-lovelace.example/notes/private?share=1",
@@ -139,6 +179,17 @@ describe("cleanCause", () => {
       assert.doesNotMatch(cause, /ada|jos|415|7946|icloud/i, personal);
     }
     assert.equal(cleanCause(new Error("getaddrinfo ENOTFOUND ada.example")), "Error: getaddrinfo ENOTFOUND [address]");
+  });
+
+  it("hides the hosts in a certificate's error, unless they are a service's", () => {
+    const refused = (host: string, names: string) =>
+      `Hostname/IP does not match certificate's altnames: Host: ${host}. is not in the cert's altnames: ${names}`;
+    assert.equal(
+      cleanCause(new Error(refused("adalovelace.dev", "DNS:*.priya.dev, DNS:raman.io"))),
+      `Error: ${refused("[address]", "DNS:[address], DNS:[address]").replace("].", "]")}`
+    );
+    const service = refused("api.notion.com", "DNS:api.stripe.com");
+    assert.equal(cleanCause(new Error(service)), `Error: ${service}`);
   });
 
   it("keeps ids, dates, statuses, versions and services", () => {
@@ -181,6 +232,33 @@ describe("cleanCause", () => {
   it("names an error that has no message, with its code", () => {
     assert.equal(cleanCause(new RangeError("")), "RangeError");
     assert.equal(cleanCause(Object.assign(new AggregateError([]), { code: "ECONNREFUSED" })), "AggregateError (code ECONNREFUSED)");
+  });
+
+  it("never throws, whatever was thrown", () => {
+    const failing = () => {
+      throw new Error(NOTE);
+    };
+    const revoked = Proxy.revocable({}, {});
+    revoked.revoke();
+    const withField = (field: string, descriptor: PropertyDescriptor) => Object.defineProperty(new Error("one"), field, descriptor);
+    for (const [thrown, cause] of [
+      [withField("name", { value: Symbol("Ada") }), "Error: one"],
+      [withField("name", { value: undefined }), "Error: one"],
+      [withField("name", { value: "Ada Lovelace" }), "Error: one"],
+      [withField("message", { value: undefined }), "Error"],
+      [withField("message", { value: { toString: failing } }), "Error"],
+      [withField("name", { get: failing }), "Unreadable error"],
+      [withField("message", { get: failing }), "Unreadable error"],
+      [withField("cause", { get: failing }), "Error: one"],
+      [{ get code() { return failing(); } }, "Unreadable error"],
+      [{ constructor: { name: Symbol("Ada") } }, "Object"],
+      [{ constructor: { name: "Ada Lovelace" } }, "Object"],
+      [revoked.proxy, "Unreadable error"],
+      [new Error("one", { cause: revoked.proxy }), "Error: one ← Unreadable error"],
+      [Symbol("one"), "Symbol(one)"],
+    ] as const) {
+      assert.equal(cleanCause(thrown), cause);
+    }
   });
 
   it("stores nothing the database refuses", () => {
@@ -275,6 +353,24 @@ describe("problemKey", () => {
     assert.notEqual(key(one), key("Error: Event not found"));
     assert.notEqual(key('constraint "contacts_user_email_uidx"'), key('constraint "contacts_user_phone_uidx"'));
     assert.notEqual(problemKey("a", "b c"), problemKey("a b", "c"));
+  });
+
+  it("differs for another status or code, and for no other number", () => {
+    for (const said of ["HTTP 401", "status 401", "status: 401", "status code 401", "statusCode=401", "code 401", "code -401", "React error #401"]) {
+      const cause = `Error: Stopped with ${said} after 3 tries`;
+      assert.notEqual(key(cause), key(cause.replace("401", "500")), said);
+      assert.equal(key(cause), key(cause.replace("3 tries", "12 tries")), said);
+    }
+    assert.notEqual(key("Object (code 5)"), key("Object (code 7)"));
+    for (const [a, b] of [
+      ["Took 401 ms", "Took 500 ms"],
+      ["Postcode 27514", "Postcode 27599"],
+      ["error on line 12", "error on line 31"],
+      ["code 1f0c9a3e-5b7d-4c21-9e8f-0a1b2c3d4e5f", "code 24d5e6f7-1a2b-4c3d-8e9f-a0b1c2d3e4f5"],
+      ["status 2026-12-30", "status 2026-12-31"],
+    ]) {
+      assert.equal(key(a), key(b), a);
+    }
   });
 
   it("takes the place as it is", () => {

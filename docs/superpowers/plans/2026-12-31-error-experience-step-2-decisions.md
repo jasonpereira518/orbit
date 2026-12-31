@@ -15,6 +15,8 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - **Column and table names in a failed query stay**, though they stand in double quotes. Without them its first 120 characters say nothing.
 - **A quoted word with an underscore stays, unless it looks like a file name.** `"contacts_user_email_uidx"` stays and `"ada_lovelace_cv.pdf"` goes.
 - **Words people were shown lose every quoted value**, with no exceptions.
+- **A message over 2,000 characters loses everything after its first quote**, because the end of that quote may not have been read. Only a failed query keeps its quoted names.
+- **Two problems at one place are two when their status or code differs.** The key keeps a number right after `HTTP`, `status`, `code` or `error #`, so a 401 and a 500 are apart, and React's #418 and #31. Every other number is left out.
 - **A name that is not in quotes can't be recognised.** That is why the messages below were changed at the source.
 
 ## Messages that no longer hold a person's content
@@ -26,7 +28,7 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - `src/lib/companies.ts`: the company's name.
 - `src/lib/connectors/google-calendar.ts`: Google's reply.
 - `src/lib/connectors/google-contacts.ts`: Google's reply.
-- `src/lib/connectors/granola.ts`: Granola's reply. The name of the tool stays.
+- `src/lib/connectors/granola.ts`: Granola's reply, also in the errors of the MCP library. The name of the tool or the code stays.
 - `src/lib/connectors/microsoft-calendar.ts`: Microsoft's reply.
 - `src/lib/connectors/microsoft-contacts.ts`: Microsoft's reply.
 - `src/lib/connectors/notion.ts`: Notion's sentence.

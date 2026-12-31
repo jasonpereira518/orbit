@@ -25,6 +25,7 @@ import {
 } from "@modelcontextprotocol/sdk/client/auth.js";
 import { InvalidClientError, InvalidGrantError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type { OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
+import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { getDb } from "@/db";
 import { captureJobs, contacts, interactions, noteBatches, type ConnectorSyncCursor } from "@/db/schema";
 import {
@@ -167,6 +168,8 @@ async function withGranola<T>(accessToken: string, fn: (call: CallTool) => Promi
     });
   } catch (err) {
     if (err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403)) throw new GranolaReauthError();
+    // Their message is what Granola answered, which can name a meeting.
+    if (err instanceof StreamableHTTPError || err instanceof McpError) throw new Error(`Granola call failed (code ${err.code})`);
     throw err;
   } finally {
     await client.close().catch(() => {});
