@@ -79,8 +79,8 @@ export type TestPanel = {
   loadSession(): Promise<void>;
   /** The next answer on this route waits until the returned function runs. */
   hold(route: string): () => Promise<void>;
-  /** `query` is what followed the "?", as it was sent. */
-  requests: { route: string; query: string; body: unknown }[];
+  /** `query` is what followed the "?", as it was sent, and `by` whoever was signed in then. */
+  requests: { route: string; query: string; body: unknown; by: string | null }[];
   browser: ReturnType<typeof createFakeBrowser>;
 };
 
@@ -154,7 +154,7 @@ export async function mountPanel({
     const [path, query = ""] = url.split("/api/extension")[1].split("?");
     const route = `${init.method} ${path}`;
     const body: unknown = init.body ? JSON.parse(String(init.body)) : undefined;
-    requests.push({ route, query, body });
+    requests.push({ route, query, body, by: session.userId });
     if (!api[route]) unanswered.push(route);
     const wait = held.get(route);
     held.delete(route);
@@ -448,6 +448,31 @@ export const SERVER: TestApi = {
     reminderId: null,
   }),
 };
+
+const answersWith = (status: number, code: string, message: string) => (): never => {
+  throw new ApiError(status, code, message);
+};
+/** An Orbit that can be reached and doesn't do what it was asked, and what the panel says of it. */
+export const FAILURES = [
+  {
+    does: "refuses the sign-in",
+    answer: answersWith(401, "unauthorized", "This Orbit account is suspended."),
+    says: "Orbit didn't accept your sign-in",
+    words: "Orbit answered: “This Orbit account is suspended.”",
+  },
+  {
+    does: "has a problem",
+    answer: answersWith(500, "server_error", "Something broke at Orbit."),
+    says: "Orbit couldn't check this page",
+    words: "Something broke at Orbit.",
+  },
+  {
+    does: "is asked too often",
+    answer: answersWith(429, "rate_limited", "Too many requests just now."),
+    says: "Orbit couldn't check this page",
+    words: "Too many requests just now.",
+  },
+];
 
 /** Beside Amara, half way through a note about her. */
 export async function typing(): Promise<TestPanel> {

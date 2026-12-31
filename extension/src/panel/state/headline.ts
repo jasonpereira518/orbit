@@ -11,6 +11,10 @@ import type { Route } from "./route";
 export const SIGN_IN = "Sign in to use Orbit here";
 /** Someone is signed in, and the server turned them away. */
 export const REFUSED = "Orbit didn't accept your sign-in";
+/** No network, no answer, or no pass from Clerk to ask with: the panel can't tell which. */
+export const UNREACHED = "Orbit can't be reached";
+/** It answered, but not about this page. */
+export const UNCHECKED = "Orbit couldn't check this page";
 
 /** Pages someone goes on to there are read too, with no new click. */
 export const WHEN_IT_READS = "Orbit reads a site once you click the icon there, or switch it on in Settings.";
@@ -61,7 +65,7 @@ export function headlineFor({
     case "signed-out":
       return SIGN_IN;
     case "error":
-      return offline ? "You're offline" : "Orbit couldn't check this page";
+      return offline ? UNREACHED : UNCHECKED;
   }
 }
 

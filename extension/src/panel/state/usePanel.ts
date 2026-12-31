@@ -105,6 +105,8 @@ const ME_TTL_MS = 5 * 60_000;
 /** How long the session may take to load before the panel says Orbit can't be reached. */
 const SESSION_WAIT_MS = 5000;
 
+const CANT_REACH = "Orbit can't be reached. Check your connection, then try again.";
+
 export function usePanel() {
   const session = useSession();
   const { isLoaded, userId } = session;
@@ -114,18 +116,21 @@ export function usePanel() {
   const dirtyRef = useRef(false);
   /** The same, for what has to be drawn differently meanwhile. */
   const [unsaved, setUnsaved] = useState(false);
-  // The session changed while something was typed, so the read it calls for is still to come.
+  // The session changed while something was typed, or a read failed, so there is one still to come.
   const readOwedRef = useRef(false);
   // The page on screen; null while the next one is being read. An answer about
   // any other page has come too late to show.
   const shownRef = useRef<PageContext | null>(null);
   // The last page Orbit actually resolved, kept independent of `state` so a
-  // failed re-resolve of that *same* page can fall back to it (the "Offline —
-  // showing what Orbit had" promise) without ever showing it under a
-  // *different* page's identity zone.
+  // failed re-resolve of that *same* page can fall back to it (the "showing
+  // what it had" promise) without ever showing it under a *different* page's
+  // identity zone.
   const lastResolvedRef = useRef<Known | null>(null);
   // Counts `refresh`es, so that only the answer to the latest one is shown.
   const askedRef = useRef(0);
+  // The phase now: a `refresh` can be asked for by a save that began in another one.
+  const phaseRef = useRef(state.phase);
+  phaseRef.current = state.phase;
 
   // Clerk hands back a new getToken identity on every render. Closing over it
   // directly made `api` -> `run` -> the mount effect all unstable, so the effect
@@ -225,6 +230,55 @@ export function usePanel() {
       }
     },
     [loadStarters]
+  );
+
+  /**
+   * Read the page with a model in parallel with resolution. Nothing waits on it: the record is
+   * already complete and submittable from the adapter's fields, and these only fill the gaps. On
+   * a page about no one there is no record to fill, so what is on it goes nowhere.
+   */
+  const parse = useCallback(
+    (page: PageContext, signal?: AbortSignal) => {
+      if (!page.text.blob || !isPersonPage(page)) return;
+      setState((s) => ({ ...s, parsing: true }));
+      void api
+        .parseProfile(page, signal)
+        .then((parsed) => {
+          if (signal?.aborted) return;
+          setState((s) => ({ ...s, parsed, parsing: false }));
+        })
+        .catch(() => setState((s) => ({ ...s, parsing: false })));
+    },
+    [api]
+  );
+
+  /**
+   * Where a read that failed ends. Something typed keeps the screen it is on, whatever went
+   * wrong (see `stale` in App), and the page is read again once it is let go of.
+   */
+  const fail = useCallback(
+    (error: unknown) => {
+      const { code, message } = error as ApiError;
+      const offline = code === "offline";
+      const refused = code === "unauthorized";
+      const typed = dirtyRef.current;
+      if (refused) forgetAccount();
+      if (typed && !offline) readOwedRef.current = true;
+      const meAccount = sessionRef.current.userId;
+      setState((s) => ({
+        ...s,
+        phase: refused && !typed ? "signed-out" : "error",
+        error: offline ? CANT_REACH : message,
+        errorCode: code ?? "server_error",
+        // As `loadMe` has it, so that Settings says the same.
+        ...(refused ? { me: null, meAccount, refusal: message } : {}),
+        resolving: false,
+        // Otherwise untouched: either it's the same page's last-known
+        // data (kept by `run`) or it was already cleared for a new page.
+        resolved: refused && !typed ? null : s.resolved,
+      }));
+    },
+    [forgetAccount]
   );
 
   const run = useCallback(async () => {
@@ -330,20 +384,7 @@ export function usePanel() {
       void api.syncAvatars(read.linkedinAvatars).catch(() => undefined);
     }
 
-    // Read the page with a model in parallel with resolution. Nothing waits on
-    // it: the record is already complete and submittable from the adapter's
-    // fields, and these only fill the gaps. On a page about no one there is no
-    // record to fill, so what is on it goes nowhere.
-    if (page.text.blob && isPersonPage(page)) {
-      setState((s) => ({ ...s, parsing: true }));
-      void api
-        .parseProfile(page, controller.signal)
-        .then((parsed) => {
-          if (controller.signal.aborted) return;
-          setState((s) => ({ ...s, parsed, parsing: false }));
-        })
-        .catch(() => setState((s) => ({ ...s, parsing: false })));
-    }
+    parse(page, controller.signal);
 
     try {
       const [me, answer] = await Promise.all([
@@ -360,26 +401,9 @@ export function usePanel() {
       setState((s) => ({ ...s, phase: "ready", resolved, resolving: false }));
       suggest(page, resolved, me);
     } catch (error) {
-      if (controller.signal.aborted) return;
-      const apiError = error as ApiError;
-      const offline = apiError.code === "offline";
-      const refused = apiError.code === "unauthorized";
-      if (refused) forgetAccount();
-      setState((s) => ({
-        ...s,
-        phase: refused ? "signed-out" : "error",
-        error: offline
-          ? "You're offline. Orbit will catch up when you're back."
-          : apiError.message,
-        errorCode: apiError.code ?? "server_error",
-        refusal: refused ? apiError.message : s.refusal,
-        resolving: false,
-        // Otherwise untouched: either it's the same page's last-known
-        // data (kept above) or it was already cleared for a new page.
-        resolved: refused ? null : s.resolved,
-      }));
+      if (!controller.signal.aborted) fail(error);
     }
-  }, [api, forgetAccount, loadMe, suggest, isLoaded, userId]);
+  }, [api, fail, loadMe, parse, suggest, isLoaded, userId]);
 
   useEffect(() => {
     // A session that ends mid-sentence changes nothing on screen until the text
@@ -534,9 +558,13 @@ export function usePanel() {
    * Re-run resolve after a write, so the panel reflects the new state. `quiet` (after a save)
    * keeps the body on screen, dimmed, rather than dropping it to skeletons. While something is
    * typed, or when asked for `inPlace`, the body stays exactly as it is: skeletons would take
-   * the text, or the message just shown there, with them.
+   * the text, or the message just shown there, with them. If it fails, that is only said where
+   * the read before it failed too: otherwise what is on screen still holds.
    */
   const refresh = useCallback(async (options?: { quiet?: boolean; inPlace?: boolean }) => {
+    // Something typed keeps one account's page here after another has signed in, and the page is
+    // nothing to that one.
+    if (state.account !== sessionRef.current.userId) return;
     const page = shownRef.current;
     const key = state.page && pageKey(state.page);
     // A write can finish after the panel has moved on: nothing here to update.
@@ -550,8 +578,11 @@ export function usePanel() {
     const flag = options?.quiet ? "settling" : dirtyRef.current || options?.inPlace ? null : "resolving";
     const done = flag ? { [flag]: false } : {};
     if (flag) setState((s) => ({ ...s, [flag]: true }));
-    // After a read that failed, who is signed in may be missing too.
-    const me = state.phase === "error" ? loadMe(abortRef.current?.signal).catch(() => null) : null;
+    // After a read that failed, who is signed in may be missing too, and what AI read on the page.
+    const signal = abortRef.current?.signal;
+    const failed = phaseRef.current === "error";
+    const me = failed ? loadMe(signal).catch(() => null) : null;
+    if (failed) parse(page, signal);
     const asked = ++askedRef.current;
     const account = sessionRef.current.userId;
     /** The page has changed since, or who is signed in: what Orbit tells one is nothing to the next. */
@@ -572,14 +603,17 @@ export function usePanel() {
         return setState((s) => ({ ...s, ...answered, changedInOrbit: Boolean(last) }));
       }
       lastResolvedRef.current = { key, resolved };
+      readOwedRef.current = false; // this was it
       setState((s) => ({ ...s, ...answered, resolved, changedInOrbit: false, added: typed ? s.added : null }));
       // The read that failed took the suggestions off the screen.
       const who = await me;
       if (who && !over()) suggest(page, resolved, who);
-    } catch {
-      if (!over()) setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
+    } catch (error) {
+      if (over()) return;
+      setState((s) => ({ ...s, ...done, resolved: known() ?? s.resolved }));
+      if (phaseRef.current === "error") fail(error);
     }
-  }, [api, loadMe, suggest, state.page, state.phase]);
+  }, [api, fail, loadMe, parse, suggest, state.account, state.page]);
 
   /** "Try again", or "I've signed in": read the page again, once there is someone to read it for. */
   const reload = useCallback(async () => {
@@ -587,13 +621,15 @@ export function usePanel() {
     const failed = state.phase === "error";
     // What is typed, or what Orbit had, is on screen, and stays there until it has answered.
     if (dirtyRef.current || (failed && state.resolved)) {
-      await Promise.all([failed || askMe(), refresh({ inPlace: true })]); // after an error `refresh` asks both
+      // After an error `refresh` asks both, unless this is another account's page: then neither.
+      const both = failed && state.account === userId;
+      await Promise.all([both || askMe(), refresh({ inPlace: true })]);
       return;
     }
     // Clerk gives up for good when it can't load. Only opening the panel afresh asks again.
     if (!isLoaded) return window.location.reload();
     return run();
-  }, [lookAgain, askMe, refresh, run, isLoaded, userId, state.phase, state.resolved]);
+  }, [lookAgain, askMe, refresh, run, isLoaded, userId, state.account, state.phase, state.resolved]);
 
   /**
    * A view says whether it holds something typed and unsaved. Letting go of it
@@ -609,6 +645,8 @@ export function usePanel() {
       if (!letGo) return;
       const readOwed = readOwedRef.current;
       readOwedRef.current = false;
+      // What went wrong was said beside the text. That read is about to be made again.
+      if (readOwed) setState((s) => (s.phase === "error" ? { ...s, phase: "loading", resolving: true } : s));
       void follow(readOwed);
     },
     [follow, state.page]
@@ -692,7 +730,7 @@ export function usePanel() {
       ? {
           ...theirs,
           phase: "error",
-          error: "Orbit can't be reached. Check your connection, then try again.",
+          error: CANT_REACH,
           errorCode: "unreachable",
           resolving: false,
         }

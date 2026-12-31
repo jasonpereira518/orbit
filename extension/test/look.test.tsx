@@ -208,7 +208,7 @@ it.each<[string, TestTab, TestApi, string]>([
     "Your connections",
   ],
   ["the feed", pageAt("https://www.linkedin.com/feed/", { site: "linkedin" }), SERVER, "Who do you know here?"],
-  ["no connection", AMARA, { ...SERVER, "POST /resolve": fails }, "You're offline"],
+  ["no connection", AMARA, { ...SERVER, "POST /resolve": fails }, "Orbit can't be reached"],
 ])("beside %s there is one headline", async (_, tab, api, headline) => {
   await mountPanel({ tab, api });
   expect(headlines()).toEqual([headline]);
@@ -309,7 +309,7 @@ it("so they do offline, for the account they belong to", async () => {
   const p = await mountPanel({ tab: AMARA, api });
   api["POST /resolve"] = fails;
   await p.clickIcon();
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expectOnFile();
 });
 
@@ -419,7 +419,7 @@ it("not saved, offline and update are strips in that order, above a headline sti
   await p.moveTo(BEN);
   const order = [
     "Another page is waiting — this isn't saved yet",
-    "Offline — showing what Orbit had",
+    "Orbit can't be reached — showing what it had",
     "A newer Orbit extension is ready. Save or discard what you typed first.",
     "You haven't spoken with Amara yet",
   ].map((line) => p.text().indexOf(line));

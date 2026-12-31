@@ -94,6 +94,7 @@ async function clearInstallPending(): Promise<void> {
 /** With no network Clerk goes on trying for minutes, longer than anyone waits for an answer. */
 const TOKEN_WAIT_MS = 10_000;
 
+/** The code says "offline", but it can also be Clerk that refuses, or a server that never answers. */
 const unreachable = () => new ApiError(0, "offline", "Orbit is unreachable.");
 
 /** A call that can't get its token has not reached Orbit, and Clerk's own words for that are for developers. */

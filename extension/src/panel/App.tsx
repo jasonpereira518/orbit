@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { WifiOff } from "lucide-react";
+import { CloudOff } from "lucide-react";
 import type { ContactSnapshot, MatchCandidate, PageContext } from "@contract";
 import { browser } from "@/lib/browser";
 import { cn } from "@/lib/cn";
@@ -24,7 +24,7 @@ import { LogConnectionsView } from "./views/LogConnectionsView";
 import { KnownContactView } from "./views/KnownContactView";
 import { ScanPageView } from "./views/ScanPageView";
 import { SettingsView } from "./views/SettingsView";
-import { headlineFor, REFUSED, WHEN_IT_READS } from "./state/headline";
+import { headlineFor, REFUSED, UNCHECKED, UNREACHED, WHEN_IT_READS } from "./state/headline";
 import { emptyScope, pageKey, scopeFor, type PageScope } from "./state/page-scope";
 import { deriveRoute, type PageKind, type RouteInput } from "./state/route";
 import { isOutdated } from "./state/update-status";
@@ -162,11 +162,12 @@ export function App() {
   const contact = answered && justDone ? { ...answered, isFollowUpOverdue: false } : answered;
   // The seal is for someone in Orbit: an answer that names no one opens it again.
   if (sealed && state.resolved && !contact && !state.settling && !state.resolving) decide({ sealed: false });
-  // Offline with prior data for *this same page* (usePanel only keeps
+  // Out of reach with prior data for *this same page* (usePanel only keeps
   // `resolved` set in that case — see its own comment) means there's a real
-  // record to show, stale, instead of a dead end.
+  // record to show, stale, instead of a dead end. So does something typed on
+  // that record's screen, whatever went wrong: any other screen would lose it.
   const offlineError = state.phase === "error" && state.errorCode === "offline";
-  const staleOffline = offlineError && Boolean(state.resolved);
+  const stale = state.phase === "error" && Boolean(state.resolved) && (offlineError || unsaved);
 
   let pageKind: PageKind = null;
   if (state.page?.roster) pageKind = "roster";
@@ -185,7 +186,7 @@ export function App() {
     hasContact: Boolean(contact),
     candidateCount: state.resolved?.candidates.length ?? 0,
     forceCreate,
-    staleOffline,
+    stale,
   };
   const route = deriveRoute(input);
 
@@ -261,15 +262,19 @@ export function App() {
     }
 
     // A genuine failure with nothing to fall back on — the true-failure
-    // Notice. Offline-with-stale-data is another route: the last-known
-    // KnownContactView/CaptureView/AmbiguousView below.
+    // Notice. A stale record is another route: the last-known
+    // KnownContactView/CaptureView/AmbiguousView below, or Home above.
     if (route.name === "error") {
       return (
         <Notice
           body={
-            offlineError
-              ? `Orbit will ${pageName ? `look up ${pageName}` : "catch up"} when you're back.`
-              : [pageName && `${pageName} wasn't looked up.`, state.error].filter(Boolean).join(" ")
+            [
+              pageName && `${pageName} wasn't looked up.`,
+              // The headline has said the rest.
+              offlineError ? "Check your connection, then try again." : state.error,
+            ]
+              .filter(Boolean)
+              .join(" ")
           }
           action={tryAgain}
         />
@@ -368,7 +373,7 @@ export function App() {
             : null
         }
         sealed={sealed}
-        stale={staleOffline}
+        stale={stale}
         onSettings={settingsOpen ? closeSettings : () => setSettingsOpen(true)}
         settingsRef={gearRef}
       />
@@ -419,10 +424,16 @@ export function App() {
             </button>
           </Strip>
         ) : null}
-        {staleOffline && !othersText ? (
+        {stale && !othersText ? (
           <Strip>
-            <WifiOff size={11} className="shrink-0" />
-            <span className="min-w-0 flex-1">Offline — showing what Orbit had</span>
+            {offlineError ? <CloudOff size={11} className="shrink-0" /> : null}
+            <span className="min-w-0 flex-1">
+              {offlineError
+                ? `${UNREACHED} — showing what it had`
+                : state.errorCode === "unauthorized"
+                  ? `${REFUSED}. Orbit answered: “${state.error}”`
+                  : `${UNCHECKED}. ${state.error}`}
+            </span>
             <button
               onClick={retry}
               disabled={retrying}

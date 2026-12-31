@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { expect, it, onTestFinished, vi } from "vitest";
-import type { ConversationStarter, MeResponse, PageContext, ResolveResponse } from "@contract";
+import type { ConversationStarter, MeResponse, PageContext, ParseResponse, ResolveResponse } from "@contract";
 import { ApiError } from "@/lib/api";
 import type { ExtractorBundle } from "@/lib/browser";
 import { APP_URL } from "@/lib/env";
@@ -9,6 +9,7 @@ import {
   AMARA,
   AMARA_ID,
   BEN,
+  FAILURES,
   mountPanel,
   NEWS,
   ONLY_OTHERS_TEXT,
@@ -314,8 +315,9 @@ it("names being offline by its code", async () => {
   const p = await mount({}, api);
   api["POST /resolve"] = offline;
   await p.moveTo(BEN);
-  expect(p.text()).toContain("You're offline");
-  expect(p.text()).not.toContain("Offline — showing"); // it had nothing on Ben
+  expect(p.text()).toContain("Orbit can't be reached");
+  expect(p.text()).toContain("Ben Adeyemi wasn't looked up. Check your connection, then try again.");
+  expect(p.text()).not.toContain("showing what it had"); // it had nothing on Ben
 });
 
 it("offline, coming back to someone from a tab it can't read still shows what Orbit had", async () => {
@@ -324,7 +326,7 @@ it("offline, coming back to someone from a tab it can't read still shows what Or
   api["POST /resolve"] = offline;
   await p.moveTo(UNCLICKED);
   await p.moveTo(AMARA);
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expect(p.text()).toContain("Amara rebuilds billing systems.");
 });
 
@@ -339,7 +341,7 @@ it.each([
   const answer = p.hold("POST /resolve");
   await p.moveTo(BEN);
   expect(p.text()).toContain("Ben Adeyemi");
-  expect(p.text()).not.toMatch(/offline|couldn't check|wasn't looked up|when you're back|Try again/);
+  expect(p.text()).not.toMatch(/can't be reached|couldn't check|wasn't looked up|Check your connection|Try again/);
   await answer();
   expect(p.text()).toContain("Ben runs a data team.");
 });
@@ -353,10 +355,10 @@ it("trying again leaves what Orbit had on screen until it answers", async () => 
   const answer = p.hold("POST /resolve");
   await p.click("Try again");
   expect(p.button("Trying again…").disabled).toBe(true);
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expect(p.text()).toContain("Amara rebuilds billing systems.");
   await answer();
-  expect(p.text()).not.toMatch(/Offline|Try/);
+  expect(p.text()).not.toMatch(/can't be reached|Try/);
   expect(p.text()).toContain("Amara rebuilds billing systems.");
 });
 
@@ -378,13 +380,108 @@ it.each([
   expect(p.text()).toContain(starter);
 });
 
+/** Beside Amara, or `tab`, which Orbit answered about once and can no longer be reached for. */
+const unreached = async (api: TestApi, tab: Partial<TestTab> = {}) => {
+  const p = await mount(tab, api);
+  Object.assign(api, { "POST /resolve": offline, "POST /parse": offline });
+  await p.clickIcon();
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
+  return p;
+};
+
+it.each(FAILURES)("trying again ends on what Orbit answers, when it $does", async ({ answer, says, words }) => {
+  const api = { ...SERVER };
+  const p = await unreached(api);
+  api["POST /resolve"] = answer;
+  for (let press = 0; press < 2; press++) {
+    await p.click("Try again");
+    expect(p.text()).toContain(says);
+    expect(p.text()).toContain(words);
+    expect(p.text()).not.toMatch(/can't be reached|showing what it had|rebuilds billing/);
+  }
+  api["POST /resolve"] = SERVER["POST /resolve"];
+  await p.click("Try again");
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toMatch(/Try again|didn't accept|couldn't check/);
+});
+
+it("and on the last of them, when it fails in another way each time", async () => {
+  const [refuses, breaks] = FAILURES;
+  const api = { ...SERVER };
+  const p = await unreached(api);
+  api["POST /resolve"] = breaks.answer;
+  await p.click("Try again");
+  expect(p.text()).toContain(breaks.words);
+  api["POST /resolve"] = offline;
+  await p.click("Try again");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
+  expect(p.text()).toContain("Amara rebuilds billing systems.");
+  expect(p.text()).not.toMatch(/couldn't check|Something broke/);
+  api["POST /resolve"] = breaks.answer;
+  await p.click("Try again");
+  api["POST /resolve"] = refuses.answer;
+  await p.click("Try again");
+  expect(p.text()).toContain(refuses.words);
+  expect(p.text()).not.toMatch(/couldn't check|Something broke|rebuilds billing/);
+  // Refused, they are nobody's to show any more, whatever comes after.
+  api["POST /resolve"] = offline;
+  await p.click("Try again");
+  expect(p.text()).toContain("Orbit can't be reached");
+  expect(p.text()).not.toMatch(/showing what it had|rebuilds billing/);
+});
+
+/** What AI reads in the text of a page about Amara. */
+const READ: ParseResponse = {
+  fullName: null,
+  title: "VP Engineering",
+  company: "Stripe",
+  location: null,
+  school: null,
+  email: null,
+  keyFacts: ["Runs the billing rebuild"],
+  sharedInterests: [],
+  lowConfidence: [],
+  degraded: false,
+};
+
+it("and has AI read someone new again, for the fields and facts that go with them, but not over one being typed", async () => {
+  const known = SERVER["POST /resolve"]({ page: AMARA.page }) as ResolveResponse;
+  const answers = {
+    "POST /resolve": () => ({ ...known, status: "none", contact: null }),
+    "POST /parse": () => READ,
+  };
+  const api = withAi({ ...answers, "POST /contacts": () => ({ contact: known.contact, created: true, warnings: [] }) });
+  const p = await unreached(api, { page: { ...AMARA.page!, text: TEXT } });
+  expect(p.text()).not.toMatch(/VP Engineering|Stripe/);
+  await p.click("Title");
+  await p.type("", "Head of Billing"); // the cursor is still in the field
+  Object.assign(api, answers);
+  await p.click("Try again");
+  expect(p.text()).toContain("Stripe");
+  expect(p.field("").value).toBe("Head of Billing");
+  await act(async () => p.field("").blur());
+  await p.click("Add Amara to your orbit");
+  expect(p.requests.find(({ route }) => route === "POST /contacts")?.body).toMatchObject({
+    fields: { title: "Head of Billing", company: "Stripe", keyFacts: ["Runs the billing rebuild"] },
+  });
+  expect(asked(p, "POST /parse")).toBe(3); // opening the panel, the click and this, but not the read after the save
+});
+
+it("but never sends what is on a page about no one", async () => {
+  const api = withAi({});
+  const p = await unreached(api, { ...NEWS, page: { ...NEWS.page!, text: TEXT } });
+  await p.click("Try again");
+  expect(asked(p, "POST /resolve")).toBe(3);
+  expect(sentText(p)).toEqual([]);
+});
+
 it("signing out leaves no one's record behind for the next account", async () => {
   const api = { ...SERVER };
   const p = await mount({}, api);
   await p.setSignedIn(false);
   api["POST /resolve"] = offline;
   await p.setSignedIn(true);
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
@@ -394,7 +491,7 @@ it("nor does going straight to another account", async () => {
   api["POST /resolve"] = offline;
   await p.signInAs("user-b");
   expect(asked(p, "GET /me")).toBe(2);
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
@@ -612,7 +709,7 @@ it("beside someone, opened with no connection, it says so and offers a fresh sta
   expect(p.text()).not.toContain(UNREACHABLE);
   await pass(6000);
   expect(p.text()).toContain(UNREACHABLE);
-  for (const wrong of ["signed in", "Sign in", "showing what Orbit had"]) expect(p.text()).not.toContain(wrong);
+  for (const wrong of ["signed in", "Sign in", "showing what it had"]) expect(p.text()).not.toContain(wrong);
 
   // Clerk doesn't try again by itself, so the panel has to start over.
   const startOver = vi.spyOn(window.location, "reload").mockImplementation(() => {});

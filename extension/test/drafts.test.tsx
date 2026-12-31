@@ -16,6 +16,7 @@ import {
   AMARA,
   AMARA_ID,
   BEN,
+  FAILURES,
   mountPanel,
   NEWS,
   ONLY_OTHERS_TEXT,
@@ -371,6 +372,30 @@ it('a suggestion is "Logged" once it is, and not when that failed', async () => 
   expect(asked(p, "POST /resolve")).toBe(2); // and they are read again
 });
 
+it("a suggestion pressed again while it is being logged is logged once, and can be pressed again if that failed", async () => {
+  const api = withStarter();
+  const save = api["POST /interactions"];
+  let fail = () => {};
+  api["POST /interactions"] = () => new Promise((_, reject) => (fail = () => reject(new TypeError("Failed to fetch"))));
+  const p = await mountPanel({ tab: AMARA, api });
+  const copied = vi.spyOn(navigator.clipboard, "writeText");
+  p.button("Copy & log").focus();
+  await p.click("Copy & log");
+  await p.click("Copy & log");
+  expect(asked(p, "POST /interactions")).toBe(1);
+  expect(copied).toHaveBeenCalledTimes(1);
+  // Said, not `disabled`, which would take the focus off it for good.
+  expect(p.button("Copy & log").getAttribute("aria-disabled")).toBe("true");
+  expect(p.button("Copy & log").disabled).toBe(false);
+  await act(async () => fail());
+  expect(document.activeElement).toBe(p.button("Copy & log"));
+  expect(p.button("Copy & log").getAttribute("aria-disabled")).toBe("false");
+  api["POST /interactions"] = save;
+  await p.click("Copy & log");
+  expect(asked(p, "POST /interactions")).toBe(2);
+  expect(p.text()).toContain("Logged");
+});
+
 it("nothing else on the screen clears a half-typed note", async () => {
   const p = await mountPanel({ tab: AMARA, api: withStarter() });
   await p.click("Note");
@@ -394,7 +419,7 @@ it("trying again after being offline keeps the note", async () => {
   api["POST /resolve"] = SERVER["POST /resolve"];
   await p.click("Try again");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
-  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).not.toContain("can't be reached");
 });
 
 it("and shows that it is trying", async () => {
@@ -410,7 +435,7 @@ it("and shows that it is trying", async () => {
   expect(p.button("Trying again…").disabled).toBe(true);
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
   await answer();
-  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).not.toContain("can't be reached");
   expect(p.text()).not.toContain("Trying again…");
 });
 
@@ -422,7 +447,7 @@ it("and offers another go when Orbit is still out of reach", async () => {
   await p.click("Note");
   await p.type(NOTE, "Owes me the RFC");
   await p.click("Try again");
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expect(p.button("Try again").disabled).toBe(false);
 });
 
@@ -435,7 +460,7 @@ it("nor does it go on saying offline once Orbit has answered that they were remo
   await p.type(NOTE, "Owes me the RFC");
   api["POST /resolve"] = beforeAdding()["POST /resolve"];
   await p.click("Try again");
-  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).not.toContain("can't be reached");
   expect(p.text()).toContain("Changed in Orbit — this isn't saved yet");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
 });
@@ -475,7 +500,7 @@ it("so does one that goes straight to another account, until the note is dealt w
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
   api["POST /resolve"] = offline;
   await p.click("Discard");
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain("Amara rebuilds billing systems.");
 });
 
@@ -499,7 +524,7 @@ it("nor that it is offline, when it was before", async () => {
   await p.setSignedIn(true);
   api["POST /resolve"] = SERVER["POST /resolve"];
   await p.click("Try again");
-  expect(p.text()).not.toContain("Offline");
+  expect(p.text()).not.toContain("can't be reached");
   expect(p.field(NOTE).value).toBe("Owes me the RFC");
 });
 
@@ -728,7 +753,7 @@ it("clicking the icon while they are looked up shows them too, even if Orbit is 
   await p.clickIcon();
   await answer();
   expect(p.text()).toContain(SUMMARY);
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expect(p.text()).not.toContain("to your orbit");
 });
 
@@ -770,7 +795,7 @@ it("a different person at the same address is looked up afresh", async () => {
   api["POST /resolve"] = offline;
   await p.moveTo(AMARA);
   await p.clickIcon();
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain("Ben");
 });
 
@@ -846,7 +871,7 @@ it("so is one whose name is only written another way", async () => {
   api["POST /resolve"] = offline;
   await p.moveTo(AMARA);
   await p.clickIcon();
-  expect(p.text()).toContain("Offline — showing what Orbit had");
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
   expect(p.text()).toContain(SUMMARY);
 });
 
@@ -882,7 +907,7 @@ it("a save that lands after signing out leaves no one behind for the next accoun
   expect(p.text()).toContain("Sign in to use Orbit here");
   api["POST /resolve"] = offline;
   await p.setSignedIn(true);
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain(SUMMARY);
   expect(named(p)).not.toContain(AMARA_ID);
 });
@@ -957,7 +982,7 @@ it("nor does an answer to the last account's Refresh, once the next one has disc
     p.browser.activeTab = activeTab;
     api["POST /resolve"] = offline;
     await act(async () => findTab());
-    expect(p.text()).toContain("You're offline");
+    expect(p.text()).toContain("wasn't looked up. Check your connection");
     expect(p.text()).not.toContain(SUMMARY);
   }
 });
@@ -1037,7 +1062,7 @@ it("a note that outlives an account leaves the seal open for the next one", asyn
     expect(p.text()).toContain("Amara Osei"); // the page is read, and the lookup is on its way
     expect(sealed()).toBe(false);
     await fail();
-    expect(p.text()).toContain("You're offline");
+    expect(p.text()).toContain("wasn't looked up. Check your connection");
     expect(sealed()).toBe(false);
   }
 });
@@ -1174,7 +1199,7 @@ it("nor is anything of it left for someone else who signs in", async () => {
   await p.moveTo(BEN);
   await p.click("Discard");
   await p.moveTo(AMARA);
-  expect(p.text()).toContain("You're offline");
+  expect(p.text()).toContain("wasn't looked up. Check your connection");
   expect(p.text()).not.toContain(SUMMARY);
 });
 
@@ -1247,6 +1272,17 @@ const holding = async ({ tab, server, open, field }: Held) => {
   if (open) await p.click(open);
   await p.type(field, WORDS);
   return { p, api };
+};
+/** The same, begun beside what Orbit had when it could no longer be reached. It can be again after `back()`. */
+const heldUnreached = async ({ tab, server, open, field }: Held) => {
+  const api = server();
+  const p = await mountPanel({ tab, api });
+  const resolve = api["POST /resolve"];
+  api["POST /resolve"] = offline;
+  await p.clickIcon();
+  if (open) await p.click(open);
+  await p.type(field, WORDS);
+  return { p, api, back: () => void (api["POST /resolve"] = resolve) };
 };
 /** The second account's Orbit, which knows no Amara. What the first one sees comes back with the returned function. */
 const asSecond = (api: TestApi) => {
@@ -1378,7 +1414,7 @@ it.each<[string, () => Promise<TestPanel>]>([
     },
   ],
   [
-    "Offline — showing what Orbit had",
+    "Orbit can't be reached — showing what it had",
     async () => {
       const api = { ...SERVER };
       const p = await mountPanel({ tab: AMARA, api });
@@ -1386,6 +1422,16 @@ it.each<[string, () => Promise<TestPanel>]>([
       await p.clickIcon();
       await p.click("Note");
       await p.type(NOTE, WORDS);
+      return p;
+    },
+  ],
+  [
+    "Orbit didn't accept your sign-in. Orbit answered: “This Orbit account is suspended.”",
+    async () => {
+      const { p, api, back } = await heldUnreached(HELD[0]);
+      api["POST /resolve"] = FAILURES[0].answer;
+      await p.click("Try again");
+      back();
       return p;
     },
   ],
@@ -1399,6 +1445,118 @@ it.each<[string, () => Promise<TestPanel>]>([
     for (const user of [...way.slice(0, -1), "user-a"]) await p.signInAs(user);
     expect(seen()).toBe(before);
   }
+});
+
+it.each(
+  HELD.filter(({ tab }) => tab !== UNCLICKED).flatMap((held) => FAILURES.map((failure) => ({ ...held, ...failure })))
+)("$what stays when trying again finds that Orbit $does, which is said, and is saved once it answers", async (held) => {
+  const { p, api, back } = await heldUnreached(held);
+  const box = p.field(held.field);
+  const strip = `${held.says}. ${held.words}`;
+  const tryAgain = async () => {
+    await p.click("Try again");
+    expect(p.field(held.field)).toBe(box);
+    expect(box.value).toBe(WORDS);
+  };
+  api["POST /resolve"] = held.answer;
+  for (let press = 0; press < 2; press++) {
+    await tryAgain();
+    expect(p.text()).toContain(strip);
+    expect(p.text()).not.toContain("can't be reached");
+  }
+  api["POST /resolve"] = offline;
+  await tryAgain();
+  expect(p.text()).toContain("Orbit can't be reached — showing what it had");
+  expect(p.text()).not.toContain(strip);
+  api["POST /resolve"] = held.answer;
+  await tryAgain();
+  expect(p.text()).toContain(strip);
+  back();
+  await tryAgain();
+  expect(p.text()).not.toMatch(/Try again|didn't accept|couldn't check|can't be reached/);
+  await p.click(held.save);
+  expect(JSON.stringify(p.requests.find((r) => r.route === held.route)?.body)).toContain(WORDS);
+  expect(values()).not.toContain(WORDS);
+});
+
+it.each(FAILURES)("and once it is cancelled the panel ends where it would have without it, when Orbit $does", async (failure) => {
+  const { p, api } = await heldUnreached(HELD[0]);
+  api["POST /resolve"] = failure.answer;
+  await p.click("Try again");
+  const tab = p.browser.activeTab;
+  let found = () => {};
+  p.browser.activeTab = () => new Promise((resolve) => (found = () => resolve(tab())));
+  await p.click("Cancel"); // and Chrome hasn't said yet which tab this is
+  expect(p.text()).not.toMatch(/didn't accept|couldn't check|can't be reached/);
+  p.browser.activeTab = tab;
+  await act(async () => found());
+  expect(p.text()).toContain(failure.says);
+  expect(p.text()).toContain(failure.words);
+  expect(p.text()).not.toMatch(/rebuilds billing|showing what it had/);
+});
+
+it("nor does Settings say someone is signed in whom Orbit has just refused, before it has asked again", async () => {
+  const { p, api } = await heldUnreached(HELD[0]);
+  api["POST /resolve"] = FAILURES[0].answer;
+  await p.click("Try again");
+  p.hold("GET /me");
+  await p.click(GEAR);
+  expect(seen()).toContain(FAILURES[0].words);
+  expect(seen()).not.toContain("Test Person");
+});
+
+it("a note saved once Orbit has answered again leaves them on screen, like any other", async () => {
+  const { p, api, back } = await heldUnreached(HELD[0]);
+  api["POST /resolve"] = FAILURES[1].answer;
+  await p.click("Try again");
+  back();
+  await p.click("Try again");
+  const read = asked(p, "POST /resolve");
+  await p.click("Save note");
+  expect(p.text()).toContain("Note added");
+  expect(p.text()).toContain(SUMMARY);
+  expect(asked(p, "POST /resolve")).toBe(read + 1); // for the note, and no other
+});
+
+it.each(FAILURES)("a read after a save says nothing when Orbit $does, whatever was wrong when the save began", async ({ answer }) => {
+  const { p, api, back } = await heldUnreached(HELD[0]);
+  const release = p.hold("POST /interactions");
+  await p.click("Save note");
+  back();
+  await p.click("Try again");
+  api["POST /resolve"] = answer;
+  await release();
+  expect(p.text()).toContain("Note added");
+  expect(p.text()).toContain(SUMMARY);
+  expect(p.text()).not.toMatch(/Try again|didn't accept|couldn't check|can't be reached/);
+});
+
+it.each([
+  ["", holding],
+  [", even after a read that failed", heldUnreached],
+])("trying again in Settings asks who the next account is, and nothing about the first one's page%s", async (_, begin) => {
+  const { p, api } = await begin(HELD[0]);
+  const before = seen();
+  api["GET /me"] = FAILURES[0].answer;
+  await p.signInAs("user-b");
+  await p.click(GEAR);
+  expect(seen()).toContain(FAILURES[0].words);
+  const sent = p.requests.length;
+  api["GET /me"] = SERVER["GET /me"];
+  await p.click("Try again");
+  expect(p.requests.slice(sent).map(({ route, by }) => [route, by])).toEqual([["GET /me", "user-b"]]);
+  expect(seen()).toContain("Test Person");
+  await p.click("Back");
+  expect(seen()).toBe(ONLY_OTHERS_TEXT);
+
+  await p.signInAs("user-a");
+  expect(seen()).toBe(before);
+  api["POST /resolve"] = SERVER["POST /resolve"];
+  const read = asked(p, "POST /resolve");
+  await p.click("Cancel");
+  expect(asked(p, "POST /resolve")).toBe(read + 1); // the read still owed
+  expect(p.text()).toContain(SUMMARY);
+  expect(p.requests.filter(({ route, by }) => route === "POST /resolve" && by !== "user-a")).toEqual([]);
 });
 
 it("someone already added is still shown when the first account discards the form they were added with", async () => {

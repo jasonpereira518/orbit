@@ -17,7 +17,7 @@ const ready: RouteInput = {
   hasContact: false,
   candidateCount: 0,
   forceCreate: false,
-  staleOffline: false,
+  stale: false,
 };
 const route = (over: Partial<RouteInput>) => deriveRoute({ ...ready, ...over });
 
@@ -93,10 +93,8 @@ describe("deriveRoute", () => {
     expect(route({ phase: "error", status: null }).name).toBe("error");
   });
 
-  it("…but offline with this page's last record shows that record", () => {
-    expect(
-      route({ phase: "error", staleOffline: true, status: "confident", hasContact: true }).name
-    ).toBe("known");
+  it("…but with this page's last record still to be shown, that is what shows", () => {
+    expect(route({ phase: "error", stale: true, status: "confident", hasContact: true }).name).toBe("known");
   });
 
   it("is loading until there is both a page and an answer", () => {

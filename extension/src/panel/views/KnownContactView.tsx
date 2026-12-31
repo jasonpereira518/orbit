@@ -104,7 +104,7 @@ export function KnownContactView({
 
   /** Whether it was saved. */
   const logNote = async (text: string, type = "note"): Promise<boolean> => {
-    if (!text.trim()) return false;
+    if (busy || !text.trim()) return false;
     setBusy(true);
     if (type === "note") setSavingNote(true);
     try {
@@ -448,6 +448,7 @@ export function KnownContactView({
             degraded={state.startersDegraded}
             degradedReason={state.startersDegradedReason}
             onLog={(text) => logNote(`Sent: ${text}`, "reach_out")}
+            busy={busy}
           />
         </Section>
 

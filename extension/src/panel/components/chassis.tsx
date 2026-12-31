@@ -9,7 +9,7 @@
  * scroll region below them.
  *
  *   SKY BAND   fixed   painted at t≈40ms: the person, or Orbit
- *   strips     0–4     thin lines: not saved yet, signed out, offline, a newer version
+ *   strips     0–4     thin lines: not saved yet, signed out, a read that failed, a newer version
  *   HEADLINE   auto    the one large line: what matters most right now
  *   scroll     flex-1  everything else
  *   status     0↔auto  what just happened, and its Undo

@@ -114,7 +114,7 @@ it.each([
 });
 
 it("offline with nothing saved", () => {
-  expect(say("error", { offline: true })).toBe("You're offline");
+  expect(say("error", { offline: true })).toBe("Orbit can't be reached");
 });
 
 it("offline with someone saved is still about them", () => {

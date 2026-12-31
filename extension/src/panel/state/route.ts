@@ -3,9 +3,9 @@
  *
  * This used to be a ladder of `if`s inside App's render, where the ORDER of the
  * checks carried meaning nobody could see or test: that a signed-out user on a
- * readable page sees the sign-in prompt, that a stale offline record still
- * renders, that "add as new" outranks a known match. It is the same ladder here,
- * with each rung named and tested.
+ * readable page sees the sign-in prompt, that a stale record still renders, that
+ * "add as new" outranks a known match. It is the same ladder here, with each rung
+ * named and tested.
  *
  * Three states used to be dead ends: an unclicked tab (a hint), an unreadable
  * page (a notice), a page about nobody ("Nothing to add here"). They are all
@@ -52,8 +52,8 @@ export type RouteInput = {
   candidateCount: number;
   /** The user chose "no — add as new" on this page. */
   forceCreate: boolean;
-  /** Offline, but holding this same page's last answer: show it, dimmed. */
-  staleOffline: boolean;
+  /** The last read failed, but this same page's last answer is still to be shown (see App). */
+  stale: boolean;
 };
 
 export function deriveRoute(input: RouteInput): Route {
@@ -71,9 +71,9 @@ export function deriveRoute(input: RouteInput): Route {
     };
   }
 
-  // A real failure with nothing to fall back on. Offline with this same page's
-  // data falls through and renders that record instead.
-  if (input.phase === "error" && !input.staleOffline) return { name: "error" };
+  // A real failure with nothing to fall back on. A stale record falls through
+  // and is shown instead.
+  if (input.phase === "error" && !input.stale) return { name: "error" };
 
   // Neither needs an answer about who this is: both are ready once the page is read.
   if (input.pageKind === "roster") return { name: "roster" };

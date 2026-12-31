@@ -129,7 +129,7 @@ it.each([
   await pass(120_000);
   await p.clickIcon();
   await pass(6000);
-  expect(document.body.textContent).toContain("Offline — showing what Orbit had");
+  expect(document.body.textContent).toContain("Orbit can't be reached — showing what it had");
   expect(document.body.textContent).toContain("Amara rebuilds billing systems.");
   await pass(180_000); // and however Clerk gives up in the end
   expect(document.body.textContent).toContain("Amara rebuilds billing systems.");
