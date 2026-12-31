@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { CardStarfield } from "@/components/dashboard/card-starfield";
 import type { NetworkStatItem, NetworkStats } from "@/lib/network-stats";
+import { cn } from "@/lib/utils";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 // The `--transition-duration-celestial` tier (700ms) is the repo's set-piece beat, and
@@ -82,9 +83,19 @@ function AnimatedStatValue({
   );
 }
 
-export function NetworkStatsCard({ stats }: { stats: NetworkStats }) {
+export function NetworkStatsCard({
+  stats,
+  variant = "default",
+  defaultOpen = false,
+}: {
+  stats: NetworkStats;
+  /** `"rail"` uses a compact 2-column grid tuned for a 19–20rem sticky sidebar. */
+  variant?: "default" | "rail";
+  defaultOpen?: boolean;
+}) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const rail = variant === "rail";
 
   useEffect(() => {
     const el = detailsRef.current;
@@ -97,49 +108,76 @@ export function NetworkStatsCard({ stats }: { stats: NetworkStats }) {
   }, []);
 
   return (
-    // The sky lives on this wrapper, not inside the <details>. A <details> puts everything
-    // but its summary in a hidden slot and paints it in order after the summary, so a sky
-    // placed inside it was missing while the card was closed and, once open, painted over the
-    // heading. As a sibling behind the <details> it is there in both states and under both.
+    // The sky lives on this wrapper, not inside the <details>, so both themes keep Orbit's
+    // signature deep-space starfield on the numbers card (including in `variant="rail"`).
     <div className="relative overflow-hidden rounded-2xl border border-[#f2c14e]/20 bg-[#03050c] text-[#e8f3f1]">
     <CardStarfield />
     <details
       ref={detailsRef}
+      open={defaultOpen || undefined}
       className="group relative"
     >
       {/* The summary is this card's only control and had no hover state at all. */}
-      <summary className="relative flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl p-6 transition-colors duration-fast ease-house hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset focus-ring-fallback [&::-webkit-details-marker]:hidden">
-        <div>
-          <p className="text-sm font-medium text-[#e8f3f1]">Your orbit in numbers</p>
-          <p className="mt-0.5 text-sm text-[#9aada8]">{stats.subheadline}</p>
+      <summary
+        className={cn(
+          "relative flex cursor-pointer list-none items-center justify-between gap-3 rounded-2xl transition-colors duration-fast ease-house hover:bg-white/5 focus-visible:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset focus-ring-fallback [&::-webkit-details-marker]:hidden",
+          rail ? "px-4 py-3.5" : "p-6"
+        )}
+      >
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "text-[#e8f3f1]",
+              rail ? "font-heading text-base leading-snug font-medium" : "text-sm font-medium"
+            )}
+          >
+            Your orbit in numbers
+          </p>
+          <p className={cn("mt-0.5 text-[#9aada8]", rail ? "text-xs" : "text-sm")}>
+            {rail ? "Your network at a glance" : stats.subheadline}
+          </p>
         </div>
-        <ChevronDown className="h-5 w-5 shrink-0 text-[#9aada8] transition-transform duration-slow ease-house group-open:rotate-180" />
+        <ChevronDown
+          className={cn(
+            "shrink-0 text-[#9aada8] transition-transform duration-slow ease-house group-open:rotate-180",
+            rail ? "h-4 w-4" : "h-5 w-5"
+          )}
+        />
       </summary>
-      {/* The chevron used to animate while the panel it points at teleported open —
-          animating the indicator but not the thing indicated is worse than animating
-          neither. `grid-rows` 0fr->1fr is the repo's height-collapse technique
-          (contacts-list.tsx:434); `group-open:` drives it straight off the native
-          <details> state, so no JS is involved in the motion.
-
-          `<details>` sets `content-visibility: hidden` on its collapsed content, which
-          would skip the transition, so the panel is force-shown and the grid row does
-          the hiding instead. */}
       <div className="relative grid grid-rows-[0fr] transition-[grid-template-rows] duration-slow ease-house group-open:grid-rows-[1fr] [content-visibility:visible]">
       <div className="overflow-hidden">
-      <div className="border-t border-white/10 px-6 pb-6 pt-4">
-        <dl className="grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={cn("border-t border-white/10", rail ? "px-3.5 pb-3.5 pt-2.5" : "px-6 pb-6 pt-4")}>
+        <dl className={cn("grid auto-rows-fr", rail ? "grid-cols-2 gap-1.5" : "gap-3 sm:grid-cols-2 lg:grid-cols-3")}>
           {stats.items.map((item) => (
             <div
               key={item.label}
-              className="flex h-full min-h-[5.5rem] flex-col rounded-xl border border-white/10 bg-white/[0.04] px-3 py-3 backdrop-blur-sm"
+              className={cn(
+                "flex h-full flex-col rounded-xl border border-white/10 bg-white/[0.04] backdrop-blur-sm",
+                rail ? "min-h-[3.85rem] px-2.5 py-2" : "min-h-[5.5rem] px-3 py-3"
+              )}
             >
-              <dt className="text-2xs font-medium uppercase tracking-wide text-[#9aada8]">
+              <dt
+                className={cn(
+                  "text-2xs font-medium uppercase tracking-wide text-[#9aada8]",
+                  rail && "leading-tight"
+                )}
+              >
                 {item.label}
               </dt>
-              <dd className="mt-1 font-[family-name:var(--font-display)] text-2xl leading-none text-[#e8f3f1]">
+              <dd
+                className={cn(
+                  "mt-1 font-[family-name:var(--font-display)] leading-none tabular-nums text-[#e8f3f1]",
+                  rail ? "text-xl" : "text-2xl"
+                )}
+              >
                 <AnimatedStatValue item={item} active={open} />
               </dd>
-              <dd className="mt-1.5 min-h-[1rem] text-xs text-[#9aada8]">
+              <dd
+                className={cn(
+                  "min-h-[1rem] text-[#9aada8]",
+                  rail ? "mt-1 text-2xs" : "mt-1.5 text-xs"
+                )}
+              >
                 {item.detail && !item.empty ? item.detail : "\u00A0"}
               </dd>
             </div>

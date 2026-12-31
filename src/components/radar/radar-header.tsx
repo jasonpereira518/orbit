@@ -2,7 +2,8 @@ import { PageHeader } from "@/components/layout/page-header";
 
 /**
  * Static Radar header, rendered by BOTH page.tsx and loading.tsx so client navigation shows
- * identical pixels before and after data arrives. Must not fetch.
+ * identical pixels before and after data arrives. Matches `EventsHeader` and `Meetings` page
+ * header rhythm (clean Fraunces title + quiet subtitle). Must not fetch.
  */
 export function RadarHeader() {
   return (

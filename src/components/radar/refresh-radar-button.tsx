@@ -32,7 +32,7 @@ export function RefreshRadarButton({
         type="button"
         size="sm"
         variant="outline"
-        className="relative h-8 min-w-[9.5rem] justify-center overflow-hidden"
+        className="relative h-8 justify-center overflow-hidden px-2.5 sm:min-w-[8.5rem]"
         disabled={busy}
         aria-busy={busy}
         onClick={onClick}
@@ -40,8 +40,8 @@ export function RefreshRadarButton({
         {busy && (
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-y-0 left-0 bg-primary/15 transition-[width] duration-slow ease-house motion-reduce:transition-none"
-            style={{ width: `${pct}%` }}
+            className="pointer-events-none absolute inset-0 origin-left bg-primary/15 transition-transform duration-slow ease-house motion-reduce:transition-none"
+            style={{ transform: `scaleX(${pct / 100})` }}
           />
         )}
         <RefreshCw className={busy ? "relative size-3.5 animate-spin motion-reduce:animate-none" : "relative size-3.5"} aria-hidden />

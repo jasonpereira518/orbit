@@ -2,10 +2,23 @@
 
 import { formatDayTime } from "@/lib/dates";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BookmarkPlus, CalendarPlus, CheckCircle2, ChevronDown, Clock, Copy, MessageSquare, MoreHorizontal, PenLine, Sparkles, Users } from "lucide-react";
+import { format } from "date-fns";
+import {
+  BookmarkPlus,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  Copy,
+  MapPin,
+  MessageSquare,
+  MoreHorizontal,
+  PenLine,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
 import { ClosenessTierBadge } from "@/components/dashboard/closeness-tier-badge";
 import { preloadComposer } from "@/components/email/compose-host";
@@ -22,7 +35,6 @@ import {
 import { IntentLink } from "@/components/ui/intent-link";
 import { AiKeyNotice } from "@/components/ai-key-notice";
 import { advanceDoubleOptInIntro, explainRecommendationAction, trackRadarOpportunity } from "@/actions/radar";
-import { companyBrandText } from "@/lib/company-brand";
 import { openCompose } from "@/lib/compose-events";
 import { friendlyError } from "@/lib/errors";
 import { aiDenialFromMessage } from "@/lib/ai-access-copy";
@@ -44,16 +56,23 @@ import {
 } from "@/lib/radar/types";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { KIND_STYLES } from "@/components/radar/kind-styles";
+import { bentoCardStyle, bentoWellStyle, CompanyMonogramBadge, CompanyPill } from "@/components/radar/company-chip";
+import { companyBrandColor } from "@/lib/company-brand";
+import { KIND_ICONS, KIND_STYLES } from "@/components/radar/kind-styles";
 import { DismissMenu } from "@/components/radar/dismiss-menu";
 import { ProofChips } from "@/components/radar/proof-chips";
-import { useRadarKeys } from "@/components/radar/use-radar-keys";
 import { useRecommendationActions } from "@/components/radar/use-recommendation-actions";
 
 /** Reasons that describe the person rather than a fact about now. Shown as quiet chips. */
 const CONTEXT_CODES = new Set(["tier", "priority", "stated_close", "target_company", "goal_match", "focus_match"]);
 /** Reasons that argue against the card. Kept for the score, never shown. */
 const HIDDEN_CODES = new Set(["touched_recently", "dismissed_recently", "already_scheduled"]);
+
+const TIER_SHORT = {
+  inner: "Inner",
+  mid: "Mid",
+  outer: "Outer",
+} as const;
 
 export type RecommendationCardData = {
   id: string;
@@ -83,20 +102,152 @@ export type RecommendationCardData = {
 };
 
 const triggerClass =
-  "tap-target inline-flex h-8 items-center gap-1.5 rounded-md border border-border/70 px-2.5 text-xs font-medium text-ink transition-colors hover:bg-muted disabled:opacity-50";
+  "tap-target inline-flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card px-2.5 text-xs font-medium text-ink transition-[color,background-color,border-color,translate] duration-fast ease-house active:translate-y-px disabled:opacity-50 [@media(hover:hover)]:hover:bg-muted";
+
+/**
+ * Bento-panel calendar invite body: brand-accented tear-off tile, meeting title/duration/location,
+ * and interactive conflict-free slot chips. Action buttons sit in the panel footer below so every
+ * card shares one clean right-column rhythm.
+ */
+function CalendarInviteBody({
+  invite,
+  brandColor,
+  pending,
+  selectedStart,
+  onSelectStart,
+}: {
+  invite: RadarCalendarInvite;
+  brandColor: string | null;
+  pending: boolean;
+  selectedStart: string;
+  onSelectStart: (start: string) => void;
+}) {
+  const slots = invite.proposedSlots?.length
+    ? invite.proposedSlots
+    : [{ startTime: invite.proposedStartTime, endTime: invite.proposedStartTime, label: formatSlotShort(invite.proposedStartTime) }];
+  const activeSlot = slots.find((s) => s.startTime === selectedStart) ?? slots[0];
+  const activeDate = new Date(activeSlot.startTime);
+  const validDate = !Number.isNaN(activeDate.getTime());
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center gap-2.5 pr-7">
+        {validDate && (
+          <div
+            className="w-10 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-card text-center shadow-xs tabular-nums"
+            suppressHydrationWarning
+          >
+            <div
+              style={brandColor ? { backgroundColor: brandColor } : undefined}
+              className={cn(
+                "py-0.5 text-3xs leading-tight font-semibold tracking-wide uppercase",
+                brandColor ? "text-white" : "bg-primary text-primary-foreground"
+              )}
+            >
+              {format(activeDate, "EEE")}
+            </div>
+            <div className="py-0.5 text-sm leading-none font-semibold text-ink">{format(activeDate, "d")}</div>
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate text-xs font-semibold text-ink">{invite.title}</p>
+            <span className="rounded-md bg-card/80 px-1.5 py-0.5 text-3xs font-medium text-muted-foreground tabular-nums">
+              {invite.durationMinutes} min
+            </span>
+          </div>
+          {invite.location && (
+            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+              <MapPin className="size-3 shrink-0" aria-hidden />
+              <span className="truncate">{invite.location}</span>
+            </p>
+          )}
+          {!invite.location && invite.agenda && (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">{invite.agenda}</p>
+          )}
+        </div>
+      </div>
+
+      {slots.length > 1 ? (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Conflict-free time slots">
+          {slots.map((slot) => {
+            const selected = slot.startTime === activeSlot.startTime;
+            return (
+              <button
+                key={slot.startTime}
+                type="button"
+                aria-pressed={selected}
+                disabled={pending}
+                onClick={() => onSelectStart(slot.startTime)}
+                className={cn(
+                  "tap-target rounded-md px-2 py-1 text-xs tabular-nums transition-[color,background-color,box-shadow,translate] duration-fast ease-house active:translate-y-px disabled:opacity-50",
+                  selected
+                    ? "bg-card font-semibold text-primary shadow-xs ring-1 ring-primary/45 dark:bg-primary/20 dark:ring-primary/55"
+                    : "bg-card/65 text-muted-foreground [@media(hover:hover)]:hover:bg-card [@media(hover:hover)]:hover:text-ink"
+                )}
+              >
+                {slot.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs font-medium text-primary tabular-nums" suppressHydrationWarning>
+          {activeSlot.label}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Compact meeting prep calendar badge inside the right bento action panel. */
+function MeetingPrepBody({
+  evidence,
+  brandColor,
+}: {
+  evidence: readonly RadarEvidence[];
+  brandColor: string | null;
+}) {
+  const upcoming = evidence.find((e) => e.proof?.type === "record" && e.proof.table === "events" && e.at);
+  if (!upcoming?.at) return null;
+  const date = new Date(upcoming.at);
+  if (Number.isNaN(date.getTime())) return null;
+  return (
+    <div className="flex items-center gap-2.5 pr-7" suppressHydrationWarning>
+      <div className="w-10 shrink-0 overflow-hidden rounded-lg border border-border/60 bg-card text-center shadow-xs tabular-nums">
+        <div
+          style={brandColor ? { backgroundColor: brandColor } : undefined}
+          className={cn(
+            "py-0.5 text-3xs leading-tight font-semibold uppercase",
+            brandColor ? "text-white" : "bg-info text-white"
+          )}
+        >
+          {format(date, "EEE")}
+        </div>
+        <div className="py-0.5 text-sm leading-none font-semibold text-ink">{format(date, "d")}</div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-ink">{upcoming.label}</p>
+        <p className="truncate text-xs text-muted-foreground tabular-nums">{formatDayTime(date)}</p>
+      </div>
+    </div>
+  );
+}
 
 export function RecommendationCard({
   rec,
   aiAvailable,
   showAiPrompt,
-  shortcuts = false,
+  collapseGap = false,
 }: {
   rec: RecommendationCardData;
   aiAvailable: boolean;
   /** Only Today's cards invite writing a why; the rest stay quiet. */
   showAiPrompt: boolean;
-  /** Focus mode's card: `s`, `d`, `z` and `x` act on it. */
-  shortcuts?: boolean;
+  /** Kept for caller compatibility; urgency is expressed via the Today lane and each card's own outline. */
+  priority?: boolean;
+  /** Adds inner `pb-3` so ListView stacks fold both height and vertical gap cleanly. */
+  collapseGap?: boolean;
 }) {
   const router = useRouter();
   const actions = useRecommendationActions(rec);
@@ -106,18 +257,18 @@ export function RecommendationCard({
   const pending = actions.pending || writing || playPending;
   const [note, setNote] = useState<{ why: string; opener: string; nextStep?: string; talkingPoints?: string[] } | null>(rec.aiNote);
   const [playStep, setPlayStep] = useState<RadarPlayState["step"] | undefined>(rec.playState?.step);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | null>(null);
   // Kept with the `aiAvailable` it was seen under, so the notice resets when access changes
   // (a key added, credits refilled) without a setState in an effect.
   const [refusal, setRefusal] = useState<{ reason: AiAccessDenial; aiAvailable: boolean } | null>(null);
   const denial = refusal && refusal.aiAvailable === aiAvailable ? refusal.reason : null;
 
-  useRadarKeys(shortcuts && !actions.collapsed, (command) => {
-    if (pending) return;
-    if (command === "schedule") actions.schedule(7);
-    else if (command === "draft" && composeLive) openRecommendationDraft(rec, actions);
-    else if (command === "snooze") actions.snooze("1w");
-    else if (command === "dismiss") actions.dismiss();
-  });
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
 
   const facts = rec.reasons.filter((r) => r.points > 0 && !CONTEXT_CODES.has(r.code) && !HIDDEN_CODES.has(r.code));
   const context = rec.reasons.filter((r) => CONTEXT_CODES.has(r.code));
@@ -125,7 +276,20 @@ export function RecommendationCard({
   const lead = facts[0];
   const congrats = lead?.code === JOB_MOVE_CODE;
   const draftLabel = rec.draft ? "Review draft" : congrats ? "Congratulate" : rec.kind === "introduce" ? "Draft intro" : "Draft message";
-  const companyBrand = companyBrandText(rec.company);
+  const KindIcon = KIND_ICONS[rec.kind];
+  const hasCalInvite = Boolean(rec.suggestedCalendarInvite);
+  const brandColor = companyBrandColor(rec.company);
+  const calSlots = rec.suggestedCalendarInvite?.proposedSlots?.length
+    ? rec.suggestedCalendarInvite.proposedSlots
+    : rec.suggestedCalendarInvite
+      ? [{ startTime: rec.suggestedCalendarInvite.proposedStartTime, endTime: rec.suggestedCalendarInvite.proposedStartTime, label: formatSlotShort(rec.suggestedCalendarInvite.proposedStartTime) }]
+      : [];
+  const [selectedStart, setSelectedStart] = useState<string>(calSlots[0]?.startTime ?? "");
+  const activeCalSlot = calSlots.find((s) => s.startTime === selectedStart) ?? calSlots[0];
+  const hasPrepEvent =
+    rec.kind === "prep" &&
+    !hasCalInvite &&
+    rec.evidence.some((e) => e.proof?.type === "record" && e.proof.table === "events" && e.at);
 
   const writeWhy = () =>
     start(async () => {
@@ -144,7 +308,19 @@ export function RecommendationCard({
       }
     });
 
-    const schedule = actions.schedule;
+  const copyOpener = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+        copyTimer.current = window.setTimeout(() => setCopied(false), 1500);
+        toast.success("Opener copied");
+      },
+      () => toast.error("Couldn’t copy that — select it instead")
+    );
+  };
+
+  const schedule = actions.schedule;
   const firstName = rec.contactName.split(/\s+/)[0] || rec.contactName;
   const secondaryFirst = rec.secondaryContactName?.split(/\s+/)[0] || rec.secondaryContactName;
   const isDoubleOptIn = rec.playType === "double_opt_in_intro" && Boolean(rec.secondaryContactName);
@@ -191,61 +367,88 @@ export function RecommendationCard({
   );
 
   return (
-    // Folds away on resolve, and grows back when Undo brings it back: the repo's 0fr→1fr
-    // grid-rows collapse, with no transition at all under reduced motion.
     <div
       id={`radar-card-${rec.id}`}
       className={cn(
-        "grid scroll-mt-24 transition-[grid-template-rows,opacity] duration-slow ease-house motion-reduce:transition-none",
+        "grid scroll-mt-28 transition-[grid-template-rows,opacity] duration-slow ease-house motion-reduce:transition-none",
         actions.collapsed ? "pointer-events-none grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"
       )}
     >
-      <div className="min-h-0 overflow-hidden">
-        <article className="rounded-xl border border-border/60 bg-card p-3 sm:p-4" data-recommendation-id={rec.id}>
-          <div className="flex items-start gap-3">
-            <ContactAvatar contactId={rec.contactId} fullName={rec.contactName} profileImageUrl={rec.avatarUrl} size="default" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <IntentLink href={`/contacts/${rec.contactId}`} className="font-medium text-primary hover:underline">
-                  {rec.contactName}
-                </IntentLink>
-                {rec.tier && <ClosenessTierBadge tier={rec.tier} />}
-                <span className={cn("rounded-full px-2 py-0.5 text-3xs font-medium uppercase tracking-wide", KIND_STYLES[rec.kind])}>
-                  {KIND_LABELS[rec.kind]}
-                </span>
-                {rec.draft && (
-                  <span className="rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium uppercase tracking-wide text-primary">
-                    Draft ready
-                  </span>
-                )}
-                {rec.secondaryContactName && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium text-primary">
-                    <Users className="size-3" aria-hidden />
-                    {rec.secondaryContactId ? (
-                      <IntentLink href={`/contacts/${rec.secondaryContactId}`} className="hover:underline">
-                        Pair: {rec.secondaryContactName}
-                      </IntentLink>
-                    ) : (
-                      <span>Pair: {rec.secondaryContactName}</span>
-                    )}
-                  </span>
-                )}
-              </div>
-              {(rec.title || rec.company) && (
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {rec.title}
-                  {rec.title && rec.company ? " · " : ""}
-                  {rec.company && (
-                    <span className={cn("font-medium", companyBrand?.className)} style={companyBrand?.style}>
-                      {rec.company}
+      <div className={cn("min-h-0 overflow-hidden", collapseGap && "pb-3")}>
+        <article
+          style={bentoCardStyle(brandColor)}
+          className="radar-bento-card relative overflow-hidden"
+          data-recommendation-id={rec.id}
+        >
+          <div className="absolute top-2.5 right-2.5 z-10">
+            <DismissMenu
+              label={`Dismiss the suggestion about ${rec.contactName}`}
+              disabled={pending}
+              onDismiss={(reason) => actions.dismiss(reason)}
+            />
+          </div>
+
+          <div className="grid md:grid-cols-[minmax(0,1.32fr)_minmax(272px,1fr)]">
+            {/* Left column: Story, person identity, context & proof */}
+            <div className="min-w-0 p-4 pr-10 md:pr-4">
+              <div className="flex items-start gap-3">
+                <div className="relative shrink-0">
+                  <ContactAvatar
+                    contactId={rec.contactId}
+                    fullName={rec.contactName}
+                    profileImageUrl={rec.avatarUrl}
+                    size="lg"
+                    className="size-10"
+                  />
+                  {rec.company && <CompanyMonogramBadge company={rec.company} className="absolute -right-0.5 -bottom-0.5" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <IntentLink href={`/contacts/${rec.contactId}`} className="text-sm font-semibold text-ink hover:underline">
+                      {rec.contactName}
+                    </IntentLink>
+                    {rec.tier && <ClosenessTierBadge tier={rec.tier} />}
+                    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-3xs font-medium tracking-wide uppercase", KIND_STYLES[rec.kind])}>
+                      <KindIcon className="size-3 shrink-0" aria-hidden />
+                      {KIND_LABELS[rec.kind]}
                     </span>
+                    {rec.draft && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium tracking-wide text-primary uppercase">
+                        <PenLine className="size-2.5 shrink-0" aria-hidden />
+                        Draft ready
+                      </span>
+                    )}
+                    {rec.secondaryContactName && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-3xs font-medium tracking-wide text-primary uppercase">
+                        <Users className="size-3" aria-hidden />
+                        {rec.secondaryContactId ? (
+                          <IntentLink href={`/contacts/${rec.secondaryContactId}`} className="hover:underline">
+                            Pair: {rec.secondaryContactName}
+                          </IntentLink>
+                        ) : (
+                          <span>Pair: {rec.secondaryContactName}</span>
+                        )}
+                      </span>
+                    )}
+                  </div>
+
+                  {(rec.title || rec.company) && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {rec.title}
+                      {rec.title && rec.company ? " at " : ""}
+                      {rec.company && <CompanyPill company={rec.company} />}
+                    </p>
                   )}
+                </div>
+              </div>
+
+              {lead && (
+                <p className="mt-2.5 text-[0.9375rem] leading-[1.35] font-medium tracking-[-0.01em] text-ink">
+                  {lead.label}
                 </p>
               )}
-
-              {lead && <p className="mt-2 text-sm text-ink">{lead.label}</p>}
               {facts.slice(1, 3).map((r) => (
-                <p key={r.code} className="mt-0.5 text-sm text-ink/80">
+                <p key={r.code} className="mt-1 text-[0.8125rem] leading-relaxed text-muted-foreground">
                   {r.label}
                 </p>
               ))}
@@ -255,257 +458,310 @@ export function RecommendationCard({
                 </p>
               ))}
 
-              {context.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  {context.map((r) => (
-                    <span key={r.code} className="rounded-full bg-muted px-2 py-0.5">
-                      {r.label}
-                    </span>
-                  ))}
+              {(context.length > 0 || rec.evidence.length > 0) && (
+                <div className="mt-2">
+                  {context.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {context.map((r) => (
+                        <span key={r.code} className="rounded-md bg-muted/65 px-1.5 py-0.5 text-2xs font-medium text-muted-foreground">
+                          {r.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <ProofChips evidence={rec.evidence} />
                 </div>
               )}
-              <ProofChips evidence={rec.evidence} />
 
               {!(note && (note.why || note.opener)) && rec.aiAngle && (
-                <p className="mt-2 flex gap-1.5 text-sm text-ink/80">
+                <p className="mt-2.5 flex gap-1.5 text-xs leading-relaxed text-ink/80">
                   <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
                   {rec.aiAngle}
                 </p>
               )}
 
-              {note && (note.why || note.opener || note.nextStep || (note.talkingPoints && note.talkingPoints.length > 0)) ? (
-                <div className="mt-3 rounded-lg bg-muted/50 p-2.5 text-sm">
-                  {note.why && (
-                    <p className="flex gap-1.5 text-ink/90">
-                      <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
-                      {note.why}
-                    </p>
-                  )}
-                  {note.nextStep && (
-                    <p className="mt-1.5 text-xs font-medium text-ink/85">
-                      Next step: <span className="font-normal text-muted-foreground">{note.nextStep}</span>
-                    </p>
-                  )}
-                  {note.talkingPoints && note.talkingPoints.length > 0 && (
-                    <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                      {note.talkingPoints.map((tp) => (
-                        <li key={tp}>{tp}</li>
-                      ))}
-                    </ul>
-                  )}
-                  {note.opener && (
-                    <div className="mt-1.5 flex items-start justify-between gap-2">
-                      <p className="text-muted-foreground">“{note.opener}”</p>
-                      <button
-                        type="button"
-                        aria-label={`Copy opener for ${rec.contactName}`}
-                        title="Copy opener"
-                        className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-ink"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(note.opener).then(
-                            () => toast.success("Opener copied"),
-                            () => toast.error("Couldn’t copy that — select it instead")
-                          );
-                        }}
-                      >
-                        <Copy className="size-3.5" aria-hidden />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : showAiPrompt ? (
+              {note?.why && (
+                <p className="mt-2.5 flex gap-1.5 text-xs leading-relaxed text-ink/85">
+                  <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+                  <span>{note.why}</span>
+                </p>
+              )}
+              {note?.nextStep && (
+                <p className="mt-1 text-xs font-medium text-ink/85">
+                  Next step: <span className="font-normal text-muted-foreground">{note.nextStep}</span>
+                </p>
+              )}
+              {note?.talkingPoints && note.talkingPoints.length > 0 && (
+                <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                  {note.talkingPoints.map((tp) => (
+                    <li key={tp}>{tp}</li>
+                  ))}
+                </ul>
+              )}
+
+              {!note?.why && !note?.opener && showAiPrompt ? (
                 denial ? (
-                  <div className="mt-2">
+                  <div className="mt-2.5">
                     <AiKeyNotice feature="draft" reason={denial} compact />
                   </div>
                 ) : aiAvailable ? (
-                  <button type="button" onClick={writeWhy} disabled={pending} className="mt-2 inline-flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50">
+                  <button
+                    type="button"
+                    onClick={writeWhy}
+                    disabled={pending}
+                    className="mt-2.5 inline-flex items-center gap-1 text-xs font-medium text-primary transition-opacity hover:underline disabled:opacity-50"
+                  >
                     <Sparkles className="size-3" aria-hidden />
                     Write a one-line why and an opener
                   </button>
                 ) : null
               ) : null}
 
-                {isDoubleOptIn && (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-2 text-xs">
-                    <span className="font-medium text-primary">
-                      Double opt-in play
-                    </span>
-                    <span className="text-muted-foreground">·</span>
+              {isDoubleOptIn && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 py-2 text-xs">
+                  <span className="font-medium text-primary">Double opt-in play</span>
+                  <span className="text-muted-foreground">·</span>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => advancePlay("draft_opt_in")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                      !playStep || playStep === "draft_opt_in"
+                        ? "bg-primary/10 font-medium text-primary"
+                        : "text-muted-foreground hover:text-ink"
+                    )}
+                  >
+                    1. Ask {firstName}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => advancePlay("awaiting_opt_in")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                      playStep === "awaiting_opt_in"
+                        ? "bg-primary/10 font-medium text-primary"
+                        : "text-muted-foreground hover:text-ink"
+                    )}
+                  >
+                    2. Awaiting reply
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => advancePlay("draft_intro")}
+                    className={cn(
+                      "rounded px-2 py-0.5 transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                      playStep === "draft_intro"
+                        ? "bg-primary/10 font-medium text-primary"
+                        : "text-muted-foreground hover:text-ink"
+                    )}
+                  >
+                    3. Intro {secondaryFirst}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => advancePlay("completed")}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded px-2 py-0.5 transition-[color,background-color,transform] duration-fast ease-house active:scale-[0.97]",
+                      playStep === "completed"
+                        ? "bg-success/15 font-medium text-success"
+                        : "text-muted-foreground hover:text-ink"
+                    )}
+                  >
+                    <CheckCircle2 className="size-3" aria-hidden />
+                    4. Done
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Right column: Bento company-tinted visual action panel */}
+            <div
+              style={bentoWellStyle(brandColor)}
+              className={cn(
+                "radar-bento-divider flex min-w-0 flex-col justify-between gap-3 border-t p-4 md:border-t-0 md:border-l",
+                !brandColor && "bg-muted/35"
+              )}
+            >
+              <div className="min-w-0">
+                {rec.suggestedCalendarInvite ? (
+                  <CalendarInviteBody
+                    invite={rec.suggestedCalendarInvite}
+                    brandColor={brandColor}
+                    pending={pending}
+                    selectedStart={selectedStart}
+                    onSelectStart={setSelectedStart}
+                  />
+                ) : hasPrepEvent ? (
+                  <MeetingPrepBody evidence={rec.evidence} brandColor={brandColor} />
+                ) : note?.opener ? (
+                  <div className="flex items-start justify-between gap-2 pr-7">
+                    <p className="text-xs leading-relaxed text-ink/85 italic">“{note.opener}”</p>
                     <button
                       type="button"
-                      disabled={pending}
-                      onClick={() => advancePlay("draft_opt_in")}
-                      className={cn(
-                        "rounded px-2 py-0.5 transition-colors",
-                        !playStep || playStep === "draft_opt_in"
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:text-ink"
-                      )}
+                      aria-label={`Copy opener for ${rec.contactName}`}
+                      title={copied ? "Copied" : "Copy opener"}
+                      className="tap-target inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-card/70 text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-card [@media(hover:hover)]:hover:text-ink"
+                      onClick={() => copyOpener(note.opener)}
                     >
-                      1. Ask {firstName}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => advancePlay("awaiting_opt_in")}
-                      className={cn(
-                        "rounded px-2 py-0.5 transition-colors",
-                        playStep === "awaiting_opt_in"
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:text-ink"
+                      {copied ? (
+                        <Check className="size-3.5 text-success" aria-hidden />
+                      ) : (
+                        <Copy className="size-3.5" aria-hidden />
                       )}
-                    >
-                      2. Awaiting reply
                     </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => advancePlay("draft_intro")}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5 pr-7">
+                    <div
+                      style={brandColor ? { backgroundColor: `color-mix(in oklab, ${brandColor} 16%, transparent)`, color: brandColor } : undefined}
                       className={cn(
-                        "rounded px-2 py-0.5 transition-colors",
-                        playStep === "draft_intro"
-                          ? "bg-primary/10 font-medium text-primary"
-                          : "text-muted-foreground hover:text-ink"
+                        "flex size-9 shrink-0 items-center justify-center rounded-xl",
+                        !brandColor && "bg-card/85 text-primary"
                       )}
+                      aria-hidden
                     >
-                      3. Intro {secondaryFirst}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() => advancePlay("completed")}
-                      className={cn(
-                        "inline-flex items-center gap-1 rounded px-2 py-0.5 transition-colors",
-                        playStep === "completed"
-                          ? "bg-success/15 font-medium text-success"
-                          : "text-muted-foreground hover:text-ink"
-                      )}
-                    >
-                      <CheckCircle2 className="size-3" aria-hidden />
-                      4. Done
-                    </button>
+                      <KindIcon className="size-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-ink">
+                        {rec.draft ? "Draft ready to review" : isDoubleOptIn ? "Double opt-in intro" : KIND_LABELS[rec.kind]}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {rec.draft
+                          ? "Edit and send whenever you’re ready"
+                          : isDoubleOptIn && rec.secondaryContactName
+                            ? `Pair ${firstName} & ${secondaryFirst}`
+                            : rec.company
+                              ? `${rec.company} · ${TIER_SHORT[rec.tier ?? "mid"]} orbit`
+                              : "Pick a next step below"}
+                      </p>
+                    </div>
                   </div>
                 )}
 
-              <div className="mt-3 flex flex-wrap items-center gap-1.5 pointer-coarse:gap-3">
-                {rec.suggestedCalendarInvite && (() => {
-                  const inv = rec.suggestedCalendarInvite;
-                  const slots = inv.proposedSlots?.length
-                    ? inv.proposedSlots
-                    : [{ startTime: inv.proposedStartTime, endTime: inv.proposedStartTime, label: formatSlotShort(inv.proposedStartTime) }];
-                  const firstSlot = slots[0];
-                  return (
-                    <div className="inline-flex items-center">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="default"
-                        className={slots.length > 1 ? "h-8 gap-1.5 rounded-r-none pr-2" : "h-8 gap-1.5"}
-                        disabled={pending}
-                        onClick={() => actions.confirmInvite({ startTime: firstSlot.startTime })}
-                        title={`Puts ${firstSlot.label} on your calendar. ${rec.contactName} isn’t emailed.`}
-                      >
-                        <CalendarPlus className="size-3.5" aria-hidden />
-                        <span>Add to calendar · {firstSlot.label}</span>
-                      </Button>
-                      {slots.length > 1 && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            disabled={pending}
-                            aria-label={`Choose a different time for ${rec.contactName}`}
-                            className="inline-flex h-8 items-center rounded-r-md border-l border-primary-foreground/20 bg-primary px-1.5 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                          >
-                            <ChevronDown className="size-3.5" aria-hidden />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="start" className="w-48">
-                            <DropdownMenuLabel>Pick a free slot</DropdownMenuLabel>
-                            {slots.map((slot) => (
-                              <DropdownMenuItem
-                                key={slot.startTime}
-                                onClick={() => actions.confirmInvite({ startTime: slot.startTime })}
-                              >
-                                <CalendarPlus className="size-3.5" aria-hidden />
-                                {slot.label}
-                              </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                {(rec.suggestedCalendarInvite || hasPrepEvent) && note?.opener && (
+                  <div className="mt-2.5 flex items-start justify-between gap-2 border-t border-border/40 pt-2">
+                    <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground italic">“{note.opener}”</p>
+                    <button
+                      type="button"
+                      aria-label={`Copy opener for ${rec.contactName}`}
+                      title={copied ? "Copied" : "Copy opener"}
+                      className="tap-target inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-card/70 text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-card [@media(hover:hover)]:hover:text-ink"
+                      onClick={() => copyOpener(note.opener)}
+                    >
+                      {copied ? (
+                        <Check className="size-3 text-success" aria-hidden />
+                      ) : (
+                        <Copy className="size-3" aria-hidden />
                       )}
-                    </div>
-                  );
-                })()}
-                {composeLive && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={rec.suggestedCalendarInvite ? "outline" : "default"}
-                    {...tourAnchor("radar.draft")}
-                    className="h-8"
-                    disabled={pending}
-                    onPointerEnter={preloadComposer}
-                    onFocus={preloadComposer}
-                    onClick={() => openRecommendationDraft(rec, actions)}
-                  >
-                    <PenLine className="size-3.5" aria-hidden />
-                    {draftLabel}
-                  </Button>
+                    </button>
+                  </div>
                 )}
-                <DropdownMenu>
-                  <DropdownMenuTrigger className={triggerClass} disabled={pending} aria-label={`Schedule a follow-up with ${rec.contactName}`}>
-                    <CalendarPlus className="size-3.5" aria-hidden />
-                    Schedule
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-44">
-                    <DropdownMenuLabel>Follow up in</DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => schedule(3)}>3 days</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => schedule(7)}>1 week</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => schedule(14)}>2 weeks</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+              </div>
 
-                <DropdownMenu>
-                  <DropdownMenuTrigger className={triggerClass} disabled={pending} aria-label={`Snooze ${rec.contactName}`}>
-                    <Clock className="size-3.5" aria-hidden />
-                    Snooze
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" className="w-40">
-                    <DropdownMenuItem onClick={() => actions.snooze("1w")}>For a week</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => actions.snooze("1m")}>For a month</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label={`More actions for ${rec.contactName}`}
-                    title="More actions"
-                    disabled={pending}
-                    className="tap-target relative inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-ink"
-                  >
-                    <MoreHorizontal className="size-4" aria-hidden />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem render={<Link href={`/contacts/${rec.contactId}`} />}>Open contact</DropdownMenuItem>
-                    <DropdownMenuItem render={<Link href={`/chat?q=${askOrbitPrompt}`} />}>
-                      <MessageSquare className="size-3.5" aria-hidden />
-                      Ask Orbit about this
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={trackOpportunity}>
-                      <BookmarkPlus className="size-3.5" aria-hidden />
-                      Track opportunity
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onClick={actions.never}>
-                      Not for this person
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+              <div className="space-y-1.5 border-t border-border/40 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 pointer-coarse:gap-2">
+                  {rec.suggestedCalendarInvite && activeCalSlot && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      className="h-8 gap-1.5"
+                      disabled={pending}
+                      onClick={() => actions.confirmInvite({ startTime: activeCalSlot.startTime })}
+                      title={`Puts ${activeCalSlot.label} on your calendar. ${rec.contactName} isn’t emailed.`}
+                    >
+                      <CalendarPlus className="size-3.5" aria-hidden />
+                      Add to calendar
+                    </Button>
+                  )}
+                  {composeLive && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={hasCalInvite ? "outline" : "default"}
+                      {...tourAnchor("radar.draft")}
+                      className={cn("h-8", hasCalInvite && "bg-card/85")}
+                      disabled={pending}
+                      onPointerEnter={preloadComposer}
+                      onFocus={preloadComposer}
+                      onClick={() => openRecommendationDraft(rec, actions)}
+                    >
+                      <PenLine className="size-3.5" aria-hidden />
+                      {draftLabel}
+                    </Button>
+                  )}
+                  {!hasCalInvite && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger className={cn(triggerClass, "bg-card/85")} disabled={pending} aria-label={`Schedule a follow-up with ${rec.contactName}`}>
+                        <CalendarPlus className="size-3.5" aria-hidden />
+                        Schedule
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-44">
+                        <DropdownMenuLabel>Follow up in</DropdownMenuLabel>
+                        <DropdownMenuItem onClick={() => schedule(3)}>3 days</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => schedule(7)}>1 week</DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => schedule(14)}>2 weeks</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-1">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label={`Snooze ${rec.contactName}`}
+                      title="Snooze"
+                      disabled={pending}
+                      className="tap-target -ml-1.5 inline-flex h-7 items-center rounded-md px-1.5 text-xs font-medium text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-card/70 [@media(hover:hover)]:hover:text-ink"
+                    >
+                      Snooze
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" className="w-40">
+                      <DropdownMenuItem onClick={() => actions.snooze("1w")}>For a week</DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => actions.snooze("1m")}>For a month</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      aria-label={`More actions for ${rec.contactName}`}
+                      title="More actions"
+                      disabled={pending}
+                      className="tap-target relative inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-[color,background-color,translate] duration-fast ease-house active:translate-y-px [@media(hover:hover)]:hover:bg-card/70 [@media(hover:hover)]:hover:text-ink"
+                    >
+                      <MoreHorizontal className="size-4" aria-hidden />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-52">
+                      {hasCalInvite && (
+                        <>
+                          <DropdownMenuLabel>Follow up in</DropdownMenuLabel>
+                          <DropdownMenuItem onClick={() => schedule(3)}>3 days</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => schedule(7)}>1 week</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => schedule(14)}>2 weeks</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                        </>
+                      )}
+                      <DropdownMenuItem render={<Link href={`/contacts/${rec.contactId}`} />}>Open contact</DropdownMenuItem>
+                      <DropdownMenuItem render={<Link href={`/chat?q=${askOrbitPrompt}`} />}>
+                        <MessageSquare className="size-3.5" aria-hidden />
+                        Ask Orbit about this
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={trackOpportunity}>
+                        <BookmarkPlus className="size-3.5" aria-hidden />
+                        Track opportunity
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem variant="destructive" onClick={actions.never}>
+                        Not for this person
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             </div>
-            <DismissMenu
-              label={`Dismiss the suggestion about ${rec.contactName}`}
-              disabled={pending}
-              onDismiss={(reason) => actions.dismiss(reason)}
-            />
           </div>
         </article>
       </div>
