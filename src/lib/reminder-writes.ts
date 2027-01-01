@@ -11,7 +11,7 @@
  * looks the way it does travelled with the code.
  */
 import { consumeDailyCap } from "@/lib/rate-limit";
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders, type ReminderActionKind } from "@/db/schema";
 import {
@@ -69,6 +69,11 @@ export type CreateReminderInput = {
   reminderType?: string;
   listId?: string;
   actionKind?: ReminderActionKind;
+  /**
+   * One press of Save, sent again when its answer was lost. A key this account already used gets
+   * the reminder it made, as it is now, whatever else came with it: a repeat never writes over one.
+   */
+  saveKey?: string;
 };
 
 /**
@@ -96,6 +101,15 @@ export function requireReminderTitle(title: unknown): string {
   return clean;
 }
 
+/** The reminder an earlier try of the same save made, if there is one. */
+async function reminderSavedBefore(userId: string, saveKey: string | undefined): Promise<typeof reminders.$inferSelect | undefined> {
+  if (!saveKey) return undefined;
+  const db = await getDb();
+  return db.query.reminders.findFirst({
+    where: and(eq(reminders.userId, userId), eq(reminders.saveKey, saveKey)),
+  });
+}
+
 /**
  * Every caller today is a person (the form, the ask bar, a chat card they accepted, an
  * assistant acting for them), so this records `followup_set` unless told otherwise:
@@ -106,6 +120,9 @@ export async function createReminderForUser(
   input: CreateReminderInput,
   tracking: ReminderWriteTracking = {}
 ) {
+  // Before the limit: a repeat makes nothing, so it takes nothing and can't be refused.
+  const earlier = await reminderSavedBefore(userId, input.saveKey);
+  if (earlier) return earlier;
   // Hand-made, chat and agent reminders share one daily ceiling (L-22, `reminderDaily`).
   await consumeDailyCap("reminderDaily", userId);
   const db = await getDb();
@@ -145,10 +162,19 @@ export async function createReminderForUser(
       actionKind,
       createdBy: "user",
       status: "pending",
+      saveKey: input.saveKey || null,
     })
+    .onConflictDoNothing({ target: [reminders.userId, reminders.saveKey], where: sql`save_key is not null` })
     .returning();
 
-  if (row && tracking.origin !== null) {
+  if (!row) {
+    // Another try of this save got there between the look and the insert. Its reminder is the
+    // reminder, and it is the one that counts.
+    const winner = await reminderSavedBefore(userId, input.saveKey);
+    if (!winner) throw new Error("The reminder this save made is gone");
+    return winner;
+  }
+  if (tracking.origin !== null) {
     trackFollowUpSet(userId, row, tracking.origin ?? "manual", { surface: tracking.surface });
   }
   return row;

@@ -350,6 +350,7 @@ export async function createReminder(input: {
   reminderType?: string;
   listId?: string;
   actionKind?: ReminderActionKind;
+  saveKey?: string;
 }) {
   const parsed = parseInput(createReminderInputSchema, input, "reminders.createReminder");
   if (!parsed.ok) throw new UserFacingError(parsed.error);

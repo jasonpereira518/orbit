@@ -158,12 +158,16 @@ export async function getChatMeetingCards(ids: string[]): Promise<ChatMeetingCar
 /**
  * A past meeting card's "Log notes": one note, logged as a meeting on the day it happened, for
  * each guest who is a contact. The guests are read from the event here, never taken from the
- * client. Returns the new rows so the card's Undo can take them back.
+ * client. Returns every guest's row so the card's Undo can take them back.
+ *
+ * `saveKey` is one press of Save: sent again, it writes only the guests the first try didn't reach.
+ * One that isn't a UUID counts as none.
  */
-export async function logChatMeetingNotes(eventId: string, notes: string): Promise<{ interactionIds: string[] }> {
+export async function logChatMeetingNotes(eventId: string, notes: string, saveKey?: string): Promise<{ interactionIds: string[] }> {
   const userId = await requirePageUser("page.contacts");
   const text = typeof notes === "string" ? notes.trim().slice(0, TEXT_LIMITS.shortParagraph) : "";
   const [id] = cleanIds([eventId]);
+  const [key] = cleanIds([saveKey]);
   if (!text || !id) return { interactionIds: [] };
   const db = await getDb();
   const [event] = await db
@@ -181,6 +185,7 @@ export async function logChatMeetingNotes(eventId: string, notes: string): Promi
       interactionType: "meeting",
       interactionDate: event.startAt,
       forSeveralPeople: guests.length > 1,
+      saveKey: key && `${key}:${contactId}`,
     });
     interactionIds.push(row.id);
   }

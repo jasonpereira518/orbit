@@ -339,6 +339,11 @@ export type LogInteractionInput = {
   ownWords?: boolean;
   /** The same words are logged on other people too, so they do not say whose offer they take back. */
   forSeveralPeople?: boolean;
+  /**
+   * One press of Save, sent again when its answer was lost. A key this account already used gets
+   * the note it made, as it is now, whatever else came with it: a repeat never writes over one.
+   */
+  saveKey?: string;
 };
 
 /** Thrown when a write targets a contact the user does not own (or that no longer exists). */
@@ -1645,12 +1650,36 @@ export async function moveLastTouch(userId: string, contactId: string, from: Dat
   await scoreAfterWrite(userId, contactId);
 }
 
+/** The note an earlier try of the same save made, if there is one. */
+async function noteSavedBefore(userId: string, saveKey: string | undefined): Promise<Interaction | undefined> {
+  if (!saveKey) return undefined;
+  const db = await getDb();
+  return db.query.interactions.findFirst({
+    where: and(eq(interactions.userId, userId), eq(interactions.saveKey, saveKey)),
+  });
+}
+
 export async function logInteractionForUser(
   userId: string,
   input: LogInteractionInput,
   options?: ContactWriteOptions
 ) {
   const db = await getDb();
+  // For a repeat too: the answer that was lost was carrying the new page.
+  const revalidate = () => {
+    if (options?.skipRevalidate) return;
+    revalidatePath(`/contacts/${input.contactId}`);
+    revalidatePath("/");
+    revalidatePath("/dashboard");
+    revalidatePath("/graph");
+  };
+
+  const earlier = await noteSavedBefore(userId, input.saveKey);
+  if (earlier) {
+    revalidate();
+    return earlier;
+  }
+
   const { clampSameDayToNow, parseInteractionDateFromNotes } = await import(
     "@/lib/interaction-date"
   );
@@ -1719,8 +1748,23 @@ export async function logInteractionForUser(
       noteBatchId: input.noteBatchId,
       direction: input.direction ?? null,
       ownWords: input.ownWords || null,
+      saveKey: input.saveKey || null,
     })
+    // Only this index: a clash on `external_id` still throws, which `logNoteInteractionForUser` reads.
+    .onConflictDoNothing({ target: [interactions.userId, interactions.saveKey], where: sql`save_key is not null` })
     .returning();
+
+  if (!row) {
+    // Another try of this save got there between the look and the insert. Its note is the note, and
+    // what follows a note is its to do.
+    const winner = await noteSavedBefore(userId, input.saveKey);
+    if (!winner) throw new Error("The note this save made is gone");
+    // "Now" is a moment later here than in the winner's note, and that is what the contact was just
+    // stamped with. Left there, correcting the note's date later would not move the last touch.
+    if (winner.interactionDate.getTime() !== when.getTime()) await moveLastTouch(userId, input.contactId, when);
+    revalidate();
+    return winner;
+  }
 
   if (input.actionItems?.length) {
     const { syncActionItems } = await import("@/lib/action-items");
@@ -1786,13 +1830,7 @@ export async function logInteractionForUser(
   // writes nothing it uses; neither ever rejects.
   await Promise.all([indexing, scoreAfterWrite(userId, input.contactId, options)]);
 
-  if (!options?.skipRevalidate) {
-    revalidatePath(`/contacts/${input.contactId}`);
-    revalidatePath("/");
-    revalidatePath("/dashboard");
-    revalidatePath("/graph");
-  }
-
+  revalidate();
   return row;
 }
 /**

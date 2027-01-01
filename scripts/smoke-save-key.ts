@@ -1,0 +1,294 @@
+/**
+ * A new note or reminder whose answer was lost is sent again with the same key, and makes one.
+ * What holds here: the repeat gets the row the first try made, unchanged, and nothing that follows
+ * a save (last touch, summary, follow-up event, the day's reminder limit) happens again; of two
+ * tries at the same moment one wins and both get its row; a key is one account's own; without one
+ * every save makes a row, as before. Then the same through the actions, and for a meeting's
+ * guests.
+ *
+ * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
+ * Run: npx tsx scripts/smoke-save-key.ts
+ */
+import "./smoke/_env";
+import { run } from "./smoke/_env";
+
+process.env.ORBIT_DEMO_DATA = "off";
+(process.env as Record<string, string>).NODE_ENV = "development";
+
+import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { and, eq, sql } from "drizzle-orm";
+import { logChatMeetingNotes, undoChatMeetingNotes } from "../src/actions/chat-cards";
+import { logInteraction } from "../src/actions/contacts";
+import { createReminder } from "../src/actions/reminders";
+import { getDb, rowsOf } from "../src/db";
+import { calendarEvents, calendarSources, contacts, interactions, productEvents, reminders } from "../src/db/schema";
+import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
+import { intentionalActionsSince } from "../src/lib/activity";
+import { depthTrend } from "../src/lib/admin-trends";
+import { sleep } from "../src/lib/async";
+import { logInteractionForUser, logNoteInteractionForUser, moveLastTouch } from "../src/lib/contact-writes";
+import { RATE_LIMITS, bucketCount, consumeBucket, releaseBucket } from "../src/lib/rate-limit";
+import { createReminderForUser } from "../src/lib/reminder-writes";
+import { ensureUserSettings } from "../src/lib/user-settings";
+import { checker } from "./smoke/check";
+import { fakeUserId, insertContact, insertInteraction, insertReminder, purgeUsers } from "./smoke/factories";
+
+/** What was put off until after the answer (a note's summary, an event), and which pages were drawn again. */
+let later: (() => unknown)[] = [];
+let redrawn: string[] = [];
+const nodeRequire = createRequire(__filename);
+(nodeRequire("next/server") as { after: (task: () => unknown) => void }).after = (task) => void later.push(task);
+(nodeRequire("next/cache") as { revalidatePath: (path: string) => void }).revalidatePath = (path) => void redrawn.push(path);
+
+const t = checker();
+const A = fakeUserId("save-key-a");
+const B = fakeUserId("save-key-b");
+const DEMO = "demo-user";
+
+type Db = Awaited<ReturnType<typeof getDb>>;
+
+const notesOf = (db: Db, userId: string) => db.select().from(interactions).where(eq(interactions.userId, userId));
+const remindersOf = (db: Db, userId: string) => db.select().from(reminders).where(eq(reminders.userId, userId));
+const contactNow = async (db: Db, id: string) => (await db.select().from(contacts).where(eq(contacts.id, id)))[0];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const usedToday = (userId: string) => bucketCount("reminderDaily", userId, RATE_LIMITS.reminderDaily);
+
+/** Does what was put off. An event is written then. */
+async function finishLater() {
+  for (const task of later.splice(0)) await task();
+}
+
+async function startOver(db: Db, userId: string) {
+  await purgeUsers(db, [userId]);
+  await ensureUserSettings(userId);
+}
+
+/** `save` looks for its key and finds nothing; then, before it can insert, `winner` is saved. */
+async function beatenTo<T>(db: Db, winner: () => Promise<{ id: string }>, save: () => Promise<T>): Promise<{ winnerId: string | null; got: T }> {
+  // `getDb()` builds a new wrapper for every call here, so the look is caught on what they share.
+  const shared = Object.getPrototypeOf(db.query.interactions) as { findFirst: (...args: unknown[]) => unknown };
+  const look = shared.findFirst;
+  let winnerId: string | null = null;
+  shared.findFirst = async function (this: unknown, ...args) {
+    shared.findFirst = look;
+    const found = await look.apply(this, args);
+    winnerId = (await winner()).id;
+    return found;
+  };
+  try {
+    const got = await save();
+    return { winnerId, got };
+  } finally {
+    shared.findFirst = look;
+  }
+}
+
+async function notes(db: Db) {
+  console.log("\nThe same note twice");
+  const ada = await insertContact(db, A, 0);
+  const saveKey = randomUUID();
+  const note = { contactId: ada.id, rawNotes: "Talked about the spring launch.", interactionType: "note", actionItems: ["Send the deck"], saveKey };
+  // Everybody's, so another smoke's may be in it.
+  const adminCount = async () => (await depthTrend("week", 2)).at(-1)?.notes ?? NaN;
+  const countBefore = await adminCount();
+  const first = await logInteractionForUser(A, note);
+  // Since then the person set a follow-up and corrected the note: neither may move back.
+  await db.update(contacts).set({ nextFollowUpAt: new Date("2030-02-01T12:00:00Z") }).where(eq(contacts.id, ada.id));
+  await db.update(interactions).set({ rawNotes: "Talked about the autumn launch." }).where(eq(interactions.id, first.id));
+  const before = await contactNow(db, ada.id);
+  later = [];
+  redrawn = [];
+  await sleep(5);
+  const again = await logInteractionForUser(A, { ...note, rawNotes: "Talked about something else.", actionItems: ["Something else"] });
+  const rows = await notesOf(db, A);
+  t.check("makes one, and the same id comes back", rows.length === 1 && again.id === first.id, `${rows.length} rows`);
+  t.check("what it says by now stays as it is", rows[0].rawNotes === "Talked about the autumn launch." && again.rawNotes === rows[0].rawNotes, rows[0].rawNotes ?? "");
+  t.check("nothing about the person moves: last touch, follow-up, or that they changed", same(before, await contactNow(db, ada.id)));
+  t.check("no second summary is asked for", later.length === 0, String(later.length));
+  const items = await db.execute(sql`select text from action_items where user_id = ${A}`);
+  t.check("nor are its action items read again", same(rowsOf(items), [{ text: "Send the deck" }]), JSON.stringify(rowsOf(items)));
+  t.check("but the page is drawn again, as the lost answer would have", redrawn.includes(`/contacts/${ada.id}`), redrawn.join());
+
+  console.log("\nIt counts as written by hand");
+  const since = sql`now() - interval '1 hour'`;
+  const acted = rowsOf<{ n: number }>(await db.execute(sql`select count(*)::int as n from (${intentionalActionsSince(since)}) acts where user_id = ${A}`));
+  // The note and the person, who has no source and so was added by hand.
+  t.check("once in what the person did", Number(acted[0].n) === 2, String(acted[0].n));
+  const counted = (await adminCount()) - countBefore;
+  t.check("once in the admin's count of notes", counted === 1, String(counted));
+
+  console.log("\nTwo tries at the same moment");
+  const grace = await insertContact(db, A, 1);
+  const twin = { contactId: grace.id, rawNotes: "Met at the meetup.", saveKey: randomUUID() };
+  const [one, two] = await Promise.all([logInteractionForUser(A, twin), logInteractionForUser(A, twin)]);
+  const made = (await notesOf(db, A)).filter((n) => n.contactId === grace.id);
+  t.check("make one, and both get it", made.length === 1 && one.id === made[0].id && two.id === made[0].id, `${made.length} rows`);
+
+  const alan = await insertContact(db, A, 2, { createdAt: new Date("2026-01-05T12:00:00Z") });
+  const key = randomUUID();
+  const winnersDate = new Date(Date.now() - 2000);
+  later = [];
+  const { winnerId, got } = await beatenTo(
+    db,
+    () => insertInteraction(db, A, alan.id, { saveKey: key, interactionDate: winnersDate }),
+    () => logInteractionForUser(A, { contactId: alan.id, rawNotes: "Says something else.", actionItems: ["Call back"], saveKey: key })
+  );
+  const his = (await notesOf(db, A)).filter((n) => n.contactId === alan.id);
+  t.check("the one that loses after looking gets the winner's row", winnerId !== null && got.id === winnerId && his.length === 1, `${his.length} rows`);
+  const late = await db.execute(sql`select 1 from action_items where contact_id = ${alan.id}`);
+  t.check("and adds nothing of its own", later.length === 0 && rowsOf(late).length === 0, `${later.length} put off, ${rowsOf(late).length} action items`);
+  const touched = (await contactNow(db, alan.id)).lastInteractionAt;
+  t.check("the last touch is the note's own date, not the loser's later now", touched?.getTime() === winnersDate.getTime(), String(touched?.toISOString()));
+  const corrected = new Date("2026-03-01T12:00:00Z");
+  await db.update(interactions).set({ interactionDate: corrected }).where(eq(interactions.id, got.id));
+  await moveLastTouch(A, alan.id, winnersDate);
+  const moved = (await contactNow(db, alan.id)).lastInteractionAt;
+  t.check("so correcting the note's date still moves it", moved?.getTime() === corrected.getTime(), String(moved?.toISOString()));
+
+  console.log("\nA key is one account's own");
+  const barbara = await insertContact(db, B, 7);
+  const theirs = await logInteractionForUser(B, { ...note, contactId: barbara.id });
+  const bs = await notesOf(db, B);
+  t.check("the same key for two people gives each their own", theirs.id !== first.id && bs.length === 1 && bs[0].contactId === barbara.id, `${bs.length} rows`);
+  await t.rejects("someone else's contact is still refused, key or not", () => logInteractionForUser(B, { ...note, saveKey: randomUUID() }), (e) => (e as Error).name === "ContactNotFoundError");
+
+  console.log("\nWithout a key");
+  const plain = { contactId: barbara.id, rawNotes: "Said twice on purpose." };
+  const [p, q] = [await logInteractionForUser(B, plain), await logInteractionForUser(B, plain)];
+  t.check("every save makes a note", p.id !== q.id && (await notesOf(db, B)).length === 3);
+  const external = { ...plain, externalId: "notes:smoke" };
+  const pasted = await logNoteInteractionForUser(B, external);
+  for (const [label, input] of [["without a key", external], ["or with one", { ...external, saveKey: randomUUID() }]] as const) {
+    await t.rejects(`another note's external id still clashes, ${label}`, () => logInteractionForUser(B, input), (e) => String((e as Error).cause).includes("interactions_user_external_uidx"));
+  }
+  const repasted = await logNoteInteractionForUser(B, external);
+  t.check("so a note pasted twice is still one", pasted.created && !repasted.created && repasted.row.id === pasted.row.id);
+}
+
+async function todo(db: Db) {
+  console.log("\nThe same reminder twice");
+  later = [];
+  const saveKey = randomUUID();
+  const input = { title: "Send the deck", dueDate: "2030-01-04", saveKey };
+  const first = await createReminderForUser(A, input);
+  const spent = await usedToday(A);
+  const again = await createReminderForUser(A, { ...input, title: "Send something else", dueDate: "2031-01-04" });
+  let rows = await remindersOf(db, A);
+  t.check("makes one, and the same id comes back", rows.length === 1 && again.id === first.id, `${rows.length} rows`);
+  t.check("what it says stays as it is", same(rows[0], first) && same(again, first));
+  t.check("nothing is taken from the day's limit", spent === 1 && (await usedToday(A)) === 1, String(await usedToday(A)));
+  await consumeBucket("reminderDaily", A, RATE_LIMITS.reminderDaily, RATE_LIMITS.reminderDaily.limit - 1);
+  const atLimit = await createReminderForUser(A, input).catch((e: Error) => e);
+  t.check("and it answers when that limit is reached", "id" in atLimit && atLimit.id === first.id, atLimit instanceof Error ? atLimit.message : "");
+  await t.rejects("where a new one is refused", () => createReminderForUser(A, { ...input, saveKey: randomUUID() }), (e) => (e as { code?: string }).code === "cap_reached");
+  await releaseBucket("reminderDaily", A);
+
+  console.log("\nTwo tries at the same moment");
+  const twin = { title: "Call back", saveKey: randomUUID() };
+  const [one, two] = await Promise.all([createReminderForUser(A, twin), createReminderForUser(A, twin)]);
+  rows = (await remindersOf(db, A)).filter((r) => r.title === twin.title);
+  t.check("make one, and both get it", rows.length === 1 && one.id === rows[0].id && two.id === rows[0].id, `${rows.length} rows`);
+
+  const key = randomUUID();
+  const { winnerId, got } = await beatenTo(
+    db,
+    () => insertReminder(db, A, null, { saveKey: key, title: "The winner" }),
+    () => createReminderForUser(A, { title: "The loser", saveKey: key })
+  );
+  rows = (await remindersOf(db, A)).filter((r) => r.saveKey === key);
+  t.check("the one that loses after looking gets the winner's row", winnerId !== null && got.id === winnerId && same(rows.map((r) => r.title), ["The winner"]), rows.map((r) => r.title).join());
+  await finishLater();
+  const set = await db.select().from(productEvents).where(and(eq(productEvents.userId, A), eq(productEvents.name, "followup_set")));
+  const ids = set.map((e) => (e.properties as { reminder_id: string }).reminder_id).sort();
+  t.check("a follow-up is counted once for each one made, and never by the loser", same(ids, [first.id, one.id].sort()), `${ids.length} events`);
+
+  console.log("\nA key is one account's own, and optional");
+  const theirs = await createReminderForUser(B, input);
+  t.check("the same key for two people gives each their own", theirs.id !== first.id && (await remindersOf(db, B)).length === 1);
+  const [p, q] = [await createReminderForUser(B, { title: "Twice" }), await createReminderForUser(B, { title: "Twice" })];
+  t.check("without one every save makes a reminder, and counts", p.id !== q.id && (await remindersOf(db, B)).length === 3 && (await usedToday(B)) === 3, String(await usedToday(B)));
+}
+
+async function actions(db: Db) {
+  console.log("\nThrough the actions");
+  await startOver(db, DEMO);
+  const ada = await insertContact(db, DEMO, 0);
+  const saveKey = randomUUID();
+  const note = { contactId: ada.id, rawNotes: "Coffee.", interactionType: "note" };
+  const first = await logInteraction({ ...note, saveKey });
+  const again = await logInteraction({ ...note, saveKey });
+  t.check("a note sent again is one", first.id === again.id && (await notesOf(db, DEMO)).length === 1);
+  const todo1 = await createReminder({ title: "Write to Ada", contactId: ada.id, saveKey });
+  redrawn = [];
+  const todo2 = await createReminder({ title: "Write to Ada", contactId: ada.id, saveKey });
+  t.check("so is a reminder", todo1.id === todo2.id && (await remindersOf(db, DEMO)).length === 1);
+  t.check("and its pages are drawn again", redrawn.includes("/reminders"), redrawn.join());
+  const wrong = (e: unknown) => (e as Error).message === INVALID_INPUT_MESSAGE;
+  for (const bad of ["", "save-1", `${saveKey}:${ada.id}`, 7, null]) {
+    await t.rejects(`a note's key can't be ${JSON.stringify(bad)}`, () => logInteraction({ ...note, saveKey: bad } as never), wrong);
+    await t.rejects(`nor a reminder's`, () => createReminder({ title: "Write to Ada", saveKey: bad } as never), wrong);
+  }
+  t.check("and nothing was made", (await notesOf(db, DEMO)).length === 1 && (await remindersOf(db, DEMO)).length === 1);
+}
+
+async function meetingNotes(db: Db) {
+  console.log("\nA meeting's notes for three guests");
+  await startOver(db, DEMO);
+  const guests = [await insertContact(db, DEMO, 0), await insertContact(db, DEMO, 1), await insertContact(db, DEMO, 2)];
+  const startAt = new Date(Date.now() - 2 * 3_600_000);
+  const [source] = await db.insert(calendarSources).values({ userId: DEMO, provider: "google", connectionId: randomUUID(), calendarId: "primary" }).returning();
+  const [event] = await db
+    .insert(calendarEvents)
+    .values({
+      userId: DEMO,
+      sourceId: source.id,
+      providerEventId: "smoke-save-key",
+      title: "Planning",
+      startAt,
+      attendees: guests.map((g) => ({ name: g.fullName, email: g.email!, contactId: g.id })),
+      attendeeCount: 3,
+    })
+    .returning();
+  const saveKey = randomUUID();
+  const ids = async () => (await notesOf(db, DEMO)).map((n) => n.id).sort();
+
+  // The first try saves one guest and then meets a fault.
+  await db.execute(sql.raw(`create function smoke_second_guest() returns trigger as $$ begin
+    if exists (select 1 from interactions where save_key like '${saveKey}:%') then raise exception 'smoke: the second guest'; end if;
+    return new; end $$ language plpgsql`));
+  await db.execute(sql.raw("create trigger smoke_second_guest before insert on interactions for each row execute function smoke_second_guest()"));
+  await t.rejects("the second guest's note can't be saved", () => logChatMeetingNotes(event.id, "We ship in June.", saveKey));
+  await db.execute(sql.raw("drop trigger smoke_second_guest on interactions"));
+  await db.execute(sql.raw("drop function smoke_second_guest()"));
+  const partly = await ids();
+  const second = await logChatMeetingNotes(event.id, "We ship in June.", saveKey);
+  const whole = await ids();
+  t.check("sent again it writes the other two, and answers with all three", partly.length === 1 && whole.length === 3 && whole.includes(partly[0]) && same([...second.interactionIds].sort(), whole), `${partly.length} then ${whole.length}`);
+  const third = await logChatMeetingNotes(event.id, "We ship in June.", saveKey);
+  t.check("sent once more it is still three, the same three", same([...third.interactionIds].sort(), whole) && same(await ids(), whole));
+  const keys = (await notesOf(db, DEMO)).map((n) => n.saveKey).sort();
+  t.check("each guest's has a key of its own", same(keys, guests.map((g) => `${saveKey}:${g.id}`).sort()), keys.join());
+
+  await undoChatMeetingNotes(third.interactionIds);
+  const gone = (await ids()).length;
+  const after = await logChatMeetingNotes(event.id, "We ship in June.", saveKey);
+  t.check("after an Undo the same key writes them again", gone === 0 && after.interactionIds.length === 3 && (await ids()).length === 3, `${gone} then ${(await ids()).length}`);
+
+  for (const none of [undefined, "save-1", 7 as never]) await logChatMeetingNotes(event.id, "We ship in June.", none);
+  const keyless = (await notesOf(db, DEMO)).filter((n) => n.saveKey === null).length;
+  t.check("without a key, or with one that isn't a UUID, every save writes three", keyless === 9, String(keyless));
+}
+
+run(async () => {
+  const db = await getDb();
+  try {
+    for (const userId of [A, B]) await ensureUserSettings(userId);
+    for (const part of [notes, todo, actions, meetingNotes]) {
+      await part(db).catch((e: unknown) => t.check(`${part.name} ran to its end`, false, String(e)));
+    }
+  } finally {
+    await purgeUsers(db, [A, B, DEMO]);
+  }
+  t.done("save key");
+});

@@ -781,6 +781,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-opportunity-taxonomy": "pure",
   "smoke-interaction-detail": "pglite",
   "smoke-note-batch": "pglite",
+  "smoke-save-key": "pglite",
   "smoke-merge-closeness": "pglite",
   "smoke-opportunities": "pglite",
   "smoke-stale-offers": "pglite",
