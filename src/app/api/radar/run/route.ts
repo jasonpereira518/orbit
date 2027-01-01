@@ -73,7 +73,7 @@ export async function POST(request: Request) {
 
     await finishCronRun(handle, {
       status: stats.failed > 0 ? "partial" : "ok",
-      stats: { ...stats, ...(moments ? { momentPeople: moments.people, momentAlerts: moments.alerted, momentPushes: moments.pushed, momentEmails: moments.emailed, momentFailed: moments.failed } : {}) },
+      stats: { ...stats, ...(moments ? { momentPeople: moments.people, momentAlerts: moments.alerted, momentPushes: moments.pushed, momentEmails: moments.emailed, momentFailed: moments.failed, momentBudgetExhausted: moments.budgetExhausted } : {}) },
     });
     return NextResponse.json({ ok: true, ...stats, moments });
   } catch (err) {

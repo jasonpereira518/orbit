@@ -57,6 +57,7 @@ export const PRODUCT_TABS: SectionTab[] = [
   { href: "/admin/product/constellation", label: "Constellation" },
   { href: "/admin/product/photos", label: "Photos" },
   { href: "/admin/product/chat", label: "Chat" },
+  { href: "/admin/product/emails", label: "Emails" },
 ];
 
 export const OPS_TABS: SectionTab[] = [

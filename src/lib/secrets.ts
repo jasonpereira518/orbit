@@ -38,6 +38,7 @@ export const KEY_PURPOSES = {
   unsubscribe: "unsubscribe",
   oauthState: "oauth-state",
   ownWords: "own-words",
+  blockedAddress: "blocked-address",
 } as const;
 
 export type KeyPurpose = (typeof KEY_PURPOSES)[keyof typeof KEY_PURPOSES];

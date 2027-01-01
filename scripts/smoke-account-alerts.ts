@@ -19,6 +19,12 @@ import "./smoke/_env";
 process.env.VERCEL = "1";
 
 /**
+ * A deployment has its secret, and the blocked-address list is keyed by it: with `VERCEL` set
+ * and no secret, hashing throws rather than fall back to a development key (case 8c).
+ */
+process.env.ENCRYPTION_SECRET = "smoke-account-alerts-secret-not-real";
+
+/**
  * A configured Gmail OAuth app. `connectionFacts` suppresses connection alerts entirely
  * when the deployment has no OAuth app, because "Reconnect" would lead nowhere — so
  * without these the connection cases below would pass vacuously, asserting silence and
@@ -33,7 +39,7 @@ process.env.MICROSOFT_CLIENT_ID = "smoke-microsoft-client-id";
 process.env.MICROSOFT_CLIENT_SECRET = "smoke-microsoft-client-secret";
 process.env.MICROSOFT_REDIRECT_URI = "http://localhost:3000/api/outlook/callback";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { closeDb, getDb } from "../src/db";
 import {
   appleConnections,
@@ -43,9 +49,11 @@ import {
   emailSends,
   gmailConnections,
   imports,
+  mailBlockedAddresses,
   outlookConnections,
   userSettings,
 } from "../src/db/schema";
+import { addressHashes, blockAddress } from "../src/lib/orbit-mail/blocked";
 import {
   CONTACT_CAP_WARN_RATIO,
   IMPORT_ALERT_WINDOW_MS,
@@ -57,10 +65,13 @@ import { getAccountAlerts } from "../src/lib/account-health";
 import { FREE_CONTACT_LIMIT } from "../src/lib/plan-limits";
 import { getSurface } from "../src/lib/surfaces";
 import { startQueryCount, stopQueryCount } from "../src/lib/query-counter";
-import { ensureUserSettings } from "../src/lib/user-settings";
+import { ensureUserSettings, setUserEmail } from "../src/lib/user-settings";
 import { invalidateHiddenSurfaceKeys } from "../src/lib/surface-visibility";
 
 const USER = "smoke-account-alerts-user";
+const BOUNCED = "bounced@smoke-account-alerts.test";
+const COMPLAINED = "complained@smoke-account-alerts.test";
+const FRESH = "fresh@smoke-account-alerts.test";
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -277,6 +288,75 @@ async function main() {
   await addFailedSend({ status: "canceled", failureKind: null });
   check("8b an undone send is not a failure", !(await codes()).includes("email.send_failed"));
 
+  // --- 8c. an address Orbit no longer emails --------------------------------------------
+  const blockedAlert = async () =>
+    (await getAccountAlerts(USER)).find((a) => a.code === "email.address_blocked");
+  // The list outlives accounts, so `reset` does not clear it.
+  const unblock = async () => {
+    await db
+      .delete(mailBlockedAddresses)
+      .where(inArray(mailBlockedAddresses.addressHash, [BOUNCED, COMPLAINED, FRESH].flatMap(addressHashes)));
+  };
+  await unblock();
+  await reset();
+  await blockAddress(BOUNCED, "bounced");
+  check("8c no address on file says nothing", (await blockedAlert()) === undefined);
+
+  await setUserEmail(USER, BOUNCED);
+  const bounced = await blockedAlert();
+  check(
+    "8c a bounced address shows in the bell",
+    bounced?.title === "Orbit can’t email you" && bounced.cta?.href === "/settings#settings-profile",
+    bounced?.title
+  );
+  check("8c without an alarm, and dismissible", bounced?.severity === "warn" && bounced.dismissible === true);
+  check("8c the button says what to do", bounced?.cta?.label === "Change your email");
+  check(
+    "8c the bounce copy",
+    bounced?.body === "Your email address turned our mail away, so Orbit’s emails can’t reach you. Change it to get them again.",
+    bounced?.body ?? undefined
+  );
+  // Compared as the engine compares it: trimmed and case-folded.
+  await setSettings({ email: `  ${BOUNCED.toUpperCase()} ` });
+  check("8c case and spaces do not hide it", (await blockedAlert()) !== undefined);
+
+  await setUserEmail(USER, FRESH);
+  check("8c a new address clears it", (await blockedAlert()) === undefined);
+
+  await blockAddress(COMPLAINED, "complained");
+  await setUserEmail(USER, COMPLAINED);
+  const complained = await blockedAlert();
+  check(
+    "8c the spam-complaint copy",
+    complained?.body === "An email from Orbit was marked as spam, so we stopped sending them. Change your address to get them again.",
+    complained?.body ?? undefined
+  );
+  // A dismissal is stored by id, so a second address that fails must not inherit the first one's.
+  check("8c another address is another alert", Boolean(bounced && complained) && bounced?.id !== complained?.id);
+  check(
+    "8c the id is stable and alert-prefixed",
+    complained?.id === (await blockedAlert())?.id && complained?.id.startsWith("alert:") === true
+  );
+  check("8c the id never carries the address", complained?.id.includes("@") === false);
+
+  await addFailedSend();
+  const emailOrder = (await codes()).filter((c) => c.startsWith("email."));
+  check(
+    "8c it sorts after a failed send",
+    JSON.stringify(emailOrder) === JSON.stringify(["email.send_failed", "email.address_blocked"]),
+    JSON.stringify(emailOrder)
+  );
+
+  const secret = process.env.ENCRYPTION_SECRET;
+  delete process.env.ENCRYPTION_SECRET;
+  const noSecret = await codes();
+  process.env.ENCRYPTION_SECRET = secret;
+  check(
+    "8c with no secret the rest of the bell still answers",
+    noSecret.includes("email.send_failed") && !noSecret.includes("email.address_blocked"),
+    JSON.stringify(noSecret)
+  );
+
   await reset();
   await addImport({
     status: "processing",
@@ -492,6 +572,7 @@ async function main() {
     "import.linkedin_stale",
     "calendar.sync_error",
     "plan.contact_cap_near",
+    "email.address_blocked",
   ];
   check(
     "17c blocking alerts cannot be dismissed",
@@ -654,6 +735,19 @@ async function main() {
     freeStatements <= paidStatements,
     `free=${freeStatements} paid=${paidStatements}`
   );
+
+  // The address check is a subquery of the one select, not a statement of its own.
+  await reset();
+  await setUserEmail(USER, BOUNCED);
+  startQueryCount();
+  const withAddress = await codes();
+  const blockedStatements = stopQueryCount();
+  check(
+    `19 an address to check costs no extra statement (${blockedStatements})`,
+    withAddress.includes("email.address_blocked") && blockedStatements <= paidStatements,
+    `blocked=${blockedStatements} paid=${paidStatements}`
+  );
+  await unblock();
 
   await reset();
   const db2 = await getDb();

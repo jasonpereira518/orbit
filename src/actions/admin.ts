@@ -41,6 +41,9 @@ import {
   type ManagedAiSwitchState,
   type WebSearchSwitchState,
 } from "@/lib/managed-ai-switch";
+import type { MailId, MailMode } from "@/lib/orbit-mail/catalogue";
+import { setMailMode } from "@/lib/orbit-mail/modes";
+import { sendSampleToSelf } from "@/lib/orbit-mail/sample-send";
 import { setWaitlistDemoEnabled } from "@/lib/waitlist-demo";
 import {
   inviteToSite,
@@ -104,6 +107,7 @@ import {
   revokeSiteInviteInputSchema,
   sendBroadcastInputSchema,
   sendBroadcastTestInputSchema,
+  sendMailSampleInputSchema,
   setAccountKindInputSchema,
   setAccountSuspendedInputSchema,
   setCalendarFeedEnabledInputSchema,
@@ -111,6 +115,7 @@ import {
   setConstellationConfigInputSchema,
   setFeaturePlansInputSchema,
   setFeedbackStatusInputSchema,
+  setMailModeInputSchema,
   setNavOrderInputSchema,
   setPlanLimitInputSchema,
   setSiteStealthInputSchema,
@@ -1500,6 +1505,31 @@ export async function setWebSearchPausedAction(input: {
   const state = await setWebSearchPaused(adminUserId, input.paused === true, input.reason);
   revalidatePath("/admin/billing");
   return state;
+}
+
+/* ------------------------------------------------- The emails Orbit sends --------------- */
+
+/** Who one of Orbit's emails is on for. Audited; the next send reads it. */
+export async function setMailModeAction(input: { id: MailId; mode: MailMode }): Promise<{ ok: true }> {
+  const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(setMailModeInputSchema, input, "admin.setMailModeAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
+  await setMailMode(adminUserId, input.id, input.mode);
+  revalidatePath("/admin/product/emails");
+  return { ok: true };
+}
+
+/** Send one sample to the operator's own address. Why it wasn't sent is returned, because production strips a thrown action's message. */
+export async function sendMailSampleAction(input: {
+  id: MailId;
+  caseId: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const adminUserId = await requireAdminUserId();
+  const parsed = parseInput(sendMailSampleInputSchema, input, "admin.sendMailSampleAction");
+  if (!parsed.ok) throw new UserFacingError(parsed.error);
+  input = parsed.value;
+  return sendSampleToSelf(adminUserId, input.id, input.caseId);
 }
 
 /* ------------------------------------------------- Shared LinkedIn photo takedown ------- */

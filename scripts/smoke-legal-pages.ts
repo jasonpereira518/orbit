@@ -19,6 +19,7 @@
 import crypto from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { ATTRIBUTION_COOKIE, LAST_TOUCH_COOKIE } from "../src/lib/attribution-parse";
 import { GOOGLE_SCOPES } from "../src/lib/google-scopes";
 import {
   GOOGLE_LIMITED_USE,
@@ -27,6 +28,7 @@ import {
   LEGAL_LAST_UPDATED,
   TERMS_VERSION,
 } from "../src/lib/legal";
+import { MAIL_OPEN_COOKIE } from "../src/lib/orbit-mail/links";
 
 const privacy = readFileSync("src/app/(site)/(docs)/privacy/page.tsx", "utf8");
 const terms = readFileSync("src/app/(site)/(docs)/terms/page.tsx", "utf8");
@@ -112,6 +114,17 @@ check("connected assistants are said to get the relationship description", priva
 check("…including what they are working on (the block sends it)", privacy.includes("what they are working on"));
 check("no Undo is promised for the LinkedIn read", !/LinkedIn[^.]*\bUndo\b/.test(privacy));
 check("the date comes from legal.ts", privacy.includes("LEGAL_LAST_UPDATED"));
+
+console.log("Cookies and Orbit's own email");
+const privacyText = privacy.replace(/\s+/g, " ");
+for (const cookie of [ATTRIBUTION_COOKIE, LAST_TOUCH_COOKIE, MAIL_OPEN_COOKIE]) {
+  check(`the ${cookie} cookie is named`, privacyText.includes(`<code>${cookie}</code>`));
+}
+check("the email record's lifetime is stated", privacyText.includes("record of emails Orbit sent you is deleted after 12 months, and with your account"));
+const remains = privacyText.slice(privacyText.indexOf("What remains:")).split("</p>")[0];
+check("the blocked address is listed under what remains", remains.includes("one-way hash of your email address and the reason"));
+check("a blocked address can be someone's without an account", privacyText.includes("even if the address has no Orbit account"));
+check("the time of last use is mentioned", privacyText.includes("notes when you last used it yourself"));
 
 console.log("Terms");
 check("subscriptions are no longer said to run through Clerk", !terms.includes("Clerk&apos;s billing") && !terms.includes("Clerk's billing"));

@@ -1,15 +1,15 @@
 /**
  * Radar's Monday email (`src/lib/radar/digest.ts`).
  *
- * Driven by QStash (scripts/qstash-schedules.ts) at :13 every hour of Sunday and Monday
+ * Started by the tick (src/lib/schedules.ts) at :00 every hour of Sunday and Monday
  * UTC, which covers every zone's Monday 06:00–09:00. Each run sends to the people whose
- * Monday morning it is now; the week claim makes a second run in the same window a no-op for
+ * Monday morning it is now; the engine's claim on the week makes a second run in the same window a no-op for
  * everyone already sent. A run that runs out of time posts back to itself once more; anyone
  * left after that is picked up by the next hour's run, still inside their window.
  *
  * Stands down while `page.radar` is hidden or still coming soon, so an unreleased Radar sends
- * nobody anything, and while Resend is not configured, before claiming anyone, so no week is
- * spent on an email that could not go out.
+ * nobody anything, and while Resend is not configured, before claiming anyone, so no email is
+ * claimed, refused and logged when none could go out.
  *
  * `POST` because it mutates. Route Handlers are uncached by default and `POST` can never be
  * cached, so no cache configuration is needed here.
@@ -17,7 +17,8 @@
 import { NextResponse, after } from "next/server";
 import { finishCronRun, startCronRun } from "@/lib/cron-runs";
 import { internalFetch, isInternalRequest } from "@/lib/internal-auth";
-import { radarDigestConfigured, sendRadarDigests } from "@/lib/radar/digest";
+import { mailConfigured } from "@/lib/orbit-mail/resend";
+import { sendRadarDigests } from "@/lib/radar/digest";
 import { reportAndContinue, reportError } from "@/lib/report-error";
 import { getComingSoonKeys, getHiddenSurfaceKeys } from "@/lib/surface-visibility";
 
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
       await finishCronRun(handle, { status: "ok", stats: { standDown: true } });
       return NextResponse.json({ ok: true, standDown: true });
     }
-    if (!radarDigestConfigured()) {
+    if (!mailConfigured()) {
       await finishCronRun(handle, { status: "ok", stats: { notConfigured: true } });
       return NextResponse.json({ ok: true, notConfigured: true });
     }

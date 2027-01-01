@@ -8,7 +8,8 @@
  *
  * Pure: no network, no database. Run: npx tsx scripts/smoke-security-headers.ts
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { getPathMatch } from "next/dist/shared/lib/router/utils/path-match";
 import { buildSecurityHeaders, clerkFrontendApiHost } from "../src/lib/security-headers";
 
 let failures = 0;
@@ -75,6 +76,24 @@ function main() {
   check("dev allows eval (React refresh) and the Vercel dev scripts", /unsafe-eval/.test(devCsp) && /va\.vercel-scripts\.com/.test(devCsp));
   check("dev without Clerk keys still produces a valid policy", devCsp.length > 0 && !/undefined/.test(devCsp));
   check("no HSTS in development", header(dev, "Strict-Transport-Security") === null);
+
+  console.log("\nWhat mail apps load from outside...");
+  const config = readFileSync("next.config.ts", "utf8");
+  // A mail app's page is another origin, and a browser refuses its fonts without this.
+  check("the email's font may be read from any origin",
+    /source: "\/brand\/fraunces-500\.woff2",\s*headers: \[\{ key: "Access-Control-Allow-Origin", value: "\*" \}\]/.test(config));
+  // Listed in both answers of `headers()`: with a waitlist domain and without one.
+  check("that rule is sent with and without a waitlist domain", (config.match(/(?<!const )\bmailFontAccess\b/g) ?? []).length === 2);
+  check("only that one file is opened to other origins", (config.match(/Access-Control-Allow-Origin/g) ?? []).length === 1);
+  const mailPictures = config.match(/"(\/brand\/:file[^"]*)",[^\]]*\]\.map\(\(source\) => \(\{ source, headers: \[\{ key: "Cache-Control"/)?.[1];
+  const cached = mailPictures ? getPathMatch(mailPictures.replaceAll("\\\\", "\\")) : () => false;
+  const brand = readdirSync("public/brand");
+  // A cached file must change its name to change, so only those with a number in it are.
+  check("the emails' pictures are cached, and every one has a version in its name",
+    brand.filter((f) => f.startsWith("mail-")).length === 2 && brand.every((f) => Boolean(cached(`/brand/${f}`)) === /^mail-.*-\d+\.\w+$/.test(f)), mailPictures ?? "no rule");
+  // `same-origin` here would leave every picture in a mail app broken.
+  check("nothing keeps other origins from loading Orbit's pictures",
+    ![config, readFileSync("src/lib/security-headers.ts", "utf8")].some((s) => s.includes("Cross-Origin-Resource-Policy")));
 
   console.log("\nThe waitlist's own domain...");
   // Response headers are public. The app's policy names its Clerk domain and, origin by

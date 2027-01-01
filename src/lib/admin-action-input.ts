@@ -31,6 +31,7 @@ import {
 } from "@/lib/feedback-report";
 import { isUuid } from "@/lib/input/ids";
 import { ADMIN_EVENT_PASTE_MAX, SIGNUP_EVENT_LABEL_MAX } from "@/lib/interest-list";
+import { MAIL_CASES, MAIL_IDS, type MailId, type MailMode } from "@/lib/orbit-mail/catalogue";
 import { FEATURE_KEYS, PLANS, type FeatureKey, type Plan } from "@/lib/plans/plan-config";
 import { LIMIT_FIELDS, type LimitField } from "@/lib/plans/plan-overrides";
 
@@ -277,6 +278,21 @@ export const revokeSiteInviteInputSchema = z.strictObject({
 
 /** Included AI and hosted web search: the reason is optional for a pause from the Money page. */
 export const pauseSwitchInputSchema = z.strictObject({ paused: z.boolean(), reason });
+
+/* ------------------------------------------------------------------------ orbit's emails */
+
+const mailId = z.enum(MAIL_IDS as [MailId, ...MailId[]]);
+
+/** `setMailMode` still says which emails have a switch. */
+export const setMailModeInputSchema = z.strictObject({
+  id: mailId,
+  mode: z.enum(["off", "operators", "everyone"] as const satisfies readonly MailMode[]),
+});
+
+/** No address on purpose: a sample goes to the operator's own (`sendSampleToSelf`). */
+export const sendMailSampleInputSchema = z
+  .strictObject({ id: mailId, caseId: z.string().max(40) })
+  .refine(({ id, caseId }) => MAIL_CASES[id]?.some((c) => c.id === caseId), { path: ["caseId"], message: "Not a case of this email" });
 
 /* ---------------------------------------------------------------- shared photos, upkeep */
 

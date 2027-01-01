@@ -98,10 +98,11 @@ async function encodeWithShippedFiles(): Promise<string> {
   }
 }
 
-/** Files that load `sharp` themselves. A type-only import is erased, so it does not count. */
+/** Shipped files that load `sharp` themselves: not tests, nor a type-only import, which is erased. */
 function filesLoadingSharp(): string[] {
   const root = path.resolve(import.meta.dirname, "..");
   return globSync("src/**/*.{ts,tsx}", { cwd: root })
+    .filter((file) => !/\.test\.tsx?$/.test(file))
     .filter((file) =>
       /(?:^\s*import\s+(?!type\b)[^;]*?from\s*|\bimport\(\s*|\brequire\(\s*)["']sharp["']/m.test(readFileSync(path.join(root, file), "utf8"))
     )

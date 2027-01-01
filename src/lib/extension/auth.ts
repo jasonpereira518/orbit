@@ -20,6 +20,7 @@ import {
   type AuthenticatedUser,
 } from "@/lib/auth";
 import { safeEqual } from "@/lib/crypto";
+import { stampOwnUse } from "@/lib/own-use";
 import { isHeldByStealth } from "@/lib/site-access";
 
 export class ExtensionUnauthorizedError extends Error {
@@ -73,7 +74,9 @@ export async function requireExtensionUser(
 ): Promise<{ userId: string; settings: AuthenticatedUser["settings"] }> {
   const devId = devUserId(req);
   if (devId) {
-    return { userId: devId, settings: await bootstrapAuthenticatedUser(devId) };
+    const settings = await bootstrapAuthenticatedUser(devId);
+    void stampOwnUse(devId, settings.lastUsedAt);
+    return { userId: devId, settings };
   }
 
   if (!isClerkConfigured()) {
@@ -101,5 +104,8 @@ export async function requireExtensionUser(
   if (await isHeldByStealth(userId, settings)) {
     throw new ExtensionUnauthorizedError("This account is waiting for an invitation.");
   }
+  // The extension is the person themselves using Orbit. Not awaited, so a slow write never
+  // holds up the request; it never throws.
+  void stampOwnUse(userId, settings.lastUsedAt);
   return { userId, settings };
 }

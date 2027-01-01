@@ -4,13 +4,18 @@
  *
  *   npx tsx scripts/brand/render-share-card.ts --out public/brand/orbit-share-1.jpg
  *   npx tsx scripts/brand/render-share-card.ts --draft --out <file.png>   # quick, for trying things
+ *   npx tsx scripts/brand/render-share-card.ts --mail public/brand        # the email header's pictures
+ *
+ * `--mail` draws the same scene without the words and keeps the sunrise, fading into the night blue
+ * of an email's header, and draws the faint stars that sit behind the header's words.
  *
  * Everything is computed here, from things already in the repo: the Earth is the landing page's own
  * map, the words are set in the Fraunces files the waitlist card uses. No Blender, no browser, no
  * download, and the same input always gives the same picture.
  *
  * Give a changed picture a new number (orbit-share-2.jpg) and update `src/lib/share-card.ts`: apps
- * keep the picture they fetched for an address, some of them for good.
+ * keep the picture they fetched for an address, some of them for good. The email's two pictures are
+ * numbered the same way (mail-sunrise-2.jpg): mail apps cache them too, and sent emails still ask.
  */
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +27,9 @@ const arg = (name: string) => {
   return at < 0 ? undefined : process.argv[at + 1];
 };
 const OUT = arg("out");
-if (!OUT) {
-  console.error("usage: npx tsx scripts/brand/render-share-card.ts --out <file.jpg|png> [--draft]");
+const MAIL = arg("mail");
+if (!OUT && !MAIL) {
+  console.error("usage: npx tsx scripts/brand/render-share-card.ts (--out <file.jpg|png> | --mail <folder>) [--draft]");
   process.exit(1);
 }
 
@@ -625,6 +631,74 @@ async function extent(words: Buffer) {
   return { left: box.left / S, right: box.right / S, top: box.top / S, bottom: box.bottom / S };
 }
 
+/* ------------------------------------------------------- the email header */
+
+/** The header's night, `#050a1c`. The email paints its headline's cell with it. */
+const MAIL_NIGHT = [5, 10, 28] as const;
+
+/**
+ * The email's sunrise: the sun and the coast, cut from the full-size drawing and reduced to twice the
+ * 600px it is shown at. The top fades into the header's colour, because the headline's cell sits
+ * right above it. The fade is eased at both ends, so neither shows as a line.
+ */
+async function drawSunrise(px: Float32Array, to: string) {
+  const width = 1200;
+  const height = 344;
+  const data = await sharp(develop(px), { raw: { width: W, height: H, channels: 3 } })
+    .extract({ left: 200 * S, top: 349 * S, width: 800 * S, height: 229 * S })
+    .resize(width, height, { fit: "fill", kernel: "lanczos3" })
+    .raw()
+    .toBuffer();
+  for (let y = 0; y < height; y++) {
+    const cover = 1 - step(0.03, 0.27, y / height);
+    for (let i = y * width * 3; i < (y + 1) * width * 3; i++) data[i] = round(lerp(data[i], MAIL_NIGHT[i % 3], cover));
+  }
+  await sharp(data, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 86, chromaSubsampling: "4:4:4", mozjpeg: true })
+    .toFile(to);
+}
+
+/**
+ * A few faint stars on nothing, laid over the colour of the cell that holds the headline. They are
+ * see-through because Gmail on iPhone is reported to turn light text dark in dark mode and leave
+ * pictures alone: on a dark picture that headline could not be read.
+ */
+async function drawStars(to: string) {
+  const width = 620;
+  const height = 260;
+  const star = [0xe6, 0xee, 0xff];
+  const alpha = new Float32Array(width * height);
+  const { next } = stream(620);
+  for (let k = 0; k < 70; k++) {
+    const x = next() * width;
+    const y = next() * height;
+    const r = lerp(0.5, 1.1, next());
+    const level = lerp(0.25, 0.8, next());
+    for (let Y = max(0, Math.floor(y - 2)); Y < min(height, y + 2); Y++) {
+      for (let X = max(0, Math.floor(x - 2)); X < min(width, x + 2); X++) {
+        // How much of this pixel the dot covers, so a dot this small still comes out round.
+        const cover = clamp(r + 0.5 - hypot(X + 0.5 - x, Y + 0.5 - y)) * level;
+        const at = Y * width + X;
+        alpha[at] = lerp(alpha[at], 1, cover);
+      }
+    }
+  }
+  const data = Buffer.alloc(width * height * 4);
+  alpha.forEach((a, i) => a > 0 && data.set([...star, round(a * 255)], i * 4));
+  await sharp(data, { raw: { width, height, channels: 4 } }).png({ compressionLevel: 9 }).toFile(to);
+}
+
+/** Both of the email header's pictures, under the names the email asks for. */
+async function drawMail(px: Float32Array, folder: string) {
+  const sunrise = join(folder, "mail-sunrise-1.jpg");
+  const stars = join(folder, "mail-stars-1.png");
+  await drawSunrise(px, sunrise);
+  await drawStars(stars);
+  for (const file of [sunrise, stars]) console.log(`${file}: ${(statSync(file).size / 1024).toFixed(0)} KB`);
+}
+
+/* ------------------------------------------------------------------- run */
+
 async function main() {
   const sample = await readMap();
   const px = new Float32Array(W * H * 3);
@@ -651,6 +725,7 @@ async function main() {
       px[i * 3 + c] = (px[i * 3 + c] * back + town) * bottom + CHAMPAGNE[c] * arc + PALE[c] * end;
     }
   }
+  if (MAIL) return drawMail(px, MAIL);
   const words = await setWords();
   const box = await extent(words);
   const square = { left: (WIDTH - HEIGHT) / 2, right: (WIDTH + HEIGHT) / 2 };

@@ -89,6 +89,8 @@ export type HealthCode =
   /** The last LinkedIn upload is a month old: new connections are not reaching Orbit. */
   | "import.linkedin_stale"
   | "email.send_failed"
+  /** Orbit stopped emailing this account's address: it bounced for good, or marked us as spam. */
+  | "email.address_blocked"
   | "plan.contact_cap_reached"
   | "plan.contact_cap_near"
   /** 80% of this cycle's AI allowance used (pricing v2). */
@@ -179,6 +181,11 @@ export type HealthInput = {
    * see from the screen they sent it from — they were told "Sending…" and moved on.
    */
   emailSendFailedCount: number;
+
+  /** Why Orbit's own mail to this account's address is stopped. Null = it is not, or no address. */
+  emailBlocked: "bounced" | "complained" | null;
+  /** Which address that is, as a short keyed hash. It only tells one blocked address from the next. */
+  emailBlockedKey?: string | null;
 
   plan: Plan;
   planSource: PlanSource;
@@ -384,6 +391,14 @@ export function evaluateAccountHealth(
       data: { count: input.emailSendFailedCount },
     });
   }
+  // `warn`: someone who marked us as spam may well have meant it, so this never lights the bell.
+  if (input.emailBlocked) {
+    findings.push({
+      code: "email.address_blocked",
+      severity: "warn",
+      data: { reason: input.emailBlocked, key: input.emailBlockedKey ?? null },
+    });
+  }
   if (input.importStalledCount > 0) {
     findings.push({
       code: "import.stalled",
@@ -515,6 +530,8 @@ const DISMISSIBLE_CODES: ReadonlySet<HealthCode> = new Set<HealthCode>([
   "import.failed",
   // Already happened, like a failed import: the email didn't go, and it won't go by staring.
   "email.send_failed",
+  // Someone who marked an email as spam may have meant it, and is free to leave things so.
+  "email.address_blocked",
   // Retried automatically by the stalled-import cron.
   "import.stalled",
   // Advisory: nothing is broken, the snapshot is just getting old.
@@ -558,6 +575,7 @@ const KIND_BY_CODE: Record<HealthCode, AccountAlertKind> = {
   "import.stalled": "import",
   "import.linkedin_stale": "import",
   "email.send_failed": "email",
+  "email.address_blocked": "email",
   "plan.contact_cap_reached": "plan_limit",
   "plan.contact_cap_near": "plan_limit",
   "plan.credits_near": "plan_limit",
@@ -599,6 +617,7 @@ const CODE_RANK: HealthCode[] = [
   "plan.contact_cap_near",
   "plan.api_paused",
   "email.send_failed",
+  "email.address_blocked",
   "import.failed",
   "import.stalled",
   "import.linkedin_stale",
@@ -622,8 +641,11 @@ export function toAccountAlerts(findings: HealthFinding[]): AccountAlert[] {
   const alerts: AccountAlert[] = [];
 
   for (const f of findings) {
+    // A dismissal is stored by id. The next address to be blocked is a new problem, so it
+    // gets an id of its own rather than inheriting the last one's snooze.
+    const key = str(f.data.key);
     const base = {
-      id: `alert:${f.code}`,
+      id: key ? `alert:${f.code}:${key}` : `alert:${f.code}`,
       code: f.code,
       kind: KIND_BY_CODE[f.code],
       severity: f.severity,
@@ -751,6 +773,21 @@ export function toAccountAlerts(findings: HealthFinding[]): AccountAlert[] {
           body: "Nothing went out. Open the contact to send it again, or reconnect Gmail if it asks you to.",
           cta: { label: "Open contacts", href: "/contacts", external: false },
           surfaceKey: "page.contacts",
+        });
+        break;
+      }
+
+      case "email.address_blocked": {
+        alerts.push({
+          ...base,
+          title: "Orbit can’t email you",
+          body:
+            f.data.reason === "complained"
+              ? "An email from Orbit was marked as spam, so we stopped sending them. Change your address to get them again."
+              : "Your email address turned our mail away, so Orbit’s emails can’t reach you. Change it to get them again.",
+          cta: { label: "Change your email", href: "/settings#settings-profile", external: false },
+          // Nobody can be locked out of their account details, so there is nothing to gate on.
+          surfaceKey: null,
         });
         break;
       }

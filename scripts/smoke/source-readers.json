@@ -563,6 +563,7 @@
     "src/db/index.ts"
   ],
   "smoke-security-headers.ts": [
+    "public/brand",
     "src/lib/security-headers.ts"
   ],
   "smoke-security-lint.ts": [
@@ -584,6 +585,7 @@
   "smoke-settings-layout.ts": [
     "src/app/(clerk)/(app)/settings/page.tsx",
     "src/components/settings/integrations-dialog.tsx",
+    "src/components/settings/profile-settings.tsx",
     "src/lib/import-job-runner.ts"
   ],
   "smoke-share-card.ts": [

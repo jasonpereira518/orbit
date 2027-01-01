@@ -252,6 +252,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-writing-style-profile": "pglite",
   "smoke-draft-edits": "pglite",
   "smoke-own-words": "pglite",
+  "smoke-orbit-mail": "pglite", // the record of Orbit's own emails, and what deleting an account leaves behind
   "smoke-draft-examples": "pglite",
   "smoke-chat-stream": "pure",
   "smoke-chat-attachments": "pure",
@@ -817,6 +818,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-social-links": "pure",
   "smoke-plan-upgrade-claim": "pglite",
   "smoke-presence": "pglite",
+  "smoke-own-use": "pglite", // last_used_at moves for the person's own use, never for a job or an API key
   "smoke-follow-up-actions": "pglite",
   "smoke-token-refresh": "pglite",
   "smoke-toast-undo": "pglite",

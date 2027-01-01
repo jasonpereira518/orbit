@@ -17,7 +17,7 @@ import { adminRedirects } from "./src/lib/admin-redirects";
 
 /**
  * Cache policy for the images in `public/`. Next serves them `max-age=0` (revalidate on every
- * load), and they are not fingerprinted, so they cannot be `immutable`. Without this, every
+ * load), and most are not fingerprinted, so they cannot be `immutable`. Without this, every
  * revisit to the landing page spent a conditional request on each of its ten hero images,
  * and each one is a round trip before the art can paint. A day fresh plus a week of
  * stale-while-revalidate keeps updates flowing: the first view after a change may show the
@@ -36,7 +36,18 @@ const staticAssetCaching = [
   "/imports/:file(.+\\.webp)",
   "/waitlist/:file(.+\\.(?:png|webp|gif))",
   "/orbit-logo.png",
+  // The emails' pictures. The emails' font has no version in its name, so it is not here.
+  "/brand/:file(mail-.+\\.(?:jpg|png))",
 ].map((source) => ({ source, headers: [{ key: "Cache-Control", value: STATIC_IMAGE_CACHE }] }));
+
+/**
+ * Emails set their headline in Fraunces, loaded from here. A mail app reads the page from an origin
+ * of its own, and a browser refuses a font from another origin unless the answer allows it.
+ */
+const mailFontAccess = {
+  source: "/brand/fraunces-500.woff2",
+  headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+};
 
 const realNodeModulesDir = (() => {
   try {
@@ -80,7 +91,7 @@ const nextConfig: NextConfig = {
     };
     const appHeaders = buildSecurityHeaders(base);
     const host = waitlistHost();
-    if (!host) return [{ source: "/(.*)", headers: appHeaders }, ...staticAssetCaching];
+    if (!host) return [{ source: "/(.*)", headers: appHeaders }, ...staticAssetCaching, mailFontAccess];
     const match = [{ type: "host" as const, value: hostMatchValue(host) }];
     return [
       {
@@ -90,6 +101,7 @@ const nextConfig: NextConfig = {
       },
       { source: "/(.*)", missing: match, headers: appHeaders },
       ...staticAssetCaching,
+      mailFontAccess,
     ];
   },
   // The waitlist host serves the waitlist and nothing else. Redirects run before the proxy

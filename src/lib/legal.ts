@@ -110,8 +110,11 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // 2026-12-21 (free automatic photo lookups): Libravatar (one-way SHA-256 email hash),
 // Bluesky, Mastodon, GitHub profile URLs, personal website JSON-LD Person metadata, and
 // Unavatar X handle fallback. Social/website and extension photos stay strictly per-account.
-export const TERMS_VERSION = "2026-12-21";
-export const LEGAL_LAST_UPDATED = "December 21, 2026";
+// 2027-01-01 (Orbit's own email): what Orbit emails you about, what it records about each one
+// (12 months, never subject, text or opens), the orbit_mail cookie, and the one-way hash of a
+// bounced or complaining address that outlives the account.
+export const TERMS_VERSION = "2027-01-01";
+export const LEGAL_LAST_UPDATED = "January 1, 2027";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.

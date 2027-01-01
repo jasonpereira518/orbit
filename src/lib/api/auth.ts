@@ -37,6 +37,7 @@ import { entitlementsFromSettings, featureDenial, type Entitlements } from "@/li
 import { recordGateHitThrottled } from "@/lib/gate-events";
 import { ensureUserSettings } from "@/lib/user-settings";
 import { noteMachineSurfaceAccount } from "@/lib/attribution";
+import { stampOwnUse } from "@/lib/own-use";
 import { isHeldByStealth } from "@/lib/site-access";
 
 export type ApiCaller = {
@@ -153,6 +154,10 @@ export async function assertAccountUsable(
   if (await isHeldByStealth(userId, settings)) {
     throw new ApiAuthError("suspended", "This account is waiting for an invitation.");
   }
+  // A connected assistant is the person asking, so every call to `/api/mcp` counts, also one made
+  // with an API key. On the REST API a key is as likely a scheduled script, so there it does not.
+  // Off the request path, like the attribution above; it never throws.
+  if (opts.surface === "mcp") void stampOwnUse(userId, settings.lastUsedAt);
 
   const planConfig = await getEffectivePlanConfig();
   const entitlements = entitlementsFromSettings(userId, settings, planConfig);

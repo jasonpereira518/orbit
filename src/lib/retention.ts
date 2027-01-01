@@ -36,6 +36,7 @@ import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
  *                                  text last left. A month longer than a message can be old and
  *                                  still be a style example, so no message outlives the
  *                                  fingerprint that says it was Orbit's.
+ *   orbitEmailsDays                `orbit_emails` rows, by `created_at`.
  */
 export const RETENTION = {
   cronRunsDays: 90,
@@ -49,6 +50,7 @@ export const RETENTION = {
   extensionUsageDays: 180,
   speechUsageDays: 180,
   draftFingerprintsDays: 760,
+  orbitEmailsDays: 365,
 } as const;
 
 export type RetentionWindows = { [K in keyof typeof RETENTION]: number };
@@ -98,6 +100,7 @@ export type RetentionStats = {
   extensionUsagePruned: number;
   speechUsagePruned: number;
   draftFingerprintsPruned: number;
+  orbitEmailsPruned: number;
 };
 
 /**
@@ -189,6 +192,7 @@ export async function runRetentionSweeps(
   const draftFingerprintsPruned = await drain(
     deleteOlderThan("draft_fingerprints", "id", "created_at", cutoff(now, w.draftFingerprintsDays))
   );
+  const orbitEmailsPruned = await drain(deleteOlderThan("orbit_emails", "id", "created_at", cutoff(now, w.orbitEmailsDays)));
 
   return {
     cronRunsPruned,
@@ -202,5 +206,6 @@ export async function runRetentionSweeps(
     extensionUsagePruned,
     speechUsagePruned,
     draftFingerprintsPruned,
+    orbitEmailsPruned,
   };
 }

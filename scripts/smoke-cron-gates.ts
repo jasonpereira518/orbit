@@ -102,6 +102,10 @@ const INTENTIONALLY_OPEN: Record<string, { reason: string; mustContain?: RegExp 
     reason: "renders a confirmation button only; the POST does the work, behind the token",
     mustContain: /unsubscribeRadarDigest\(token\)/,
   },
+  "mail/open#GET": {
+    reason: "the links in Orbit's emails; reads and writes no data, only sets a cookie for a signed token and redirects to a same-origin path",
+    mustContain: /safeReturnPath\(/,
+  },
   "interest-list/unsubscribe#GET": { reason: "renders a confirmation button only; the POST does the work, behind the token" },
   "interest-list/unsubscribe#POST": {
     reason: "the token IS the WHERE clause of the only write: an unknown token matches no row",

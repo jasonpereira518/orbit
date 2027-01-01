@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { reportError } from "@/lib/report-error";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { getCreditBalance } from "@/lib/credits/ledger";
@@ -13,9 +13,11 @@ import {
   emailSends,
   gmailConnections,
   imports,
+  mailBlockedAddresses,
   outlookConnections,
   userSettings,
 } from "@/db/schema";
+import { addressHashes, type BlockReason } from "@/lib/orbit-mail/blocked";
 import { aiReadyFromSettings } from "@/lib/ai-access";
 import { resolveAiProvider } from "@/lib/ai-providers";
 import {
@@ -178,6 +180,21 @@ function appleCalendarFacts(
 }
 
 /**
+ * The hashes this account's address may be blocked under. None when there is no address, and
+ * none when hashing throws (a deployment with no `ENCRYPTION_SECRET`): an unknown answer must
+ * not take the rest of the bell down with it.
+ */
+function blockedHashes(userId: string, email: string | null): string[] {
+  if (!email) return [];
+  try {
+    return addressHashes(email);
+  } catch (err) {
+    reportError(err, { where: "admin.account-health.blocked-address", userId, level: "warning" });
+    return [];
+  }
+}
+
+/**
  * The account's settings row and entitlements, for a caller that already holds them.
  *
  * Optional everywhere it is accepted. The app pulse is a Server Action, where `cache()` is a
@@ -207,6 +224,8 @@ export async function loadAccountHealthInput(
   // Paid accounts have no cap, so their contact count is never worth counting. Expressed
   // as a constant in SQL rather than a second query shape, so the statement stays static.
   const needContacts = entitlements.contactLimit !== null;
+  // The address the mail engine sends to.
+  const emailHashes = blockedHashes(userId, settings.email);
 
   const db = await getDb();
   const [row] = await db
@@ -341,6 +360,12 @@ export async function loadAccountHealthInput(
           AND ${emailSends.dismissedAt} IS NULL
           AND ${emailSends.updatedAt} > ${importWindowStart})`,
 
+      emailBlocked: emailHashes.length
+        ? sql<BlockReason | null>`(
+            SELECT ${mailBlockedAddresses.reason} FROM ${mailBlockedAddresses}
+            WHERE ${inArray(mailBlockedAddresses.addressHash, emailHashes)} LIMIT 1)`
+        : sql<null>`NULL`,
+
       contactCount: needContacts
         ? sql<number>`(
             SELECT count(*)::int FROM ${contacts}
@@ -402,6 +427,8 @@ export async function loadAccountHealthInput(
     importStalledRows: row.importStalledRows == null ? null : num(row.importStalledRows),
     importStalledTotal: row.importStalledTotal == null ? null : num(row.importStalledTotal),
     emailSendFailedCount: num(row.emailSendFailedCount),
+    emailBlocked: row.emailBlocked ?? null,
+    emailBlockedKey: row.emailBlocked ? emailHashes[0].slice(0, 12) : null,
     lastLinkedInImportAt: row.lastLinkedInImportAt ? new Date(row.lastLinkedInImportAt) : null,
     linkedInRefreshIntervalDays: settings.linkedinRefreshIntervalDays ?? null,
 
