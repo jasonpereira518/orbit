@@ -17,7 +17,7 @@ import { extractCloudFiles, startCaptureRuns } from "@/lib/cloud-notes/extract";
 import { openEngines, type Engines } from "@/lib/decisions/engine";
 import { decideNoteDocs } from "@/lib/decisions/notes";
 import { DriveRateLimitedError } from "@/lib/drive";
-import { ReauthRequiredError } from "@/lib/errors";
+import { ReauthRequiredError, storedWords } from "@/lib/errors";
 import { triageName } from "@/lib/imports/drive-triage";
 
 /**
@@ -49,6 +49,26 @@ const SETTLE_MS = 15 * 60_000;
 const LEASE_MS = 4 * 60_000;
 const RETRY_AFTER_ERROR_MS = 60 * 60_000;
 const RETRY_AFTER_REAUTH_MS = 24 * 60 * 60_000;
+
+const COULDNT_CHECK = "Couldn’t check this drive — will try again";
+/** All that `gmail.ts`, `outlook.ts` and `cloud-files.ts` say when only a new sign-in helps. */
+const RECONNECT = new Set([
+  "Gmail session expired — reconnect",
+  "Outlook session expired — reconnect",
+  "Google Drive refused Orbit’s access — reconnect Google",
+  "Google Drive needs permission to list your Docs — reconnect Google",
+  "OneDrive refused Orbit’s access — reconnect Microsoft",
+  "OneDrive needs permission to read your files — reconnect Microsoft",
+]);
+
+/**
+ * What a person reads of a source's `lastError`. Decided when it is read, by the whole sentence, so
+ * that nothing else a row may hold is ever shown, whoever wrote it there.
+ */
+export function scanErrorWords(lastError: string | null | undefined): string | null {
+  const words = storedWords(lastError);
+  return words && (RECONNECT.has(words) ? words : COULDNT_CHECK);
+}
 
 export type ScanDeps = {
   now?: Date;
@@ -266,7 +286,7 @@ export async function scanSource(userId: string, provider: CloudProvider, deps: 
       .update(cloudNoteSources)
       .set({
         leaseUntil: null,
-        lastError: reauth ? err.message : "Couldn’t check this drive — will try again",
+        lastError: reauth ? err.message : COULDNT_CHECK,
         nextScanAt: new Date(now.getTime() + (reauth ? RETRY_AFTER_REAUTH_MS : RETRY_AFTER_ERROR_MS)),
       })
       .where(and(eq(cloudNoteSources.userId, userId), eq(cloudNoteSources.provider, provider)));

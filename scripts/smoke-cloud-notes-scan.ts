@@ -3,7 +3,8 @@
  * and flags its finds as backlog (never auto-extracted); later passes follow the change cursor;
  * a doc already filed is never filed twice; a name that rules a doc out never opens it; reads
  * and auto-extracts are capped per pass; a dead grant parks the drive for a day instead of
- * failing the pass; the lease stops two runs claiming one drive; and the bell gets one row.
+ * failing the pass; the picker says what stopped a drive in Orbit's words only; the lease stops
+ * two runs claiming one drive; and the bell gets one row.
  *
  * Run: npx tsx scripts/smoke-cloud-notes-scan.ts
  */
@@ -11,7 +12,8 @@ import "./smoke/_env";
 
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../src/db";
-import { captureJobs, cloudNoteFiles, cloudNoteSources, userSettings } from "../src/db/schema";
+import { captureJobs, cloudNoteFiles, cloudNoteSources, gmailConnections, outlookConnections, userSettings } from "../src/db/schema";
+import { getCloudNotesState } from "../src/actions/cloud-notes";
 import {
   claimDueSources,
   claimStaleSourcesForUser,
@@ -229,6 +231,45 @@ async function main() {
   const claim1 = await claimDueSources(10, new Date("2026-10-14T13:00:00Z"));
   const claim2 = await claimDueSources(10, new Date("2026-10-14T13:00:30Z"));
   check("a due drive is claimed once", claim1.length === 1 && claim2.length === 0);
+
+  console.log("\nWhat the picker says of a drive that stopped");
+  // Signed in as the demo user, without the demo people.
+  const VIEWER = "demo-user";
+  Object.assign(process.env, { NODE_ENV: "development", ORBIT_DEMO_DATA: "off" });
+  await ensureUserSettings(VIEWER);
+  // Another smoke on the same database may have left some, and must not find these.
+  const disconnect = async () => {
+    for (const table of [gmailConnections, outlookConnections, cloudNoteSources]) await db.delete(table).where(eq(table.userId, VIEWER));
+  };
+  await disconnect();
+  const connection = { userId: VIEWER, emailAddress: "ada@example.com", accessTokenEncrypted: "x", status: "needs_reauth" as const };
+  await db.insert(gmailConnections).values(connection);
+  await db.insert(outlookConnections).values(connection);
+  const COULDNT_CHECK = "Couldn’t check this drive — will try again";
+  for (const [i, provider] of (["google", "microsoft"] as const).entries()) {
+    const mine = and(eq(cloudNoteSources.userId, VIEWER), eq(cloudNoteSources.provider, provider));
+    await db.insert(cloudNoteSources).values({ userId: VIEWER, provider });
+    const stored = async () => (await db.query.cloudNoteSources.findFirst({ where: mine }))!.lastError;
+    const shown = async () => (await getCloudNotesState()).drives[i].lastError;
+
+    const answers = (status: number): ScanDeps => deps(async () => new Response("{}", { status }), t5);
+    for (const [what, how] of [["an ended sign-in", { now: t5 }], ["a 401", answers(401)], ["a 403", answers(403)]] as const) {
+      await scanSource(VIEWER, provider, how);
+      const words = await stored();
+      check(`${provider}: ${what} says to reconnect`, /reconnect/.test(words ?? "") && (await shown()) === words, `${words} / ${await shown()}`);
+    }
+
+    for (const [what, lastError] of [
+      ["a provider’s own reply", 'Token refresh rejected: {"error":"invalid_grant","error_description":"AADSTS50173"}'],
+      ["a code", `${COULDNT_CHECK} (ref a1b2c3d4)`],
+    ]) {
+      await db.update(cloudNoteSources).set({ lastError }).where(mine);
+      check(`${provider}: ${what} on the row isn’t shown`, (await shown()) === COULDNT_CHECK, String(await shown()));
+    }
+    await db.update(cloudNoteSources).set({ lastError: null }).where(mine);
+    check(`${provider}: nothing when nothing stopped it`, (await shown()) === null);
+  }
+  await disconnect();
 
   if (failures) {
     console.error(`\n${failures} check(s) failed`);

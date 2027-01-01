@@ -22,7 +22,7 @@ import {
   type CloudProvider,
 } from "@/lib/cloud-files";
 import { cloudReadError, extractCloudFiles, startCaptureRuns, type CloudExtractResult } from "@/lib/cloud-notes/extract";
-import { OPEN_RESCAN_MS, scanCloudNotesForUser, scanStaleCloudNotesForUser } from "@/lib/cloud-notes/scan";
+import { OPEN_RESCAN_MS, scanCloudNotesForUser, scanErrorWords, scanStaleCloudNotesForUser } from "@/lib/cloud-notes/scan";
 import { grantCoversCloudNotes } from "@/lib/cloud-notes/sources";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { asActionResult, UserFacingError, type ActionResult } from "@/lib/errors";
@@ -126,7 +126,7 @@ export async function getCloudNotesState(): Promise<CloudNotesState> {
       connected: Boolean(conn),
       granted: Boolean(conn && conn.status === "active" && grantCoversCloudNotes(provider, conn.scopes)),
       lastScanAt: source?.lastScanAt?.toISOString() ?? null,
-      lastError: source?.lastError ?? null,
+      lastError: scanErrorWords(source?.lastError),
     };
   };
   return {
