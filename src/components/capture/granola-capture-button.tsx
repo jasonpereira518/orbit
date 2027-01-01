@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/dialog";
 import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -118,6 +119,7 @@ function GranolaPickerDialog({ onClose, onQueued }: { onClose: () => void; onQue
   const applyPage = useCallback((res: Awaited<ReturnType<typeof getGranolaPickable>> | null) => {
     if (!res || !res.ok) {
       setLoadError(res && !res.ok ? res.error : "Couldn’t load your Granola notes — try again?");
+      if (res && !res.ok) plainErrorRead(res);
     } else {
       setLoadError(null);
       setNotes((prev) => [...prev, ...res.value.notes.filter((n) => !prev.some((p) => p.id === n.id))]);

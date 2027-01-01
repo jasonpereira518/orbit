@@ -7,6 +7,7 @@ import { previewCloudNote } from "@/actions/cloud-notes";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { CloudProvider } from "@/lib/cloud-files";
+import { plainErrorRead } from "@/lib/plain-error";
 import { cn } from "@/lib/utils";
 
 export type PeekFile = {
@@ -51,7 +52,9 @@ export function CloudNotePeek({
     let live = true;
     void previewCloudNote({ provider: file.provider, file: { id: file.id, name: file.name } })
       .then((res) => {
-        if (live) setLoaded(res.ok ? { key, ...res.value } : { key, error: res.error });
+        if (!live) return;
+        setLoaded(res.ok ? { key, ...res.value } : { key, error: res.error });
+        if (!res.ok) plainErrorRead(res);
       })
       .catch(() => {
         if (live) setLoaded({ key, error: "Couldn’t open that doc — try again" });

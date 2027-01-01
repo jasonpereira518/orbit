@@ -24,6 +24,7 @@ import { PROVIDER_THEMES } from "@/components/settings/provider-themes";
 import { NotionMark } from "@/components/settings/provider-marks";
 import type { AccountStatus } from "@/lib/integration-status";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 
 const theme = PROVIDER_THEMES.notion;
@@ -215,7 +216,11 @@ function PeopleDatabaseRow({
   useEffect(() => {
     if (!open) return;
     getNotionDatabases().then(
-      (res) => (res.ok ? setDatabases(res.value) : setError(res.error)),
+      (res) => {
+        if (res.ok) return setDatabases(res.value);
+        setError(res.error);
+        plainErrorRead(res);
+      },
       () => setError("Couldn’t load your Notion databases — try again?"),
     );
   }, [open]);
@@ -224,7 +229,10 @@ function PeopleDatabaseRow({
     if (!open || !picked) return;
     getNotionColumns(picked).then(
       (res) => {
-        if (!res.ok) return setError(res.error);
+        if (!res.ok) {
+          plainErrorRead(res);
+          return setError(res.error);
+        }
         setColumns(res.value.columns);
         setMapping(res.value.guess);
       },

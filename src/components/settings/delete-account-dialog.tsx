@@ -44,7 +44,7 @@ export function DeleteAccountDialog({
       try {
         const res = await deleteMyAccount({ confirmation: typed });
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         // A full navigation, not router.push: the session this page was rendered for no

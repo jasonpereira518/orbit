@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 
 const CONCURRENCY = 2;
@@ -105,6 +106,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
       .then((res) => {
         if (!res || !res.ok) {
           setLoadError(res && !res.ok ? res.error : "Couldn’t load your Notion pages — try again?");
+          if (res && !res.ok) plainErrorRead(res);
         } else {
           setLoadError(null);
           setPages((prev) => (cursor ? [...prev, ...res.value.pages.filter((p) => !prev.some((x) => x.id === p.id))] : res.value.pages));

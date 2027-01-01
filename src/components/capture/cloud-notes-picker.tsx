@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { PROVIDER_THEMES } from "@/components/settings/provider-themes";
 import type { CloudProvider } from "@/lib/cloud-files";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -169,6 +170,7 @@ export function CloudNotesPicker({
             setFiles([]);
             setNext(null);
             setError(res.error);
+            plainErrorRead(res);
           }
         });
       },

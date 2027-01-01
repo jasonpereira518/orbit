@@ -293,7 +293,7 @@ export function useRecruiterScan(
     try {
       const started = await config.startScan(opts);
       if (!started.ok) {
-        toast.error(started.error);
+        toast.failure(started);
         return;
       }
       const { importId } = started.value;

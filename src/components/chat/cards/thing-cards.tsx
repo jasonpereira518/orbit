@@ -31,6 +31,7 @@ import { companyMarkSpec } from "@/lib/company-mark";
 import { formatDay, formatMonth, formatTime } from "@/lib/dates";
 import { UserFacingError, friendlyError } from "@/lib/errors";
 import { TEXT_LIMITS } from "@/lib/input/text";
+import { plainErrorRead } from "@/lib/plain-error";
 import { daysBetweenYmd, dueDayOf, dueLabelFor } from "@/lib/reminder-due-bucket";
 import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import { useNewSave } from "@/lib/use-new-save";
@@ -205,8 +206,10 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
     if (prep.kind === "open" || prep.kind === "error") return setPrep({ kind: "closed" });
     setPrep({ kind: "loading" });
     const res = await getMeetingPrep(m.id);
-    if (!res.ok) setPrep({ kind: "error", message: res.error });
-    else if (!res.prep) setPrep({ kind: "error", message: "That meeting is no longer on your calendar" });
+    if (!res.ok) {
+      setPrep({ kind: "error", message: res.error });
+      plainErrorRead(res);
+    } else if (!res.prep) setPrep({ kind: "error", message: "That meeting is no longer on your calendar" });
     else setPrep({ kind: "open", prep: res.prep });
   }
 

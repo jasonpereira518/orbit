@@ -34,7 +34,8 @@
  *     `failure` given to `runEdit` and `runToastAction`.
  *   - `friendlyError` holds a thrown error's code under the words it returns. Inside other words
  *     (`${file.name}: ${why}`) the code has to be passed on: `ref: takeRef(why)`. And where errors
- *     are shown without a card, `plainErrorRead` is told of a thrown one too.
+ *     are shown without a card, `plainErrorRead` is told of a thrown one too, and of a result that
+ *     can carry a code: `setError(res.error)` alone leaves the server thinking nobody read it.
  *
  * And nothing technical in the words. A code, "server" or a setting's name means nothing to
  * the person reading it, so these three also cover the `error:` and `message:` strings the
@@ -65,17 +66,25 @@ function walk(dir: string): string[] {
  * `toast.error(res.error)` shows the words and drops the code, so a report could no longer be
  * matched to its error; `toast.failure(res)` takes both.
  */
-const CODED_ACTIONS = walk("src/actions")
-  .filter((file) => /\b(?:actionFailure|reportedFailure|checkoutFailed)\(/.test(readFileSync(file, "utf8")))
-  .map((file) => basename(file, ".ts"));
-// A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
-if (!CODED_ACTIONS.length) throw new Error("no action returns a code — have the helpers been renamed?");
-const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
+const importsActionWith = (answer: RegExp) => {
+  const files = walk("src/actions").filter((file) => answer.test(readFileSync(file, "utf8"))).map((file) => basename(file, ".ts"));
+  // A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
+  if (!files.length) throw new Error("no action returns a code — have the helpers been renamed?");
+  return new RegExp(`from "@/actions/(?:${files.join("|")})"`);
+};
+const IMPORTS_CODED_ACTION = importsActionWith(/\b(?:actionFailure|reportedFailure|checkoutFailed)\(/);
+/** One hook runs whichever scan it is given, and two of them answer with a code. */
+const TAKES_ANY_ACTION = /\bActionResult</;
+/** ...and those whose words come from `asActionResult`, with what refused behind them. */
+const IMPORTS_REFUSING_ACTION = importsActionWith(/\bcloudReadError\(|new UserFacingError\(.*\{ cause\b/);
 
 /** Words read off a result that no code ever comes with, by file and the expression itself. */
 const NEVER_CODED = new Map<string, string>([
   ["src/components/chat/chat-panel.tsx oauth.message", "fixed words for the reason in the address after Gmail’s sign-in"],
   ["src/components/outreach/bulk-action-bar.tsx quality.blocking[0].message", "what is wrong with a draft, for the person to fix"],
+  ["src/components/outreach/bulk-action-bar.tsx quality.warnings[0].message", "the same"],
+  ["src/components/onboarding/steps/about-step.tsx parsed.message", "an address the browser itself can't read"],
+  ["src/components/settings/profile-settings.tsx res.error", "a link the person typed"],
   ["src/components/outreach/campaign-workspace.tsx latest.message", "written by the search itself, which stores no code"],
 ]);
 /** A number put into an error's words, where its own name or shape doesn't say so, by file and expression. */
@@ -401,7 +410,8 @@ let failuresRead = 0;
 function checkPlainWords(file: string, src: string) {
   const tree = parse(file, src);
   const fromAction = /^src\/actions\/(?!admin)(?!.*\.test\.ts$)/.test(slashed(file));
-  const coded = IMPORTS_CODED_ACTION.test(src);
+  const coded = IMPORTS_CODED_ACTION.test(src) || TAKES_ANY_ACTION.test(src);
+  const refusing = coded || IMPORTS_REFUSING_ACTION.test(src);
   const complain = (placed: ts.Node, what: string) => {
     const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
     problems.add(`${file}:${at}  ${what}`);
@@ -449,6 +459,17 @@ function checkPlainWords(file: string, src: string) {
       }
       if (/^set[A-Z]\w*$/.test(callee) && node.arguments[0] && isThrown(node.arguments[0])) {
         complain(node, "[the server isn’t told that this was read — use plainErrorRead]");
+      }
+      if (refusing && slashed(file).startsWith("src/components/") && /^set[A-Z]\w*$/.test(callee) && node.arguments[0]) {
+        for (const words of resultWords(node.arguments[0]).filter(ts.isPropertyAccessExpression)) {
+          const known = `${slashed(file)} ${words.getText()}`;
+          const result = words.expression.getText();
+          const around = ts.findAncestor(node, ts.isFunctionLike)?.getText() ?? "";
+          if (NEVER_CODED.has(known)) allowed.add(known);
+          else if (!around.includes(`plainErrorRead(${result})`) && !around.includes(`ref: ${result}.ref`)) {
+            complain(node, `[the code is dropped — use plainErrorRead]  ${words.getText()}`);
+          }
+        }
       }
       if (coded && callee === "toast.error" && node.arguments[0]) {
         for (const words of resultWords(node.arguments[0])) {

@@ -6,6 +6,7 @@ import { useTheme } from "next-themes";
 import { VoiceTransportBoundary } from "./transport-boundary";
 import { saveThemePreference } from "@/actions/settings";
 import { streamChat } from "@/lib/chat-stream-client";
+import { plainErrorRead } from "@/lib/plain-error";
 import { useMeetingSession } from "@/components/capture/meeting-session";
 import {
   ASK_CHAT_TOOL,
@@ -77,6 +78,7 @@ class VoiceRequestError extends Error {
   constructor(
     message: string,
     public status: number,
+    public ref?: string | null,
   ) {
     super(message);
   }
@@ -286,7 +288,7 @@ async function command(body: Record<string, unknown>) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok)
-    throw new VoiceRequestError(data.error || "Orbit Voice is unavailable. Try again.", response.status);
+    throw new VoiceRequestError(data.error || "Orbit Voice is unavailable. Try again.", response.status, data.ref);
   return data;
 }
 
@@ -951,6 +953,7 @@ export function VoiceEngine({ state, threadId, origin = "chat", nudge, cosmo = f
               ? err.message
               : "Couldn’t start Orbit Voice. Check your microphone and try again.",
         });
+        if (err instanceof VoiceRequestError) plainErrorRead({ error: err.message, ref: err.ref });
       }
       await stop("failed");
     } finally {

@@ -5,6 +5,7 @@ import { formatDay } from "@/lib/dates";
 import { useMemo, useState, useTransition } from "react";
 import { CalendarClock, ChevronDown, CircleHelp, Construction, ListTodo } from "lucide-react";
 import { loadMeetingTranscript, type MeetingTranscriptView } from "@/actions/meetings";
+import { plainErrorRead } from "@/lib/plain-error";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
 import { speakerDisplayNames } from "@/lib/speaker-display";
 import type { NoteBatchMeeting } from "@/db/schema";
@@ -270,8 +271,9 @@ function TranscriptDisclosure({ sessionId }: { sessionId: string }) {
           if (next && !transcript) {
             start(async () => {
               const res = await loadMeetingTranscript(sessionId);
-              if (res.ok) setTranscript(res.transcript);
-              else setError(res.error);
+              if (res.ok) return setTranscript(res.transcript);
+              setError(res.error);
+              plainErrorRead(res);
             });
           }
         }}
