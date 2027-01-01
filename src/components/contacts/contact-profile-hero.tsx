@@ -17,6 +17,7 @@ import {
 import { createPortal } from "react-dom";
 import { BackLink } from "@/components/layout/back-link";
 import { ContactAvatar } from "@/components/contacts/contact-avatar";
+import { ContactCityLink } from "@/components/contacts/contact-city-link";
 import { ContactChannelIcons } from "@/components/contacts/contact-profile-icons";
 import { ContactEditSheet } from "@/components/contacts/contact-edit-sheet";
 import {
@@ -233,6 +234,7 @@ export function ContactProfileHero({
   company,
   school,
   location,
+  earthOf,
   profileImageUrl,
   linkedinUrl,
   channels,
@@ -251,6 +253,8 @@ export function ContactProfileHero({
   company?: string | null;
   school?: string | null;
   location?: string | null;
+  /** The account signed in, when it has an Earth this person's city can open. */
+  earthOf?: string | null;
   profileImageUrl?: string | null;
   linkedinUrl?: string | null;
   channels: ChannelProps;
@@ -276,7 +280,8 @@ export function ContactProfileHero({
   // Each part isolated (<bdi>): an Arabic title beside a Latin company otherwise reorders
   // the whole line, separator included, for both kinds of reader.
   const roleParts = [title, company].filter((part): part is string => Boolean(part));
-  const metaBits = [school, location].filter(Boolean);
+  const person = { id: contactId, name: displayName, title: title ?? null, company: company ?? null, typed: location ?? null, avatarUrl: profileImageUrl ?? null };
+  const metaBits = [school, location?.trim() && (earthOf ? <ContactCityLink who={earthOf} person={person} /> : location)].filter(Boolean);
 
   useEffect(() => {
     setMounted(true);

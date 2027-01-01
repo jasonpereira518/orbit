@@ -46,6 +46,7 @@ import {
   type FieldKey,
   type FieldSource,
   type FieldSources,
+  type FieldStamp,
 } from "@/lib/contact-fields";
 import { PaywallError, getEntitlements, type Entitlements } from "@/lib/entitlements";
 import { PLAN_LABELS, availableOn, salePlansWith } from "@/lib/plans/plan-config";
@@ -1603,6 +1604,34 @@ export async function updateContactForUser(
   }
 
   return contact;
+}
+
+/**
+ * Undoes one write of someone's location: the text that was there, and who had written it, so a
+ * later import may improve on it exactly as it could before. Only while it still says `from`;
+ * false means someone has changed it since, and nothing was written.
+ */
+export async function putLocationBack(
+  userId: string,
+  contactId: string,
+  from: string,
+  before: { location: string | null; stamp: FieldStamp | null }
+): Promise<boolean> {
+  const db = await getDb();
+  const staleAt = new Date();
+  const back = await db
+    .update(contacts)
+    .set({
+      location: before.location,
+      fieldSources: before.stamp ? stampsSql({ location: before.stamp }) : sql`${contacts.fieldSources} - 'location'`,
+      embeddingStaleAt: staleAt,
+      updatedAt: staleAt,
+    })
+    .where(and(eq(contacts.id, contactId), eq(contacts.userId, userId), eq(contacts.location, from)))
+    .returning();
+  if (back.length === 0) return false;
+  deferEmbeddingRebuild(userId, contactId, staleAt);
+  return true;
 }
 
 /**

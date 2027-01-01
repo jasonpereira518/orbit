@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createContact, ensureOnboarded } from "./helpers";
+import { createContact, ensureOnboarded, untilHydrated } from "./helpers";
 
 /**
  * Accessibility and layout gate for every page (see A11Y_RESPONSIVE_AUDIT.md).
@@ -116,7 +116,7 @@ test.beforeAll(async ({ browser }) => {
     const page = await browser.newPage();
     try {
       await ensureOnboarded(page);
-      await createContact(page, "Amara Okonkwo-Lindqvist");
+      await createContact(page, "Amara Okonkwo-Lindqvist", "Lagos, Nigeria");
       contactPath = new URL(page.url()).pathname;
       return;
     } catch (error) {
@@ -145,6 +145,26 @@ for (const size of WIDTHS) {
         expect(await horizontalOverflow(page), `horizontal overflow on ${path}`).toEqual({ document: 0, column: 0 });
       });
     }
+
+    if (!size.marketingOnly)
+      test("axe + overflow: /graph on the Earth, with Places and then a city open", async ({ page }) => {
+        await page.goto("/graph");
+        await settle(page);
+        const places = page.getByRole("button", { name: /^Places/ });
+        await untilHydrated(
+          () => page.getByRole("tab", { name: "Earth" }).click(),
+          () => expect(places).toBeVisible({ timeout: 10_000 })
+        );
+        await places.click();
+        const lagos = page.getByRole("list", { name: "Cities where you know someone" }).getByRole("button", { name: /^Lagos/ });
+        await expect(lagos).toBeVisible();
+        await audit(page, "/graph (Places)");
+        await lagos.click();
+        // One of her for every time the setup has run: it runs again after any failure in this file.
+        await expect(page.getByRole("link", { name: /Amara Okonkwo-Lindqvist/ }).first()).toBeVisible();
+        await audit(page, "/graph (a city)");
+        expect(await horizontalOverflow(page), "horizontal overflow on the Earth").toEqual({ document: 0, column: 0 });
+      });
   });
 }
 

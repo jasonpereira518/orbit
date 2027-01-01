@@ -192,6 +192,16 @@
     "src/actions/imports.ts",
     "src/lib/imports/google-picker.ts"
   ],
+  "smoke-earth-map.ts": [
+    "public/graph/earth-night-1.webp"
+  ],
+  "smoke-earth-view.ts": [
+    "src/components/contacts/contact-city-link.tsx",
+    "src/components/graph/earth/earth-places.tsx",
+    "src/components/graph/earth/earth-view.tsx",
+    "src/components/graph/sky-or-earth.tsx",
+    "src/db/"
+  ],
   "smoke-email-actions.ts": [
     "src/actions/email-sends.ts",
     "src/lib/email"

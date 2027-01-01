@@ -3,13 +3,14 @@ import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { Suspense } from "react";
 import { getGraphData } from "@/actions/graph";
 import { ConstellationIntro } from "@/components/graph/constellation-intro";
-import { ConstellationScopeToggle } from "@/components/graph/constellation-scope-toggle";
+import { ConstellationCaption, ConstellationControls, SkyOrEarth } from "@/components/graph/sky-or-earth";
 import {
   ConstellationLoading,
   CONSTELLATION_STAGE_HEIGHT,
 } from "@/components/graph/constellation-loading";
 import { NetworkGraphLazy } from "@/components/graph/network-graph-lazy";
 import { STAGE_GROUND } from "@/lib/graph/stage-layers";
+import { requireUserId } from "@/lib/auth";
 import { RenderStamp } from "@/components/layout/render-stamp";
 
 export const metadata = { title: "Constellation" };
@@ -27,7 +28,7 @@ export default async function GraphPage() {
     <div className="-mx-1 space-y-3 overflow-hidden md:-mx-2">
       <RenderStamp />
       {/*
-        The scope toggle is here, in the header, rather than over the canvas: the canvas is
+        The controls (sky or Earth, and how much of the sky) are here, in the header, rather than over the canvas: the canvas is
         where the stars are, so anything sitting on it is either covering the network or
         getting out of the way of it.
 
@@ -48,11 +49,10 @@ export default async function GraphPage() {
               Key in the chart's corner explains the same picture on demand. The stage
               height below `md` (CONSTELLATION_STAGE_HEIGHT) is sized for its absence. */}
           <p className="mt-0.5 hidden max-w-xl text-sm text-muted-foreground md:block">
-            You are the sun. Companies and schools form constellations around
-            you — each figure traced by its own people.
+            <ConstellationCaption />
           </p>
         </div>
-        <ConstellationScopeToggle className="mb-0.5 shrink-0" />
+        <ConstellationControls className="mb-0.5 shrink-0" />
       </div>
       {/*
         The intro sits OUTSIDE the boundary so it outlives every phase swap beneath it — the
@@ -73,12 +73,14 @@ export default async function GraphPage() {
         the stage takes its background back is not a step.
       */}
       <div className={`relative rounded-2xl ${STAGE_GROUND}`} {...tourAnchor("graph.stage")}>
-        <ConstellationIntro />
-        <Suspense
-          fallback={<ConstellationLoading className={CONSTELLATION_STAGE_HEIGHT} />}
-        >
-          <GraphIsland />
-        </Suspense>
+        <SkyOrEarth who={await requireUserId()}>
+          <ConstellationIntro />
+          <Suspense
+            fallback={<ConstellationLoading className={CONSTELLATION_STAGE_HEIGHT} />}
+          >
+            <GraphIsland />
+          </Suspense>
+        </SkyOrEarth>
       </div>
     </div>
   );
