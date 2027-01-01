@@ -6,6 +6,8 @@
  * out loud and can be tried again. Once here, a dialog closes nothing but itself, and the word
  * typed to confirm never outlives it.
  *
+ * The export button above them is pressed here too, as nothing else draws it.
+ *
  * The real dialogs, drawn with real React into linkedom. There is no layout and no animation, so
  * how they look, and where the browser puts the focus, are still checked by eye.
  *
@@ -374,6 +376,27 @@ async function onlyItself(DataSettings: ComponentType) {
   check("one that works closes it", up() === "", up());
 }
 
+/** The button above them. Its file comes as a stream, which can break after a 200. */
+async function breaksOff(DataSettings: ComponentType) {
+  console.log("an export that breaks off");
+  const { fetch } = globalThis;
+  const exported = async (answer: () => Promise<Response>) => {
+    g.fetch = answer;
+    await show(createElement(DataSettings));
+    popUps.length = 0;
+    press(button("Export JSON"));
+    await settle();
+    g.fetch = fetch;
+    return popUps.join();
+  };
+  // What Chrome says of a body that stops coming, whoever stopped it.
+  const half = { ok: true, status: 200, blob: () => Promise.reject(new TypeError("network error")) } as unknown as Response;
+  const said = await exported(async () => half);
+  check("it doesn’t blame the connection", said === "Couldn’t build your export / It may work if you try again", said);
+  const none = await exported(() => Promise.reject(new TypeError("Failed to fetch")));
+  check("…as one that never began does", none === "Couldn’t reach Orbit / Check your connection and try again", none);
+}
+
 async function reopening() {
   let setOpen: (open: boolean) => void = () => {};
   for (const [which, Dialog] of [["data", DeleteDataDialog], ["account", DeleteAccountDialog]] as const) {
@@ -439,6 +462,7 @@ async function run() {
   const { DataSettings } = nodeRequire("../src/components/settings/data-settings") as { DataSettings: ComponentType };
   await downloads(DataSettings);
   await onlyItself(DataSettings);
+  await breaksOff(DataSettings);
   await reopening();
   root.unmount();
   await settle();

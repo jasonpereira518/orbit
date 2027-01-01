@@ -129,7 +129,11 @@ export function DataSettings() {
                   if (typeof body?.error === "string") throw new UserFacingError(body.error, { ref: body.ref });
                 }
                 if (!res.ok) throw new Error(`export responded ${res.status}`);
-                const blob = await res.blob();
+                // Its file is still being written by now. The browser says the same of a server that
+                // stops half-way as of a lost connection, so the connection isn’t blamed for it.
+                const blob = await res.blob().catch((err: unknown) => {
+                  throw new Error("the export broke off", { cause: err });
+                });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
