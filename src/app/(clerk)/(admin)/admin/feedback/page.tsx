@@ -12,6 +12,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/primitives";
+import { requireAdminPage } from "@/lib/admin";
 import {
   FEEDBACK_PAGE_SIZE,
   getFeedbackSummary,
@@ -62,6 +63,7 @@ export default async function AdminFeedbackPage({
 }: {
   searchParams: Promise<{ filter?: string; page?: string; q?: string; area?: string; category?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const filter: FeedbackFilter = isFeedbackFilter(params.filter) ? params.filter : "all";
   const q = (params.q ?? "").trim();

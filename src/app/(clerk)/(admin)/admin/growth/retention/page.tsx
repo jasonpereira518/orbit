@@ -6,6 +6,7 @@ import {
 } from "@/components/admin/primitives";
 import { GrowthTabs } from "@/components/admin/admin-tabs";
 import { TimeSeriesChart, type ChartSeries } from "@/components/admin/growth-charts";
+import { requireAdminPage } from "@/lib/admin";
 import {
   consistentUsersTrend,
   firstSignupAt,
@@ -60,6 +61,7 @@ export default async function AdminRetentionPage({
 }: {
   searchParams: Promise<{ range?: string; grain?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const first = await firstSignupAt().catch(() => null);
   const { range, grain, buckets, spanDays } = resolveGrowthWindow(params, first);

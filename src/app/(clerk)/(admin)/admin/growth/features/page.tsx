@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/primitives";
 import { GrowthTabs } from "@/components/admin/admin-tabs";
 import { TimeSeriesChart } from "@/components/admin/growth-charts";
+import { requireAdminPage } from "@/lib/admin";
 import {
   RANGES,
   capturesBySource,
@@ -77,6 +78,7 @@ export default async function AdminFeaturesPage({
 }: {
   searchParams: Promise<{ range?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const range: Range = RANGES.includes(params.range as Range)
     ? (params.range as Range)

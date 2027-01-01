@@ -11,6 +11,7 @@ import {
   TrendTable,
 } from "@/components/admin/primitives";
 import { MoneyTabs } from "@/components/admin/admin-tabs";
+import { requireAdminPage } from "@/lib/admin";
 import { USAGE_EVENT_RETENTION_DAYS } from "@/lib/admin-health";
 import {
   ALLOWANCES,
@@ -64,6 +65,7 @@ function PctText({ m }: { m: Meter }) {
  * read (`src/lib/admin-usage.ts`).
  */
 export default async function MoneyUsagePage() {
+  await requireAdminPage();
   const { rows, totals, trend, monthStart } = await loadAdminUsage();
   // Every account as one bucket, for the headline tiles.
   const [all] = totalsByPlan(rows.map((r) => ({ ...r, plan: "free" as const })));

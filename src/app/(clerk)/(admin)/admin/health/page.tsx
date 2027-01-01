@@ -1,6 +1,7 @@
 import { AccountsPanels } from "@/components/admin/ops-panels";
 import { OpsShell } from "./_ops/ops-shell";
 import { loadHealth, loadOps } from "./_ops/data";
+import { requireAdminPage } from "@/lib/admin";
 
 export const metadata = { title: "Admin · Ops" };
 
@@ -16,6 +17,7 @@ export const metadata = { title: "Admin · Ops" };
  * header's Refresh re-reads it, and every fix button refreshes it after it lands.
  */
 export default async function AdminOpsAccountsPage() {
+  await requireAdminPage();
   const [health, ops] = await Promise.all([loadHealth(), loadOps()]);
   return (
     <OpsShell>

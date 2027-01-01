@@ -7,6 +7,7 @@ import {
   Th,
 } from "@/components/admin/primitives";
 import { GrowthTabs } from "@/components/admin/admin-tabs";
+import { requireAdminPage } from "@/lib/admin";
 import {
   RADAR_IGNORED_MIN_SEEN,
   RADAR_METRIC_WINDOWS,
@@ -30,6 +31,7 @@ export default async function AdminRadarPage({
 }: {
   searchParams: Promise<{ window?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const windowDays: RadarMetricWindow = RADAR_METRIC_WINDOWS.includes(Number(params.window) as RadarMetricWindow)
     ? (Number(params.window) as RadarMetricWindow)

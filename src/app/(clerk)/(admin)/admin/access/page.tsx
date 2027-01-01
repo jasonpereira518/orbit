@@ -13,6 +13,7 @@ import { Pager } from "@/components/admin/pager";
 import { WaitlistDemoSwitch } from "@/components/admin/waitlist-demo-switch";
 import { getWaitlistDemoEnabled } from "@/lib/waitlist-demo";
 import { getSiteMode } from "@/lib/site-access";
+import { requireAdminPage } from "@/lib/admin";
 import { AccessHeader, absoluteUtc } from "./access-header";
 import {
   InterestListTable,
@@ -68,6 +69,7 @@ export default async function AdminInterestListPage({
 }: {
   searchParams: Promise<{ filter?: string; page?: string; q?: string; sort?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const filter: InterestListFilter = isInterestListFilter(params.filter)
     ? params.filter

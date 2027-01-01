@@ -14,6 +14,7 @@ import {
   FeedbackStatusActions,
 } from "@/components/admin/feedback-status-actions";
 import { FeedbackConversation } from "@/components/admin/feedback-conversation";
+import { requireAdminPage } from "@/lib/admin";
 import { loadFeedbackDetail, relatedReports } from "@/lib/admin-feedback";
 import { SOURCE_LABELS, isFeedbackSource } from "@/lib/feedback-report";
 import { loadThread, markThreadRead } from "@/lib/feedback-thread";
@@ -37,6 +38,7 @@ export default async function AdminFeedbackDetailPage({
 }: {
   params: Promise<{ feedbackId: string }>;
 }) {
+  await requireAdminPage();
   const { feedbackId } = await params;
   const detail = await loadFeedbackDetail(feedbackId);
   if (!detail) notFound();

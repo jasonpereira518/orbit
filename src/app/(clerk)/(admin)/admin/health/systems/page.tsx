@@ -8,6 +8,7 @@ import {
 } from "@/components/admin/primitives";
 import { SystemsPanels } from "@/components/admin/ops-panels";
 import { ProviderRefreshButton } from "@/components/admin/provider-refresh-button";
+import { requireAdminPage } from "@/lib/admin";
 import { routeLoadTimes } from "@/lib/admin-analytics";
 import { isProviderProblem, loadProviderStatuses } from "@/lib/admin-providers";
 import { getErrorEventSummary, getOutreachQueueHealth } from "@/lib/admin-system";
@@ -27,6 +28,7 @@ function formatMs(ms: number): string {
  * which is precisely why none of it was visible before. Each read degrades on its own.
  */
 export default async function AdminOpsSystemsPage() {
+  await requireAdminPage();
   const [ops, cron, webhooks, errors, outreach, providers, loads] = await Promise.all([
     loadOps(),
     loadCron(),

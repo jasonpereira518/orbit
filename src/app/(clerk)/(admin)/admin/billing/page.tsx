@@ -11,6 +11,7 @@ import {
   Th,
 } from "@/components/admin/primitives";
 import { MoneyTabs } from "@/components/admin/admin-tabs";
+import { requireAdminPage } from "@/lib/admin";
 import { formatCents } from "@/lib/format-money";
 import {
   ADMIN_AGGREGATES_TTL_MS,
@@ -47,6 +48,7 @@ export const metadata = { title: "Admin · Money" };
  * old figure reported the same number the day before and the day after a cancellation.
  */
 export default async function AdminMoneyPage() {
+  await requireAdminPage();
   const [
     rows,
     lifetimeHolders,

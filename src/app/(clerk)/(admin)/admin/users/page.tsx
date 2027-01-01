@@ -15,6 +15,7 @@ import { UsersFilterBar } from "@/components/admin/users-filter-bar";
 import { CompPlanButton } from "@/components/admin/comp-plan-dialog";
 import { CopyId } from "@/components/admin/copy-id";
 import { LiveCount, LiveDot, PresenceProvider } from "@/components/admin/presence";
+import { requireAdminPage } from "@/lib/admin";
 import { displayName, fullName } from "@/lib/admin-metrics";
 import { liveUserIds } from "@/lib/presence";
 import {
@@ -52,6 +53,7 @@ export default async function AdminUsersPage({
     page?: string;
   }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
 
   const q = (params.q ?? "").trim();

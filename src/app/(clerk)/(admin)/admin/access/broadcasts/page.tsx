@@ -10,6 +10,7 @@ import {
 } from "@/components/admin/primitives";
 import { BroadcastComposer } from "@/components/admin/broadcast-composer";
 import { BroadcastRowActions } from "@/components/admin/broadcast-actions";
+import { requireAdminPage } from "@/lib/admin";
 import { audienceCount, listBroadcasts } from "@/lib/broadcasts";
 import { getSiteMode } from "@/lib/site-access";
 import { AccessHeader } from "../access-header";
@@ -25,6 +26,7 @@ export const metadata = { title: "Admin · Broadcasts" };
  * Waitlist tab; the one number this page needs is how many a send would reach.
  */
 export default async function AdminBroadcastsPage() {
+  await requireAdminPage();
   const [mode, audience, sent] = await Promise.all([
     getSiteMode({ fresh: true }),
     audienceCount(),

@@ -25,6 +25,7 @@
  * Run: npx tsx scripts/smoke-money-correctness.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 import { run } from "./smoke/_env";
 
 const ADMIN = "smoke-money-admin";
@@ -493,22 +494,22 @@ run(async () => {
   const { default: EconomicsPage } = await import("../src/app/(clerk)/(admin)/admin/yc/economics/page");
   const { default: RunwayPage } = await import("../src/app/(clerk)/(admin)/admin/yc/runway/page");
 
-  const money = textOf(await MoneyPage()).join("|");
+  const money = textOf(await asAdmin(() => MoneyPage())).join("|");
   check("Money: Lifetime sold and holders, with the intro / standard split in its hint", money.includes("Lifetime sold") && money.includes("holders") && money.includes("Intro ($25)") && money.includes("Standard ($75)"));
   check("Money: no stale 'from the Access page' copy", !money.includes("Access page"));
-  const movement = textOf(await RevenuePage()).join("|");
+  const movement = textOf(await asAdmin(() => RevenuePage())).join("|");
   check("Revenue: the comped account is listed (targeted read), and the wall panel renders", movement.includes(COMP) && movement.includes("Refused, 30 days"));
   check("Revenue: the stale '$5/mo becomes $4.17/mo' copy is gone; prices come from the plan table", !movement.includes("4.17") && movement.includes("$8.99") && movement.includes("$7.50"), movement.slice(movement.indexOf("Contract"), movement.indexOf("Contract") + 160));
-  const costs = textOf(await CostsPage()).join("|");
+  const costs = textOf(await asAdmin(() => CostsPage())).join("|");
   check("Costs: the unit-economics table, the heavy-user list (ids), and CAC", costs.includes("Unit economics by plan") && costs.includes(FREE) && costs.includes("CAC"));
   check("Costs: the run-cost material is here (distribution, by model, by operation)", costs.includes("Spend per account, by month") && costs.includes("By model, 30 days") && costs.includes("By operation, 30 days"));
   check("Costs: no stale BYOK / Access-page copy", !costs.includes("every plan but Lifetime") && !costs.includes("Access page"));
-  const economics = textOf(await EconomicsPage()).join("|");
+  const economics = textOf(await asAdmin(() => EconomicsPage())).join("|");
   const cacText = cac.cac === null ? "—" : `$${cac.cac.toFixed(0)}`;
   const cacCosts = cac.cac === null ? "—" : `$${Math.round(cac.cac)}`;
   check("Economics and Costs quote the same CAC", economics.includes(cacText) && costs.includes(cacCosts) && cacText === cacCosts, { cacText, cacCosts });
   check("Economics labels an estimate as an estimate, or says why there is no LTV", economics.includes("LTV (estimate)") || economics.includes("subscriber-months") || economics.includes("no "), economics.slice(0, 300));
-  const runwayText = textOf(await RunwayPage()).join("|");
+  const runwayText = textOf(await asAdmin(() => RunwayPage())).join("|");
   check("Runway says burn includes Deepgram and acquisition", runwayText.includes("Deepgram") && runwayText.includes("Acquisition"));
 
   /* ---- 1.13: observed LTV once there is enough subscriber time ----------------------- */
@@ -533,7 +534,7 @@ run(async () => {
   check("LTV = ARPA x gross margin / churn", econ3.arpaUsd !== null && econ3.grossMargin !== null && econ3.ltv.ltvUsd !== null && Math.abs(econ3.ltv.ltvUsd - (econ3.arpaUsd * econ3.grossMargin) / (observedChurn / 100)) < 1e-6, { arpa: econ3.arpaUsd, margin: econ3.grossMargin, ltv: econ3.ltv });
   check("payback = CAC / (ARPA x gross margin)", econ3.cac !== null && econ3.arpaUsd !== null && econ3.grossMargin !== null && econ3.paybackMonths !== null && Math.abs(econ3.paybackMonths - econ3.cac / (econ3.arpaUsd * econ3.grossMargin)) < 1e-9, econ3.paybackMonths);
   check("gross margin is net of managed AI, Deepgram and Stripe fees", econ3.grossMargin !== null && econ3.costBreakdown.aiCents > 0 && econ3.costBreakdown.speechCents > 0 && econ3.costBreakdown.feesCents > 0, econ3.costBreakdown);
-  const economics2 = textOf(await EconomicsPage()).join("|");
+  const economics2 = textOf(await asAdmin(() => EconomicsPage())).join("|");
   check("Economics shows 'observed churn' and drops the estimate label", economics2.includes("observed churn") && !economics2.includes("LTV (estimate)"), economics2.slice(0, 240));
 
   await cleanup();

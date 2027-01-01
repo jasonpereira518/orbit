@@ -8,12 +8,13 @@
  * failures that actually happen here: a loader that throws, a column that was never
  * selected, a null dereference in the row mapping.
  *
- * The page is callable because it does not gate itself; the gate lives in
- * `(admin)/layout.tsx` and `scripts/smoke-admin-gate.ts` owns that half.
+ * The page asks for an admin itself, so it is called as one (`asAdmin`). Who counts as an admin
+ * is `scripts/smoke-admin-gate.ts`, and that every page asks is `src/lib/admin-pages.test.ts`.
  *
  * Run: npx tsx scripts/smoke-interest-list-admin.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { eq, inArray, like, or } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -198,7 +199,7 @@ async function main() {
   );
 
   // --- unfiltered
-  const all = textOf(await Page({ searchParams: Promise.resolve({}) })).join(" ");
+  const all = textOf(await asAdmin(() => Page({ searchParams: Promise.resolve({}) }))).join(" ");
   check("renders every seeded signup", ["active", "unsubbed", "converted"].every((n) => all.includes(`${PREFIX}${n}@example.test`)));
   check("shows the signup's full name above the email", all.includes("Ada Lovelace"));
   check("shows an absolute signup date", all.includes("10 Aug 2026"), all.slice(0, 400));
@@ -217,7 +218,7 @@ async function main() {
   check("offers every order", all.includes("In line") && all.includes("Newest") && all.includes("Oldest"));
   check("never mentions the retired day-3 follow-up", !/day-3|follow-up/i.test(all));
 
-  const allRows = findRows(await Page({ searchParams: Promise.resolve({}) }));
+  const allRows = findRows(await asAdmin(() => Page({ searchParams: Promise.resolve({}) })));
   check(
     "rows carry pass check counts",
     allRows.length > 0 && allRows.every((r) => typeof (r as { passCheckCount?: unknown }).passCheckCount === "number"),
@@ -226,7 +227,7 @@ async function main() {
 
   // --- filtered
   const active = textOf(
-    await Page({ searchParams: Promise.resolve({ filter: "active" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ filter: "active" }) }))
   ).join(" ");
   check("active filter keeps the active row", active.includes(`${PREFIX}active@example.test`));
   check(
@@ -236,7 +237,7 @@ async function main() {
   );
 
   const converted = textOf(
-    await Page({ searchParams: Promise.resolve({ filter: "converted" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ filter: "converted" }) }))
   ).join(" ");
   check(
     "converted filter isolates the account holder",
@@ -251,7 +252,7 @@ async function main() {
   // only see the props crossing the boundary. Those props ARE the thing worth checking:
   // every row must carry its own id, its own address and the right status, because a row
   // wired to its neighbour's values is what deletes the wrong person.
-  const tree = await Page({ searchParams: Promise.resolve({}) });
+  const tree = await asAdmin(() => Page({ searchParams: Promise.resolve({}) }));
   const rows = findRows(tree);
   check("the table is handed one row per signup", rows.length === 3, `got ${rows.length}`);
   check(
@@ -323,7 +324,7 @@ async function main() {
   )[0];
   const placeBefore = (await readStandings()).get(target.id)?.position;
   check("a waiting signup has a place in line", typeof placeBefore === "number");
-  const rowsInLine = findRows(await Page({ searchParams: Promise.resolve({ filter: "active" }) })) as Array<
+  const rowsInLine = findRows(await asAdmin(() => Page({ searchParams: Promise.resolve({ filter: "active" }) }))) as Array<
     RowProp & { position?: number | null }
   >;
   const mine = rowsInLine.find((r) => r.email === target.email) as
@@ -443,8 +444,8 @@ async function main() {
 
   // Join-time orders never look at referrals: oldest and newest are exact mirrors.
   type Dated = RowProp & { createdAtIso: string };
-  const oldest = findRows(await Page({ searchParams: Promise.resolve({ sort: "oldest" }) })) as Dated[];
-  const newest = findRows(await Page({ searchParams: Promise.resolve({ sort: "newest" }) })) as Dated[];
+  const oldest = findRows(await asAdmin(() => Page({ searchParams: Promise.resolve({ sort: "oldest" }) }))) as Dated[];
+  const newest = findRows(await asAdmin(() => Page({ searchParams: Promise.resolve({ sort: "newest" }) }))) as Dated[];
   check(
     "oldest is join order, oldest first",
     oldest.length > 1 && oldest.every((r, i) => i === 0 || oldest[i - 1]!.createdAtIso <= r.createdAtIso),
@@ -456,7 +457,7 @@ async function main() {
   );
 
   const searched = textOf(
-    await Page({ searchParams: Promise.resolve({ q: "unsubbed" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ q: "unsubbed" }) }))
   ).join(" ");
   check(
     "search narrows the table to the match",
@@ -464,19 +465,19 @@ async function main() {
       !searched.includes(`${PREFIX}active@example.test`)
   );
   const noMatch = textOf(
-    await Page({ searchParams: Promise.resolve({ q: "zzz-no-such-address" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ q: "zzz-no-such-address" }) }))
   ).join(" ");
   check("a search with no matches says so", noMatch.includes("No signups match"));
 
   // A page far past the end must clamp, not render an empty table that looks like data loss.
   const far = textOf(
-    await Page({ searchParams: Promise.resolve({ page: "999" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ page: "999" }) }))
   ).join(" ");
   check("an out-of-range page still renders rows", far.includes(`${PREFIX}`));
 
   // A junk page parameter must not throw.
   const junk = textOf(
-    await Page({ searchParams: Promise.resolve({ page: "not-a-number", filter: "nonsense" }) })
+    await asAdmin(() => Page({ searchParams: Promise.resolve({ page: "not-a-number", filter: "nonsense" }) }))
   ).join(" ");
   check("junk query parameters fall back rather than throwing", junk.includes(`${PREFIX}`));
 

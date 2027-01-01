@@ -5,6 +5,7 @@ import {
   LiveRecentSignupsPanel,
   OverviewLiveProvider,
 } from "@/components/admin/overview-live";
+import { requireAdminPage } from "@/lib/admin";
 import { getInterestListSummary } from "@/lib/admin-interest-list";
 import { buildPlanBreakdown, getOverviewLive } from "@/lib/admin-metrics";
 import { formatCostMicros } from "@/lib/ai-pricing";
@@ -26,6 +27,7 @@ export const metadata = { title: "Admin · Overview" };
  * shape.
  */
 export default async function AdminOverviewPage() {
+  await requireAdminPage();
   const now = new Date();
   const [{ triage, ...initialLive }, mrrCents, waitlist, managed] = await Promise.all([
     getOverviewLive(),

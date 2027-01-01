@@ -14,6 +14,7 @@
  * Run: npx tsx scripts/smoke-feedback-admin.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { eq, like } from "drizzle-orm";
 import AdminFeedbackDetailPage from "../src/app/(clerk)/(admin)/admin/feedback/[feedbackId]/page";
@@ -227,7 +228,7 @@ async function main() {
 
   console.log("");
 
-  const listTree = await AdminFeedbackPage({ searchParams: Promise.resolve({}) });
+  const listTree = await asAdmin(() => AdminFeedbackPage({ searchParams: Promise.resolve({}) }));
   const listText = textOf(listTree).join(" ");
   check("the list page renders the excerpt", listText.includes("goes blank when I filter"));
   check("the list page renders the area", listText.includes("graph"));
@@ -235,12 +236,12 @@ async function main() {
   check("Triaged is a filter chip, not a tile", listText.includes("Triaged") && !listText.includes("Nobody has looked at these yet Triaged"));
 
   // Chat ratings moved to their own tab; it must render on its own loaders.
-  const chatText = textOf(await AdminChatRatingsPage({ searchParams: Promise.resolve({}) })).join(" ");
+  const chatText = textOf(await asAdmin(() => AdminChatRatingsPage({ searchParams: Promise.resolve({}) }))).join(" ");
   check("the chat ratings tab renders", chatText.includes("Thumbs up") && chatText.includes("Did chat answer?"));
 
-  const detailTree = await AdminFeedbackDetailPage({
+  const detailTree = await asAdmin(() => AdminFeedbackDetailPage({
     params: Promise.resolve({ feedbackId: withShot.id }),
-  });
+  }));
   const detailText = textOf(detailTree).join(" ");
   check("the detail page renders the full text", detailText.includes("blank when I filter to one cohort"));
   check("the detail page renders the per-shot note", detailText.includes("blank panel right here"));

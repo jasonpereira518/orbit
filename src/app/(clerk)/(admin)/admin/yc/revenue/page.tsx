@@ -7,6 +7,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/primitives";
+import { requireAdminPage } from "@/lib/admin";
 import { loadRevenueGrowth } from "@/lib/admin-yc-metrics";
 
 export const metadata = { title: "Admin · Revenue" };
@@ -20,6 +21,7 @@ function signed(cents: number) {
 }
 
 export default async function RevenuePage() {
+  await requireAdminPage();
   const {
     mrrUsd,
     pastDueUsd,
