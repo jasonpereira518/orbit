@@ -51,7 +51,7 @@ const RETRY_AFTER_ERROR_MS = 60 * 60_000;
 const RETRY_AFTER_REAUTH_MS = 24 * 60 * 60_000;
 
 const COULDNT_CHECK = "Couldn’t check this drive — will try again";
-/** All that `gmail.ts`, `outlook.ts` and `cloud-files.ts` say when only a new sign-in helps. */
+/** All that `gmail.ts`, `outlook.ts`, `drive.ts` and `cloud-files.ts` say when only a new sign-in helps. */
 const RECONNECT = new Set([
   "Gmail session expired — reconnect",
   "Outlook session expired — reconnect",
