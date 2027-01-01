@@ -315,7 +315,7 @@ run(async () => {
   const [campaign] = await db.insert(outreachCampaigns).values({ userId: USER, name: "Smoke", audienceQuery: "engineers", sequenceSteps: [] } as never).returning();
   const [prospect] = await db
     .insert(outreachProspects)
-    .values({ campaignId: campaign!.id, externalId: "p1", fullName: "Alan Turing", email: "alan@example.com", phone: "+15550100", status: "selected" })
+    .values({ campaignId: campaign!.id, externalId: "p1", fullName: "Alan Turing", email: "alan@hut-eight.internal", phone: "+15550100", status: "selected" })
     .returning();
   const [first] = await db.insert(outreachMessages).values({ prospectId: prospect!.id, channel: "email", subject: "Hello", body: "Hi Alan", status: "approved", stepIndex: 0 }).returning();
   const due = { channel: "email", body: "", status: "scheduled", stepIndex: 1, scheduledFor: new Date(Date.now() - 86_400_000) } as const;
