@@ -49,7 +49,7 @@ export async function saveUserError(e: ErrorToSave, at = new Date()): Promise<vo
  * and another person's row is never touched.
  *
  * False when the last day has no such error that this person could have read. It may still be on
- * its way: the browser can be faster than the save.
+ * its way: the browser can be faster than the save. Null when nobody could look.
  */
 export async function saveErrorRead(read: {
   code: string;
@@ -57,8 +57,8 @@ export async function saveErrorRead(read: {
   page: string;
   /** Null for someone signed out. */
   userId: string | null;
-}): Promise<boolean> {
-  if (!recordsHere()) return false;
+}): Promise<boolean | null> {
+  if (!recordsHere()) return null;
   try {
     const { code, page } = read;
     const reader = read.userId ?? "";
@@ -109,6 +109,6 @@ export async function saveErrorRead(read: {
     return rowsOf(results[1]).length > 0;
   } catch (err) {
     console.warn(`[orbit:user-errors] not marked as read: ${cleanCause(err)}`);
-    return false;
+    return null;
   }
 }

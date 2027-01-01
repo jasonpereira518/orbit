@@ -449,11 +449,12 @@ async function whatWasRead(db: Db) {
   process.env.VERCEL_ENV = "preview";
   found = await read(A, "517068523");
   delete process.env.VERCEL_ENV;
-  t.check("nor from a preview", !found && (await summary()) === "nobody 1", await summary());
+  t.check("nor from a preview", found === null && (await summary()) === "nobody 1", await summary());
   await clearRows(db);
 
-  const warnings = await warningsOf(() => read(A, "code\0"));
-  t.check("one the database refuses is dropped, with one plain warning", warnings.length === 1 && warnings[0].every((w) => typeof w === "string"), JSON.stringify(warnings));
+  const warnings = await warningsOf(async () => void (found = await read(A, "code\0")));
+  t.check("one the database refuses isn't called missing", found === null, String(found));
+  t.check("…and is dropped, with one plain warning", warnings.length === 1 && warnings[0].every((w) => typeof w === "string"), JSON.stringify(warnings));
 }
 
 async function saveKeys(db: Db) {

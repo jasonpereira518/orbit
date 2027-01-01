@@ -202,7 +202,8 @@ async function resolveSender(request: Request): Promise<Sender> {
 
 const resolveUserId = async (request: Request) => (await resolveSender(request)).userId;
 
-/** The browser can be faster than the save, which comes after an answer has gone out. */
+/** The browser can be faster than the save, which comes after an answer has gone out. Only an error
+ *  that isn't there is looked for again: a database that refuses has enough to do. */
 const SECOND_LOOK_MS = 2_000;
 const isTextUpTo = (max: number, value: unknown): value is string => typeof value === "string" && value.length <= max;
 
@@ -218,7 +219,7 @@ async function noteErrorRead(request: Request, body: { code?: unknown; words?: u
 
   const read = { code, words, page: routeFor(path, request.headers.get("host")), userId };
   const look = async () => {
-    if (await saveErrorRead(read)) return;
+    if ((await saveErrorRead(read)) !== false) return;
     await sleep(SECOND_LOOK_MS);
     await saveErrorRead(read);
   };

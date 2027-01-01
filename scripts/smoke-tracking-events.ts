@@ -20,7 +20,7 @@ import { run } from "./smoke/_env";
 
 import { createHmac, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { eq, like } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import { NextRequest, type NextFetchEvent, type NextResponse } from "next/server";
 import { getDb } from "../src/db";
 import { outreachCampaigns, outreachMessages, outreachProspects, pageViews, productEvents, userErrors, userSettings } from "../src/db/schema";
@@ -114,6 +114,19 @@ async function whichErrorWasRead(t: ReturnType<typeof checker>, db: Awaited<Retu
   [seen] = await readBy("early");
   t.check("one that comes before the save is found on the second look, two seconds later", Boolean(seen) && Date.now() - early >= 2_000, `${Date.now() - early} ms`);
   t.check("…and nobody waited for it", answeredIn < 1_000, `${answeredIn} ms`);
+
+  const warn = console.warn;
+  const refused: string[] = [];
+  console.warn = (line: unknown) => void refused.push(String(line));
+  await db.execute(sql`ALTER TABLE user_errors RENAME TO user_errors_away`);
+  try {
+    await report("refused");
+    await sleep(2_500);
+  } finally {
+    console.warn = warn;
+    await db.execute(sql`ALTER TABLE user_errors_away RENAME TO user_errors`);
+  }
+  t.check("a database that refuses the first look isn't asked for a second", refused.length === 1 && refused[0].includes("not marked as read"), JSON.stringify(refused));
 
   await saveOne("nobodys", null);
   await report("nobodys");
