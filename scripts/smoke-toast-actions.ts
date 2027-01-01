@@ -30,7 +30,7 @@ g.document = { visibilityState: "visible", addEventListener() {}, removeEventLis
 // The connectivity probe a dropped request starts: answered, so the tab counts as online again.
 g.fetch = async () => new Response(null, { status: 200 });
 
-import { isValidElement } from "react";
+import { createElement, isValidElement } from "react";
 import { Bell, PenLine } from "lucide-react";
 import { toast as sonnerToast } from "sonner";
 import type { ErrorCard } from "../src/lib/error-card";
@@ -194,6 +194,44 @@ async function tryingAgain() {
   reset();
   await runToastAction({ run: async () => { throw refused(); }, success: "Created", failure: "Couldn’t create that — try again?" });
   check("gets Tell Jason, never Try again", view()?.button?.kind === "tell", view());
+
+  console.log("something new, made under a key that makes it safe");
+  reset();
+  const made: string[] = [];
+  action = scripted<{ id: string }>(no, () => ({ id: "r9" }));
+  const make = (run = action.run, key = "new:1") =>
+    runToastAction({
+      key,
+      run,
+      success: "Reminder set",
+      failure: "Couldn’t set that reminder — try again?",
+      undo: () => async () => {},
+      afterRetry: (row: { id: string }) => { made.push(row.id); },
+    });
+  check("the caller hears it didn’t work", (await make()) === undefined);
+  check("the card offers Try again, beside a bell", view()?.button?.kind === "retry" && isValidElement(calls[0].data.icon) && calls[0].data.icon.type === Bell, view());
+  // It isn’t a reminder yet, so no change to the others can be one to it.
+  endReminderSaves("any");
+  check("…and stays when any of the reminders there are may change", dismissed.length === 0, dismissed);
+  await cardOf()!.press();
+  await ticks();
+  check("a press makes it, says so with Undo and tells the caller", said().join() === "Reminder set" && Boolean(calls.at(-1)?.data.action) && made.join() === "r9", [said(), made]);
+  check("…and the card goes", dismissed.length === 1, dismissed);
+
+  reset();
+  await make(scripted<{ id: string }>(no).run, "new:2");
+  await make(scripted<{ id: string }>(no).run, "new:3");
+  check("another new one leaves its card up", dismissed.length === 0, dismissed);
+  await make(async () => ({ id: "r9" }), "new:2");
+  check("…which saving the same one again takes down", dismissed.length === 1, dismissed);
+
+  reset();
+  await make(async () => { throw new UserFacingError("You’ve reached today’s limit"); }, "new:4");
+  check("a refusal in Orbit’s own words gets no Try again", view()?.title === "You’ve reached today’s limit" && view()?.button?.kind === "tell", view());
+
+  reset();
+  await runEdit({ key: "new:5", icon: createElement(Bell), save: async () => { throw refused(); }, failure: "Couldn’t set that reminder — try again?" });
+  check("an edit can have an icon of its own", isValidElement(calls[0].data.icon) && calls[0].data.icon.type === Bell);
 
   console.log("words with a name in them");
   reset();

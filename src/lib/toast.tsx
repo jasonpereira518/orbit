@@ -612,8 +612,8 @@ async function trySave<T>(
 }
 
 /**
- * Save an edit, and offer Try again if it fails. Only for a save that is safe to do twice. Says
- * whether it worked the first time.
+ * Save an edit, or something new sent with a key (`lib/save-key.ts`), and offer Try again if it
+ * fails. Only for a save that is safe to do twice. Says whether it worked the first time.
  *
  * `save` does everything a save that worked should: its pop-up, the refresh, closing the editor.
  * Try again runs all of it, perhaps long after the person has moved on, so it may only close an
@@ -622,6 +622,8 @@ async function trySave<T>(
 export async function runEdit(opts: {
   /** `contact:<id>:<what>`: see `trySave`. */
   key: string;
+  /** A pencil, unless it is something else that is saved. */
+  icon?: ReactNode;
   save: () => Promise<void>;
   /** Shown if `save` throws, as the fallback for `friendlyError`. */
   failure: string;
@@ -634,7 +636,7 @@ export async function runEdit(opts: {
     await opts.save();
     gotThrough();
   };
-  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, save)) !== null;
+  return (await trySave({ icon: <PenLine className="size-4" />, ...opts }, save)) !== null;
 }
 
 /**
@@ -691,6 +693,11 @@ export async function runToastAction<T>(opts: {
    */
   offline?: OfflineIntent;
   /**
+   * For a new reminder, sent with a key that keeps a second try from making another
+   * (`lib/save-key.ts`): what `trySave` knows it by, so a failure offers Try again.
+   */
+  key?: string;
+  /**
    * The reminders this changes, when `offline` doesn't name the one: a Try again left on any of
    * them goes as this starts, and as its Undo does.
    */
@@ -724,10 +731,9 @@ export async function runToastAction<T>(opts: {
   };
 
   if (opts.replaces) endReminderSaves(opts.replaces);
-  // Only reminders can be queued, hence the bell.
-  const save = offline
-    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure, record }
-    : { failure, record };
+  const key = offline ? reminderKey(offline.subject) : opts.key;
+  // Only reminders can be queued, or are made here under a key, hence the bell.
+  const save = key === undefined ? { failure, record } : { key, icon: <Bell className="size-4" />, failure, record };
   const done = await trySave(save, attempt, (again) => {
     if (!again) return;
     void announce(again.result, opts);
