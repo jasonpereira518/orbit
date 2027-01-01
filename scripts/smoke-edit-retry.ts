@@ -615,7 +615,7 @@ async function reminderChangedElsewhere() {
   Object.defineProperty(globalThis, "navigator", { value: { onLine: true, mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } }, configurable: true });
   const proposal = { messageId: "m1", action: { id: "a1", status: "proposed", preview: "Mark “Call Ada” done", args: { tool: "complete_reminder" } } };
   const answers: Record<string, unknown> = {
-    start: { sessionId: "s1", threadId: "t1", expiresAt: "2027-01-01T00:00:00Z", credentials: { provider: "deepgram" } },
+    start: { sessionId: "s1", threadId: "t1", expiresAt: new Date(Date.now() + 3_600_000).toISOString(), credentials: { provider: "deepgram" } },
     tool: { result: "Waiting for a yes", proposal },
   };
   g.fetch = async (_url: string, init?: { body?: string }) => {
