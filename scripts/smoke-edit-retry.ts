@@ -1102,14 +1102,21 @@ async function meetingNotes() {
   await lastAsked().works({ interactionIds: ["i3", "i4"] });
   check("…after which there is nothing to add", !isOpen("textarea") && !body().includes("Add notes") && body().includes("Notes added for 2 people"), body());
   const undone = () => (sent("undoChatMeetingNotes") as unknown as [string[]][]).map(([ids]) => ids);
+  const both = [["i1", "i2"], ["i3", "i4"]];
+  const errors = () => popups.filter((p) => p.variant === "error").length;
+  const before = errors();
   await press("Undo");
-  await lastAsked("undoChatMeetingNotes").works();
-  check("Undo takes back both, each as it was saved: the server takes so many at a time", same(undone(), [["i1", "i2"], ["i3", "i4"]]), undone());
   await lastAsked("undoChatMeetingNotes").fails();
-  check("…and one that couldn’t be stays, to be tried again", body().includes("Notes added for 2 people"), body());
+  check("Undo takes back both, each as it was saved: the server takes so many at a time", same(undone(), both), undone());
+  await lastAsked("undoChatMeetingNotes").fails();
+  check("…and says it once when neither could be", errors() === before + 1, errors() - before);
+  await press("Undo");
+  await lastAsked("undoChatMeetingNotes").fails();
+  await lastAsked("undoChatMeetingNotes").works();
+  check("one that couldn’t be stays, to be tried again", same(undone().slice(2), both) && body().includes("Notes added for 2 people") && errors() === before + 2, undone());
   await press("Undo");
   await lastAsked("undoChatMeetingNotes").works();
-  check("…without the other", same(undone().slice(2), [["i3", "i4"]]) && !body().includes("Notes added"), undone());
+  check("…without the other", same(undone().slice(4), [["i1", "i2"]]) && !body().includes("Notes added"), undone());
 
   await open();
   await lastAsked().fails();

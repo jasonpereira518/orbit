@@ -194,7 +194,7 @@ These are harmless, and stay quiet:
 - **A note that was read and reviewed is known by its words and its person,** as it was before, and has no key. The log sheet says that it is a second try (`again`), and the server looks for what the first one left in the last hour.
 - **When those words are already logged for that person, the sheet says so and writes nothing.** It stays open: "Those words are already logged — edit that note, or reword this one". Changing the old note could write old over new, and "Logged" wouldn't be true. Only a second try with the same type and day counts as the same save.
 - **A second try waits for a first one that is still being written,** for about 20 seconds. Nearly every save is done by then, and the reason for a refusal wouldn't reach the browser in production. A first one older than five and a half minutes has lost its writer, since no save may run that long: the second try carries on with it, and counts the notes and reminders it finds there as its own.
-- **Meeting notes in chat have one key for each guest,** made from the key of the save. So a second try writes only the guests the first one didn't reach. Undo takes back every save, one call for each, because the server takes back only so many notes at once.
+- **Meeting notes in chat have one key for each guest,** made from the key of the save. So a second try writes only the guests the first one didn't reach. Undo takes back every save, one call for each, because the server takes back only so many notes at once. Those it can't take back stay, and it says so once.
 - **For a date an import found, the key stands for the flag,** because its reminder is due "now" and a time would make every press something new.
 - **Notes pasted about several people don't send `again`.** They can make new people, and looking for the first try is no lock: someone could be added twice. New contacts, "We talked" and everything that sends or charges keep Tell Jason too.
 - **A form closes after Try again only if it still holds what was saved.** What was written since stays.
@@ -204,4 +204,3 @@ Known, and left:
 - A form closed after a lost answer and written again makes a second one. It can be seen and deleted, and a lost one can't be got back.
 - Changing the type or the day and pressing Save while the first save has no note yet loses that change, and the sheet says "Logged and summarized".
 - A reviewed note that was deleted before Try again is still said to be logged, and "already logged" also comes for a note that has been edited into other words since.
-- Undo of several saves of a meeting's notes stops at the first that can't be taken back, so one that is gone keeps the later ones.

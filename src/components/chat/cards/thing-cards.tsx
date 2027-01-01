@@ -239,18 +239,19 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
   async function undo() {
     if (!logged.length || busy) return;
     setBusy("undo");
-    try {
-      // A save at a time: the server takes back no more than one's worth, and one that is gone can't
-      // be taken back again.
-      for (const ids of logged) {
+    const failures: unknown[] = [];
+    // A save at a time: the server takes back no more than one's worth. One that is gone can't be
+    // taken back again, which is no reason to keep the others.
+    for (const ids of logged) {
+      try {
         await undoChatMeetingNotes(ids);
         setLogged((prev) => prev.filter((kept) => kept !== ids));
+      } catch (err) {
+        failures.push(err);
       }
-    } catch (err) {
-      toast.error(friendlyError(err, "Couldn’t undo that — try again?"));
-    } finally {
-      setBusy(null);
     }
+    if (failures.length) toast.error(friendlyError(failures[0], "Couldn’t undo that — try again?"));
+    setBusy(null);
   }
 
   const who = m.attendees.length === 1 ? m.attendees[0].name : "your guests";
