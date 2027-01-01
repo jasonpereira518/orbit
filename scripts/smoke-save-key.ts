@@ -6,6 +6,7 @@
  * every save makes a row, as before; a reminder deleted in between is made anew. Then the same
  * through the actions, for a meeting's guests, and for notes saved through the review, where a repeat
  * finds its batch: it waits for one still being written, and carries on with one whose writer died.
+ * There, words that are already logged for that person, and aren't a repeat, write nothing and say so.
  *
  * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
  * Run: npx tsx scripts/smoke-save-key.ts
@@ -24,14 +25,15 @@ import { logChatMeetingNotes, undoChatMeetingNotes } from "../src/actions/chat-c
 import { logInteraction } from "../src/actions/contacts";
 import { createReminder } from "../src/actions/reminders";
 import { getDb, rowsOf } from "../src/db";
-import { actionItems, calendarEvents, calendarSources, capturePhotos, contactOpportunities, contacts, interactions, meetingSessions, noteBatches, productEvents, reminders } from "../src/db/schema";
+import { actionItems, calendarEvents, calendarSources, capturePhotos, contactOpportunities, contacts, interactionMentions, interactions, meetingSessions, noteBatches, productEvents, reminders } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { intentionalActionsSince } from "../src/lib/activity";
 import { depthTrend } from "../src/lib/admin-trends";
 import { noteParseSchema } from "../src/lib/ai";
 import { sleep } from "../src/lib/async";
 import { logInteractionForUser, logNoteInteractionForUser, moveLastTouch } from "../src/lib/contact-writes";
-import { emptyNoteBatchResult } from "../src/lib/note-batches";
+import { isoDay } from "../src/lib/dates";
+import { emptyNoteBatchResult, noteInteractionExternalId } from "../src/lib/note-batches";
 import { STILL_SAVING_LOOK_MS, undoNoteBatchForUser } from "../src/lib/note-batch-save";
 import { RATE_LIMITS, bucketCount, consumeBucket, releaseBucket } from "../src/lib/rate-limit";
 import { createReminderForUser } from "../src/lib/reminder-writes";
@@ -342,8 +344,8 @@ async function meetingNotes(db: Db) {
   t.check("without a key, or with one that isn't a UUID, every save writes three", keyless === 9, String(keyless));
 }
 
-/** What the log sheet sends for one person. `card` is what the review read from the note, or changed. */
-const sheetFor = (contactId: string) => (text: string, over: Record<string, unknown> = {}, card: Record<string, unknown> = {}) =>
+/** What the log sheet sends for one person. `card` is what the review read from the note, or changed; `chosen`, the type and the day. */
+const sheetFor = (contactId: string) => (text: string, over: Record<string, unknown> = {}, card: Record<string, unknown> = {}, chosen: Record<string, unknown> = {}) =>
   confirmBulkCapture(
     [
       {
@@ -354,6 +356,7 @@ const sheetFor = (contactId: string) => (text: string, over: Record<string, unkn
         relationshipScore: 3,
         tagNames: [],
         interactionType: "meeting",
+        ...chosen,
       },
     ] as never,
     {
@@ -456,8 +459,8 @@ async function reviewedNotes(db: Db) {
   await send(text, { again: true, photoIds: [photo.id] });
   t.check("once more is the same", (await claimed()) === first.batchId && (await batchesFor(text)).length === 1);
 
-  const plain = await send(text);
-  t.check("without `again` it is a batch of its own, as before", plain.batchId !== first.batchId && (await batchesFor(text)).length === 2);
+  const plain = await send(text, { entryPoint: "capture" });
+  t.check("from the capture page, without `again`, it is a batch of its own", plain.batchId !== first.batchId && (await batchesFor(text)).length === 2);
   await undoNoteBatchForUser(DEMO, plain.batchId);
   t.check("one that was undone is passed over for the one before it", (await send(text, { again: true })).batchId === first.batchId);
   await undoNoteBatchForUser(DEMO, first.batchId);
@@ -556,6 +559,107 @@ async function reviewedNotes(db: Db) {
   t.check("and the meeting is told", (await meetingNow()).status === "saved" && (await meetingNow()).noteBatchId === held.batchId, (await meetingNow()).status);
 }
 
+async function wordsAlreadyLogged(db: Db) {
+  console.log("\nReviewed words that are already logged");
+  await startOver(db, DEMO);
+  await releaseBucket("capture", DEMO);
+  const ada = await insertContact(db, DEMO, 0);
+  const grace = await insertContact(db, DEMO, 1);
+  const send = sheetFor(ada.id);
+  const day = (ago: number) => isoDay(new Date(Date.now() - ago * 24 * 60 * MINUTE));
+  const followUp = { follow_up_recommendation: "Check in about the boat", action_items: ["Send the photos"] };
+  /** Everything a save writes, and the person. */
+  const everything = async () => {
+    const rows: unknown[] = [await contactNow(db, ada.id)];
+    for (const table of [interactions, noteBatches, reminders, actionItems, contactOpportunities, interactionMentions]) {
+      rows.push(await db.select().from(table).where(eq(table.userId, DEMO)));
+    }
+    return JSON.stringify(rows);
+  };
+  /** Sends it, and says whether the answer was that the words are logged, with nothing written. */
+  const refused = async (save: () => ReturnType<typeof send>) => {
+    const before = await everything();
+    later = [];
+    redrawn = [];
+    const got = await save();
+    return { said: got.alreadyLogged === true, nothing: (await everything()) === before && later.length === 0, drawn: redrawn.includes(`/contacts/${ada.id}`) };
+  };
+  const all = { said: true, nothing: true, drawn: true };
+
+  const text = "Ada showed me the boat.";
+  const first = await send(text, {}, followUp, { interactionDate: day(0) });
+  t.check("the first time they are logged", !first.alreadyLogged && first.remindersCreated > 0 && (await notesOf(db, DEMO)).length === 1, JSON.stringify(first));
+  for (const [what, save] of [
+    ["another type", () => send(text, {}, followUp, { interactionDate: day(0), interactionType: "phone_call" })],
+    ["another day", () => send(text, {}, followUp, { interactionDate: day(1) })],
+    ["a capital and a line break", () => send("Ada showed me\nthe BOAT.", {}, followUp, { interactionDate: day(0) })],
+    ["nothing changed, but not as a second try", () => send(text, {}, followUp, { interactionDate: day(0) })],
+  ] as const) {
+    const got = await refused(save);
+    t.check(`with ${what}: it says so, writes nothing, and draws the page that has the note`, same(got, all), JSON.stringify(got));
+  }
+  const late = await refused(() => send(text, { again: true }, followUp, { interactionDate: day(0), interactionType: "phone_call" }));
+  t.check("a second try of the changed one isn't taken for the first save", same(late, all), JSON.stringify(late));
+  const lateDay = await refused(() => send(text, { again: true }, followUp, { interactionDate: day(1) }));
+  t.check("nor one of another day", same(lateDay, all), JSON.stringify(lateDay));
+  const before = await everything();
+  const repeat = await send(text, { again: true }, followUp, { interactionDate: day(0) });
+  t.check("a second try of the first save still is that save", repeat.batchId === first.batchId && !repeat.alreadyLogged && repeat.remindersCreated === first.remindersCreated && (await everything()) === before, JSON.stringify(repeat));
+
+  const weeksAgo = new Date(Date.now() - 21 * 24 * 60 * MINUTE);
+  await db.update(interactions).set({ interactionDate: weeksAgo, createdAt: weeksAgo }).where(eq(interactions.userId, DEMO));
+  await db.update(noteBatches).set({ createdAt: weeksAgo }).where(eq(noteBatches.userId, DEMO));
+  for (const over of [{}, { again: true }]) {
+    const old = await refused(() => send(text, over, followUp, { interactionDate: day(0) }));
+    t.check(`the same words ${"again" in over ? "tried twice" : "written"} weeks later are not dropped without a word`, same(old, all), JSON.stringify(old));
+  }
+
+  const slow = "The first try is slow.";
+  const [writing] = await db
+    .insert(noteBatches)
+    .values({ userId: DEMO, sourceHash: hashSourceNote(slow), sourceText: slow, entryPoint: "profile", seedContactId: ada.id, anchorDate: new Date(), status: "saving", result: emptyNoteBatchResult() })
+    .returning();
+  const { got: changed } = await withoutWaiting(
+    () => send(slow, { again: true }, {}, { interactionDate: day(0), interactionType: "phone_call" }),
+    async () => {
+      const note = { contactId: ada.id, rawNotes: slow, interactionType: "meeting", interactionDate: day(0), externalId: noteInteractionExternalId(hashSourceNote(slow), ada.id), noteBatchId: writing.id };
+      await logNoteInteractionForUser(DEMO, note, { skipRevalidate: true, skipEmbedding: true, skipSummary: true });
+      await db.update(noteBatches).set({ status: "saved" }).where(eq(noteBatches.id, writing.id));
+    }
+  );
+  t.check("a changed one that had to wait for the first save isn't taken for it either", changed.alreadyLogged === true, JSON.stringify(changed));
+  await db.delete(interactions).where(eq(interactions.noteBatchId, writing.id));
+
+  const elsewhere = await send(text, { entryPoint: "capture" }, {}, { interactionDate: day(0) });
+  t.check("from the capture page they are saved as before", !elsewhere.alreadyLogged && elsewhere.batchId !== first.batchId);
+  const other = await sheetFor(grace.id)(text, {}, {}, { interactionDate: day(0) });
+  t.check("and about somebody else they are a note", !other.alreadyLogged && (await notesOf(db, DEMO)).length === 2);
+
+  // The server's clock is UTC; here it is whatever the computer's is.
+  const zone = process.env.TZ;
+  await releaseBucket("capture", DEMO);
+  for (const [i, tz] of ["UTC", "Pacific/Kiritimati", "America/Los_Angeles"].entries()) {
+    process.env.TZ = tz;
+    const words = `The boat, on a server in ${tz}.`;
+    const about = await insertContact(db, DEMO, i + 2);
+    const on = (chosen: string, over = {}) => sheetFor(about.id)(words, over, {}, { interactionDate: chosen });
+    const saved = await on(day(0));
+    const again = await on(day(0), { again: true });
+    // Logged before noon, today is stored as the time it was.
+    const [note] = await db.select().from(interactions).where(and(eq(interactions.userId, DEMO), eq(interactions.contactId, about.id)));
+    const ends = [];
+    for (const time of ["00:00:01", "23:59:59"]) {
+      await db.update(interactions).set({ interactionDate: new Date(`${day(0)}T${time}`) }).where(eq(interactions.id, note.id));
+      ends.push((await on(day(0), { again: true })).batchId, (await on(day(1), { again: true })).alreadyLogged);
+    }
+    // The day left empty, the sheet sends the moment the notes were read.
+    const moment = await on("", { again: true, anchorIso: new Date(`${day(0)}T12:00:00`).toISOString() });
+    t.check(`the day is the one it is stored as, on a server in ${tz}`, again.batchId === saved.batchId && same(ends, [saved.batchId, true, saved.batchId, true]) && moment.batchId === saved.batchId, JSON.stringify([saved.batchId, again.batchId, ends, moment.batchId]));
+  }
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+}
+
 /**
  * `save`, cut off when it comes to these writes, as by a function that is killed: what it wrote
  * stays, and its batch never hears that it stopped.
@@ -647,7 +751,7 @@ run(async () => {
   const db = await getDb();
   try {
     for (const userId of [A, B]) await ensureUserSettings(userId);
-    for (const part of [notes, todo, actions, meetingNotes, reviewedNotes, writerGone]) {
+    for (const part of [notes, todo, actions, meetingNotes, reviewedNotes, wordsAlreadyLogged, writerGone]) {
       await part(db).catch((e: unknown) => t.check(`${part.name} ran to its end`, false, String(e)));
     }
   } finally {

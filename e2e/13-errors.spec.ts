@@ -212,7 +212,8 @@ test("a new reminder whose answer is lost is set once by Try again", async ({ pa
   await expectReminders(page, title, 1);
 });
 
-test("a note whose answer is lost is logged once by Try again", async ({ page }) => {
+/** A note on a new contact's page: it is saved, and its answer lost. The sheet is still open with it. */
+async function loseNote(page: Page) {
   await ensureOnboarded(page);
   const person = `Ida Marsh ${Date.now()}`;
   await createContact(page, person);
@@ -229,6 +230,11 @@ test("a note whose answer is lost is logged once by Try again", async ({ page })
 
   const card = cards(page).filter({ hasText: "log that" });
   await expect(card.getByText("Couldn’t log that", { exact: true })).toBeVisible({ timeout: 60_000 });
+  return { asked, sheet, notes, card };
+}
+
+test("a note whose answer is lost is logged once by Try again", async ({ page }) => {
+  const { asked, notes, card } = await loseNote(page);
   await expectNoCodes(page);
   await expect(notes).toHaveValue(/^Plays the viola/);
 
@@ -238,6 +244,25 @@ test("a note whose answer is lost is logged once by Try again", async ({ page })
   expect(asked()).toBe(2);
   await page.reload();
   await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 90_000 });
+});
+
+test("words that were logged after all aren't dropped when only the type is changed", async ({ page }) => {
+  const { asked, sheet, notes, card } = await loseNote(page);
+  await sheet.getByRole("button", { name: "Call", exact: true }).click();
+  await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
+
+  await expect(cards(page).getByText("Those words are already logged — edit that note, or reword this one", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expect(cards(page).getByText(/^Logged/)).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await expect(notes).toHaveValue(/^Plays the viola/);
+  expect(asked()).toBe(2);
+  // The note they are told to edit has come onto the page behind the sheet.
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 90_000 });
+
+  await notes.fill("Plays the viola, and called about a concert.");
+  await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
+  await expect(cards(page).getByText(/^Logged/)).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(2, { timeout: 90_000 });
 });
 
 test("changed words take the old card down, and both are saved", async ({ page }) => {

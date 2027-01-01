@@ -287,11 +287,18 @@ export function LogInteractionSheet({
     return reading;
   }
 
-  async function saveReviewed(reading: Exclude<Reading, { plain: string }>, close: () => boolean) {
+  /** Says whether it was logged. */
+  async function saveReviewed(reading: Exclude<Reading, { plain: string }>, close: () => boolean): Promise<boolean> {
     const again = reading.sent;
     reading.sent = true;
     // `confirmBulkCapture` revalidates `/contacts/{id}` for this contact: no second render.
     const out = await confirmBulkCapture(reading.items, { ...reading.batch, again });
+    if (out.alreadyLogged) {
+      // This one saved nothing, so it doesn't make the next press a second try.
+      reading.sent = again;
+      toast.info("Those words are already logged — edit that note, or reword this one");
+      return false;
+    }
     close();
 
     const batchId = out.batchId;
@@ -320,6 +327,7 @@ export function LogInteractionSheet({
         `${reading.others} other ${reading.others === 1 ? "person was" : "people were"} named — add them in Capture`
       );
     }
+    return true;
   }
 
   function save() {
@@ -341,7 +349,7 @@ export function LogInteractionSheet({
           const reading = await readOnce(saveKey, written);
           setStage("saving");
           if ("plain" in reading) await savePlain(written, reading.plain, saveKey, close);
-          else await saveReviewed(reading, close);
+          else if (!(await saveReviewed(reading, close))) return;
           emitTourEvent("interaction.logged");
         },
       });

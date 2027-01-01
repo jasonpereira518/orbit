@@ -9,7 +9,7 @@ import type { RejectedCounts } from "@/lib/date-commitment-extract";
 import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 import type { CaptureParseHints } from "@/lib/ai";
 import { runCaptureParse } from "@/lib/capture-parse";
-import { captureSourceKinds } from "@/lib/note-batches";
+import { captureSourceKinds, emptyNoteBatchResult, noteInteractionExternalId } from "@/lib/note-batches";
 import { trackCaptureSaved } from "@/lib/capture-events";
 import {
   captureImageFiles,
@@ -32,7 +32,9 @@ import {
   CAPTURE_MAX_UPLOAD_BYTES,
   formatUploadSize,
 } from "@/lib/capture-limits";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { interactions } from "@/db/schema";
 import { resolveAvatarNow } from "@/lib/avatar-backfill";
 import { downloadAndPersistAvatar } from "@/lib/contact-avatar";
 import { resolveLinkedInPhotoCached } from "@/lib/shared-avatars";
@@ -49,6 +51,7 @@ import {
   type NoteBatchMentionInput,
   type NoteBatchParticipantInput,
   type SaveNoteBatchInput,
+  type SaveNoteBatchOutput,
 } from "@/lib/note-batch-save";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { sanitizeMentionPicks, type MentionPick } from "@/lib/mentions/mention-picks";
@@ -62,6 +65,7 @@ import {
 import type { NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
 import { sleep } from "@/lib/async";
+import { isoDay } from "@/lib/dates";
 import { reportAndContinue } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
@@ -233,6 +237,32 @@ async function batchOfEarlierTry(userId: string, sourceHash: string, seedContact
   return batch;
 }
 
+/**
+ * The note that keeps the log sheet's from being written: a person has one note of the same words,
+ * however long ago it was. None when that is the note this same save made, and came back for.
+ */
+async function noteInTheWay(
+  userId: string,
+  sent: NoteBatchParticipantInput,
+  batch: { sourceHash: string; anchorIso: string; seedContactId: string; again?: boolean }
+) {
+  const db = await getDb();
+  const note = await db.query.interactions.findFirst({
+    where: and(eq(interactions.userId, userId), eq(interactions.externalId, noteInteractionExternalId(batch.sourceHash, batch.seedContactId))),
+    columns: { interactionType: true, interactionDate: true, noteBatchId: true },
+  });
+  if (!note) return null;
+  // As `saveNoteBatch` picks it. A day alone is kept as noon, or as the time it was if that was
+  // earlier, and both are still that day on the clock of the server that wrote it.
+  const when = sent.interactionDate?.trim() || sent.parsed.interaction_date?.trim() || batch.anchorIso;
+  const day = when.length <= 10 ? when : isoDay(new Date(when));
+  const sameSave = batch.again && note.interactionType === (sent.interactionType || "meeting_note") && isoDay(note.interactionDate) === day;
+  return sameSave ? null : note;
+}
+
+/** `alreadyLogged` is for the log sheet: its words are a note already, so nothing was saved. */
+type ConfirmedCapture = SaveNoteBatchOutput & { alreadyLogged?: true };
+
 export async function confirmBulkCapture(
   rawItems: NoteBatchParticipantInput[],
   rawBatch: {
@@ -258,7 +288,7 @@ export async function confirmBulkCapture(
      */
     again?: boolean;
   }
-) {
+): Promise<ConfirmedCapture> {
   const parsed = parseInput(
     confirmBulkCaptureInputSchema,
     { items: rawItems, batch: rawBatch },
@@ -295,6 +325,19 @@ export async function confirmBulkCapture(
 
   const earlier = batch.again ? await batchOfEarlierTry(userId, sourceHash, batch.seedContactId ?? null) : null;
   const alreadySaved = earlier?.status === "saved" ? summarizeExistingBatch(earlier) : null;
+
+  // The log sheet doesn't show what came of a save, so nobody would see that its note was dropped.
+  // Looked for after the wait above, so that a first try still being written has written its note.
+  const person = batch.entryPoint === "profile" && items.length === 1 ? items[0].mergeContactId : null;
+  const inTheWay =
+    person && person === batch.seedContactId
+      ? await noteInTheWay(userId, items[0], { sourceHash, anchorIso: batch.anchorIso, seedContactId: person, again: batch.again })
+      : null;
+  if (inTheWay) {
+    // They are told to edit that note, and the answer that would have shown it may be the one that was lost.
+    revalidatePath(`/contacts/${person}`);
+    return { batchId: inTheWay.noteBatchId ?? "", created: 0, updated: 0, contactIds: [], remindersCreated: 0, result: emptyNoteBatchResult(), alreadyLogged: true };
+  }
 
   const input: SaveNoteBatchInput = {
     sourceText: batch.sourceText,

@@ -165,7 +165,7 @@ type Popup = { id: string | number; variant: string; message: unknown; action?: 
 const popups: Popup[] = [];
 let nextId = 0;
 const patchable = sonnerToast as unknown as Record<string, unknown>;
-for (const variant of ["error", "success", "message"]) {
+for (const variant of ["error", "success", "message", "info"]) {
   patchable[variant] = (message: unknown, data: Pick<Popup, "action"> & { id?: string | number } = {}) => {
     const id = data.id ?? `id-${++nextId}`;
     popups.push({ id, variant, message, action: data.action });
@@ -189,6 +189,7 @@ async function tryAgain() {
   if (asked.length === before) throw new Error("Try again asked the server for nothing");
 }
 const said = () => popups.filter((p) => p.variant === "success").map((p) => String(p.message));
+const noted = () => popups.filter((p) => p.variant === "info").map((p) => String(p.message));
 
 // --- The page. ------------------------------------------------------------------------------------
 const main = page.document.querySelector("main")!;
@@ -895,6 +896,36 @@ async function newNote() {
   await tryAgain();
   await press("Log interaction");
   check("Save pressed while Try again reads them waits for that reading", reads() === 2, reads());
+
+  console.log("a new note whose words are already logged");
+  const LOGGED = "Those words are already logged — edit that note, or reword this one";
+  const answer = { batchId: "", created: 0, updated: 0, contactIds: [], remindersCreated: 0, result: {}, alreadyLogged: true };
+  const tour = nodeRequire("../src/lib/tour/tour-events") as typeof import("../src/lib/tour/tour-events");
+  let heard = 0;
+  const Tour = () => { heard = tour.useTourEvents().seq; return null; };
+  await draw(createElement(Fragment, null, createElement(Tour), createElement(Host)));
+  const before = heard;
+  await write();
+  await read();
+  await lastAsked().works(answer);
+  check("the sheet stays open with them", isOpen("textarea") && field("textarea").value === "Likes trains", body());
+  check("…and says so, as neither a failure nor a save", noted().join() === LOGGED && popups.length === 1 && popups[0].action === undefined, popups);
+  check("…nor does the tour hear that a note was logged", heard === before, heard - before);
+  await press("Log interaction");
+  check("Save pressed again unchanged reads nothing, and is no second try: nothing was saved", reads() === 1 && confirms().length === 2 && !confirms()[1].batch.again, confirms());
+  await lastAsked().works(answer);
+  await write("Likes trains and boats");
+  await read("Likes trains and boats");
+  await lastAsked().works({ batchId: "b1", remindersCreated: 0 });
+  check("…and reworded they are saved", !isOpen("textarea") && said().join() === "Logged and summarized" && heard === before + 1, [said(), heard - before]);
+
+  await failSaving();
+  await tryAgain();
+  await lastAsked().works(answer);
+  check("Try again says it too, and leaves the sheet as it is", isOpen("textarea") && field("textarea").value === "Likes trains" && noted().join() === LOGGED && said().length === 0, [noted(), said()]);
+  check("…and its card has nothing more to offer", card().view().phase !== "shown" || card().view().button?.kind !== "retry", card().view());
+  await press("Log interaction");
+  check("…when the next press is still a second try, as the first may have been saved", confirms().length === 3 && confirms()[2].batch.again === true && reads() === 1, confirms());
 
   console.log("a new note, saved as written");
   const failPlain = async () => {
