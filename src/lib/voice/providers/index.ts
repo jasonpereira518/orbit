@@ -43,6 +43,7 @@ export async function voiceCredentials(
       where: "voice.credentials",
       userId: caller,
       words: caller ? shown.message : undefined,
+      seen: caller ? true : undefined,
       extra: { provider },
     });
     await recordVoiceHealth(

@@ -137,8 +137,10 @@ export function userExportStream(userId: string): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       const next = await chunks.next().catch((err: unknown) => {
-        // Nobody else hears of it: the answer went out as a 200 long ago, so Next only ends it.
-        reportError(err, { where: "route.export.stream", userId, words: "Couldn’t build your export — try again?" });
+        // The answer went out as a 200 long ago, so its code can't reach the browser, which has these
+        // words for a download that breaks off. Next reports it as well, as "failed to pipe
+        // response", but not whose it was.
+        reportError(err, { where: "route.export.stream", userId, words: "Couldn’t build your export — try again?", seen: true });
         throw err;
       });
       if (next.done) controller.close();

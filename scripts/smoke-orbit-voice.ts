@@ -663,13 +663,13 @@ async function main() {
     await endVoiceSession(USER, lease.sessionId);
     await setVoiceEnabled("test-admin", true);
     rejectDeepgram = true;
-    const kept: Array<[string | null, string | null]> = [];
-    setErrorSaver((e) => kept.push([e.userId, e.words]));
+    const kept: Array<[string | null, string | null, true | undefined]> = [];
+    setErrorSaver((e) => kept.push([e.userId, e.words, e.seen]));
     await assert.rejects(
       startVoiceSession("voice-failed-start", "UTC"),
       VoiceProviderError,
     );
-    assert.deepEqual(kept, [["voice-failed-start", new VoiceProviderError("deepgram").message]]);
+    assert.deepEqual(kept, [["voice-failed-start", new VoiceProviderError("deepgram").message, true]]);
     // The admin's connection check only says that it didn't work.
     await assert.rejects(
       voiceCredentials("deepgram", "No CRM", { ...DEFAULT_VOICE_CONFIG }),

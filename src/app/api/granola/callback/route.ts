@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const denied = url.searchParams.get("error");
   let redirect = new URL(integrationHref("granola"), url.origin);
+  let isNew: true | undefined;
 
   try {
     // Consumed first, on every path, so a cancelled consent can't leave it replayable.
@@ -33,6 +34,7 @@ export async function GET(request: Request) {
 
     // A reconnect keeps the person's choices: auto-extract off stays off, folders stay picked.
     const previous = await getConnectorConnection(sessionUserId, "granola");
+    if (!previous) isNew = true;
     const previousCursor = previous ? (await loadConnectorConnection(previous.id))?.cursor : null;
 
     const grant = await finishGranolaAuthorization({
@@ -67,7 +69,8 @@ export async function GET(request: Request) {
       message: err,
     });
     if (isOAuthFault(kind)) {
-      reportError(err, { where: "route.granola-callback", userId: await currentUserId(), words: "That didn’t connect. Try again." });
+      // Settings has the words beside Connect, so not while there is an account from before.
+      reportError(err, { where: "route.granola-callback", userId: await currentUserId(), words: "That didn’t connect. Try again.", seen: isNew });
     }
     // Failures land on the Granola settings page, which says so and offers to try again.
     redirect = new URL(integrationHref("granola"), url.origin);

@@ -144,6 +144,8 @@ export async function POST(
     const { error: message, ref } = reportedFailure(err, "Couldn’t read those pages — try again?", {
       where: "route.scan-pages",
       userId: handoff.userId,
+      // The phone is often signed out, so it couldn't say whose this was.
+      seen: true,
       extra: { handoffId: handoff.id, pages: files.length },
     });
     // The desktop shows a failure once, until it reads another. Each refusal has a code of its own,

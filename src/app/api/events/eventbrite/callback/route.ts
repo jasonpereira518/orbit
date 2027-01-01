@@ -80,7 +80,7 @@ export async function GET(request: Request) {
       message: err,
     });
     if (isOAuthFault(kind)) {
-      reportError(err, { where: "route.eventbrite-callback", userId: await currentUserId(), words: "Couldn’t connect Eventbrite — try again?" });
+      reportError(err, { where: "route.eventbrite-callback", userId: await currentUserId(), words: "Couldn’t connect Eventbrite — try again?", seen: true });
     }
     redirect.searchParams.set("eventbrite", "error");
     redirect.searchParams.set(

@@ -171,7 +171,8 @@ async function main() {
   globalThis.fetch = (async () =>
     Response.json({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, { status: 400 })) as typeof fetch;
   const saved: string[] = [];
-  setErrorSaver((e) => saved.push(e.code));
+  // The phone shows the words and may be signed out, so they are saved as seen.
+  setErrorSaver((e) => void (e.seen && saved.push(e.code)));
   const send = async () => {
     const res = await postScanPages(
       new Request("http://localhost/api/scan/x/pages", { method: "POST", body: JSON.stringify({ files: [photo] }) }) as never,

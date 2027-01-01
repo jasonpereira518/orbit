@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForSurface(COMPOSE_SURFACE_KEY);
   } catch (err) {
-    reportUnlessQuiet(err, { where: "route.email-attachment-upload.gate", words: "Didn’t upload" });
+    reportUnlessQuiet(err, { where: "route.email-attachment-upload.gate", words: "Didn’t upload", seen: true });
     return new NextResponse(null, { status: 401 });
   }
   // The browser's `upload()` posts JSON from the compose dialog. Vercel Blob's own
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     // repeated verbatim (FIX_PLAN 3.2).
     const message = err instanceof Error ? err.message : "";
     const ours = message === "Invalid upload path" || message === "That file type can’t be sent by email";
-    if (!ours) reportError(err, { where: "route.email-attachment-upload", userId, words: "Didn’t upload" });
+    if (!ours) reportError(err, { where: "route.email-attachment-upload", userId, words: "Didn’t upload", seen: true });
     return NextResponse.json({ error: ours ? message : "Upload refused" }, { status: 400 });
   }
 }

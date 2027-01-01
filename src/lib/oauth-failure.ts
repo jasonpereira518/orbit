@@ -1,3 +1,5 @@
+import { describeOAuthReason } from "@/lib/oauth-return";
+
 /** A provider-specific rule tried after the shared ones and before the `other` fallback. */
 export type OAuthFailureRule = readonly [pattern: RegExp, kind: string];
 
@@ -13,6 +15,21 @@ const NO_FAULT_KINDS = new Set(["provider_denied", "missing_code", "state_mismat
 /** Whether a connect that failed this way is one for Orbit to look into. */
 export function isOAuthFault(kind: string): boolean {
   return !NO_FAULT_KINDS.has(kind);
+}
+
+/** What the page a mailbox sign-in lands on calls the account. The others don't say how it went. */
+const NAME_ON_RETURN: Record<"google" | "microsoft", Partial<Record<string, string>>> = {
+  google: { "/recruiters": "Gmail", "/chat": "Gmail", "/onboarding": "Google", "/settings?integration=google": "Google" },
+  // Recruiters says it too, but only with the tab open that has Outlook on it.
+  microsoft: { "/onboarding": "Microsoft", "/settings?integration=microsoft": "Microsoft" },
+};
+
+/** For `reportError`: the words on the page a broken sign-in lands on, and whether anyone reads them. */
+export function mailboxFailure(provider: "google" | "microsoft", landing: URL): { words: string; seen?: true } {
+  const integration = landing.searchParams.get("integration");
+  const name = NAME_ON_RETURN[provider][landing.pathname + (integration ? `?integration=${integration}` : "")];
+  const { message: words } = describeOAuthReason("oauth_failed", name ?? (provider === "google" ? "Google" : "Microsoft"));
+  return name ? { words, seen: true } : { words };
 }
 
 /**

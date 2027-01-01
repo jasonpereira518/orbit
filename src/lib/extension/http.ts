@@ -250,7 +250,7 @@ function toErrorResponse(error: unknown, userId: string | null, shown: string | 
   }
 
   // Never leak internals to the extension; the detail goes to the server log.
-  reportError(error, { where: "extension.route", userId, words: shown ?? undefined });
+  reportError(error, { where: "extension.route", userId, words: shown ?? undefined, seen: shown ? true : undefined });
   return jsonError({ code: "server_error", message: SERVER_ERROR_WORDS });
 }
 

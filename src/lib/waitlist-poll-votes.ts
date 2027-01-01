@@ -180,7 +180,7 @@ export async function setStarsCore(input: StarsInput, ctx: VoteContext): Promise
     await consumeIpBucket("poll.vote", ctx.ip, RATE_LIMITS.pollVote);
   } catch (err) {
     if (isRateLimitedError(err)) return { ok: false, message: POLL_RATE_LIMITED };
-    reportError(err, { where: "waitlist-poll.limiter", level: "warning", words: POLL_ERROR });
+    reportError(err, { where: "waitlist-poll.limiter", level: "warning", words: POLL_ERROR, seen: true });
     return { ok: false, message: POLL_ERROR };
   }
 
@@ -224,7 +224,7 @@ export async function setStarsCore(input: StarsInput, ctx: VoteContext): Promise
     invalidatePollResults();
     return { ok: true, allocation, budget, results: await readPollResults(), newVoterId };
   } catch (err) {
-    reportError(err, { where: "waitlist-poll.stars", level: "warning", words: POLL_ERROR });
+    reportError(err, { where: "waitlist-poll.stars", level: "warning", words: POLL_ERROR, seen: true });
     return { ok: false, message: POLL_ERROR };
   }
 }

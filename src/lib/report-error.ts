@@ -53,6 +53,11 @@ export type ReportContext = {
   words?: string;
   /** The person can fix it themselves. */
   fixable?: boolean;
+  /**
+   * They do read `words`, and no browser will say so: the code doesn't get there (the extension, a
+   * redirect, a page drawn here), or what shows the words drops it. Without, it counts as unseen.
+   */
+  seen?: true;
 };
 
 const SECRET_KEY = /key|token|secret|password|authorization|cookie|signature/i;
@@ -182,6 +187,7 @@ export function reportError(err: unknown, ctx: ReportContext): string {
         userId: ctx.userId ?? null,
         words: ctx.words,
         fixable: ctx.fixable ?? false,
+        seen: ctx.seen,
       });
     }
     if (level === "warning") {
@@ -251,7 +257,7 @@ export function reportedFailure(
   if (isNoFault(err)) return { error: message, ref: null };
   const refusal = ctx.where.startsWith("job.") ? null : theirRefusal(err, message);
   if (refusal) {
-    return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message }) };
+    return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message, seen: ctx.seen }) };
   }
   if (worded) return { error: message, ref: (err as { ref?: string | null }).ref ?? null };
   if (isQuietFailureMessage(message) && !aiProviderBroke(err, message)) return { error: message, ref: null };

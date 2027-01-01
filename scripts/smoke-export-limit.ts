@@ -71,7 +71,7 @@ run(async () => {
     const [saved] = kept;
     check(
       "it is saved once, as theirs, with what they read",
-      kept.length === 1 && saved.place === "route.export.stream" && saved.userId === "demo-user" && saved.words === "Couldn’t build your export — try again?" && !saved.fixable,
+      kept.length === 1 && saved.place === "route.export.stream" && saved.userId === "demo-user" && saved.words === "Couldn’t build your export — try again?" && !saved.fixable && saved.seen === true,
       JSON.stringify(kept)
     );
   } finally {

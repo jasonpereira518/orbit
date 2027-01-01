@@ -17,6 +17,8 @@ export type ErrorToSave = {
   words: string | null;
   /** The person can fix it themselves. */
   fixable: boolean;
+  /** The person reads the words where no browser of ours reports it. Left out, one may still say so. */
+  seen?: true;
 };
 
 /** The shape of a code: Orbit's own, or a digest of Next's. */

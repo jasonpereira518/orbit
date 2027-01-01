@@ -1465,6 +1465,7 @@ export async function generateDueFollowUps(campaignId: string) {
       extra: { campaignId, generated },
       // With some written, nobody read of a failure.
       words: generated ? undefined : "No follow-ups are due",
+      seen: !generated || undefined,
     });
   }
   revalidatePath(`/outreach/${campaignId}`);

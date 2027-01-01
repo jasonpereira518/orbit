@@ -5,6 +5,9 @@
  * the server's message, the panel's own line, or, for a call the panel makes by itself and stays
  * silent about, nothing. Every route the panel calls is made to fail here, by its real handler.
  *
+ * The panel never says what was read, so the server does. What it showed is then listed on the
+ * Errors page as anything else a person saw.
+ *
  * A failure is a temporary table without columns that hides the real one for this connection, so
  * nothing has to be put back if the run stops halfway.
  *
@@ -30,6 +33,8 @@ import * as starters from "../src/app/api/extension/starters/route";
 import { getDb } from "../src/db";
 import { DEV_SECRET_HEADER } from "../src/lib/extension/auth";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
+import { countRecentProblems, listProblems } from "../src/lib/user-errors/read";
+import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 import { fakeUserId, purgeUsers } from "./smoke/factories";
@@ -106,8 +111,8 @@ run(async () => {
         body: isRead ? undefined : JSON.stringify(body ?? {}),
       })
     ).finally(() => (console.error = error));
-    const got = saved.map((e) => [e.userId, e.words]);
-    const expected = words === null ? [] : [[USER, words]];
+    const got = saved.map((e) => [e.userId, e.words, e.seen ?? false]);
+    const expected = words === null ? [] : [[USER, words, true]];
     t.check(
       `${name}: ${words ?? "nothing"}`,
       res.status === 500 && JSON.stringify(got) === JSON.stringify(expected),
@@ -133,6 +138,25 @@ run(async () => {
     await without("contacts", async () => {
       for (const c of BY_REQUEST) await failsWith(c);
     });
+
+    console.log("\nOn the Errors page");
+    const counted = await countRecentProblems();
+    /** How the problem with `words` is listed, for someone who didn't ask for what nobody saw. */
+    const listed = async (words: string) => (await listProblems({})).find((row) => row.words === words);
+    const [shown, silent] = [ALWAYS.find((c) => c.route === followUps.POST)!, ALWAYS.find((c) => c.route === resolve.POST)!];
+    await without("extension_usage", async () => {
+      await failsWith(silent);
+      t.check("one the panel is silent about isn't there", saved.length === 0 && (await countRecentProblems()) === counted);
+      await failsWith(shown);
+    });
+    const [failure] = saved;
+    await saveUserError(failure);
+    t.check("one the panel showed is listed, with its words", (await listed(shown.words!))?.times === 1, JSON.stringify(await listProblems({ unseen: true })));
+    t.check("…and counts in the tab's number", (await countRecentProblems()) === counted + 1);
+    await saveUserError({ ...failure, code: "smoke-extension-2", seen: undefined });
+    t.check("one of the same that nobody is known to have read leaves it seen", (await listed(shown.words!))?.times === 2);
+    await saveErrorRead({ code: failure.code, words: shown.words!, page: "/dashboard", userId: USER });
+    t.check("a browser that reports it too counts nothing twice", (await listed(shown.words!))?.times === 2 && (await countRecentProblems()) === counted + 1);
   } finally {
     setErrorSaver(null);
     await purgeUsers(db, [USER]);

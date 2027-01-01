@@ -185,7 +185,7 @@ describe("what is saved for the admin", () => {
     const err = new Error("kaboom");
     const out = reportedFailure(err, "Couldn’t save that", { where: "test.saved", userId: "user_1" });
     assert.deepEqual(saved, [
-      { err, code: out.ref, place: "test.saved", userId: "user_1", words: "Couldn’t save that", fixable: false },
+      { err, code: out.ref, place: "test.saved", userId: "user_1", words: "Couldn’t save that", fixable: false, seen: undefined },
     ]);
     assert.equal(saved[0].err, err, "the error itself: cleaning it is the saver's work");
   });
@@ -196,6 +196,14 @@ describe("what is saved for the admin", () => {
       saved.map(({ code, userId, words, fixable }) => ({ code, userId, words, fixable })),
       [{ code: ref, userId: null, words: "Couldn’t open that", fixable: true }]
     );
+  });
+
+  it("is seen from the start when the caller knows that the words are read", () => {
+    const where = "test.saved.seen";
+    reportError(new Error("kaboom"), { where, words: "Couldn’t open that", seen: true });
+    reportedFailure(new Error("kaboom"), "Couldn’t save that", { where, seen: true });
+    reportedFailure(new UserFacingError("Reconnect Notion", { cause: new Error("Notion 403") }), "Couldn’t save that", { where, seen: true });
+    assert.deepEqual(saved.map((e) => [e.words, e.seen]), [["Couldn’t open that", true], ["Couldn’t save that", true], ["Reconnect Notion", true]]);
   });
 
   it("is every warning a person was shown, not one a minute", () => {
@@ -262,7 +270,7 @@ describe("what a person can fix themselves", () => {
     assert.equal(out.error, "Reconnect Notion");
     assert.match(out.ref ?? "", /^[0-9a-f]{8}$/);
     assert.deepEqual(saved, [
-      { err: cause, code: out.ref, place: "test.refused", userId: "user_1", words: "Reconnect Notion", fixable: true },
+      { err: cause, code: out.ref, place: "test.refused", userId: "user_1", words: "Reconnect Notion", fixable: true, seen: undefined },
     ]);
     quietly();
   });
@@ -314,7 +322,7 @@ describe("what a person can fix themselves", () => {
     const err = new ReauthRequiredError("Gmail session expired", { cause: new Error("Token refresh rejected: 400 invalid_grant") });
     const out = failure(err);
     assert.equal(out.error, FALLBACK);
-    assert.deepEqual(saved, [{ err, code: out.ref, place: "test.refused", userId: "user_1", words: FALLBACK, fixable: true }]);
+    assert.deepEqual(saved, [{ err, code: out.ref, place: "test.refused", userId: "user_1", words: FALLBACK, fixable: true, seen: undefined }]);
     assert.equal(
       cleanCause(saved[0].err),
       "ReauthRequiredError: Gmail session expired ← Error: Token refresh rejected: 400 invalid_grant"

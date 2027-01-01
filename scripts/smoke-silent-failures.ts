@@ -29,6 +29,7 @@ import {
   chatThreads,
   closenessCohorts,
   companies,
+  connectorConnections,
   constellationVersions,
   contacts,
   errorEvents,
@@ -37,6 +38,7 @@ import {
   feedback,
   feedbackMessages,
   gmailConnections,
+  interestListSignups,
   memoryChunks,
   noteBatches,
   outreachCampaigns,
@@ -62,6 +64,7 @@ import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { ReauthRequiredError, friendlyError } from "../src/lib/errors";
+import { POLL_ERROR } from "../src/lib/waitlist-poll";
 import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
@@ -144,6 +147,10 @@ const { AiAccess, forgetManagedAiPause, managedPoolState } = nodeRequire("../src
 const { getEffectiveBrightDataConfig, searchPeopleWithBrightData } = nodeRequire("../src/lib/brightdata") as typeof import("../src/lib/brightdata");
 const { releaseCheckFor } = nodeRequire("../src/lib/tools/released") as typeof import("../src/lib/tools/released");
 const { addManualInterestListSignupsFromPaste } = nodeRequire("../src/lib/admin-interest-list") as typeof import("../src/lib/admin-interest-list");
+const { default: AdminAccessPage } = nodeRequire("../src/app/(clerk)/(admin)/admin/access/invites/page") as typeof import("../src/app/(clerk)/(admin)/admin/access/invites/page");
+const { submitContactMessageCore } = nodeRequire("../src/lib/contact-message-submit") as typeof import("../src/lib/contact-message-submit");
+const { setStarsCore } = nodeRequire("../src/lib/waitlist-poll-votes") as typeof import("../src/lib/waitlist-poll-votes");
+const { confirmCalendarInviteFromRecommendation } = nodeRequire("../src/lib/radar/invites") as typeof import("../src/lib/radar/invites");
 
 type Handler = (req: Request, ctx: never) => Promise<Response>;
 /** Calls a route as a page of Orbit's would. */
@@ -165,6 +172,11 @@ const callback = (path: string) => async () => {
     jar.broken = false;
   }
 };
+
+const backFromNotion = () =>
+  route("notion/callback", "GET", {
+    at: `/api/notion/callback?code=smoke&state=${encodeURIComponent(signOAuthState({ userId: USER, connectorId: "notion", returnTo: "/settings" }))}`,
+  });
 
 /** Answers for the services, set per case. Anything else a case reaches is refused as offline. */
 let service: ((url: string, body: string) => Response | null) | null = null;
@@ -202,6 +214,8 @@ type Case = {
   cause?: RegExp;
   /** The answer has no room for a code (an empty list, a screen of text, a redirect). */
   noCode?: true;
+  /** Shown where no browser reports what was read, so the error itself says that it was. */
+  seen?: true;
   /** Reported, and not saved: nobody reads words there, or somebody else's code asks again. */
   reportedOnly?: true;
   /** ...as this. A warning unless it says otherwise. */
@@ -388,6 +402,10 @@ run(async () => {
   };
   const drafts = (...names: string[]) =>
     generateOutreachDraftsBatch(USER, names.map((fullName) => ({ channel: "linkedin", tone: "professional", messageIntent: "Say hello", userGoals: [], prospect: { fullName } })) as never);
+  /** Already on the waitlist, so adding them again is refused in plain words. */
+  const WAITING = "joan@example.com";
+  await db.insert(interestListSignups).values({ email: WAITING });
+
   const cases: Case[] = [
     {
       name: "confirming a change in chat",
@@ -648,6 +666,7 @@ run(async () => {
       place: "action.outreach.follow-ups",
       cause: /500/,
       noCode: true,
+      seen: true,
     },
     {
       name: "due follow-ups with one missing",
@@ -688,6 +707,82 @@ run(async () => {
       place: "action.admin.add-interest-signups",
       by: "smoke-admin",
       noCode: true,
+      seen: true,
+    },
+    {
+      name: "adding pasted signups, when the one that broke isn't the one the admin is told about",
+      refuse: ["interest_list_signups"],
+      call: () => addManualInterestListSignupsFromPaste({ paste: `Joan Clarke\t${WAITING}\nAlan Turing\talan@turing.test`, eventLabel: "Smoke", adminUserId: "smoke-admin" }),
+      words: "Couldn’t add that signup",
+      place: "action.admin.add-interest-signups",
+      by: "smoke-admin",
+      noCode: true,
+    },
+    {
+      name: "the invitations Clerk couldn't list",
+      broken: () => {
+        process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from("clerk.example.com$").toString("base64")}`;
+        process.env.CLERK_SECRET_KEY = "sk_test_smoke";
+        return () => {
+          delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+          delete process.env.CLERK_SECRET_KEY;
+        };
+      },
+      call: () => AdminAccessPage(),
+      words: "Couldn’t load invitations from Clerk. Reload to try again.",
+      place: "admin.access.invites",
+      by: null,
+      noCode: true,
+      seen: true,
+    },
+    ...(
+      [
+        ["when nobody could count the messages", ["rate_limit_buckets"], undefined, "Something went wrong sending that. Please try again, or reach out via jasonpereira.live", "action.contact.limiter"],
+        ["that Resend refused", [], async () => ({ error: { name: "validation_error", statusCode: 422 } }), "The message couldn't be delivered. Please try again, or reach out via jasonpereira.live", "action.contact.send"],
+        ["that didn't reach Resend", [], async () => { throw new TypeError("fetch failed"); }, "Something went wrong sending that. Please try again, or reach out via jasonpereira.live", "action.contact.send"],
+      ] as const
+    ).map(([how, away, send, words, place]): Case => ({
+      name: `a message from the contact page ${how}`,
+      away: [...away],
+      broken: () => {
+        Object.assign(process.env, { RESEND_API_KEY: "re_smoke", CONTACT_INBOX_EMAIL: "inbox@example.com", CONTACT_FROM_EMAIL: "orbit@example.com" });
+        return () => {
+          for (const name of ["RESEND_API_KEY", "CONTACT_INBOX_EMAIL", "CONTACT_FROM_EMAIL"]) delete process.env[name];
+        };
+      },
+      call: () =>
+        submitContactMessageCore(
+          { name: "Ada Lovelace", email: "ada@example.com", topic: "idea", message: "The engine weaves algebraic patterns.", website: "", elapsedMs: 9_000 },
+          { ip: "203.0.113.7", send }
+        ),
+      words,
+      place,
+      by: null,
+      seen: true,
+    })),
+    ...(
+      [
+        ["when nobody could count the votes", "rate_limit_buckets", "waitlist-poll.limiter"],
+        ["that couldn't be kept", "waitlist_poll_votes", "waitlist-poll.stars"],
+      ] as const
+    ).map(([how, table, place]): Case => ({
+      name: `a vote on the waitlist ${how}`,
+      away: [table],
+      call: () => setStarsCore({ allocation: {} }, { ip: "203.0.113.7" }),
+      words: POLL_ERROR,
+      place,
+      by: null,
+      noCode: true,
+      seen: true,
+    })),
+    {
+      name: "a meeting Radar couldn't put in the calendar",
+      away: ["recommendations"],
+      call: () => confirmCalendarInviteFromRecommendation(USER, "00000000-0000-4000-8000-00000000abcd"),
+      words: "Couldn’t add that to your calendar — try again?",
+      place: "confirmCalendarInviteFromRecommendation",
+      noCode: true,
+      seen: true,
     },
   ];
 
@@ -721,6 +816,7 @@ run(async () => {
       place: "route.email-attachment-upload.gate",
       by: null,
       noCode: true,
+      seen: true,
     },
     ...(
       [
@@ -808,26 +904,40 @@ run(async () => {
     },
     ...(
       [
-        ["gmail", "gmail-callback", "reason=oauth_failed", "Couldn’t connect Google — try again?"],
-        ["outlook", "outlook-callback", "reason=oauth_failed", "Couldn’t connect Microsoft — try again?"],
-        ["events/eventbrite", "eventbrite-callback", "reason=oauth_failed", "Couldn’t connect Eventbrite — try again?"],
-        ["granola", "granola-callback", "granola=error", "That didn’t connect. Try again."],
+        // Each lands where a connect lands that nobody asked to go elsewhere: on Recruiters, which
+        // says "Gmail", on Imports, which says nothing, on Events, and in Settings. There nothing is
+        // said when there was an account before, and here nobody could look.
+        ["gmail", "gmail-callback", "reason=oauth_failed", "Couldn’t connect Gmail — try again?", true],
+        ["outlook", "outlook-callback", "reason=oauth_failed", "Couldn’t connect Microsoft — try again?", undefined],
+        ["events/eventbrite", "eventbrite-callback", "reason=oauth_failed", "Couldn’t connect Eventbrite — try again?", true],
+        ["granola", "granola-callback", "granola=error", "That didn’t connect. Try again.", undefined],
       ] as const
-    ).map(([path, place, words, read]): Case => ({
+    ).map(([path, place, words, read, seen]): Case => ({
       name: `coming back from ${path}`,
       call: callback(`${path}/callback`),
       words,
       read,
       place: `route.${place}`,
       noCode: true,
+      seen,
     })),
     {
       name: "coming back from Notion",
       service: (url) => (/notion/.test(url) ? new Response("no", { status: 500 }) : null),
-      call: () =>
-        route("notion/callback", "GET", {
-          at: `/api/notion/callback?code=smoke&state=${encodeURIComponent(signOAuthState({ userId: USER, connectorId: "notion", returnTo: "/settings" }))}`,
-        }),
+      call: backFromNotion,
+      words: "notion=error",
+      read: "That didn’t connect. Try again.",
+      place: "route.notion-callback",
+      noCode: true,
+      seen: true,
+    },
+    {
+      name: "coming back from Notion, connected before, which Settings goes on to say",
+      service: (url) => (/notion/.test(url) ? new Response("no", { status: 500 }) : null),
+      call: async () => {
+        await db.insert(connectorConnections).values({ userId: USER, connectorId: "notion", authKind: "oauth2", label: "Notion" });
+        return backFromNotion().finally(() => db.delete(connectorConnections).where(eq(connectorConnections.userId, USER)));
+      },
       words: "notion=error",
       read: "That didn’t connect. Try again.",
       place: "route.notion-callback",
@@ -899,6 +1009,7 @@ run(async () => {
       place: "events.linkedin-finder.batch",
       cause: /500/,
       noCode: true,
+      seen: true,
     },
     {
       name: "finding every guest on LinkedIn, with the key refused for the first of them",
@@ -909,6 +1020,7 @@ run(async () => {
       place: "events.linkedin-finder.batch",
       cause: /500/,
       noCode: true,
+      seen: true,
     },
     {
       name: "searching the web for a work history",
@@ -1412,7 +1524,7 @@ run(async () => {
     const said =
       answer instanceof Response ? (answer.headers.get("location") ?? JSON.stringify(await answer.json().catch(() => null))) : JSON.stringify(answer ?? null);
     const mine = kept.filter((k) => !c.place || k.place === c.place);
-    const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.userId, k.words, k.fixable, String(k.err).slice(0, 160)]) });
+    const seen = said + JSON.stringify({ thrown: String(got.thrown ?? ""), kept: kept.map((k) => [k.place, k.userId, k.words, k.fixable, k.seen, String(k.err).slice(0, 160)]) });
     const holds = Object.entries(c.has ?? {}).every(([name, value]) => JSON.stringify((answer as Record<string, unknown> | null)?.[name]) === JSON.stringify(value));
     const reads = got.thrown === undefined && Boolean(c.words || c.has) && holds && (!c.words || said.includes(JSON.stringify(c.words).slice(1, -1)));
     t.check(`${c.name}: reads as before`, reads, reads ? "" : seen);
@@ -1433,6 +1545,7 @@ run(async () => {
         Boolean(words) &&
         mine[0]!.words === words &&
         mine[0]!.fixable === Boolean(c.fixable) &&
+        mine[0]!.seen === c.seen &&
         mine[0]!.userId === (c.by === undefined ? USER : c.by) &&
         (!c.cause || c.cause.test(`${mine[0]!.err} ${(mine[0]!.err as Error).cause ?? ""}`)) &&
         (c.noCode || said.includes(`"ref":"${mine[0]!.code}"`))
@@ -1509,6 +1622,7 @@ run(async () => {
   // The next smoke of a batch reads the same database.
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
+  await db.delete(interestListSignups).where(eq(interestListSignups.email, WAITING));
   for (const table of [
     aiResultCache, calendarEvents, calendarSources, capturePhotos, noteBatches, memoryChunks, contacts, companies, closenessCohorts, constellationVersions,
     gmailConnections, chatThreads, reminders, reminderLists, radarRuns, events, outreachCampaigns, userRecruiterLinks, feedback, errorEvents, userErrors, userSettings,

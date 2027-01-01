@@ -431,6 +431,7 @@ export async function batchFindRosterLinkedIns(
       extra: { eventId, broke: broke.length, asked: missing.length },
       // What the roster says when nothing came back; with some found, nobody read of a failure.
       words: foundCount === 0 ? "No additional LinkedIn profiles found" : undefined,
+      seen: foundCount === 0 || undefined,
     });
   }
 

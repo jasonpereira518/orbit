@@ -84,7 +84,7 @@ export async function submitContactMessageCore(
         message: "That's a few messages in a short window. Give it a little while before sending another.",
       };
     }
-    const ref = reportError(err, { where: "action.contact.limiter", words: WENT_WRONG, extra: { topic } });
+    const ref = reportError(err, { where: "action.contact.limiter", words: WENT_WRONG, seen: true, extra: { topic } });
     return { ok: false, message: WENT_WRONG, ref };
   }
 
@@ -108,12 +108,12 @@ export async function submitContactMessageCore(
       const rejection = error as { name?: string; statusCode?: number };
       const ref = reportError(
         new Error(`Resend rejected the contact message: ${rejection.name}`),
-        { where: "action.contact.send", words: NOT_DELIVERED, extra: { topic, statusCode: rejection.statusCode ?? null } }
+        { where: "action.contact.send", words: NOT_DELIVERED, seen: true, extra: { topic, statusCode: rejection.statusCode ?? null } }
       );
       return { ok: false, message: NOT_DELIVERED, ref };
     }
   } catch (err) {
-    const ref = reportError(err, { where: "action.contact.send", words: WENT_WRONG, extra: { topic } });
+    const ref = reportError(err, { where: "action.contact.send", words: WENT_WRONG, seen: true, extra: { topic } });
     return { ok: false, message: WENT_WRONG, ref };
   }
   return { ok: true };

@@ -257,7 +257,7 @@ export async function confirmCalendarInviteFromRecommendation(
     };
   } catch (err) {
     const message = "Couldn’t add that to your calendar — try again?";
-    reportError(err, { where: "confirmCalendarInviteFromRecommendation", userId, words: message, extra: { recommendationId } });
+    reportError(err, { where: "confirmCalendarInviteFromRecommendation", userId, words: message, seen: true, extra: { recommendationId } });
     return { ok: false, message };
   }
 }

@@ -23,9 +23,9 @@ export async function saveUserError(e: ErrorToSave, at = new Date()): Promise<vo
     // Nothing for an account without a settings row: it was deleted, perhaps by the very click
     // that failed, and what is written after that would stay behind.
     await db.execute(sql`
-      INSERT INTO user_errors (user_id, day, problem, place, words, cause, fixable, codes, created_at, last_at)
+      INSERT INTO user_errors (user_id, day, problem, place, words, cause, fixable, seen, codes, created_at, last_at)
       SELECT ${userId}::text, ${now.slice(0, 10)}::date, ${problemKey(e.place, cause)}::text, ${e.place}::text,
-             ${words}::text, ${cause}::text, ${e.fixable}::boolean, ARRAY[${e.code}::text],
+             ${words}::text, ${cause}::text, ${e.fixable}::boolean, ${e.seen ?? false}::boolean, ARRAY[${e.code}::text],
              ${now}::timestamptz, ${now}::timestamptz
       WHERE ${userId}::text = '' OR EXISTS (SELECT 1 FROM user_settings WHERE user_id = ${userId}::text)
       ON CONFLICT (user_id, day, problem) DO UPDATE SET
@@ -33,6 +33,7 @@ export async function saveUserError(e: ErrorToSave, at = new Date()): Promise<vo
         words = COALESCE(excluded.words, user_errors.words),
         cause = excluded.cause,
         fixable = user_errors.fixable OR excluded.fixable,
+        seen = user_errors.seen OR excluded.seen,
         codes = (excluded.codes || array_remove(user_errors.codes, excluded.codes[1]))[1:5],
         last_at = excluded.last_at
     `);

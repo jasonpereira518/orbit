@@ -39,7 +39,7 @@ export default async function AdminAccessPage() {
   const [mode, invites] = await Promise.all([
     getSiteMode({ fresh: true }),
     listSiteInvites().catch((err: unknown) => {
-      reportError(err, { where: "admin.access.invites", level: "warning", words: LIST_FAILED });
+      reportError(err, { where: "admin.access.invites", level: "warning", words: LIST_FAILED, seen: true });
       return null;
     }),
   ]);
