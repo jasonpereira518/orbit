@@ -14,7 +14,7 @@
 import { and, count, eq, inArray, sql, lte, type AnyColumn, type SQL } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { getDb, rowsOf } from "@/db";
+import { getDb, isUniqueViolation, rowsOf } from "@/db";
 import { contactCountChanged } from "@/lib/contact-count-memo";
 import { notTourExample } from "@/lib/onboarding-examples/sql";
 import {
@@ -1853,8 +1853,7 @@ export async function logNoteInteractionForUser(
     return { row, created: true };
   } catch (err) {
     // Lost a race with a concurrent paste of the same note: the unique index fired.
-    const message = err instanceof Error ? err.message : String(err);
-    if (/interactions_user_external_uidx|duplicate key/i.test(message)) {
+    if (isUniqueViolation(err)) {
       const row = await db.query.interactions.findFirst({
         where: and(eq(interactions.userId, userId), eq(interactions.externalId, input.externalId)),
       });

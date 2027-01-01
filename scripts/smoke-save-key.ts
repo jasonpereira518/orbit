@@ -58,6 +58,7 @@ const notesOf = (db: Db, userId: string) => db.select().from(interactions).where
 const remindersOf = (db: Db, userId: string) => db.select().from(reminders).where(eq(reminders.userId, userId));
 const contactNow = async (db: Db, id: string) => (await db.select().from(contacts).where(eq(contacts.id, id)))[0];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const refusal = (got: unknown) => (got instanceof Error ? got.message : "");
 const usedToday = (userId: string) => bucketCount("reminderDaily", userId, RATE_LIMITS.reminderDaily);
 
 /** Does what was put off. An event is written then. */
@@ -170,6 +171,17 @@ async function notes(db: Db) {
   }
   const repasted = await logNoteInteractionForUser(B, external);
   t.check("so a note pasted twice is still one", pasted.created && !repasted.created && repasted.row.id === pasted.row.id);
+  const raced = { ...plain, externalId: "notes:smoke-race" };
+  const { winnerId: pastedFirst, got: pastedSecond } = await beatenTo(
+    db,
+    () => logInteractionForUser(B, raced),
+    () => logNoteInteractionForUser(B, raced).catch((e: Error) => e)
+  );
+  t.check(
+    "also when the other paste is saved between the look and the insert",
+    pastedFirst !== null && "row" in pastedSecond && !pastedSecond.created && pastedSecond.row.id === pastedFirst,
+    refusal(pastedSecond).slice(0, 60)
+  );
 }
 
 async function todo(db: Db) {
