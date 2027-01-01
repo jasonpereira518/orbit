@@ -335,7 +335,7 @@ async function whatWasRead(db: Db) {
   const [before] = await savedRows(db);
   let found = await read(A, "code-1");
   let [row] = await savedRows(db);
-  t.check("their own error is marked as read, on that page", found && row?.seen && row.page === PAGE, JSON.stringify(row));
+  t.check("their own error is marked as read, on that page", found === true && row?.seen && row.page === PAGE, JSON.stringify(row));
   t.check(
     "…and nothing else about it changes",
     JSON.stringify({ ...row, seen: false, page: null }) === JSON.stringify(before),
@@ -348,7 +348,7 @@ async function whatWasRead(db: Db) {
   found = await read(A, "517068523");
   let rows = await savedRows(db);
   row = rows.find((r) => r.userId === A)!;
-  t.check("of an error whose account isn't known, one moves to whoever read it", found && (await summary()) === "A 1 read,nobody 1", await summary());
+  t.check("of an error whose account isn't known, one moves to whoever read it", found === true && (await summary()) === "A 1 read,nobody 1", await summary());
   t.check(
     "…on the same day, with the same problem, place and cause",
     Boolean(row) && (["day", "problem", "place", "cause", "fixable"] as const).every((key) => row[key] === nobodys[key]) && row.lastAt.getTime() === nobodys.lastAt.getTime(),
@@ -370,7 +370,7 @@ async function whatWasRead(db: Db) {
   await Promise.all([read(A, "517068523"), read(A, "517068523")]);
   found = await read(A, "517068523", { page: "/dashboard" });
   rows = await savedRows(db);
-  t.check("the same person saying so again moves no other", found && (await summary()) === "A 1 read,nobody 2", await summary());
+  t.check("the same person saying so again moves no other", found === true && (await summary()) === "A 1 read,nobody 2", await summary());
   t.check("…and the page is the last one", rows.find((r) => r.userId === A)?.page === "/dashboard", JSON.stringify(rows));
   await clearRows(db);
 
@@ -390,7 +390,7 @@ async function whatWasRead(db: Db) {
   await uncaughtTimes(2);
   found = await read(null, "517068523");
   [row] = await savedRows(db);
-  t.check("read by someone signed out, it stays nobody's and is marked", found && (await summary()) === "nobody 2 read" && row.page === PAGE && row.words === "This page didn’t load", JSON.stringify(row));
+  t.check("read by someone signed out, it stays nobody's and is marked", found === true && (await summary()) === "nobody 2 read" && row.page === PAGE && row.words === "This page didn’t load", JSON.stringify(row));
   await clearRows(db);
 
   // Next makes the code from the message and the stack, so two pages can share one.
@@ -417,7 +417,7 @@ async function whatWasRead(db: Db) {
   await clearRows(db);
 
   await saveUserError(toSave(A, "code-1"));
-  t.check("another person's error isn't found", !(await read(B, "code-1")) && !(await read(null, "code-1")));
+  t.check("another person's error isn't found", (await read(B, "code-1")) === false && (await read(null, "code-1")) === false);
   t.check("…and stays as it was", (await summary()) === "A 1" && (await savedRows(db))[0].page === null, await summary());
   t.check("nor is a code nobody has, and it stores nothing", !(await read(A, "made-up")) && !(await read(null, "made-up")) && (await summary()) === "A 1", await summary());
   await clearRows(db);

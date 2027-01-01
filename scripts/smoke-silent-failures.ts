@@ -407,14 +407,14 @@ run(async () => {
   /** The first change to a contact finds nobody there, which is no fault. The next ones meet what is. */
   const firstOneGone = () => {
     // `getDb` makes a new database object for each call: this is what they all come from.
-    const every = Object.getPrototypeOf(Object.getPrototypeOf(db)) as typeof db;
+    const every = Object.getPrototypeOf(Object.getPrototypeOf(db)) as { update: (table: unknown) => unknown };
     const update = every.update;
     const mend = () => void (every.update = update);
-    every.update = function (this: typeof every, table: never) {
+    every.update = function (this: typeof every, table) {
       if (table !== contacts) return update.call(this, table);
       mend();
       throw new GoneError("Contact not found");
-    } as typeof update;
+    };
     return mend;
   };
 
