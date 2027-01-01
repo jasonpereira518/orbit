@@ -3,8 +3,8 @@
  * What holds here: the repeat gets the row the first try made, unchanged, and nothing that follows
  * a save (last touch, summary, follow-up event, the day's reminder limit) happens again; of two
  * tries at the same moment one wins and both get its row; a key is one account's own; without one
- * every save makes a row, as before. Then the same through the actions, and for a meeting's
- * guests.
+ * every save makes a row, as before. Then the same through the actions, for a meeting's guests, and
+ * for notes saved through the review, where a repeat finds its batch.
  *
  * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
  * Run: npx tsx scripts/smoke-save-key.ts
@@ -18,18 +18,23 @@ process.env.ORBIT_DEMO_DATA = "off";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { and, eq, sql } from "drizzle-orm";
+import { confirmBulkCapture } from "../src/actions/capture";
 import { logChatMeetingNotes, undoChatMeetingNotes } from "../src/actions/chat-cards";
 import { logInteraction } from "../src/actions/contacts";
 import { createReminder } from "../src/actions/reminders";
 import { getDb, rowsOf } from "../src/db";
-import { calendarEvents, calendarSources, contacts, interactions, productEvents, reminders } from "../src/db/schema";
+import { calendarEvents, calendarSources, capturePhotos, contacts, interactions, noteBatches, productEvents, reminders } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { intentionalActionsSince } from "../src/lib/activity";
 import { depthTrend } from "../src/lib/admin-trends";
+import { noteParseSchema } from "../src/lib/ai";
 import { sleep } from "../src/lib/async";
 import { logInteractionForUser, logNoteInteractionForUser, moveLastTouch } from "../src/lib/contact-writes";
+import { emptyNoteBatchResult } from "../src/lib/note-batches";
+import { undoNoteBatchForUser } from "../src/lib/note-batch-save";
 import { RATE_LIMITS, bucketCount, consumeBucket, releaseBucket } from "../src/lib/rate-limit";
 import { createReminderForUser } from "../src/lib/reminder-writes";
+import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
 import { fakeUserId, insertContact, insertInteraction, insertReminder, purgeUsers } from "./smoke/factories";
@@ -45,6 +50,7 @@ const t = checker();
 const A = fakeUserId("save-key-a");
 const B = fakeUserId("save-key-b");
 const DEMO = "demo-user";
+const MINUTE = 60_000;
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 
@@ -280,11 +286,142 @@ async function meetingNotes(db: Db) {
   t.check("without a key, or with one that isn't a UUID, every save writes three", keyless === 9, String(keyless));
 }
 
+async function reviewedNotes(db: Db) {
+  console.log("\nReviewed notes, sent again");
+  await startOver(db, DEMO);
+  const ada = await insertContact(db, DEMO, 0);
+  const grace = await insertContact(db, DEMO, 1);
+
+  /** What the log sheet sends for one person. */
+  const send = (text: string, over: Record<string, unknown> = {}) =>
+    confirmBulkCapture(
+      [
+        {
+          notes: text,
+          parsed: noteParseSchema.parse({ name: "Ada Lovelace", presence: "participant", summary: text, confidence: 0.9 }),
+          mergeContactId: ada.id,
+          createReminder: false,
+          relationshipScore: 3,
+          tagNames: [],
+          interactionType: "meeting",
+        },
+      ] as never,
+      {
+        sourceHash: hashSourceNote(text),
+        sourceText: text,
+        anchorIso: new Date().toISOString(),
+        anchorBasis: "upload",
+        entryPoint: "profile",
+        seedContactId: ada.id,
+        commitments: [
+          {
+            title: `Write about: ${text}`,
+            description: null,
+            rawDatePhrase: "on January 4, 2030",
+            dueDateIso: "2030-01-04",
+            yearInferred: false,
+            personName: null,
+            actionKind: "task",
+            confidenceScore: 90,
+            sourceExcerpt: text,
+            dateBasis: "absolute",
+            anchorIso: new Date().toISOString(),
+            contactId: ada.id,
+          },
+        ],
+        skipped: { relative: 0, unverifiable: 0, past: 0 },
+        ...over,
+      } as never
+    );
+  const batchesFor = (text: string) => db.select().from(noteBatches).where(and(eq(noteBatches.userId, DEMO), eq(noteBatches.sourceText, text)));
+  /** A batch that is already there, `minutesAgo` old. */
+  const left = async (text: string, over: Partial<typeof noteBatches.$inferInsert> = {}, minutesAgo = 1) => {
+    const [row] = await db
+      .insert(noteBatches)
+      .values({
+        userId: DEMO,
+        sourceHash: hashSourceNote(text),
+        sourceText: text,
+        entryPoint: "profile",
+        seedContactId: ada.id,
+        anchorDate: new Date(),
+        result: emptyNoteBatchResult(),
+        createdAt: new Date(Date.now() - minutesAgo * MINUTE),
+        ...over,
+      })
+      .returning();
+    return row.id;
+  };
+
+  let text = "Ada is hiring in May.";
+  later = [];
+  const first = await send(text);
+  // The first try was cut off before it claimed its photo.
+  const [photo] = await db.insert(capturePhotos).values({ userId: DEMO, storage: "inline", inlineData: "aGk=", contentType: "image/jpeg", byteSize: 2 }).returning();
+  await later.shift()!(); // its event; the summary needs a key
+  const before = await contactNow(db, ada.id);
+  later = [];
+  redrawn = [];
+  const again = await send(text, { again: true, photoIds: [photo.id] });
+  t.check("the batch it made comes back, and there is no other", again.batchId === first.batchId && (await batchesFor(text)).length === 1, `${(await batchesFor(text)).length} batches`);
+  const counts = (o: typeof first) => ({ created: o.created, updated: o.updated, contactIds: o.contactIds, remindersCreated: o.remindersCreated });
+  t.check("with who and what it saved", same(counts(again), counts(first)) && same(counts(first), { created: 0, updated: 1, contactIds: [ada.id], remindersCreated: 1 }), JSON.stringify(counts(again)));
+  t.check("nothing about the person moves", same(before, await contactNow(db, ada.id)));
+  t.check("no second summary is asked for: all that is left for later is the event", later.length === 1, String(later.length));
+  await finishLater();
+  const saved = await db.select().from(productEvents).where(and(eq(productEvents.userId, DEMO), eq(productEvents.name, "capture_saved")));
+  t.check("which is the first try's own", saved.length === 1, String(saved.length));
+  t.check("their page is drawn again", redrawn.includes(`/contacts/${ada.id}`), redrawn.join());
+  const claimed = async () => (await db.select().from(capturePhotos).where(eq(capturePhotos.id, photo.id)))[0].noteBatchId;
+  t.check("a photo the first try hadn't claimed is claimed", (await claimed()) === first.batchId);
+  await send(text, { again: true, photoIds: [photo.id] });
+  t.check("once more is the same", (await claimed()) === first.batchId && (await batchesFor(text)).length === 1);
+
+  const plain = await send(text);
+  t.check("without `again` it is a batch of its own, as before", plain.batchId !== first.batchId && (await batchesFor(text)).length === 2);
+  await undoNoteBatchForUser(DEMO, plain.batchId);
+  t.check("one that was undone is passed over for the one before it", (await send(text, { again: true })).batchId === first.batchId);
+  await undoNoteBatchForUser(DEMO, first.batchId);
+  const anew = await send(text, { again: true });
+  t.check("and with none left it is saved anew", ![plain.batchId, first.batchId].includes(anew.batchId) && (await batchesFor(text)).length === 3);
+
+  for (const [label, over, minutes] of [
+    ["for another person", { seedContactId: grace.id }, 1],
+    ["for nobody in particular", { seedContactId: null }, 1],
+    ["in another account", { userId: B }, 1],
+    ["more than an hour ago", {}, 61],
+  ] as const) {
+    text = `Saved ${label}.`;
+    const other = await left(text, { status: "saved", ...over }, minutes);
+    t.check(`one saved ${label} isn't taken for it`, (await send(text, { again: true })).batchId !== other);
+  }
+  text = "Dates only.";
+  const nobody = await left(text, { status: "saved", seedContactId: null });
+  t.check("nobody in particular is found by nobody in particular", (await send(text, { again: true, seedContactId: null })).batchId === nobody);
+
+  text = "The first try stopped part-way.";
+  await left(text, { status: "saved" }, 30);
+  const stopped = await left(text, { status: "failed" });
+  const resumed = await send(text, { again: true });
+  const statusOf = async (id: string) => (await db.select().from(noteBatches).where(eq(noteBatches.id, id)))[0].status;
+  t.check("the newest counts, and one that stopped part-way is carried on with", resumed.batchId === stopped && (await statusOf(stopped)) === "saved" && same(resumed.contactIds, [ada.id]));
+
+  text = "Still being written.";
+  const writing = await left(text, { status: "saving" });
+  const had = (await notesOf(db, DEMO)).length;
+  await t.rejects("one still being written is left alone, and says so", () => send(text, { again: true }), (e) => (e as Error).name === "UserFacingError" && /still being saved/.test((e as Error).message));
+  t.check("with nothing written beside it", (await statusOf(writing)) === "saving" && (await batchesFor(text)).length === 1 && (await notesOf(db, DEMO)).length === had);
+  text = "Its writer is gone.";
+  const dead = await left(text, { status: "saving" }, 6);
+  const taken = await send(text, { again: true });
+  t.check("past the time a save can take, its writer is gone and it is carried on with", taken.batchId === dead && (await statusOf(dead)) === "saved" && (await notesOf(db, DEMO)).length === had + 1);
+}
+
 run(async () => {
   const db = await getDb();
   try {
     for (const userId of [A, B]) await ensureUserSettings(userId);
-    for (const part of [notes, todo, actions, meetingNotes]) {
+    for (const part of [notes, todo, actions, meetingNotes, reviewedNotes]) {
       await part(db).catch((e: unknown) => t.check(`${part.name} ran to its end`, false, String(e)));
     }
   } finally {

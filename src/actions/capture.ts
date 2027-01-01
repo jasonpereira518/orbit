@@ -1,5 +1,6 @@
 "use server";
 
+import { and, eq } from "drizzle-orm";
 import { requirePageUser } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
@@ -27,6 +28,7 @@ import {
   listCaptureHistoryFor,
   type CaptureHistoryPage,
 } from "@/lib/capture-history";
+import { CAPTURE_CLAIM_STALE_MS } from "@/lib/capture-jobs";
 import {
   CAPTURE_MAX_UPLOAD_BYTES,
   formatUploadSize,
@@ -38,11 +40,14 @@ import { resolveLinkedInPhotoCached } from "@/lib/shared-avatars";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import {
+  findBatchForCorpus,
   saveNoteBatch,
+  summarizeExistingBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
   type NoteBatchMentionInput,
   type NoteBatchParticipantInput,
+  type SaveNoteBatchInput,
 } from "@/lib/note-batch-save";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { sanitizeMentionPicks, type MentionPick } from "@/lib/mentions/mention-picks";
@@ -53,7 +58,7 @@ import {
   markMeetingSessionSaved,
   toNoteBatchMeeting,
 } from "@/lib/meeting-sessions";
-import type { NoteBatchMeeting } from "@/db/schema";
+import { noteBatches, type NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
 import { reportAndContinue } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
@@ -201,6 +206,9 @@ export async function parseBulkCaptureNotes(
   }
 }
 
+/** How long after a save the same one can be sent again and find it. */
+const AGAIN_WINDOW_MS = 60 * 60 * 1000;
+
 export async function confirmBulkCapture(
   rawItems: NoteBatchParticipantInput[],
   rawBatch: {
@@ -219,6 +227,8 @@ export async function confirmBulkCapture(
     sources?: string[];
     /** A recorded meeting being saved: which one, and the digest items ticked as reminders. */
     meeting?: { sessionId: string; extraReminders: MeetingExtraReminderInput[] } | null;
+    /** The same save, sent again because its answer was lost: it finds its batch, not makes another. */
+    again?: boolean;
   }
 ) {
   const parsed = parseInput(
@@ -255,7 +265,25 @@ export async function confirmBulkCapture(
     meetingSummary = toNoteBatchMeeting(session);
   }
 
-  const out = await saveNoteBatch(userId, {
+  // The first try may have saved it, stopped part-way, or still be at it. Or never have begun.
+  const earlier = batch.again
+    ? await findBatchForCorpus(userId, sourceHash, new Date(Date.now() - AGAIN_WINDOW_MS), batch.seedContactId ?? null)
+    : null;
+  if (earlier?.status === "saving") {
+    // Before this it may still be writing. No save runs longer, so after it the writer died, and
+    // its batch is carried on with as one that failed (`runSave` does the same).
+    if (Date.now() - earlier.createdAt.getTime() < CAPTURE_CLAIM_STALE_MS) {
+      throw new UserFacingError("That’s still being saved — try again in a minute");
+    }
+    const db = await getDb();
+    await db
+      .update(noteBatches)
+      .set({ status: "failed" })
+      .where(and(eq(noteBatches.id, earlier.id), eq(noteBatches.status, "saving")));
+  }
+  const alreadySaved = earlier?.status === "saved" ? summarizeExistingBatch(earlier) : null;
+
+  const input: SaveNoteBatchInput = {
     sourceText: batch.sourceText,
     sourceHash,
     anchorIso: batch.anchorIso,
@@ -274,7 +302,8 @@ export async function confirmBulkCapture(
       batch.meeting && meetingSummary
         ? { summary: meetingSummary, extraReminders: batch.meeting.extraReminders.slice(0, 40) }
         : null,
-  });
+  };
+  const out = alreadySaved ?? (await saveNoteBatch(userId, input, { resumeBatchId: earlier?.id }));
 
   // The reviewed-and-confirmed path has no capture job, so the batch id stands in for it: one
   // `capture_saved` per batch, however many times the action is reached.
@@ -306,7 +335,8 @@ export async function confirmBulkCapture(
   // also the case where the missing face is most obvious. Before `revalidatePath` and not
   // in `after()`: scheduled later, the photo lands after the page it belongs on rendered.
   // The /capture page saves through `runCaptureJobById`, which does the same thing.
-  if (out.contactIds.length === 1) {
+  // Not for a batch that was already saved: the try that saved it did this, and what follows.
+  if (!alreadySaved && out.contactIds.length === 1) {
     const db = await getDb();
     await resolveAvatarNow(db, userId, out.contactIds[0], {
       persistRemote: downloadAndPersistAvatar,
@@ -316,7 +346,7 @@ export async function confirmBulkCapture(
 
   // The lib skipped embeddings and summaries (it must run outside a request scope for the
   // smoke suite); this is the request scope, so schedule them here.
-  after(async () => {
+  if (!alreadySaved) after(async () => {
     await kickEmbeddingBackfill(userId).catch(() => null);
     await kickWorkHistoryResearch(userId, linkedInCaptureContactIds(items, out.contactIds));
     for (const id of out.contactIds) {

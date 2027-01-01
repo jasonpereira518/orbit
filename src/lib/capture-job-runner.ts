@@ -18,7 +18,7 @@ import { combineCaptureResults, splitDecisions } from "@/lib/capture/combine-res
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { captureJobs, contacts, noteBatches, type CaptureSourceKind } from "@/db/schema";
 import { runCaptureParse } from "@/lib/capture-parse";
@@ -59,7 +59,9 @@ import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
 import { captureSourceKinds } from "@/lib/note-batches";
 import { attachCapturePhotos } from "@/lib/capture-photos";
 import {
+  findBatchForCorpus,
   saveNoteBatch,
+  summarizeExistingBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
   type NoteBatchParticipantInput,
@@ -464,38 +466,6 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
   };
   // No note batch of its own: each part points at the one it wrote.
   await settleCaptureJob(row.id, token, { status: "saved", noteBatchId: null, result: { ...result, saved }, error: null });
-}
-
-/**
- * The batch for this exact corpus, created since this job began: finished (`saved`) or an
- * attempt that did not finish (`failed`, or `saving` from a writer that died). An `undone`
- * batch is excluded on purpose — the person reverted it, and a resume must not bring it back.
- */
-async function findBatchForCorpus(userId: string, sourceHash: string, since: Date) {
-  const db = await getDb();
-  const row = await db.query.noteBatches.findFirst({
-    where: and(
-      eq(noteBatches.userId, userId),
-      eq(noteBatches.sourceHash, sourceHash),
-      inArray(noteBatches.status, ["saved", "failed", "saving"]),
-      gte(noteBatches.createdAt, since)
-    ),
-    orderBy: [desc(noteBatches.createdAt)],
-  });
-  return row ?? null;
-}
-
-function summarizeExistingBatch(batch: NonNullable<Awaited<ReturnType<typeof getNoteBatchForUser>>>): SaveNoteBatchOutput {
-  const result = batch.result;
-  const participants = result?.participants ?? [];
-  return {
-    batchId: batch.id,
-    created: participants.filter((p) => p.created).length,
-    updated: participants.filter((p) => !p.created).length,
-    contactIds: participants.map((p) => p.contactId),
-    remindersCreated: result?.reminders.length ?? 0,
-    result: result,
-  };
 }
 
 /** What `buildSaveInput` needs from a job row, generalized to any caller holding a parse result. */

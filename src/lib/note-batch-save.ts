@@ -9,7 +9,7 @@
  *   undo          — marks reminders `dismissed`, never deletes, so the hash keeps blocking
  *   delete        — undo first, then the batch row itself; the hashes still block
  */
-import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, captureJobs, contactOpportunities, contacts, ignoredPeople, interactionMentions, interactions, meetingSessions, noteBatches, reminders, type CaptureSourceKind, type NoteBatchMeeting, type NoteBatchResult, type ReminderActionKind, type ReminderOrigin, type ReminderPriority, type ReminderCategory } from "@/db/schema";
 import type { ParsedNote } from "@/lib/ai";
@@ -934,6 +934,45 @@ export async function saveNoteBatch(
   await db.update(noteBatches).set({ result, status: "saved" }).where(eq(noteBatches.id, batchId));
   await markRadarDirty(userId, { contactIds });
   return { batchId, created, updated, contactIds, remindersCreated, result };
+}
+
+/**
+ * The batch for this exact corpus, created since `since` (a capture job's own start): finished
+ * (`saved`) or an attempt that did not finish (`failed`, or `saving` from a writer that died). An
+ * `undone` batch is excluded on purpose — the person reverted it, and a resume must not bring it
+ * back. Pass `seedContactId` to ask only for one saved from that profile, or, with null, from none.
+ */
+export async function findBatchForCorpus(userId: string, sourceHash: string, since: Date, seedContactId?: string | null) {
+  const db = await getDb();
+  const row = await db.query.noteBatches.findFirst({
+    where: and(
+      eq(noteBatches.userId, userId),
+      eq(noteBatches.sourceHash, sourceHash),
+      inArray(noteBatches.status, ["saved", "failed", "saving"]),
+      gte(noteBatches.createdAt, since),
+      seedContactId === undefined
+        ? undefined
+        : seedContactId === null
+          ? isNull(noteBatches.seedContactId)
+          : eq(noteBatches.seedContactId, seedContactId)
+    ),
+    orderBy: [desc(noteBatches.createdAt)],
+  });
+  return row ?? null;
+}
+
+/** What saving this batch answered, read back from what it kept. */
+export function summarizeExistingBatch(batch: typeof noteBatches.$inferSelect): SaveNoteBatchOutput {
+  const result = batch.result;
+  const participants = result?.participants ?? [];
+  return {
+    batchId: batch.id,
+    created: participants.filter((p) => p.created).length,
+    updated: participants.filter((p) => !p.created).length,
+    contactIds: participants.map((p) => p.contactId),
+    remindersCreated: result?.reminders.length ?? 0,
+    result: result,
+  };
 }
 
 export async function undoNoteBatchForUser(userId: string, batchId: string) {
