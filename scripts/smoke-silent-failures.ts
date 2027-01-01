@@ -24,15 +24,11 @@ import {
   aiResultCache,
   calendarEvents,
   calendarSources,
-  capturePhotos,
   chatMessages,
   chatThreads,
-  closenessCohorts,
-  companies,
   connectorConnections,
   constellationVersions,
   contacts,
-  errorEvents,
   eventAttendees,
   events,
   feedback,
@@ -44,10 +40,8 @@ import {
   outreachCampaigns,
   outreachMessages,
   outreachProspects,
-  radarRuns,
   recommendations,
   recruiters,
-  reminderLists,
   reminders,
   userErrors,
   userRecruiterLinks,
@@ -69,6 +63,7 @@ import { POLL_ERROR } from "../src/lib/waitlist-poll";
 import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
+import { purgeUsers, rowCountsFor } from "./smoke/factories";
 
 delete process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
 delete process.env.CLERK_SECRET_KEY;
@@ -233,6 +228,8 @@ type Case = {
 run(async () => {
   const t = checker();
   const db = await getDb();
+  // The smokes of a batch share one database, and some leave the demo workspace in this account.
+  await purgeUsers(db, [USER]);
   await ensureUserSettings(USER);
   const pages = ["page.outreach", "page.radar", "page.recruiters", "page.chat", "page.events", "page.find", "page.knowledge"];
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, false);
@@ -1649,11 +1646,10 @@ run(async () => {
   for (const page of pages) await setSurfaceComingSoon("smoke-admin", page, DEFAULT_COMING_SOON_KEYS.has(page));
   await db.delete(recruiters).where(eq(recruiters.createdByUserId, USER));
   await db.delete(interestListSignups).where(eq(interestListSignups.email, WAITING));
-  for (const table of [
-    aiResultCache, calendarEvents, calendarSources, capturePhotos, noteBatches, memoryChunks, contacts, companies, closenessCohorts, constellationVersions,
-    gmailConnections, chatThreads, reminders, reminderLists, radarRuns, events, outreachCampaigns, userRecruiterLinks, feedback, errorEvents, userErrors, userSettings,
-  ]) {
-    await db.delete(table).where(eq(table.userId, USER));
-  }
+  await purgeUsers(db, [USER]);
+  // Written anew as the contacts go.
+  await db.delete(constellationVersions).where(eq(constellationVersions.userId, USER));
+  const left = await rowCountsFor(db, USER);
+  t.check("nothing of the account is left behind", Object.keys(left).length === 0, JSON.stringify(left));
   t.done("silent failures");
 });
