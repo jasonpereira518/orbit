@@ -12,6 +12,7 @@
 import { and, desc, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { actionItems, captureJobs, contactOpportunities, contacts, ignoredPeople, interactionMentions, interactions, meetingSessions, noteBatches, reminders, type CaptureSourceKind, type NoteBatchMeeting, type NoteBatchResult, type ReminderActionKind, type ReminderOrigin, type ReminderPriority, type ReminderCategory } from "@/db/schema";
+import { syncActionItems } from "@/lib/action-items";
 import type { ParsedNote } from "@/lib/ai";
 import type { DatedCommitment } from "@/lib/date-commitment-extract";
 import type { MentionMatchedBy } from "@/lib/mention-resolution";
@@ -516,13 +517,18 @@ export async function saveNoteBatch(
         WRITE_OPTS
       );
       interactionIdByContact.set(contactId, row.id);
-      if (!interactionCreated) result.skipped.duplicate += 1;
-      result.participants.push({ contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !interactionCreated });
+      // A note that was already there is an earlier paste's, or this batch's own, from a writer that
+      // died before it could say so. Its own counts as new, once: two cards here can share a note.
+      const own = interactionCreated || (row.noteBatchId === batchId && !result.participants.some((done) => done.interactionId === row.id));
+      // That writer may not have got to the note's action items.
+      if (own && !interactionCreated) await syncActionItems(userId, row.id, contactId, row.actionItems ?? []);
+      if (!own) result.skipped.duplicate += 1;
+      result.participants.push({ contactId, interactionId: row.id, name: parsed.name || "Unnamed", created: wasCreated, duplicate: !own });
 
       // 1c. What this note takes back, before it opens any offers of its own. Read from the whole
       //     note, because the excerpt kept for a person can leave out the "scratch that" after it.
       //     One about several people does not say whose offer it means.
-      if (interactionCreated && input.participants.length === 1) {
+      if (own && input.participants.length === 1) {
         const takenBack = await takeBackOffers(userId, { contactId, note: input.sourceText, noteDate: row.interactionDate }).catch(
           reportAndContinue({ where: "job.stale-offers.capture", userId, extra: { batchId } }, [])
         );
@@ -565,11 +571,12 @@ export async function saveNoteBatch(
         }
       }
 
-      // 1a. Each new open action item gets its own window reminder draft (skip items that
-      // already carry a reminderId — e.g. a re-sync that didn't touch this item).
-      if (interactionCreated && parsed.action_items.length) {
+      // 1a. Each new open action item gets its own window reminder draft. On a resume it may have
+      // its reminder already. It is drafted all the same: step 3 has to see that the note gave
+      // this person something, and step 5's hash keeps it to one reminder.
+      if (own && parsed.action_items.length) {
         const openItems = await db
-          .select({ id: actionItems.id, text: actionItems.text, reminderId: actionItems.reminderId })
+          .select({ id: actionItems.id, text: actionItems.text })
           .from(actionItems)
           .where(and(eq(actionItems.userId, userId), eq(actionItems.interactionId, row.id)));
         // A recorded call's digest says who took each item on; carry that onto the row, which
@@ -580,7 +587,6 @@ export async function saveNoteBatch(
           if (owedBy) await db.update(actionItems).set({ owedBy }).where(and(eq(actionItems.id, item.id), eq(actionItems.userId, userId)));
         }
         for (const item of openItems) {
-          if (item.reminderId) continue;
           drafts.push({
             contactId, sourceInteractionId: row.id, title: item.text, description: null,
             dueDate: windowDueDate(anchor), reminderType: "ai_suggested",
@@ -604,13 +610,14 @@ export async function saveNoteBatch(
     if (skipParticipants > 0) {
       const priorInteractionIds = result.participants
         .slice(0, skipParticipants)
+        .filter((p) => !p.duplicate)
         .map((p) => p.interactionId)
         .filter((id): id is string => Boolean(id));
       const openItems = priorInteractionIds.length
         ? await db
             .select({ id: actionItems.id, text: actionItems.text, interactionId: actionItems.interactionId, contactId: actionItems.contactId })
             .from(actionItems)
-            .where(and(eq(actionItems.userId, userId), inArray(actionItems.interactionId, priorInteractionIds), isNull(actionItems.reminderId)))
+            .where(and(eq(actionItems.userId, userId), inArray(actionItems.interactionId, priorInteractionIds)))
         : [];
       for (const item of openItems) {
         if (!item.contactId) continue;
@@ -864,7 +871,6 @@ export async function saveNoteBatch(
         )
         .onConflictDoNothing({ target: [reminders.userId, reminders.itemHash] })
         .returning();
-      remindersCreated = inserted.length;
       // Deterministic per (reminder, due day), so the resumed save of a crashed job is a no-op.
       if (input.trackFollowUps) {
         for (const r of inserted) trackFollowUpSet(userId, r, "capture");
@@ -875,6 +881,7 @@ export async function saveNoteBatch(
       const landed = opts.resumeBatchId
         ? await db.select().from(reminders).where(and(eq(reminders.userId, userId), eq(reminders.noteBatchId, batchId)))
         : inserted;
+      remindersCreated = landed.length;
       const reminderByActionItem = new Map<string, string>();
       for (const r of landed) {
         result.reminders.push({

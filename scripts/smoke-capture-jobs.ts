@@ -256,6 +256,32 @@ async function main() {
     check("  which is now saved with both people", batchesAfterRetry.find((b) => b.id === failedBatch?.id)?.status === "saved" && retried?.result?.saved?.contactIds?.length === 2, JSON.stringify(retried?.result?.saved));
     check("  and nobody was created twice", (await db.query.contacts.findMany({ where: eq(contacts.userId, USER) })).length === 2);
   }
+
+  console.log("\nA save whose writer died at the end…");
+  {
+    // Everything is written but the batch's own last word, so it is still `saving` and keeps nothing.
+    const ada = (await db.query.contacts.findFirst({ where: and(eq(contacts.userId, USER), eq(contacts.fullName, "Ada Lovelace")) }))!;
+    const died = await createCaptureJob(USER, { sourceKind: "messy", status: "queued", inputText: "Met Ada about the demo." });
+    await runCaptureJobById(died.id, {
+      parse: async (_u, corpus) => {
+        const read = fakeParse(corpus);
+        return { ...read, items: [{ ...read.items[0]!, parsed: person("Ada Lovelace", { action_items: ["Send the deck", "Book the room"], follow_up_recommendation: "Check in about the demo" }) }] };
+      },
+      enrich: false,
+    });
+    await recordCaptureDecisionRow(USER, died.id, "0-Ada Lovelace", { decision: "accept", index: 0, mergeContactId: ada.id, relationshipScore: 4, tagNames: [], decidedAt: new Date().toISOString() });
+    await db.update(captureJobs).set({ status: "saving", claimToken: null }).where(eq(captureJobs.id, died.id));
+    const once = await runCaptureJobById(died.id, deps);
+    const titles = async () => (await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, once!.noteBatchId!)) })).map((r) => r.title).sort().join(" | ");
+    check("the note's things to do are its reminders", (await titles()) === "Book the room | Send the deck", await titles());
+    await db.update(noteBatches).set({ status: "saving", result: emptyNoteBatchResult() }).where(eq(noteBatches.id, once!.noteBatchId!));
+    await db.update(captureJobs).set({ status: "saving", noteBatchId: null, claimToken: null }).where(eq(captureJobs.id, died.id));
+    const twice = await runCaptureJobById(died.id, deps);
+    const batch = await db.query.noteBatches.findFirst({ where: eq(noteBatches.id, once!.noteBatchId!) });
+    check("the next run carries on with the same batch", twice?.status === "saved" && twice.noteBatchId === once!.noteBatchId && batch?.status === "saved", `${twice?.status} ${twice?.error}`);
+    check("  and sets no reminder the first didn't", (await titles()) === "Book the room | Send the deck", await titles());
+    check("  which are the ones it reports", twice?.result?.saved?.remindersCreated === 2, JSON.stringify(twice?.result?.saved));
+  }
   check("a saved job is no longer active", (await findActiveCaptureJob(USER)) === null);
 
   console.log("\nMedia jobs…");

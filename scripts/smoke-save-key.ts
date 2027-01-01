@@ -5,7 +5,7 @@
  * tries at the same moment one wins and both get its row; a key is one account's own; without one
  * every save makes a row, as before; a reminder deleted in between is made anew. Then the same
  * through the actions, for a meeting's guests, and for notes saved through the review, where a repeat
- * finds its batch.
+ * finds its batch, and carries on with one whose writer died.
  *
  * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
  * Run: npx tsx scripts/smoke-save-key.ts
@@ -24,7 +24,7 @@ import { logChatMeetingNotes, undoChatMeetingNotes } from "../src/actions/chat-c
 import { logInteraction } from "../src/actions/contacts";
 import { createReminder } from "../src/actions/reminders";
 import { getDb, rowsOf } from "../src/db";
-import { calendarEvents, calendarSources, capturePhotos, contacts, interactions, noteBatches, productEvents, reminders } from "../src/db/schema";
+import { actionItems, calendarEvents, calendarSources, capturePhotos, contactOpportunities, contacts, interactions, noteBatches, productEvents, reminders } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { intentionalActionsSince } from "../src/lib/activity";
 import { depthTrend } from "../src/lib/admin-trends";
@@ -333,53 +333,55 @@ async function meetingNotes(db: Db) {
   t.check("without a key, or with one that isn't a UUID, every save writes three", keyless === 9, String(keyless));
 }
 
+/** What the log sheet sends for one person. `card` is what the review read from the note, or changed. */
+const sheetFor = (contactId: string) => (text: string, over: Record<string, unknown> = {}, card: Record<string, unknown> = {}) =>
+  confirmBulkCapture(
+    [
+      {
+        notes: text,
+        parsed: noteParseSchema.parse({ name: "Ada Lovelace", presence: "participant", summary: text, confidence: 0.9, ...card }),
+        mergeContactId: contactId,
+        createReminder: Boolean(card.follow_up_recommendation),
+        relationshipScore: 3,
+        tagNames: [],
+        interactionType: "meeting",
+      },
+    ] as never,
+    {
+      sourceHash: hashSourceNote(text),
+      sourceText: text,
+      anchorIso: new Date().toISOString(),
+      anchorBasis: "upload",
+      entryPoint: "profile",
+      seedContactId: contactId,
+      commitments: [
+        {
+          title: `Write about: ${text}`,
+          description: null,
+          rawDatePhrase: "on January 4, 2030",
+          dueDateIso: "2030-01-04",
+          yearInferred: false,
+          personName: null,
+          actionKind: "task",
+          confidenceScore: 90,
+          sourceExcerpt: text,
+          dateBasis: "absolute",
+          anchorIso: new Date().toISOString(),
+          contactId,
+        },
+      ],
+      skipped: { relative: 0, unverifiable: 0, past: 0 },
+      ...over,
+    } as never
+  );
+
 async function reviewedNotes(db: Db) {
   console.log("\nReviewed notes, sent again");
   await startOver(db, DEMO);
   const ada = await insertContact(db, DEMO, 0);
   const grace = await insertContact(db, DEMO, 1);
 
-  /** What the log sheet sends for one person. */
-  const send = (text: string, over: Record<string, unknown> = {}) =>
-    confirmBulkCapture(
-      [
-        {
-          notes: text,
-          parsed: noteParseSchema.parse({ name: "Ada Lovelace", presence: "participant", summary: text, confidence: 0.9 }),
-          mergeContactId: ada.id,
-          createReminder: false,
-          relationshipScore: 3,
-          tagNames: [],
-          interactionType: "meeting",
-        },
-      ] as never,
-      {
-        sourceHash: hashSourceNote(text),
-        sourceText: text,
-        anchorIso: new Date().toISOString(),
-        anchorBasis: "upload",
-        entryPoint: "profile",
-        seedContactId: ada.id,
-        commitments: [
-          {
-            title: `Write about: ${text}`,
-            description: null,
-            rawDatePhrase: "on January 4, 2030",
-            dueDateIso: "2030-01-04",
-            yearInferred: false,
-            personName: null,
-            actionKind: "task",
-            confidenceScore: 90,
-            sourceExcerpt: text,
-            dateBasis: "absolute",
-            anchorIso: new Date().toISOString(),
-            contactId: ada.id,
-          },
-        ],
-        skipped: { relative: 0, unverifiable: 0, past: 0 },
-        ...over,
-      } as never
-    );
+  const send = sheetFor(ada.id);
   const batchesFor = (text: string) => db.select().from(noteBatches).where(and(eq(noteBatches.userId, DEMO), eq(noteBatches.sourceText, text)));
   /** A batch that is already there, `minutesAgo` old. */
   const left = async (text: string, over: Partial<typeof noteBatches.$inferInsert> = {}, minutesAgo = 1) => {
@@ -464,11 +466,98 @@ async function reviewedNotes(db: Db) {
   t.check("past the time a save can take, its writer is gone and it is carried on with", taken.batchId === dead && (await statusOf(dead)) === "saved" && (await notesOf(db, DEMO)).length === had + 1);
 }
 
+/**
+ * `save`, cut off when it comes to these writes, as by a function that is killed: what it wrote
+ * stays, and its batch never hears that it stopped.
+ */
+async function cutOff(db: Db, at: string[], save: () => Promise<unknown>) {
+  await db.execute(sql.raw("create function smoke_cut_off() returns trigger as $$ begin raise exception 'smoke: cut off'; end $$ language plpgsql"));
+  for (const [i, write] of at.entries()) {
+    await db.execute(sql.raw(`create trigger smoke_cut_off_${i} before ${write} for each row execute function smoke_cut_off()`));
+  }
+  const ended = await save().then(
+    () => "saved",
+    () => "cut off"
+  );
+  await db.execute(sql.raw("drop function smoke_cut_off() cascade"));
+  return ended;
+}
+
+async function writerGone(db: Db) {
+  console.log("\nReviewed notes whose writer died, sent again");
+  await startOver(db, DEMO);
+  await releaseBucket("capture", DEMO);
+  const card = { action_items: ["Send the deck", "Book the room"], follow_up_recommendation: "Check in about the launch" };
+  const whole = ["Book the room", "Send the deck"];
+  const titles = async (contactId: string) => (await remindersOf(db, DEMO)).filter((r) => r.contactId === contactId).map((r) => r.title).sort();
+  const batchOf = async (text: string) => (await db.select().from(noteBatches).where(and(eq(noteBatches.userId, DEMO), eq(noteBatches.sourceText, text))))[0];
+  const aged = (id: string) => db.update(noteBatches).set({ createdAt: new Date(Date.now() - 6 * MINUTE) }).where(eq(noteBatches.id, id));
+  const NEVER_SAID = "update on note_batches";
+
+  const ada = await insertContact(db, DEMO, 0);
+  const clean = await sheetFor(ada.id)("Nothing goes wrong.", { commitments: [] }, card);
+  t.check("a save that isn't cut off sets a reminder for each thing to do", same(await titles(ada.id), whole) && clean.remindersCreated === 2, (await titles(ada.id)).join());
+
+  const cases: [label: string, at: string[], written: { notes: number; items: number; reminders: number }][] = [
+    ["after the note, before its things to do", ["insert on action_items", NEVER_SAID], { notes: 1, items: 0, reminders: 0 }],
+    ["after the note, before its reminders", ["insert on reminders", NEVER_SAID], { notes: 1, items: 2, reminders: 0 }],
+    ["after everything but its own last word", [NEVER_SAID], { notes: 1, items: 2, reminders: 2 }],
+  ];
+  for (const [i, [label, at, written]] of cases.entries()) {
+    const who = await insertContact(db, DEMO, i + 1);
+    const text = `Cut off ${label}.`;
+    const send = (over: Record<string, unknown> = {}) => sheetFor(who.id)(text, { commitments: [], ...over }, { ...card, name: who.fullName });
+    const ended = await cutOff(db, at, () => send());
+    const before = await batchOf(text);
+    const found = {
+      notes: (await notesOf(db, DEMO)).filter((n) => n.contactId === who.id && n.noteBatchId === before.id).length,
+      items: (await db.select().from(actionItems).where(eq(actionItems.contactId, who.id))).length,
+      reminders: (await titles(who.id)).length,
+    };
+    t.check(`cut off ${label}: as a dead writer leaves it`, ended === "cut off" && before.status === "saving" && before.result.participants.length === 0 && same(found, written), JSON.stringify(found));
+    await aged(before.id);
+    const got = await send({ again: true });
+    const after = await batchOf(text);
+    t.check("  it is carried on with, and has the reminders of a save that isn't cut off", got.batchId === before.id && after.status === "saved" && same(await titles(who.id), whole), (await titles(who.id)).join());
+    t.check("  which are the ones it says it set", got.remindersCreated === 2 && after.result.reminders.length === 2, `${got.remindersCreated}, ${after.result.reminders.length} kept`);
+    const kept = after.result.participants.map((p) => ({ contactId: p.contactId, duplicate: p.duplicate }));
+    t.check("  and the note is its own, not one that was there", same(kept, [{ contactId: who.id, duplicate: false }]) && after.result.skipped.duplicate === 0, JSON.stringify(kept));
+    const items = await db.select().from(actionItems).where(eq(actionItems.contactId, who.id));
+    t.check("  with each thing to do tied to its reminder", items.length === 2 && items.every((item) => item.reminderId) && same(after.result.actionItems.map((a) => a.reminderId).sort(), items.map((item) => item.reminderId).sort()), JSON.stringify(after.result.actionItems));
+  }
+
+  const linus = await insertContact(db, DEMO, 4);
+  const text = "Cut off twice.";
+  const send = (over: Record<string, unknown> = {}) => sheetFor(linus.id)(text, { commitments: [], ...over }, { ...card, name: linus.fullName });
+  await cutOff(db, [NEVER_SAID], () => send());
+  await aged((await batchOf(text)).id);
+  await cutOff(db, ["insert on reminders"], () => send({ again: true }));
+  const stopped = await batchOf(text);
+  const got = await send({ again: true });
+  t.check(
+    "one that stops again, and says so this time, adds none either",
+    stopped.status === "failed" && stopped.result.participants.length === 1 && got.batchId === stopped.id && same(await titles(linus.id), whole) && got.remindersCreated === 2,
+    `${stopped.status}: ${(await titles(linus.id)).join()}`
+  );
+
+  const margaret = await insertContact(db, DEMO, 5);
+  const [offer] = await db.insert(contactOpportunities).values({ userId: DEMO, contactId: margaret.id, kind: "introduction", label: "Intro to Priya", itemHash: randomUUID() }).returning();
+  const takesBack = "Call with Margaret. She can no longer introduce me to Priya.";
+  const call = (over: Record<string, unknown> = {}) => sheetFor(margaret.id)(takesBack, over, { ...card, name: margaret.fullName });
+  await sleep(5);
+  await cutOff(db, ["insert on action_items", NEVER_SAID], () => call());
+  const offerNow = async () => (await db.select().from(contactOpportunities).where(eq(contactOpportunities.id, offer.id)))[0].status;
+  const open = await offerNow();
+  await aged((await batchOf(takesBack)).id);
+  await call({ again: true });
+  t.check("an offer its note takes back is closed by the second try", open === "open" && (await offerNow()) === "withdrawn", `${open}, ${await offerNow()}`);
+}
+
 run(async () => {
   const db = await getDb();
   try {
     for (const userId of [A, B]) await ensureUserSettings(userId);
-    for (const part of [notes, todo, actions, meetingNotes, reviewedNotes]) {
+    for (const part of [notes, todo, actions, meetingNotes, reviewedNotes, writerGone]) {
       await part(db).catch((e: unknown) => t.check(`${part.name} ran to its end`, false, String(e)));
     }
   } finally {
