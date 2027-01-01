@@ -1146,6 +1146,17 @@ async function palette() {
   await reopen();
   await set("remind me to call Ada");
   check("the first words, typed again after others, are a new one: the old one may be done by now", asks()[4].title === "Call Ada" && asks()[4].saveKey !== asks()[0].saveKey, asks());
+
+  await draw(createElement(Host));
+  await set("remind me to call Ada");
+  const slow = lastAsked();
+  await reopen();
+  await set("remind me to write to Bo");
+  await lastAsked().fails();
+  await slow.works({ id: "r9" });
+  await reopen();
+  await set("remind me to write to Bo");
+  check("one that works late leaves the next one’s key alone", asks()[2].title === "Write to Bo" && same(asks()[2], asks()[1]), asks());
 }
 
 async function importedFlag() {

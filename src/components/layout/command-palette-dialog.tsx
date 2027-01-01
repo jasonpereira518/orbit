@@ -51,11 +51,11 @@ import {
 } from "@/lib/command-palette";
 import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen, useFeedbackAvailable } from "@/lib/feedback-events";
 import { parseReminderPhrase } from "@/lib/reminder-phrase";
-import { createSaveKey } from "@/lib/save-key";
 import { runToastAction } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import type { ContactPickerOption } from "@/lib/contacts-page";
+import { useNewSave } from "@/lib/use-new-save";
 import { cn } from "@/lib/utils";
 import { switchTheme } from "@/lib/theme-wipe";
 
@@ -137,7 +137,7 @@ export function CommandPaletteDialog({
   const [peopleTerm, setPeopleTerm] = useState("");
   const [searching, setSearching] = useState(false);
   const [lastQuery, setLastQuery] = useState(query);
-  const [reminderKeys] = useState(createSaveKey);
+  const newReminder = useNewSave<{ title: string; dueDate?: string }>();
 
   // Back to the first row whenever the text changes — derived during render rather than
   // in an effect, so the highlight never paints one frame on a row that just moved.
@@ -307,14 +307,12 @@ export function CommandPaletteDialog({
           run: () => {
             close();
             const wanted = { title: reminder.title, dueDate: reminder.due ?? undefined };
-            const saveKey = reminderKeys.for(wanted);
+            const { card, saveKey, saved } = newReminder.start(wanted);
             void runToastAction({
-              // A card for each. The next one typed here is another reminder, not this one changed,
-              // and by then only the card still has this one's words.
-              key: `new:${saveKey}`,
+              key: card,
               run: async () => {
                 const row = await createReminder({ ...wanted, saveKey });
-                reminderKeys.done();
+                saved();
                 return row;
               },
               success: `${TOAST_COPY.reminderSet}: \u201c${reminder.title}\u201d${dueText ? ` \u00b7 ${dueText}` : ""}`,
@@ -523,7 +521,7 @@ export function CommandPaletteDialog({
         if (!next) {
           setQuery("");
           setActiveIndex(0);
-          reminderKeys.done();
+          newReminder.startOver();
         }
       }}
     >
@@ -541,9 +539,9 @@ export function CommandPaletteDialog({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              // The palette is never gone, so the same words can come back days later, for a reminder
-              // of their own.
-              reminderKeys.done();
+              // Other words are another reminder, not that one changed: its card stays, which by now is
+              // all that has them. And the same ones, typed again days later, are a new one too.
+              newReminder.startOver();
             }}
             onKeyDown={onKeyDown}
             placeholder={
