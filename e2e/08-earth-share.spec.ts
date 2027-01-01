@@ -18,6 +18,15 @@ async function openEarth(page: Page) {
   );
   await expect(page.locator("[data-earth-scene]")).toHaveAttribute("data-ready", "true", { timeout: 60_000 });
 }
+/**
+ * What any Orbit page sends by itself, whenever it likes: page visits, who is here, and short lists of
+ * plain text, such as the look for new cloud notes five seconds after opening. None can hold a picture:
+ * one sent as a file has no text to read here, and one written out as text is far longer.
+ */
+function ownSmallTalk(r: Request) {
+  const body = r.postData();
+  return ["/api/p/v", "/api/presence"].includes(new URL(r.url()).pathname) || (body !== null && /^[[{]/.test(body) && body.length < 2_000);
+}
 const png = (bytes: Buffer) => ({ is: bytes.subarray(1, 4).toString() === "PNG", w: bytes.readUInt32BE(16), h: bytes.readUInt32BE(20) });
 
 test("a picture of your Earth, to save or to copy", async ({ page, context, browserName }) => {
@@ -28,9 +37,7 @@ test("a picture of your Earth, to save or to copy", async ({ page, context, brow
   await openEarth(page);
 
   const sent: string[] = [];
-  // Orbit's own count of page visits reports when it likes. It is a few hundred characters; a picture is not.
-  const visit = (r: Request) => new URL(r.url()).pathname === "/api/p/v" && (r.postDataBuffer()?.length ?? 0) < 2_000;
-  const watch = (r: Request) => void (r.method() !== "GET" && !visit(r) && sent.push(`${r.method()} ${r.url()}`));
+  const watch = (r: Request) => void (r.method() !== "GET" && !ownSmallTalk(r) && sent.push(`${r.method()} ${r.url()}`));
   page.on("request", watch);
   await share(page).click();
   const box = sheet(page);
