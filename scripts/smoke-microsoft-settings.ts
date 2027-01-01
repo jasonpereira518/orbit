@@ -131,6 +131,10 @@ run(async () => {
   await db.insert(cloudNoteSources).values({ userId: USER, provider: "microsoft" });
   panel = await getMicrosoftPanel();
   t.check("a watched OneDrive shows up", panel.oneDrive !== null && panel.oneDrive.notesFound === 0, JSON.stringify(panel.oneDrive));
+  const raw = 'Graph 503: {"error":{"message":"Tea with Ada.docx is locked"}}';
+  await db.update(cloudNoteSources).set({ lastError: raw }).where(eq(cloudNoteSources.userId, USER));
+  panel = await getMicrosoftPanel();
+  t.check("one that stopped answering says so in Orbit's words, never Microsoft's", panel.oneDrive?.lastError === "Couldn’t check this drive — will try again", JSON.stringify(panel.oneDrive));
 
   // --- Sync now's claim: the cron's lease rule, plus a two-minute cooldown --------------------
   const { claimConnectionNow } = await import("../src/lib/provider-connections");
