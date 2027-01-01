@@ -64,6 +64,7 @@ import { setSurfaceComingSoon } from "../src/lib/surface-visibility";
 import { DEFAULT_COMING_SOON_KEYS } from "../src/lib/surfaces";
 import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { ReauthRequiredError, friendlyError } from "../src/lib/errors";
+import { GoneError } from "../src/lib/report-error";
 import { POLL_ERROR } from "../src/lib/waitlist-poll";
 import { saveErrorRead, saveUserError } from "../src/lib/user-errors/save";
 import { ensureUserSettings } from "../src/lib/user-settings";
@@ -406,6 +407,20 @@ run(async () => {
   const WAITING = "joan@example.com";
   await db.insert(interestListSignups).values({ email: WAITING });
 
+  /** The first change to a contact finds nobody there, which is no fault. The next ones meet what is. */
+  const firstOneGone = () => {
+    // `getDb` makes a new database object for each call: this is what they all come from.
+    const every = Object.getPrototypeOf(Object.getPrototypeOf(db)) as typeof db;
+    const update = every.update;
+    const mend = () => void (every.update = update);
+    every.update = function (this: typeof every, table: never) {
+      if (table !== contacts) return update.call(this, table);
+      mend();
+      throw new GoneError("Contact not found");
+    } as typeof update;
+    return mend;
+  };
+
   const cases: Case[] = [
     {
       name: "confirming a change in chat",
@@ -521,8 +536,9 @@ run(async () => {
       place: "action.chat.refine-draft",
     },
     {
-      name: "rating a screen of contacts",
+      name: "rating a screen of contacts, the first of them gone",
       refuse: ["contacts"],
+      broken: firstOneGone,
       call: () => rateContacts([{ contactId: ada!.id, closeness: 80 }, { contactId: grace!.id, closeness: 60 }]),
       has: { updated: 0, failedContactIds: [ada!.id, grace!.id] },
       read: "Some ratings didn’t save — try again?",
@@ -530,8 +546,9 @@ run(async () => {
       cause: /smoke refused/,
     },
     {
-      name: "refreshing contacts from LinkedIn",
+      name: "refreshing contacts from LinkedIn, the first of them gone",
       refuse: ["contacts"],
+      broken: firstOneGone,
       service: (url) =>
         /linkedin\.com\/in\//.test(url)
           ? new Response(
@@ -543,6 +560,7 @@ run(async () => {
       has: { refreshed: 0, failed: 2 },
       read: "Some contacts didn’t refresh — try again?",
       place: "action.contacts.linkedin-refresh",
+      cause: /smoke refused/,
     },
     {
       name: "refreshing them while Apollo is down",

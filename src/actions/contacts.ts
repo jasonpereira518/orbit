@@ -115,7 +115,7 @@ import {
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
 import { currentUserId } from "@/lib/action-failure";
-import { reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
+import { firstFault, reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
 import { nameAliases } from "@/lib/name-mentions";
@@ -890,7 +890,7 @@ export async function rateContacts(
   const userId = await requirePageUser("page.contacts");
   let updated = 0;
   const failedContactIds: string[] = [];
-  let failure: { err: unknown } | null = null;
+  const failures: unknown[] = [];
 
   for (const { contactId, closeness } of ratings) {
     const value = Math.min(
@@ -911,13 +911,14 @@ export async function rateContacts(
       }
     } catch (err) {
       failedContactIds.push(contactId);
-      failure ??= { err };
+      failures.push(err);
     }
   }
   // Once for the screen: what breaks one rating breaks the next.
   const failed = failedContactIds.length;
-  const ref = failure
-    ? reportError(failure.err, {
+  const fault = firstFault(failures);
+  const ref = fault
+    ? reportError(fault, {
         where: "action.contacts.rate",
         userId,
         extra: { failed },
@@ -1485,7 +1486,7 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
   let refreshed = 0;
   let unmatched = 0;
   let failed = 0;
-  let failure: { err: unknown } | null = null;
+  const failures: unknown[] = [];
   let rateLimited = false;
   let anyDetailsUpdated = false;
   let namesFixed = 0;
@@ -1811,12 +1812,13 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
       }
     } catch (err) {
       failed += 1;
-      failure ??= { err };
+      failures.push(err);
     }
   }
   // Once for the batch: what breaks one contact breaks the next.
-  const ref = failure
-    ? reportError(failure.err, {
+  const fault = firstFault(failures);
+  const ref = fault
+    ? reportError(fault, {
         where: "action.contacts.linkedin-refresh",
         userId,
         extra: { failed },
