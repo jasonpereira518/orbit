@@ -191,7 +191,8 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"note" | "undo" | null>(null);
-  const [logged, setLogged] = useState<{ ids: string[]; count: number } | null>(null);
+  /** The notes of each save, one for every guest. More than one when newer words were in the box as the first were saved. */
+  const [logged, setLogged] = useState<string[][]>([]);
   const written = { meetingId: m.id, text: note.trim() };
   const newNotes = useNewSave(written);
 
@@ -222,7 +223,8 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
         const { interactionIds } = await logChatMeetingNotes(written.meetingId, written.text, saveKey);
         // No guest is a contact any more. That is the server's answer, which it would only give again.
         if (!interactionIds.length) throw new UserFacingError(failure);
-        setLogged({ ids: interactionIds, count: interactionIds.length });
+        // Pressed while Try again ran, both came back with the same notes.
+        setLogged((prev) => [...prev.filter((ids) => !ids.includes(interactionIds[0])), interactionIds]);
         if (!saved()) return;
         setNote("");
         setNoteOpen(false);
@@ -232,11 +234,15 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
   }
 
   async function undo() {
-    if (!logged || busy) return;
+    if (!logged.length || busy) return;
     setBusy("undo");
     try {
-      await undoChatMeetingNotes(logged.ids);
-      setLogged(null);
+      // A save at a time: the server takes back no more than one's worth, and one that is gone can't
+      // be taken back again.
+      for (const ids of logged) {
+        await undoChatMeetingNotes(ids);
+        setLogged((prev) => prev.filter((kept) => kept !== ids));
+      }
     } catch (err) {
       toast.error(friendlyError(err, "Couldn’t undo that — try again?"));
     } finally {
@@ -245,7 +251,9 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
   }
 
   const who = m.attendees.length === 1 ? m.attendees[0].name : "your guests";
-  const canLog = over && m.attendees.length > 0 && !logged;
+  const guestsLogged = logged.at(-1)?.length ?? 0;
+  // Once they are logged, only to get back to something written since.
+  const canLog = over && m.attendees.length > 0 && (!guestsLogged || Boolean(written.text));
 
   return (
     <ChatRow
@@ -299,10 +307,10 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
               </div>
             </form>
           )}
-          {logged && (
+          {guestsLogged > 0 && (
             <ul aria-live="polite" className="mt-3">
               <UndoLine
-                text={logged.count === 1 ? `Notes added for ${m.attendees[0]?.name ?? "1 person"}` : `Notes added for ${logged.count} people`}
+                text={guestsLogged === 1 ? `Notes added for ${m.attendees[0]?.name ?? "1 person"}` : `Notes added for ${guestsLogged} people`}
                 onUndo={() => void undo()}
                 busy={Boolean(busy)}
                 undoing={busy === "undo"}
@@ -314,7 +322,7 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
     >
       {over ? (
         <FacesLine people={m.attendees}>
-          {[guests, !m.noted && !logged && "no notes yet"].filter(Boolean).join(", ") || whenText(m)}
+          {[guests, !m.noted && !guestsLogged && "no notes yet"].filter(Boolean).join(", ") || whenText(m)}
         </FacesLine>
       ) : (
         <FacesLine people={m.attendees}>

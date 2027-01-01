@@ -1093,8 +1093,34 @@ async function meetingNotes() {
   await tryAgain();
   await lastAsked().works({ interactionIds: ["i1", "i2"] });
   check("with more written since, the box stays open with it", field("textarea").value === "Both like trains and boats" && body().includes("Notes added for 2 people"), body());
+  await press("Cancel");
+  check("…and put away, it can be opened again", !isOpen("textarea") && body().includes("Notes added for 2 people"), body());
+  await press("Add notes");
+  check("…with the words still in it", field("textarea").value === "Both like trains and boats", field("textarea").value);
   await submit("Save notes");
   check("…and it goes out under another key", asks()[2][1] === "Both like trains and boats" && asks()[2][2] !== asks()[0][2], asks());
+  await lastAsked().works({ interactionIds: ["i3", "i4"] });
+  check("…after which there is nothing to add", !isOpen("textarea") && !body().includes("Add notes") && body().includes("Notes added for 2 people"), body());
+  const undone = () => (sent("undoChatMeetingNotes") as unknown as [string[]][]).map(([ids]) => ids);
+  await press("Undo");
+  await lastAsked("undoChatMeetingNotes").works();
+  check("Undo takes back both, each as it was saved: the server takes so many at a time", same(undone(), [["i1", "i2"], ["i3", "i4"]]), undone());
+  await lastAsked("undoChatMeetingNotes").fails();
+  check("…and one that couldn’t be stays, to be tried again", body().includes("Notes added for 2 people"), body());
+  await press("Undo");
+  await lastAsked("undoChatMeetingNotes").works();
+  check("…without the other", same(undone().slice(2), [["i3", "i4"]]) && !body().includes("Notes added"), undone());
+
+  await open();
+  await lastAsked().fails();
+  await tryAgain();
+  const retried = lastAsked();
+  await submit("Save notes");
+  await retried.works({ interactionIds: ["i1", "i2"] });
+  await lastAsked().works({ interactionIds: ["i1", "i2"] });
+  await press("Undo");
+  await lastAsked("undoChatMeetingNotes").works();
+  check("saved by Try again and by Save at once, they are taken back once", same(undone(), [["i1", "i2"]]), undone());
 
   await open();
   await lastAsked().works({ interactionIds: [] });
