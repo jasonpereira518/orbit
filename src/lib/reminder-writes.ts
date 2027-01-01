@@ -10,7 +10,7 @@
  * Nothing about the writes changed in the move; the comments explaining *why* each write
  * looks the way it does travelled with the code.
  */
-import { consumeDailyCap } from "@/lib/rate-limit";
+import { CapReachedError, consumeDailyCap } from "@/lib/rate-limit";
 import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders, type ReminderActionKind } from "@/db/schema";
@@ -72,6 +72,7 @@ export type CreateReminderInput = {
   /**
    * One press of Save, sent again when its answer was lost. A key this account already used gets
    * the reminder it made, as it is now, whatever else came with it: a repeat never writes over one.
+   * Unless that one was deleted since: then it makes a new one.
    */
   saveKey?: string;
 };
@@ -105,9 +106,16 @@ export function requireReminderTitle(title: unknown): string {
 async function reminderSavedBefore(userId: string, saveKey: string | undefined): Promise<typeof reminders.$inferSelect | undefined> {
   if (!saveKey) return undefined;
   const db = await getDb();
-  return db.query.reminders.findFirst({
+  const row = await db.query.reminders.findFirst({
     where: and(eq(reminders.userId, userId), eq(reminders.saveKey, saveKey)),
   });
+  if (row?.status !== "dismissed") return row;
+  // Deleted, and the answer would say it is set. It gives up its key to the one made now.
+  await db
+    .update(reminders)
+    .set({ saveKey: null })
+    .where(and(eq(reminders.id, row.id), eq(reminders.userId, userId), eq(reminders.status, "dismissed")));
+  return undefined;
 }
 
 /**
@@ -124,7 +132,14 @@ export async function createReminderForUser(
   const earlier = await reminderSavedBefore(userId, input.saveKey);
   if (earlier) return earlier;
   // Hand-made, chat and agent reminders share one daily ceiling (L-22, `reminderDaily`).
-  await consumeDailyCap("reminderDaily", userId);
+  try {
+    await consumeDailyCap("reminderDaily", userId);
+  } catch (err) {
+    // Another try of this save may have made the day's last one since the look.
+    const winner = err instanceof CapReachedError ? await reminderSavedBefore(userId, input.saveKey) : undefined;
+    if (winner) return winner;
+    throw err;
+  }
   const db = await getDb();
   // Moved in from the MCP tool's own ad hoc version of it: a caller that reaches this
   // function some other way — the proposed-action commit in `chat-actions.ts`, today — must

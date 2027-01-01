@@ -3,8 +3,9 @@
  * What holds here: the repeat gets the row the first try made, unchanged, and nothing that follows
  * a save (last touch, summary, follow-up event, the day's reminder limit) happens again; of two
  * tries at the same moment one wins and both get its row; a key is one account's own; without one
- * every save makes a row, as before. Then the same through the actions, for a meeting's guests, and
- * for notes saved through the review, where a repeat finds its batch.
+ * every save makes a row, as before; a reminder deleted in between is made anew. Then the same
+ * through the actions, for a meeting's guests, and for notes saved through the review, where a repeat
+ * finds its batch.
  *
  * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
  * Run: npx tsx scripts/smoke-save-key.ts
@@ -34,6 +35,7 @@ import { emptyNoteBatchResult } from "../src/lib/note-batches";
 import { undoNoteBatchForUser } from "../src/lib/note-batch-save";
 import { RATE_LIMITS, bucketCount, consumeBucket, releaseBucket } from "../src/lib/rate-limit";
 import { createReminderForUser } from "../src/lib/reminder-writes";
+import { dismissReminder, restoreDismissedReminder } from "../src/lib/reminders";
 import { hashSourceNote } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { checker } from "./smoke/check";
@@ -226,6 +228,39 @@ async function todo(db: Db) {
   t.check("the same key for two people gives each their own", theirs.id !== first.id && (await remindersOf(db, B)).length === 1);
   const [p, q] = [await createReminderForUser(B, { title: "Twice" }), await createReminderForUser(B, { title: "Twice" })];
   t.check("without one every save makes a reminder, and counts", p.id !== q.id && (await remindersOf(db, B)).length === 3 && (await usedToday(B)) === 3, String(await usedToday(B)));
+
+  console.log("\nDeleted before it is sent again");
+  const rowOf = async (id: string) => (await db.select().from(reminders).where(eq(reminders.id, id)))[0];
+  await dismissReminder(B, theirs.id);
+  const deleted = await rowOf(theirs.id);
+  const anew = await createReminderForUser(B, input);
+  t.check("it is made anew", anew.id !== theirs.id && anew.status === "pending" && anew.saveKey === saveKey, anew.status);
+  t.check("the deleted one stays deleted, and only gives up its key", deleted.status === "dismissed" && same(await rowOf(theirs.id), { ...deleted, saveKey: null }));
+  t.check("the new one counts like any other", (await usedToday(B)) === 4, String(await usedToday(B)));
+  t.check("and is the one a further repeat gets", (await createReminderForUser(B, input)).id === anew.id && (await remindersOf(db, B)).length === 4);
+
+  const snapshot = await dismissReminder(B, anew.id);
+  const { winnerId: back, got: restored } = await beatenTo(
+    db,
+    async () => {
+      await restoreDismissedReminder(B, snapshot!);
+      return anew;
+    },
+    () => createReminderForUser(B, input)
+  );
+  t.check("unless the delete is undone just then", back === anew.id && restored.id === anew.id && restored.status === "pending" && (await remindersOf(db, B)).length === 4, restored.status);
+
+  console.log("\nTwo tries at the day's last reminder");
+  const last = { title: "The day's last", saveKey: randomUUID() };
+  const { winnerId: tookIt, got: refused } = await beatenTo(
+    db,
+    async () => {
+      await consumeBucket("reminderDaily", B, RATE_LIMITS.reminderDaily, RATE_LIMITS.reminderDaily.limit - (await usedToday(B)));
+      return insertReminder(db, B, null, last);
+    },
+    () => createReminderForUser(B, last).catch((e: Error) => e)
+  );
+  t.check("the one the limit refuses gets the reminder the other made", tookIt !== null && "id" in refused && refused.id === tookIt, refusal(refused));
 }
 
 async function actions(db: Db) {
