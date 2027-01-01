@@ -24,7 +24,7 @@ The plan is `2026-12-31-error-experience-step-2.md`. This file lists what was de
 - `src/lib/ai.ts`: the first 200 characters of the model's answer. Its length stays.
 - `src/lib/ai-batch.ts`: the provider's sentence about one request of a batch. Its code stays.
 - `src/lib/apollo.ts`: Apollo's reply.
-- `src/lib/capture-ingest.ts`: the names of files that were too large, a PDF or of a type Orbit can't read. The type stays.
+- `src/lib/capture-ingest.ts`: the names of files that were too large, a PDF or of a type Orbit can't read. The type went too: whoever sends a file says what it is, and each word would be a problem of its own.
 - `src/lib/companies.ts`: the company's name.
 - `src/lib/connectors/google-calendar.ts`: Google's reply.
 - `src/lib/connectors/google-contacts.ts`: Google's reply.

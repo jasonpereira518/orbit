@@ -989,6 +989,14 @@ run(async () => {
       noCode: true,
     },
     {
+      // Whoever sends a file says what it is. In the cause that would be a new problem for each word.
+      name: "a file of a type nobody has heard of",
+      call: () => ingestCaptureMedia({ files: [{ filename: "notes.zzz", mimeType: "made/up", base64: photo("one") }] }),
+      words: "Couldn’t read that file — try a different one?",
+      place: "action.capture.ingest-capture-media",
+      cause: /^Error: Unsupported file type\s*$/,
+    },
+    {
       name: "recruiter drafts the AI provider broke on",
       service: providerDown,
       call: () => generateRecruiterDrafts([recruiter!.id], "set_up_chat"),

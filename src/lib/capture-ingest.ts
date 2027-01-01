@@ -442,7 +442,8 @@ export async function normalizeCaptureInput(
         "That file arrived as a PDF. PDF pages are turned into images in the browser before upload."
       );
     }
-    throw new Error(`Unsupported file type: ${file.mimeType}`);
+    // Not which type: whoever sends the file says what it is, and each word would be a new problem.
+    throw new Error("Unsupported file type");
   }
 
   if (images.length > MAX_IMAGES) {
