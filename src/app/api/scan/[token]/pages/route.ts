@@ -12,7 +12,7 @@ import {
   recordHandoffTranscript,
 } from "@/lib/scan-handoff";
 import { withReference } from "@/lib/errors";
-import { reportAndContinue, reportedFailure } from "@/lib/report-error";
+import { reportAndContinue, reportedFailure, theirRefusal } from "@/lib/report-error";
 import { z } from "zod";
 
 /**
@@ -144,9 +144,14 @@ export async function POST(
     const { error: message, ref } = reportedFailure(err, "Couldn’t read those pages — try again?", {
       where: "route.scan-pages",
       userId: handoff.userId,
+      // The phone is often signed out, so it couldn't say whose this was.
+      seen: true,
       extra: { handoffId: handoff.id, pages: files.length },
     });
-    await recordHandoffError(handoff.id, withReference(message, ref)).catch(
+    // The desktop shows a failure once, until it reads another. Each refusal has a code of its own,
+    // so what the person can fix is kept without: the same pages refused again are no news.
+    const theirs = theirRefusal(err, message) !== null;
+    await recordHandoffError(handoff.id, theirs ? message : withReference(message, ref)).catch(
       reportAndContinue({ where: "route.scan-pages.record", userId: handoff.userId }, undefined)
     );
     return NextResponse.json({ error: message, ref }, { status: 422 });

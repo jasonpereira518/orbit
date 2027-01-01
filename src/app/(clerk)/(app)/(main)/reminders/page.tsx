@@ -10,6 +10,7 @@ import { isReminderActionKind } from "@/lib/reminder-action-kind";
 import { isReminderSource, isReminderView } from "@/lib/reminders-page";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { REMINDER_TITLE_MAX } from "@/lib/capture/review-reducer";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Reminders" };
 
@@ -81,7 +82,7 @@ async function RemindersContent({ searchParams }: { searchParams: Promise<Params
     }),
     suggestedView ? listSuggestedReminders() : Promise.resolve(null),
     // The rail's calendar-sync row. A failure here only costs that row its status.
-    getCalendarFeedStatus().catch(() => null),
+    getCalendarFeedStatus().catch(reportAndContinue({ where: "page.reminders.get-calendar-feed-status" }, null)),
   ]);
 
   // A list id that isn't (or is no longer) yours: the query already fell back to Today, so

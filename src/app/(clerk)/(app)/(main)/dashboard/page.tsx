@@ -19,6 +19,7 @@ import {
 import { DashboardBodySkeleton } from "@/components/loading/page-skeletons";
 import { listPendingAgentSends } from "@/lib/agent-sends";
 import { requireUserId } from "@/lib/auth";
+import { reportAndContinue } from "@/lib/report-error";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { RadarDockProvider } from "@/components/radar/radar-dock";
@@ -41,7 +42,8 @@ export default async function DashboardPage() {
   // Unhandled until a section awaits it; an early rejection must not crash the render.
   bundle.catch(() => {});
 
-  const { hidden, comingSoonMarked } = await resolveSurfaceVisibility(await requireUserId());
+  const userId = await requireUserId();
+  const { hidden, comingSoonMarked } = await resolveSurfaceVisibility(userId);
   const show = (key: string) => !hidden.has(key);
 
   // Radar's morning briefing leads the page for viewers who can open Radar, and takes over
@@ -51,7 +53,8 @@ export default async function DashboardPage() {
   // still open /radar itself, but the dashboard doesn't advertise what hasn't shipped.
   const radarBriefing =
     !hidden.has("page.radar") && !comingSoonMarked.has("page.radar") ? fetchRadarBriefing() : null;
-  radarBriefing?.catch(() => {});
+  // Here once for the three sections that await it: each draws nothing when it fails.
+  radarBriefing?.catch(reportAndContinue({ where: "page.dashboard.radar", userId }, undefined));
 
   // The outreach summary streams independently, and is not started at all when its card
   // is hidden — it is the one query on this page that no other card shares. Like the Radar

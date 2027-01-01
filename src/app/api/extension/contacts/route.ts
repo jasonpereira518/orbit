@@ -9,7 +9,7 @@ import type {
 } from "@/lib/extension/contract";
 import { sharedAvatarUrlSql } from "@/lib/contact-avatar-sql";
 import { saveContactRequestSchema } from "@/lib/extension/contract.schema";
-import { extensionRoute, preflight } from "@/lib/extension/http";
+import { extensionRoute, preflight, SERVER_ERROR_WORDS } from "@/lib/extension/http";
 import { saveContactFromExtension } from "@/lib/extension/writes";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,9 @@ export const POST = extensionRoute<SaveContactRequest, SaveContactResponse>({
   schema: saveContactRequestSchema,
   action: "save_person",
   siteOf: (input) => input.page.site,
+  // A known contact's own page saves with two buttons, its description and what changed on the page.
+  shown: ({ mode, fields }) =>
+    mode === "create" ? SERVER_ERROR_WORDS : fields.aiSummary === undefined ? "Couldn't update" : "Couldn't save that",
   handler: ({ userId, input }) => saveContactFromExtension(userId, input, after),
 });
 

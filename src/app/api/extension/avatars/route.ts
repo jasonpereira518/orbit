@@ -4,7 +4,7 @@ import { getDb } from "@/db";
 import { contacts } from "@/db/schema";
 import { downloadAndPersistAvatar, isLinkedInProfilePhoto, isUnusableAvatarUrl } from "@/lib/contact-avatar";
 import { sharedAvatarUrlSql } from "@/lib/contact-avatar-sql";
-import { extensionRoute, preflight } from "@/lib/extension/http";
+import { extensionRoute, preflight, SERVER_ERROR_WORDS } from "@/lib/extension/http";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +36,8 @@ const PERSIST_CONCURRENCY = 4;
  */
 export const POST = extensionRoute<SyncAvatarsInput, SyncAvatarsResponse>({
   schema: syncAvatarsSchema,
+  // Without `force` it can also be the panel's own sync, which fails in silence.
+  shown: (input) => (input.force ? SERVER_ERROR_WORDS : null),
   handler: async ({ userId, input }) => {
     const valid = new Map<string, string>();
     for (const item of input.avatars) {

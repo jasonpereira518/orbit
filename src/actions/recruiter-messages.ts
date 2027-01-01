@@ -26,7 +26,9 @@ import {
 } from "@/lib/recruiter-drafts";
 import { RECRUITER_BATCH_LIMIT, type RecruiterDraft, type SendDraftsResult } from "@/lib/recruiter-message-types";
 import { pooledIdsForViewer, resolveRecruiterPii } from "@/lib/recruiters";
+import { currentUserId } from "@/lib/action-failure";
 import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { firstFault, reportError } from "@/lib/report-error";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { sleep } from "@/lib/async";
 
@@ -185,13 +187,21 @@ export async function generateRecruiterDrafts(
       );
     }
 
+    const failed = drafts.flatMap((draft) => ("error" in draft ? [draft] : []));
+    const fault = firstFault(failed.flatMap((draft) => draft.fault ?? []));
+    const place = { where: "action.recruiter-messages.drafts", level: "warning" as const, userId, extra: { failed: failed.length, asked: drafts.length } };
     if (created.length === 0) {
-      throw new UserFacingError("None of the drafts came through — check your AI key in Settings");
+      const words = "None of the drafts came through — check your AI key in Settings";
+      const refusal = failed.find((draft) => draft.refusal)?.refusal;
+      if (refusal || !fault) throw new UserFacingError(words, refusal ? { cause: refusal } : {});
+      throw new UserFacingError(words, { ref: reportError(fault, { ...place, words }) });
     }
+    // The page shows the drafts there are, and nothing for the rest.
+    if (fault) reportError(fault, place);
 
     revalidatePath("/recruiters/compose");
     return created;
-  });
+  }, "recruiter-messages.generate", await currentUserId());
 }
 
 export async function listRecruiterDrafts(): Promise<RecruiterDraft[]> {
@@ -360,6 +370,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `${row.recruiter.fullName} has no email address on file`,
+          record: "That recruiter has no email address on file",
         });
         continue;
       }
@@ -400,6 +411,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `Gmail is slow — Orbit will keep trying to send to ${row.recruiter.fullName}.`,
+          record: "Gmail is slow — Orbit will keep trying to send to that recruiter",
           retrying: true,
         });
       } else {
@@ -407,6 +419,7 @@ export async function sendRecruiterDrafts(
           id: row.message.id,
           recruiterName: row.recruiter.fullName,
           error: `Couldn’t send to ${row.recruiter.fullName} — try again?`,
+          record: "Couldn’t send to that recruiter — try again?",
         });
       }
 

@@ -1,16 +1,17 @@
 /**
  * `/api/export` streams every table the account owns, so it is metered (5 an hour per user)
  * like Chat and capture, and the settings button shows the limit's own message instead of a
- * generic failure. Run: npx tsx scripts/smoke-export-limit.ts
+ * generic failure. One that breaks off half-way is saved, as no status can say so by then. Run: npx tsx scripts/smoke-export-limit.ts
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { readFileSync } from "node:fs";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { rateLimitBuckets } from "../src/db/schema";
 import { RATE_LIMITS, RateLimitedError } from "../src/lib/rate-limit";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 
 function check(label: string, ok: boolean, detail?: string) {
   if (!ok) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -43,6 +44,36 @@ run(async () => {
     check("the next one is a 429", blocked.status === 429, String(blocked.status));
     check("…with the limit's own message in `error`", /export limit/.test(body.error ?? ""), JSON.stringify(body));
     check("…and a Retry-After in seconds", Number(blocked.headers.get("Retry-After")) > 0, String(blocked.headers.get("Retry-After")));
+
+    console.log("\nAn export that breaks off");
+    await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, bucket));
+    const kept: ErrorToSave[] = [];
+    setErrorSaver((e) => kept.push(e));
+    const left = (await GET()).body!.getReader();
+    await left.read();
+    await new Promise((resolve) => setImmediate(resolve));
+    // Asking for a part starts on the one after it, which then has nowhere to go.
+    const next = left.read();
+    await left.cancel();
+    await next;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    check("one the person walked away from is no error", kept.length === 0, JSON.stringify(kept));
+    // The last table it reads, so most of the file has gone out by then.
+    await db.execute(sql`alter table billing_events rename to billing_events_away`);
+    try {
+      const broken = await GET();
+      const arrived = await broken.text().then(() => "all of it", () => "a part");
+      check("the browser gets a part, under a 200", broken.status === 200 && arrived === "a part", `${broken.status}, ${arrived}`);
+    } finally {
+      await db.execute(sql`alter table billing_events_away rename to billing_events`);
+      setErrorSaver(null);
+    }
+    const [saved] = kept;
+    check(
+      "it is saved once, as theirs, with what they read",
+      kept.length === 1 && saved.place === "route.export.stream" && saved.userId === "demo-user" && saved.words === "Couldn’t build your export — try again?" && !saved.fixable && saved.seen === true,
+      JSON.stringify(kept)
+    );
   } finally {
     await db.delete(rateLimitBuckets).where(eq(rateLimitBuckets.bucket, bucket));
     (process.env as Record<string, string | undefined>).NODE_ENV = prior.NODE_ENV;

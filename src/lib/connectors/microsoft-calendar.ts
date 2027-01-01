@@ -39,6 +39,7 @@ import {
 } from "@/lib/connectors/google-calendar";
 import type { CalendarSyncCursor } from "@/db/schema";
 import { assertGraphUrl, GRAPH_API, graphFetchWithRetry } from "@/lib/graph-fetch";
+import { refusal } from "@/lib/http/parse-response";
 
 export { CalendarSyncTokenExpiredError, toNetworkEvents };
 
@@ -225,7 +226,7 @@ export async function fetchCalendarPage(opts: FetchPageOptions): Promise<Calenda
   if (res.status === 410) throw new CalendarSyncTokenExpiredError();
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Microsoft Calendar ${res.status}: ${body.slice(0, 200)}`);
+    throw new Error(`Microsoft Calendar ${refusal(res.status, body)}`);
   }
 
   const page = (await res.json()) as GraphDeltaPage;

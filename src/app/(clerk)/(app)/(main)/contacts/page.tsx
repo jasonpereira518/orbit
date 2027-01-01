@@ -20,6 +20,7 @@ import { ContactsFilters } from "@/components/contacts/contacts-filters";
 import { ContactsList } from "@/components/contacts/contacts-list";
 import { PeopleListShell } from "@/components/contacts/people-list-shell";
 import { RefreshContactsButton } from "@/components/contacts/refresh-contacts-button";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 import { RenderStamp } from "@/components/layout/render-stamp";
 import { RememberBackHref } from "@/components/layout/back-link";
@@ -232,7 +233,7 @@ async function EnrichedSubtitle({
 
 /** Cheap and capped; decides whether the review entry point appears at all. */
 async function DuplicatesButton() {
-  const duplicateCount = await countDuplicates().catch(() => 0);
+  const duplicateCount = await countDuplicates().catch(reportAndContinue({ where: "page.contacts.count-duplicates" }, 0));
   if (duplicateCount <= 0) return null;
   return (
     <Link href="/contacts/duplicates" className={cn(buttonVariants({ variant: "outline" }))}>

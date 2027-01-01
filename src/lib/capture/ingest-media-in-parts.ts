@@ -21,7 +21,7 @@ type IngestOk = Extract<IngestResult, { ok: true }>;
 export async function ingestCaptureMediaInParts(input: {
   text?: string;
   files: CaptureMediaFile[];
-}): Promise<IngestResult> {
+}): Promise<IngestResult | { ok: false; error: string; ref?: null; record: string }> {
   const { batches, oversized } = planUploadBatches(
     input.files,
     (f) => base64DecodedBytes(f.base64),
@@ -29,10 +29,8 @@ export async function ingestCaptureMediaInParts(input: {
   );
   if (oversized.length) {
     const first = oversized[0];
-    return {
-      ok: false as const,
-      error: `${first.filename} is ${formatUploadSize(base64DecodedBytes(first.base64))} — one file can be at most ${formatUploadSize(CAPTURE_BASE64_REQUEST_FILE_BYTES)}`,
-    };
+    const why = `is ${formatUploadSize(base64DecodedBytes(first.base64))} — one file can be at most ${formatUploadSize(CAPTURE_BASE64_REQUEST_FILE_BYTES)}`;
+    return { ok: false, error: `${first.filename} ${why}`, record: `That file ${why}` };
   }
   if (batches.length <= 1) return ingestCaptureMedia(input);
 

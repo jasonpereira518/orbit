@@ -2,6 +2,7 @@ import type { ChatAttachment } from "@/lib/chat-attachments";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { type getDb } from "@/db";
+import { GoneError } from "@/lib/report-error";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
 import { chatMessages } from "@/db/schema";
@@ -61,7 +62,7 @@ async function loadLastAssistantRow(db: Db, userId: string, threadId: string, as
       ),
     }),
   ]);
-  if (!target) throw new Error("Answer not found");
+  if (!target) throw new GoneError("Answer not found");
   if (!lastActive || lastActive.id !== target.id) throw new NotLastTurnError();
   return target;
 }
@@ -81,7 +82,7 @@ export async function discardCountAfter(
       eq(chatMessages.role, "assistant")
     ),
   });
-  if (!target) throw new Error("Answer not found");
+  if (!target) throw new GoneError("Answer not found");
   const [{ n } = { n: 0 }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(chatMessages)
@@ -103,7 +104,7 @@ export async function truncateAfter(db: Db, userId: string, threadId: string, as
       eq(chatMessages.role, "assistant")
     ),
   });
-  if (!target) throw new Error("Answer not found");
+  if (!target) throw new GoneError("Answer not found");
   await db
     .delete(chatMessages)
     .where(and(eq(chatMessages.threadId, threadId), eq(chatMessages.userId, userId), gt(chatMessages.createdAt, target.createdAt)));
@@ -141,7 +142,7 @@ export async function resolveVersionTarget(
   // still land in the same millisecond on some clocks, and `>=` would reject a perfectly good
   // pair on that tie.
   if (!userRow) {
-    throw new Error("Answer not found");
+    throw new GoneError("Answer not found");
   }
 
   let slot = assistantRow.slot;

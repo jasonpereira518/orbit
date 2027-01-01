@@ -353,6 +353,7 @@ CREATE TABLE IF NOT EXISTS interactions (
   sentiment text,
   direction text,
   own_words boolean,
+  save_key text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS reminder_lists (
@@ -394,6 +395,7 @@ CREATE TABLE IF NOT EXISTS reminders (
   item_hash text,
   calendar_event_key text,
   completed_at timestamptz,
+  save_key text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS suggested_reminders (
@@ -849,6 +851,8 @@ CREATE INDEX IF NOT EXISTS interactions_user_type_idx ON interactions(user_id, i
 CREATE INDEX IF NOT EXISTS interactions_user_contact_type_date_idx ON interactions(user_id, contact_id, interaction_type, interaction_date);
 CREATE INDEX IF NOT EXISTS interactions_user_contact_direction_idx ON interactions(user_id, contact_id, direction) WHERE interaction_type = 'linkedin_message';
 CREATE UNIQUE INDEX IF NOT EXISTS interactions_user_external_uidx ON interactions(user_id, external_id) WHERE external_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS interactions_user_save_key_uidx ON interactions(user_id, save_key) WHERE save_key IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS reminders_user_save_key_uidx ON reminders(user_id, save_key) WHERE save_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS reminders_user_status_idx ON reminders(user_id, status);
 CREATE INDEX IF NOT EXISTS reminders_due_idx ON reminders(user_id, due_date);
 CREATE INDEX IF NOT EXISTS reminders_list_idx ON reminders(user_id, list_id);
@@ -1470,6 +1474,25 @@ CREATE TABLE IF NOT EXISTS error_events (
 CREATE INDEX IF NOT EXISTS error_events_created_idx ON error_events(created_at);
 CREATE INDEX IF NOT EXISTS error_events_source_created_idx ON error_events(source, created_at);
 CREATE INDEX IF NOT EXISTS error_events_user_created_idx ON error_events(user_id, created_at);
+CREATE TABLE IF NOT EXISTS user_errors (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id text NOT NULL DEFAULT '',
+  day date NOT NULL,
+  problem text NOT NULL,
+  place text NOT NULL,
+  page text,
+  words text,
+  cause text NOT NULL,
+  fixable boolean NOT NULL DEFAULT false,
+  seen boolean NOT NULL DEFAULT false,
+  count integer NOT NULL DEFAULT 1,
+  codes text[] NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS user_errors_day_uidx ON user_errors(user_id, day, problem);
+CREATE INDEX IF NOT EXISTS user_errors_created_idx ON user_errors(created_at);
+CREATE INDEX IF NOT EXISTS user_errors_last_idx ON user_errors(last_at);
 CREATE TABLE IF NOT EXISTS feedback (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id text NOT NULL,
@@ -3323,7 +3346,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-export const SCHEMA_VERSION = 265;
+// 269 = saved errors (error experience plan, step 2): user_errors (the real cause behind an error
+// someone was shown, a row per problem, person and day), and interactions.save_key and
+// reminders.save_key, each unique per person (the same form saved twice).
+export const SCHEMA_VERSION = 269;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -5026,6 +5052,9 @@ async function migratePglite(client: PGlite): Promise<SchemaFailure[]> {
   await ensureColumn(client, "relationship_digests", "needs", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "relationship_digests", "offers", "jsonb NOT NULL DEFAULT '[]'::jsonb");
   await ensureColumn(client, "recommendations", "dossier_hash", "text");
+  // Recognising the same form saved twice (user_errors is in the DDL above).
+  await ensureColumn(client, "interactions", "save_key", "text");
+  await ensureColumn(client, "reminders", "save_key", "text");
 
   // Schema v17 note-processing provenance columns (interactions/reminders note_batch_id
   // and friends), and admin console v2's own indexes, are covered by the shared `alters`
@@ -6105,6 +6134,9 @@ const alters = [
   `UPDATE contacts SET profile_image_due_at = profile_image_checked_at + interval '14 days' WHERE profile_image_due_at IS NULL AND profile_image_checked_at IS NOT NULL AND (profile_image_url IS NULL OR btrim(profile_image_url) = '' OR profile_image_url LIKE 'orbit:no-photo:%' OR profile_image_url LIKE '%static.licdn.com/aero%')`,
   `UPDATE linkedin_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
   `UPDATE email_avatars SET next_check_at = resolved_at + CASE WHEN image_url IS NULL THEN interval '14 days' ELSE interval '180 days' END WHERE next_check_at IS NULL AND blocked_at IS NULL`,
+  // Recognising the same form saved twice (user_errors is in the DDL template).
+  `ALTER TABLE interactions ADD COLUMN IF NOT EXISTS save_key text`,
+  `ALTER TABLE reminders ADD COLUMN IF NOT EXISTS save_key text`,
 ];
 
 /**

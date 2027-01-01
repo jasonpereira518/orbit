@@ -20,6 +20,7 @@ import { SEND_SUBJECT_MAX, TOO_LONG_TO_SEND, checkContent } from "@/lib/chat-sen
 import { stashSendResume } from "@/lib/chat-send-resume";
 import type { MailboxId } from "@/lib/email/sender";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { DraftLinkWarning } from "@/components/follow-up/draft-link-warning";
 
@@ -193,7 +194,9 @@ function SendPanel({
       }
       setProblem(res.message);
     } catch (err) {
-      setProblem(friendlyError(err, "Couldn’t send that — nothing was sent. Try again?"));
+      const words = friendlyError(err, "Couldn’t send that — nothing was sent. Try again?");
+      setProblem(words);
+      plainErrorRead({ error: words });
     } finally {
       setBusy(false);
     }

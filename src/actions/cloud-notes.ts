@@ -22,7 +22,7 @@ import {
   type CloudProvider,
 } from "@/lib/cloud-files";
 import { cloudReadError, extractCloudFiles, startCaptureRuns, type CloudExtractResult } from "@/lib/cloud-notes/extract";
-import { OPEN_RESCAN_MS, scanCloudNotesForUser, scanStaleCloudNotesForUser } from "@/lib/cloud-notes/scan";
+import { OPEN_RESCAN_MS, scanCloudNotesForUser, scanErrorWords, scanStaleCloudNotesForUser } from "@/lib/cloud-notes/scan";
 import { grantCoversCloudNotes } from "@/lib/cloud-notes/sources";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { asActionResult, UserFacingError, type ActionResult } from "@/lib/errors";
@@ -126,7 +126,7 @@ export async function getCloudNotesState(): Promise<CloudNotesState> {
       connected: Boolean(conn),
       granted: Boolean(conn && conn.status === "active" && grantCoversCloudNotes(provider, conn.scopes)),
       lastScanAt: source?.lastScanAt?.toISOString() ?? null,
-      lastError: source?.lastError ?? null,
+      lastError: scanErrorWords(source?.lastError),
     };
   };
   return {
@@ -175,7 +175,7 @@ export async function listCloudNoteFiles(rawInput: {
       files: page.files.map((f) => ({ ...f, status: byId.get(f.id)?.status ?? null, reason: byId.get(f.id)?.reason ?? null })),
       next: page.next,
     };
-  });
+  }, "cloud-notes.list", userId);
 }
 
 const MAX_THUMBS = 30;
@@ -244,7 +244,7 @@ export async function previewCloudNote(rawInput: {
     } catch (err) {
       throw cloudReadError(err, provider);
     }
-  });
+  }, "cloud-notes.preview", userId);
 }
 
 /**
@@ -279,12 +279,16 @@ export async function extractCloudNotes(rawInput: {
     if (await isDemoWorkspace(userId)) throw new UserFacingError("Drives aren’t connected in the demo workspace");
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
 
-    const result = await extractCloudFiles(userId, { provider, files, batchGroupId: input.batchGroupId });
+    const result = await extractCloudFiles(
+      userId,
+      { provider, files, batchGroupId: input.batchGroupId },
+      { where: "action.cloud-notes.extract" },
+    );
     const jobIds = result.queued.map((q) => q.jobId);
     if (jobIds.length) after(() => startCaptureRuns(jobIds));
     revalidatePath("/capture");
     return result;
-  });
+  }, "cloud-notes.extract", userId);
 }
 
 /** Scan this person's drives now instead of waiting for the next pass. */

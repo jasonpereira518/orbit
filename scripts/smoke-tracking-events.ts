@@ -5,6 +5,8 @@
  *     and never writes onto a soft navigation's row (a soft nav has no LCP);
  *   - the `event` beacon kind admits only `CLIENT_EVENTS`, schema-checked, and dedupes a
  *     retried beacon;
+ *   - the `read` kind says which error a person read, whether or not analytics is on. What it
+ *     does to the row is in smoke-user-errors.ts;
  *   - last touch: the proxy overwrites `orbit_attr_last` on every channel-bearing landing and
  *     leaves `orbit_attr` alone; signup writes both, once;
  *   - Resend engagement: delivered / opened / clicked land on the matching outreach send,
@@ -17,19 +19,171 @@ import "./smoke/_env";
 import { run } from "./smoke/_env";
 
 import { createHmac, randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { createRequire } from "node:module";
+import { eq, like, sql } from "drizzle-orm";
 import { NextRequest, type NextFetchEvent, type NextResponse } from "next/server";
 import { getDb } from "../src/db";
-import { outreachCampaigns, outreachMessages, outreachProspects, pageViews, productEvents, userSettings } from "../src/db/schema";
+import { outreachCampaigns, outreachMessages, outreachProspects, pageViews, productEvents, userErrors, userSettings } from "../src/db/schema";
+import { sleep } from "../src/lib/async";
 import { MAX_VITAL_MS, recordVitals } from "../src/lib/page-views";
 import { ATTRIBUTION_COOKIE, LAST_TOUCH_COOKIE, parseAttribution, parseLastTouch } from "../src/lib/attribution-parse";
 import { recordFirstTouch } from "../src/lib/attribution";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { errorKindOf } from "../src/lib/client-events";
 import { resetSearchSampling, SEARCH_SAMPLE_MS, trackSearchPerformed } from "../src/lib/search-events";
+import { saveUserError } from "../src/lib/user-errors/save";
 import { checker } from "./smoke/check";
 
 const WAITLIST = "join.orbit-tracking-smoke.example";
+
+/** What Clerk says of whoever sent a beacon: their session, and the token of one that has expired. */
+let session: { userId: string | null; actor?: { sub: string } } = { userId: null };
+let expired: { sub: string; act?: { sub: string } } | null = null;
+{
+  const nodeRequire = createRequire(__filename);
+  const path = nodeRequire.resolve("@clerk/nextjs/server");
+  const real = nodeRequire("@clerk/nextjs/server") as Record<string, unknown>;
+  const Module = nodeRequire("node:module") as new (id: string) => object;
+  const verifyToken = async () => {
+    if (!expired) throw new Error("no such session");
+    return expired;
+  };
+  (nodeRequire.cache as Record<string, unknown>)[path] = Object.assign(new Module(path), {
+    filename: path,
+    loaded: true,
+    exports: { ...real, auth: async () => session, verifyToken },
+  });
+}
+
+type Beacon = (body: Record<string, unknown>, headers?: Record<string, string>) => Promise<Response>;
+
+/** The `read` kind: what the route lets through, and what it makes of it. */
+async function whichErrorWasRead(t: ReturnType<typeof checker>, db: Awaited<ReturnType<typeof getDb>>, send: Beacon) {
+  console.log("\nwhich error a person read");
+  delete process.env.ANALYTICS_SALT;
+  const PLACE = "smoke-tracking.read";
+  const reader = `user_smokeRead${Date.now()}`;
+  await ensureUserSettings(reader);
+  const CONTACT = "/contacts/5b0c7f0e-3f52-4a55-9d0c-0a4a3f0f9d11";
+  const saveOne = (code: string, userId: string | null = reader) =>
+    saveUserError({ err: new Error(`Google Calendar ${code}`), code, place: PLACE, userId, words: null, fixable: false });
+  const rowOf = async (code: string) =>
+    (await db.select().from(userErrors).where(eq(userErrors.place, PLACE))).filter((r) => r.codes.includes(code));
+  const report = (code: unknown, over: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
+    send({ kind: "read", id: randomUUID(), code, words: "This page didn’t load", path: CONTACT, ...over }, headers);
+  const readBy = async (code: string) => {
+    for (let i = 0; i < 160; i++) {
+      const rows = await rowOf(code);
+      if (rows.some((r) => r.seen)) return rows;
+      await sleep(25);
+    }
+    return [];
+  };
+  /** Looks are answered first and made after, in turn: once this one is there, so are those before it. */
+  let markers = "";
+  const allLookedAt = async () => {
+    // Longer each time: a number would make it the same problem again.
+    const code = `marker${(markers += "x")}`;
+    const was = session;
+    session = { userId: reader };
+    await saveOne(code);
+    await report(code);
+    await readBy(code);
+    session = was;
+  };
+
+  session = { userId: reader };
+  await saveOne("live");
+  const answered = await report("live", { path: `${CONTACT}?q=Ada#notes` });
+  let [seen] = await readBy("live");
+  t.check("it answers 204, and marks the error with analytics off", answered.status === 204 && seen?.userId === reader, JSON.stringify(seen));
+  t.check("…with the page as a pattern, never the address", seen?.page === "/contacts/[id]" && !JSON.stringify(seen).includes("5b0c7f0e") && !JSON.stringify(seen).includes("Ada"), JSON.stringify(seen));
+  t.check("…and with the words", seen?.words === "This page didn’t load", seen?.words ?? "");
+  process.env.ANALYTICS_SALT = "smoke-salt-at-least-16-chars";
+  await saveOne("counted");
+  await report("counted", { path: "/somewhere/made/up" });
+  [seen] = await readBy("counted");
+  t.check("so it does with analytics on; a page Orbit doesn’t have is one word", seen?.page === "/unknown", JSON.stringify(seen));
+  delete process.env.ANALYTICS_SALT;
+
+  const early = Date.now();
+  await report("early");
+  const answeredIn = Date.now() - early;
+  await sleep(300);
+  await saveOne("early");
+  [seen] = await readBy("early");
+  t.check("one that comes before the save is found on the second look, two seconds later", Boolean(seen) && Date.now() - early >= 2_000, `${Date.now() - early} ms`);
+  t.check("…and nobody waited for it", answeredIn < 1_000, `${answeredIn} ms`);
+
+  const warn = console.warn;
+  const refused: string[] = [];
+  console.warn = (line: unknown) => void refused.push(String(line));
+  await db.execute(sql`ALTER TABLE user_errors RENAME TO user_errors_away`);
+  try {
+    await report("refused");
+    await sleep(2_500);
+  } finally {
+    console.warn = warn;
+    await db.execute(sql`ALTER TABLE user_errors_away RENAME TO user_errors`);
+  }
+  t.check("a database that refuses the first look isn't asked for a second", refused.length === 1 && refused[0].includes("not marked as read"), JSON.stringify(refused));
+
+  await saveOne("nobodys", null);
+  await report("nobodys");
+  [seen] = await readBy("nobodys");
+  t.check("nobody's becomes the reader's", seen?.userId === reader && (await rowOf("nobodys")).length === 1, JSON.stringify(seen));
+  session = { userId: null };
+  await saveOne("signed-out", null);
+  await report("signed-out");
+  [seen] = await readBy("signed-out");
+  t.check("read signed out it stays nobody's, and is marked", seen?.userId === "" && seen.page === "/contacts/[id]", JSON.stringify(seen));
+
+  process.env.CLERK_SECRET_KEY = "sk_test_smoke_not_real";
+  expired = { sub: reader };
+  const cookie = { cookie: "__session=stale" };
+  await saveOne("stale");
+  await report("stale", {}, cookie);
+  t.check("a page with no live session knows who is reading by the last one", (await readBy("stale"))[0]?.userId === reader);
+  await saveOne("acted");
+  await saveOne("acted-nobodys", null);
+  expired = { sub: reader, act: { sub: "user_admin" } };
+  await report("acted", {}, cookie);
+  session = { userId: reader, actor: { sub: "user_admin" } };
+  await report("acted");
+  await report("acted-nobodys");
+  await allLookedAt();
+  const acted = [...(await rowOf("acted")), ...(await rowOf("acted-nobodys"))];
+  t.check("someone else signed in as them reads nothing for them", acted.length === 2 && acted.every((r) => !r.seen) && acted[1].userId === "", JSON.stringify(acted));
+  delete process.env.CLERK_SECRET_KEY;
+  expired = null;
+
+  session = { userId: reader };
+  await saveOne("kept");
+  const notCodes = ["not a code", "k".repeat(65)];
+  for (const code of notCodes) await saveOne(code);
+  for (const code of [undefined, null, 7, "", ["kept"], { code: "kept" }, "kept\0", ...notCodes]) await report(code);
+  for (const words of [undefined, null, 7, ["This page didn’t load"], "x".repeat(2_001)]) await report("kept", { words });
+  for (const path of [undefined, null, 7, "", "contacts", "https://orbit.example/contacts", `/${"x".repeat(2_000)}`]) await report("kept", { path });
+  await report("kept", { id: "not-a-uuid" });
+  await report("kept", {}, { origin: "https://elsewhere.example" });
+  await report("kept", {}, { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" });
+  process.env.VERCEL_ENV = "preview";
+  await report("kept");
+  delete process.env.VERCEL_ENV;
+  for (let i = 0; i < 240; i++) await send({ kind: "dwell", id: "not-a-uuid" }, { "x-forwarded-for": "203.0.113.77" });
+  await report("kept", {}, { "x-forwarded-for": "203.0.113.77" });
+  await allLookedAt();
+  const [kept] = await rowOf("kept");
+  t.check("nothing for a wrong shape, another site, a bot, a preview, or past the limit", kept?.seen === false && kept.page === null && kept.words === null, JSON.stringify(kept));
+  const odd = [...(await rowOf(notCodes[0])), ...(await rowOf(notCodes[1]))];
+  t.check("nor for something that isn't a code, even if a row has it", odd.length === 2 && odd.every((r) => !r.seen), JSON.stringify(odd));
+  await report("kept");
+  t.check("…and the same report without any of that is taken", (await readBy("kept")).length === 1);
+  await db.delete(userErrors).where(like(userErrors.place, `${PLACE}%`));
+  await db.delete(userSettings).where(eq(userSettings.userId, reader));
+  session = { userId: null };
+  process.env.ANALYTICS_SALT = "smoke-salt-at-least-16-chars";
+}
 
 run(async () => {
   const t = checker();
@@ -83,7 +237,7 @@ run(async () => {
   console.log("\nclient event kind");
   process.env.ANALYTICS_SALT = "smoke-salt-at-least-16-chars";
   const { POST: beacon } = await import("../src/app/api/p/v/route");
-  const send = (body: Record<string, unknown>) =>
+  const send = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
     beacon(
       new Request("https://orbit.example/api/p/v", {
         method: "POST",
@@ -92,6 +246,7 @@ run(async () => {
           host: "orbit.example",
           "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
           "x-forwarded-for": "203.0.113.9",
+          ...headers,
         },
         body: JSON.stringify(body),
       })
@@ -122,6 +277,8 @@ run(async () => {
   await send({ kind: "event", id: randomUUID(), name: "notification_clicked", props: { kind: "due", extra: "smuggled" } });
   const clicked = await db.select().from(productEvents).where(eq(productEvents.name, "notification_clicked"));
   t.check("an unknown property is stripped, never stored", clicked.length === beforeBad + 1 && clicked.every((e) => !JSON.stringify(e.properties).includes("smuggled")));
+
+  await whichErrorWasRead(t, db, send);
 
   t.check("error kinds are coarse and never the message", errorKindOf(Object.assign(new Error("Loading chunk 42 failed"), { name: "ChunkLoadError" })) === "chunk_load" && errorKindOf(Object.assign(new Error("x"), { digest: "123" })) === "server" && errorKindOf(new Error("x")) === "render" && errorKindOf(new Error("x"), true) === "network" && errorKindOf("thrown string") === "unknown");
 

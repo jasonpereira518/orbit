@@ -74,10 +74,11 @@ import {
   type OutreachSearchSource,
   type SequenceStep,
 } from "@/lib/outreach-types";
-import { asActionResult, classifyAiError, UserFacingError } from "@/lib/errors";
+import { asActionResult, classifyAiError, friendlyError, UserFacingError } from "@/lib/errors";
 import { logMessageOutcomeForUser, updateOutreachDraftForUser } from "@/lib/outreach-writes";
 import { TOAST_COPY } from "@/lib/toast-copy";
-import { actionFailure } from "@/lib/action-failure";
+import { actionFailure, currentUserId } from "@/lib/action-failure";
+import { GoneError, firstFault, markDatabaseOutage, reportAndContinue, reportError, reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
 import { deferEditLearning, deferStyleProfileBuild } from "@/lib/style-profile-defer";
 import { recordDraftEdit } from "@/lib/draft-edits";
 import {
@@ -118,7 +119,7 @@ async function requireCampaign(userId: string, campaignId: string) {
       eq(outreachCampaigns.userId, userId)
     ),
   });
-  if (!campaign) throw new Error("Campaign not found");
+  if (!campaign) throw new GoneError("Campaign not found");
   return campaign;
 }
 
@@ -266,7 +267,7 @@ export async function getCampaign(campaignId: string) {
       },
     },
   });
-  if (!campaign) throw new Error("Campaign not found");
+  if (!campaign) throw new GoneError("Campaign not found");
 
   // Load warm paths for all organizations in this campaign
   const orgKeys = [
@@ -591,6 +592,7 @@ async function searchProspectsCore(campaignId: string, _page = 1) {
       total: 0,
       source,
       message: bdResult.message ?? "No matching people found.",
+      ref: bdResult.ref,
     };
   }
 
@@ -1389,6 +1391,7 @@ export async function generateDueFollowUps(campaignId: string) {
   // Bounded: this runs inside one server action, each draft up to a model deadline long. What
   // is not reached stays due and is picked up by the next call.
   const startedAt = Date.now();
+  const failures: unknown[] = [];
   for (const message of toGenerate.slice(0, DUE_FOLLOWUPS_PER_CALL)) {
     if (Date.now() - startedAt > DUE_FOLLOWUPS_BUDGET_MS) break;
     const steps = (campaign.sequenceSteps ?? []) as SequenceStep[];
@@ -1434,6 +1437,7 @@ export async function generateDueFollowUps(campaignId: string) {
         if (generated === 0) throw err;
         break;
       }
+      failures.push(err);
       continue;
     }
 
@@ -1452,6 +1456,18 @@ export async function generateDueFollowUps(campaignId: string) {
     generated += 1;
   }
 
+  const fault = firstFault(failures);
+  if (fault) {
+    reportError(fault, {
+      where: "action.outreach.follow-ups",
+      level: "warning",
+      userId,
+      extra: { campaignId, generated },
+      // With some written, nobody read of a failure.
+      words: generated ? undefined : "No follow-ups are due",
+      seen: !generated || undefined,
+    });
+  }
   revalidatePath(`/outreach/${campaignId}`);
   return { generated };
 }
@@ -1461,7 +1477,7 @@ export async function generateDueFollowUps(campaignId: string) {
  * sample prospect" is exactly the sentence the person needs to read.
  */
 export async function sendOutreachMessageAction(messageId: string) {
-  return asActionResult(() => sendOutreachMessageNow(messageId));
+  return asActionResult(() => sendOutreachMessageNow(messageId), "outreach.send", await currentUserId());
 }
 
 /**
@@ -1510,7 +1526,7 @@ async function sendOutreachMessageNow(messageId: string) {
   });
 
   if (!message || message.prospect.campaign.userId !== userId) {
-    throw new Error("Message not found");
+    throw new GoneError("Message not found");
   }
 
   // Before anything else, and outside the try below: a refusal is not a failed send, so
@@ -1663,6 +1679,23 @@ export async function previewBulkSendQuality(rawInput: {
   );
 }
 
+/** What one message of a bulk send says of its failure. The report is `bulkSendFailure`'s. */
+const sendFailureWords = (err: unknown) => friendlyError(markDatabaseOutage(err), TOAST_COPY.sendFailed);
+
+/**
+ * The code of what stopped a bulk send, or null when only refusals of Orbit's own did. One for all
+ * of its messages: what stops one stops the next, and an error's row keeps only the newest codes.
+ * A fault goes first: a number that replied STOP has a code too, and only one of them is reported.
+ */
+async function bulkSendFailure(failures: unknown[], where: string, campaignId: string): Promise<string | null> {
+  const fault = firstFault(failures.filter((err) => !theirRefusal(err, sendFailureWords(err))));
+  for (const err of fault ? [fault] : failures) {
+    const { ref } = await actionFailure(err, TOAST_COPY.sendFailed, where, { campaignId, failed: failures.length });
+    if (ref) return ref;
+  }
+  return null;
+}
+
 export async function bulkSendOutreach(rawInput: {
   campaignId: string;
   messageIds: string[];
@@ -1705,18 +1738,16 @@ export async function bulkSendOutreach(rawInput: {
       .map((m) => m.id)
   );
   const ids = input.messageIds.filter((id) => inCampaign.has(id)).slice(0, BULK_SEND_LIMIT);
-  const results: Array<{ messageId: string; ok: boolean; error?: string; ref?: string | null }> = [];
+  const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const failures: unknown[] = [];
 
   for (const messageId of ids) {
     try {
       await sendOutreachMessageNow(messageId);
       results.push({ messageId, ok: true });
     } catch (err) {
-      results.push({
-        messageId,
-        ok: false,
-        ...(await actionFailure(err, TOAST_COPY.sendFailed, "outreach.bulk-send", { messageId })),
-      });
+      failures.push(err);
+      results.push({ messageId, ok: false, error: sendFailureWords(err) });
     }
   }
 
@@ -1725,7 +1756,8 @@ export async function bulkSendOutreach(rawInput: {
   return {
     status: "sent" as const,
     sent: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
+    failed: failures.length,
+    ref: await bulkSendFailure(failures, "outreach.bulk-send", input.campaignId),
     results,
     quality,
   };
@@ -1951,8 +1983,9 @@ export async function triggerCampaignBackgroundSearchAction(
   const runTask = async () => {
     try {
       await runCampaignDeepSearch(userId, campaignId, options);
-    } catch {
-      // Errors are persisted to campaign.backgroundJob
+    } catch (err) {
+      // The campaign says it didn't finish (`backgroundJob`), and not why.
+      reportUnlessQuiet(err, { where: "job.outreach.deep-search", userId, extra: { campaignId } });
     }
   };
 
@@ -2034,8 +2067,8 @@ export async function getOutreachSendQuotaAction() {
   const userId = await requireOutreachUser();
   const [quota, gmailIdent, outlookIdent] = await Promise.all([
     get5HourSendQuota(userId),
-    gmailProvider.identity(userId).catch(() => null),
-    outlookProvider.identity(userId).catch(() => null),
+    gmailProvider.identity(userId).catch(reportAndContinue({ where: "action.outreach.gmail-identity", userId }, null)),
+    outlookProvider.identity(userId).catch(reportAndContinue({ where: "action.outreach.outlook-identity", userId }, null)),
   ]);
 
   return {
@@ -2110,8 +2143,9 @@ export async function addBrightDataCandidatesToCampaignAction(rawInput: {
         campaignId: input.campaignId,
         prospectIds,
       });
-    } catch {
-      // non-blocking
+    } catch (err) {
+      // The people are added either way, and each draft can be written by hand.
+      reportUnlessQuiet(err, { where: "action.outreach.add-candidates-drafts", userId });
     }
   }
 
@@ -2150,6 +2184,7 @@ export async function bulkSendMailMergeAction(rawInput: {
 
   const messages = await campaignMessages(input.campaignId, messageIdsToSend);
   const results: Array<{ messageId: string; ok: boolean; error?: string }> = [];
+  const failures: unknown[] = [];
 
   for (const message of messages) {
     try {
@@ -2216,11 +2251,8 @@ export async function bulkSendMailMergeAction(rawInput: {
 
       results.push({ messageId: message.id, ok: true });
     } catch (err) {
-      results.push({
-        messageId: message.id,
-        ok: false,
-        error: err instanceof Error ? err.message : "Send failed",
-      });
+      failures.push(err);
+      results.push({ messageId: message.id, ok: false, error: sendFailureWords(err) });
     }
   }
 
@@ -2231,7 +2263,8 @@ export async function bulkSendMailMergeAction(rawInput: {
 
   return {
     sent: results.filter((r) => r.ok).length,
-    failed: results.filter((r) => !r.ok).length,
+    failed: failures.length,
+    ref: await bulkSendFailure(failures, "outreach.mail-merge", input.campaignId),
     results,
     quota: updatedQuota,
   };

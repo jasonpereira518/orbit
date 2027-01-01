@@ -10,6 +10,8 @@ import { parsePushSubscription, removePushSubscription, savePushSubscription } f
 import { after } from "next/server";
 import { z } from "zod";
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
+import { reportAndContinue } from "@/lib/report-error";
 import {
   confirmCalendarInviteSchema,
   pushSubscriptionSchema,
@@ -21,7 +23,6 @@ import { addInboxPersonForUser, dismissInboxPersonForUser } from "@/lib/email-in
 import { reconcileEmailChunkContacts } from "@/lib/email-intel/search-index";
 import { AI_ACCESS_COPY } from "@/lib/ai-access-copy";
 import type { CalendarProvider } from "@/lib/calendar-write";
-import { friendlyError } from "@/lib/errors";
 import { requireUserForReleasedSurface } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket, isRateLimitedError } from "@/lib/rate-limit";
 import { revalidatePathIfRequestScoped, revalidateReminderPaths } from "@/lib/reminder-paths";
@@ -82,7 +83,7 @@ export async function fetchRadar(): Promise<{ page: RadarPageData; networkStats:
   const { getNetworkStats } = await import("@/lib/network-stats");
   const [page, networkStats] = await Promise.all([
     loadRadarPage(userId),
-    getNetworkStats(userId).catch(() => null),
+    getNetworkStats(userId).catch(reportAndContinue({ where: "action.radar.network-stats", userId }, null)),
   ]);
   const shown = page.recommendations.map((r) => r.id);
   const shownFinds = page.opportunities.map((o) => o.id);
@@ -114,7 +115,7 @@ export async function fetchRadarBriefing(): Promise<RadarBriefing> {
 }
 
 /** `busy`: a run is already under way, so the page shows its progress instead of an error. */
-export type RadarActionResult = { ok: true; message?: string } | { ok: false; message: string; busy?: true };
+export type RadarActionResult = { ok: true; message?: string } | { ok: false; message: string; ref?: string | null; busy?: true };
 
 /** A request whose arguments failed their schema (`parseInput`), in this file's result shape. */
 const refused = (message: string): RadarActionResult => ({ ok: false, message });
@@ -207,7 +208,8 @@ export async function saveRadarOpportunity(id: string): Promise<RadarActionResul
     revalidateRadar();
     return { ok: true, message: result.message, href: result.href };
   } catch (err) {
-    return { ok: false, message: friendlyError(err, "Couldn’t save that just now — try again?") };
+    const { error, ref } = await actionFailure(err, "Couldn’t save that just now — try again?", "radar.save-opportunity");
+    return { ok: false, message: error, ref };
   }
 }
 
@@ -232,9 +234,10 @@ export async function refreshRadarNow(): Promise<RadarActionResult> {
   if (!(await claimRadarLease(userId))) {
     return { ok: false, message: "Radar is already updating", busy: true };
   }
-  const stats = await runRadarForUser(userId, { trigger: "manual", ai: true, budgetMs: 20_000 });
+  const words = "Couldn’t update Radar just now — try again in a minute";
+  const stats = await runRadarForUser(userId, { trigger: "manual", ai: true, budgetMs: 20_000, words });
   revalidateRadar();
-  if (!stats.ok) return { ok: false, message: "Couldn’t update Radar just now — try again in a minute" };
+  if (!stats.ok) return { ok: false, message: words, ref: stats.ref };
   return {
     ok: true,
     message: stats.recommendations === 0 ? "Nothing needs you right now" : "Radar is up to date",
@@ -250,7 +253,7 @@ export async function explainRecommendationAction(id: string): Promise<RadarActi
   }
   if (result.reason === "no_key") return { ok: false, message: AI_ACCESS_COPY.key_required };
   if (result.reason === "not_found") return { ok: false, message: "That card has already changed — refresh to see the latest" };
-  return { ok: false, message: result.message ?? friendlyError(null, "Couldn’t write that just now — try again?") };
+  return { ok: false, message: result.message ?? "Couldn’t write that just now — try again?", ref: result.ref };
 }
 
 /** Undo one autopilot action: the follow-up it set goes, and so does the card. */
@@ -379,7 +382,7 @@ export async function setRadarDailyEnabled(enabled: boolean): Promise<RadarActio
 
 export type RadarV2Result<T = undefined> =
   | ({ ok: true; message?: string } & (T extends object ? T : Record<never, never>))
-  | { ok: false; error: string };
+  | { ok: false; error: string; ref?: string | null };
 
 /** Save live steering preferences (focus topics, target orgs, cadence mode, play filter) and trigger a fast reactive pass. */
 /**
@@ -408,7 +411,7 @@ export async function saveRadarSteering(
     revalidateRadar();
     return { ok: true, steering, message: "Radar focus updated" };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t update Radar focus — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t update Radar focus — try again?", "radar.save-steering")) };
   }
 }
 
@@ -423,11 +426,17 @@ export async function scanRadarOpportunitiesNow(): Promise<RadarV2Result> {
   }
   const state = await loadRadarState(userId);
   if (!state || state.paused) return { ok: false, error: "Turn on Radar first" };
-  const webStats = await runRadarWebForUser(userId, { force: true }).catch(() => null);
+  const web = await runRadarWebForUser(userId, { force: true }).then(
+    (stats) => ({ ok: true as const, written: stats.written }),
+    async (err: unknown) => ({
+      ok: false as const,
+      ...(await actionFailure(err, "Couldn’t scan opportunities right now — try again soon", "radar.scan-opportunities")),
+    })
+  );
   await triggerReactiveRadarRefresh(userId, { ai: true, budgetMs: 25_000 }).catch(() => false);
   revalidateRadar();
-  if (!webStats) return { ok: false, error: "Couldn’t scan opportunities right now — try again soon" };
-  const found = webStats.written;
+  if (!web.ok) return web;
+  const found = web.written;
   return {
     ok: true,
     message: found > 0 ? `Found ${found} fresh ${found === 1 ? "opportunity" : "opportunities"}` : "Scan complete — Radar is up to date",
@@ -474,6 +483,6 @@ export async function trackRadarOpportunity(input: {
     revalidateRadar();
     return { ok: true, contactId: res.contactId, message: res.message, href: res.href };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t track that opportunity — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t track that opportunity — try again?", "radar.track-opportunity")) };
   }
 }

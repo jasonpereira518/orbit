@@ -8,6 +8,7 @@ import {
   __clearEmbeddingCacheForTests,
   __setNowForTests,
 } from "../src/lib/embedding-cache";
+import { MISSING_AI_API_KEY_MESSAGE } from "../src/lib/errors";
 
 function check(label: string, condition: boolean, detail?: string) {
   if (!condition) throw new Error(`${label} failed${detail ? `: ${detail}` : ""}`);
@@ -87,6 +88,34 @@ async function main() {
   await new Promise((r) => setTimeout(r, 200));
   const late = await getQueryEmbedding("u1", "slow query", slow, scopeStub, { softTimeoutMs: 20 });
   check("its late answer was cached for the next ask", slowCalls === 1 && late[0] === 0.5, String(slowCalls));
+
+  // What each failure leaves in the log. Whoever asked falls back to a search by words.
+  const warnings = async (embed: () => Promise<number[]>, softTimeoutMs?: number) => {
+    const real = console.warn;
+    const lines: string[] = [];
+    console.warn = (line: unknown) => void lines.push(String(line));
+    __clearEmbeddingCacheForTests();
+    try {
+      const failed = await getQueryEmbedding("u1", "who knows my secret", embed, scopeStub, { softTimeoutMs }).then(() => "", String);
+      await new Promise((r) => setTimeout(r, 100));
+      check("the question still fails", failed !== "");
+    } finally {
+      console.warn = real;
+    }
+    return lines;
+  };
+  const failing = (message: string, status?: number) => async () => {
+    throw Object.assign(new Error(message), { status });
+  };
+  const slowly = async () => {
+    await new Promise((r) => setTimeout(r, 60));
+    return [1];
+  };
+  check("too slow is no fault", (await warnings(slowly, 20)).length === 0);
+  check("nor is having no key", (await warnings(failing(MISSING_AI_API_KEY_MESSAGE))).length === 0);
+  check("nor is a key the provider refused", (await warnings(failing("Incorrect API key provided", 401))).length === 0);
+  const broke = await warnings(failing("Internal error", 500), 1_000);
+  check("a provider that breaks is one warning, without the question", broke.length === 1 && broke[0]!.includes("[orbit:search.query-embedding]") && !broke[0]!.includes("secret"), broke.join("\n"));
 }
 
 main()

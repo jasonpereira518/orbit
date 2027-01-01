@@ -104,6 +104,7 @@ import { actionFailure, type ActionFailure } from "@/lib/action-failure";
 import { lastCompletedImportAt } from "@/lib/import-history";
 import { LINKEDIN_UPLOAD_IMPORT_TYPES } from "@/lib/import-adapters/linkedin-import-types";
 import { UserFacingError } from "@/lib/errors";
+import { GoneError } from "@/lib/report-error";
 import { avatarRouteUrl } from "@/lib/contact-avatar-url";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { demoAddressBookPreview, recordDemoContactsImport } from "@/lib/demo-workspace-actions";
@@ -764,7 +765,7 @@ export async function getImportJobStatus(
 ): Promise<ImportJobStatus> {
   const userId = await requireUserId();
   const status = await readImportJobStatus(userId, importId);
-  if (!status) throw new Error("Import session not found");
+  if (!status) throw new GoneError("Import session not found");
   return status;
 }
 

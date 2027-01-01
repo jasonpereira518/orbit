@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
+import { AdminDetails } from "@/components/ui/admin-details";
 import { buttonVariants } from "@/components/ui/button";
 import { ExpandableMessage } from "@/components/ui/expandable-message";
 import { ExpandableText } from "@/components/ui/expandable-text";
-import { createErrorCard, type ErrorCard, type Problem } from "@/lib/error-card";
+import { sendErrorRead } from "@/lib/client-events";
+import { allWords, createErrorCard, type ErrorCard, type Problem } from "@/lib/error-card";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { cn } from "@/lib/utils";
 
@@ -57,18 +59,27 @@ const LAYOUTS: Record<ErrorCardLayout, { card: string; words: string; action: st
 export function ErrorCardBody({
   card,
   layout = "row",
+  role,
   signedIn = false,
+  admin,
   onLayoutChange,
   onClose,
+  onDetails,
 }: {
   card: ErrorCard;
   layout?: ErrorCardLayout;
+  /** Of the card without its Details, which are never read out with it. */
+  role?: "alert";
   /** Tell Jason works for anyone signed in, but this can only see that inside the app. */
   signedIn?: boolean;
+  /** Details are for an admin, but this too can only see that inside the app. */
+  admin?: boolean;
   /** Called when the card grows or shrinks by itself, for a pop-up that is measured once. */
   onLayoutChange?: () => void;
   /** Called once the person has pressed something that leaves the card with nothing to say. */
   onClose?: () => void;
+  /** `onToggle` of the Details. Always the same function, as it is called again for a new one. */
+  onDetails?: (open: boolean) => void;
 }) {
   const view = useSyncExternalStore(card.subscribe, card.view, card.view);
   const inApp = useFeedbackAvailable();
@@ -76,6 +87,12 @@ export function ErrorCardBody({
   const button = view.button?.kind === "tell" && !canTell ? null : view.button;
   // "Jason can look into it" is only true with a button to tell him with.
   const detail = view.phase === "still" && !button ? null : view.detail;
+
+  // Read as soon as it is drawn. A second failure that brings a code of its own is another one.
+  const { ref = null, thrown = null, words, record = words } = card.problem;
+  useEffect(() => {
+    if (ref) sendErrorRead({ code: ref, words: record });
+  }, [ref, record]);
 
   // The panel can land on the page after the card does, and the button comes with it.
   const measuredWith = useRef(canTell);
@@ -110,60 +127,70 @@ export function ErrorCardBody({
   }
 
   return (
-    <div data-slot="error-card" data-phase={view.phase} className={cn("flex w-full min-w-0", look.card)}>
-      <div
-        ref={wordsRef}
-        tabIndex={sent ? -1 : undefined}
-        data-slot="error-card-words"
-        className={cn("flex min-w-0 flex-col gap-0.5 outline-none", look.words)}
-      >
-        <div className="text-sm leading-5 font-medium">
-          <ExpandableMessage key={view.title} message={view.title} onLayoutChange={onLayoutChange} />
-        </div>
-        {detail && (
-          // Keyed, so a line that was opened doesn't leave its "See less" on the next one.
-          <ExpandableText
-            key={detail}
-            text={detail}
-            lines={3}
-            className="text-[13px] leading-[19px] font-normal"
-            onLayoutChange={onLayoutChange}
-          />
-        )}
-      </div>
-      {button && (
-        // Pop-ups sit in a live region that reads out whatever changes, and "Trying…" isn't news.
-        <div aria-live="off" className={look.action}>
-          {button.kind === "fix" && button.href ? (
-            <Link href={button.href} className={cn(buttonVariants(), look.button)} onClick={onClose}>
-              {button.label}
-            </Link>
-          ) : (
-            <button
-              // Undone while the button is still on the page, so it can tell.
-              ref={(node) => () => {
-                hadFocus.current = document.activeElement === node;
-              }}
-              type="button"
-              // Not `disabled`: that would drop the focus of whoever pressed it.
-              aria-disabled={busyLabel ? true : undefined}
-              // `cn` drops the base's transparent border, which otherwise hides the outline.
-              className={cn(
-                buttonVariants({ variant: button.kind === "tell" ? "outline" : "default" }),
-                "aria-disabled:cursor-default aria-disabled:opacity-70",
-                // The usual outline all but disappears on a white card.
-                button.kind === "tell" && "border-foreground/20",
-                look.button
-              )}
-              onClick={press}
-            >
-              {busyLabel && <Loader2 className={cn("animate-spin", look.spinner)} aria-hidden />}
-              {busyLabel ?? (writeInstead ? "Write to Jason" : button.label)}
-            </button>
+    <>
+      <div role={role} data-slot="error-card" data-phase={view.phase} className={cn("flex w-full min-w-0", look.card)}>
+        <div
+          ref={wordsRef}
+          tabIndex={sent ? -1 : undefined}
+          data-slot="error-card-words"
+          className={cn("flex min-w-0 flex-col gap-0.5 outline-none", look.words)}
+        >
+          <div className="text-sm leading-5 font-medium">
+            <ExpandableMessage key={view.title} message={view.title} onLayoutChange={onLayoutChange} />
+          </div>
+          {detail && (
+            // Keyed, so a line that was opened doesn't leave its "See less" on the next one.
+            <ExpandableText
+              key={detail}
+              text={detail}
+              lines={3}
+              className="text-[13px] leading-[19px] font-normal"
+              onLayoutChange={onLayoutChange}
+            />
           )}
         </div>
-      )}
-    </div>
+        {button && (
+          // Pop-ups sit in a live region that reads out whatever changes, and "Trying…" isn't news.
+          <div aria-live="off" className={look.action}>
+            {button.kind === "fix" && button.href ? (
+              <Link href={button.href} className={cn(buttonVariants(), look.button)} onClick={onClose}>
+                {button.label}
+              </Link>
+            ) : (
+              <button
+                // Undone while the button is still on the page, so it can tell.
+                ref={(node) => () => {
+                  hadFocus.current = document.activeElement === node;
+                }}
+                type="button"
+                // Not `disabled`: that would drop the focus of whoever pressed it.
+                aria-disabled={busyLabel ? true : undefined}
+                // `cn` drops the base's transparent border, which otherwise hides the outline.
+                className={cn(
+                  buttonVariants({ variant: button.kind === "tell" ? "outline" : "default" }),
+                  "aria-disabled:cursor-default aria-disabled:opacity-70",
+                  // The usual outline all but disappears on a white card.
+                  button.kind === "tell" && "border-foreground/20",
+                  look.button
+                )}
+                onClick={press}
+              >
+                {busyLabel && <Loader2 className={cn("animate-spin", look.spinner)} aria-hidden />}
+                {busyLabel ?? (writeInstead ? "Write to Jason" : button.label)}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <AdminDetails
+        code={ref}
+        words={allWords(card.problem)}
+        thrown={thrown}
+        admin={admin}
+        onToggle={onDetails}
+        className={layout === "center" ? "items-center pt-2.5 text-center" : "items-start pt-2.5"}
+      />
+    </>
   );
 }
 
@@ -179,16 +206,18 @@ type InlineErrorProps = {
   problem: Problem;
   /** Whether the person is signed in, which is what Tell Jason needs. */
   signedIn?: boolean;
+  /** The server said with the failure that this is an admin. */
+  admin?: boolean;
   /** `stack` unless the card has a box of its own to spread out in. */
   layout?: ErrorCardLayout;
   className?: string;
 };
 
-function InlineErrorCard({ problem, signedIn, layout = "stack", className }: InlineErrorProps) {
+function InlineErrorCard({ problem, layout = "stack", className, ...rest }: InlineErrorProps) {
   const [card] = useState(() => createErrorCard(problem));
   return (
-    <div role="alert" className={className}>
-      <ErrorCardBody card={card} layout={layout} signedIn={signedIn} />
+    <div className={className}>
+      <ErrorCardBody role="alert" card={card} layout={layout} {...rest} />
     </div>
   );
 }

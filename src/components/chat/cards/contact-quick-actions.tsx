@@ -17,12 +17,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { friendlyError } from "@/lib/errors";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { shortDayLabel, snoozePresets } from "@/lib/reminder-due-bucket";
-import { endReminderSaves, toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
+import { useNewSave } from "@/lib/use-new-save";
 
 /** What a person's row is doing. Anything but `idle` is in use: hovering elsewhere leaves it open. */
 export type PersonMode = "idle" | "draft" | "remind" | "more" | "note";
 
-type Result = { key: number; text: string; kind: "touch" | "remind" | "note"; undo: () => Promise<void> };
+/** `key` is the row that was made, if one was: sent twice at once, that is one row and one line. */
+type Result = { key: number | string; text: string; kind: "touch" | "remind" | "note"; undo: () => Promise<void> };
 
 /**
  * What you can do about a person without leaving chat. Two actions are in view (draft a
@@ -54,6 +56,9 @@ export function PersonActions({
   const [note, setNote] = useState("");
   const root = useRef<HTMLDivElement>(null);
   const lastMode = useRef(mode);
+  const written = { contactId, rawNotes: note.trim(), interactionType: "note" as const };
+  const newNote = useNewSave(written);
+  const newReminder = useNewSave<Parameters<typeof createReminder>[0]>();
 
   // The button just pressed is gone, so focus moves to what replaced it. Only when focus was
   // here (or nowhere): a draft that lands late must not take it from the question being typed.
@@ -65,17 +70,29 @@ export function PersonActions({
     root.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
   }, [mode]);
 
-  async function run(kind: Result["kind"], fallback: string, act: () => Promise<Omit<Result, "key" | "kind">>) {
-    if (busy) return false;
+  /**
+   * `again` is for what is sent with a key, which makes it safe to send twice: a failure then
+   * offers Try again (`runEdit`). `stay` leaves a box open that holds more than was saved.
+   */
+  async function run(
+    kind: Result["kind"],
+    failure: string,
+    act: () => Promise<Omit<Result, "kind"> & { stay?: boolean }>,
+    again?: { key: string; icon?: ReactNode }
+  ) {
+    if (busy) return;
     setBusy(kind);
+    const save = async () => {
+      const { stay, ...done } = await act();
+      setResults((prev) => [...prev.filter((r) => r.key !== done.key), { ...done, kind }]);
+      // Try again can work long after, when they are doing something else here.
+      if (!stay && lastMode.current === mode) setMode("idle");
+    };
     try {
-      const done = await act();
-      setResults((prev) => [...prev, { ...done, kind, key: Date.now() }]);
-      setMode("idle");
-      return true;
+      if (again) await runEdit({ ...again, failure, save });
+      else await save();
     } catch (err) {
-      toast.error(friendlyError(err, fallback));
-      return false;
+      toast.error(friendlyError(err, failure));
     } finally {
       setBusy(null);
     }
@@ -101,6 +118,7 @@ export function PersonActions({
       const res = await completeFollowUpWithTouch(contactId, { channel: "note" });
       const closed = res.remindersClosed;
       return {
+        key: Date.now(),
         text: `Logged that you talked today${closed ? ` · closed ${closed} ${closed === 1 ? "reminder" : "reminders"}` : ""}`,
         undo: async () => {
           endReminderSaves("any");
@@ -110,37 +128,48 @@ export function PersonActions({
       };
     });
 
-  const remind = (ymd: string) =>
-    run("remind", "Couldn’t set that reminder — try again?", async () => {
-      const row = await createReminder({
-        contactId,
-        title: `Reach out to ${name}`,
-        description: suggestedAction || undefined,
-        // Noon UTC: the codebase's date-only convention (`dayToDue` in actions/reminders).
-        dueDate: `${ymd}T12:00:00.000Z`,
-      });
+  function remind(ymd: string) {
+    if (busy) return;
+    const reminder = {
+      contactId,
+      title: `Reach out to ${name}`,
+      description: suggestedAction || undefined,
+      // Noon UTC: the codebase's date-only convention (`dayToDue` in actions/reminders).
+      dueDate: `${ymd}T12:00:00.000Z`,
+    };
+    const { card, saveKey, saved } = newReminder.start(reminder);
+    const act = async () => {
+      const row = await createReminder({ ...reminder, saveKey });
+      saved();
       return {
+        key: row.id,
         text: `Reminder set for ${shortDayLabel(ymd)}`,
         undo: async () => {
           await deleteReminderAction(row.id);
         },
       };
-    });
+    };
+    void run("remind", "Couldn’t set that reminder — try again?", act, { key: card, icon: <Bell className="size-4" /> });
+  }
 
-  async function saveNote(e: FormEvent) {
+  function saveNote(e: FormEvent) {
     e.preventDefault();
-    const text = note.trim();
-    if (!text) return;
-    const ok = await run("note", "Couldn’t save that note — try again?", async () => {
-      const row = await logInteraction({ contactId, rawNotes: text, interactionType: "note" });
+    if (busy || !written.rawNotes) return;
+    const { card, saveKey, saved } = newNote.start(written);
+    const act = async () => {
+      const row = await logInteraction({ ...written, saveKey });
+      const stay = !saved();
+      if (!stay) setNote("");
       return {
+        key: row.id,
         text: "Note saved",
         undo: async () => {
           await deleteInteraction(row.id);
         },
+        stay,
       };
-    });
-    if (ok) setNote("");
+    };
+    void run("note", "Couldn’t save that note — try again?", act, { key: card });
   }
 
   const spin = <Loader2 className="animate-spin" aria-hidden />;
@@ -192,7 +221,7 @@ export function PersonActions({
           </div>
         )}
 
-        {mode === "remind" && <RemindChoices busy={busy === "remind"} onPick={(ymd) => void remind(ymd)} close={close} />}
+        {mode === "remind" && <RemindChoices busy={busy === "remind"} onPick={remind} close={close} />}
 
         {mode === "note" && (
           <form onSubmit={saveNote} className="space-y-2.5">

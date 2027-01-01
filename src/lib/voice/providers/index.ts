@@ -19,6 +19,8 @@ export async function voiceCredentials(
   guard: () => Promise<unknown> = async () => {},
   greeting?: string,
   speech?: VoiceSpeech,
+  /** Whose call this is. An admin's connection check has none, and shows no words. */
+  caller?: string,
 ) {
   try {
     // Session setup can outlive an admin change; check again before the first vendor request.
@@ -36,12 +38,19 @@ export async function voiceCredentials(
     if (err instanceof Error && err.name === "VoiceUnavailableError") throw err;
     // The person only sees the generic line below, so this log is the one place the real
     // cause (a refused key, an agent setting, a timeout) is recorded. reportError scrubs it.
-    reportError(err, { where: "voice.credentials", extra: { provider } });
+    const shown = new VoiceProviderError(provider);
+    reportError(err, {
+      where: "voice.credentials",
+      userId: caller,
+      words: caller ? shown.message : undefined,
+      seen: caller ? true : undefined,
+      extra: { provider },
+    });
     await recordVoiceHealth(
       provider,
       false,
       "credential-or-configuration-error",
     );
-    throw new VoiceProviderError(provider);
+    throw shown;
   }
 }

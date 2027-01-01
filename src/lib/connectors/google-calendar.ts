@@ -25,6 +25,7 @@
  *    connection up the backoff ladder and eventually disarm it.
  */
 import { googleFetchWithRetry } from "@/lib/google-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import type { ParsedCalendarEvent } from "@/lib/calendar-import";
 import { classifyCalendarEvent, peopleOnEvent } from "@/lib/calendar-classify";
 import { calendarExternalIdBase } from "@/lib/ingest/external-id";
@@ -422,7 +423,7 @@ export async function fetchCalendarPage(opts: FetchPageOptions): Promise<Calenda
   if (res.status === 410) throw new CalendarSyncTokenExpiredError();
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Google Calendar ${res.status}: ${body.slice(0, 200)}`);
+    throw new Error(`Google Calendar ${refusal(res.status, body)}`);
   }
 
   const page = (await res.json()) as GoogleEventsPage;

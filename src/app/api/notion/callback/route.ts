@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { isOAuthFault } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { exchangeCode, parseOAuthState } from "@/lib/connectors/oauth";
 import { notionWorkspace } from "@/lib/connectors/notion";
 import { getConnectorConnection, loadConnectorConnection, upsertConnectorConnection } from "@/lib/connectors/connections";
@@ -16,6 +19,7 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const denied = url.searchParams.get("error");
   let redirect = new URL(integrationHref("notion"), url.origin);
+  let isNew: true | undefined;
 
   try {
     const state = parseOAuthState(url.searchParams.get("state"));
@@ -30,9 +34,10 @@ export async function GET(request: Request) {
     const redirectUri = process.env.APP_BASE_URL
       ? new URL("/api/notion/callback", process.env.APP_BASE_URL).href
       : url.origin + url.pathname;
-    const grant = await exchangeCode("notion", code, redirectUri);
     // A reconnect (how people change which pages Orbit sees) keeps the chosen people database.
     const previous = await getConnectorConnection(sessionUserId, "notion");
+    if (!previous) isNew = true;
+    const grant = await exchangeCode("notion", code, redirectUri);
     const kept = previous ? (await loadConnectorConnection(previous.id))?.cursor?.notion : null;
     const workspace = notionWorkspace(grant.raw);
     await upsertConnectorConnection({
@@ -53,11 +58,16 @@ export async function GET(request: Request) {
     redirect.searchParams.set("notion", "connected");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const kind = message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other";
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthNotionCallback,
-      kind: message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other",
+      kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      // Settings has the words beside Connect, so not while there is an account from before.
+      reportError(err, { where: "route.notion-callback", userId: await currentUserId(), words: "That didn’t connect. Try again.", seen: isNew });
+    }
     redirect = new URL(integrationHref("notion"), url.origin);
     redirect.searchParams.set("notion", "error");
   }

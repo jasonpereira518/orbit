@@ -84,7 +84,16 @@ export function CloudNotesWatcher() {
                 batchGroupId: crypto.randomUUID(),
               });
               if (!res.ok) {
-                toast.error(res.error, { keep: false });
+                toast.failure(res, { keep: false });
+                return;
+              }
+              // The one doc couldn't be read, so Capture would have nothing to show.
+              const [unread] = res.value.failed;
+              if (unread) {
+                toast.failure(
+                  { error: `${unread.name}: ${unread.message}`, ref: unread.ref, record: unread.message },
+                  { keep: false }
+                );
                 return;
               }
               router.push("/capture");

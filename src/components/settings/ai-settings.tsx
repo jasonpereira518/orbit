@@ -26,6 +26,7 @@ import { SettingsSection } from "@/components/settings/settings-section";
 import { Disclosure } from "@/components/settings/disclosure";
 import { ClearKeyButton, ProviderCard, SAVE_THREW, TIER_LABELS } from "@/components/settings/provider-card";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { noticeCopyFor } from "@/lib/ai-access-copy";
 import { useViewerPlan } from "@/components/viewer-plan";
@@ -121,7 +122,10 @@ export function AiSettings({
           (input.provider === settings.aiProvider ? undefined : DEFAULT_MODELS[input.provider]),
         apiKey: input.apiKey,
       });
-      if (!res.ok) return res.error;
+      if (!res.ok) {
+        plainErrorRead(res);
+        return res.error;
+      }
       const next = await getSettings();
       setSettings(next);
       setCustomModel(next.aiModel);

@@ -5,6 +5,7 @@ import { interestListSignups, waitlistPollVotes } from "@/db/schema";
 import { countInt } from "@/lib/admin-metrics";
 import { getWaitlistPageUrl } from "@/lib/app-url";
 import { UserFacingError } from "@/lib/errors";
+import { reportError } from "@/lib/report-error";
 import {
   REFERRAL_TIERS,
   buildShareUrl,
@@ -758,6 +759,8 @@ export type BulkManualInterestListResult = {
 export async function addManualInterestListSignupsFromPaste(input: {
   paste: string;
   eventLabel: string;
+  /** Who pasted them, and reads what couldn't be added. */
+  adminUserId: string;
 }): Promise<BulkManualInterestListResult> {
   const eventLabel = input.eventLabel.trim();
   const labelOk = adminManualInterestListSchema.shape.eventLabel.safeParse(eventLabel);
@@ -781,6 +784,8 @@ export async function addManualInterestListSignupsFromPaste(input: {
 
   const added: BulkManualInterestListResult["added"] = [];
   const skipped: BulkManualInterestListResult["skipped"] = [];
+  let failure: { err: unknown } | null = null;
+  const broke = "Couldn’t add that signup";
 
   // Sequential so each insert sees the previous row and join order stays stable.
   for (const row of ordered) {
@@ -794,10 +799,20 @@ export async function addManualInterestListSignupsFromPaste(input: {
       });
       added.push(result);
     } catch (err) {
+      if (!(err instanceof UserFacingError)) failure ??= { err };
       const message =
-        err instanceof UserFacingError ? err.message : "Couldn’t add that signup";
+        err instanceof UserFacingError ? err.message : broke;
       skipped.push({ email: row.email, reason: message });
     }
+  }
+  if (failure) {
+    reportError(failure.err, {
+      where: "action.admin.add-interest-signups",
+      userId: input.adminUserId,
+      words: broke,
+      // The page gives a reason for the first one only.
+      seen: skipped[0]?.reason === broke || undefined,
+    });
   }
 
   return { added, skipped, parseErrors };

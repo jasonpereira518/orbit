@@ -10,6 +10,7 @@ import {
   type ExperienceEntry,
 } from "@/lib/contact-profile-format";
 import { findContactWorkHistory } from "@/actions/contact-profile";
+import { plainErrorRead } from "@/lib/plain-error";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ExpandableText } from "@/components/ui/expandable-text";
@@ -103,8 +104,11 @@ function FindHistoryButton({
         onClick={() => {
           setError(null);
           startTransition(async () => {
-            const { outcome } = await findContactWorkHistory(contactId);
-            if (outcome !== "saved") setError(searchFailureCopy(outcome));
+            const { outcome, ref } = await findContactWorkHistory(contactId);
+            if (outcome === "saved") return;
+            const words = searchFailureCopy(outcome);
+            setError(words);
+            plainErrorRead({ error: words, ref });
           });
         }}
       >

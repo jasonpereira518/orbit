@@ -13,6 +13,7 @@ import {
   scanSourceLabel,
 } from "@/lib/scan-image";
 import { UserFacingError } from "@/lib/errors";
+import { firstFault, reportError } from "@/lib/report-error";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { nowInZone } from "@/lib/user-clock";
 import { viewerTimeZone } from "@/lib/viewer-time-zone";
@@ -371,7 +372,7 @@ export async function normalizeCaptureInput(
     const size = decodedBytes(f.base64);
     if (size > MAX_SINGLE_BYTES) {
       throw new Error(
-        `File "${f.filename}" is too large (max ${Math.floor(MAX_SINGLE_BYTES / (1024 * 1024))}MB).`
+        `That file is too large (max ${Math.floor(MAX_SINGLE_BYTES / (1024 * 1024))}MB).`
       );
     }
     totalBytes += size;
@@ -438,12 +439,11 @@ export async function normalizeCaptureInput(
     // that step, not that the person picked the wrong kind of file.
     if (extOf(file.filename) === "pdf" || file.mimeType === "application/pdf") {
       throw new Error(
-        `${file.filename || "That PDF"} arrived as a PDF. PDF pages are turned into images in the browser before upload.`
+        "That file arrived as a PDF. PDF pages are turned into images in the browser before upload."
       );
     }
-    throw new Error(
-      `Unsupported file type: ${file.filename || file.mimeType}`
-    );
+    // Not which type: whoever sends the file says what it is, and each word would be a new problem.
+    throw new Error("Unsupported file type");
   }
 
   if (images.length > MAX_IMAGES) {
@@ -466,6 +466,7 @@ export async function normalizeCaptureInput(
     );
 
     const succeeded = pages.filter((page) => page.ok && page.text.trim()).length;
+    const fault = firstFault(pages.flatMap((page) => page.fault ?? []));
     // A page that failed leaves a visible marker rather than vanishing: to the extraction
     // pass downstream, and to the person reading the transcript, a silent gap is
     // indistinguishable from a page that simply had no people on it.
@@ -483,17 +484,30 @@ export async function normalizeCaptureInput(
     // retake the photo forever. Only when the model came back successfully but empty is
     // "could not be read" actually true.
     if (!succeeded) {
-      const cause = pages.find((page) => page.error)?.error;
+      const failed = pages.find((page) => page.error);
+      // A page that failed for a reason nobody worded is not a photo with nothing in it.
+      const blank = pages.every((page) => page.ok);
+      const refusal = blank ? new Error(`No text found in ${images.length} of ${images.length} pages`) : failed?.refusal;
       // A UserFacingError, not a plain Error: `ingestCaptureMedia` returns
       // `friendlyError(err, …)`, which flattens anything else to its generic file copy —
-      // and this copy says something more useful than that. `cause` is already safe to
+      // and this copy says something more useful than that. `failed.error` is already safe to
       // show: it only ever holds what `friendlyError` chose to pass (see transcribeImagePages).
-      throw new UserFacingError(
-        cause ??
-          (images.length === 1
-            ? "Couldn’t read that photo — try a clearer, better-lit shot"
-            : "Couldn’t read any of those photos — try clearer, better-lit shots")
-      );
+      const words =
+        failed?.error ??
+        (images.length === 1
+          ? "Couldn’t read that photo — try a clearer, better-lit shot"
+          : "Couldn’t read any of those photos — try clearer, better-lit shots");
+      if (refusal || !fault) throw new UserFacingError(words, refusal ? { cause: refusal } : {});
+      throw new UserFacingError(words, { ref: reportError(fault, { where: "capture.photo-pages", level: "warning", userId, words }) });
+    }
+    if (fault) {
+      reportError(fault, {
+        where: "capture.photo-pages",
+        level: "warning",
+        userId,
+        extra: { read: succeeded, pages: images.length },
+        words: "Some pages could not be read",
+      });
     }
 
     chunks.push(body);

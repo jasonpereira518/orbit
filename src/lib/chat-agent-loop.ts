@@ -42,6 +42,7 @@ import {
   type ToolExecutor,
   type ToolLoopOutcome,
 } from "@/lib/chat-tool-loop";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import type { ChatContext } from "@/lib/chat-context";
 import {
   chatToolsFor,
@@ -212,6 +213,8 @@ const WRITE_NOW =
  * from the injected driver and executor — `scripts/smoke-chat-agent-loop.ts` runs it with fakes of both.
  */
 export async function runChatAgent(input: {
+  /** Whose answer it is, for the report of a lookup round that failed. */
+  userId?: string;
   driver: ToolDriver;
   execute: ToolExecutor;
   /** Called at the start of every round after the first. */
@@ -267,6 +270,8 @@ export async function runChatAgent(input: {
   // A provider failure before anything was looked up is the answer failing, not a lookup:
   // surface it as the error it is.
   if (outcome.stoppedBy === "error" && outcome.rounds === 0) throw outcome.error;
+  // Later than that the answer is written from the lookups there are, and doesn't say so.
+  if (outcome.stoppedBy === "error") reportUnlessQuiet(outcome.error, { where: "chat.lookups", userId: input.userId });
   let rounds = outcome.rounds;
   if (outcome.stoppedBy !== "done") {
     // The last chance to steer: the loop only asks after a round that ran lookups.
@@ -511,6 +516,7 @@ export async function answerWithLookups(
   let split: SplitResult;
   try {
     result = await runChatAgent({
+      userId,
       driver,
       execute,
       onRound: () => joiner.newRound(),

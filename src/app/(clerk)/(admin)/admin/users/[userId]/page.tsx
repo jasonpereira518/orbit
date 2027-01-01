@@ -36,6 +36,7 @@ import {
 import { accountTraffic, formatDuration } from "@/lib/admin-analytics";
 import { loadAdminTimeline } from "@/lib/admin-timeline";
 import { formatCostMicros } from "@/lib/ai-pricing";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
@@ -114,7 +115,7 @@ export default async function AdminUserDetailPage({
     // gate: the operator no longer justifies a look, but the look is still on the record.
     // Throttled to one row an hour inside `recordAccountView`, and it never throws.
     recordAccountView(adminUserId, decoded),
-    getAuditTrail(decoded).catch(() => []),
+    getAuditTrail(decoded).catch(reportAndContinue({ where: "admin.user.get-audit-trail" }, [])),
     listAdminContacts(decoded, {
       page: contactsPage,
       pageSize: ADMIN_CONTACTS_PAGE_SIZE,
@@ -125,9 +126,9 @@ export default async function AdminUserDetailPage({
     }),
     // Degrades on its own: this account predates the traffic pipeline, or ANALYTICS_SALT
     // is unset, and neither is a reason for the inspector to 500.
-    accountTraffic(decoded).catch(() => null),
+    accountTraffic(decoded).catch(reportAndContinue({ where: "admin.user.account-traffic" }, null)),
     // Not in `getAdminUserDetail`: the kind is the operator's own label, read for its control.
-    getAccountKind(decoded).catch(() => null),
+    getAccountKind(decoded).catch(reportAndContinue({ where: "admin.user.get-account-kind" }, null)),
   ]);
 
   const { identity, billing, configuration, footprint, health, usage } = detail;

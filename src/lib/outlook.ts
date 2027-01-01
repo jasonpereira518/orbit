@@ -5,6 +5,7 @@ import { encrypt } from "@/lib/crypto";
 import { decryptAndRewrapStrict } from "@/lib/crypto-rewrap";
 import { ReauthRequiredError, isRefreshRejection } from "@/lib/errors";
 import { assertGraphUrl, graphFetchWithRetry } from "@/lib/graph-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import {
   hasCalendarScope as msHasCalendarScope,
   hasContactsScope as msHasContactsScope,
@@ -189,7 +190,7 @@ export async function exchangeCodeForTokens(code: string): Promise<TokenResponse
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Token exchange failed: ${text.slice(0, 200)}`);
+    throw new Error(`Token exchange failed: ${refusal(res.status, text)}`);
   }
   return res.json();
 }
@@ -221,9 +222,9 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenResponse> 
     // A dead grant means reconnect; anything else is transient and must NOT mark the
     // connection, or a provider outage would flag every account at once.
     if (isRefreshRejection(res.status, text)) {
-      throw new ReauthRequiredError(`Token refresh rejected: ${text.slice(0, 200)}`);
+      throw new ReauthRequiredError(`Token refresh rejected: ${refusal(res.status, text)}`);
     }
-    throw new Error(`Token refresh failed: ${text.slice(0, 200)}`);
+    throw new Error(`Token refresh failed: ${refusal(res.status, text)}`);
   }
   return res.json();
 }
@@ -449,7 +450,7 @@ export async function getValidAccessToken(
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
       await markOutlookNeedsReauth(userId);
-      throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED);
+      throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED, { cause: err });
     }
     throw err;
   }
@@ -518,7 +519,7 @@ export async function fetchOutlookContacts(
     });
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Outlook contacts fetch failed: ${text.slice(0, 200)}`);
+      throw new Error(`Outlook contacts fetch failed: ${refusal(res.status, text)}`);
     }
     const data = (await res.json()) as {
       value?: GraphContact[];
@@ -632,7 +633,7 @@ export async function listOutlookMessagePage(
   });
   if (res.status === 401) throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED);
   if (!res.ok) {
-    throw new Error(`Outlook message list failed: ${(await res.text()).slice(0, 200)}`);
+    throw new Error(`Outlook message list failed: ${refusal(res.status, await res.text())}`);
   }
   const data = (await res.json()) as {
     value?: OutlookMessageRef[];
@@ -654,7 +655,7 @@ export async function listOutlookSentIds(accessToken: string, top = 40): Promise
     { headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 30_000 }
   );
   if (res.status === 401) throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED);
-  if (!res.ok) throw new Error(`Outlook sent list failed: ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw new Error(`Outlook sent list failed: ${refusal(res.status, await res.text())}`);
   const data = (await res.json()) as { value?: OutlookMessageRef[] };
   return (data.value ?? []).map((m) => m.id).filter(Boolean);
 }
@@ -675,7 +676,7 @@ export async function fetchOutlookExcludedFolderIds(accessToken: string): Promis
     if (res.status === 401) throw new ReauthRequiredError(OUTLOOK_SESSION_EXPIRED);
     if (res.status === 404) continue;
     if (!res.ok) {
-      throw new Error(`Outlook folder lookup failed: ${(await res.text()).slice(0, 200)}`);
+      throw new Error(`Outlook folder lookup failed: ${refusal(res.status, await res.text())}`);
     }
     const data = (await res.json()) as { id?: string };
     if (data.id) ids.add(data.id);

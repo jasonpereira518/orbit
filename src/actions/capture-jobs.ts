@@ -3,7 +3,6 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/auth";
-import { friendlyError } from "@/lib/errors";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import type { CaptureParseHints } from "@/lib/ai";
 import {
@@ -145,7 +144,7 @@ export async function discardCaptureBatch(
     revalidatePath("/capture");
     return { ok: true, discarded };
   } catch (err) {
-    return { ok: false, error: friendlyError(err, "Couldn’t discard those captures — try again?") };
+    return { ok: false, ...(await actionFailure(err, "Couldn’t discard those captures — try again?", "capture-jobs.discard-capture-batch")) };
   }
 }
 

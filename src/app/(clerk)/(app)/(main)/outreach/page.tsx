@@ -9,6 +9,7 @@ import { UnifiedOutreachHub } from "@/components/outreach/unified-outreach-hub";
 import { getEffectiveBrightDataConfig } from "@/lib/brightdata";
 import { gmailProvider } from "@/lib/email/providers/gmail";
 import { outlookProvider } from "@/lib/email/providers/outlook";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Outreach" };
 
@@ -25,9 +26,9 @@ export default async function OutreachPage() {
 
   const [campaigns, quota, gmailIdent, outlookIdent, brightDataConfig] = await Promise.all([
     listCampaigns(),
-    getOutreachQuota().catch(() => null),
-    gmailProvider.identity(userId).catch(() => null),
-    outlookProvider.identity(userId).catch(() => null),
+    getOutreachQuota().catch(reportAndContinue({ where: "page.outreach.get-outreach-quota", userId }, null)),
+    gmailProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.gmail-identity", userId }, null)),
+    outlookProvider.identity(userId).catch(reportAndContinue({ where: "page.outreach.outlook-identity", userId }, null)),
     // The user's own saved key counts too: search uses it, so the status line must.
     getEffectiveBrightDataConfig(userId),
   ]);

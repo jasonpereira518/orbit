@@ -16,6 +16,7 @@ import {
   type RadarRates,
 } from "@/lib/radar/metrics";
 import { KIND_LABELS } from "@/lib/radar/types";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Growth · Radar" };
 
@@ -36,7 +37,7 @@ export default async function AdminRadarPage({
     : 28;
 
   // Degrades as a whole: the three statements share one window and read as one report.
-  const metrics = await loadRadarMetrics(windowDays).catch(() => null);
+  const metrics = await loadRadarMetrics(windowDays).catch(reportAndContinue({ where: "admin.growth-radar.load-radar-metrics" }, null));
 
   const windowLink = (value: RadarMetricWindow) => (
     <a

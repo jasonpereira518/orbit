@@ -216,6 +216,7 @@ export type ComposeResult =
       /** `invalid_input`: the action's shape gate refused the request before anything ran. */
       reason: EnqueueRefusal | "empty_body" | "too_long" | "not_retryable" | "reply_gone" | "invalid_input";
       message: string;
+      ref?: string;
     };
 
 const REPLY_GONE = "That conversation isn’t available any more — send it as a new email?";
@@ -276,7 +277,7 @@ export async function sendComposed(userId: string, input: ComposeInput): Promise
     if (!sender.ok) return { ok: false, reason: sender.reason, message: ENQUEUE_COPY[sender.reason] };
     if (input.attachments?.length) {
       const verified = await verifyAttachmentRefs(userId, input.attachments, sender.provider, { reply: Boolean(reply) });
-      if (!verified.ok) return { ok: false, reason: ATTACHMENT_REFUSAL[verified.reason], message: verified.message };
+      if (!verified.ok) return { ok: false, reason: ATTACHMENT_REFUSAL[verified.reason], message: verified.message, ref: verified.ref };
       refs = verified.refs;
     }
     if (reply?.thread && reply.thread.provider === sender.provider && reply.thread.email === sender.fromEmail) {

@@ -8,6 +8,7 @@ import { adminAuditLog } from "@/db/schema";
 import { getCronHealth } from "@/lib/admin-system";
 import { REFRESH_JOBS } from "@/lib/admin-refresh-jobs";
 import { OpsShell } from "../_ops/ops-shell";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const metadata = { title: "Admin · Ops · Refresh" };
 
@@ -35,9 +36,9 @@ async function recentRefreshes() {
 export default async function AdminOpsRefreshPage() {
   const [health, recent] = await Promise.all([
     Promise.all(
-      REFRESH_JOBS.map(async (j) => (j.cronJob ? getCronHealth(j.cronJob).catch(() => null) : null))
+      REFRESH_JOBS.map(async (j) => (j.cronJob ? getCronHealth(j.cronJob).catch(reportAndContinue({ where: "admin.health-refresh.get-cron-health" }, null)) : null))
     ),
-    recentRefreshes().catch(() => null),
+    recentRefreshes().catch(reportAndContinue({ where: "admin.health-refresh.recent-refreshes" }, null)),
   ]);
   const labels = new Map(REFRESH_JOBS.map((j) => [`refresh.${j.key}`, j.label]));
 

@@ -43,7 +43,7 @@ export function useComposeAttachments({
     for (const file of files) {
       const filename = safeFilename(file.name);
       if (isBlockedFilename(filename)) {
-        toast.error(`${filename} can’t be sent by email`);
+        toast.error(`${filename} can’t be sent by email`, { record: "That file can’t be sent by email" });
         continue;
       }
       if (count >= MAX_ATTACHMENTS) {
@@ -51,7 +51,8 @@ export function useComposeAttachments({
         break;
       }
       if (total + file.size > maxBytes) {
-        toast.error(`${filename} is too big for ${mailboxName} — ${formatUploadSize(maxBytes)} total`);
+        const why = `is too big for ${mailboxName} — ${formatUploadSize(maxBytes)} total`;
+        toast.error(`${filename} ${why}`, { record: `That file ${why}` });
         continue;
       }
       count++;

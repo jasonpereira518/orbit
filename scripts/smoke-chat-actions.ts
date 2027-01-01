@@ -218,7 +218,7 @@ async function main() {
     const dupe = cards([["create_contact", { full_name: "Katherine Johnson", email: "kj@nasa.example" }]]);
     const [msg2] = await db2.insert(chatMessages).values({ threadId: thread!.id, userId: USER, role: "assistant", content: "x", proposedActions: dupe }).returning();
     const res = await commitProposedAction(msg2!.id, dupe[0]!.id);
-    check("the commit fails with a reason a person can read", res.ok === false && /already in your contacts/.test(res.reason), JSON.stringify(res));
+    check("the commit fails with a reason a person can read", res.ok === false && /^“Katherine Johnson” is already in your contacts/.test(res.reason), JSON.stringify(res));
     const kjs = await db2.query.contacts.findMany({ where: and(eq(contacts.userId, USER), eq(contacts.fullName, "Katherine Johnson")) });
     check("still one Katherine Johnson", kjs.length === 1, String(kjs.length));
   }

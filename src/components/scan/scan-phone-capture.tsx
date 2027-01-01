@@ -58,11 +58,13 @@ export function ScanPhoneCapture({ token }: { token: string }) {
           }
         } catch (err) {
           // Safari decodes HEIC natively, so this is rare on the device this page is for.
-          toast.error(
-            err instanceof ScanError && err.reason === "heic-undecodable"
-              ? "This browser can’t open that photo — try a different one?"
-              : `Couldn’t read ${file.name} — try a different one?`
-          );
+          if (err instanceof ScanError && err.reason === "heic-undecodable") {
+            toast.error("This browser can’t open that photo — try a different one?");
+          } else {
+            toast.error(`Couldn’t read ${file.name} — try a different one?`, {
+              record: "Couldn’t read that file — try a different one?",
+            });
+          }
         }
       }
       setPages((prev) => {

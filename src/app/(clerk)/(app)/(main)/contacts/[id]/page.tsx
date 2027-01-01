@@ -39,6 +39,7 @@ import {
   isBriefStale,
   resolveGoalFits,
 } from "@/lib/contact-brief";
+import { reportAndContinue } from "@/lib/report-error";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
 import { ContactGoalFit } from "@/components/contacts/contact-goal-fit";
 import { listContactMentions } from "@/lib/contact-mentions";
@@ -93,21 +94,23 @@ export default async function ContactDetailPage({
   // A cut-off or mistyped link. Stopped here, before the dozen reads below each send
   // Postgres an id it rejects.
   if (!isUuid(id)) notFound();
+  // For the reports below. The gate has already waited for it, so this holds nothing up.
+  const userId = await requireUserId();
 
   // Every side query needs only the route param — start them all before the
   // first await so nothing serializes behind getContactForProfile. The .catch wrappers
   // keep an eagerly-started promise from surfacing an unhandled rejection
   // (or racing notFound() into the error boundary on a bogus id); on
   // failure the section simply doesn't render.
-  const pendingSendsPromise = listContactPendingSendsAction(id).catch((): PendingSend[] => []);
+  const pendingSendsPromise = listContactPendingSendsAction(id).catch(reportAndContinue({ where: "page.contact.list-contact-pending-sends", userId }, []));
   // Guarded like the others: an unhandled getSettings() rejection would take the whole
   // page down for a section that only decides whether the add-notes card and the
   // experience section's "Find work history" button are enabled.
-  const settingsPromise = getSettings().catch(() => ({
+  const settingsPromise = getSettings().catch(reportAndContinue({ where: "page.contact.get-settings", userId }, {
     hasApiKey: false,
     hasApolloKey: false,
   }));
-  const relatedPromise = listRelatedContacts(id, 6).catch(() => []);
+  const relatedPromise = listRelatedContacts(id, 6).catch(reportAndContinue({ where: "page.contact.list-related-contacts", userId }, []));
   // Started once and chained from below, rather than each `.then` re-calling requireUserId().
   const userIdPromise = requireUserId();
   // Closeness is relative, so a single score needs the orbit's distribution — but only
@@ -119,42 +122,42 @@ export default async function ContactDetailPage({
   );
   const mentionsPromise = userIdPromise
     .then((u) => listContactMentions(u, id))
-    .catch(() => ({ mentionedIn: [], mentions: [] }));
+    .catch(reportAndContinue({ where: "page.contact.list-contact-mentions", userId }, { mentionedIn: [], mentions: [] }));
   const nextStepsPromise = userIdPromise
     .then((u) => listOpenActionItems(u, id))
-    .catch(() => []);
+    .catch(reportAndContinue({ where: "page.contact.list-open-action-items", userId }, []));
   // `.catch` is mandatory, not defensive: this promise is started before the first `await`,
   // and an eagerly-started rejection races `notFound()` into the error boundary. See the
   // comment at the top of this file.
   const opportunitiesPromise = userIdPromise
     .then((u) => listOpportunitiesForContact(u, id))
-    .catch(() => []);
+    .catch(reportAndContinue({ where: "page.contact.list-opportunities-for-contact", userId }, []));
   // Same mandatory `.catch` as its neighbours — started before the first await, so an
   // unhandled rejection would race `notFound()` into the error boundary. The fallback is an
   // empty result rather than null: a feed outage should cost this section, not the page.
   const jobMatchesPromise = userIdPromise
     .then((u) => listJobMatchesForContact(u, id))
-    .catch(() => ({ rows: [], hasMore: false }));
+    .catch(reportAndContinue({ where: "page.contact.list-job-matches-for-contact", userId }, { rows: [], hasMore: false }));
   const briefPromise = userIdPromise
     .then((u) => getContactBrief(u, id))
-    .catch(() => null);
+    .catch(reportAndContinue({ where: "page.contact.get-contact-brief", userId }, null));
   const goalsPromise = userIdPromise
     .then((u) => listActiveGoalsForUser(u))
-    .catch(() => []);
+    .catch(reportAndContinue({ where: "page.contact.list-active-goals-for-user", userId }, []));
   const profilePromise = userIdPromise
     .then((u) => getContactProfile(u, id))
-    .catch(() => null);
+    .catch(reportAndContinue({ where: "page.contact.get-contact-profile", userId }, null));
   const trackingPromise = userIdPromise
     .then((u) => getWorkHistoryTracking(u, id))
-    .catch(() => ({ moves: [], nextCheckAt: null }));
+    .catch(reportAndContinue({ where: "page.contact.get-work-history-tracking", userId }, { moves: [], nextCheckAt: null }));
   // Same mandatory `.catch`: a failed read costs the health pill, never the page.
   const healthPromise = userIdPromise
     .then((u) => getRelationshipHealth(u, id))
-    .catch(() => null);
+    .catch(reportAndContinue({ where: "page.contact.get-relationship-health", userId }, null));
   // LinkedIn deep read, started with the other reads. An empty map when it is off or fails.
   const relationshipPromise = userIdPromise
     .then((u) => loadRelationshipContexts(u, [id]))
-    .catch(() => new Map<string, RelationshipContext>());
+    .catch(reportAndContinue({ where: "page.contact.load-relationship-contexts", userId }, new Map<string, RelationshipContext>()));
 
   // notFound() must fire BEFORE any Suspense boundary renders so the route
   // still returns a real 404 status.
@@ -169,8 +172,8 @@ export default async function ContactDetailPage({
     // link, bookmark and stored id pointing at it into a dead end. `contact_merges` doubles
     // as an alias table, so the id still resolves — redirect to whoever survives.
     const survivorId = await requireUserId()
-      .then((userId) => resolveContactId(userId, id))
-      .catch(() => id);
+      .then((userId) => resolveContactId(userId, id)
+        .catch(reportAndContinue({ where: "page.contact.merged-into", userId }, id)));
     if (survivorId !== id) redirect(`/contacts/${survivorId}`);
     notFound();
   }
@@ -532,7 +535,7 @@ export default async function ContactDetailPage({
 
       {/* Where you know them from. Same rule: absent rather than empty. */}
       <Suspense fallback={null}>
-        <StreamedEventsTogether contactId={contact.id} name={displayName} />
+        <StreamedEventsTogether userId={userId} contactId={contact.id} name={displayName} />
       </Suspense>
     </div>
   );
@@ -700,13 +703,15 @@ async function StreamedMentions({
  * would take the whole contact page with it.
  */
 async function StreamedEventsTogether({
+  userId,
   contactId,
   name,
 }: {
+  userId: string;
   contactId: string;
   name: string;
 }) {
-  const events = await getEventsWithContact(contactId).catch(() => []);
+  const events = await getEventsWithContact(contactId).catch(reportAndContinue({ where: "page.contact.get-events-with-contact", userId }, []));
   if (events.length === 0) return null;
   return (
     <div className="reveal-mount">

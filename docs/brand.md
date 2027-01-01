@@ -213,5 +213,7 @@ The drift guard fails on an inline `toLocaleDateString` or `toLocaleTimeString` 
 - Never in the words: codes, vendor internals, setting names, "server", "deployment", "endpoint", "payload", "hex", "invalid". Naming a service the person connected (Google, Notion) is fine. `scripts/smoke-toast-copy.ts` fails on a code, a setting name or one of those words, in toasts and in what actions hand back. Admin screens and API answers may stay technical.
 - A failure an action hands back is shown with `toast.failure(result)`, which keeps its code out of the words and with the report.
 - A save that is safe to repeat (an edit, finishing or snoozing a reminder) goes through `runEdit`, which offers Try again.
-- `retry` is never given to anything that creates, sends or charges: if the first try landed and only the answer was lost, a second makes two.
+- Something new gets Try again only when the server knows it on a second try: by a key (`useNewSave`, `saveKey`) or, for a reviewed note, by its words and person. Nothing else that creates, sends or charges is ever given a `retry`: if the first try landed and only the answer was lost, a second makes two.
+- Words with a name, a file or an address in them take a `record`, the same words without it (“Couldn’t send to a contact”): that is what is saved with the error. `scripts/smoke-toast-copy.ts` fails on a pop-up without one.
+- What really happened stands only behind Details, a quiet line under the error that only an admin has. It never moves the row above it, and a code isn’t on screen there either. It finds the record by the error’s code, so one shown without its code says “No record of this one”.
 - On an error card, red is only the dot. A form field that is wrong keeps its red line under it.

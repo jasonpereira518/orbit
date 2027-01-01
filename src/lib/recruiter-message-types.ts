@@ -36,7 +36,10 @@ export type RecruiterDraft = {
 
 export type SendDraftsResult = {
   sent: number;
-  /** `retrying`: the outbox still has it, so it is no longer a draft. */
-  failed: Array<{ id: string; recruiterName: string; error: string; retrying?: true }>;
+  /**
+   * `retrying`: the outbox still has it, so it is no longer a draft. `record` is `error` without
+   * the recruiter's name in it (`Problem.record`).
+   */
+  failed: Array<{ id: string; recruiterName: string; error: string; record?: string; retrying?: true }>;
   quotaRemaining: number;
 };

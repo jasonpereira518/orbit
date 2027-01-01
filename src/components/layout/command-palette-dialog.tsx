@@ -55,6 +55,7 @@ import { runToastAction } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
 import type { ContactPickerOption } from "@/lib/contacts-page";
+import { useNewSave } from "@/lib/use-new-save";
 import { cn } from "@/lib/utils";
 import { switchTheme } from "@/lib/theme-wipe";
 
@@ -136,6 +137,7 @@ export function CommandPaletteDialog({
   const [peopleTerm, setPeopleTerm] = useState("");
   const [searching, setSearching] = useState(false);
   const [lastQuery, setLastQuery] = useState(query);
+  const newReminder = useNewSave<{ title: string; dueDate?: string }>();
 
   // Back to the first row whenever the text changes — derived during render rather than
   // in an effect, so the highlight never paints one frame on a row that just moved.
@@ -304,8 +306,15 @@ export function CommandPaletteDialog({
           icon: <CommandIcon icon={BellPlus} />,
           run: () => {
             close();
+            const wanted = { title: reminder.title, dueDate: reminder.due ?? undefined };
+            const { card, saveKey, saved } = newReminder.start(wanted);
             void runToastAction({
-              run: () => createReminder({ title: reminder.title, dueDate: reminder.due ?? undefined }),
+              key: card,
+              run: async () => {
+                const row = await createReminder({ ...wanted, saveKey });
+                saved();
+                return row;
+              },
               success: `${TOAST_COPY.reminderSet}: \u201c${reminder.title}\u201d${dueText ? ` \u00b7 ${dueText}` : ""}`,
               failure: "Couldn’t set that reminder — try again?",
               refresh: () => router.refresh(),
@@ -512,6 +521,7 @@ export function CommandPaletteDialog({
         if (!next) {
           setQuery("");
           setActiveIndex(0);
+          newReminder.startOver();
         }
       }}
     >
@@ -527,7 +537,12 @@ export function CommandPaletteDialog({
             ref={inputRef}
             aria-label="Search Orbit"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // Other words are another reminder, not that one changed: its card stays, which by now is
+              // all that has them. And the same ones, typed again days later, are a new one too.
+              newReminder.startOver();
+            }}
             onKeyDown={onKeyDown}
             placeholder={
               askMode ? "Find someone, go somewhere, or ask a question" : "Find someone or go somewhere"

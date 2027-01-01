@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { aiSuggestions, contacts } from "@/db/schema";
 import { CONTEXT_CODES as RADAR_CONTEXT_CODES } from "@/lib/radar/score";
 import { listPendingRecommendations } from "@/lib/radar/store";
+import { reportAndContinue } from "@/lib/report-error";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
 
 /**
@@ -68,18 +69,16 @@ const LITE_NAME_CAP = 5;
 export async function renderAttentionLite(userId: string): Promise<string | null> {
   const db = await getDb();
   const now = new Date();
-  const rows = await db.query.contacts
-    .findMany({
-      where: and(
-        eq(contacts.userId, userId),
-        isNotNull(contacts.nextFollowUpAt),
-        lte(contacts.nextFollowUpAt, now)
-      ),
-      columns: { id: true, fullName: true, preferredName: true, nextFollowUpAt: true },
-      orderBy: (c, { asc }) => [asc(c.nextFollowUpAt)],
-      limit: OVERDUE_CAP,
-    })
-    .catch(() => []);
+  const rows = await db.query.contacts.findMany({
+    where: and(
+      eq(contacts.userId, userId),
+      isNotNull(contacts.nextFollowUpAt),
+      lte(contacts.nextFollowUpAt, now)
+    ),
+    columns: { id: true, fullName: true, preferredName: true, nextFollowUpAt: true },
+    orderBy: (c, { asc }) => [asc(c.nextFollowUpAt)],
+    limit: OVERDUE_CAP,
+  });
 
   if (!rows.length) return "No follow-up is overdue right now.";
 
@@ -139,7 +138,7 @@ export async function getAttentionBrief(
     }),
     // Radar's live list, already joined to its contacts. Empty for anyone Radar has never
     // run for, so their brief is exactly what it was.
-    opts.radar ? listPendingRecommendations(userId, SUGGESTION_CAP).catch(() => []) : [],
+    opts.radar ? listPendingRecommendations(userId, SUGGESTION_CAP).catch(reportAndContinue({ where: "chat.context.radar", userId }, [])) : [],
   ]);
 
   const suggestionContactIds = suggestionRows

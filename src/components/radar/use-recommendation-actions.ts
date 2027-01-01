@@ -78,7 +78,7 @@ export function useRecommendationActions(rec: { id: string; contactName: string 
         const [result] = await Promise.all([scheduleFromRecommendation(rec.id, days), settle()]);
         if (!result.ok) {
           setExiting(false);
-          toast.error(result.message);
+          toast.failure({ error: result.message, ref: result.ref });
           return;
         }
         toast.success(days === 7 ? "Follow-up set for a week from now" : `Follow-up set for ${days} days from now`);

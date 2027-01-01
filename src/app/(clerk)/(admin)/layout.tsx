@@ -1,6 +1,6 @@
 import { AdminShell } from "@/components/admin/admin-shell";
 import { requireAdminPage } from "@/lib/admin";
-import { getHiddenSurfaceKeys } from "@/lib/surface-visibility";
+import { getHiddenSurfaceKeys, isViewingAsUser } from "@/lib/surface-visibility";
 import { unresolvedFeedbackCount } from "@/lib/admin-feedback";
 import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
@@ -29,8 +29,9 @@ export default async function AdminLayout({
   // The email comes from the admin's own `user_settings` mirror, which this layout reads
   // anyway for YC mode. `getCurrentUserProfile()` here cost a Clerk API call plus two
   // backfill UPDATEs on every admin navigation; the product shell still does that backfill.
-  const [hidden, settings, unresolvedFeedback] = await Promise.all([
+  const [hidden, asUser, settings, unresolvedFeedback] = await Promise.all([
     getHiddenSurfaceKeys(),
+    isViewingAsUser(adminUserId),
     db.query.userSettings.findFirst({ where: eq(userSettings.userId, adminUserId) }),
     unresolvedFeedbackCount(),
   ]);
@@ -41,6 +42,7 @@ export default async function AdminLayout({
       hiddenSurfaceCount={hidden.size}
       unresolvedFeedbackCount={unresolvedFeedback}
       ycMode={settings?.ycModeEnabled ?? false}
+      viewingAsUser={asUser}
     >
       {children}
     </AdminShell>

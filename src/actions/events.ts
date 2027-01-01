@@ -114,6 +114,7 @@ import { and, eq } from "drizzle-orm";
 import { decryptOrNull } from "@/lib/crypto";
 import type { EventRecord } from "@/db/schema";
 import { type ActionResult, asActionResult, UserFacingError } from "@/lib/errors";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { GOOGLE_SCOPES, hasScope } from "@/lib/google-scopes";
 import { actionFailure } from "@/lib/action-failure";
 import { optionalClientDate } from "@/lib/input/dates";
@@ -278,7 +279,7 @@ export async function createEvent(input: {
 export async function enrichEventFromUrl(
   eventId: string,
   url: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   try {
     await consumeBucket("eventEnrich", userId, RATE_LIMITS.eventEnrich);
@@ -288,7 +289,7 @@ export async function enrichEventFromUrl(
     }
     throw error;
   }
-  const result = await enrichEvent(userId, eventId, url);
+  const result = await enrichEvent(userId, eventId, url, { asked: true });
   if (result.restamped > 0) revalidatePath("/contacts");
   revalidateEvents(eventId);
   return result;
@@ -426,7 +427,7 @@ export async function previewResync(
  * the page says. The cost is a second request; the alternative is letting the client dictate
  * the contents of a row.
  */
-export async function resyncEvent(eventId: string): Promise<{ ok: boolean; error?: string }> {
+export async function resyncEvent(eventId: string): Promise<{ ok: boolean; error?: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const event = await getEventForUser(userId, eventId);
   if (!event) return { ok: false, error: "That event no longer exists" };
@@ -441,7 +442,7 @@ export async function resyncEvent(eventId: string): Promise<{ ok: boolean; error
     throw error;
   }
 
-  const result = await enrichEvent(userId, eventId, event.url, { mode: "replace" });
+  const result = await enrichEvent(userId, eventId, event.url, { mode: "replace", asked: true });
   if (result.restamped > 0) revalidatePath("/contacts");
   revalidateEvents(eventId);
   return result;
@@ -464,8 +465,9 @@ async function restampFromEvent(
     if (!after) return;
     const touched = await restampEventInteractions(userId, before, after);
     if (touched > 0) revalidatePath("/contacts");
-  } catch {
-    // Deliberately swallowed — see above.
+  } catch (err) {
+    // Not the edit's failure — see above.
+    reportUnlessQuiet(err, { where: "events.restamp", userId, extra: { eventId } });
   }
 }
 
@@ -671,7 +673,7 @@ export async function getWhoToTalkTo(
 export async function explainAttendee(
   eventId: string,
   attendeeId: string
-): Promise<{ ok: boolean; why?: string; opener?: string; error?: string }> {
+): Promise<{ ok: boolean; why?: string; opener?: string; error?: string; ref?: string | null }> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   const ai = await getAiAccessStatus(userId);
   if (!ai.ready) {
@@ -794,10 +796,8 @@ export async function connectLuma(apiKey: string): Promise<{ ok: boolean; error?
     if (!(error instanceof LumaAuthError)) {
       return { ok: false, ...(await actionFailure(error, "Couldn’t reach Luma just now — try again", "events.connect-luma")) };
     }
-    return {
-      ok: false,
-      error: "Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account",
-    };
+    const words = "Luma didn’t accept that key — it needs to be a calendar key from a Luma Plus account";
+    return { ok: false, ...(await actionFailure(new UserFacingError(words, { cause: error }), words, "events.connect-luma")) };
   }
 
   await upsertEventConnection(userId, {
@@ -857,10 +857,8 @@ export async function connectEventbriteKey(
     return { ok: true };
   } catch (error) {
     if (error instanceof EventbriteAuthError) {
-      return {
-        ok: false,
-        error: "Eventbrite didn’t accept that token — check your private token and try again",
-      };
+      const words = "Eventbrite didn’t accept that token — check your private token and try again";
+      return { ok: false, ...(await actionFailure(new UserFacingError(words, { cause: error }), words, "events.connect-eventbrite")) };
     }
     return {
       ok: false,
@@ -1073,7 +1071,7 @@ export async function findAttendeeLinkedInAction(
     const userId = await requireUserForReleasedSurface(SURFACE);
     const result = await findAttendeeLinkedIn(userId, eventId, attendeeId);
     if (!result.ok) {
-      throw new UserFacingError(result.error ?? "Couldn’t find a verified LinkedIn profile");
+      throw new UserFacingError(result.error ?? "Couldn’t find a verified LinkedIn profile", { ref: result.ref });
     }
     revalidateEvents(eventId);
     return { linkedinUrl: result.linkedinUrl, source: result.source };

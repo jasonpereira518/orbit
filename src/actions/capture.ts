@@ -9,7 +9,7 @@ import type { RejectedCounts } from "@/lib/date-commitment-extract";
 import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 import type { CaptureParseHints } from "@/lib/ai";
 import { runCaptureParse } from "@/lib/capture-parse";
-import { captureSourceKinds } from "@/lib/note-batches";
+import { captureSourceKinds, emptyNoteBatchResult, noteInteractionExternalId } from "@/lib/note-batches";
 import { trackCaptureSaved } from "@/lib/capture-events";
 import {
   captureImageFiles,
@@ -27,22 +27,31 @@ import {
   listCaptureHistoryFor,
   type CaptureHistoryPage,
 } from "@/lib/capture-history";
+import { CAPTURE_CLAIM_STALE_MS } from "@/lib/capture-jobs";
 import {
   CAPTURE_MAX_UPLOAD_BYTES,
   formatUploadSize,
 } from "@/lib/capture-limits";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { interactions } from "@/db/schema";
 import { resolveAvatarNow } from "@/lib/avatar-backfill";
 import { downloadAndPersistAvatar } from "@/lib/contact-avatar";
 import { resolveLinkedInPhotoCached } from "@/lib/shared-avatars";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import {
+  failAbandonedBatch,
+  findBatchForCorpus,
   saveNoteBatch,
+  STILL_SAVING_LOOK_MS,
+  summarizeExistingBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
   type NoteBatchMentionInput,
   type NoteBatchParticipantInput,
+  type SaveNoteBatchInput,
+  type SaveNoteBatchOutput,
 } from "@/lib/note-batch-save";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { sanitizeMentionPicks, type MentionPick } from "@/lib/mentions/mention-picks";
@@ -55,6 +64,9 @@ import {
 } from "@/lib/meeting-sessions";
 import type { NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
+import { sleep } from "@/lib/async";
+import { isoDay } from "@/lib/dates";
+import { reportAndContinue } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
 import {
@@ -200,6 +212,57 @@ export async function parseBulkCaptureNotes(
   }
 }
 
+/** How long after a save the same one can be sent again and find it. */
+const AGAIN_WINDOW_MS = 60 * 60 * 1000;
+/** Looks at one that is still being written before giving up on it: about 20 seconds of them. */
+const STILL_SAVING_LOOKS = 13;
+
+/**
+ * The batch an earlier try of this save left: saved, or stopped part-way. Or none. One still being
+ * written is waited for here, because in production the browser can't read why it was refused and
+ * would only say that it couldn't be saved. A save of one person takes seconds.
+ */
+async function batchOfEarlierTry(userId: string, sourceHash: string, seedContactId: string | null) {
+  const since = new Date(Date.now() - AGAIN_WINDOW_MS);
+  const look = () => findBatchForCorpus(userId, sourceHash, since, seedContactId);
+  // No save runs longer than this, so the writer died.
+  const abandoned = (b: { createdAt: Date }) => Date.now() - b.createdAt.getTime() >= CAPTURE_CLAIM_STALE_MS;
+  let batch = await look();
+  for (let looks = 0; looks < STILL_SAVING_LOOKS && batch?.status === "saving" && !abandoned(batch); looks++) {
+    await sleep(STILL_SAVING_LOOK_MS);
+    batch = await look();
+  }
+  if (batch?.status === "saving" && abandoned(batch)) batch = await failAbandonedBatch(batch);
+  if (batch?.status === "saving") throw new UserFacingError("That’s still being saved — try again in a minute");
+  return batch;
+}
+
+/**
+ * The note that keeps the log sheet's from being written: a person has one note of the same words,
+ * however long ago it was. None when that is the note this same save made, and came back for.
+ */
+async function noteInTheWay(
+  userId: string,
+  sent: NoteBatchParticipantInput,
+  batch: { sourceHash: string; anchorIso: string; seedContactId: string; again?: boolean }
+) {
+  const db = await getDb();
+  const note = await db.query.interactions.findFirst({
+    where: and(eq(interactions.userId, userId), eq(interactions.externalId, noteInteractionExternalId(batch.sourceHash, batch.seedContactId))),
+    columns: { interactionType: true, interactionDate: true, noteBatchId: true },
+  });
+  if (!note) return null;
+  // As `saveNoteBatch` picks it. A day alone is kept as noon, or as the time it was if that was
+  // earlier, and both are still that day on the clock of the server that wrote it.
+  const when = sent.interactionDate?.trim() || sent.parsed.interaction_date?.trim() || batch.anchorIso;
+  const day = when.length <= 10 ? when : isoDay(new Date(when));
+  const sameSave = batch.again && note.interactionType === (sent.interactionType || "meeting_note") && isoDay(note.interactionDate) === day;
+  return sameSave ? null : note;
+}
+
+/** `alreadyLogged` is for the log sheet: its words are a note already, so nothing was saved. */
+type ConfirmedCapture = SaveNoteBatchOutput & { alreadyLogged?: true };
+
 export async function confirmBulkCapture(
   rawItems: NoteBatchParticipantInput[],
   rawBatch: {
@@ -218,8 +281,14 @@ export async function confirmBulkCapture(
     sources?: string[];
     /** A recorded meeting being saved: which one, and the digest items ticked as reminders. */
     meeting?: { sessionId: string; extraReminders: MeetingExtraReminderInput[] } | null;
+    /**
+     * The same save, sent again because its answer was lost: it finds its batch, not makes another.
+     * Only when everyone in it is already a contact: a try that died may have added a new person, and
+     * this one would add them a second time.
+     */
+    again?: boolean;
   }
-) {
+): Promise<ConfirmedCapture> {
   const parsed = parseInput(
     confirmBulkCaptureInputSchema,
     { items: rawItems, batch: rawBatch },
@@ -254,7 +323,23 @@ export async function confirmBulkCapture(
     meetingSummary = toNoteBatchMeeting(session);
   }
 
-  const out = await saveNoteBatch(userId, {
+  const earlier = batch.again ? await batchOfEarlierTry(userId, sourceHash, batch.seedContactId ?? null) : null;
+  const alreadySaved = earlier?.status === "saved" ? summarizeExistingBatch(earlier) : null;
+
+  // The log sheet doesn't show what came of a save, so nobody would see that its note was dropped.
+  // Looked for after the wait above, so that a first try still being written has written its note.
+  const person = batch.entryPoint === "profile" && items.length === 1 ? items[0].mergeContactId : null;
+  const inTheWay =
+    person && person === batch.seedContactId
+      ? await noteInTheWay(userId, items[0], { sourceHash, anchorIso: batch.anchorIso, seedContactId: person, again: batch.again })
+      : null;
+  if (inTheWay) {
+    // They are told to edit that note, and the answer that would have shown it may be the one that was lost.
+    revalidatePath(`/contacts/${person}`);
+    return { batchId: inTheWay.noteBatchId ?? "", created: 0, updated: 0, contactIds: [], remindersCreated: 0, result: emptyNoteBatchResult(), alreadyLogged: true };
+  }
+
+  const input: SaveNoteBatchInput = {
     sourceText: batch.sourceText,
     sourceHash,
     anchorIso: batch.anchorIso,
@@ -273,7 +358,8 @@ export async function confirmBulkCapture(
       batch.meeting && meetingSummary
         ? { summary: meetingSummary, extraReminders: batch.meeting.extraReminders.slice(0, 40) }
         : null,
-  });
+  };
+  const out = alreadySaved ?? (await saveNoteBatch(userId, input, { resumeBatchId: earlier?.status === "failed" ? earlier.id : undefined }));
 
   // The reviewed-and-confirmed path has no capture job, so the batch id stands in for it: one
   // `capture_saved` per batch, however many times the action is reached.
@@ -290,7 +376,9 @@ export async function confirmBulkCapture(
   // After the save, not inside it: a photo is a record of where the notes came from, and a
   // failure to claim one must not roll back contacts and reminders the person just reviewed.
   if (batch.photoIds?.length) {
-    await attachCapturePhotos(userId, out.batchId, batch.photoIds).catch(() => 0);
+    await attachCapturePhotos(userId, out.batchId, batch.photoIds).catch(
+      reportAndContinue({ where: "action.capture.attach-photos", userId }, 0)
+    );
   }
 
   if (batch.meeting) {
@@ -303,7 +391,8 @@ export async function confirmBulkCapture(
   // also the case where the missing face is most obvious. Before `revalidatePath` and not
   // in `after()`: scheduled later, the photo lands after the page it belongs on rendered.
   // The /capture page saves through `runCaptureJobById`, which does the same thing.
-  if (out.contactIds.length === 1) {
+  // Not for a batch that was already saved: the try that saved it did this, and what follows.
+  if (!alreadySaved && out.contactIds.length === 1) {
     const db = await getDb();
     await resolveAvatarNow(db, userId, out.contactIds[0], {
       persistRemote: downloadAndPersistAvatar,
@@ -313,7 +402,7 @@ export async function confirmBulkCapture(
 
   // The lib skipped embeddings and summaries (it must run outside a request scope for the
   // smoke suite); this is the request scope, so schedule them here.
-  after(async () => {
+  if (!alreadySaved) after(async () => {
     await kickEmbeddingBackfill(userId).catch(() => null);
     await kickWorkHistoryResearch(userId, linkedInCaptureContactIds(items, out.contactIds));
     for (const id of out.contactIds) {

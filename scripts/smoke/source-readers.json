@@ -541,7 +541,10 @@
   "smoke-report-error.ts": [
     "src/app/global-error.tsx",
     "src/components/error-fallback.tsx",
-    "src/instrumentation-client.ts"
+    "src/db/",
+    "src/instrumentation-client.ts",
+    "src/lib/report-error.ts",
+    "src/lib/user-errors/hook.ts"
   ],
   "smoke-route-errors.ts": [
     "src/app/api/chat/route.ts"
@@ -573,13 +576,15 @@
   "smoke-server-graph.ts": [
     "src/app/(clerk)/(app)",
     "src/app/(clerk)/(app)/layout.tsx",
+    "src/instrumentation.ts",
     "src/lib/admin-operations.ts",
     "src/lib/ai.ts",
     "src/lib/caldav/",
     "src/lib/import-engine.ts",
     "src/lib/linkedin-timeline-backfill.ts",
     "src/lib/names/",
-    "src/lib/relationship-engine/"
+    "src/lib/relationship-engine/",
+    "src/lib/request-errors.ts"
   ],
   "smoke-settings-layout.ts": [
     "src/app/(clerk)/(app)/settings/page.tsx",

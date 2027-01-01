@@ -776,7 +776,7 @@ function parseContactsCsv(text: string): {
   const phoneColumns = numberedColumns(fields, "phone");
   if (!looksLikeContactsCsv(fields)) {
     const found = fields.length
-      ? ` (it has ${fields.slice(0, 6).join(", ")}${fields.length > 6 ? "…" : ""})`
+      ? ` (it has ${fields.slice(0, 6).map((f) => `“${f}”`).join(", ")}${fields.length > 6 ? "…" : ""})`
       : "";
     throw new ContactsFileError(
       `Couldn’t find name or email columns in that file${found} — upload a vCard (.vcf), or a CSV exported from Google Contacts or Outlook`

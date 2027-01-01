@@ -19,6 +19,7 @@ import { closenessTierChipClass } from "@/lib/closeness";
 import { loadKnowledgeDossier } from "@/lib/knowledge-dossier";
 import { loadKnowledgeTimeline } from "@/lib/knowledge-timeline";
 import { requireUserForSurface } from "@/lib/plan-guards";
+import { reportAndContinue } from "@/lib/report-error";
 import { cn } from "@/lib/utils";
 
 const TIER_LABEL = { inner: "Inner orbit", mid: "Mid orbit", outer: "Outer orbit" } as const;
@@ -45,9 +46,9 @@ function sameThought(a: string, b: string) {
 export async function DossierPane({ contactId }: { contactId: string }) {
   const userId = await requireUserForSurface("page.knowledge");
   const [dossier, related, ai] = await Promise.all([
-    loadKnowledgeDossier(userId, contactId).catch(() => null),
-    listRelatedContacts(contactId, 6).catch(() => []),
-    getAiAccessStatus(userId).catch(() => null),
+    loadKnowledgeDossier(userId, contactId).catch(reportAndContinue({ where: "page.knowledge.load-knowledge-dossier", userId }, null)),
+    listRelatedContacts(contactId, 6).catch(reportAndContinue({ where: "page.knowledge.list-related-contacts", userId }, [])),
+    getAiAccessStatus(userId).catch(reportAndContinue({ where: "page.knowledge.get-ai-access-status", userId }, null)),
   ]);
 
   if (!dossier) {

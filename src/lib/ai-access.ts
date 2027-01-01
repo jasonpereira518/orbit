@@ -19,6 +19,7 @@ import { ERROR_SOURCES, recordErrorEvent, shouldRecordThrottled } from "@/lib/er
 import { PLAN_CONFIG, type Plan, type PlanConfig } from "@/lib/plans/plan-config";
 import { recordGateHitThrottled } from "@/lib/gate-events";
 import { AI_OPERATIONS } from "@/lib/ai-operations";
+import { reportError } from "@/lib/report-error";
 import {
   creditPeriodFor,
   ensureAllowance,
@@ -295,7 +296,8 @@ export async function managedPoolState(now = Date.now()): Promise<PoolState> {
       at: now,
     };
     return pauseCache;
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "ai.managed-pool", level: "warning" });
     // Web search stays up on a read failure: its budget buckets are writes that fail closed.
     return pauseCache ?? { paused: true, spent: new Set(), webSearchPaused: false, typesafeOut: true };
   }
@@ -573,7 +575,12 @@ export async function runOnGrant<T>(grant: AiGrant<AiProvider>, call: Promise<T>
   } catch (err) {
     if (grant.source !== "managed") throw err;
     const kind = classifyAiError(err);
-    if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") throw err;
+    if (kind !== "auth" && kind !== "rate_limit" && kind !== "quota") {
+      // Orbit picked this model. The words tell the person to pick another, but it isn't theirs
+      // to fix, so it is still reported as a fault (`theirRefusal` in `report-error.ts`).
+      if (kind === "model_unavailable" && err instanceof Error) Object.assign(err, { onOrbitsKey: true });
+      throw err;
+    }
     // Off Vercel (a localhost demo account) the "managed" key is the developer's own. Its
     // failures keep the managed copy but must not reach the shared DB, where a dry dev key
     // would pull Orbit's real provider out of production for two hours.

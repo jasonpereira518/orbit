@@ -65,6 +65,7 @@ import { discoverPeople, researchCompany, researchPerson } from "@/lib/web-resea
 import { LookupStillRunning, lookupKeepingLate } from "@/lib/web-research-late";
 import { loadRelationshipContexts, renderRelationshipBlock } from "@/lib/relationship-context";
 import { offersNoLongerStanding } from "@/lib/stale-offers";
+import { reportAndContinue, reportedFailure, reportUnlessQuiet } from "@/lib/report-error";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { hasHappened } from "@/lib/interaction-provenance";
 
@@ -632,7 +633,9 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         before: dayBound(args.before, true),
         limit: args.limit,
       });
-      const ended = await offersNoLongerStanding(userId, passages.flatMap((p) => p.contactIds)).catch(() => []);
+      const ended = await offersNoLongerStanding(userId, passages.flatMap((p) => p.contactIds)).catch(
+        reportAndContinue({ where: "tool.search-notes.ended-offers", userId }, [])
+      );
       return passages.map((p) => {
         const closedOffers = ended.filter((offer) => p.contactIds.includes(offer.contactId)).map((offer) => offer.line);
         return {
@@ -1486,7 +1489,8 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
           dueDate: result.dueDate,
           reminderId: result.reminder?.id ?? null,
         };
-      } catch {
+      } catch (err) {
+        reportUnlessQuiet(err, { where: "tool.schedule-follow-up", userId });
         return toolError("No such contact.");
       }
     },
@@ -1582,7 +1586,7 @@ export const ORBIT_TOOLS: readonly OrbitTool[] = [
         // A paywall refusal is information the agent can act on, not a crash.
         return {
           created: false,
-          error: err instanceof Error ? err.message : "Could not create contact.",
+          error: reportedFailure(err, "Could not create contact.", { where: "tool.create-contact", userId }).error,
         };
       }
     },

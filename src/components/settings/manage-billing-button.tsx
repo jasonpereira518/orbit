@@ -5,6 +5,7 @@ import { Loader2 } from "lucide-react";
 import { openBillingPortal } from "@/actions/billing";
 import { buttonVariants } from "@/components/ui/button";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { cn } from "@/lib/utils";
 
 /** Opens Stripe's portal: cancel, change card, download invoices. */
@@ -28,8 +29,11 @@ export function ManageBillingButton() {
                 return;
               }
               setError(result.error);
+              plainErrorRead(result);
             } catch (err) {
-              setError(friendlyError(err, "Couldn’t open billing just now — try again in a moment"));
+              const words = friendlyError(err, "Couldn’t open billing just now — try again in a moment");
+              setError(words);
+              plainErrorRead({ error: words });
             }
           });
         }}

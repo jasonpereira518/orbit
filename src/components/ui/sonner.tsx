@@ -40,10 +40,11 @@ function useDismissOnBodyClick() {
       if (!toast) return;
 
       // Anything genuinely interactive keeps its own click: the `action` button,
-      // the "See more" expanders, the close button itself.
+      // the "See more" expanders, the close button itself. So does an admin's Details, which
+      // stays open to be read and selected.
       if (
         target?.closest(
-          "button, a, [role='button'], input, textarea, select, label, [data-button]"
+          "button, a, [role='button'], input, textarea, select, label, [data-button], [data-slot='error-details']"
         )
       ) {
         return;

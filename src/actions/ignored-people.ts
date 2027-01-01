@@ -24,7 +24,7 @@ export async function listIgnoredPeople(): Promise<{ ok: true; people: IgnoredPe
 
 export async function countIgnoredPeople(): Promise<number> {
   const userId = await requireUserId();
-  return countIgnoredPeopleFor(userId).catch(() => 0);
+  return countIgnoredPeopleFor(userId);
 }
 
 export async function addIgnoredPersonAsContact(

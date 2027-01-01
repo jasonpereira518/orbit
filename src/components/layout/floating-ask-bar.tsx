@@ -21,6 +21,8 @@ import { DUR, EASE_HOUSE } from "@/lib/motion";
 import { ArrowUp, CornerDownLeft, Loader2, Paperclip, RotateCcw, Search, Square, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
+import type { ReadAttachment } from "@/lib/chat-attach-client";
 import { OPEN_ASK_BAR_EVENT, type OpenAskBarDetail } from "@/lib/ask-bar-events";
 import { useFeedbackPanelState } from "@/lib/feedback-events";
 import { AiKeyNotice } from "@/components/ai-key-notice";
@@ -449,10 +451,11 @@ export function FloatingAskBar() {
         // mounted on nearly every page.
         void import("@/lib/chat-attach-client")
           .then((m) => m.readAttachment(file, controller.signal))
-          .catch(() => ({ ok: false as const, error: `Couldn’t read ${file.name} — try again?` }))
+          .catch((): ReadAttachment => ({ ok: false, error: `Couldn’t read ${file.name} — try again?` }))
           .then((res) => {
             fileReadsRef.current.delete(chip.id);
-            if (!res.ok && "aborted" in res && res.aborted) return;
+            if (!res.ok && res.aborted) return;
+            if (!res.ok) plainErrorRead(res);
             setFileChips((prev) =>
               prev.map((c) =>
                 c.id !== chip.id
@@ -637,7 +640,7 @@ export function FloatingAskBar() {
               if (controller.signal.aborted) return;
               smoother.cancel();
               if (!here()) {
-                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref });
+                toast.failure({ error: `A chat in the background didn’t finish: ${message}`, ref, record: message });
                 return;
               }
               const d = aiDenialFromMessage(message);

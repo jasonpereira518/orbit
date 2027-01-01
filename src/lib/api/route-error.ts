@@ -6,7 +6,8 @@
  * each drifted a little: one forgot `Retry-After`, one returned `err.message` for a fault,
  * one answered a suspended account 401. This is that switch, once:
  *
- *   UserFacingError, ZodError            400  { error }            Orbit's words / the bad field
+ *   UserFacingError, ZodError            400  { error }            Orbit's words / the bad field;
+ *                                                                   + ref when a service refused
  *   CapReachedError                       429  { error }            + Retry-After when known
  *   RateLimitedError                      429  { error }            + Retry-After
  *   PaywallError                          403  { error }            the plan's own denial copy
@@ -28,7 +29,7 @@
  * runner, a separately bundled chunk) would fail an `instanceof`.
  */
 import { NextResponse } from "next/server";
-import { friendlyError } from "@/lib/errors";
+import { friendlyError, isUserFacingError } from "@/lib/errors";
 import { reportedFailure } from "@/lib/report-error";
 
 export type RouteErrorOptions = {
@@ -119,18 +120,16 @@ function json(status: number, body: Record<string, unknown>, retryAfterSec?: num
  */
 export function routeError(err: unknown, opts: RouteErrorOptions): NextResponse {
   const known = classifyRouteError(err);
+  const ctx = { where: opts.where, userId: opts.userId, extra: opts.extra };
   if (known) {
+    const ref = isUserFacingError(err) ? reportedFailure(err, opts.fallback, ctx).ref : null;
     return json(
       known.status,
-      { error: known.message, ...(known.param ? { param: known.param } : {}) },
+      { error: known.message, ...(known.param ? { param: known.param } : {}), ...(ref ? { ref } : {}) },
       known.retryAfterSec
     );
   }
-  const { error, ref } = reportedFailure(err, opts.fallback, {
-    where: opts.where,
-    userId: opts.userId,
-    extra: opts.extra,
-  });
+  const { error, ref } = reportedFailure(err, opts.fallback, ctx);
   return json(opts.faultStatus ?? 500, ref ? { error, ref } : { error });
 }
 
@@ -139,12 +138,15 @@ export function routeError(err: unknown, opts: RouteErrorOptions): NextResponse 
  * suspended account is 403, everything else 401 with the route's own sign-in line. Faults
  * in the gate (a database blip) are also 401 here, as they always were: the gate failing
  * closed is the safe reading, and the person's next action — sign in, retry — is the same.
+ *
+ * `where` saves such a fault, with a code beside the line. Leave it out for a route the page
+ * calls by itself: one outage would be saved again at every call.
  */
-export function authErrorResponse(err: unknown, signInMessage: string): NextResponse {
+export function authErrorResponse(err: unknown, signInMessage: string, where?: string): NextResponse {
   const known = classifyRouteError(err);
-  const status = known?.status === 403 ? 403 : 401;
-  const message = status === 403 ? known!.message : friendlyError(err, signInMessage);
-  return json(status, { error: message });
+  if (known?.status === 403) return json(403, { error: known.message });
+  const { error, ref } = known || !where ? { error: friendlyError(err, signInMessage), ref: null } : reportedFailure(err, signInMessage, { where });
+  return json(401, ref ? { error, ref } : { error });
 }
 
 /** A 429 for a rate limit or a cap that was caught where the route still owns the response. */

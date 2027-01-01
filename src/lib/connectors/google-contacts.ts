@@ -42,6 +42,7 @@
  * decision, for the same reason, that the calendar connector makes for cancelled events.
  */
 import { googleFetchWithRetry } from "@/lib/google-fetch";
+import { refusal } from "@/lib/http/parse-response";
 import type { PersonRecord } from "@/lib/ingest/people";
 
 const PEOPLE_API = "https://people.googleapis.com/v1/people/me/connections";
@@ -198,7 +199,7 @@ export async function fetchContactsPage(
     const body = await res.text().catch(() => "");
     // The caller starts over on this error, so only when there is a token to drop.
     if (cursor?.syncToken && /EXPIRED_SYNC_TOKEN|sync token is expired/i.test(body)) throw new PeopleSyncTokenExpiredError();
-    throw new Error(`Google People ${res.status}: ${body.slice(0, 200)}`);
+    throw new Error(`Google People ${refusal(res.status, body)}`);
   }
 
   const page = (await res.json()) as PeopleApiPage;

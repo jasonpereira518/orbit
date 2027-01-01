@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { PROVIDER_THEMES } from "@/components/settings/provider-themes";
 import type { CloudProvider } from "@/lib/cloud-files";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 
@@ -85,7 +86,7 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
   const batchGroupId = newBatchId();
   let queued = 0;
   let duplicates = 0;
-  const failures: string[] = [];
+  const failures: { error: string; ref?: string | null; record?: string }[] = [];
   for (const provider of ["google", "microsoft"] as const) {
     const files = picked.filter((p) => p.provider === provider);
     if (!files.length) continue;
@@ -95,12 +96,12 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
       files: files.map((f) => ({ id: f.id, name: f.name, webUrl: f.webUrl, modifiedTime: f.modifiedTime })),
     });
     if (!res.ok) {
-      failures.push(res.error);
+      failures.push(res);
       continue;
     }
     queued += res.value.queued.length;
     duplicates += res.value.duplicates.length;
-    failures.push(...res.value.failed.map((f) => `${f.name}: ${f.message}`));
+    failures.push(...res.value.failed.map((f) => ({ error: `${f.name}: ${f.message}`, ref: f.ref, record: f.message })));
   }
   if (queued) {
     toast.success(queued === 1 ? "Reading 1 doc" : `Reading ${queued} docs`, {
@@ -110,8 +111,8 @@ async function extractPicked(picked: Pickable[]): Promise<number> {
     toast.info(duplicates === 1 ? "That doc was already captured" : `Those ${duplicates} docs were already captured`);
   }
   if (failures.length) {
-    toast.error(failures.length === 1 ? failures[0] : `${failures.length} docs couldn’t be read`, {
-      description: failures.length > 1 ? failures.slice(0, 3).join(" · ") : undefined,
+    toast.failure(failures.length === 1 ? failures[0] : { error: `${failures.length} docs couldn’t be read` }, {
+      description: failures.length > 1 ? failures.slice(0, 3).map((f) => f.error).join(" · ") : undefined,
     });
   }
   return queued;
@@ -169,6 +170,7 @@ export function CloudNotesPicker({
             setFiles([]);
             setNext(null);
             setError(res.error);
+            plainErrorRead(res);
           }
         });
       },
@@ -292,7 +294,7 @@ export function CloudNotesPicker({
       if (res.ok) {
         setFiles((prev) => [...(prev ?? []), ...res.value.files]);
         setNext(res.value.next);
-      } else toast.error(res.error);
+      } else toast.failure(res);
     });
   }
 

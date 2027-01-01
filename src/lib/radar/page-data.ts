@@ -170,7 +170,7 @@ export async function loadRadarPage(userId: string): Promise<RadarPageData> {
   const steering = state?.steering ?? {};
   // Read only for an account that opted in, so everyone else pays nothing for it. A failure
   // here must never cost the page its cards.
-  const inboxPeople = state?.email_intel === 1 ? await loadInboxPeople(userId, now).catch(() => []) : [];
+  const inboxPeople = state?.email_intel === 1 ? await loadInboxPeople(userId, now).catch(reportAndContinue({ where: "page.radar.load-inbox-people", userId }, [])) : [];
   return {
     recommendations,
     lastRunAt: toDate(state?.last_run_at),
@@ -219,6 +219,7 @@ export async function loadRadarPage(userId: string): Promise<RadarPageData> {
 }
 
 import type { NetworkStats } from "@/lib/network-stats";
+import { reportAndContinue } from "@/lib/report-error";
 
 export type RadarBriefing = {
   /** False until the account's first run: the dashboard keeps its legacy card until then. */
@@ -253,8 +254,8 @@ export async function loadRadarBriefing(userId: string): Promise<RadarBriefing> 
   const { listActiveProjectsForUser } = await import("@/lib/projects/store");
   const [pending, projects, finds] = await Promise.all([
     listPendingRecommendations(userId, RADAR_CAPS.pending),
-    listActiveProjectsForUser(userId, { limit: 10 }).catch(() => []),
-    listOpenOpportunities(userId).catch(() => []),
+    listActiveProjectsForUser(userId, { limit: 10 }).catch(reportAndContinue({ where: "radar.briefing.projects", userId }, [])),
+    listOpenOpportunities(userId).catch(reportAndContinue({ where: "radar.briefing.finds", userId }, [])),
   ]);
   // Today's moments lead when there are any; otherwise the week's best few.
   const todayRecs = pending.filter((r) => r.bucket === "today");

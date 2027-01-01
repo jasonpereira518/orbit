@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForReleasedSurface("page.find");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to research people");
+    return authErrorResponse(err, "Sign in to research people", "route.research.gate");
   }
   const refused = sameOriginGuard(request, { json: true });
   if (refused) return refused;

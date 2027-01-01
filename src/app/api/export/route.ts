@@ -1,4 +1,4 @@
-import { rateLimitGuard } from "@/lib/api/route-error";
+import { authErrorResponse, rateLimitGuard } from "@/lib/api/route-error";
 import { requireUserId } from "@/lib/auth";
 import { userExportStream } from "@/lib/data-export";
 import { recordAccountAudit } from "@/lib/account-audit";
@@ -15,8 +15,8 @@ export async function GET() {
   let userId: string;
   try {
     userId = await requireUserId();
-  } catch {
-    return new Response(null, { status: 401 });
+  } catch (err) {
+    return authErrorResponse(err, "Couldn’t build your export — try again?", "route.export.gate");
   }
   const limited = await rateLimitGuard(() => consumeBucket("export", userId, RATE_LIMITS.export));
   if (limited) return limited;

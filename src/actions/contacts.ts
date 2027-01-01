@@ -114,7 +114,8 @@ import {
   runAvatarBackfillBatch,
 } from "@/lib/avatar-backfill";
 import { runAvatarUpgradePass } from "@/lib/avatar-upgrade";
-import { reportAndContinue, reportError } from "@/lib/report-error";
+import { currentUserId } from "@/lib/action-failure";
+import { firstFault, reportAndContinue, reportError, reportUnlessQuiet } from "@/lib/report-error";
 import { reindexInteractionPassages } from "@/lib/memory-backfill";
 import { traced } from "@/lib/perf-trace";
 import { nameAliases } from "@/lib/name-mentions";
@@ -882,13 +883,14 @@ const MAX_STATED_CLOSENESS = 5;
  */
 export async function rateContacts(
   rawRatings: Array<{ contactId: string; closeness: number }>
-): Promise<{ updated: number; failedContactIds: string[] }> {
+): Promise<{ updated: number; failedContactIds: string[]; ref?: string }> {
   const parsed = parseInput(contactRatingsSchema, rawRatings, "contacts.rateContacts");
   if (!parsed.ok) throw new UserFacingError(parsed.error);
   const ratings = parsed.value;
   const userId = await requirePageUser("page.contacts");
   let updated = 0;
   const failedContactIds: string[] = [];
+  const failures: unknown[] = [];
 
   for (const { contactId, closeness } of ratings) {
     const value = Math.min(
@@ -907,10 +909,22 @@ export async function rateContacts(
       } else {
         failedContactIds.push(contactId);
       }
-    } catch {
+    } catch (err) {
       failedContactIds.push(contactId);
+      failures.push(err);
     }
   }
+  // Once for the screen: what breaks one rating breaks the next.
+  const failed = failedContactIds.length;
+  const fault = firstFault(failures);
+  const ref = fault
+    ? reportError(fault, {
+        where: "action.contacts.rate",
+        userId,
+        extra: { failed },
+        words: "Some ratings didn’t save — try again?",
+      })
+    : undefined;
 
   if (updated > 0) {
     revalidatePath("/");
@@ -919,7 +933,7 @@ export async function rateContacts(
     revalidatePath("/dashboard");
   }
 
-  return { updated, failedContactIds };
+  return { updated, failedContactIds, ref };
 }
 
 export async function deleteContact(id: string) {
@@ -1422,7 +1436,7 @@ export async function lookupLinkedInProfile(rawInput: {
       },
     ]);
     return profile;
-  });
+  }, "contacts.lookup-linkedin", await currentUserId());
 }
 
 /**
@@ -1472,6 +1486,7 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
   let refreshed = 0;
   let unmatched = 0;
   let failed = 0;
+  const failures: unknown[] = [];
   let rateLimited = false;
   let anyDetailsUpdated = false;
   let namesFixed = 0;
@@ -1527,8 +1542,9 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
             email: r.email,
           }))
       );
-    } catch {
+    } catch (err) {
       // Apollo plan limits or issues do not block direct refresh
+      reportUnlessQuiet(err, { where: "action.contacts.linkedin-refresh.apollo", userId });
     }
   }
 
@@ -1794,10 +1810,21 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
       } else {
         unmatched += 1;
       }
-    } catch {
+    } catch (err) {
       failed += 1;
+      failures.push(err);
     }
   }
+  // Once for the batch: what breaks one contact breaks the next.
+  const fault = firstFault(failures);
+  const ref = fault
+    ? reportError(fault, {
+        where: "action.contacts.linkedin-refresh",
+        userId,
+        extra: { failed },
+        words: "Some contacts didn’t refresh — try again?",
+      })
+    : undefined;
 
   // Work history comes from a web search on the person's own AI key, not from Apollo, and
   // in its own function: a few searches outlast this request. The route skips anyone with a
@@ -1812,7 +1839,7 @@ export async function refreshContactsFromLinkedIn(contactIds: string[]) {
   revalidatePathIfRequestScoped("/graph");
 
   const avatarOnly = refreshed > 0 && !anyDetailsUpdated;
-  return { refreshed, unmatched, failed, avatarOnly, rateLimited, namesFixed, avatarsUpdated };
+  return { refreshed, unmatched, failed, ref, avatarOnly, rateLimited, namesFixed, avatarsUpdated };
 }
 
 /** Draft a warm follow-up message from the contact profile. */

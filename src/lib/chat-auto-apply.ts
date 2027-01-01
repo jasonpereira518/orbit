@@ -25,6 +25,7 @@ import { userSettings } from "@/db/schema";
 import { detectInjectionSignals, guardModelOutput, recordAiSecurityEvent } from "@/lib/ai-security";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { chatWriteNamed, parseWriteInput, runUndo, touchesIdentity } from "@/lib/tools/chat-writes";
 
 /** Changes one turn may apply itself; the rest are proposed. */
@@ -181,7 +182,8 @@ export function createAutoApplyGate(userId: string, enabled: boolean, opts: { ex
           undo: outcome.undo,
           autoApplied: true,
         };
-      } catch {
+      } catch (err) {
+        reportUnlessQuiet(err, { where: "chat.auto-apply", userId, extra: { tool: write.name } });
         applied--;
         if (viaExplicit) explicitApplied--;
         return action;
@@ -204,8 +206,9 @@ export async function rollBackApplied(userId: string, cards: readonly StoredProp
     try {
       await runUndo(userId, card.undo);
       undone++;
-    } catch {
+    } catch (err) {
       // Left applied; nothing more can be done without a card.
+      reportUnlessQuiet(err, { where: "chat.roll-back", userId, extra: { tool: card.undo.tool }, level: "error" });
     }
   }
   return undone;

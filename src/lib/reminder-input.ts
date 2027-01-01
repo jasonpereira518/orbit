@@ -68,6 +68,7 @@ export const createReminderInputSchema = z.strictObject({
   reminderType: z.string().max(64).optional(),
   listId: id.nullish(),
   actionKind: actionKind.optional(),
+  saveKey: boundaryId.optional(),
 });
 
 export const updateReminderInputSchema = z.strictObject({

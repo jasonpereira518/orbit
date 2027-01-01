@@ -19,6 +19,12 @@ import { FACT_LIST_CAP, normalizeFactList } from "@/lib/fact-lists";
 /** The three free-text lists a contact carries. All are extracted by AI and correctable here. */
 export type FactField = "keyFacts" | "sharedInterests" | "opportunities";
 
+const SAVE_FAILED: Record<FactField, string> = {
+  keyFacts: "Couldn’t save those key facts — try again?",
+  sharedInterests: "Couldn’t save those shared interests — try again?",
+  opportunities: "Couldn’t save those opportunities — try again?",
+};
+
 /**
  * One editable bullet list on a contact profile.
  *
@@ -65,7 +71,7 @@ export function EditableFactList({
     start(async () => {
       await runEdit({
         key: `contact:${contactId}:${field}`,
-        failure: `Couldn’t save those ${title.toLowerCase()} — try again?`,
+        failure: SAVE_FAILED[field],
         save: async () => {
           await updateContact(contactId, { [field]: next });
           setDraft((now) => (unchanged(now, draft) ? null : now));

@@ -7,6 +7,8 @@ import { requireUserId } from "@/lib/auth";
 import { getValidAccessToken } from "@/lib/outlook";
 import { listMicrosoftCalendars, MICROSOFT_DEFAULT_CALENDAR_ID } from "@/lib/connectors/microsoft-calendar";
 import { setSourceEnabled } from "@/lib/calendar-sources";
+import { scanErrorWords } from "@/lib/cloud-notes/scan";
+import { redactDbError } from "@/lib/db-error-redact";
 import { reportError } from "@/lib/report-error";
 import { UserFacingError } from "@/lib/errors";
 
@@ -75,7 +77,7 @@ export async function getMicrosoftPanel(): Promise<MicrosoftPanel> {
     meetingsLogged: Number(meetings?.n ?? 0),
     contactsSyncedAt: conn.syncCursor?.contactsSyncedAt ?? null,
     calendars: sources.map(toRow).sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name)),
-    oneDrive: drive ? { lastScanAt: drive.lastScanAt, lastError: drive.lastError, notesFound: Number(notes?.n ?? 0) } : null,
+    oneDrive: drive ? { lastScanAt: drive.lastScanAt, lastError: scanErrorWords(drive.lastError), notesFound: Number(notes?.n ?? 0) } : null,
   };
 }
 
@@ -110,7 +112,7 @@ export async function refreshMicrosoftCalendars(): Promise<MicrosoftCalendarRow[
     calendars = await listMicrosoftCalendars({ accessToken: await getValidAccessToken(userId) });
   } catch (err) {
     reportError(err, { where: "action.microsoft.calendars", userId, level: "warning" });
-    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment");
+    throw new UserFacingError("Outlook didn’t list your calendars — try again in a moment", { cause: redactDbError(err) });
   }
   for (const c of calendars) {
     await db

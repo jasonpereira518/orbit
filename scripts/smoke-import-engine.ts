@@ -426,7 +426,7 @@ async function main() {
   // lowercases and collapses whitespace, so the value reaches that unique btree index at
   // full length and clears its hard ~2704-byte entry ceiling. `resolveCompany`'s own
   // find-or-create race handler swallows the raw Postgres error and re-throws
-  // `Could not resolve company: <value>`, which is the error `writeWithNarrowing` actually
+  // `Could not resolve company`, which is the error `writeWithNarrowing` actually
   // catches. Confirmed by hand with a length sweep against a real insert (compressible
   // `'x'.repeat(n)` values never triggered it — TOAST compresses them away, hence the
   // crypto-random bytes here). The other 29 rows keep their normal, short company values and

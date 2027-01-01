@@ -118,6 +118,7 @@ import {
   targetCompanies,
   type DataPurgeRunRow,
   usageEvents,
+  userErrors,
   userGoals,
   userRecruiterLinks,
   userSettings,
@@ -252,6 +253,13 @@ const contactsSource: ExportSource = {
     return { ...row, profile_image_url: proxied ? `/api/avatars/${String(row.id)}` : url };
   },
 };
+
+// What the person was shown, where, how often and when. The rest is Orbit's own: the cause, and
+// what it made of it. Naming the columns keeps a new one out until it is added here.
+const userErrorsSource = joined(
+  "user_errors",
+  (userId, limit, offset) => sql`SELECT day, page, words, count, created_at, last_at FROM user_errors WHERE user_id = ${userId} ORDER BY id LIMIT ${limit} OFFSET ${offset}`
+);
 
 type CategoryStep = {
   /** What this category exports — one dataset per table, same boundary as the delete. */
@@ -654,8 +662,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
     },
   },
   activity: {
-    exports: [own(usageEvents), own(extensionUsage, "user_id"), own(errorEvents), own(gateEvents), own(planUpgradeEvents), own(pageViews), own(speechUsage), own(productEvents)],
-    counts: [usageEvents, extensionUsage, errorEvents, gateEvents, planUpgradeEvents, speechUsage, productEvents],
+    exports: [own(usageEvents), own(extensionUsage, "user_id"), own(errorEvents), userErrorsSource, own(gateEvents), own(planUpgradeEvents), own(pageViews), own(speechUsage), own(productEvents)],
+    counts: [usageEvents, extensionUsage, errorEvents, userErrors, gateEvents, planUpgradeEvents, speechUsage, productEvents],
     run: async (db, userId) => {
       await db.delete(usageEvents).where(eq(usageEvents.userId, userId));
       // Deepgram usage meter (v89) — same reasoning as `usage_events` above: it is a record
@@ -668,6 +676,8 @@ const STEPS: Record<DataCategory, CategoryStep> = {
       // to carry a leftover row for its fixture user.
       await db.delete(extensionUsage).where(eq(extensionUsage.userId, userId));
       await db.delete(errorEvents).where(eq(errorEvents.userId, userId));
+      // Rows whose account isn't known have user_id '', so no person's deletion reaches them.
+      await db.delete(userErrors).where(eq(userErrors.userId, userId));
       await db.delete(gateEvents).where(eq(gateEvents.userId, userId));
       // Product telemetry (v181): ids, enums and counts keyed on the person — deleted outright.
       await db.delete(productEvents).where(eq(productEvents.userId, userId));

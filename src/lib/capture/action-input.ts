@@ -208,6 +208,7 @@ const confirmBatchSchema = z.strictObject({
   meeting: z
     .strictObject({ sessionId: id, extraReminders: z.array(meetingExtraReminderSchema).max(500) })
     .nullish(),
+  again: z.boolean().optional(),
 });
 
 export const confirmBulkCaptureInputSchema = z.strictObject({

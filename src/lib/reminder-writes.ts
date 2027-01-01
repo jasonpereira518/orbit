@@ -10,8 +10,8 @@
  * Nothing about the writes changed in the move; the comments explaining *why* each write
  * looks the way it does travelled with the code.
  */
-import { consumeDailyCap } from "@/lib/rate-limit";
-import { and, asc, eq, isNull, ne, or } from "drizzle-orm";
+import { CapReachedError, consumeDailyCap } from "@/lib/rate-limit";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { contacts, reminders, type ReminderActionKind } from "@/db/schema";
 import {
@@ -25,6 +25,7 @@ import { settle, unwrap } from "@/lib/settled";
 import { optionalClientDate } from "@/lib/input/dates";
 import { TEXT_LIMITS, cleanOptionalText, cleanText } from "@/lib/input/text";
 import { UserFacingError } from "@/lib/errors";
+import { GoneError } from "@/lib/report-error";
 import { track, type TrackOptions } from "@/lib/product-events";
 import { eventId } from "@/lib/product-event-ids";
 import type { FOLLOWUP_ORIGINS, FOLLOWUP_VIA } from "@/lib/product-event-schemas";
@@ -68,6 +69,12 @@ export type CreateReminderInput = {
   reminderType?: string;
   listId?: string;
   actionKind?: ReminderActionKind;
+  /**
+   * One press of Save, sent again when its answer was lost. A key this account already used gets
+   * the reminder it made, as it is now, whatever else came with it: a repeat never writes over one.
+   * Unless that one was deleted since: then it makes a new one.
+   */
+  saveKey?: string;
 };
 
 /**
@@ -82,7 +89,7 @@ export async function assertReminderContactOwned(userId: string, contactId: stri
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
     columns: { id: true },
   });
-  if (!owned) throw new Error("Contact not found");
+  if (!owned) throw new GoneError("Contact not found");
 }
 
 /**
@@ -95,6 +102,22 @@ export function requireReminderTitle(title: unknown): string {
   return clean;
 }
 
+/** The reminder an earlier try of the same save made, if there is one. */
+async function reminderSavedBefore(userId: string, saveKey: string | undefined): Promise<typeof reminders.$inferSelect | undefined> {
+  if (!saveKey) return undefined;
+  const db = await getDb();
+  const row = await db.query.reminders.findFirst({
+    where: and(eq(reminders.userId, userId), eq(reminders.saveKey, saveKey)),
+  });
+  if (row?.status !== "dismissed") return row;
+  // Deleted, and the answer would say it is set. It gives up its key to the one made now.
+  await db
+    .update(reminders)
+    .set({ saveKey: null })
+    .where(and(eq(reminders.id, row.id), eq(reminders.userId, userId), eq(reminders.status, "dismissed")));
+  return undefined;
+}
+
 /**
  * Every caller today is a person (the form, the ask bar, a chat card they accepted, an
  * assistant acting for them), so this records `followup_set` unless told otherwise:
@@ -105,8 +128,18 @@ export async function createReminderForUser(
   input: CreateReminderInput,
   tracking: ReminderWriteTracking = {}
 ) {
+  // Before the limit: a repeat makes nothing, so it takes nothing and can't be refused.
+  const earlier = await reminderSavedBefore(userId, input.saveKey);
+  if (earlier) return earlier;
   // Hand-made, chat and agent reminders share one daily ceiling (L-22, `reminderDaily`).
-  await consumeDailyCap("reminderDaily", userId);
+  try {
+    await consumeDailyCap("reminderDaily", userId);
+  } catch (err) {
+    // Another try of this save may have made the day's last one since the look.
+    const winner = err instanceof CapReachedError ? await reminderSavedBefore(userId, input.saveKey) : undefined;
+    if (winner) return winner;
+    throw err;
+  }
   const db = await getDb();
   // Moved in from the MCP tool's own ad hoc version of it: a caller that reaches this
   // function some other way — the proposed-action commit in `chat-actions.ts`, today — must
@@ -117,7 +150,7 @@ export async function createReminderForUser(
   let listId = input.listId || inboxId;
   if (input.listId) {
     const list = await findReminderListForUser(userId, input.listId);
-    if (!list) throw new Error("List not found");
+    if (!list) throw new GoneError("List not found");
     listId = list.id;
   }
 
@@ -144,10 +177,19 @@ export async function createReminderForUser(
       actionKind,
       createdBy: "user",
       status: "pending",
+      saveKey: input.saveKey || null,
     })
+    .onConflictDoNothing({ target: [reminders.userId, reminders.saveKey], where: sql`save_key is not null` })
     .returning();
 
-  if (row && tracking.origin !== null) {
+  if (!row) {
+    // Another try of this save got there between the look and the insert. Its reminder is the
+    // reminder, and it is the one that counts.
+    const winner = await reminderSavedBefore(userId, input.saveKey);
+    if (!winner) throw new Error("The reminder this save made is gone");
+    return winner;
+  }
+  if (tracking.origin !== null) {
     trackFollowUpSet(userId, row, tracking.origin ?? "manual", { surface: tracking.surface });
   }
   return row;
@@ -205,7 +247,7 @@ export async function scheduleContactFollowUpForUser(
   const inboxId = unwrap(await inboxRead);
 
   const contact = unwrap(await contactRead);
-  if (!contact) throw new Error("Contact not found");
+  if (!contact) throw new GoneError("Contact not found");
 
   const due = new Date();
   due.setDate(due.getDate() + Math.max(1, Math.min(90, days)));

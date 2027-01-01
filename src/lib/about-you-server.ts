@@ -25,6 +25,7 @@ import { mergedSchools } from "@/lib/career-profile";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { addTargetCompany, setSchools } from "@/lib/events/target-companies";
 import { HEADLINE_MAX, MAX_ROLE_KEYWORDS, MAX_SCHOOLS } from "@/lib/linkedin-you";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { normalizeSenderBio } from "@/lib/sender-profile";
 import { addGoalForUser, listActiveGoalTextsForUser, MAX_GOAL_CHARS } from "@/lib/user-goals";
 import { researchPerson, type PersonResearcher } from "@/lib/web-research";
@@ -206,7 +207,8 @@ export async function lookUpSelfForUser(
         majors: lines(field ? field.split(/[,;]/) : [], SCHOOL_MAX, MAX_MAJORS),
       },
     };
-  } catch {
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "onboarding.self-lookup", userId });
     return { status: "unavailable" };
   }
 }

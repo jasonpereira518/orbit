@@ -3476,6 +3476,38 @@ html [data-sonner-toaster] {
   scrollbar-color: color-mix(in oklab, var(--foreground) 25%, transparent) transparent;
 }
 
+/* With an admin's Details, the card is a grid: the square and the row keep the place they have
+   without it, and Details gets a second line across the whole card. When that would take the card
+   past the top of the window, what it says scrolls. */
+[data-sonner-toaster] li.orbit-toast:has([data-slot="error-details"]) {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / auto minmax(0, 1fr);
+  row-gap: 0;
+  max-height: calc(100dvh - var(--orbit-toast-bottom) - 1rem);
+}
+
+[data-sonner-toaster] li.orbit-toast:has([data-slot="error-details"]) :is([data-content], [data-title]) {
+  display: contents;
+}
+
+[data-sonner-toaster] li.orbit-toast [data-slot="error-details"] {
+  grid-column: 1 / -1;
+}
+
+/* The card grows upward, so its lower left corner comes to lie under the pointer that opened it.
+   The buttons stay out of there, or a second press would be on one of them. */
+[data-sonner-toaster] li.orbit-toast [data-slot="error-details-actions"] {
+  justify-content: flex-end;
+}
+
+/* Sonner fades out what is in a card that lies behind another. An element without a box can't fade
+   what is in it, so it is handed down. */
+[data-sonner-toaster]
+  li.orbit-toast:has([data-slot="error-details"])
+  :is([data-title], [data-slot="error-card"], [data-slot="error-details"]) {
+  opacity: inherit;
+}
+
 /* Hover lifts by shadow and hairline only, never by transform — `transform`
    belongs to `--y`. Gated on a real pointer so a tap does not leave the hover
    state stuck on a touch device. */

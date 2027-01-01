@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { feedbackScreenshots } from "@/db/schema";
 import { isAdminUser } from "@/lib/admin";
 import { requireUserId } from "@/lib/auth";
+import { reportAndContinue } from "@/lib/report-error";
 
 type Params = { params: Promise<{ shotId: string }> };
 
@@ -73,7 +74,9 @@ async function serve(_req: Request, { params }: Params) {
   if (shot.storage === "blob") {
     if (!shot.blobUrl) return new NextResponse(null, { status: 404 });
     // Bounded so a stalled blob store fails this request instead of holding it open.
-    const upstream = await fetch(shot.blobUrl, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const upstream = await fetch(shot.blobUrl, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(
+      reportAndContinue({ where: "route.feedback-screenshot", userId }, null)
+    );
     if (!upstream) return new NextResponse(null, { status: 504 });
     if (!upstream.ok || !upstream.body) return new NextResponse(null, { status: 404 });
     return new NextResponse(upstream.body, { headers });

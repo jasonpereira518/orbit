@@ -13,6 +13,7 @@ import {
   getDataQuality,
   getFunnelParking,
 } from "@/lib/admin-product-health";
+import { reportAndContinue } from "@/lib/report-error";
 
 /**
  * Sections that used to sit on `/admin/growth` and answer a different question.
@@ -32,7 +33,7 @@ const weekLabel = (d: Date) => d.toISOString().slice(5, 10);
 
 /** Twelve weeks of AI calls, failures in red. */
 export async function AiVolumePanel() {
-  const aiVolume = await aiVolumeTrend("week", 12).catch(() => null);
+  const aiVolume = await aiVolumeTrend("week", 12).catch(reportAndContinue({ where: "admin.product-health.ai-volume-trend" }, null));
   return (
     <AdminPanel
       title="AI calls by week"
@@ -63,7 +64,7 @@ export async function AiVolumePanel() {
  * enrichment — which table-level adoption counts cannot.
  */
 export async function AiOperationsPanel() {
-  const aiOps = await getAiOperationAdoption().catch(() => null);
+  const aiOps = await getAiOperationAdoption().catch(reportAndContinue({ where: "admin.product-health.get-ai-operation-adoption" }, null));
   return (
     <AdminPanel title="AI operations used">
       {!aiOps ? (
@@ -126,7 +127,7 @@ export async function AiOperationsPanel() {
  * being checks and become work.
  */
 export async function DataQualityPanel() {
-  const quality = await getDataQuality().catch(() => null);
+  const quality = await getDataQuality().catch(reportAndContinue({ where: "admin.product-health.get-data-quality" }, null));
   return (
     <AdminPanel title="Data quality">
       {!quality ? (
@@ -165,7 +166,7 @@ export async function DataQualityPanel() {
 
 /** Where accounts that never finished onboarding stopped. */
 export async function FunnelParkingPanel() {
-  const parking = await getFunnelParking().catch(() => null);
+  const parking = await getFunnelParking().catch(reportAndContinue({ where: "admin.product-health.get-funnel-parking" }, null));
   return (
     <AdminPanel title="Where incomplete accounts are parked">
       {!parking ? (

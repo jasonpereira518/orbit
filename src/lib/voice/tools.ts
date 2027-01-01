@@ -9,6 +9,7 @@ import { chatWebAvailability } from "@/lib/chat-web-availability";
 import { resolveAiAccess } from "@/lib/ai-access";
 import { loadYouCurrent } from "@/lib/career-profile-server";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
+import { reportAndContinue } from "@/lib/report-error";
 import type { VoiceProvider } from "./config";
 import { ASK_CHAT_TOOL, LOOK_AT_SCREEN_TOOL, OPEN_PAGE_TOOL, POINT_AT_TOOL, CLICK_TOOL, TYPE_INTO_TOOL, WRITE_EMAIL_TOOL, SET_CAPTIONS_TOOL, SET_THEME_TOOL, START_RECORDING_TOOL, VOICE_PAGE_FILTERS, VOICE_PAGES, VOICE_THEMES } from "./policy";
 
@@ -74,14 +75,16 @@ export const DAILY_BRIEFING_TOOL: OrbitTool = {
         const tool = available.get(name);
         // Say what's missing and why, instead of a null that reads as "nothing today".
         if (!tool) return [key, { unavailable: "not on this plan or turned off" }] as const;
-        const out = await runTool(tool, userId, input, { surface: "chat", scopes: ["read"] }).catch(() => null);
+        const out = await runTool(tool, userId, input, { surface: "chat", scopes: ["read"] }).catch(
+          reportAndContinue({ where: `voice.daily-briefing.${key}`, userId }, null)
+        );
         return [key, out && !isToolError(out) ? out : { unavailable: "couldn't be read just now" }] as const;
       }),
     );
     const { viewerTimeZone } = await import("@/lib/viewer-time-zone");
     const due = await viewerTimeZone(userId)
       .then((tz) => spokenDue(userId, tz))
-      .catch(() => ({ unavailable: "couldn't be read just now" }));
+      .catch(reportAndContinue({ where: "voice.daily-briefing.due", userId }, { unavailable: "couldn't be read just now" }));
     return { ...Object.fromEntries(entries), due };
   },
 };

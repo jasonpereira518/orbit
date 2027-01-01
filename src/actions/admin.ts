@@ -790,6 +790,7 @@ export async function addManualInterestListPasteAction(input: {
   const result = await interestList.addManualInterestListSignupsFromPaste({
     paste: input.paste,
     eventLabel: input.eventLabel,
+    adminUserId,
   });
 
   if (result.added.length === 0 && result.skipped.length === 0) {

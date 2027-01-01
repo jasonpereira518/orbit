@@ -17,6 +17,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = extensionRoute<LogInteractionRequest, LogInteractionResponse>({
   schema: logInteractionRequestSchema,
+  shown: "Couldn't save that",
   action: "log_interaction",
   // The Contacts page's tier lock, as its own log-interaction action applies it.
   handler: async ({ userId, input }) => {

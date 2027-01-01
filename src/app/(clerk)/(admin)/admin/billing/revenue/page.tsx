@@ -16,6 +16,7 @@ import { RankedBars } from "@/components/admin/charts";
 import { formatCents } from "@/lib/format-money";
 import { FREE_CONTACT_LIMIT } from "@/lib/plan-limits";
 import { annualMonthlyEquivalentCents, PLAN_CONFIG } from "@/lib/plans/plan-config";
+import { reportAndContinue } from "@/lib/report-error";
 import { countLifetimePurchases } from "@/lib/user-settings";
 import {
   KNOWN_GATES,
@@ -81,7 +82,7 @@ export default async function MoneyRevenuePage() {
   const [movements, lifetime, lifetimeHolders, comps, comped, demand] = await Promise.all([
     mrrMovementSeries("month", 6),
     lifetimeSales(),
-    countLifetimePurchases().catch(() => 0),
+    countLifetimePurchases().catch(reportAndContinue({ where: "admin.billing-revenue.count-lifetime-purchases" }, 0)),
     compedForegoneCents(),
     compedAccounts(),
     gateDemand(30),

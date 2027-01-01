@@ -40,6 +40,7 @@ import {
   type ContactRow,
 } from "@/lib/follow-up-drafts";
 import { scrubPunctuation } from "@/lib/message-format";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 /**
  * How long an extension route lets its model call run. The routes' `maxDuration` is 30 s and the
@@ -725,7 +726,8 @@ export async function generateConversationStarters(
       }
     );
   } catch (error) {
-    console.warn("[starters] model call failed", error);
+    // Asked for each profile the panel lands on, so reported and not saved.
+    reportUnlessQuiet(error, { where: "extension.starters", userId });
     return {
       mode: ctx.mode,
       starters: fallback,

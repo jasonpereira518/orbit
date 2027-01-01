@@ -5,7 +5,7 @@ import {
   MANAGED_LIMIT_MESSAGES,
   MANAGED_PROVIDER_FAILURE_MESSAGE,
 } from "@/lib/ai-access-copy";
-import { createErrorCard, ownLines, type Problem } from "@/lib/error-card";
+import { createErrorCard, isCard, ownLines, type Problem } from "@/lib/error-card";
 import {
   AI_KEY_REJECTED_MESSAGE,
   DATABASE_OUTAGE_MESSAGE,
@@ -14,6 +14,7 @@ import {
   TIMEOUT_MESSAGE,
   UserFacingError,
   aiFixFor,
+  friendlyError,
 } from "@/lib/errors";
 import type { TellResult } from "@/lib/tell-jason";
 import { installBrowser } from "@/lib/test-support/external-store-harness";
@@ -116,6 +117,23 @@ describe("which button", () => {
     });
     // Orbit's own API keys, not AI.
     assert.equal(button({ words: "Couldn’t create that API key" })?.kind, "tell");
+  });
+
+  it("offers the same with a code as without one", () => {
+    const failures: Problem[] = [
+      { words: AI_KEY_REJECTED_MESSAGE },
+      { words: "OpenAI says your account is out of credit — top up with them, then try again" },
+      { words: "That Gemini model isn’t available — pick another in Settings", retry },
+      { words: "Notion signed Orbit out — reconnect it" },
+      { words: "Notion signed Orbit out — reconnect it", fix: { label: "Reconnect Notion", onPress: () => {} } },
+      { words: "Couldn’t read that photo — try a clearer, better-lit shot", retry },
+      { words: "That file is gone or can’t be opened", report: false },
+    ];
+    for (const failure of failures) {
+      const { button: without } = createErrorCard({ ...failure, ref: null }).view();
+      assert.deepEqual(createErrorCard({ ...failure, ref: "a1b2c3d4" }).view().button, without, failure.words);
+    }
+    for (const { words } of failures.slice(0, 3)) assert.equal(button({ words, ref: "a1b2c3d4" })?.label, "Open AI settings");
   });
 
   it("puts the caller’s own button first, and hands it the press", async () => {
@@ -449,6 +467,55 @@ describe("Tell Jason", () => {
     const card = createErrorCard({ words: "Couldn’t open that" }, send);
     await Promise.all([card.press(), card.press()]);
     assert.equal(sent.length, 1);
+  });
+});
+
+describe("what was thrown", () => {
+  const boom = () => new TypeError("x is undefined");
+
+  it("comes with the words, for an admin", () => {
+    const card = createErrorCard({ words: friendlyError(boom(), "Couldn’t open that") });
+    assert.equal(card.problem.thrown, "TypeError: x is undefined");
+    assert.equal(createErrorCard({ words: "Couldn’t open that" }).problem.thrown, null);
+  });
+
+  it("is nothing for an error that says so, whatever is held for its words", () => {
+    const words = friendlyError(boom(), "Couldn’t open that");
+    assert.equal(createErrorCard({ words, thrown: null }).problem.thrown, null);
+    assert.equal(createErrorCard({ words }).problem.thrown, "TypeError: x is undefined");
+  });
+
+  it("is the second failure’s once it fails again", async () => {
+    const { run } = failing(new RangeError("too deep"));
+    const words = friendlyError(boom(), "Couldn’t save that");
+    const card = createErrorCard({ words, ref: "a1b2c3d4", retry: run });
+    await card.press();
+    assert.equal(card.view().phase, "still");
+    assert.equal(card.problem.thrown, "RangeError: too deep");
+    assert.equal(card.problem.ref, "a1b2c3d4");
+  });
+
+  it("is also the second failure’s when that says something else", async () => {
+    const { run } = failing(new UserFacingError("That file is too big"));
+    const card = createErrorCard({ words: friendlyError(boom(), "Couldn’t save that"), retry: run });
+    await card.press();
+    assert.equal(card.problem.words, "That file is too big");
+    assert.equal(card.problem.thrown, "UserFacingError: That file is too big");
+  });
+
+  it("is never sent to Jason", async () => {
+    const { sent, send } = recorder();
+    await createErrorCard({ words: friendlyError(boom(), "Couldn’t open that") }, send).press();
+    assert.deepEqual(sent, [{ words: "Couldn’t open that", ref: null }]);
+  });
+});
+
+describe("a failure kept with a capture", () => {
+  it("is a card when it has a code or a fix of its own, and words alone otherwise", () => {
+    assert.equal(isCard("Couldn’t read that file", "a1b2c3d4"), true);
+    assert.equal(isCard("OpenAI says your account is out of credit — top up with them, then try again", null), true);
+    assert.equal(isCard(MISSING_AI_API_KEY_MESSAGE, null), true);
+    assert.equal(isCard("That file has no text in it", null), false);
   });
 });
 

@@ -213,7 +213,10 @@ export type RouteContext<TIn> = {
   req: Request;
 };
 
-function toErrorResponse(error: unknown) {
+/** What the panel is told when a request fails for a reason of Orbit's own. */
+export const SERVER_ERROR_WORDS = "Orbit is having a moment. Try again.";
+
+function toErrorResponse(error: unknown, userId: string | null, shown: string | null) {
   if (error instanceof ExtensionUnauthorizedError) {
     return jsonError({ code: "unauthorized", message: error.message });
   }
@@ -247,11 +250,8 @@ function toErrorResponse(error: unknown) {
   }
 
   // Never leak internals to the extension; the detail goes to the server log.
-  reportError(error, { where: "extension.route" });
-  return jsonError({
-    code: "server_error",
-    message: "Orbit is having a moment. Try again.",
-  });
+  reportError(error, { where: "extension.route", userId, words: shown ?? undefined, seen: shown ? true : undefined });
+  return jsonError({ code: "server_error", message: SERVER_ERROR_WORDS });
 }
 
 /**
@@ -272,11 +272,21 @@ export function extensionRoute<TIn, TOut>(config: {
   action?: ExtensionAction;
   /** The page adapter's site for `extension_action`, from the validated body. Else `other`. */
   siteOf?: (input: TIn) => string | null | undefined;
+  /**
+   * What the panel puts on screen when this fails for a reason of Orbit's own: the answer's
+   * `SERVER_ERROR_WORDS`, or the panel's own line. The error is saved with it, as what this person
+   * read. Leave it out when the panel says nothing, or when only some of its calls do and the
+   * request doesn't tell which this was; give a function when it does.
+   */
+  shown?: string | ((input: TIn) => string | null);
   handler: (ctx: RouteContext<TIn>) => Promise<TOut>;
 }) {
   return async function handle(req: Request) {
+    let account: string | null = null;
+    let shown = typeof config.shown === "string" ? config.shown : null;
     try {
       const { userId, settings } = await requireExtensionUser(req);
+      account = userId;
       const version = extensionVersionFrom(req.headers);
       await consumeBudget(userId, config.cost ?? "request", version);
 
@@ -292,6 +302,7 @@ export function extensionRoute<TIn, TOut>(config: {
       const input = config.schema
         ? await readJsonBody(req, config.schema)
         : (undefined as TIn);
+      if (typeof config.shown === "function") shown = config.shown(input);
 
       let data: TOut;
       try {
@@ -319,7 +330,7 @@ export function extensionRoute<TIn, TOut>(config: {
       }
       return jsonOk(data);
     } catch (error) {
-      return toErrorResponse(error);
+      return toErrorResponse(error, account, shown);
     }
   };
 }

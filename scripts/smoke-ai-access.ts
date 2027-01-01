@@ -107,7 +107,10 @@ import {
 } from "../src/lib/ai";
 import { __clearEmbeddingCacheForTests, defaultResolveScope, getQueryEmbedding } from "../src/lib/embedding-cache";
 import { capturedQueries, startQueryCount, stopQueryCount } from "../src/lib/query-counter";
-import { friendlyError, isMissingAiApiKeyError } from "../src/lib/errors";
+import { friendlyError, isMissingAiApiKeyError, isUserFacingError } from "../src/lib/errors";
+import { normalizeCaptureInput } from "../src/lib/capture-ingest";
+import { theirRefusal } from "../src/lib/report-error";
+import { cleanCause } from "../src/lib/user-errors/clean";
 import { loadManagedAiOpsFacts } from "../src/lib/managed-ai-ops";
 import { TypeSafeApiError } from "../src/lib/typesafe-api";
 import { PROVIDER_KEY_ENV, run } from "./smoke/_env";
@@ -125,7 +128,7 @@ function check(label: string, ok: boolean, detail?: unknown) {
 
 type Sent = { url: string; key: string | null; headers: Record<string, string>; body: string | null };
 const sent: Sent[] = [];
-let respondWith: "ok" | "key_refused" | "anthropic_out_of_credit" | "anthropic_key_revoked" = "ok";
+let respondWith: "ok" | "empty" | "model_missing" | "key_refused" | "anthropic_out_of_credit" | "anthropic_key_revoked" = "ok";
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -147,6 +150,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       JSON.stringify({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }),
       { status: 400, headers: { "content-type": "application/json" } },
     );
+  }
+  if (respondWith === "model_missing") {
+    return Response.json({ error: { code: 404, message: "model not found: ada-lovelace-notes", status: "NOT_FOUND" } }, { status: 404 });
+  }
+  if (respondWith === "empty" && /generativelanguage/.test(url)) {
+    return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: '{"text":""}' }] }, finishReason: "STOP" }] });
   }
   if (respondWith === "anthropic_out_of_credit" && /api\.anthropic\.com/.test(url)) {
     return Response.json(
@@ -670,6 +679,27 @@ async function realGate() {
   check("own Gemini key: transcription on their key", r.req?.key === USER_KEY, r.req?.key ?? r.err);
   r = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
   check("Free + no key: transcription on Orbit's OpenAI key", r.req?.key === OPENAI_MANAGED, r.req?.key ?? r.err);
+
+  // Orbit's own service comes first where it is set up, and theirs or Orbit's Whisper takes over.
+  const others = globalThis.fetch;
+  const warn = console.warn;
+  process.env.DEEPGRAM_API_KEY = "smoke";
+  let deepgram = () => new Response("no", { status: 503 });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).includes("deepgram") ? deepgram() : others(input, init))) as typeof fetch;
+  let warned: string[] = [];
+  console.warn = (line: unknown) => void warned.push(String(line));
+  const down = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
+  const reports = warned.filter((line) => line.includes("[orbit:ai.transcribe.deepgram]"));
+  warned = [];
+  deepgram = () => Response.json({ results: {} });
+  const silence = await lastSent(() => transcribeAudioWithAI(U.freeNone, audio));
+  const silent = warned.filter((line) => line.includes("deepgram"));
+  console.warn = warn;
+  globalThis.fetch = others;
+  delete process.env.DEEPGRAM_API_KEY;
+  check("Orbit's own transcription down: Whisper takes over, and one warning says why", down.req?.key === OPENAI_MANAGED && reports.length === 1 && reports[0]!.includes(`user=${U.freeNone}`), down.err ?? reports);
+  check("nothing said: Whisper is asked as well, and it is no fault", silence.req?.key === OPENAI_MANAGED && silent.length === 0, silence.err ?? silent);
+
   r = await lastSent(() => transcribeImagePages(U.freeNone, [{ mimeType: "image/jpeg", base64: "AAAA" }]));
   check("photo OCR with no key goes out on the managed key, not a key-missing page", r.req?.key === MANAGED, r.req?.key ?? r.err);
   r = await lastSent(() => transcribeImagePages(U.lifetimeNone, [{ mimeType: "image/jpeg", base64: "AAAA" }]));
@@ -1002,6 +1032,25 @@ async function transitions() {
   check("…and ops gets an error event for it", rows.some((e) => (e.context as { provider?: string })?.provider === "anthropic"));
   r = await lastSent(() => json(U.freeOwn));
   check("their own refused key still says check your key", r.err instanceof Error && /didn’t accept your API key/.test(r.err.message), r.err);
+
+  console.log("\nWhat refused them is kept, when it is theirs to fix");
+  const refusedBy = (err: unknown) => cleanCause(theirRefusal(err, err instanceof Error ? err.message : ""));
+  check("their refused key: provider, status and code", refusedBy(r.err) === "Error: Gemini 400 INVALID_ARGUMENT", refusedBy(r.err));
+  const photo = { files: [{ filename: "page.jpg", mimeType: "image/jpeg", base64: "AAAA" }] };
+  r = await lastSent(() => normalizeCaptureInput(U.freeOwn, photo));
+  check("a photo nobody could read for it says so, and keeps it too",
+    isUserFacingError(r.err) && /didn’t accept your API key/.test(r.err.message) && refusedBy(r.err) === "Error: Gemini 400 INVALID_ARGUMENT", refusedBy(r.err));
+  r = await lastSent(() => normalizeCaptureInput(U.proNone, photo));
+  check("…but not when the key was Orbit's", isUserFacingError(r.err) && r.err.message === MANAGED_PROVIDER_FAILURE_MESSAGE && r.err.cause === undefined, r.err);
+  check("…which is reported, and its code kept with the words", isUserFacingError(r.err) && /^[0-9a-f]{8}$/.test((r.err as { ref?: string | null }).ref ?? ""), r.err);
+  respondWith = "model_missing";
+  r = await lastSent(() => json(U.freeOwn));
+  check("a model of theirs that is gone", refusedBy(r.err) === "Error: Gemini 404 NOT_FOUND", refusedBy(r.err));
+  r = await lastSent(() => json(U.proNone));
+  check("a model Orbit picked is Orbit's to fix", r.err instanceof Error && /model isn’t available/.test(r.err.message) && theirRefusal(r.err, r.err.message) === null, r.err);
+  respondWith = "empty";
+  r = await lastSent(() => normalizeCaptureInput(U.freeOwn, photo));
+  check("a photo with nothing to read in it", isUserFacingError(r.err) && /Couldn’t read that photo/.test(r.err.message) && refusedBy(r.err) === "Error: No text found in 1 of 1 pages", refusedBy(r.err));
   respondWith = "ok";
   const grant = await (await resolveAiAccess(U.freeOwn)).completion("x");
   const passthrough = new Error("401 unauthorized");

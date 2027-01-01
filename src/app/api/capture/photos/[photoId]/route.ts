@@ -4,6 +4,7 @@ import { withMediaResourcePolicy } from "@/lib/media-headers";
 import { getDb } from "@/db";
 import { capturePhotos } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
+import { reportAndContinue } from "@/lib/report-error";
 
 type Params = { params: Promise<{ photoId: string }> };
 
@@ -72,7 +73,9 @@ async function serve(req: Request, { params }: Params) {
   if (photo.storage === "blob") {
     if (!photo.blobUrl) return new NextResponse(null, { status: 404 });
     // Bounded so a stalled blob store fails this request instead of holding it open.
-    const upstream = await fetch(photo.blobUrl, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    const upstream = await fetch(photo.blobUrl, { cache: "no-store", signal: AbortSignal.timeout(20_000) }).catch(
+      reportAndContinue({ where: "route.capture-photo", userId }, null)
+    );
     if (!upstream) return new NextResponse(null, { status: 504 });
     if (!upstream.ok || !upstream.body) return new NextResponse(null, { status: 404 });
     return new NextResponse(upstream.body, { headers });

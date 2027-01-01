@@ -1,6 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
-import { type errorEvents, usageEvents } from "@/db/schema";
+import { type errorEvents, usageEvents, type userErrors } from "@/db/schema";
 import { MANAGED_AI_POOLS, poolWindowStart } from "@/lib/managed-ai-policy";
 import { deadlineAfter, deadlineReached } from "@/lib/time-budget";
 
@@ -20,14 +20,14 @@ const PRUNE_BUDGET_MS = 20 * 1000;
  *
  * Each batch counts itself (`RETURNING 1` into `count(*)`) rather than trusting a
  * driver-specific `rowCount` — neon-http and pglite disagree about the shape of a delete
- * result — so there is no separate count scan, and no deleted row leaves Postgres. Both
- * tables are indexed on created_at.
+ * result — so there is no separate count scan, and no deleted row leaves Postgres. Every
+ * table here is indexed on created_at.
  *
  * `keep` is an extra condition a row must meet to be DELETED (rows failing it stay, and
  * stay out of the batch, so the loop still ends).
  */
 export async function pruneOlderThan(
-  table: typeof usageEvents | typeof errorEvents,
+  table: typeof usageEvents | typeof errorEvents | typeof userErrors,
   days: number,
   keep?: SQL,
   now: Date = new Date()

@@ -45,7 +45,7 @@ export function WhoToTalkToCard({
       try {
         const result = await explainAttendee(eventId, attendeeId);
         if (!result.ok) {
-          toast.failure({ error: result.error ?? "Couldn’t write that just now" });
+          toast.failure({ error: result.error ?? "Couldn’t write that just now", ref: result.ref });
           return;
         }
         setNotes((prev) => ({

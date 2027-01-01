@@ -82,10 +82,9 @@ export function scrubUrl(text: string): string {
 }
 
 /**
- * Model and provider text inside an error message (audit L-14). `parseAiJson` throws
- * "Failed to parse AI JSON: <200 characters of the model's answer>", the chat route reports
+ * Model and provider text inside an error message (audit L-14). The chat route reports
  * "chat answer JSON did not parse: <excerpt>", and a provider SDK's message carries the raw
- * JSON error body. All three can quote a person's own notes back (the model was answering
+ * JSON error body. Both can quote a person's own notes back (the model was answering
  * about them), so the excerpt is cut at the colon and a JSON body is replaced whole. What is
  * left — which call, which status — is what a diagnosis needs.
  */
@@ -141,7 +140,7 @@ const KEPT_HEADERS = new Set([
   "x-vercel-id",
 ]);
 /** Services whose paths name an operation. What is not a plain word in one is cut. */
-const API_HOST =
+export const API_HOST =
   /^(?:api\.(?:anthropic|apollo|brightdata|clerk|deepgram|elevenlabs|notion|openai|resend|stripe)\.(?:com|dev|io|ai)|[a-z]+\d?\.googleapis\.com|graph\.microsoft\.com|login\.microsoftonline\.com|openrouter\.ai|slack\.com|(?:[\w-]+\.)+neon\.tech)$/i;
 const PLAIN_SEGMENT = /^(?:v\d[\w.]*|[a-z][a-z._-]{0,30}\d?)$/i;
 /** After `models/`, in Google's AI service: `gemini-2.5-flash:generateContent`. */

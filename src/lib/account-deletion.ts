@@ -194,10 +194,8 @@ export async function deleteOwnAccount(
     try {
       await deps.cancelSubscriptions(settings.stripeCustomerId);
     } catch (err) {
-      reportError(err, { where: "account.delete.cancel-subscription", userId });
-      throw new UserFacingError(
-        "Couldn’t cancel your Orbit subscription, so nothing was deleted — try again, or contact us"
-      );
+      const words = "Couldn’t cancel your Orbit subscription, so nothing was deleted — try again, or contact us";
+      throw new UserFacingError(words, { ref: reportError(err, { where: "account.delete.cancel-subscription", userId, words }) });
     }
   }
 

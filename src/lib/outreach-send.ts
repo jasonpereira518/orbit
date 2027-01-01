@@ -3,7 +3,7 @@ import { viewerTimeZone } from "@/lib/viewer-time-zone";
 import { outreachFromAddress } from "@/lib/outreach-sender";
 import { getEffectivePlanConfig } from "@/lib/plans/plan-rules";
 import { type Plan } from "@/lib/plans/plan-config";
-import { SMS_OPTED_OUT_MESSAGE, isTwilioOptOut } from "@/lib/twilio-errors";
+import { SMS_OPTED_OUT_MESSAGE, TWILIO_OPTED_OUT, isTwilioOptOut } from "@/lib/twilio-errors";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
@@ -24,6 +24,7 @@ import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
 import { gmailProvider } from "@/lib/email/providers/gmail";
 import { outlookProvider } from "@/lib/email/providers/outlook";
 import { newRfcMessageId } from "@/lib/email/mime";
+import { reportAndContinue } from "@/lib/report-error";
 
 export type { OutreachSendProvider, FiveHourQuota };
 export { interpolateMailMerge };
@@ -227,7 +228,7 @@ export async function sendOutreachMessage(input: {
   inThread?: OutreachThread | null;
 }): Promise<OutreachSendResult> {
   if (input.channel === "linkedin") {
-    throw new Error("Direct LinkedIn send requires Browser Use automation. Use the 'Connect via LinkedIn (Browser Use)' option.");
+    throw new UserFacingError("Direct LinkedIn send requires Browser Use automation — use the “Connect via LinkedIn (Browser Use)” option");
   }
 
   // Every caller (campaign sends, contact follow-ups) passes through here, so a sample's
@@ -248,14 +249,14 @@ export async function sendOutreachMessage(input: {
 
   const sentToday = await countSendsToday(input.userId);
   if (sentToday >= DAILY_SEND_LIMIT) {
-    throw new Error(`Daily send limit of ${DAILY_SEND_LIMIT} reached.`);
+    throw new UserFacingError(`Daily send limit of ${DAILY_SEND_LIMIT} reached`);
   }
 
   const config = await getOutreachSendConfig(input.userId);
   const body = appendComplianceFooter(input.channel, input.body);
 
   if (input.channel === "email") {
-    if (!input.toEmail) throw new Error("Email address is required.");
+    if (!input.toEmail) throw new UserFacingError("Email address is required");
     const toEmail = input.toEmail;
     const parent = await parentMessageId(input.inThread, config.resendApiKey);
     const reply = parent ? { inReplyTo: parent, references: parent } : {};
@@ -304,12 +305,12 @@ export async function sendOutreachMessage(input: {
     if (!config.resendApiKey) {
       // If user has connected Gmail or Outlook, hint at that!
       const [gmailIdent, outlookIdent] = await Promise.all([
-        gmailProvider.identity(input.userId).catch(() => null),
-        outlookProvider.identity(input.userId).catch(() => null),
+        gmailProvider.identity(input.userId).catch(reportAndContinue({ where: "outreach.send.gmail-identity", userId: input.userId }, null)),
+        outlookProvider.identity(input.userId).catch(reportAndContinue({ where: "outreach.send.outlook-identity", userId: input.userId }, null)),
       ]);
       if (gmailIdent) return viaGmail(gmailIdent.email);
       if (outlookIdent) return viaOutlook(outlookIdent.email);
-      throw new Error("No sending account configured. Connect Gmail, Outlook, or add a Resend key in Settings.");
+      throw new UserFacingError("No sending account configured — connect Gmail, Outlook, or add a Resend key in Settings");
     }
 
     // Orbit's domain is only sendable on Orbit's key; a personal key sends from a domain
@@ -347,15 +348,16 @@ export async function sendOutreachMessage(input: {
           context: { name: result.error.name },
         });
       }
-      throw new Error(result.error.message);
+      // Its code, not its sentence, which can quote the address it refused.
+      throw new Error(`Resend refused the email: ${result.error.name}`);
     }
 
     return { deliveryId: result.data?.id ?? null };
   }
 
-  if (!input.toPhone) throw new Error("Phone number is required.");
+  if (!input.toPhone) throw new UserFacingError("Phone number is required");
   if (!config.twilioAccountSid || !config.twilioAuthToken || !config.twilioFromNumber) {
-    throw new Error("Twilio is not fully configured. Add credentials in Settings.");
+    throw new UserFacingError("Twilio is not fully configured — add credentials in Settings");
   }
 
   // Imported here, not at the top of the file. The Twilio SDK is ~19 MB on disk and this
@@ -373,7 +375,8 @@ export async function sendOutreachMessage(input: {
     });
   } catch (err) {
     // The footer's promise, kept by Twilio: a STOP'd number is final, not "try again".
-    if (isTwilioOptOut(err)) throw new UserFacingError(SMS_OPTED_OUT_MESSAGE);
+    // Only the code goes with it: Twilio's sentence can hold the number.
+    if (isTwilioOptOut(err)) throw new UserFacingError(SMS_OPTED_OUT_MESSAGE, { cause: new Error(`Twilio refused the text: code ${TWILIO_OPTED_OUT}`) });
     throw err;
   }
 

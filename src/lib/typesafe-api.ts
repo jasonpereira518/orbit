@@ -86,9 +86,7 @@ export async function systemOneRequest(
       continue;
     }
 
-    // The body is TypeSafe's validation detail on a 422 — useful in a log, never shown to a
-    // person (callers fall back silently).
-    const detail = await res.text().catch(() => "");
-    throw new TypeSafeApiError(res.status, `TypeSafe ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`);
+    // The status alone: a 422's body can repeat the text that was sent.
+    throw new TypeSafeApiError(res.status, `TypeSafe ${res.status}`);
   }
 }

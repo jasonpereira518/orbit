@@ -36,6 +36,8 @@ import {
   recordHandoffTranscript,
   sweepExpiredHandoffs,
 } from "../src/lib/scan-handoff";
+import { encrypt } from "../src/lib/crypto";
+import { setErrorSaver } from "../src/lib/user-errors/hook";
 import { ensureUserSettings } from "../src/lib/user-settings";
 import { POST as postScanPages } from "../src/app/api/scan/[token]/pages/route";
 
@@ -162,6 +164,33 @@ async function main() {
   check("  and the grant the QR watcher reads", phone === "Couldn’t read that file", String(phone));
   // Walking back to the laptop for a fresh QR code just to retake one photo is a bad trade.
   check("the token still resolves, so the phone can retry", Boolean(await findScanHandoff(retry.token)));
+
+  console.log("\nPages refused for something the person can fix...");
+  await db.update(userSettings).set({ aiProvider: "gemini", geminiApiKeyEncrypted: encrypt("ada-test-key") }).where(eq(userSettings.userId, USER));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    Response.json({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, { status: 400 })) as typeof fetch;
+  const saved: string[] = [];
+  // The phone shows the words and may be signed out, so they are saved as seen.
+  setErrorSaver((e) => void (e.seen && saved.push(e.code)));
+  const send = async () => {
+    const res = await postScanPages(
+      new Request("http://localhost/api/scan/x/pages", { method: "POST", body: JSON.stringify({ files: [photo] }) }) as never,
+      { params: Promise.resolve({ token: retry.token }) }
+    );
+    return { said: (await res.json()) as { error?: string; ref?: string | null }, seen: await handoffJobFor(USER, retry.token) };
+  };
+  const once = await send();
+  const twice = await send();
+  globalThis.fetch = realFetch;
+  setErrorSaver(null);
+  await db.update(userSettings).set({ geminiApiKeyEncrypted: null }).where(eq(userSettings.userId, USER));
+  check("the phone gets a code each time, and each is kept",
+    /didn’t accept your API key/.test(once.said.error ?? "") && !!once.said.ref && !!twice.said.ref && saved.join() === `${once.said.ref},${twice.said.ref}`, JSON.stringify([once.said, twice.said, saved]));
+  // The desktop compares what it reads with what it last showed, so a new code would show it again.
+  check("the desktop reads the same both times, so it shows it once",
+    once.seen?.error === once.said.error && once.seen?.ref === twice.seen?.ref && once.seen?.error === twice.seen?.error, JSON.stringify([once.seen, twice.seen]));
+
   await cancelScanHandoff(USER, retry.token);
   check("cancelling a grant that never got a page discards its job", (await db.query.captureJobs.findFirst({ where: eq(captureJobs.id, retry.captureJobId) }))?.status === "discarded");
 

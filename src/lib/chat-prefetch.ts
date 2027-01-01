@@ -26,6 +26,7 @@ import { eventDay } from "@/lib/events/wall-clock";
 import { getInboxListId } from "@/lib/reminder-lists";
 import type { ReminderRow } from "@/lib/reminders-page";
 import { queryRemindersPage } from "@/lib/reminders-page-query";
+import { reportAndContinue } from "@/lib/report-error";
 import { isSurfaceLive } from "@/lib/surface-visibility";
 
 /** Hard caps per section, in characters. A section over its cap loses its last lines. */
@@ -219,9 +220,11 @@ export async function loadChatPrefetch(
 ): Promise<ChatPrefetch> {
   const now = options.now ?? new Date();
   const [reminders, commitments, events] = await Promise.all([
-    loadReminders(userId, options.tz, now).catch(() => ({ text: null, rows: [] as ReminderRow[] })),
-    loadCommitments(userId).catch(() => null),
-    loadEvents(userId, options.tz, now).catch(() => null),
+    loadReminders(userId, options.tz, now).catch(
+      reportAndContinue({ where: "chat.context.reminders", userId }, { text: null, rows: [] as ReminderRow[] })
+    ),
+    loadCommitments(userId).catch(reportAndContinue({ where: "chat.context.commitments", userId }, null)),
+    loadEvents(userId, options.tz, now).catch(reportAndContinue({ where: "chat.context.events", userId }, null)),
   ]);
   return {
     reminders: reminders.text,

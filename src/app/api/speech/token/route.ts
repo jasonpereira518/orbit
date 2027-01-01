@@ -9,6 +9,7 @@ import { speechTagIdFor } from "@/lib/speech-tag-id";
 import { loadNetworkVocabulary } from "@/lib/transcription-vocabulary";
 import { chargeDictationGrant, speechAllowance, voidDictationGrant } from "@/lib/speech-quota";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { recordGateRefusal } from "@/lib/gate-refusal";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,8 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForSurface("page.chat");
   } catch (err) {
+    // Not saved: the microphone shows none of these words.
+    reportUnlessQuiet(err, { where: "route.speech-token.gate" });
     return authErrorResponse(err, "Sign in to dictate");
   }
 

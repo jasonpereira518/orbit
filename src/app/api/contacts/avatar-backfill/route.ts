@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { backfillContactAvatars } from "@/actions/contacts";
 import { sameOriginGuard } from "@/lib/api/same-origin";
+import { reportUnlessQuiet } from "@/lib/report-error";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,9 +34,10 @@ export async function POST(request: Request) {
 
   try {
     return NextResponse.json(await backfillContactAvatars({ skipIds }));
-  } catch {
+  } catch (err) {
     // Same shape of failure the action gave the loop: it only counts failures, it never shows
     // the text to anyone.
+    reportUnlessQuiet(err, { where: "route.avatar-backfill" });
     return NextResponse.json({ error: "Avatar backfill failed" }, { status: 500 });
   }
 }

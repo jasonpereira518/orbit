@@ -16,7 +16,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { actionItems, contacts, interactionMentions, interactions, noteBatches, reminders, userSettings } from "../src/db/schema";
 import { dismissNoteReminderForUser, saveNoteBatch as saveOnRealDay, undoNoteBatchForUser, type SaveNoteBatchInput, type SaveNoteBatchOptions } from "../src/lib/note-batch-save";
-import { isNearDuplicateReminder, planReminders } from "../src/lib/note-batches";
+import { emptyNoteBatchResult, isNearDuplicateReminder, planReminders } from "../src/lib/note-batches";
 import { hashSourceNote, isoDay } from "../src/lib/suggested-reminder-utils";
 import { ensureUserSettings } from "../src/lib/user-settings";
 
@@ -291,6 +291,47 @@ async function main() {
     resumed.result.participants[0]?.contactId === partialBatch!.result.participants[0]?.contactId
   );
   check("a resume of a batch that is not failed is refused", await saveNoteBatch(USER, fixed, { resumeBatchId: partialBatch!.id }).then(() => false, () => true));
+
+  // (d) A writer that died kept nothing of what it got to: the notes are there, maybe the
+  //     reminders, and its batch says neither. Once marked `failed` it is resumed too, and what
+  //     is there is the batch's own.
+  {
+    const text = "Sarah and Dev, about the budget.";
+    const about = (i: number, name: string, actions: string[]) => ({
+      notes: text, parsed: { ...parsed(name, null, actions, 14), follow_up_recommendation: `Ask ${name} about the budget` },
+      mergeContactId: resumed.contactIds[i], createReminder: true, relationshipScore: 3, tagNames: [],
+    });
+    const both: SaveNoteBatchInput = {
+      ...input(miraId), sourceText: text, sourceHash: hashSourceNote(text), commitments: [], mentions: [],
+      // Sarah has two cards, so the second finds the note the first one saved.
+      participants: [about(0, "Sarah Chen", ["Send the budget", "Book a room"]), about(1, "Dev Patel", []), about(0, "Sarah Chen", ["Send the budget", "Book a room"])],
+    };
+    const { batchId, result: clean } = await saveNoteBatch(USER, both);
+    const notes = (r: typeof clean) => JSON.stringify([r.participants.map((p) => [p.name, p.duplicate]), r.skipped.duplicate, r.actionItems.map((a) => a.text).sort()]);
+    const titles = async () => (await db.query.reminders.findMany({ where: and(eq(reminders.userId, USER), eq(reminders.noteBatchId, batchId)) })).map((r) => r.title).sort().join(" | ");
+    const whole = "Ask Dev Patel about the budget | Book a room | Send the budget";
+    check("a batch about two people sets three reminders", (await titles()) === whole, await titles());
+    for (const landed of [true, false]) {
+      if (!landed) await db.delete(reminders).where(eq(reminders.noteBatchId, batchId));
+      await db.update(noteBatches).set({ status: "failed", result: emptyNoteBatchResult() }).where(eq(noteBatches.id, batchId));
+      const again = await saveNoteBatch(USER, both, { resumeBatchId: batchId });
+      const when = landed ? "after its reminders" : "before its reminders";
+      check(`a writer that died ${when}: a resume leaves the same three`, (await titles()) === whole, await titles());
+      check("  and answers with them", again.remindersCreated === 3 && again.result.reminders.length === 3, `${again.remindersCreated}, ${again.result.reminders.length}`);
+      check("  its notes are kept as its own, like the first time", notes(again.result) === notes(clean) && clean.skipped.duplicate === 1, `${notes(again.result)} vs ${notes(clean)}`);
+    }
+
+    // Pasted again a week later, and stopped after Sarah: her note is the first paste's, and what
+    // it asked for was done. A resume doesn't ask again.
+    await db.update(reminders).set({ status: "completed" }).where(eq(reminders.noteBatchId, batchId));
+    const later: SaveNoteBatchInput = { ...both, anchorIso: "2026-09-08", participants: both.participants.map((p) => ({ ...p, createReminder: false })) };
+    const gone = { ...later, participants: [later.participants[0], { ...later.participants[1], mergeContactId: "00000000-0000-4000-8000-000000000000" }] };
+    await saveNoteBatch(USER, gone).then(() => null, () => null);
+    const pasted = (await db.query.noteBatches.findMany({ where: and(eq(noteBatches.userId, USER), eq(noteBatches.sourceText, text)) })).find((b) => b.id !== batchId)!;
+    check("a second paste that stopped knows the note was there", pasted.status === "failed" && pasted.result.participants.length === 1 && pasted.result.participants[0].duplicate, JSON.stringify(pasted.result.participants));
+    const asked = await saveNoteBatch(USER, later, { resumeBatchId: pasted.id });
+    check("  and its resume sets no reminder for what the first paste asked", asked.remindersCreated === 0, asked.result.reminders.map((r) => r.title).join(" | "));
+  }
 
   // 6b. Two people who share a name, in one note.
   {

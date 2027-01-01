@@ -84,11 +84,12 @@ export async function sortAndNormalizeScanFiles(
       if (err instanceof ScanError && err.reason === "heic-undecodable") {
         // Only Safari decodes HEIC. Naming the fix matters, because the person has a
         // button for it a few pixels away.
-        toast.error(
-          `${file.name} is an iPhone photo this browser can’t open — send it with "Use your phone", or export it as JPEG`
-        );
+        const why = `is an iPhone photo this browser can’t open — send it with "Use your phone", or export it as JPEG`;
+        toast.error(`${file.name} ${why}`, { record: `That file ${why}` });
       } else {
-        toast.error(`Couldn’t read ${file.name} — try a different one?`);
+        toast.error(`Couldn’t read ${file.name} — try a different one?`, {
+          record: "Couldn’t read that file — try a different one?",
+        });
       }
     }
   }

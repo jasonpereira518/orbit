@@ -23,6 +23,7 @@ import { z } from "zod";
 import { parseAiJson, userCanUseAi } from "@/lib/ai";
 import { cachedCompleteJson } from "@/lib/ai-result-cache";
 import { EXTENSION_AI_DEADLINE_MS, untrustedPageBlock } from "@/lib/conversation-starters";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import type { PageContext, ParsedProfileFields } from "./contract";
 
 const nullStr = z
@@ -116,7 +117,8 @@ export async function parseProfileFields(
       accept: (raw) => profileSchema.safeParse(parseAiJson(raw)).success,
     });
   } catch (error) {
-    console.warn("[parse-profile] model call failed", error);
+    // The panel reads every profile its tab lands on, so reported and not saved.
+    reportUnlessQuiet(error, { where: "extension.parse-profile", userId });
     return { ...empty, degradedReason: "ai_error" };
   }
 

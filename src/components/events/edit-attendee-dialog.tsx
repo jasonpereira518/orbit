@@ -103,9 +103,8 @@ export function EditAttendeeDialog({
           return;
         }
         if (result.reason === "collision") {
-          toast.error(
-            `${result.otherName ?? "Someone else"} is already on this roster with those details — delete one of the two rows, then try again`
-          );
+          const why = "is already on this roster with those details — delete one of the two rows, then try again";
+          toast.error(`${result.otherName ?? "Someone else"} ${why}`, { record: `Someone else ${why}` });
           return;
         }
         if (result.reason === "empty") {

@@ -78,6 +78,8 @@ export type CaptureUploadResult =
       error: string;
       /** The code of the server's report, when the failure was one. Never shown. */
       ref?: string | null;
+      /** `error` without the name of the file in it (`Problem.record`). */
+      record?: string;
       status: number;
       retryAfterSec: number | null;
       /** The caller's signal fired. Nothing went wrong, so nothing should be said. */
@@ -143,11 +145,13 @@ export async function uploadCaptureMedia(input: UploadInput): Promise<CaptureUpl
   const { batches, oversized } = planUploadBatches(files, (f) => f.size, CAPTURE_REQUEST_FILE_BYTES);
   if (oversized.length) {
     const first = oversized[0];
+    const why = `is ${formatUploadSize(first.size)} — one file can be at most ${formatUploadSize(CAPTURE_REQUEST_FILE_BYTES)}`;
     return {
       ok: false,
       status: 413,
       retryAfterSec: null,
-      error: `${first.name} is ${formatUploadSize(first.size)} — one file can be at most ${formatUploadSize(CAPTURE_REQUEST_FILE_BYTES)}`,
+      error: `${first.name} ${why}`,
+      record: `That file ${why}`,
     };
   }
   if (batches.length <= 1) return postCapturePart(input, files, { final: true });

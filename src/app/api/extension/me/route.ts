@@ -6,7 +6,7 @@ import { userHasApolloKey } from "@/lib/apollo";
 import { getCurrentUserProfile } from "@/lib/auth";
 import type { MeResponse } from "@/lib/extension/contract";
 import { EXTENSION_CONTRACT_VERSION } from "@/lib/extension/contract";
-import { extensionRoute, preflight } from "@/lib/extension/http";
+import { extensionRoute, preflight, SERVER_ERROR_WORDS } from "@/lib/extension/http";
 import { resolvePlan } from "@/lib/entitlements";
 import { PLAN_LABELS } from "@/lib/plans/plan-config";
 
@@ -19,6 +19,7 @@ export const dynamic = "force-dynamic";
  * heuristic starters, not an error.
  */
 export const GET = extensionRoute<undefined, MeResponse>({
+  shown: SERVER_ERROR_WORDS,
   handler: async ({ userId, settings }) => {
     const db = await getDb();
     const now = new Date();

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FormError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import type { MeetingAttendee } from "@/lib/meeting-sessions";
 import { useSingleFlight } from "@/lib/single-flight";
 import { toast } from "@/lib/toast";
@@ -89,13 +90,16 @@ export function MeetingDetailsEditor({
       const res = await saveMeetingDetails(sessionId, { title: draftTitle.trim() || null, attendees: next });
       if (!res.ok) {
         setFormError(res.error);
+        plainErrorRead(res);
         return;
       }
       stopEditing();
       toast.success("Meeting updated");
       router.refresh();
     } catch (error) {
-      setFormError(friendlyError(error, "Couldn’t update the meeting — try again?"));
+      const words = friendlyError(error, "Couldn’t update the meeting — try again?");
+      setFormError(words);
+      plainErrorRead({ error: words });
     } finally {
       setSaving(false);
     }

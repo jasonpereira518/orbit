@@ -16,6 +16,7 @@ import { and, eq, gt } from "drizzle-orm";
 import crypto from "node:crypto";
 import { decrypt } from "@/lib/crypto";
 import { isLikelyPersonName } from "@/lib/linkedin-scraper";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import { discoverPeople } from "@/lib/web-research";
 import { discoverPeopleAdvanced, type RawCandidate } from "@/lib/discovery";
 
@@ -104,8 +105,9 @@ export async function getEffectiveBrightDataConfig(userId?: string): Promise<Bri
       if (row?.brightDataZone?.trim()) {
         zone = row.brightDataZone.trim();
       }
-    } catch {
+    } catch (err) {
       // Fall through to environment variables
+      reportUnlessQuiet(err, { where: "outreach.people-search.settings", userId });
     }
   }
 
@@ -443,7 +445,8 @@ async function enrichCandidatesWithDiscovery(
         matchReason: match.primaryWhy || c.matchReason,
       };
     });
-  } catch {
+  } catch (err) {
+    reportUnlessQuiet(err, { where: "outreach.people-search.scores", userId });
     return candidates;
   }
 }
@@ -454,8 +457,10 @@ async function enrichCandidatesWithDiscovery(
  */
 export async function searchPeopleWithBrightData(
   userId: string,
-  criteria: PeopleSearchCriteria
-): Promise<{ candidates: BrightDataCandidate[]; isLive: boolean; message?: string }> {
+  criteria: PeopleSearchCriteria,
+  /** `background`: a campaign's own search, which nobody waits for. */
+  options: { background?: boolean } = {}
+): Promise<{ candidates: BrightDataCandidate[]; isLive: boolean; message?: string; ref?: string | null }> {
   const config = await getEffectiveBrightDataConfig(userId);
   const inputHash = makeInputHash(criteria);
   const limit = criteria.limit || 8;
@@ -504,13 +509,15 @@ export async function searchPeopleWithBrightData(
           }
         }
       }
-    } catch {
+    } catch (err) {
       // Fall through to AI Web Research fallback
+      reportUnlessQuiet(err, { where: "outreach.people-search.bright-data", userId });
     }
   }
 
   // 3. Failover to Orbit AI Web Research (discoverPeople)
   let researchFailure: string | null = null;
+  let ref: string | null = null;
   try {
     const queryParts: string[] = [];
     if (criteria.titles?.length) {
@@ -565,8 +572,14 @@ export async function searchPeopleWithBrightData(
             ? discovery.message
             : null;
     }
-  } catch {
+  } catch (err) {
     researchFailure = "People search failed. Try again in a minute.";
+    ref = reportUnlessQuiet(
+      err,
+      options.background
+        ? { where: "job.outreach.people-search", userId }
+        : { where: "outreach.people-search", userId, words: researchFailure }
+    );
   }
 
   // 4. Nobody found. Never invent a candidate here: a made-up person saved as a prospect reads
@@ -575,6 +588,7 @@ export async function searchPeopleWithBrightData(
     candidates: [],
     isLive: false,
     message: researchFailure ?? "No matching people found. Try a broader title, company or location.",
+    ref,
   };
 }
 

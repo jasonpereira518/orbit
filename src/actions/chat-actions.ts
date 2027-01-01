@@ -21,6 +21,7 @@ import { chatMessages } from "@/db/schema";
 import { guardVoiceProposal } from "@/lib/voice/sessions";
 import { requireUserForSurface } from "@/lib/plan-guards";
 import { UserFacingError } from "@/lib/errors";
+import { reportedFailure } from "@/lib/report-error";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
 import { revalidatePathIfRequestScoped } from "@/lib/reminder-paths";
 import { chatWriteNamed, parseWriteInput, runUndo } from "@/lib/tools/chat-writes";
@@ -113,10 +114,18 @@ const REASON_COPY: Record<ClaimFail["reason"], string> = {
   conflict: "Someone else just acted on this — refresh to see the current state.",
 };
 
+/** `ref` is the code of the saved error, when it was one. */
+type ChatActionFailure = { ok: false; reason: string; ref?: string | null };
+
+function failed(err: unknown, fallback: string, where: string, userId: string): ChatActionFailure {
+  const { error, ref } = reportedFailure(err, fallback, { where: `action.chat.${where}`, userId });
+  return { ok: false, reason: error, ref };
+}
+
 export type CommitResult =
   /** `href` and `undo` as just stored, so the card offers both without waiting for a reload. */
   | ({ ok: true; resultId: string | null } & Pick<StoredProposedAction, "href" | "undo">)
-  | { ok: false; reason: string };
+  | ChatActionFailure;
 
 /**
  * Turn one proposed action into a real write. The only arguments are the two ids that name
@@ -152,7 +161,7 @@ export async function commitProposedAction(messageId: string, actionId: string):
     // Release the claim so a retry is possible — a transient failure (the contact was
     // deleted between propose and click, a DB hiccup) must not permanently strand the card.
     await settle(userId, messageId, claimed.actions, claimed.index, { status: "proposed" });
-    return { ok: false, reason: err instanceof Error ? err.message : "Couldn’t do that — try again?" };
+    return failed(err, "Couldn’t do that — try again?", "commit-action", userId);
   }
 }
 
@@ -168,7 +177,7 @@ export async function dismissProposedAction(messageId: string, actionId: string)
  * `done → undoing` by the same compare-and-swap as a commit, so a double click undoes once;
  * a failed undo goes back to `done` and the card still offers it.
  */
-export async function undoProposedAction(messageId: string, actionId: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function undoProposedAction(messageId: string, actionId: string): Promise<{ ok: true } | ChatActionFailure> {
   const userId = await requireUserForSurface("page.chat");
   const claimed = await claim(userId, messageId, actionId, "undoing", "done");
   if (!claimed.ok) return { ok: false, reason: REASON_COPY[claimed.reason] };
@@ -186,7 +195,7 @@ export async function undoProposedAction(messageId: string, actionId: string): P
     return { ok: true };
   } catch (err) {
     await settle(userId, messageId, claimed.actions, claimed.index, { status: "done" });
-    return { ok: false, reason: err instanceof Error ? err.message : "Couldn’t undo that — try again?" };
+    return failed(err, "Couldn’t undo that — try again?", "undo-action", userId);
   }
 }
 
@@ -198,7 +207,7 @@ export async function undoProposedAction(messageId: string, actionId: string): P
 export async function addMeetingToCalendar(
   messageId: string,
   actionId: string
-): Promise<{ ok: true } | { ok: false; grant?: CalendarProvider; reason: string }> {
+): Promise<{ ok: true } | (ChatActionFailure & { grant?: CalendarProvider })> {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
   const row = await db.query.chatMessages.findFirst({
@@ -221,7 +230,7 @@ export async function addMeetingToCalendar(
       return { ok: false, reason: "Couldn’t reach your calendar — try again?" };
     }
   } catch (err) {
-    return { ok: false, reason: err instanceof Error ? err.message : "Couldn’t reach your calendar — try again?" };
+    return failed(err, "Couldn’t reach your calendar — try again?", "add-to-calendar", userId);
   }
   // The card remembers, and its Undo now removes the event too.
   await settle(userId, messageId, actions, index, {

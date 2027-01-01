@@ -20,6 +20,7 @@
  * `deps` is injectable so the smoke test runs in the `pure` tier.
  */
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { refusal } from "@/lib/http/parse-response";
 import type { ProviderAttendee, ProviderEvent, ProviderPage } from "@/lib/events/types";
 import { canonicalLinkedInUrl, extractLinkedInProfileRefs } from "@/lib/linkedin-paste";
 import { sleep } from "@/lib/async";
@@ -54,7 +55,7 @@ async function lumaFetch(
     // user must fix, not a transport blip, so it must never walk the connection up the
     // backoff ladder — the caller flags `needs_reauth` instead.
     if (res.status === 401 || res.status === 403) {
-      throw new LumaAuthError("Luma rejected that API key.");
+      throw new LumaAuthError("Luma rejected that API key.", { cause: new Error(refusal(res.status, await res.text().catch(() => ""))) });
     }
 
     const retryable = res.status === 429 || res.status >= 500;

@@ -5,7 +5,7 @@
  */
 import "./smoke/_env";
 import { run } from "./smoke/_env";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { getDb } from "../src/db";
 import { cloudNoteSources, contacts, interactions, outlookConnections } from "../src/db/schema";
 import { microsoftAccountStatus, type MicrosoftConnectionInput } from "../src/lib/integration-status";
@@ -80,7 +80,7 @@ run(async () => {
   (process.env as Record<string, string>).NODE_ENV = "development";
   process.env.ORBIT_DEMO_DATA = "off";
   const { setCalendarSync, setOutlookContactsSync } = await import("../src/actions/outlook");
-  const { getMicrosoftPanel } = await import("../src/actions/microsoft-settings");
+  const { getMicrosoftPanel, refreshMicrosoftCalendars } = await import("../src/actions/microsoft-settings");
 
   const db = await getDb();
   const cleanup = async () => {
@@ -131,6 +131,10 @@ run(async () => {
   await db.insert(cloudNoteSources).values({ userId: USER, provider: "microsoft" });
   panel = await getMicrosoftPanel();
   t.check("a watched OneDrive shows up", panel.oneDrive !== null && panel.oneDrive.notesFound === 0, JSON.stringify(panel.oneDrive));
+  const raw = 'Graph 503: {"error":{"message":"Tea with Ada.docx is locked"}}';
+  await db.update(cloudNoteSources).set({ lastError: raw }).where(eq(cloudNoteSources.userId, USER));
+  panel = await getMicrosoftPanel();
+  t.check("one that stopped answering says so in Orbit's words, never Microsoft's", panel.oneDrive?.lastError === "Couldn’t check this drive — will try again", JSON.stringify(panel.oneDrive));
 
   // --- Sync now's claim: the cron's lease rule, plus a two-minute cooldown --------------------
   const { claimConnectionNow } = await import("../src/lib/provider-connections");
@@ -146,6 +150,20 @@ run(async () => {
   t.check("not again within two minutes of a finished run", (await claimConnectionNow("microsoft", USER)) === null);
   await setRun({ syncStatus: "syncing", syncStartedAt: longAgo, lastSyncedAt: longAgo });
   t.check("an abandoned lease can be taken over", (await claimConnectionNow("microsoft", USER)) !== null);
+
+  // --- A calendar list that a failed statement stopped ---------------------------------------
+  // Next logs an uncaught error with its cause, so the cause can't have the statement's values.
+  // For this database connection a view hides the table: enough of it to see that the account is
+  // connected, not enough to read its token.
+  await db.execute(sql`create temporary view outlook_connections as select id, user_id, status from public.outlook_connections`);
+  const { error, warn } = console;
+  console.error = console.warn = () => {};
+  const refusal = await refreshMicrosoftCalendars().then(() => null, (e: Error) => e);
+  Object.assign(console, { error, warn });
+  await db.execute(sql`drop view pg_temp.outlook_connections`);
+  const cause = refusal?.cause instanceof Error ? refusal.cause.message : "";
+  t.check("Outlook not listing the calendars keeps the statement that failed as the cause", cause.startsWith("Failed query: select"), cause);
+  t.check("without its values", Boolean(cause) && !cause.includes(USER), cause);
 
   await cleanup();
   t.done("microsoft settings smoke tests");

@@ -15,6 +15,9 @@ import { reportError } from "@/lib/report-error";
 export type ContactMail = { from: string; to: string; replyTo: string; subject: string; text: string };
 export type ContactSender = (apiKey: string, mail: ContactMail) => Promise<{ error: unknown }>;
 
+const WENT_WRONG = "Something went wrong sending that. Please try again, or reach out via jasonpereira.live";
+const NOT_DELIVERED = "The message couldn't be delivered. Please try again, or reach out via jasonpereira.live";
+
 const resendSender: ContactSender = async (apiKey, mail) => {
   // Loaded on send: the Resend SDK has no business in a cold start that sends nothing.
   const { Resend } = await import("resend");
@@ -81,12 +84,8 @@ export async function submitContactMessageCore(
         message: "That's a few messages in a short window. Give it a little while before sending another.",
       };
     }
-    const ref = reportError(err, { where: "action.contact.limiter", extra: { topic } });
-    return {
-      ok: false,
-      message: "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
-      ref,
-    };
+    const ref = reportError(err, { where: "action.contact.limiter", words: WENT_WRONG, seen: true, extra: { topic } });
+    return { ok: false, message: WENT_WRONG, ref };
   }
 
   const sender = singleLine(name);
@@ -104,25 +103,18 @@ export async function submitContactMessageCore(
     });
     if (error) {
       // Resend answers a rejection as data, not a throw. Wrap it so the report reads as
-      // "Resend rejected: validation_error: domain not verified", not "[object Object]".
-      const rejection = error as { name?: string; message?: string; statusCode?: number };
+      // "Resend rejected: validation_error", not "[object Object]". Its sentence stays out:
+      // it can quote the sender's address.
+      const rejection = error as { name?: string; statusCode?: number };
       const ref = reportError(
-        new Error(`Resend rejected the contact message: ${rejection.name}: ${rejection.message}`),
-        { where: "action.contact.send", extra: { topic, statusCode: rejection.statusCode ?? null } }
+        new Error(`Resend rejected the contact message: ${rejection.name}`),
+        { where: "action.contact.send", words: NOT_DELIVERED, seen: true, extra: { topic, statusCode: rejection.statusCode ?? null } }
       );
-      return {
-        ok: false,
-        message: "The message couldn't be delivered. Please try again, or reach out via jasonpereira.live",
-        ref,
-      };
+      return { ok: false, message: NOT_DELIVERED, ref };
     }
   } catch (err) {
-    const ref = reportError(err, { where: "action.contact.send", extra: { topic } });
-    return {
-      ok: false,
-      message: "Something went wrong sending that. Please try again, or reach out via jasonpereira.live",
-      ref,
-    };
+    const ref = reportError(err, { where: "action.contact.send", words: WENT_WRONG, seen: true, extra: { topic } });
+    return { ok: false, message: WENT_WRONG, ref };
   }
   return { ok: true };
 }

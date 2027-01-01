@@ -8,7 +8,7 @@ import { calendarSources, gmailConnections, meetingSessions, type MeetingDigest 
 import { completeJson, parseAiJson, type CaptureParseHints } from "@/lib/ai";
 import { requireUserId } from "@/lib/auth";
 import { deepgramOpenFor } from "@/lib/speech-credit";
-import { ReauthRequiredError } from "@/lib/errors";
+import { ReauthRequiredError, friendlyError } from "@/lib/errors";
 import { getValidAccessToken, hasCalendarScope } from "@/lib/gmail";
 import { fetchCalendarWindow } from "@/lib/connectors/google-calendar";
 import { meetingCandidatesFrom, meetingCandidatesFromRows, type MeetingCandidate } from "@/lib/meeting-calendar";
@@ -43,7 +43,8 @@ import {
 } from "@/lib/meeting-sessions";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { speechAllowance } from "@/lib/speech-quota";
-import { actionFailure } from "@/lib/action-failure";
+import { actionFailure, currentUserId } from "@/lib/action-failure";
+import { reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import {
   analyzeMeetingSessionSchema,
@@ -289,6 +290,24 @@ export type MeetingAnalysis = {
 };
 
 /**
+ * A summary that failed. The recorder shows it and always sends the browser's date. A call without
+ * one is the capture page asking again for its header, which shows nothing: a fault there is
+ * reported, and nothing is saved as an error somebody read.
+ */
+async function analysisFailure(
+  err: unknown,
+  shown: boolean,
+  where: string,
+  extra?: Record<string, unknown>
+): Promise<{ error: string; ref: string | null }> {
+  const fallback = "Couldn’t analyze the meeting";
+  if (shown) return actionFailure(err, fallback, where, extra);
+  const error = friendlyError(err, fallback);
+  if (theirRefusal(err, error) === null) reportUnlessQuiet(err, { where: `action.${where}`, userId: await currentUserId(), extra });
+  return { error, ref: null };
+}
+
+/**
  * Summarize a finished meeting and prepare the capture handoff.
  *
  * Reuses a stored digest unless `force`: the analysis is the one expensive step, and
@@ -313,6 +332,7 @@ export async function analyzeMeetingSession(
     notes?: string;
   } = {}
 ): Promise<{ ok: true; analysis: MeetingAnalysis } | Fail> {
+  const shown = Boolean(opts?.localDateIso);
   let userId: string;
   try {
     userId = await requireMeetingsUser();
@@ -321,7 +341,7 @@ export async function analyzeMeetingSession(
     ({ id, opts } = parsed.value);
     await consumeBucket("capture", userId, RATE_LIMITS.capture);
   } catch (err) {
-    return { ok: false, ...(await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session")) };
+    return { ok: false, ...(await analysisFailure(err, shown, "meetings.analyze-meeting-session")) };
   }
 
   try {
@@ -419,9 +439,7 @@ export async function analyzeMeetingSession(
           { complete: completeJson, parseJson: parseAiJson }
         );
       } catch (err) {
-        const failure = await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-digest", {
-          sessionId: t.session.id,
-        });
+        const failure = await analysisFailure(err, shown, "meetings.analyze-digest", { sessionId: t.session.id });
         // The stored digest keeps the words; the code goes only to whoever is waiting.
         await storeMeetingDigest(userId, t.session.id, { error: failure.error });
         return { ok: false, ...failure };
@@ -477,7 +495,7 @@ export async function analyzeMeetingSession(
       },
     };
   } catch (err) {
-    return { ok: false, ...(await actionFailure(err, "Couldn’t analyze the meeting", "meetings.analyze-meeting-session")) };
+    return { ok: false, ...(await analysisFailure(err, shown, "meetings.analyze-meeting-session")) };
   }
 }
 

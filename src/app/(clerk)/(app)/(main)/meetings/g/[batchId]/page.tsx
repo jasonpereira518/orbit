@@ -10,6 +10,7 @@ import { RenderStamp } from "@/components/layout/render-stamp";
 import { PageHeader } from "@/components/layout/page-header";
 import { requireUserId } from "@/lib/auth";
 import { getGranolaMeeting } from "@/lib/meetings-list";
+import { reportAndContinue } from "@/lib/report-error";
 import { isoDay } from "@/lib/suggested-reminder-utils";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
@@ -37,7 +38,7 @@ export default async function GranolaMeetingPage({
   const userId = await requireUserId();
   const meeting = await loadGranolaMeeting(userId, batchId);
   if (!meeting) notFound();
-  const batch = await getNoteBatch(meeting.id).catch(() => null);
+  const batch = await getNoteBatch(meeting.id).catch(reportAndContinue({ where: "page.granola-meeting.get-note-batch", userId }, null));
   const people = meeting.result.participants.map((p) => p.name).filter(Boolean);
 
   return (

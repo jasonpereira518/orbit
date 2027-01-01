@@ -61,6 +61,8 @@ run(async () => {
   const { adminAuditLog, planUpgradeEvents, userSettings } = await import("../src/db/schema");
   const { grantLifetime, previewLifetime, revokeLifetime, setComp } = await import("../src/lib/admin-lifetime");
   const { getEntitlements } = await import("../src/lib/entitlements");
+  const { STRIPE_NOT_CHECKED } = await import("../src/lib/subscription-warnings");
+  const { setErrorSaver } = await import("../src/lib/user-errors/hook");
 
   const db = await getDb();
   const users = [FREE, SUBSCRIBER, BUYER, COMPED];
@@ -100,11 +102,25 @@ run(async () => {
     subPreview.subscription.kind === "ends_at_period_end" && subPreview.subscription.periodEnd === PERIOD_END &&
       subPreview.subscription.plan === "orbit", subPreview.subscription);
   check("…and previewing changes nothing", fake.updates.length === 0);
+  /** The words saved when Stripe can't be asked while the dialog opens. */
+  const savedWithStripeDown = async () => {
+    const words: Array<string | null> = [];
+    setErrorSaver((e) => words.push(e.words));
+    const seen = await previewLifetime(SUBSCRIBER, { stripe: { ...fake.stripe, list: async () => { throw new Error("stripe is down"); } } });
+    setErrorSaver(null);
+    return { kind: seen.subscription.kind, words };
+  };
+  const beforeGrant = await savedWithStripeDown();
+  check("with Stripe down the grant dialog says so, and that is saved",
+    beforeGrant.kind === "error" && beforeGrant.words.join() === STRIPE_NOT_CHECKED, beforeGrant);
   const g2 = await grantLifetime(ADMIN, { targetUserId: SUBSCRIBER, reason: "" }, { stripe: fake.stripe });
   check("granting sets cancel_at_period_end — never an immediate cancel",
     g2.subscription === "scheduled" && fake.updates.length === 1 && fake.updates[0].params.cancel_at_period_end === true &&
       Object.keys(fake.updates[0].params).length === 1, fake.updates);
   check("the subscriber is on Lifetime while the paid period runs out", (await getEntitlements(SUBSCRIBER)).plan === "lifetime");
+  const onLifetime = await savedWithStripeDown();
+  check("on Lifetime the dialog takes it away and says nothing about Stripe, so nothing is saved",
+    onLifetime.kind === "error" && onLifetime.words.length === 0, onLifetime);
   const [subGrant] = await audit(SUBSCRIBER, "lifetime.grant");
   check("the audit row records what happened to the subscription and a default reason",
     (subGrant?.detail as { subscription?: string })?.subscription === "scheduled" && Boolean(subGrant?.reason), subGrant);

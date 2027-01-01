@@ -9,7 +9,7 @@
  */
 import { downloaded } from "@/lib/async";
 import { isOffline } from "@/lib/connectivity-store";
-import { takeRef } from "@/lib/error-ref";
+import { takeRef, takeThrown } from "@/lib/error-ref";
 import {
   DATABASE_OUTAGE_MESSAGE,
   OFFLINE_MESSAGE,
@@ -23,9 +23,16 @@ import type { tellJason } from "@/lib/tell-jason";
 
 export type Problem = {
   words: string;
+  /** The same words without the name, file or address in them: what is saved of an error like that. */
+  record?: string;
   /** The caller's own second line. When given, `words` is not split. */
   detail?: string;
   ref?: string | null;
+  /**
+   * What was thrown, for an admin's Details, null for nothing. Left out, it is what `friendlyError`
+   * held for these words, if anything. Never sent.
+   */
+  thrown?: string | null;
   /** The caller's own button. */
   fix?: { label: string; onPress: (event?: unknown) => void };
   /** Do it again: resolves when it worked, rejects when it didn't. */
@@ -100,6 +107,12 @@ function firstButton(problem: Problem): CardButton | null {
   return tellButton(problem);
 }
 
+/**
+ * Whether a failure kept with a capture is drawn as a card: it has a fix of its own, or a code for
+ * Tell Jason. What the person can fix is kept without its code, so the code alone doesn't tell.
+ */
+export const isCard = (words: string, ref: string | null) => Boolean(ref || aiFixFor(words));
+
 /** The two lines as the caller wrote them. */
 function writtenLines({ words, detail }: Problem): Pick<CardView, "title" | "detail"> {
   const lines = detail === undefined ? splitWords(words) : { title: words, detail };
@@ -139,6 +152,9 @@ function surface(err: unknown) {
   else console.error(err);
 }
 
+/** The words with the caller's own second line, for whoever reads them without the card. */
+export const allWords = ({ words, detail }: Problem) => (detail ? `${words} — ${detail}` : words);
+
 /** Its code is downloaded at the press, because most cards never need it. No download, no send. */
 const sendToJason: typeof tellJason = async (problem) => {
   try {
@@ -151,7 +167,10 @@ const sendToJason: typeof tellJason = async (problem) => {
 
 export function createErrorCard(problem: Problem, send: typeof tellJason = sendToJason): ErrorCard {
   // What the card is about now. A retry can fail a different way, which replaces it.
-  let subject = withoutCode(problem);
+  let subject = withoutCode({
+    ...problem,
+    thrown: problem.thrown === undefined ? takeThrown(problem.words) : problem.thrown,
+  });
   let view = firstView(subject);
   const listeners = new Set<() => void>();
 
@@ -176,16 +195,17 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
     // Off before comparing, or the same failure with a code on it reads as a new one.
     const { message: words, ref: stored } = splitReference(said);
     const ref = takeRef(said) || stored;
+    const thrown = takeThrown(said);
 
     if (words !== subject.words && words !== TIMEOUT_MESSAGE) {
       // No retry and none of the first failure's own lines: this is news of its own.
-      subject = { words, ref, report: subject.report };
+      subject = { words, ref, thrown, report: subject.report };
       show(firstView(subject));
       return;
     }
 
     // With no new code the first one stays: it still points at the same action.
-    if (ref) subject = { ...subject, ref };
+    subject = { ...subject, ref: ref || subject.ref, thrown };
     const button = tellButton(subject);
     show({
       phase: "still",
@@ -198,8 +218,8 @@ export function createErrorCard(problem: Problem, send: typeof tellJason = sendT
 
   async function tell() {
     show({ ...view, phase: "sending" });
-    const { words, detail, ref = null } = subject;
-    const result = await send({ words: detail ? `${words} — ${detail}` : words, ref });
+    const { ref = null } = subject;
+    const result = await send({ words: allWords(subject), ref });
     show(
       result.sent
         ? {

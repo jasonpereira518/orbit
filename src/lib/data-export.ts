@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { getDb, rowsOf } from "@/db";
 import { billingEvents } from "@/db/schema";
 import { DATA_CATEGORY_META, type DataCategory } from "@/lib/data-categories";
+import { reportError } from "@/lib/report-error";
 import { exportSourcesFor, ownRowsSource, type ExportSource } from "@/lib/user-data";
 
 /**
@@ -135,7 +136,13 @@ export function userExportStream(userId: string): ReadableStream<Uint8Array> {
   const chunks = userExportChunks(userId);
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const next = await chunks.next();
+      const next = await chunks.next().catch((err: unknown) => {
+        // The answer went out as a 200 long ago, so its code can't reach the browser, which has these
+        // words for a download that breaks off. Next reports it as well, as "failed to pipe
+        // response", but not whose it was.
+        reportError(err, { where: "route.export.stream", userId, words: "Couldn’t build your export — try again?", seen: true });
+        throw err;
+      });
       if (next.done) controller.close();
       else controller.enqueue(encoder.encode(next.value));
     },

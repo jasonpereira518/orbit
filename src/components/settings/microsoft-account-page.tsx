@@ -335,7 +335,7 @@ export function MicrosoftAccountPage({
   );
 }
 
-/** OneDrive's watch, in a line. Never `lastError` verbatim: it can be a raw provider body. */
+/** OneDrive's watch, in a line. */
 function oneDriveLine(canRead: boolean, drive: MicrosoftPanel["oneDrive"]): string {
   const base = "Orbit spots meeting notes you save to OneDrive and offers the people in them.";
   if (!canRead) return `${base} Asks Microsoft first.`;

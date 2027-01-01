@@ -6,6 +6,7 @@ import { createCaptureJob, kickCaptureJob } from "@/lib/capture-jobs";
 import { cloudAccessToken, readFileText, type CloudCtx, type CloudFile, type CloudProvider } from "@/lib/cloud-files";
 import { DriveFileTooLargeError, DriveFileUnavailableError, DriveNotAuthorizedError, DriveRateLimitedError } from "@/lib/drive";
 import { ReauthRequiredError, UserFacingError } from "@/lib/errors";
+import { reportedFailure } from "@/lib/report-error";
 import { hashSourceNote } from "@/lib/suggested-reminder-utils";
 
 /**
@@ -62,18 +63,18 @@ export async function createCaptureFromText(
 export function cloudReadError(err: unknown, provider: CloudProvider): UserFacingError {
   const drive = provider === "google" ? "Google Drive" : "OneDrive";
   if (err instanceof UserFacingError) return err;
-  if (err instanceof ReauthRequiredError) return new UserFacingError(`Reconnect ${drive} so Orbit can read your notes`);
+  if (err instanceof ReauthRequiredError) return new UserFacingError(`Reconnect ${drive} so Orbit can read your notes`, { cause: err });
   if (err instanceof DriveFileTooLargeError) return new UserFacingError("That doc is too long to read in one go");
-  if (err instanceof DriveNotAuthorizedError) return new UserFacingError(`${drive} didn’t let Orbit open that file`);
+  if (err instanceof DriveNotAuthorizedError) return new UserFacingError(`${drive} didn’t let Orbit open that file`, { cause: err });
   if (err instanceof DriveRateLimitedError) return new UserFacingError(`${drive} asked Orbit to slow down — try again in a minute`);
-  if (err instanceof DriveFileUnavailableError) return new UserFacingError("That file is gone or can’t be opened");
+  if (err instanceof DriveFileUnavailableError) return new UserFacingError("That file is gone or can’t be opened", { cause: err });
   throw err;
 }
 
 export type CloudExtractResult = {
   queued: { fileId: string; jobId: string }[];
   duplicates: { fileId: string; jobId: string }[];
-  failed: { fileId: string; name: string; message: string }[];
+  failed: { fileId: string; name: string; message: string; ref?: string }[];
   /** The drive asked Orbit to slow down, so some of `failed` is worth another try. */
   rateLimited?: boolean;
 };
@@ -85,11 +86,14 @@ export type ExtractFile = Pick<CloudFile, "id" | "name"> & Partial<Pick<CloudFil
  * the panel stop offering it. A dead grant fails the whole batch (one reconnect fixes all of
  * it); any other per-file failure is reported and the rest carry on. Does not start the runs —
  * `startCaptureRuns` does, from the caller's `after()`.
+ *
+ * `where` is the action whose person reads `failed`: what the drive refused is then saved, with a
+ * code in `ref`. The scan has nobody reading and gives none.
  */
 export async function extractCloudFiles(
   userId: string,
   input: { provider: CloudProvider; files: readonly ExtractFile[]; batchGroupId: string },
-  deps: { ctx?: CloudCtx } = {},
+  deps: { ctx?: CloudCtx; where?: string } = {},
 ): Promise<CloudExtractResult> {
   const { provider } = input;
   let ctx = deps.ctx;
@@ -112,9 +116,11 @@ export async function extractCloudFiles(
       try {
         text = await readFileText(ctx, provider, file);
       } catch (err) {
-        if (err instanceof ReauthRequiredError) throw cloudReadError(err, provider);
+        const worded = cloudReadError(err, provider);
+        if (err instanceof ReauthRequiredError) throw worded;
         if (err instanceof DriveRateLimitedError) result.rateLimited = true;
-        result.failed.push({ fileId: file.id, name: file.name, message: cloudReadError(err, provider).message });
+        const ref = deps.where ? reportedFailure(worded, worded.message, { where: deps.where, userId }).ref : null;
+        result.failed.push({ fileId: file.id, name: file.name, message: worded.message, ...(ref ? { ref } : {}) });
         continue;
       }
       if (!text.trim()) {

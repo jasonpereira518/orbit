@@ -72,6 +72,8 @@ async function main() {
   const r3 = await refused(outreachFromAddress({ ...base, listDomains: broken.fn }));
   check("same message", r3.error instanceof UserFacingError && (r3.error as Error).message === NO_VERIFIED_DOMAIN_MESSAGE, String(r3.error));
   check("no from address at all", r3.from === null);
+  check("the refusal keeps what Resend answered", ((r3.error as Error).cause as Error)?.message === "Resend domains lookup: restricted_api_key");
+  check("no verified domain is Orbit's own check, with no cause", (r1.error as Error).cause === undefined);
 
   console.log("hosted sending is unchanged");
   const never = lookup(new Error("must not be called"));

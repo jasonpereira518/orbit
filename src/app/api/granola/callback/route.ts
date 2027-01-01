@@ -2,6 +2,9 @@ import { after, NextResponse } from "next/server";
 import { auth } from "@clerk/nextjs/server";
 import { isDemoMode } from "@/lib/auth";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { isOAuthFault } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { consumeGranolaFlow } from "@/actions/granola";
 import { finishGranolaAuthorization, GRANOLA_AUTO_CAPABILITY } from "@/lib/connectors/granola";
 import { getConnectorConnection, loadConnectorConnection, upsertConnectorConnection } from "@/lib/connectors/connections";
@@ -17,6 +20,7 @@ export async function GET(request: Request) {
   const code = url.searchParams.get("code");
   const denied = url.searchParams.get("error");
   let redirect = new URL(integrationHref("granola"), url.origin);
+  let isNew: true | undefined;
 
   try {
     // Consumed first, on every path, so a cancelled consent can't leave it replayable.
@@ -30,6 +34,7 @@ export async function GET(request: Request) {
 
     // A reconnect keeps the person's choices: auto-extract off stays off, folders stay picked.
     const previous = await getConnectorConnection(sessionUserId, "granola");
+    if (!previous) isNew = true;
     const previousCursor = previous ? (await loadConnectorConnection(previous.id))?.cursor : null;
 
     const grant = await finishGranolaAuthorization({
@@ -57,11 +62,16 @@ export async function GET(request: Request) {
     else redirect.searchParams.set("granola", "connected");
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const kind = message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other";
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthGranolaCallback,
-      kind: message.startsWith("provider_denied") ? "provider_denied" : /state/i.test(message) ? "state_mismatch" : "other",
+      kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      // Settings has the words beside Connect, so not while there is an account from before.
+      reportError(err, { where: "route.granola-callback", userId: await currentUserId(), words: "That didn’t connect. Try again.", seen: isNew });
+    }
     // Failures land on the Granola settings page, which says so and offers to try again.
     redirect = new URL(integrationHref("granola"), url.origin);
     redirect.searchParams.set("granola", "error");

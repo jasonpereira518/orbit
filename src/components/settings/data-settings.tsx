@@ -123,13 +123,17 @@ export function DataSettings() {
             startExport(async () => {
               try {
                 const res = await fetch("/api/export", { cache: "no-store" });
-                if (res.status === 429) {
-                  // The limiter's own sentence ("…Try again in 60 minutes."); the route is the only author.
-                  const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-                  if (typeof body?.error === "string") throw new UserFacingError(body.error);
+                if (res.status === 429 || res.status === 401) {
+                  // The route's own sentences: the limiter's ("…Try again in 60 minutes."), or its gate's.
+                  const body = (await res.json().catch(() => null)) as { error?: unknown; ref?: string } | null;
+                  if (typeof body?.error === "string") throw new UserFacingError(body.error, { ref: body.ref });
                 }
                 if (!res.ok) throw new Error(`export responded ${res.status}`);
-                const blob = await res.blob();
+                // Its file is still being written by now. The browser says the same of a server that
+                // stops half-way as of a lost connection, so the connection isn’t blamed for it.
+                const blob = await res.blob().catch((err: unknown) => {
+                  throw new Error("the export broke off", { cause: err });
+                });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;

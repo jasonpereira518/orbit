@@ -28,6 +28,14 @@
  *     with no button and nothing in the bell.
  *   - An action's own refusal is thrown as a `UserFacingError`. As a plain `Error` the toast
  *     shows the generic line instead, and "Connect Google or Outlook in Settings" is lost.
+ *   - An error with something put into its words (`Couldn’t send to ${name}`) has a `record`, the
+ *     same words without it. The words are saved for Jason, and a name in no quotes can't be told
+ *     from any other word. Only a count, a size or a limit needs none. The same goes for the
+ *     `failure` given to `runEdit` and `runToastAction`.
+ *   - `friendlyError` holds a thrown error's code under the words it returns. Inside other words
+ *     (`${file.name}: ${why}`) the code has to be passed on: `ref: takeRef(why)`. And where errors
+ *     are shown without a card, `plainErrorRead` is told of a thrown one too, and of a result that
+ *     can carry a code: `setError(res.error)` alone leaves the server thinking nobody read it.
  *
  * And nothing technical in the words. A code, "server" or a setting's name means nothing to
  * the person reading it, so these three also cover the `error:` and `message:` strings the
@@ -58,18 +66,33 @@ function walk(dir: string): string[] {
  * `toast.error(res.error)` shows the words and drops the code, so a report could no longer be
  * matched to its error; `toast.failure(res)` takes both.
  */
-const CODED_ACTIONS = walk("src/actions")
-  .filter((file) => /\b(?:actionFailure|reportedFailure|checkoutFailed)\(/.test(readFileSync(file, "utf8")))
-  .map((file) => basename(file, ".ts"));
-// A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
-if (!CODED_ACTIONS.length) throw new Error("no action returns a code — have the helpers been renamed?");
-const IMPORTS_CODED_ACTION = new RegExp(`from "@/actions/(?:${CODED_ACTIONS.join("|")})"`);
+const importsActionWith = (answer: RegExp) => {
+  const files = walk("src/actions").filter((file) => answer.test(readFileSync(file, "utf8"))).map((file) => basename(file, ".ts"));
+  // A guard on the guard: with the helpers renamed, no file would be covered and all would pass.
+  if (!files.length) throw new Error("no action returns a code — have the helpers been renamed?");
+  return new RegExp(`from "@/actions/(?:${files.join("|")})"`);
+};
+const IMPORTS_CODED_ACTION = importsActionWith(/\b(?:actionFailure|reportedFailure|checkoutFailed)\(/);
+/** One hook runs whichever scan it is given, and two of them answer with a code. */
+const TAKES_ANY_ACTION = /\bActionResult</;
+/** ...and those whose words come from `asActionResult`, with what refused behind them. */
+const IMPORTS_REFUSING_ACTION = importsActionWith(/\bcloudReadError\(|new UserFacingError\(.*\{ cause\b/);
 
 /** Words read off a result that no code ever comes with, by file and the expression itself. */
 const NEVER_CODED = new Map<string, string>([
   ["src/components/chat/chat-panel.tsx oauth.message", "fixed words for the reason in the address after Gmail’s sign-in"],
   ["src/components/outreach/bulk-action-bar.tsx quality.blocking[0].message", "what is wrong with a draft, for the person to fix"],
+  ["src/components/outreach/bulk-action-bar.tsx quality.warnings[0].message", "the same"],
+  ["src/components/onboarding/steps/about-step.tsx parsed.message", "an address the browser itself can't read"],
+  ["src/components/settings/profile-settings.tsx res.error", "a link the person typed"],
   ["src/components/outreach/campaign-workspace.tsx latest.message", "written by the search itself, which stores no code"],
+]);
+/** A number put into an error's words, where its own name or shape doesn't say so, by file and expression. */
+const ONLY_A_NUMBER = new Map<string, string>([
+  ["src/components/layout/offline-sync.tsx changesLabel(dropped)", "“3 changes”"],
+  ["src/components/outreach/mail-merge-dialog.tsx res.failed", "how many emails"],
+  ["src/components/recruiters/sharing-toggle.tsx minRequired", "how many recruiters the pool asks for"],
+  ["src/components/settings/webhook-settings.tsx status", "an HTTP status, three digits"],
 ]);
 const allowed = new Set<string>();
 
@@ -168,23 +191,29 @@ function checkText(where: string, text: string) {
  * side of `?:` or `??`, a constant or a table higher up the file, a helper's `return`, or a
  * parameter filled in by each caller, and this follows all of those within one file. It reads
  * generously on purpose: a string it can't see is worse than a false alarm.
+ *
+ * `inserted` collects what is put into those words: `${name}`, or either side of a `+`. Not where
+ * they are an object's and it has a `record` too.
  */
-function stringsIn(node: ts.Node, seen = new Set<ts.Node>()): string[] {
+function stringsIn(node: ts.Node, seen = new Set<ts.Node>(), inserted: ts.Expression[] = []): string[] {
   if (seen.has(node)) return [];
   seen.add(node);
-  const read = (next: ts.Node) => stringsIn(next, seen);
+  const read = (next: ts.Node) => stringsIn(next, seen, inserted);
 
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return [node.text];
   if (ts.isTemplateExpression(node)) {
-    return [
-      node.head.text + node.templateSpans.map((span) => `{}${span.literal.text}`).join(""),
-      ...node.templateSpans.flatMap((span) => read(span.expression)),
-    ];
+    const text = node.head.text + node.templateSpans.map((span) => `{}${span.literal.text}`).join("");
+    // Not `https://${host}`, which something was called with.
+    if (isMessage(text)) inserted.push(...node.templateSpans.map((span) => span.expression));
+    return [text, ...node.templateSpans.flatMap((span) => read(span.expression))];
   }
   if (ts.isConditionalExpression(node)) return [...read(node.whenTrue), ...read(node.whenFalse)];
   if (ts.isBinaryExpression(node)) {
     const op = node.operatorToken.kind;
-    if (op === ts.SyntaxKind.PlusToken) return [...read(node.left), ...read(node.right)];
+    if (op === ts.SyntaxKind.PlusToken) {
+      inserted.push(node.left, node.right);
+      return [...read(node.left), ...read(node.right)];
+    }
     if (op === ts.SyntaxKind.QuestionQuestionToken || op === ts.SyntaxKind.BarBarToken) {
       return [...read(node.left), ...read(node.right)];
     }
@@ -195,14 +224,17 @@ function stringsIn(node: ts.Node, seen = new Set<ts.Node>()): string[] {
   // `COPY.notOpen`, `REFUSALS[reason]`: whichever entry it picks, any of them may be read.
   if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) return read(node.expression);
   if (ts.isCallExpression(node)) {
+    // It returns a size, however it is worked out.
+    if (node.expression.getText() === "formatUploadSize") return [];
     // A helper's own returns, and the words handed to it (`friendlyError(err, "…")`).
     const helper = ts.isIdentifier(node.expression) ? declared(node.expression).flatMap(returned) : [];
     return [...helper, ...node.arguments.filter((a) => !ts.isObjectLiteralExpression(a))].flatMap(read);
   }
   const inside: string[] = [];
   if (ts.isObjectLiteralExpression(node)) {
+    const unsaved = hasRecord(node) ? [] : inserted;
     for (const p of node.properties) {
-      if (ts.isPropertyAssignment(p)) inside.push(...read(p.initializer));
+      if (ts.isPropertyAssignment(p)) inside.push(...stringsIn(p.initializer, seen, unsaved));
     }
     return inside;
   }
@@ -212,7 +244,8 @@ function stringsIn(node: ts.Node, seen = new Set<ts.Node>()): string[] {
     ts.isAsExpression(node) ||
     ts.isSatisfiesExpression(node) ||
     ts.isNonNullExpression(node) ||
-    ts.isAwaitExpression(node)
+    ts.isAwaitExpression(node) ||
+    ts.isSpreadElement(node)
   ) {
     return read(node.expression);
   }
@@ -235,7 +268,8 @@ function returned(node: ts.Node): ts.Expression[] {
 
 /**
  * Everything a name could hold, from the nearest scope that declares it: its initializer and
- * later assignments, a function by that name, or what callers pass for a parameter.
+ * later assignments, what is pushed into it, a function by that name, or what callers pass for a
+ * parameter.
  */
 function declared(name: ts.Identifier): ts.Node[] {
   for (let scope: ts.Node | undefined = name.parent; scope; scope = scope.parent) {
@@ -265,6 +299,7 @@ function declared(name: ts.Identifier): ts.Node[] {
       ) {
         found.push(n.right);
       }
+      if (ts.isCallExpression(n) && n.expression.getText() === `${name.text}.push`) found.push(...n.arguments);
       ts.forEachChild(n, assignments);
     };
     assignments(scope);
@@ -326,16 +361,75 @@ function resultWords(node: ts.Node, followed = false): (ts.PropertyAccessExpress
   return inside;
 }
 
+/** Whether what is put into an error's words can only be a number, a size, a limit or Orbit's own text. */
+function isHarmless(node: ts.Expression, isKnown: (node: ts.Expression) => boolean, seen = new Set<ts.Node>()): boolean {
+  if (seen.has(node)) return true;
+  seen.add(node);
+  const harmless = (next: ts.Expression) => isHarmless(next, isKnown, seen);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isNumericLiteral(node)) return true;
+  if (ts.isParenthesizedExpression(node)) return harmless(node.expression);
+  if (ts.isTemplateExpression(node)) return node.templateSpans.every((span) => harmless(span.expression));
+  if (ts.isConditionalExpression(node)) return harmless(node.whenTrue) && harmless(node.whenFalse);
+  if (ts.isBinaryExpression(node)) {
+    // Only numbers can be taken from one another; `+` also joins words.
+    return node.operatorToken.kind === ts.SyntaxKind.MinusToken || (harmless(node.left) && harmless(node.right));
+  }
+  if (ts.isPropertyAccessExpression(node) && node.name.text === "length") return true;
+  if (ts.isObjectLiteralExpression(node)) {
+    return node.properties.every((p) => ts.isPropertyAssignment(p) && harmless(p.initializer));
+  }
+  const all = (values: ts.Node[]) => values.length > 0 && values.every((value) => harmless(value as ts.Expression));
+  if (ts.isElementAccessExpression(node) && ts.isIdentifier(node.expression) && all(declared(node.expression))) return true;
+  if (ts.isCallExpression(node)) {
+    if (node.expression.getText() === "formatUploadSize") return true;
+    if (ts.isIdentifier(node.expression) && all(declared(node.expression).flatMap(returned))) return true;
+  }
+  if (ts.isIdentifier(node) && (/^MAX_[A-Z_]+$/.test(node.text) || all(declared(node)))) return true;
+  return isKnown(node);
+}
+
+/** `{ record: … }`: the words that are saved in place of the ones shown. */
+const hasRecord = (node: ts.Node) =>
+  ts.isObjectLiteralExpression(node) && node.properties.some((p) => p.name?.getText() === "record");
+
+/** What an object literal has under this name. */
+function property(node: ts.Node, name: string): ts.Node | undefined {
+  if (!ts.isObjectLiteralExpression(node)) return undefined;
+  const found = node.properties.find((p) => p.name?.getText() === name);
+  return found && ts.isPropertyAssignment(found) ? found.initializer : found?.name;
+}
+
 const parse = (file: string, src: string) =>
   ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
 
 let returnedStrings = 0;
+/** The `failure` of a `runEdit` or `runToastAction`. */
+let failuresRead = 0;
 
 /** The plain-words rules over every shape a toast, a `UserFacingError` or an action can take. */
 function checkPlainWords(file: string, src: string) {
   const tree = parse(file, src);
   const fromAction = /^src\/actions\/(?!admin)(?!.*\.test\.ts$)/.test(slashed(file));
-  const coded = IMPORTS_CODED_ACTION.test(src);
+  const coded = IMPORTS_CODED_ACTION.test(src) || TAKES_ANY_ACTION.test(src);
+  const refusing = coded || IMPORTS_REFUSING_ACTION.test(src);
+  const complain = (placed: ts.Node, what: string) => {
+    const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
+    problems.add(`${file}:${at}  ${what}`);
+  };
+  /** An error's words, where nothing says how to save them without what is put into them. */
+  const checkInserted = (words: ts.Node, placed: ts.Node) => {
+    const inserted: ts.Expression[] = [];
+    stringsIn(words, new Set(), inserted);
+    const isNumber = (value: ts.Expression) => {
+      const known = `${slashed(file)} ${value.getText()}`;
+      if (ONLY_A_NUMBER.has(known)) allowed.add(known);
+      return ONLY_A_NUMBER.has(known);
+    };
+    for (const value of inserted.filter((v) => !isHarmless(v, isNumber))) {
+      complain(placed, `[the words are saved with this in them — pass a record]  ${value.getText().slice(0, 80)}`);
+    }
+  };
+  const isThrown = (node: ts.Node) => ts.isCallExpression(node) && node.expression.getText() === "friendlyError";
   const check = (node: ts.Node, label: string, placed: ts.Node = node): number => {
     const at = tree.getLineAndCharacterOfPosition(placed.getStart()).line + 1;
     const texts = stringsIn(node).filter(isMessage);
@@ -353,6 +447,30 @@ function checkPlainWords(file: string, src: string) {
         const at = tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
         problems.add(`${file}:${at}  [the feedback panel offers Tell Jason — pass report: false]`);
       }
+      if (/^toast\.(error|failure)$/.test(callee) && node.arguments[0] && !node.arguments.some(hasRecord)) {
+        checkInserted(node.arguments[0], node);
+      }
+      if (/^(runEdit|runToastAction)$/.test(callee) && node.arguments[0] && !hasRecord(node.arguments[0])) {
+        const failure = property(node.arguments[0], "failure");
+        if (failure) {
+          failuresRead++;
+          checkInserted(failure, failure);
+        }
+      }
+      if (/^set[A-Z]\w*$/.test(callee) && node.arguments[0] && isThrown(node.arguments[0])) {
+        complain(node, "[the server isn’t told that this was read — use plainErrorRead]");
+      }
+      if (refusing && slashed(file).startsWith("src/components/") && /^set[A-Z]\w*$/.test(callee) && node.arguments[0]) {
+        for (const words of resultWords(node.arguments[0]).filter(ts.isPropertyAccessExpression)) {
+          const known = `${slashed(file)} ${words.getText()}`;
+          const result = words.expression.getText();
+          const around = ts.findAncestor(node, ts.isFunctionLike)?.getText() ?? "";
+          if (NEVER_CODED.has(known)) allowed.add(known);
+          else if (!around.includes(`plainErrorRead(${result})`) && !around.includes(`ref: ${result}.ref`)) {
+            complain(node, `[the code is dropped — use plainErrorRead]  ${words.getText()}`);
+          }
+        }
+      }
       if (coded && callee === "toast.error" && node.arguments[0]) {
         for (const words of resultWords(node.arguments[0])) {
           const known = `${slashed(file)} ${words.getText()}`;
@@ -367,6 +485,13 @@ function checkPlainWords(file: string, src: string) {
       // The words an action shows when it catches something: they become its `error`.
       if (fromAction && /^(actionFailure|reportedFailure)$/.test(callee) && node.arguments[1]) {
         returnedStrings += check(node.arguments[1], " (returned)");
+      }
+    }
+    const words = property(node, "error");
+    if (words && ts.isTemplateExpression(words) && !property(node, "ref")) {
+      const parts = words.templateSpans.map((span) => span.expression);
+      if (parts.some((part) => isThrown(part) || (ts.isIdentifier(part) && declared(part).some(isThrown)))) {
+        complain(node, "[the code of a thrown error is dropped — pass ref: takeRef(…)]");
       }
     }
     // Words kept in a constant are shown by files that only import it.
@@ -612,9 +737,14 @@ if (returnedStrings < 150) {
   // A guard on the guard: the tree reader finding nothing would pass every action.
   throw new Error(`only ${returnedStrings} strings read from the actions — has their shape changed?`);
 }
+if (failuresRead < 25) {
+  throw new Error(`only ${failuresRead} failures read from runEdit and runToastAction — has their shape changed?`);
+}
 // A guard on the guard: an entry nothing uses any more would let the next dropped code through.
-for (const known of NEVER_CODED.keys()) {
-  if (!allowed.has(known)) problems.add(`${known}  [no longer used — take it off NEVER_CODED]`);
+for (const [list, name] of [[NEVER_CODED, "NEVER_CODED"], [ONLY_A_NUMBER, "ONLY_A_NUMBER"]] as const) {
+  for (const known of list.keys()) {
+    if (!allowed.has(known)) problems.add(`${known}  [no longer used — take it off ${name}]`);
+  }
 }
 if (problems.size) {
   console.error(`\n${problems.size} message(s) break the house voice:\n`);

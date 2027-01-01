@@ -29,6 +29,7 @@ export const logInteractionInputSchema = z
     interactionDate: interactionDate.optional(),
     parseDateFromNotes: z.boolean().optional(),
     direction: z.enum(["in", "out"]).nullable().optional(),
+    saveKey: boundaryId.optional(),
   })
   .strict();
 

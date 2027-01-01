@@ -23,7 +23,7 @@ export function RadarDigestSetting({ initialEnabled }: { initialEnabled: boolean
       try {
         const result = await setRadarDigest(next);
         if (!result.ok) {
-          toast.error(result.message);
+          toast.failure({ error: result.message, ref: result.ref });
           return;
         }
         setEnabled(next);

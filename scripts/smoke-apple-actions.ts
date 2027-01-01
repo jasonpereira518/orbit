@@ -137,6 +137,8 @@ run(async () => {
       JSON.stringify(badResult)
     );
     check("nothing is stored when discovery fails", (await countConnections(USER)) === 0);
+    const refused = await connectAppleAccount(USER, { appleId: "ada@icloud.example", appPassword: "wrong" }, authFailDeps).catch((e) => e);
+    check("…and what refused it is kept", refused.cause instanceof CalDavAuthError, String(refused.cause));
 
     // --- Every OTHER discovery failure also comes back as a message, not a blank form ----
     console.log("\niCloud unreachable / rejected (not a password problem)");

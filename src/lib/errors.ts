@@ -3,7 +3,8 @@ import {
   MANAGED_LIMIT_MESSAGES,
   MANAGED_PROVIDER_FAILURE_MESSAGE,
 } from "@/lib/ai-access-copy";
-import { rememberRef, takeRef } from "@/lib/error-ref";
+import { rememberRef, rememberThrown } from "@/lib/error-ref";
+import { saveRefusal } from "@/lib/user-errors/hook";
 
 /**
  * Shown whenever AI features fail because the user has NO provider key.
@@ -218,16 +219,25 @@ const PLAN_FIXES: ReadonlySet<string> = new Set([
   MANAGED_LIMIT_MESSAGES.max,
 ]);
 
+/** An AI provider's answer to the person's own key: refused, out of money, or no such model. */
+const AI_REFUSALS: ReadonlySet<string> = new Set([
+  AI_KEY_REJECTED_MESSAGE,
+  ...AI_PROVIDER_LABELS.flatMap((label) =>
+    [AI_FAILURE_COPY.auth, AI_FAILURE_COPY.quota, AI_FAILURE_COPY.model_unavailable].map((template) => template(label))
+  ),
+]);
+
+export function isAiRefusal(words: string): boolean {
+  return AI_REFUSALS.has(words);
+}
+
 /**
  * The other AI failures a person can fix, in AI settings. Orbit's own AI not answering is not
  * one: the person has nothing to change there, so Tell Jason or Try again fits.
  */
 const AI_SETTINGS_FIXES: ReadonlySet<string> = new Set([
   ...AI_ACCESS_MESSAGES.filter((message) => message !== MANAGED_PROVIDER_FAILURE_MESSAGE),
-  AI_KEY_REJECTED_MESSAGE,
-  ...AI_PROVIDER_LABELS.flatMap((label) =>
-    [AI_FAILURE_COPY.auth, AI_FAILURE_COPY.quota, AI_FAILURE_COPY.model_unavailable].map((template) => template(label))
-  ),
+  ...AI_REFUSALS,
 ]);
 
 /**
@@ -293,10 +303,11 @@ function withErrorName(err: unknown, message: string): string {
 }
 
 /**
- * Copy for a failure the person can fix themselves and Orbit cannot: no AI key, a
- * provider that refused their key, a provider rate limit, no connection. Reporting these
- * to Sentry would bury real faults under user configuration, so `reportedFailure` passes
- * them through quietly. Everything else that reaches a fallback is unexpected.
+ * Copy for a failure that needs no look from Orbit: no AI key, a provider that refused
+ * the person's key, a provider rate limit, no connection. Reporting these to Sentry would
+ * bury real faults under user configuration, so `reportedFailure` doesn't. A refused key
+ * it saves first, as something they can fix (`theirRefusal`); the others leave no trace.
+ * Everything else that reaches a fallback is unexpected.
  */
 export function isQuietFailureMessage(message: string): boolean {
   if (
@@ -375,13 +386,31 @@ export function aiProviderErrorMessage(err: unknown, provider: string): string {
   return AI_FAILURE_COPY.other(provider);
 }
 
+const PROVIDER_CODE = /^[\w.-]{1,40}$/;
+
 /**
- * `aiProviderErrorMessage` as an error that keeps the provider's HTTP status, and nothing else
- * of the original. The copy says "your API key" for any message that mentions one, so
- * `runOnGrant` needs the status to tell a refused key from a bad request.
+ * What an AI provider refused with: its name, the HTTP status and up to three of its own codes, as
+ * in "OpenAI 429 insufficient_quota". Never its sentence, which can quote a person's note. OpenAI
+ * and Anthropic put the code on the error; Gemini only in the JSON that is its message, where a
+ * quoted note can't pass for one, because the quotes in it are escaped.
+ */
+export function aiRefusal(err: unknown, provider: string): Error {
+  const { status, code, type } = (err ?? {}) as { status?: unknown; code?: unknown; type?: unknown };
+  const inMessage = [...rawMessage(err).matchAll(/"(?:status|reason)":\s*"([A-Z][A-Z_]*)"/g)].map((match) => match[1]);
+  const codes = [code, type, ...inMessage].filter((c) => typeof c === "string" && PROVIDER_CODE.test(c));
+  const said = [...(typeof status === "number" ? [status] : []), ...[...new Set(codes)].slice(0, 3)];
+  // It never answered, so the error's own name is all there is.
+  if (!said.length && err instanceof Error && err.name !== "Error") said.push(err.name);
+  return new Error([provider, ...said].join(" "));
+}
+
+/**
+ * `aiProviderErrorMessage` as an error that keeps the provider's HTTP status and, as its cause,
+ * `aiRefusal`: nothing else of the original. The copy says "your API key" for any message that
+ * mentions one, so `runOnGrant` needs the status to tell a refused key from a bad request.
  */
 export function aiProviderError(err: unknown, provider: string): Error {
-  const reworded = new Error(aiProviderErrorMessage(err, provider));
+  const reworded = new Error(aiProviderErrorMessage(err, provider), { cause: aiRefusal(err, provider) });
   const status = (err as { status?: unknown } | null)?.status;
   return typeof status === "number" ? Object.assign(reworded, { status }) : reworded;
 }
@@ -433,6 +462,11 @@ const OWN_WORDS = new Set<string>([
  * A message written on purpose to be read by a person — "Give it a title first",
  * "Connect Gmail before sending". Safe to show verbatim, which `friendlyError` does.
  *
+ * Give it a `cause` when something outside Orbit refused: a connected service, an AI provider, a
+ * file that can't be read. It is then saved for Jason as something the person can fix. The cause
+ * names the service, the status and a short code, never a sentence, which can quote a note. A check
+ * Orbit makes itself has none.
+ *
  * Throwing one from a Server Action is NOT enough on its own: Next.js reduces any throw
  * across that boundary to a digest in production, class and all. Wrap the action body in
  * `asActionResult` so it comes back as data instead. Where it is caught on the same side
@@ -455,6 +489,11 @@ export function isUserFacingError(err: unknown): err is Error {
   return err instanceof UserFacingError || (err instanceof Error && err.name === "UserFacingError");
 }
 
+/** What refused, behind words with a `cause`. Null when that was reported already, and has its code. */
+export function refusalBehind(err: unknown): unknown {
+  return isUserFacingError(err) && !(err as UserFacingError).ref ? (err.cause ?? null) : null;
+}
+
 export type ActionResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string; ref?: string | null };
@@ -469,9 +508,14 @@ export type ActionResult<T> =
  * rather than being reduced to a digest and read as "try again?". Anything else is rethrown
  * untouched, so a genuine fault still surfaces as an error and still gets the caller's
  * friendly fallback — this only rescues the messages that were written to be read.
+ *
+ * One with a `cause` is saved too, and its code comes back beside the words. `where` names the
+ * action, as for `actionFailure`: give it, and the account, where a service can refuse.
  */
 export async function asActionResult<T>(
-  fn: () => Promise<T>
+  fn: () => Promise<T>,
+  where?: string,
+  userId?: string | null
 ): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
@@ -483,7 +527,10 @@ export async function asActionResult<T>(
       isUserFacingError(err) ||
       (err instanceof Error && (err.name === "PaywallError" || err.name === "RateLimitedError"))
     ) {
-      const { ref } = err as { ref?: string | null };
+      const refusal = refusalBehind(err);
+      const ref = refusal
+        ? saveRefusal({ err: refusal, place: where ? `action.${where}` : "action", userId: userId ?? null, words: err.message })
+        : (err as { ref?: string | null }).ref;
       return { ok: false, error: err.message, ...(ref ? { ref } : {}) };
     }
     throw err;
@@ -531,14 +578,21 @@ export function isNetworkError(err: unknown): boolean {
  * things that override it are the few worth saying more specifically: Orbit's own
  * words (`OWN_WORDS`), a missing AI key, a dead connection, a timeout, a database outage.
  *
- * The words never carry a code. One that came with the error is held for them (`error-ref.ts`).
+ * The words never carry a code. One that came with the error is held for them, and so is what was
+ * thrown, for an admin (`error-ref.ts`).
  */
 export function friendlyError(err: unknown, fallback: string): string {
   const { words, ref } = explainFailure(err, fallback);
-  // An error with no code must not leave an earlier one's code waiting under the same words.
-  if (ref) rememberRef(words, ref);
-  else takeRef(words);
+  rememberRef(words, ref ?? null);
+  rememberThrown(words, thrownText(err));
   return words;
+}
+
+/** The error in its own words, for the Details line that only an admin has. The code is never on screen. */
+export function thrownText(err: unknown): string | null {
+  const { message } = splitReference(rawMessage(err));
+  const text = err instanceof Error ? [err.name, message].filter(Boolean).join(": ") : message;
+  return text.slice(0, 500) || null;
 }
 
 function explainFailure(err: unknown, fallback: string): { words: string; ref?: string | null } {
@@ -660,8 +714,8 @@ export function classifyAiError(err: unknown): AiErrorKind {
  * secret must never mark accounts as needing reauth; only a token-level rejection should.
  */
 export class ReauthRequiredError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "ReauthRequiredError";
   }
 }

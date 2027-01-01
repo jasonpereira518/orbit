@@ -12,6 +12,7 @@ import {
   markConnectorSyncResult,
   storeConnectorTokens,
 } from "@/lib/connectors/connections";
+import { refusal } from "@/lib/http/parse-response";
 import { finalizeIngest, openIngestContext } from "@/lib/ingest/events";
 import { ingestPeople, type PersonRecord } from "@/lib/ingest/people";
 import type { ConnectorSyncCursor, NotionCursor, NotionPersonField } from "@/db/schema";
@@ -24,8 +25,8 @@ const MAX_RETRY_AFTER_MS = 10_000;
 
 /** The grant is gone (revoked, expired refresh, page access removed): only reconnecting helps. */
 export class NotionReauthError extends Error {
-  constructor(message = "Reconnect Notion") {
-    super(message);
+  constructor(message = "Reconnect Notion", options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "NotionReauthError";
   }
 }
@@ -64,10 +65,12 @@ export async function notionRequest<T>(
       await sleep(Math.min(MAX_RETRY_AFTER_MS, (Number.isFinite(seconds) ? seconds : 1) * 1000));
       continue;
     }
-    if (res.status === 401) throw new NotionReauthError();
-    const json = (await res.json().catch(() => ({}))) as T & { message?: string };
-    if (!res.ok) throw new NotionApiError(json.message ?? `Notion returned ${res.status}`, res.status);
-    return json;
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      const refused = new NotionApiError(`Notion returned ${refusal(res.status, body)}`, res.status);
+      throw res.status === 401 ? new NotionReauthError(undefined, { cause: refused }) : refused;
+    }
+    return (await res.json().catch(() => ({}))) as T;
   }
 }
 

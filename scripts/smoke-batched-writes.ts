@@ -40,6 +40,8 @@ import {
 import { generateRecruiterDrafts, listRecruiterDrafts } from "../src/actions/recruiter-messages";
 import { getChatThread } from "../src/actions/chat";
 import { generateDueFollowUps, refreshOutreachSuggestions } from "../src/lib/reminders";
+import { cleanCause } from "../src/lib/user-errors/clean";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 import { mockFetch, route } from "./smoke/http-mock";
 
 delete process.env.RESEND_API_KEY;
@@ -80,9 +82,13 @@ async function outsideRequest<T>(work: Promise<T>): Promise<T | undefined> {
 // ---- model stub: every prompt the model is sent, and a reply that names who it is for ----
 const prompts: string[] = [];
 const NAMES = ["Ada Draft", "Bea Draft", "Cy Draft", "Fay Follow", "Gus Follow", "Rita Recruiter", "Sam Recruiter", "Fail Recruiter"];
+let keyRefused = false;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (keyRefused && /api\.openai\.com/.test(url)) {
+    return Response.json({ error: { message: "Incorrect API key provided: sk-ada", type: "invalid_request_error", code: "invalid_api_key" } }, { status: 401 });
+  }
   if (/api\.openai\.com/.test(url)) {
     const raw = init?.body ?? (input instanceof Request ? await input.clone().text() : "");
     const text = typeof raw === "string" ? raw : "";
@@ -326,6 +332,25 @@ run(async () => {
   check(
     "created_at is distinct per row, so the list order is stable",
     (await distinctCreatedAt("recruiter_messages", sql`user_id = ${USER}`)) === recRows.length && listed.length === recRows.length
+  );
+
+  const saved: ErrorToSave[] = [];
+  setErrorSaver((e) => saved.push(e));
+  const blank = await generateRecruiterDrafts([recs[2].id], "set_up_chat");
+  check(
+    "a draft that came back empty is a fault, with a code beside the words, and nothing they can fix",
+    !blank.ok && !!blank.ref && saved.length === 1 && saved[0].code === blank.ref && !saved[0].fixable && saved[0].words === blank.error,
+    JSON.stringify([blank, saved.map((e) => cleanCause(e.err))])
+  );
+  saved.length = 0;
+  keyRefused = true;
+  const refused = await generateRecruiterDrafts([recs[0].id], "set_up_chat");
+  keyRefused = false;
+  setErrorSaver(null);
+  check(
+    "a refused key is saved, with a code beside the words",
+    !refused.ok && !!refused.ref && saved.length === 1 && saved[0].code === refused.ref && saved[0].fixable && saved[0].userId === USER && cleanCause(saved[0].err) === "Error: OpenAI 401 invalid_api_key invalid_request_error",
+    JSON.stringify([refused, saved.map((e) => cleanCause(e.err))])
   );
 
   // ------------------------------------------------------------------ chat thread read

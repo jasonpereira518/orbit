@@ -2,25 +2,14 @@ import type { ClientEventName, EventProps } from "@/lib/product-event-schemas";
 import { readPageviewSessionId } from "@/lib/pageview-session";
 
 /**
- * Report a client-only product event (`CLIENT_EVENTS`) through the `event` kind of `/api/p/v`.
- *
- * Browser-only and fire-and-forget: never throws, never awaits, sends nothing outside a
- * browser. The server allow-lists the name, validates the properties against the schema and
- * takes the user from the session, so nothing here is trusted. Imports nothing that reaches
- * `@/db` (the schema import is type-only), because error boundaries and the notification
- * helper ship to every page.
+ * Posts to `/api/p/v`. Browser-only and fire-and-forget: never throws, never awaits, sends nothing
+ * outside a browser. What it sends is made by a function, so that reading the browser can't throw
+ * either.
  */
-export function sendClientEvent<N extends ClientEventName>(name: N, props: EventProps<N>): void {
+function beacon(make: () => object): void {
   try {
     if (typeof window === "undefined") return;
-    const body = JSON.stringify({
-      kind: "event",
-      id: crypto.randomUUID(),
-      sessionId: readPageviewSessionId(),
-      name,
-      props,
-      automated: navigator.webdriver === true,
-    });
+    const body = JSON.stringify({ id: crypto.randomUUID(), ...make() });
     // sendBeacon first: an error screen or a notification click can be followed at once by
     // a navigation, and a fetch started just before it may be cancelled.
     if (typeof navigator.sendBeacon === "function" && navigator.sendBeacon("/api/p/v", new Blob([body], { type: "application/json" }))) {
@@ -30,6 +19,33 @@ export function sendClientEvent<N extends ClientEventName>(name: N, props: Event
   } catch {
     // Blocked, offline, storage disabled. Telemetry never surfaces.
   }
+}
+
+/**
+ * Report a client-only product event (`CLIENT_EVENTS`) through the `event` kind of `/api/p/v`.
+ *
+ * The server allow-lists the name, validates the properties against the schema and takes the user
+ * from the session, so nothing here is trusted. Imports nothing that reaches `@/db` (the schema
+ * import is type-only), because error boundaries and the notification helper ship to every page.
+ */
+export function sendClientEvent<N extends ClientEventName>(name: N, props: EventProps<N>): void {
+  beacon(() => ({
+    kind: "event",
+    sessionId: readPageviewSessionId(),
+    name,
+    props,
+    automated: navigator.webdriver === true,
+  }));
+}
+
+/**
+ * Say that the person read the error with this code, on this page, in these words, which hold no
+ * one's name and no file's (`Problem.record`). The server saved what went wrong under the code, and
+ * often can't tell whether anyone saw it. Call it once each time an error is shown.
+ */
+export function sendErrorRead({ code, words }: { code: string; words: string }): void {
+  // The path alone: a query can hold what someone searched for.
+  beacon(() => ({ kind: "read", code, words, path: window.location.pathname }));
 }
 
 /**

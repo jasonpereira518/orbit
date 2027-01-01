@@ -14,6 +14,7 @@ import { getRecentMoveLines } from "@/lib/job-changes";
 import { formatHowMetSummary } from "@/lib/met-context";
 import { withShownLastTouch } from "@/lib/shown-last-touch";
 import { listActiveGoalsForUser } from "@/lib/user-goals";
+import { reportAndContinue } from "@/lib/report-error";
 
 /** Characters of the profile's notes the dossier shows; the contact page has the rest. */
 const NOTES_CHARS = 1200;
@@ -122,16 +123,16 @@ export async function loadKnowledgeDossier(
   if (!row) return null;
 
   const [brief, goals, tagRows, careerLines, moveLines, [shown]] = await Promise.all([
-    getContactBrief(userId, contactId).catch(() => null),
-    listActiveGoalsForUser(userId).catch(() => []),
+    getContactBrief(userId, contactId).catch(reportAndContinue({ where: "knowledge.dossier.brief", userId }, null)),
+    listActiveGoalsForUser(userId).catch(reportAndContinue({ where: "knowledge.dossier.goals", userId }, [])),
     db
       .select({ name: tags.name })
       .from(contactTags)
       .innerJoin(tags, eq(tags.id, contactTags.tagId))
       .where(and(eq(contactTags.contactId, contactId), eq(tags.userId, userId)))
-      .catch(() => []),
-    getCareerLines(userId, [contactId]).catch(() => new Map<string, string>()),
-    getRecentMoveLines(userId, [contactId]).catch(() => new Map<string, string>()),
+      .catch(reportAndContinue({ where: "knowledge.dossier.tags", userId }, [])),
+    getCareerLines(userId, [contactId]).catch(reportAndContinue({ where: "knowledge.dossier.career", userId }, new Map<string, string>())),
+    getRecentMoveLines(userId, [contactId]).catch(reportAndContinue({ where: "knowledge.dossier.moves", userId }, new Map<string, string>())),
     withShownLastTouch(userId, [row]),
   ]);
 

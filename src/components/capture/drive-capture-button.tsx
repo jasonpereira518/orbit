@@ -18,6 +18,7 @@ import { queueDriveCapture } from "@/actions/capture-drive";
 import { checkDriveReadiness } from "@/actions/drive";
 import { startGmailOAuth } from "@/actions/gmail";
 import { Button } from "@/components/ui/button";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
 import { IMPORT_COPY } from "@/lib/imports/import-copy";
 import { openDrivePicker, requestPickerToken, warmDrivePicker } from "@/lib/imports/google-picker";
@@ -78,15 +79,16 @@ export function DriveCaptureButton({
   async function pick(): Promise<PickedDriveFile[]> {
     const cached = readinessRef.current;
     readinessRef.current = null;
-    const ready =
-      cached && Date.now() - cached.at < READINESS_FRESH_MS ? await cached.promise : await checkDriveReadiness();
+    const warmed = cached && Date.now() - cached.at < READINESS_FRESH_MS ? await cached.promise : null;
+    // A warm-up that couldn't reach Google was nobody's answer yet: the press asks for itself.
+    const ready = warmed && (warmed.ok || warmed.reason !== "error") ? warmed : await checkDriveReadiness(true);
     if (!ready.ok) {
       if (ready.reason === "needs_consent" || ready.reason === "needs_reconnect" || ready.reason === "not_connected") {
         const { url } = await startGmailOAuth({ purpose: "drive", returnTo: "/capture" });
         window.location.assign(url);
         return [];
       }
-      toast.error(ready.error ?? IMPORT_COPY.driveUnavailable);
+      toast.failure({ error: ready.error ?? IMPORT_COPY.driveUnavailable, ref: ready.ref });
       return [];
     }
     // Browser-only, drive.file-only, never sent to Orbit or kept past this call.
@@ -105,7 +107,7 @@ export function DriveCaptureButton({
       const batchGroupId = newBatchId();
       const jobIds: string[] = [];
       const duplicates: string[] = [];
-      const failures: string[] = [];
+      const failures: { error: string; ref?: string | null; record?: string }[] = [];
       let next = 0;
       let done = 0;
       setProgress({ done: 0, total: picked.length });
@@ -115,11 +117,12 @@ export function DriveCaptureButton({
           const file = picked[next++];
           try {
             const res = await queueDriveCapture({ file, batchGroupId });
-            if (!res.ok) failures.push(`${file.name}: ${res.error}`);
+            if (!res.ok) failures.push({ error: `${file.name}: ${res.error}`, ref: res.ref, record: res.error });
             else if (res.value.status === "duplicate") duplicates.push(file.name);
             else jobIds.push(res.value.jobId);
           } catch (err) {
-            failures.push(`${file.name}: ${friendlyError(err, "couldn’t be read")}`);
+            const why = friendlyError(err, "couldn’t be read");
+            failures.push({ error: `${file.name}: ${why}`, ref: takeRef(why), record: why });
           }
           done += 1;
           setProgress({ done, total: picked.length });
@@ -141,8 +144,8 @@ export function DriveCaptureButton({
         );
       }
       if (failures.length) {
-        toast.error(failures.length === 1 ? failures[0] : `${failures.length} docs couldn’t be read`, {
-          description: failures.length > 1 ? failures.slice(0, 3).join(" · ") : undefined,
+        toast.failure(failures.length === 1 ? failures[0] : { error: `${failures.length} docs couldn’t be read` }, {
+          description: failures.length > 1 ? failures.slice(0, 3).map((f) => f.error).join(" · ") : undefined,
         });
       }
     } catch (err) {

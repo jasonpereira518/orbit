@@ -256,7 +256,8 @@ export async function confirmCalendarInviteFromRecommendation(
       message: `Added to your ${added.provider === "google" ? "Google" : "Outlook"} calendar`,
     };
   } catch (err) {
-    reportError(err, { where: "confirmCalendarInviteFromRecommendation", userId, extra: { recommendationId } });
-    return { ok: false, message: "Couldn’t add that to your calendar — try again?" };
+    const message = "Couldn’t add that to your calendar — try again?";
+    reportError(err, { where: "confirmCalendarInviteFromRecommendation", userId, words: message, seen: true, extra: { recommendationId } });
+    return { ok: false, message };
   }
 }

@@ -9,6 +9,7 @@ import { getEntitlements } from "@/lib/entitlements";
 import { needsTermsAcceptance } from "@/lib/legal";
 import { hasLinkedInImport } from "@/lib/linkedin-reminder";
 import { connectAccountFromGmail, connectAccountFromOutlook } from "@/lib/onboarding-connect";
+import { reportAndContinue } from "@/lib/report-error";
 import { resolveSurfaceVisibility } from "@/lib/surface-visibility";
 import { tourInProgress } from "@/lib/tour/tour-state";
 import { claimSiteInviteGrant, planetForInvitee } from "@/lib/site-invites";
@@ -47,7 +48,7 @@ export default async function OnboardingPage() {
       hasLinkedInImport(userId),
       // The capture step resumes an open review after a reload, as /capture does. A failed
       // read only costs the resume, never the page.
-      getActiveCaptureJob().catch(() => null),
+      getActiveCaptureJob().catch(reportAndContinue({ where: "page.onboarding.get-active-capture-job", userId }, null)),
       // Their waitlist planet, for the finish ("Enter orbit"). Never throws.
       planetForInvitee(settings.email ?? null),
     ]);

@@ -34,7 +34,6 @@ import { labelAnswer } from "@/lib/chat-abstention";
 import { citedIds, stripUnresolvedMarkers } from "@/lib/chat-evidence";
 import { pinCitations } from "@/lib/chat-evidence-snippet";
 import type { StoredProposedAction } from "@/lib/chat-proposed-actions";
-import { friendlyError } from "@/lib/errors";
 import { traced } from "@/lib/perf-trace";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { TOAST_COPY } from "@/lib/toast-copy";
@@ -74,7 +73,7 @@ export async function POST(request: Request) {
     ({ userId, settings } = await requireAuthenticatedUser());
     await requireVisibleSurface(userId, "page.chat");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to chat");
+    return authErrorResponse(err, "Sign in to chat", "route.chat.gate");
   }
 
   // Cookie-authenticated and reads JSON: refuse a cross-site caller before spending a bucket
@@ -159,7 +158,9 @@ export async function POST(request: Request) {
       if (err instanceof NotLastTurnError) {
         return NextResponse.json({ error: err.message }, { status: 409 });
       }
-      return NextResponse.json({ error: friendlyError(err, "That answer couldn’t be found") }, { status: 404 });
+      // An answer that has since gone is no fault and isn't reported; a failed query reads the same, and is.
+      const failure = reportedFailure(err, "That answer couldn’t be found", { where: "route.chat.version", userId });
+      return NextResponse.json(failure, { status: 404 });
     }
     question = typedQuestion || versionTarget.priorUserRow.content;
   } else {

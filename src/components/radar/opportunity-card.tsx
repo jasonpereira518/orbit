@@ -51,12 +51,12 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
   const [chosenIntro, setChosenIntro] = useState<IntroducerCandidate | null>(introList[0] ?? null);
   const composeLive = useComposeLive();
 
-  const run = (work: () => Promise<{ ok: boolean; message?: string }>, fallback: string) =>
+  const run = (work: () => Promise<{ ok: boolean; message?: string; ref?: string | null }>, fallback: string) =>
     start(async () => {
       try {
         const result = await work();
         if (!result.ok) {
-          toast.error(result.message ?? fallback);
+          toast.failure({ error: result.message ?? fallback, ref: result.ref });
           return;
         }
         setGone(true);
@@ -72,7 +72,7 @@ export function OpportunityCard({ find, collapseGap = false }: { find: Opportuni
     run(
       async () => {
         const r = await trackRadarOpportunity({ source: "opportunity", id: find.id });
-        return r.ok ? r : { ok: false, message: r.error };
+        return r.ok ? r : { ok: false, message: r.error, ref: r.ref };
       },
       "Couldn’t track that opportunity — try again?"
     );

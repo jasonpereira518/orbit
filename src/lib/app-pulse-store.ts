@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { getAppPulse } from "@/actions/app-pulse";
+import { setAdminViewer } from "@/lib/admin-viewer";
 import type { AppPulse } from "@/lib/app-pulse";
 import { isOffline, reportRequestError, reportRequestOk } from "@/lib/connectivity-store";
 import { isIdle, onResume, touch } from "@/lib/idle-gate";
@@ -50,6 +51,9 @@ export function refreshPulse(force = false): Promise<void> {
     .then((pulse) => {
       reportRequestOk();
       if (id !== latest) return;
+      // Only for the shell that asked. An answer can outlast it, and by then there may be someone
+      // else here, or the admin console, which has said who is looking by itself.
+      if (listeners.size > 0) setAdminViewer(pulse.panel.canOpenAdmin);
       // A read that set off before /radar's "opened" stamp landed still counts those cards
       // as new; it must not bring the nav pulse back.
       set({ pulse: startedAt < radarClearedAt + RADAR_STAMP_GRACE_MS ? { ...pulse, radarNew: 0 } : pulse });
@@ -115,6 +119,7 @@ function subscribe(listener: () => void) {
       // Dropped when the shell unmounts so the next session cannot paint the previous
       // account's counts before its own first fetch lands.
       snapshot = EMPTY;
+      setAdminViewer(false);
     }
   };
 }

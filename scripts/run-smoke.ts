@@ -206,6 +206,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-contact-tags-ownership": "pglite",
   "smoke-tenant-isolation": "pglite", // every id-taking tool and the v1 API, called with another account's ids
   "smoke-extension-auth": "pglite",
+  "smoke-extension-errors": "pglite", // which words are saved when a route fails: the ones the panel showed
   "smoke-resend-signature": "pglite",
   "smoke-cron-gates": "pglite", // every public route has a gate; every cron route answers 401 unauthenticated
   "smoke-token-routes": "pglite",
@@ -329,6 +330,9 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-follow-up-cadence": "pure",
   "smoke-gmail-batch": "pure",
   "smoke-error-redaction": "pglite",
+  "smoke-user-errors": "pglite",
+  "smoke-error-details": "pglite", // the real cause of an error, for an admin and nobody else
+  "smoke-admin-errors": "pglite",
   "smoke-email-recipients": "pure",
   "smoke-email-mime": "pure",
   "smoke-email-actions": "pure",
@@ -454,6 +458,8 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-warp-journeys": "pure",
   // pglite ----------------------------------------------------------------------------
   "smoke-contact-create-race": "pglite",
+  "smoke-action-failures": "pglite",
+  "smoke-silent-failures": "pglite",
   "smoke-mcp-body-cap": "pglite",
   "smoke-account-alerts": "pglite",
   "smoke-import-history": "pglite",
@@ -775,6 +781,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-opportunity-taxonomy": "pure",
   "smoke-interaction-detail": "pglite",
   "smoke-note-batch": "pglite",
+  "smoke-save-key": "pglite",
   "smoke-merge-closeness": "pglite",
   "smoke-opportunities": "pglite",
   "smoke-stale-offers": "pglite",

@@ -24,7 +24,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { takeRef } from "@/lib/error-ref";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 
 const CONCURRENCY = 2;
@@ -104,6 +106,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
       .then((res) => {
         if (!res || !res.ok) {
           setLoadError(res && !res.ok ? res.error : "Couldn’t load your Notion pages — try again?");
+          if (res && !res.ok) plainErrorRead(res);
         } else {
           setLoadError(null);
           setPages((prev) => (cursor ? [...prev, ...res.value.pages.filter((p) => !prev.some((x) => x.id === p.id))] : res.value.pages));
@@ -125,7 +128,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
     setWorking(true);
     const batchGroupId = newBatchId();
     const jobIds: string[] = [];
-    const failures: string[] = [];
+    const failures: { error: string; ref?: string | null; record?: string }[] = [];
     let duplicates = 0;
     let i = 0;
     const worker = async () => {
@@ -133,11 +136,12 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
         const page = picked[i++];
         try {
           const res = await queueNotionPage({ pageId: page.id, batchGroupId });
-          if (!res.ok) failures.push(`${page.title}: ${res.error}`);
+          if (!res.ok) failures.push({ error: `${page.title}: ${res.error}`, ref: res.ref, record: res.error });
           else if (res.value.status === "duplicate") duplicates += 1;
           else jobIds.push(res.value.jobId);
         } catch (err) {
-          failures.push(`${page.title}: ${friendlyError(err, "couldn’t be read")}`);
+          const why = friendlyError(err, "couldn’t be read");
+          failures.push({ error: `${page.title}: ${why}`, ref: takeRef(why), record: why });
         }
       }
     };
@@ -152,7 +156,7 @@ function NotionPickerDialog({ onClose, onQueued }: { onClose: () => void; onQueu
     } else if (duplicates) {
       toast.info(duplicates === 1 ? "That page is already in Orbit" : "Those pages are already in Orbit");
     }
-    if (failures.length) toast.error(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
+    if (failures.length) toast.failure(failures[0], failures.length > 1 ? { description: `and ${failures.length - 1} more` } : undefined);
     if (!failures.length) onClose();
   }
 

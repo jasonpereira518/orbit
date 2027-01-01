@@ -55,6 +55,9 @@ import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { actionFailure } from "@/lib/action-failure";
+import { redactDbError } from "@/lib/db-error-redact";
+import { reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
+import { saveRefusal } from "@/lib/user-errors/hook";
 import { createPhotoCache, loadPhotoUrls } from "@/lib/chat-photos";
 
 
@@ -281,7 +284,7 @@ export async function createChatThread(temporary?: boolean) {
       updatedAt: row.updatedAt.toISOString(),
     };
   } catch (err) {
-    throw new Error(friendlyError(err, TOAST_COPY.chatStartFailed));
+    throw new Error(friendlyError(err, TOAST_COPY.chatStartFailed), { cause: redactDbError(err) });
   }
 }
 
@@ -342,9 +345,18 @@ async function snippetPhoto(userId: string, contactId: string): Promise<string |
  * The snippet behind one citation, fetched at click time rather than stored: `chat_messages`
  * carries only where the cited words sit, never a copy of them (see the `evidence` column).
  * Re-reads the LIVE record, user-scoped: a deleted source reads as "removed", and one edited
- * since says so in `change`, with the cited words when they are still there.
+ * since says so in `change`, with the cited words when they are still there. One that couldn't
+ * be read is not a deleted one: `found` is null then, with the words to show beside it.
  */
 export async function getEvidenceSnippet(messageId: string, id: string) {
+  try {
+    return await readEvidence(messageId, id);
+  } catch (err) {
+    return { found: null, ...(await actionFailure(err, TOAST_COPY.sourceOpenFailed, "chat.open-source")) };
+  }
+}
+
+async function readEvidence(messageId: string, id: string) {
   const userId = await requireUserForSurface("page.chat");
   const db = await getDb();
   const message = await db.query.chatMessages.findFirst({
@@ -689,8 +701,20 @@ export async function refineChatDraft(draft: string, kind: string) {
     await consumeBucket("chat", userId, RATE_LIMITS.chat);
     if (!isRefineKind(kind)) return { ok: false as const, error: TOAST_COPY.draftRefineFailed };
     const writingInstructions = await loadWritingInstructions(userId).catch(() => null);
-    const next = await refineDraft(userId, { draft, kind, writingInstructions });
-    if (!next) return { ok: false as const, error: TOAST_COPY.draftRefineFailed };
+    let ref = null as string | null;
+    const next = await refineDraft(userId, {
+      draft,
+      kind,
+      writingInstructions,
+      onError: (err) => {
+        const said = { userId, words: TOAST_COPY.draftRefineFailed };
+        const refusal = theirRefusal(err, friendlyError(err, said.words));
+        ref = refusal
+          ? saveRefusal({ err: refusal, place: "action.chat.refine-draft", ...said })
+          : reportUnlessQuiet(err, { where: "action.chat.refine-draft", ...said });
+      },
+    });
+    if (!next) return { ok: false as const, error: TOAST_COPY.draftRefineFailed, ref };
     return { ok: true as const, draft: next };
   } catch (err) {
     return {

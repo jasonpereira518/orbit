@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { acceptTerms } from "@/actions/onboarding";
 import { buttonVariants } from "@/components/ui/button";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { TERMS_NOTICE_COPY } from "@/lib/legal";
 import { cn } from "@/lib/utils";
 
@@ -51,7 +52,9 @@ export function TermsUpdateNotice() {
               await acceptTerms();
               router.refresh();
             } catch (err) {
-              setError(friendlyError(err, TERMS_NOTICE_COPY.retry));
+              const words = friendlyError(err, TERMS_NOTICE_COPY.retry);
+              setError(words);
+              plainErrorRead({ error: words });
             }
           });
         }}

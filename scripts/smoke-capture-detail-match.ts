@@ -37,6 +37,8 @@ check("a different person with the same first name is not a match", JSON.stringi
 const PEOPLE = ["Alice Ng", "Bob Ray", "Cara Lee", "Dan Fox", "Eve Poe"];
 const COMPANY: Record<string, string> = { "Alice Ng": "A-Co", "Bob Ray": "B-Co", "Cara Lee": "C-Co", "Dan Fox": "D-Co", "Eve Poe": "E-Co" };
 const detailCalls: string[][] = [];
+/** What the provider answers when somebody is asked about once more, on their own. */
+let secondAsk: { status: number; message: string } | null = null;
 /** How the stub misbehaves: which detail replies come back cut off mid-JSON. */
 let cutOff: "never" | "first-reply" | "first-batch" | "always" = "never";
 const realFetch = globalThis.fetch;
@@ -57,6 +59,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   } else if (/structured contact fields for a batch/.test(system)) {
     const asked = PEOPLE.filter((n) => new RegExp(`\\d\\. ${n}`).test(user.split("EXTRACT FULL DETAILS")[1] ?? ""));
     detailCalls.push(asked);
+    if (secondAsk && asked.length === 1 && asked[0] === "Cara Lee") return Response.json({ error: { message: secondAsk.message } }, { status: secondAsk.status });
     broken =
       cutOff === "always" || (cutOff === "first-batch" && asked.length === 4) || (cutOff === "first-reply" && detailCalls.length === 1);
     const entry = (name: string) => ({ name, company: COMPANY[name], source_excerpt: `${name} said hello` });
@@ -96,6 +99,20 @@ async function main() {
   check("everyone is in the result, in the order they were found", JSON.stringify(out.people.map((p) => p.name)) === JSON.stringify(PEOPLE), JSON.stringify(out.people.map((p) => p.name)));
   check("each person has their OWN company, not their neighbour's", PEOPLE.every((n) => companyOf(n) === COMPANY[n]), JSON.stringify(PEOPLE.map(companyOf)));
   check("the skipped person was asked about once more, on their own", detailCalls.some((c) => c.length === 1 && c[0] === "Cara Lee"), JSON.stringify(detailCalls));
+
+  const withSecondAsk = async (answer: typeof secondAsk) => {
+    secondAsk = answer;
+    const realWarn = console.warn;
+    let warned = "";
+    console.warn = (line: unknown) => void (warned += `${String(line)}\n`);
+    const { people } = await parseMultiPersonNotesWithAI(USER, notes).finally(() => { console.warn = realWarn; secondAsk = null; });
+    return { thin: people.some((p) => p.name === "Cara Lee" && !p.company), reported: warned.includes("[orbit:capture.parse.missing-details]"), seen: warned || JSON.stringify(people.map((p) => [p.name, p.company])) };
+  };
+  // The limit first: a place is reported once a minute, so after the other it would say nothing either way.
+  const limited = await withSecondAsk({ status: 429, message: "Rate limit reached" });
+  check("when that second ask meets the provider's limit they keep their name, and nothing is reported", limited.thin && !limited.reported, limited.seen);
+  const broken = await withSecondAsk({ status: 500, message: "Internal error" });
+  check("when it breaks they keep their name, and the failure is reported", broken.thin && broken.reported, broken.seen);
 
   console.log("\nA reply that cannot be read costs as little as it can");
   const parseWith = async (mode: typeof cutOff) => {

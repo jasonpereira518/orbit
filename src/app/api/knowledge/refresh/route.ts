@@ -3,6 +3,7 @@ import { sameOriginGuard } from "@/lib/api/same-origin";
 import { NextResponse } from "next/server";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
 import { requireUserForSurface } from "@/lib/plan-guards";
+import { reportedFailure } from "@/lib/report-error";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 
 /** A brief is one model call, but a slow provider should not be cut off at the layout's 60. */
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserForSurface("page.knowledge");
   } catch (err) {
-    return authErrorResponse(err, "Sign in to refresh this");
+    return authErrorResponse(err, "Sign in to refresh this", "route.knowledge-refresh.gate");
   }
 
   // `Origin: null` (sandboxed frames, some redirects) is cross-origin, not a 500 — see same-origin.ts.
@@ -48,7 +49,8 @@ export async function POST(request: Request) {
     force: body?.force === true,
     // Already metered by `knowledgeRefresh` above.
     meter: false,
-  }).catch(() => null);
+  }).catch((err: unknown) => ({ failure: reportedFailure(err, "Not found", { where: "route.knowledge-refresh", userId }) }));
+  if (out && "failure" in out) return NextResponse.json(out.failure, { status: 404 });
   if (!out) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // A forced refresh the AI gate refused stored the plain-language brief; say why, so the
   // click does not read as a fresh AI summary. Background refreshes stay quiet.

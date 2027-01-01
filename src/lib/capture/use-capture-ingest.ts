@@ -227,7 +227,7 @@ export function useCaptureIngest({
                 ? MISSING_AI_API_KEY_MESSAGE
                 : res.error;
           if (bgId) finishBackgroundJob(bgId, { status: "failed", error: message });
-          toast.failure({ error: message, ref: res.ref });
+          toast.failure({ error: message, ref: res.ref, record: res.record });
           return;
         }
         if (bgId) finishBackgroundJob(bgId, { status: "completed", resultMessage: opts.successMessage });
@@ -274,7 +274,9 @@ export function useCaptureIngest({
       if (!files.length) return;
       const tooBig = oversizeMessage(files);
       if (tooBig) {
-        toast.error(tooBig);
+        toast.error(tooBig, {
+          record: oversizeMessage(files.map(({ size }) => ({ name: "That file", size }))) ?? undefined,
+        });
         return;
       }
       void upload(files, files.length === 1 ? files[0].name : `${files.length} files`, "merge", {

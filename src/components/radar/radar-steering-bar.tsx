@@ -51,7 +51,7 @@ export function RadarSteeringBar({
       try {
         const res = await saveRadarSteering({ ...steering, ...next });
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         if (successMsg) toast.success(successMsg);
@@ -92,7 +92,7 @@ export function RadarSteeringBar({
       try {
         const res = await scanRadarOpportunitiesNow();
         if (!res.ok) {
-          toast.error(res.error);
+          toast.failure(res);
           return;
         }
         if (res.message) toast.success(res.message);

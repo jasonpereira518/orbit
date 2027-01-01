@@ -12,6 +12,7 @@ import { revalidatePath } from "next/cache";
 import { requireUserId } from "@/lib/auth";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { generateAndStoreContactBrief } from "@/lib/contact-brief";
+import { reportUnlessQuiet } from "@/lib/report-error";
 import {
   kickWorkHistoryResearch,
   researchContactWorkHistory,
@@ -25,9 +26,20 @@ import {
  */
 export async function findContactWorkHistory(
   contactId: string
-): Promise<{ outcome: WorkHistoryOutcome }> {
+): Promise<{ outcome: WorkHistoryOutcome; ref?: string | null }> {
   const userId = await requireUserId();
-  const outcome = await researchContactWorkHistory(userId, contactId, { force: true });
+  let ref: string | null = null;
+  const outcome = await researchContactWorkHistory(userId, contactId, {
+    force: true,
+    onError: (err) => {
+      ref = reportUnlessQuiet(err, {
+        where: "action.contacts.find-work-history",
+        userId,
+        extra: { contactId },
+        words: "Couldn’t search for their work history — try again?",
+      });
+    },
+  });
   if (outcome === "saved") {
     after(async () => {
       await kickEmbeddingBackfill(userId).catch(() => null);
@@ -35,7 +47,7 @@ export async function findContactWorkHistory(
     });
     revalidatePath(`/contacts/${contactId}`);
   }
-  return { outcome };
+  return { outcome, ref };
 }
 
 /**

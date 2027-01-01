@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/primitives";
 import { Pager } from "@/components/admin/pager";
 import { WaitlistDemoSwitch } from "@/components/admin/waitlist-demo-switch";
+import { reportAndContinue } from "@/lib/report-error";
 import { getWaitlistDemoEnabled } from "@/lib/waitlist-demo";
 import { getSiteMode } from "@/lib/site-access";
 import { AccessHeader, absoluteUtc } from "./access-header";
@@ -90,7 +91,7 @@ export default async function AdminInterestListPage({
     interestListTrend("week", 12),
     interestListSources(),
     // Fresh: the console must show what is stored, not a ten-second-old copy.
-    getWaitlistDemoEnabled({ fresh: true }).catch(() => true),
+    getWaitlistDemoEnabled({ fresh: true }).catch(reportAndContinue({ where: "admin.access.get-waitlist-demo-enabled" }, true)),
   ]);
 
   const query = (over: Record<string, string | number>) => {

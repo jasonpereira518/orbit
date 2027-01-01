@@ -21,6 +21,7 @@ import { seedCalendarSources } from "@/lib/calendar-sources";
 import * as google from "@/lib/connectors/google-calendar";
 import * as microsoft from "@/lib/connectors/microsoft-calendar";
 import { getValidAccessToken as getGoogleToken } from "@/lib/gmail";
+import { UserFacingError } from "@/lib/errors";
 import { GOOGLE_SCOPES, hasScope as hasGoogleScope } from "@/lib/google-scopes";
 import { GRAPH_API } from "@/lib/graph-fetch";
 import { MICROSOFT_SCOPES, hasScope as hasMicrosoftScope } from "@/lib/microsoft-scopes";
@@ -213,8 +214,8 @@ export async function addReminderMeetingToCalendar(
 ): Promise<{ provider: CalendarProvider; eventId: string } | null> {
   const db = await getDb();
   const row = await db.query.reminders.findFirst({ where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)) });
-  if (!row || row.actionKind !== "meet" || !row.dueDate || row.status !== "pending") throw new Error("That meeting is gone");
-  if (row.calendarEventKey) throw new Error("That meeting is already on your calendar");
+  if (!row || row.actionKind !== "meet" || !row.dueDate || row.status !== "pending") throw new UserFacingError("That meeting is gone");
+  if (row.calendarEventKey) throw new UserFacingError("That meeting is already on your calendar");
   const added = await addCalendarMeeting(userId, { title: row.title, startsAt: row.dueDate, description: row.description }, deps);
   if (added) {
     await db

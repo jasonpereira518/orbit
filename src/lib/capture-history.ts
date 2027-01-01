@@ -23,6 +23,7 @@ import {
   type NoteBatchResult,
 } from "@/lib/note-batches";
 import { storedWords } from "@/lib/errors";
+import { reportAndContinue } from "@/lib/report-error";
 
 export const CAPTURE_HISTORY_FIRST_PAGE = 5;
 export const CAPTURE_HISTORY_PAGE = 10;
@@ -277,7 +278,7 @@ export async function listCaptureHistoryFor(
   const after = decodeCursor(opts.cursor);
   const db = await getDb();
   // A side read: the saved history still renders if it fails.
-  const pendingPromise = after ? Promise.resolve([]) : listPendingCapturesFor(userId).catch(() => []);
+  const pendingPromise = after ? Promise.resolve([]) : listPendingCapturesFor(userId).catch(reportAndContinue({ where: "capture.history-pending", userId }, []));
 
   const rows = await db
     .select({

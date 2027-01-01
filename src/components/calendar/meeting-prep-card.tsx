@@ -16,6 +16,7 @@ import { CalendarClock, Lightbulb, Loader2, Search, UserPlus } from "lucide-reac
 import { Button, buttonVariants } from "@/components/ui/button";
 import { addGuestFromBrief, getMeetingPrep, getTalkingPoints, lookUpGuest, type MeetingPrep } from "@/actions/calendar-prep";
 import type { TalkingPointsResult } from "@/lib/meeting-talking-points";
+import { plainErrorRead } from "@/lib/plain-error";
 import { dismissMeetingPrep, type PrepOffer } from "@/lib/use-meeting-prep-card";
 import { cn } from "@/lib/utils";
 
@@ -28,8 +29,10 @@ export function MeetingPrepCard({ offer }: { offer: PrepOffer }) {
     if (state.kind === "open") return setState({ kind: "closed" });
     setState({ kind: "loading" });
     const res = await getMeetingPrep(offer.eventId);
-    if (!res.ok) setState({ kind: "error", message: res.error });
-    else if (!res.prep) setState({ kind: "error", message: "That meeting is no longer on your calendar" });
+    if (!res.ok) {
+      setState({ kind: "error", message: res.error });
+      plainErrorRead(res);
+    } else if (!res.prep) setState({ kind: "error", message: "That meeting is no longer on your calendar" });
     else setState({ kind: "open", prep: res.prep });
   };
 
@@ -192,7 +195,10 @@ function GuestRow({ guest, eventId }: { guest: Guest; eventId: string }) {
   const lookUp = async () => {
     setState("loading");
     const res = await lookUpGuest(eventId, guest.email);
-    if (!res.ok) return setState({ message: res.error });
+    if (!res.ok) {
+      plainErrorRead(res);
+      return setState({ message: res.error });
+    }
     setProfile(res.profile);
     setState("idle");
   };
@@ -262,6 +268,7 @@ function TalkingPoints({ eventId }: { eventId: string }) {
           setState({ kind: "loading" });
           const res = await getTalkingPoints(eventId);
           setState(res.ok ? { kind: "done", result: res.result } : { kind: "error", message: res.error });
+          if (!res.ok) plainErrorRead(res);
         }}
         className="inline-flex items-center gap-1 self-start text-xs text-primary underline-offset-2 hover:underline disabled:opacity-60"
       >

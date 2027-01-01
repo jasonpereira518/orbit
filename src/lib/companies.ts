@@ -52,7 +52,7 @@ export async function resolveCompany(
       ),
     });
     if (raced) return { id: raced.id, name: raced.name };
-    throw new Error(`Could not resolve company: ${display}`);
+    throw new Error("Could not resolve company");
   }
 }
 

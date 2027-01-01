@@ -24,6 +24,8 @@ import { encrypt } from "../src/lib/crypto";
 import { isUserFacingError } from "../src/lib/errors";
 import { generateContactFollowUpDraft, generateFollowUpDraft, type Revise } from "../src/lib/follow-up-drafts";
 import { RATE_LIMITS, isRateLimitedError } from "../src/lib/rate-limit";
+import { cleanCause } from "../src/lib/user-errors/clean";
+import { setErrorSaver, type ErrorToSave } from "../src/lib/user-errors/hook";
 
 // The style profile's build runs after the response and is not under test.
 (createRequire(__filename)("next/server") as { after: (fn: unknown) => void }).after = () => {};
@@ -41,6 +43,8 @@ function check(label: string, ok: boolean, detail?: unknown) {
 }
 
 let reply: Record<string, unknown> = {};
+/** Gemini turning the key down, in its own shape. */
+let keyRefused = false;
 let sent: Array<{ system: string; user: string }> = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -55,6 +59,9 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     system: (body.systemInstruction?.parts ?? []).map((p) => p.text ?? "").join(""),
     user: (body.contents ?? []).flatMap((c) => (c.parts ?? []).map((p) => p.text ?? "")).join(""),
   });
+  if (keyRefused) {
+    return Response.json({ error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT" } }, { status: 400 });
+  }
   return Response.json({
     candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(reply) }] }, finishReason: "STOP" }],
     usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
@@ -252,10 +259,29 @@ async function main() {
     const no = await attempt({ purpose: "p", subject: "s", body: `${now.body} More.` }, () =>
       draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "shorter", ...now } }));
     check("a refused change says the text is as it was", no.value?.ok === false && no.value.message === REFUSED, no.value ?? said(no));
+    const kept: ErrorToSave[] = [];
+    setErrorSaver((e) => kept.push(e));
+    const garbled = await attempt({ purpose: "p" }, () => draftComposeWithAi({ contactId: maya, channel: "email", revise: { how: "warmer", ...now } }));
+    check("an answer nobody could read says the same, with a code for why",
+      garbled.value?.ok === false && garbled.value.message === REFUSED && !!garbled.value.ref && kept.length === 1 && kept[0]!.code === garbled.value.ref && kept[0]!.words === REFUSED,
+      [garbled.value ?? said(garbled), kept.length]);
+    kept.length = 0;
     const lost = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", revise: { how: "shorter", ...now }, reminderId: aboutMaya }));
     check("any other failure of a change says the same", lost.value?.ok === false && lost.value.message === REFUSED, lost.value ?? said(lost));
     const wrong = await attempt(fine, () => draftComposeWithAi({ contactId: sam, channel: "email", reminderId: aboutMaya }));
     check("a draft that can't be written keeps its own words", wrong.value?.ok === false && wrong.value.message.startsWith("Couldn’t draft that"), wrong.value ?? said(wrong));
+    const stranger = await attempt(fine, () => draftComposeWithAi({ contactId: "11111111-1111-4111-8111-111111111111", channel: "email" }));
+    check("...and so does one to a contact that is gone", stranger.value?.ok === false && stranger.value.message.startsWith("Couldn’t draft that"), stranger.value ?? said(stranger));
+    check("...and what is gone is no fault: no code, and nothing kept",
+      [lost, wrong, stranger].every((o) => o.value?.ok === false && !o.value.ref) && kept.length === 0, kept.map((k) => String(k.err)));
+    keyRefused = true;
+    const key = await attempt(fine, () => draftComposeWithAi({ contactId: maya, channel: "email" }));
+    keyRefused = false;
+    setErrorSaver(null);
+    check("a key the provider refuses is said in its words, and kept with a code as theirs to fix",
+      key.value?.ok === false && /didn’t accept your API key/.test(key.value.message) && !!key.value.ref &&
+        kept.length === 1 && kept[0]!.code === key.value.ref && kept[0]!.fixable && cleanCause(kept[0]!.err) === "Error: Gemini 400 INVALID_ARGUMENT",
+      [key.value ?? said(key), kept.length]);
     check("it all spends Compose's bucket, not the follow-up one", (await spent(`compose:${USER}`)) > 0 && (await spent(`draft:${USER}`)) === 0);
   }
 

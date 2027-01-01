@@ -12,6 +12,7 @@
 import "./smoke/_env";
 import { run } from "./smoke/_env";
 
+import { createRequire } from "node:module";
 import { parseHTML } from "linkedom";
 
 const page = parseHTML("<!doctype html><html><body><main></main></body></html>");
@@ -26,6 +27,18 @@ g.ResizeObserver = class {
   disconnect() {}
 };
 Object.defineProperty(page.window, "location", { value: { pathname: "/pricing", href: "" }, configurable: true });
+
+/** Whether the admin's browser has the cookie of someone looking at the app as a user. */
+let viewingAsUser = false;
+const headers = createRequire(__filename).resolve("next/headers");
+createRequire(__filename).cache[headers] = {
+  id: headers,
+  loaded: true,
+  exports: {
+    ...createRequire(__filename)("next/headers"),
+    cookies: async () => ({ get: () => (viewingAsUser ? { value: "1" } : undefined) }),
+  },
+} as unknown as NodeJS.Module;
 
 // Demo mode, so `requireUserId` answers without a request. The key only has to be present.
 (process.env as Record<string, string>).NODE_ENV = "development";
@@ -101,6 +114,21 @@ async function main() {
     }
   }
 
+  console.log("who is told that they are an admin");
+  // In development everyone is one.
+  const env = process.env as Record<string, string>;
+  const refused = () => checkoutFailed(new Error("No such price"), "demo-user", "orbit");
+  const forAdmin = await refused();
+  check("an admin is", "error" in forAdmin && forAdmin.admin === true, forAdmin);
+  viewingAsUser = true;
+  const asUser = await refused();
+  check("not one who is viewing as a user", "error" in asUser && !("admin" in asUser), asUser);
+  viewingAsUser = false;
+  env.NODE_ENV = "production";
+  const forOthers = await refused();
+  env.NODE_ENV = "development";
+  check("nobody else, and nothing hints at it", "error" in forOthers && Object.keys(forOthers).join() === "error,ref", forOthers);
+
   async function press(element: Parameters<ReturnType<typeof createRoot>["render"]>[0]) {
     const host = page.document.createElement("div");
     page.document.querySelector("main")!.replaceChildren(host);
@@ -138,6 +166,11 @@ async function main() {
     const { ref } = (await newestRow()).context as { ref: string };
     check(`${name}: the card, with Tell Jason`, view.alert()?.textContent === SHOWN, view.alert()?.textContent);
     check(`${name}: no code on screen`, !view.host.innerHTML.includes(ref), view.host.innerHTML);
+    // Nothing else on these pages knows who is looking.
+    const line = () => view.host.querySelector("[data-slot=error-details]");
+    await until(() => line() !== null);
+    check(`${name}: Details under it for an admin, closed and not read out`,
+      line()?.textContent === "DetailsOnly admins see this" && line()?.closest('[role="alert"]') === null, view.host.innerHTML);
     await view.click(/Tell Jason/);
     await until(() => view.alert()?.textContent?.startsWith("Jason knows") === true);
     check(`${name}: Jason gets the code`, sent.includes(ref), sent);
@@ -205,6 +238,7 @@ async function main() {
       };
       breakReads(Object.assign(new Error("An error occurred in the Server Components render."), { digest: "4031337" }));
       const broke = await press(make());
+      check(`${name}: and no Details, as no answer said who is looking`, broke.host.querySelector("[data-slot=error-details]") === null, broke.host.innerHTML);
       check(`${name}: a thrown error’s code stays off the screen`, broke.alert()?.textContent === BROKE && !broke.host.innerHTML.includes("4031337"), broke.host.innerHTML);
       await broke.click(/Tell Jason/);
       await until(() => broke.alert()?.textContent?.startsWith("Jason knows") === true);

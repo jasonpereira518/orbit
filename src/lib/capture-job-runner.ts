@@ -18,9 +18,9 @@ import { combineCaptureResults, splitDecisions } from "@/lib/capture/combine-res
 import { DUPLICATE_TUNING } from "@/lib/decisions/catalog";
 import { openEngines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { captureJobs, contacts, noteBatches, type CaptureSourceKind } from "@/db/schema";
+import { captureJobs, contacts, type CaptureSourceKind } from "@/db/schema";
 import { runCaptureParse } from "@/lib/capture-parse";
 import {
   claimCaptureJob,
@@ -52,14 +52,17 @@ import { buildDuplicateIndex, findDuplicateCandidatesIndexed, linkedinSlug, DUPL
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import { writeResearchedProfile } from "@/lib/web-research";
-import { reportAndContinue, reportedFailure } from "@/lib/report-error";
+import { GoneError, reportAndContinue, reportedFailure } from "@/lib/report-error";
 import { upsertIgnoredPeople, type IgnoredPersonInput } from "@/lib/ignored-people";
 import { getMeetingSession, getNoteBatchForUser, markMeetingSessionSaved, toNoteBatchMeeting } from "@/lib/meeting-sessions";
 import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
 import { captureSourceKinds } from "@/lib/note-batches";
 import { attachCapturePhotos } from "@/lib/capture-photos";
 import {
+  failAbandonedBatch,
+  findBatchForCorpus,
   saveNoteBatch,
+  summarizeExistingBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
   type NoteBatchParticipantInput,
@@ -299,23 +302,19 @@ async function runSave(id: string, deps: CaptureRunnerDeps): Promise<CaptureJobR
     //     attempt that threw part-way and is RESUMED, never reported as the result — that
     //     is how a save that lost people on participant two used to read as "saved" with
     //     one person (audit H-05). A `saving` batch belongs to a runner still writing; the
-    //     claim above is what rules that out, so it is treated as an attempt to resume.
-    const existing = row.noteBatchId
+    //     claim above is what rules that out, so its writer died and it is resumed as well.
+    const found = row.noteBatchId
       ? await getNoteBatchForUser(userId, row.noteBatchId)
       : await findBatchForCorpus(userId, row.sourceHash, row.createdAt);
+    const existing = found?.status === "saving" ? await failAbandonedBatch(found) : found;
 
     let out: SaveNoteBatchOutput;
     // Who this save pulled from LinkedIn. Empty on the resumed path: that batch's first
     // attempt already kicked them, and the Experience section's button covers a miss.
     let linkedInContactIds: string[] = [];
-    if (existing && existing.status === "saved") {
+    if (existing?.status === "saved") {
       out = summarizeExistingBatch(existing);
-    } else if (existing && (existing.status === "failed" || existing.status === "saving")) {
-      if (existing.status === "saving") {
-        // Nobody else holds the job, so the writer died. Mark it so the resume path applies.
-        const db = await getDb();
-        await db.update(noteBatches).set({ status: "failed" }).where(eq(noteBatches.id, existing.id));
-      }
+    } else if (existing?.status === "failed") {
       const input = await buildSaveInput(row);
       out = await save(userId, input, { resumeBatchId: existing.id });
     } else {
@@ -464,38 +463,6 @@ async function saveCombinedParts(row: CaptureJobRow, token: string, deps: Captur
   };
   // No note batch of its own: each part points at the one it wrote.
   await settleCaptureJob(row.id, token, { status: "saved", noteBatchId: null, result: { ...result, saved }, error: null });
-}
-
-/**
- * The batch for this exact corpus, created since this job began: finished (`saved`) or an
- * attempt that did not finish (`failed`, or `saving` from a writer that died). An `undone`
- * batch is excluded on purpose — the person reverted it, and a resume must not bring it back.
- */
-async function findBatchForCorpus(userId: string, sourceHash: string, since: Date) {
-  const db = await getDb();
-  const row = await db.query.noteBatches.findFirst({
-    where: and(
-      eq(noteBatches.userId, userId),
-      eq(noteBatches.sourceHash, sourceHash),
-      inArray(noteBatches.status, ["saved", "failed", "saving"]),
-      gte(noteBatches.createdAt, since)
-    ),
-    orderBy: [desc(noteBatches.createdAt)],
-  });
-  return row ?? null;
-}
-
-function summarizeExistingBatch(batch: NonNullable<Awaited<ReturnType<typeof getNoteBatchForUser>>>): SaveNoteBatchOutput {
-  const result = batch.result;
-  const participants = result?.participants ?? [];
-  return {
-    batchId: batch.id,
-    created: participants.filter((p) => p.created).length,
-    updated: participants.filter((p) => !p.created).length,
-    contactIds: participants.map((p) => p.contactId),
-    remindersCreated: result?.reminders.length ?? 0,
-    result: result,
-  };
 }
 
 /** What `buildSaveInput` needs from a job row, generalized to any caller holding a parse result. */
@@ -709,7 +676,7 @@ export async function saveInputFromParse(ctx: ParseSaveContext): Promise<SaveNot
   let meeting: SaveNoteBatchInput["meeting"] = null;
   if (ctx.meetingSessionId) {
     const session = await getMeetingSession(ctx.userId, ctx.meetingSessionId);
-    if (!session) throw new Error("That meeting no longer exists");
+    if (!session) throw new GoneError("That meeting no longer exists");
     const summary = toNoteBatchMeeting(session);
     const extras = session.digest ? meetingExtrasFromDigest(session.digest) : [];
     const keys = new Set(decisions.meeting?.extraReminderKeys ?? extras.filter((e) => e.checkedByDefault).map((e) => e.key));

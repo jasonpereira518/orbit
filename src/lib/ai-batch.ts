@@ -128,7 +128,7 @@ const geminiAdapter: Adapter = {
       return {
         customId: ids[i] ?? `index-${i}`,
         text: entry.response?.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") || null,
-        error: entry.error?.message ?? null,
+        error: entry.error ? `batch request refused (${entry.error.code ?? "no code"})` : null,
         usage: {
           inputTokens: usage?.promptTokenCount ?? null,
           outputTokens: usage == null ? null : (usage.candidatesTokenCount ?? 0) + thoughts,
@@ -196,14 +196,16 @@ const openaiAdapter: Adapter = {
       if (!line.trim()) continue;
       const row = JSON.parse(line) as {
         custom_id: string;
-        error?: { message?: string } | null;
+        error?: { code?: string } | null;
         response?: { status_code?: number; body?: { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } } };
       };
       const usage = row.response?.body?.usage;
       outcomes.push({
         customId: row.custom_id,
         text: row.response?.body?.choices?.[0]?.message?.content ?? null,
-        error: row.error?.message ?? (row.response?.status_code && row.response.status_code >= 400 ? `HTTP ${row.response.status_code}` : null),
+        error: row.error
+          ? `batch request refused (${row.error.code ?? "no code"})`
+          : row.response?.status_code && row.response.status_code >= 400 ? `HTTP ${row.response.status_code}` : null,
         usage: {
           inputTokens: usage?.prompt_tokens ?? null,
           outputTokens: usage?.completion_tokens ?? null,

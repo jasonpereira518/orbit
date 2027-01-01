@@ -14,7 +14,7 @@ import type { VoiceUsed } from "@/lib/compose-text";
 import { avoidFrom, copies, copyNote, examplesBlock, examplesRule, habitsOf, type Avoid, type VoiceExample } from "@/lib/draft-examples";
 import { pickExamples } from "@/lib/draft-examples-store";
 import { voiceOn } from "@/lib/own-words-store";
-import { reportAndContinue } from "@/lib/report-error";
+import { GoneError, reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
 import { senderProfileBlock } from "@/lib/sender-profile";
 import { loadSenderBio, loadSenderName } from "@/lib/sender-profile-server";
 import { FALLBACK_VOICE, channelFromHistory, channelFromWords, charLength, claimsAttachment, draftWithFormat, finishDraft, formatRules, scrubDraft, type MessageKind } from "@/lib/message-format";
@@ -146,7 +146,7 @@ async function loadContactContext(userId: string, contactId: string) {
   const contact = await db.query.contacts.findFirst({
     where: and(eq(contacts.id, contactId), eq(contacts.userId, userId)),
   });
-  if (!contact) throw new Error("Contact not found");
+  if (!contact) throw new GoneError("Contact not found");
 
   const recent = await db.query.interactions.findMany({
     where: and(
@@ -446,6 +446,8 @@ async function draftFromContext(input: DraftInput & {
   const { revise } = input;
   const change = !revise ? "" : revise.how === "custom" ? (revise.instruction ?? "").trim() : REFINE_KINDS[revise.how];
   if (revise && !change) throw new UserFacingError(REVISE_FAILED);
+  const reviseFailed = (err: unknown) =>
+    new UserFacingError(REVISE_FAILED, { ref: reportUnlessQuiet(err, { where: "follow-up.revise", userId: input.userId, words: REVISE_FAILED }) });
   // Everything the person has said here: what a change may keep, and the links it may hold.
   const said = revise ? `${revise.subject}\n${revise.body}\n${change}` : "";
   const attachmentClaimed = claimsAttachment(said);
@@ -487,12 +489,12 @@ async function draftFromContext(input: DraftInput & {
     }).catch((err) => {
       // The copied first attempt can't be shown, so nothing changes. No AI access and a cancelled
       // request are not about the text, and stay what they are.
-      throw revise && retry && !isAiAccessError(err) && !input.signal?.aborted ? new UserFacingError(REVISE_FAILED) : err;
+      throw revise && retry && !isAiAccessError(err) && !input.signal?.aborted ? reviseFailed(err) : err;
     });
     try {
       return { ...parseDraft(content), voice: prompt.voice };
     } catch (err) {
-      throw revise ? new UserFacingError(REVISE_FAILED) : err;
+      throw revise ? reviseFailed(err) : err;
     }
   }, {
     senderFullName,
@@ -568,10 +570,10 @@ export async function generateFollowUpDraft(
     where: and(eq(reminders.id, reminderId), eq(reminders.userId, userId)),
   });
   if (!reminder || (options?.contactId !== undefined && reminder.contactId !== options.contactId)) {
-    throw new Error("Reminder not found");
+    throw new GoneError("Reminder not found");
   }
   if (!reminder.contactId) {
-    throw new Error("This reminder is not linked to a contact");
+    throw new GoneError("This reminder is not linked to a contact");
   }
 
   const { contact, recent } = await loadContactContext(

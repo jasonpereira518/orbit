@@ -12,6 +12,7 @@ import { MICROS_PER_CREDIT } from "@/lib/credits/grants";
 import { getCreditBalance } from "@/lib/credits/ledger";
 import { getEntitlements } from "@/lib/entitlements";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { reportError } from "@/lib/report-error";
 import {
   MAX_SCREENSHOTS,
   MAX_SUBMISSION_BYTES,
@@ -87,7 +88,7 @@ export async function sendFeedbackMessage(
   body: string,
   /** Screenshots sent with this message — the same shape and limits as the opening report's. */
   screenshots: unknown[] = []
-): Promise<{ ok: true; thread: FeedbackThread } | { ok: false; message: string }> {
+): Promise<{ ok: true; thread: FeedbackThread } | { ok: false; message: string; ref?: string }> {
   const shape = parseInput(feedbackMessageInputSchema, [feedbackId, body, screenshots], "feedback.sendFeedbackMessage");
   if (!shape.ok) return messageRefusal(shape.error);
   const userId = await requireUserId();
@@ -132,7 +133,8 @@ export async function sendFeedbackMessage(
       message: err instanceof Error ? err.message : String(err),
       context: { screenshotCount: decoded.length, totalBytes },
     });
-    return { ok: false, message: "Your message sent, but a screenshot didn’t — try attaching it again" };
+    const message = "Your message sent, but a screenshot didn’t — try attaching it again";
+    return { ok: false, message, ref: reportError(err, { where: "action.feedback.send-screenshots", userId, words: message }) };
   }
   const dmBody = text || `(${decoded.length} screenshot${decoded.length === 1 ? "" : "s"})`;
   after(() => notifyFeedbackReply({ feedbackId, userId, body: dmBody }));
@@ -166,8 +168,8 @@ export async function unwrapFeedbackThanks(
     const row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, userId) });
     const b = await getCreditBalance(userId, plan, row, new Date(), { ensure: false });
     balance = Math.floor(b.spendable / MICROS_PER_CREDIT);
-  } catch {
-    balance = null;
+  } catch (err) {
+    reportError(err, { where: "action.feedback.unwrap-thanks", userId, level: "warning" });
   }
   return { credits, balance };
 }

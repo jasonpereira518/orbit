@@ -89,6 +89,10 @@ export type OrbitErrorData = OrbitToastData & {
    * these words, if any.
    */
   ref?: string | null;
+  /** What was thrown (`Problem.thrown`). Null and left out are as for `ref`. */
+  thrown?: string | null;
+  /** The words without the name, file or address in them, which is how they are saved. */
+  record?: string;
   /**
    * Do it again: resolves when it worked, rejects when it didn't. Only for something that is
    * safe to do twice.
@@ -236,6 +240,11 @@ const ERROR_MS = 10_000;
 /** How long "Jason knows" stays: there is nothing in it to act on. */
 const SENT_MS = 4_000;
 /**
+ * How long one with its Details open stays: as long as a timer can run. Without a timer, which is
+ * what `Infinity` gets, sonner takes the time spent reading off the ten seconds that come after.
+ */
+const READING_MS = 2 ** 31 - 1;
+/**
  * Sonner takes 200ms to let a closed toast go, and one sent again under its id before then goes
  * with it.
  */
@@ -249,7 +258,8 @@ let timesBack = 0;
 
 /** The card that says Orbit can't be reached is no longer true. */
 function backOnline() {
-  if (!liveCards.has(offlineId)) return;
+  const live = liveCards.get(offlineId);
+  if (!live || live.reading) return;
   dismiss(offlineId);
   offlineId = `orbit-offline-${++timesBack}`;
 }
@@ -271,6 +281,8 @@ type LiveCard = {
   up: boolean;
   /** Replaced, or taken down by code. */
   calledOff: boolean;
+  /** An admin has its Details open, so it doesn't leave by itself. */
+  reading: boolean;
 };
 
 /** The cards on screen, and those closed while a press on them was still running. */
@@ -326,14 +338,17 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       // newer failure.
       const { phase } = before.card.view();
       if ((isBusy(phase) || phase === "sent") && !problem.retry && !problem.fix) return id;
-      // A parent may show the words its child already showed, without the code.
+      // A parent may show the words its child already showed, without the code, what was thrown or
+      // what to save. What was thrown now is with the card already: it is handed over only once.
       if (problem.ref === undefined && !card.problem.ref) {
-        card = createErrorCard({ ...problem, ref: before.card.problem.ref });
+        const { ref, record } = before.card.problem;
+        const thrown = card.problem.thrown ?? before.card.problem.thrown;
+        card = createErrorCard({ ...problem, ref, record: problem.record ?? record, thrown });
       }
     }
     callOff(id);
   }
-  const live: LiveCard = { card, up: false, calledOff: false };
+  const live: LiveCard = { card, up: false, calledOff: false, reading: false };
 
   const close = () => {
     if (id !== undefined) dismiss(id);
@@ -342,8 +357,12 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     // Sonner lets go a frame after it is asked to, and a toast sent again in that frame stays.
     if (live.up && !live.calledOff) draw();
   };
+  const onDetails = (open: boolean) => {
+    live.reading = open;
+    remeasure();
+  };
   const left = (then: ExternalToast["onDismiss"]): ExternalToast["onDismiss"] => (t) => {
-    live.up = false;
+    live.up = live.reading = false;
     // Kept while something is running: it may yet bring the card back.
     if (!isBusy(card.view().phase)) liveCards.delete(t.id);
     then?.(t);
@@ -355,7 +374,7 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
     if (keep === false || !live.up || live.calledOff || !isOpen(phase)) return null;
     // "That didn’t send" is about the report, not about what went wrong.
     const { title, detail } = phase === "unsent" ? ownLines(card.problem) : view;
-    const { words, detail: own, ref, fix, report } = card.problem;
+    const { words, record, detail: own, ref, thrown, fix, report } = card.problem;
     // Orbit's own fix is a page to go to, which the bell can still offer after a reload.
     const link = button?.kind === "fix" && button.href ? button : null;
     const canTell = button !== null && report !== false && isFeedbackAvailable();
@@ -368,11 +387,12 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       description: detail ?? undefined,
       actionLabel: fix?.label ?? link?.label ?? (canTell ? "Tell Jason" : undefined),
       href: link?.href,
-      // The code stays in this closure: it is sent, never shown or stored.
+      // The code stays in this closure: it is sent, never shown or stored. What was thrown isn't
+      // even sent.
       onAction: fix
         ? () => fix.onPress()
         : canTell && !link
-          ? () => void tellFromBell({ words, detail: own, ref })
+          ? () => void tellFromBell({ words, record, detail: own, ref, thrown })
           : undefined,
     };
   };
@@ -389,12 +409,18 @@ function showCard(problem: Problem, { keep, ...data }: OrbitToastData, made?: Er
       onDismiss: left(data.onDismiss),
     };
     id = withKeep(kept, options, (d) =>
-      sonnerToast.error(errorCardContent(card, remeasure, close), {
+      sonnerToast.error(errorCardContent(card, remeasure, close, onDetails), {
         ...d,
         id,
         description: undefined,
         action: undefined,
-        duration: isBusy(phase) ? Infinity : phase === "sent" ? SENT_MS : (data.duration ?? ERROR_MS),
+        duration: live.reading
+          ? READING_MS
+          : isBusy(phase)
+            ? Infinity
+            : phase === "sent"
+              ? SENT_MS
+              : (data.duration ?? ERROR_MS),
       })
     );
     liveCards.set(id, live);
@@ -442,7 +468,7 @@ function ownButton(action: ExternalToast["action"]): Problem["fix"] | null {
  */
 function showError(
   message: string | ReactNode,
-  { report, ref, retry, ...data }: OrbitErrorData = {}
+  { report, ref, thrown, record, retry, ...data }: OrbitErrorData = {}
 ): string | number {
   const { description, action } = data;
   const fix = action ? ownButton(action) : undefined;
@@ -451,8 +477,10 @@ function showError(
   }
   const problem: Problem = {
     words: message,
+    record,
     detail: description ? (description as string) : undefined,
     ref: ref === undefined ? (takeRef(message) ?? undefined) : ref,
+    thrown,
     fix,
     retry,
     report,
@@ -467,11 +495,11 @@ export const toast = {
   ...sonnerToast,
   error: showError,
   /**
-   * A failure an action returned. Its code is passed even when there is none, or it would pick
-   * up one held for a thrown error with the same words.
+   * A failure an action returned. Its code is passed even when there is none, and that nothing was
+   * thrown, or it would pick up what is held for a thrown error with the same words.
    */
-  failure: (result: { error: string; ref?: string | null }, data?: OrbitErrorData) =>
-    showError(result.error, { ...data, ref: result.ref ?? null }),
+  failure: (result: { error: string; ref?: string | null; record?: string }, data?: OrbitErrorData) =>
+    showError(result.error, { record: result.record, ...data, ref: result.ref ?? null, thrown: null }),
   dismiss,
   message: (message: string | ReactNode, data?: OrbitToastData) => plain("message", message, data),
   warning: (message: string | ReactNode, data?: OrbitToastData) => plain("warning", message, data),
@@ -484,6 +512,8 @@ type Save = {
   key?: string;
   icon?: ReactNode;
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Put back what `attempt` showed before it was saved. Not called once a newer save has taken over. */
   onFailure?: () => void;
 };
@@ -537,7 +567,7 @@ export function endReminderSaves(ids: Reminders) {
  * would write old values over new ones, and one still running says and undoes nothing if it fails.
  */
 async function trySave<T>(
-  { key, icon, failure, onFailure }: Save,
+  { key, icon, failure, record, onFailure }: Save,
   attempt: (mayRepeat: () => boolean) => Promise<T>,
   /** Given what Try again came back with. */
   afterRetry?: (value: T) => void
@@ -570,15 +600,20 @@ async function trySave<T>(
         const value = await run();
         afterRetry?.(value);
       };
-      save.card = toast.error(friendlyError(err, failure), { icon, retry: again ? retry : undefined });
+      const words = friendlyError(err, failure);
+      save.card = toast.error(words, {
+        icon,
+        record: words === failure ? record : undefined,
+        retry: again ? retry : undefined,
+      });
     }
     return null;
   }
 }
 
 /**
- * Save an edit, and offer Try again if it fails. Only for a save that is safe to do twice. Says
- * whether it worked the first time.
+ * Save an edit, or something new sent with a key (`lib/save-key.ts`), and offer Try again if it
+ * fails. Only for a save that is safe to do twice. Says whether it worked the first time.
  *
  * `save` does everything a save that worked should: its pop-up, the refresh, closing the editor.
  * Try again runs all of it, perhaps long after the person has moved on, so it may only close an
@@ -587,9 +622,13 @@ async function trySave<T>(
 export async function runEdit(opts: {
   /** `contact:<id>:<what>`: see `trySave`. */
   key: string;
+  /** A pencil, unless it is something else that is saved. */
+  icon?: ReactNode;
   save: () => Promise<void>;
   /** Shown if `save` throws, as the fallback for `friendlyError`. */
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Put back what `save` showed before it was saved. */
   onFailure?: () => void;
 }): Promise<boolean> {
@@ -597,7 +636,7 @@ export async function runEdit(opts: {
     await opts.save();
     gotThrough();
   };
-  return (await trySave({ ...opts, icon: <PenLine className="size-4" /> }, save)) !== null;
+  return (await trySave({ icon: <PenLine className="size-4" />, ...opts }, save)) !== null;
 }
 
 /**
@@ -639,6 +678,8 @@ export async function runToastAction<T>(opts: {
   success: string | ((result: T) => string);
   /** Shown if `run` throws — passed to `friendlyError` as the fallback. */
   failure: string;
+  /** `failure` without the name in it (`Problem.record`). */
+  record?: string;
   /** Re-read whatever the action changed. Called after the action and after an Undo. */
   refresh?: () => unknown;
   /** Return the inverse for this result, or nothing to offer no Undo. */
@@ -652,6 +693,11 @@ export async function runToastAction<T>(opts: {
    */
   offline?: OfflineIntent;
   /**
+   * For a new reminder, sent with a key that keeps a second try from making another
+   * (`lib/save-key.ts`): what `trySave` knows it by, so a failure offers Try again.
+   */
+  key?: string;
+  /**
    * The reminders this changes, when `offline` doesn't name the one: a Try again left on any of
    * them goes as this starts, and as its Undo does.
    */
@@ -659,7 +705,7 @@ export async function runToastAction<T>(opts: {
   /** Called when Try again works. By then the caller has long been told that it failed. */
   afterRetry?: (result: T) => void;
 }): Promise<T | undefined> {
-  const { offline, failure } = opts;
+  const { offline, failure, record } = opts;
   const queue = () => {
     if (!offline || !queueOfflineAction(offline)) return false;
     // No Undo: the change has not happened yet, and there is nothing to invert.
@@ -685,10 +731,9 @@ export async function runToastAction<T>(opts: {
   };
 
   if (opts.replaces) endReminderSaves(opts.replaces);
-  // Only reminders can be queued, hence the bell.
-  const save = offline
-    ? { key: reminderKey(offline.subject), icon: <Bell className="size-4" />, failure }
-    : { failure };
+  const key = offline ? reminderKey(offline.subject) : opts.key;
+  // Only reminders can be queued, or are made here under a key, hence the bell.
+  const save = key === undefined ? { failure, record } : { key, icon: <Bell className="size-4" />, failure, record };
   const done = await trySave(save, attempt, (again) => {
     if (!again) return;
     void announce(again.result, opts);

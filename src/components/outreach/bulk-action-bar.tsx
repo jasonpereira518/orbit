@@ -25,6 +25,7 @@ import { LinkedInBrowserUseDialog } from "@/components/outreach/linkedin-browser
 import { CampaignExportDialog } from "@/components/outreach/campaign-export-dialog";
 import type { ProspectRow } from "@/components/outreach/prospect-table";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { TOAST_COPY } from "@/lib/toast-copy";
 
 type Row = {
@@ -187,11 +188,13 @@ export function BulkActionBar({
           toast.message("Check the warning, then confirm the send again");
           return;
         }
-        const { sent, failed } = result;
+        const { sent, failed, ref } = result;
         if (sent === 0 && failed > 0) {
-          toast.error(`None of those sent — try again?`);
+          toast.failure({ error: "None of those sent — try again?", ref });
         } else if (failed > 0) {
-          toast.success(`Sent ${sent} — ${failed} didn’t go through`);
+          const message = `Sent ${sent} — ${failed} didn’t go through`;
+          toast.success(message);
+          plainErrorRead({ error: message, ref });
         } else {
           toast.success(`Sent ${sent} ${sent === 1 ? "message" : "messages"}`);
         }

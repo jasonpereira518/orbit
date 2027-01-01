@@ -16,7 +16,9 @@ import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { enableEmailIntel } from "@/lib/email-intel/store";
 import { getEntitlements } from "@/lib/entitlements";
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
-import { classifyOAuthFailure, PROFILE_FETCH_RULE } from "@/lib/oauth-failure";
+import { classifyOAuthFailure, isOAuthFault, mailboxFailure, PROFILE_FETCH_RULE } from "@/lib/oauth-failure";
+import { currentUserId } from "@/lib/action-failure";
+import { reportError } from "@/lib/report-error";
 import { dropCloudNoteSource, syncCloudNoteSource } from "@/lib/cloud-notes/sources";
 
 export async function GET(request: Request) {
@@ -145,11 +147,15 @@ export async function GET(request: Request) {
     redirectBase.searchParams.set("google", "connected");
     return NextResponse.redirect(redirectBase);
   } catch (err) {
+    const kind = classifyOAuthFailure(err, PROFILE_FETCH_RULE);
     await recordErrorEvent({
       source: ERROR_SOURCES.oauthGmailCallback,
-      kind: classifyOAuthFailure(err, PROFILE_FETCH_RULE),
+      kind,
       message: err,
     });
+    if (isOAuthFault(kind)) {
+      reportError(err, { where: "route.gmail-callback", userId: await currentUserId(), ...mailboxFailure("google", redirectBase) });
+    }
     redirectBase.searchParams.set("gmail", "error");
     redirectBase.searchParams.set("google", "error");
     redirectBase.searchParams.set(

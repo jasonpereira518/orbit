@@ -85,7 +85,7 @@ export function InboxPeople({ people, onAdd, onDismiss, onChanged }: InboxPeople
         } else {
           // Not added (the plan's limit, or the suggestion changed). The row stays until the
           // refresh below says the server still offers it.
-          toast.error(result.message);
+          toast.failure({ error: result.message, ref: result.ref });
         }
         onChanged?.();
       } catch (err) {

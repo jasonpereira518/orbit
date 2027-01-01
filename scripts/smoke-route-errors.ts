@@ -47,6 +47,30 @@ async function helper() {
   let res = routeError(new UserFacingError("Give it a title first"), opts);
   check("UserFacingError → 400 with its own words", res.status === 400 && (await body(res)).error === "Give it a title first");
 
+  check("…and nothing else: a check Orbit made has no code", JSON.stringify(await body(routeError(new UserFacingError("Give it a title first"), opts))) === '{"error":"Give it a title first"}');
+
+  const { setErrorSaver } = await import("../src/lib/user-errors/hook");
+  const saved: Array<{ code: string; place: string; userId: string | null; words: string | null; fixable: boolean }> = [];
+  setErrorSaver((e) => saved.push(e));
+  try {
+    const refused = new UserFacingError("Reconnect Notion", { cause: new Error("Notion 401 unauthorized") });
+    res = routeError(refused, { ...opts, userId: "user_1" });
+    const rb = await body(res);
+    check("a refusal from outside → 400 with its own words and a code", res.status === 400 && rb.error === "Reconnect Notion" && /^[0-9a-f]{8}$/.test(rb.ref ?? ""), rb);
+    check("…never what refused", !JSON.stringify(rb).includes("401"), rb);
+    check(
+      "…and it is saved under that code, as something the person can fix",
+      saved.length === 1 && saved[0].code === rb.ref && saved[0].place === opts.where && saved[0].userId === "user_1" && saved[0].words === "Reconnect Notion" && saved[0].fixable,
+      saved.map(({ code, place, words, fixable }) => ({ code, place, words, fixable }))
+    );
+    routeError(new UserFacingError("Give it a title first"), opts);
+    routeError(new RateLimitedError("draft", 125), opts);
+    routeError(new PaywallError("api", "free", "The API is on Pro"), opts);
+    check("Orbit's own checks, limits and plans are not saved", saved.length === 1, saved.length);
+  } finally {
+    setErrorSaver(null);
+  }
+
   const zodErr = z.object({ contactId: z.string().uuid() }).safeParse({ contactId: 7 }).error;
   res = routeError(zodErr, opts);
   const zb = await body(res);
@@ -148,6 +172,11 @@ async function realRoutes() {
   check("chat: broken JSON → 400 'Question is required'", res.status === 400 && (await read(res))?.error === "Question is required");
   res = await chat.POST(post("/api/chat", { body: JSON.stringify({ question: 42, versionOf: { assistantMessageId: 7 } }) }));
   check("chat: wrong types → 400, not a 500", res.status === 400, res.status);
+  const gone = "11111111-1111-4111-8111-111111111111";
+  res = await chat.POST(post("/api/chat", { body: JSON.stringify({ threadId: gone, versionOf: { assistantMessageId: gone } }) }));
+  const missing = (await read(res)) as { error?: string; ref?: string | null } | null;
+  check("chat: asking again for an answer that is gone → 404 in its own words, and no code: it is no fault",
+    res.status === 404 && missing?.error === "That answer couldn’t be found" && !missing.ref, missing);
 
   const research = await import("../src/app/api/research/route");
   res = await research.POST(post("/api/research", { body: "{}" }));

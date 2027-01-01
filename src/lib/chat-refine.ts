@@ -54,13 +54,14 @@ Return JSON: {"draft": string}`;
 }
 
 /**
- * Rewrite `draft` per `kind`, or null when that is not possible or not safe.
+ * Rewrite `draft` per `kind`, or null when that is not possible or not safe. `onError` hears why
+ * when it is because the model call broke.
  *
  * `completeFn` is injectable so the behaviour can be pinned without a provider key.
  */
 export async function refineDraft(
   userId: string,
-  input: { draft: string; kind: RefineKind; writingInstructions?: string | null },
+  input: { draft: string; kind: RefineKind; writingInstructions?: string | null; onError?: (err: unknown) => void },
   completeFn: typeof completeJson = completeJson
 ): Promise<string | null> {
   const original = sanitizeDraft(input.draft);
@@ -93,7 +94,8 @@ export async function refineDraft(
     // "Shorter" that is not shorter did not do the one thing asked.
     if (input.kind === "shorter" && next.length >= original.length) return null;
     return next;
-  } catch {
+  } catch (err) {
+    input.onError?.(err);
     return null;
   } finally {
     clearTimeout(timer);

@@ -5,6 +5,7 @@ import { getDb } from "@/db";
 import { importFiles } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { gunzipExportFile } from "@/lib/linkedin-export-store";
+import { reportError, reportUnlessQuiet } from "@/lib/report-error";
 
 type Params = { params: Promise<{ fileId: string }> };
 
@@ -19,7 +20,9 @@ async function serve(_req: Request, { params }: Params) {
   let userId: string;
   try {
     userId = await requireUserId();
-  } catch {
+  } catch (err) {
+    // A link somebody pressed, and all it can say is an empty page.
+    reportUnlessQuiet(err, { where: "route.import-file.gate" });
     return new NextResponse(null, { status: 401 });
   }
 
@@ -36,7 +39,8 @@ async function serve(_req: Request, { params }: Params) {
   let text: string;
   try {
     text = gunzipExportFile(file.gz);
-  } catch {
+  } catch (err) {
+    reportError(err, { where: "route.import-file", userId, extra: { fileId }, level: "warning" });
     return new NextResponse(null, { status: 404 });
   }
   const name = (file.path.split("/").pop() ?? "linkedin.csv").replace(/[^\w.\- ]+/g, "_").slice(0, 120);

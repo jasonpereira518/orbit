@@ -13,8 +13,13 @@ import type { ErrorCard } from "@/lib/error-card";
  */
 
 /** An error, which sonner takes as the toast's title. */
-export function errorCardContent(card: ErrorCard, onLayoutChange: () => void, onClose: () => void) {
-  return <ErrorCardBody card={card} onLayoutChange={onLayoutChange} onClose={onClose} />;
+export function errorCardContent(
+  card: ErrorCard,
+  onLayoutChange: () => void,
+  onClose: () => void,
+  onDetails: (open: boolean) => void
+) {
+  return <ErrorCardBody card={card} onLayoutChange={onLayoutChange} onClose={onClose} onDetails={onDetails} />;
 }
 
 /** A title, cut short behind a "See more" when it is long. */

@@ -8,6 +8,7 @@ import { RenderStamp } from "@/components/layout/render-stamp";
 import { formatMeetingDuration } from "@/lib/format-meeting-duration";
 import { requireUserId } from "@/lib/auth";
 import { formatElapsed } from "@/lib/format-elapsed";
+import { reportAndContinue } from "@/lib/report-error";
 import { groupSegmentsIntoParagraphs } from "@/lib/transcript-paragraphs";
 import { speakerDisplayNames } from "@/lib/speaker-display";
 import { meetingTrails, saidId } from "@/lib/meeting-trails";
@@ -101,7 +102,7 @@ export default async function MeetingDetailPage({
   // The same two states the list shows. A meeting still being recorded is the recorder's.
   if (!meeting || (meeting.session.status !== "analyzed" && meeting.session.status !== "saved")) notFound();
   // What the meeting saved to people's timelines. A side read: the page stands without it.
-  const batch = meeting.session.noteBatchId ? await getNoteBatch(meeting.session.noteBatchId).catch(() => null) : null;
+  const batch = meeting.session.noteBatchId ? await getNoteBatch(meeting.session.noteBatchId).catch(reportAndContinue({ where: "page.meeting.get-note-batch", userId }, null)) : null;
 
   const { session, segments, missingSeqs } = meeting;
   const digest = session.digest;

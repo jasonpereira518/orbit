@@ -248,6 +248,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -278,6 +279,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -308,6 +310,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -338,6 +341,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -368,6 +372,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -398,6 +403,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -428,6 +434,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -458,6 +465,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       }
     ],
@@ -3145,6 +3153,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       }
     ],
@@ -5945,6 +5954,7 @@
           "sentiment": null,
           "direction": null,
           "ownWords": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         },
         {
@@ -5967,6 +5977,7 @@
           "sentiment": null,
           "direction": null,
           "ownWords": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         },
         {
@@ -5990,6 +6001,7 @@
           "sentiment": null,
           "direction": null,
           "ownWords": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         },
         {
@@ -6010,6 +6022,7 @@
           "sentiment": null,
           "direction": "in",
           "ownWords": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         },
         {
@@ -6030,6 +6043,7 @@
           "sentiment": null,
           "direction": "out",
           "ownWords": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         }
       ],
@@ -6062,6 +6076,7 @@
           "itemHash": null,
           "calendarEventKey": null,
           "completedAt": null,
+          "saveKey": null,
           "createdAt": "<ts>"
         }
       ]
@@ -6777,6 +6792,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6807,6 +6823,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6837,6 +6854,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6867,6 +6885,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6897,6 +6916,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6927,6 +6947,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6957,6 +6978,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -6987,6 +7009,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -7017,6 +7040,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -7047,6 +7071,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       },
       {
@@ -7077,6 +7102,7 @@
         "itemHash": null,
         "calendarEventKey": null,
         "completedAt": null,
+        "saveKey": null,
         "createdAt": "<ts>"
       }
     ],
@@ -11605,6 +11631,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "out",
       "import_id": null,
       "own_words": null,
@@ -11627,6 +11654,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11647,6 +11675,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11667,6 +11696,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11689,6 +11719,7 @@
         "pricing"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11712,6 +11743,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11735,6 +11767,7 @@
         "onboarding"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11757,6 +11790,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11780,6 +11814,7 @@
         "showcase"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11802,6 +11837,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "out",
       "import_id": null,
       "own_words": null,
@@ -11824,6 +11860,7 @@
         "positioning"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11844,6 +11881,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11866,6 +11904,7 @@
         "design"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11886,6 +11925,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11906,6 +11946,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "in",
       "import_id": null,
       "own_words": null,
@@ -11926,6 +11967,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11946,6 +11988,7 @@
       "source": "mcp",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11966,6 +12009,7 @@
       "source": "mcp",
       "topics": null,
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -11986,6 +12030,7 @@
       "source": "chrome_extension",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12006,6 +12051,7 @@
       "source": "chrome_extension",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12026,6 +12072,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12046,6 +12093,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12066,6 +12114,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12086,6 +12135,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12108,6 +12158,7 @@
         "fundraising"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12133,6 +12184,7 @@
         "founders"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12155,6 +12207,7 @@
         "intro"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12175,6 +12228,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "in",
       "import_id": null,
       "own_words": null,
@@ -12197,6 +12251,7 @@
         "intro"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12220,6 +12275,7 @@
         "intro"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12243,6 +12299,7 @@
         "intro"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12266,6 +12323,7 @@
         "design"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12286,6 +12344,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12309,6 +12368,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12331,6 +12391,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12354,6 +12415,7 @@
         "AWS Summit"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12378,6 +12440,7 @@
         "AWS Summit"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12398,6 +12461,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12421,6 +12485,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12443,6 +12508,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12465,6 +12531,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12485,6 +12552,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12505,6 +12573,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12525,6 +12594,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "out",
       "import_id": null,
       "own_words": null,
@@ -12548,6 +12618,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12570,6 +12641,7 @@
         "API design"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12593,6 +12665,7 @@
         "partnerships"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12615,6 +12688,7 @@
         "architecture"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12635,6 +12709,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12655,6 +12730,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12675,6 +12751,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": "in",
       "import_id": null,
       "own_words": null,
@@ -12698,6 +12775,7 @@
         "hiring"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12722,6 +12800,7 @@
         "evals"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12742,6 +12821,7 @@
       "source": "demo-seed",
       "topics": [],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12764,6 +12844,7 @@
         "hiring"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12787,6 +12868,7 @@
         "partnerships"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12812,6 +12894,7 @@
         "UNC"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12835,6 +12918,7 @@
         "Stripe"
       ],
       "user_id": "demo-user",
+      "save_key": null,
       "direction": null,
       "import_id": null,
       "own_words": null,
@@ -12862,6 +12946,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:James Okafor>",
@@ -12892,6 +12977,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": null,
@@ -12922,6 +13008,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Tom Bennett>",
@@ -12952,6 +13039,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": null,
@@ -12982,6 +13070,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Golden Newperson>",
@@ -13012,6 +13101,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Sarah Chen>",
@@ -13042,6 +13132,7 @@
       "category": "action_item",
       "due_date": null,
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Sarah Chen>",
@@ -13072,6 +13163,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Dr. Elena Vasquez>",
@@ -13102,6 +13194,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Grace Whitfield>",
@@ -13132,6 +13225,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Maya Thompson>",
@@ -13162,6 +13256,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Sarah Chen>",
@@ -13192,6 +13287,7 @@
       "category": "action_item",
       "due_date": "<ts>",
       "priority": "normal",
+      "save_key": null,
       "import_id": null,
       "item_hash": null,
       "contact_id": "<contacts:Nina Petrova>",

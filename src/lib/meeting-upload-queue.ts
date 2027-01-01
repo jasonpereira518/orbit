@@ -75,7 +75,8 @@ export type MeetingUploadQueueOptions = {
   recorderId: string;
   onResult: (result: ChunkResult) => void;
   onStatus: (seq: number, status: ChunkUploadStatus, detail?: string) => void;
-  onFatal: (code: QueueFatal, message: string) => void;
+  /** `ref` finds what the server kept about it, when it kept something. */
+  onFatal: (code: QueueFatal, message: string, ref: string | null) => void;
 };
 
 const MIN_BACKOFF_MS = 2_000;
@@ -314,7 +315,7 @@ export class MeetingUploadQueue {
       return;
     }
 
-    const body = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    const body = (await res.json().catch(() => null)) as { error?: string; code?: string; ref?: string | null } | null;
     const message = body?.error || `Upload failed (${res.status})`;
     switch (res.status) {
       case 401:
@@ -331,7 +332,7 @@ export class MeetingUploadQueue {
         this.fail("meeting-quota-spent", message);
         return;
       case 422:
-        this.fail(body?.code === "no-transcription-key" ? "no-transcription-key" : "transcription-refused", message);
+        this.fail(body?.code === "no-transcription-key" ? "no-transcription-key" : "transcription-refused", message, body?.ref);
         return;
       case 400:
       case 413:
@@ -363,9 +364,9 @@ export class MeetingUploadQueue {
     this.opts.onStatus(chunk.seq, "retrying", detail);
   }
 
-  private fail(code: QueueFatal, message: string) {
+  private fail(code: QueueFatal, message: string, ref: string | null = null) {
     this.fatal = code;
-    this.opts.onFatal(code, message);
+    this.opts.onFatal(code, message, ref);
     this.resolveIdle();
   }
 

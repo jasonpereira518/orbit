@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/lib/toast";
 
-type Outcome = { ok: boolean; error?: string };
+type Outcome = { ok: boolean; error?: string; ref?: string | null };
 
 /**
  * The rebuild in flight for each person, shared by every instance of this component, so a
@@ -24,8 +24,8 @@ function rebuild(contactId: string): Promise<Outcome> {
   })
     .then(async (res): Promise<Outcome> => {
       if (res.ok) return { ok: true };
-      const detail = (await res.json().catch(() => null)) as { error?: string } | null;
-      return { ok: false, error: detail?.error };
+      const detail = (await res.json().catch(() => null)) as { error?: string; ref?: string | null } | null;
+      return { ok: false, error: detail?.error, ref: detail?.ref };
     })
     .catch((): Outcome => ({ ok: false }))
     .finally(() => inFlight.delete(contactId));
@@ -61,7 +61,7 @@ export function DossierRefresh({
     const outcome = await rebuild(contactId);
     setWorking(false);
     if (!outcome.ok) {
-      toast.error(outcome.error ?? "Couldn’t refresh that — try again?");
+      toast.failure({ error: outcome.error ?? "Couldn’t refresh that — try again?", ref: outcome.ref });
       return;
     }
     toast.success("Brief updated");

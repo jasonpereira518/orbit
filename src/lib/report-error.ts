@@ -2,11 +2,15 @@ import { randomUUID } from "node:crypto";
 import { redactDbError } from "@/lib/db-error-redact";
 import {
   DATABASE_OUTAGE_DIGEST,
+  aiRefusal,
   friendlyError,
+  isAiRefusal,
   isQuietFailureMessage,
   isUserFacingError,
+  refusalBehind,
 } from "@/lib/errors";
 import { scrubDeep } from "@/lib/sentry-scrub";
+import { saveError, saveRefusal } from "@/lib/user-errors/hook";
 
 /**
  * Where a CAUGHT error goes.
@@ -21,6 +25,7 @@ import { scrubDeep } from "@/lib/sentry-scrub";
  *   - to Sentry (when `SENTRY_DSN` is set) with `where`, the account id and context;
  *   - to the log as one greppable line, `[orbit:<where>] ref=<ref> …`, so the reference
  *     can be found in Vercel's runtime logs even without Sentry;
+ *   - with `words`, to `user_errors`, where Jason finds it by what the person read;
  *   - returning that short reference, for the message the person sees.
  *
  * It never throws — reporting a failure must not become the failure.
@@ -44,6 +49,15 @@ export type ReportContext = {
   extra?: Record<string, unknown>;
   /** `warning` for best-effort paths that have a backstop; throttled to one per minute per `where`. */
   level?: ReportLevel;
+  /** What the person reads about it. Only an error with words is saved: without, nobody was shown one. */
+  words?: string;
+  /** The person can fix it themselves. */
+  fixable?: boolean;
+  /**
+   * They do read `words`, and no browser will say so: the code doesn't get there (the extension, a
+   * redirect, a page drawn here), or what shows the words drops it. Without, it counts as unseen.
+   */
+  seen?: true;
 };
 
 const SECRET_KEY = /key|token|secret|password|authorization|cookie|signature/i;
@@ -93,9 +107,40 @@ function sanitize(extra: Record<string, unknown> | undefined): Record<string, un
   return out;
 }
 
-/** A rate limit is the person's pace, not a fault: shown, never reported. By name, like `PaywallError`. */
-function isRateLimit(err: unknown): boolean {
-  return err instanceof Error && err.name === "RateLimitedError" && Boolean(err.message);
+/**
+ * Words already written for the person: Orbit's own checks, a rate limit (their pace) and a limit
+ * of their plan. Shown as they are, never reported. By name, as `asActionResult` does.
+ */
+function isWorded(err: unknown): err is Error {
+  if (isUserFacingError(err)) return true;
+  return err instanceof Error && (err.name === "RateLimitedError" || err.name === "PaywallError") && Boolean(err.message);
+}
+
+/**
+ * What was asked for is gone, or was never this account's. Its message is for the code, not the
+ * person, who reads the caller's own words; `reportedFailure` knows it is no fault.
+ */
+export class GoneError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GoneError";
+  }
+}
+
+/** No faults either, though their words aren't for the person: who may come in (`@/lib/auth`), and what is gone. */
+const NO_FAULT = new Set([
+  "UnauthorizedError",
+  "AccountHeldError",
+  "AccountSuspendedError",
+  "ExtensionUnauthorizedError",
+  "GoneError",
+  // A contact that is gone (`@/lib/contact-writes`) and a page switched off since it was opened.
+  "ContactNotFoundError",
+  "SurfaceHiddenError",
+]);
+
+function isNoFault(err: unknown): boolean {
+  return err instanceof Error && NO_FAULT.has(err.name);
 }
 
 /**
@@ -104,7 +149,7 @@ function isRateLimit(err: unknown): boolean {
  * status only in its message, and drizzle wraps the driver's error as a `cause`. Keyed on the
  * driver's error name too: an AI provider out of credit is also a 402, and is not Orbit being down.
  */
-function isNeonRefusal(err: unknown): boolean {
+export function isNeonRefusal(err: unknown): boolean {
   let current = err;
   for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
     if (current.name === "NeonDbError" && current.message.startsWith("Server error (HTTP status 402)")) {
@@ -132,6 +177,19 @@ export function reportError(err: unknown, ctx: ReportContext): string {
   const eventId = randomUUID().replace(/-/g, "");
   const ref = eventId.slice(0, 8);
   try {
+    // Before the limit on warnings: each of them was somebody's answer. A database that refuses
+    // everything would refuse this too.
+    if (ctx.words !== undefined && !isNeonRefusal(err)) {
+      saveError({
+        err,
+        code: ref,
+        place: ctx.where,
+        userId: ctx.userId ?? null,
+        words: ctx.words,
+        fixable: ctx.fixable ?? false,
+        seen: ctx.seen,
+      });
+    }
     if (level === "warning") {
       const now = Date.now();
       const last = lastWarning.get(ctx.where) ?? 0;
@@ -153,12 +211,40 @@ export function reportError(err: unknown, ctx: ReportContext): string {
 }
 
 /**
+ * An AI provider that broke rather than refused. The words are picked from its message, and "the
+ * model is overloaded" (503) reads like a model that isn't there.
+ */
+function aiProviderBroke(err: unknown, words: string): boolean {
+  const status = (err as { status?: unknown } | null)?.status;
+  return isAiRefusal(words) && typeof status === "number" && status >= 500;
+}
+
+/**
+ * What refused, when the person who read `words` can fix it themselves, or null: a service or a
+ * file behind a `UserFacingError`, a sign-in that ended, or their AI provider refusing the key, the
+ * balance or the model. On Orbit's own key a missing model is Orbit's fault, whatever the words say.
+ */
+export function theirRefusal(err: unknown, words: string): unknown {
+  if (isUserFacingError(err)) return refusalBehind(err);
+  if (aiProviderBroke(err, words)) return null;
+  if (!(err instanceof Error)) return isAiRefusal(words) ? aiRefusal(err, "AI provider") : null;
+  if (err.name === "ReauthRequiredError") return err;
+  if (!isAiRefusal(words) || (err as { onOrbitsKey?: boolean }).onOrbitsKey) return null;
+  // With other words than its own it is the provider's error as it came, which can quote a note.
+  return err.message === words ? (err.cause ?? err) : aiRefusal(err, "AI provider");
+}
+
+/**
  * The message for a catch block that returns a failure as data.
  *
- * - A `UserFacingError` is Orbit's own words about something the person did: shown as is,
- *   not reported. One thrown after its cause was reported keeps that report's code.
- * - A failure the person fixes themselves (no key, a refused key, a rate limit, offline):
- *   shown as is, not reported.
+ * - What the person can fix themselves (`theirRefusal`) is saved and gets a code, and isn't
+ *   reported: it is no fault. A background job's goes on as below, since nobody is reading.
+ * - Any other `UserFacingError` is Orbit's own words about something the person did: shown as is,
+ *   not reported. One thrown after its cause was reported keeps that report's code. A limit of
+ *   their plan and a rate limit are the same.
+ * - Someone signed out, held or suspended, and a thing that is gone, get `fallback` and no report.
+ * - What needs no look from Orbit (no key, a rate limit, offline, out of credits) is shown as is,
+ *   not reported.
  * - Anything else is a fault: reported, and its reference comes back in `ref`, not in the words.
  */
 export function reportedFailure(
@@ -166,19 +252,28 @@ export function reportedFailure(
   fallback: string,
   ctx: ReportContext
 ): { error: string; ref: string | null } {
-  if (isUserFacingError(err) || isRateLimit(err)) {
-    return { error: (err as Error).message, ref: (err as { ref?: string | null }).ref ?? null };
+  const worded = isWorded(err);
+  const message = worded ? err.message : friendlyError(markDatabaseOutage(err), fallback);
+  if (isNoFault(err)) return { error: message, ref: null };
+  const refusal = ctx.where.startsWith("job.") ? null : theirRefusal(err, message);
+  if (refusal) {
+    return { error: message, ref: saveRefusal({ err: refusal, place: ctx.where, userId: ctx.userId ?? null, words: message, seen: ctx.seen }) };
   }
-  const message = friendlyError(markDatabaseOutage(err), fallback);
-  if (isQuietFailureMessage(message)) return { error: message, ref: null };
-  const ref = reportError(err, { ...ctx, level: ctx.level ?? (message === fallback ? "error" : "warning") });
+  if (worded) return { error: message, ref: (err as { ref?: string | null }).ref ?? null };
+  if (isQuietFailureMessage(message) && !aiProviderBroke(err, message)) return { error: message, ref: null };
+  const level = ctx.level ?? (message === fallback ? "error" : "warning");
+  const ref = reportError(err, { ...ctx, level, words: message });
   return { error: message, ref };
 }
 
-/** For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`. */
+/**
+ * For `.catch(...)` on best-effort work that has a backstop: report, then resolve to `fallback`.
+ * Orbit's own words, someone signed out and a thing that is gone are no faults, as in
+ * `reportUnlessQuiet`.
+ */
 export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
   return (err: unknown): T => {
-    reportError(err, { level: "warning", ...ctx });
+    if (!isWorded(err) && !isNoFault(err)) reportError(err, { level: "warning", ...ctx });
     return fallback;
   };
 }
@@ -190,7 +285,19 @@ export function reportAndContinue<T>(ctx: ReportContext, fallback: T) {
  * faults. Returns the reference, or null when it stayed quiet.
  */
 export function reportUnlessQuiet(err: unknown, ctx: ReportContext): string | null {
-  if (isUserFacingError(err) || isRateLimit(err)) return null;
-  if (isQuietFailureMessage(friendlyError(err, ""))) return null;
-  return reportError(err, { level: "warning", ...ctx });
+  return isQuiet(err) ? null : reportError(err, { level: "warning", ...ctx });
+}
+
+function isQuiet(err: unknown): boolean {
+  if (isWorded(err) || isNoFault(err)) return true;
+  const message = friendlyError(err, "");
+  return isQuietFailureMessage(message) && !aiProviderBroke(err, message);
+}
+
+/**
+ * Of a batch's failures, the one to report: the first that `reportUnlessQuiet` would, so that a
+ * refusal met before it doesn't hide it. One for the batch, as what breaks one item breaks the next.
+ */
+export function firstFault(failures: readonly unknown[]): unknown {
+  return failures.find((err) => !isQuiet(err));
 }

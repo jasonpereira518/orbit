@@ -29,7 +29,7 @@ import {
   vocabularyToWhisperPrompt,
   WHISPER_PROMPT_MAX_CHARS,
 } from "@/lib/transcription-vocabulary";
-import { reportError } from "@/lib/report-error";
+import { reportError, reportUnlessQuiet, theirRefusal } from "@/lib/report-error";
 import { transcribeFile } from "@/lib/deepgram";
 import { deepgramOpenFor, meetingHasAudio } from "@/lib/speech-credit";
 import { DEEPGRAM_MODEL, meetingTag, shortformTag } from "@/lib/deepgram-params";
@@ -586,7 +586,7 @@ function parseAiJsonText<T = unknown>(raw: string): T {
   } catch {
     const start = text.search(/[\[{]/);
     if (start === -1) {
-      throw new Error(`Failed to parse AI JSON: ${text.slice(0, 200)}`);
+      throw new Error(`Failed to parse AI JSON (${text.length} characters)`);
     }
     const end = findJsonEnd(text, start);
     if (end !== -1) {
@@ -600,7 +600,7 @@ function parseAiJsonText<T = unknown>(raw: string): T {
     if (repaired) {
       return JSON.parse(repaired) as T;
     }
-    throw new Error(`Failed to parse AI JSON: ${text.slice(0, 200)}`);
+    throw new Error(`Failed to parse AI JSON (${text.length} characters)`);
   }
 }
 
@@ -1146,6 +1146,7 @@ export async function transcribeAudioWithAI(
       const tag = kind === "meeting"
         ? (opts.sessionId ? meetingTag(opts.sessionId) : null)
         : shortformTag(await speechTagIdFor(userId));
+      let silent = false;
       try {
         const result = await transcribeFile(
           { bytes: Buffer.from(input.base64, "base64"), mimeType: input.mimeType || "audio/wav" },
@@ -1173,7 +1174,8 @@ export async function transcribeAudioWithAI(
             requestId: result.requestId,
           });
         }
-        if (!result.text) return empty("deepgram");
+        silent = !result.text;
+        if (silent) return empty("deepgram");
         return { text: result.text, engine: "deepgram" };
       } catch (err) {
         // Never fail a capture over Orbit's own service: fall through to the user's key.
@@ -1181,6 +1183,7 @@ export async function transcribeAudioWithAI(
           userId, operation, provider: "deepgram", model: DEEPGRAM_MODEL,
           kind: "transcription", keyOwner: "orbit", success: false, errorKind: classifyAiError(err),
         });
+        if (!silent) reportError(err, { where: "ai.transcribe.deepgram", userId, level: "warning" });
       }
     }
   }
@@ -1329,6 +1332,10 @@ export type PageTranscription = {
   ok: boolean;
   /** Why this page failed, when it did. Lets the caller report a cause, not a guess. */
   error?: string;
+  /** What their AI provider refused with, when `error` is something they can fix (`theirRefusal`). */
+  refusal?: unknown;
+  /** What was thrown, when it isn't theirs to fix. For the caller to report, never to show. */
+  fault?: unknown;
 };
 
 /**
@@ -1432,11 +1439,15 @@ export async function transcribeImagePages(
         // naming — a missing key, a provider-failure template, a timeout, offline — and
         // never a raw provider body. The empty fallback means "nothing more specific to
         // say", and the caller supplies the "couldn’t read it" copy itself.
+        const error = friendlyError(err, "") || undefined;
+        const refusal = (error && theirRefusal(err, error)) || undefined;
         results[i] = {
           pageNumber,
           text: "",
           ok: false,
-          error: friendlyError(err, "") || undefined,
+          error,
+          refusal,
+          fault: refusal ? undefined : err,
         };
       }
     }
@@ -1942,7 +1953,10 @@ ${PERSON_FIELD_RULES}`,
     );
     const missing = foundList.flatMap((f, j) => (f ? [] : [j]));
     if (missing.length > 0) {
-      const again = await callDetails(missing.map((j) => batch[j])).catch(() => []);
+      const again = await callDetails(missing.map((j) => batch[j])).catch((err) => {
+        reportUnlessQuiet(err, { where: "capture.parse.missing-details", userId });
+        return [];
+      });
       matchDetailResults(missing.map((j) => batch[j].name), again).forEach((m, k) => {
         if (m !== null) foundList[missing[k]] = again[m];
       });

@@ -18,7 +18,7 @@ import { resolvePortalConfigurationId } from "@/lib/stripe-prices";
  * `deps.createSession` exists so the smoke can run without Stripe.
  */
 
-export type BillingPortalResult = { url: string } | { error: string };
+export type BillingPortalResult = { url: string } | { error: string; ref?: string | null };
 
 export const BILLING_PORTAL_COPY = {
   noSubscription: "There’s no subscription on this account to manage",
@@ -50,7 +50,7 @@ export async function createBillingPortalUrl(
     });
     return session.url ? { url: session.url } : { error: BILLING_PORTAL_COPY.unavailable };
   } catch (err) {
-    reportError(err, { where: "lib.billing-portal.session", userId });
-    return { error: BILLING_PORTAL_COPY.unavailable };
+    const ref = reportError(err, { where: "lib.billing-portal.session", userId, words: BILLING_PORTAL_COPY.unavailable });
+    return { error: BILLING_PORTAL_COPY.unavailable, ref };
   }
 }

@@ -8,6 +8,7 @@ import { hybridSearchContacts, listContactsMatching } from "@/lib/hybrid-search"
 import { searchMeetingPassagesFor } from "@/lib/meetings-list";
 import { searchMemories } from "@/lib/memory-search";
 import { foldAccents } from "@/lib/names/key";
+import { reportAndContinue } from "@/lib/report-error";
 
 /**
  * One passage about a single interaction, meeting or email event, kept structured so the
@@ -80,7 +81,7 @@ export async function filterLane(
   if (!label) return null;
   steps.start("filter", `Listing everyone ${label}`);
   const listing = await listContactsMatching(userId, { filters: parsed.filters, window: parsed.time }).catch(
-    () => null
+    reportAndContinue({ where: "chat.lane.list", userId }, null)
   );
   if (!listing) {
     steps.done("filter", { label: `Couldn't list everyone ${label}` });
@@ -149,7 +150,9 @@ export async function personLane(
   if (parsed.shape !== "person" || !parsed.person) return null;
   const who = parsed.person;
   steps.start("resolve", `Looking for ${who}`);
-  const match = await matchContactsByName(userId, who).catch(() => ({ strong: [], weak: [] }));
+  const match = await matchContactsByName(userId, who).catch(
+    reportAndContinue({ where: "chat.lane.person", userId }, { strong: [], weak: [] })
+  );
   const best = match.strong.length ? match.strong : match.weak;
   if (best.length === 1) {
     const person = best[0];
@@ -213,7 +216,7 @@ export async function factLane(
     }).catch(() => []),
     // Meetings carry no per-person link, so they answer fact questions only.
     parsed.shape === "fact"
-      ? searchMeetingPassagesFor(userId, { query, after, before, limit: MEETING_PASSAGES }).catch(() => [])
+      ? searchMeetingPassagesFor(userId, { query, after, before, limit: MEETING_PASSAGES }).catch(reportAndContinue({ where: "chat.lane.meetings", userId }, []))
       : Promise.resolve([]),
   ]);
 

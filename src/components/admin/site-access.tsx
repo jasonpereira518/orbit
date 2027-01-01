@@ -12,6 +12,7 @@ import { ConfirmActionDialog } from "@/components/admin/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { friendlyError } from "@/lib/errors";
+import { plainErrorRead } from "@/lib/plain-error";
 import { toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import type { SiteInviteResult } from "@/lib/site-invites";
@@ -157,7 +158,9 @@ export function InviteForm({ clerkOn }: { clerkOn: boolean }) {
         setFirstName("");
         router.refresh();
       } catch (err) {
-        setError(friendlyError(err, "Couldn’t create that invitation — try again?"));
+        const words = friendlyError(err, "Couldn’t create that invitation — try again?");
+        setError(words);
+        plainErrorRead({ error: words });
       }
     });
   }

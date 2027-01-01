@@ -8,7 +8,7 @@ import { useGuardedTransition } from "@/lib/single-flight";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { Sparkles } from "lucide-react";
-import { endReminderSaves, toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
 import { confirmBulkCapture, parseBulkCaptureNotes } from "@/actions/capture";
 import { logInteraction } from "@/actions/contacts";
 import { undoNoteBatch } from "@/actions/note-batches";
@@ -33,9 +33,10 @@ import {
 import { requestInteractionFlight } from "@/components/contacts/interaction-flight";
 import { pickLockedParticipant, withLockedSeedPerson } from "@/lib/note-batches";
 import { activePicks, type MentionPick } from "@/lib/mentions/mention-picks";
-import { friendlyError, isMissingAiApiKeyError } from "@/lib/errors";
+import { isMissingAiApiKeyError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { TOAST_COPY } from "@/lib/toast-copy";
+import { useNewSave } from "@/lib/use-new-save";
 import { aiDenialFromMessage, hintCopyFor } from "@/lib/ai-access-copy";
 import type { AiAccessDenial } from "@/lib/managed-ai-policy";
 import { useViewerPlan } from "@/components/viewer-plan";
@@ -70,6 +71,31 @@ const PLAIN_SAVE_REASON: Record<AiAccessDenial, string> = {
   managed_unavailable: "Orbit’s AI is unavailable right now",
 };
 
+type Written = {
+  contactId: string;
+  type: InteractionTypeValue;
+  date: string;
+  text: string;
+  /**
+   * Only the picks whose token is still in the box: the list is append-only, so a name typed and
+   * then deleted is still in it, and sending that would link the note to somebody the user took
+   * back out.
+   */
+  mentions: MentionPick[];
+};
+
+/** What reading a note came to: why to save it as written, or what to save of it. */
+type Reading =
+  | { plain: string }
+  | {
+      items: Parameters<typeof confirmBulkCapture>[0];
+      batch: Parameters<typeof confirmBulkCapture>[1];
+      /** How many other people it names. */
+      others: number;
+      /** It has been sent to be saved, and may have been. */
+      sent: boolean;
+    };
+
 export function LogInteractionSheet({
   contactId,
   contactName,
@@ -99,7 +125,8 @@ export function LogInteractionSheet({
       : null;
   }
   const [pending, start] = useGuardedTransition();
-  const [stage, setStage] = useState<"idle" | "reading" | "saving">("idle");
+  /** What a save that is under way is doing. */
+  const [stage, setStage] = useState<"reading" | "saving">("reading");
   const [type, setType] = useState<InteractionTypeValue>("meeting");
   const [date, setDate] = useState(todayYmd);
   const [notes, setNotes] = useState("");
@@ -114,35 +141,41 @@ export function LogInteractionSheet({
    */
   const [mentionPicks, setMentionPicks] = useState<MentionPick[]>([]);
 
+  const text = notes.trim();
+  const written: Written = { contactId, type, date, text, mentions: activePicks(text, mentionPicks) };
+  const newNote = useNewSave(written);
+  /**
+   * What was read, by the save's key. A second try must save the same thing as the first, which may
+   * have been saved: reading it again could come to something else, and costs credits.
+   */
+  const readings = useRef(new Map<string, Promise<Reading>>());
+
   function reset() {
+    newNote.startOver();
     setType("meeting");
     setDate(todayYmd());
     setNotes("");
     setMentionPicks([]);
-    setStage("idle");
   }
 
   /** No AI key, or extraction could not attribute the note — never lose what was typed. */
-  async function savePlain(reason?: string) {
-    setStage("saving");
+  async function savePlain({ contactId, type, date, text }: Written, reason: string, saveKey: string, close: () => boolean) {
     const from = launchFrom();
     const row = await logInteraction({
       contactId,
       interactionType: type,
       interactionDate: date || undefined,
-      rawNotes: notes.trim(),
+      rawNotes: text,
       // Deliberately no `aiSummary`: nothing summarized this. Every reader already falls
       // back to `rawNotes`, so faking one would only make an unsummarized note look
       // summarized.
       parseDateFromNotes: !date,
+      saveKey,
     });
-    toast.success(reason ? `Logged — ${reason}` : "Logged");
-    emitTourEvent("interaction.logged");
-    onOpenChange(false);
-    reset();
+    toast.success(`Logged — ${reason}`);
     // No `router.refresh()`: `logInteraction` revalidates `/contacts/{id}`, the page this sheet
     // lives on, so the action's own response already carries the fresh render (SRV-1).
-    if (from) {
+    if (close() && from) {
       requestInteractionFlight({
         from,
         interactionType: type,
@@ -151,149 +184,175 @@ export function LogInteractionSheet({
     }
   }
 
-  function save() {
-    const text = notes.trim();
-    if (!text) return;
+  async function read({ contactId, type, date, text, mentions }: Written): Promise<Reading> {
+    if (!hasApiKey) {
+      return {
+        plain:
+          aiReason && aiReason !== "key_required"
+            ? `${PLAIN_SAVE_REASON[aiReason]}, so it was saved as written`
+            : "add an AI key in Settings to pull out summaries",
+      };
+    }
 
-    start(async () => {
-      try {
-        if (!hasApiKey) {
-          await savePlain(
-            aiReason && aiReason !== "key_required"
-              ? `${PLAIN_SAVE_REASON[aiReason]}, so it was saved as written`
-              : "add an AI key in Settings to pull out summaries"
-          );
-          return;
-        }
+    const res = await parseBulkCaptureNotes(
+      text,
+      withLockedSeedPerson(
+        { eventDate: date || null, interactionType: type },
+        contactName
+      ),
+      { mentionPicks: mentions }
+    );
 
-        setStage("reading");
-        const res = await parseBulkCaptureNotes(
-          text,
-          withLockedSeedPerson(
-            { eventDate: date || null, interactionType: type },
-            contactName
-          ),
-          // Only the picks whose token is still in the box: the list is append-only, so a
-          // name typed and then deleted is still in it, and sending that would link the
-          // note to somebody the user took back out.
-          { mentionPicks: activePicks(text, mentionPicks) }
-        );
+    if (!res.ok) {
+      // A missing key is a configuration fact, not a failed save; anything else is a
+      // genuine extraction failure. Either way the note itself still gets logged.
+      const denial = aiDenialFromMessage(res.error);
+      return {
+        plain: denial
+          ? `${PLAIN_SAVE_REASON[denial]}, so it was saved as written`
+          : isMissingAiApiKeyError(res.error)
+            ? "no AI key, so it was saved as written"
+            : "couldn't summarize it, so it was saved as written",
+      };
+    }
 
-        if (!res.ok) {
-          // A missing key is a configuration fact, not a failed save; anything else is a
-          // genuine extraction failure. Either way the note itself still gets logged.
-          const denial = aiDenialFromMessage(res.error);
-          await savePlain(
-            denial
-              ? `${PLAIN_SAVE_REASON[denial]}, so it was saved as written`
-              : isMissingAiApiKeyError(res.error)
-                ? "no AI key, so it was saved as written"
-                : "couldn't summarize it, so it was saved as written"
-          );
-          return;
-        }
+    const lockedKey = pickLockedParticipant(
+      res.items.map((item) => ({
+        key: item.key,
+        name: item.parsed.name,
+        duplicateIds: item.duplicates.map((d) => d.id),
+      })),
+      { id: contactId, name: contactName }
+    );
+    const locked = res.items.find((item) => item.key === lockedKey);
 
-        const lockedKey = pickLockedParticipant(
-          res.items.map((item) => ({
-            key: item.key,
-            name: item.parsed.name,
-            duplicateIds: item.duplicates.map((d) => d.id),
-          })),
-          { id: contactId, name: contactName }
-        );
-        const locked = res.items.find((item) => item.key === lockedKey);
+    if (!locked) return { plain: "couldn't tell which notes were about them" };
 
-        if (!locked) {
-          await savePlain("couldn't tell which notes were about them");
-          return;
-        }
+    // Only the locked person is saved. Other people the note names are not silently
+    // turned into contacts here — that review belongs to /capture — but they still
+    // become mentions when they match someone already in the orbit.
+    return {
+      others: res.items.length - 1,
+      sent: false,
+      items: [
+        {
+          notes: locked.notes,
+          parsed: locked.parsed,
+          mergeContactId: contactId,
+          createReminder: Boolean(locked.parsed.follow_up_recommendation),
+          relationshipScore: locked.parsed.relationship_score_suggestion || 2,
+          tagNames: locked.parsed.tags || [],
+          followUpDays: locked.parsed.follow_up_days || 14,
+          interactionDate: date || locked.interactionDate,
+          interactionType: type,
+        },
+      ],
+      batch: {
+        sourceHash: res.sourceHash,
+        sourceText: res.sourceText,
+        anchorIso: date || res.anchorIso,
+        anchorBasis: date ? "hint" : res.anchorBasis,
+        entryPoint: "profile",
+        seedContactId: contactId,
+        commitments: (res.suggestedReminders || []).map((s) => ({
+          title: s.title,
+          description: s.description,
+          rawDatePhrase: s.rawDatePhrase,
+          dueDateIso: s.dueDateIso,
+          yearInferred: s.yearInferred,
+          personName: s.personName,
+          actionKind: s.actionKind,
+          confidenceScore: s.confidenceScore,
+          sourceExcerpt: s.sourceExcerpt,
+          dateBasis: s.dateBasis,
+          anchorIso: s.anchorIso,
+        })),
+        mentions: res.mentions || [],
+        skipped: res.suggestionsSkipped ?? {
+          relative: 0,
+          unverifiable: 0,
+          past: 0,
+        },
+      },
+    };
+  }
 
-        setStage("saving");
-        // Only the locked person is saved. Other people the note names are not silently
-        // turned into contacts here — that review belongs to /capture — but they still
-        // become mentions when they match someone already in the orbit.
-        const others = res.items.length - 1;
-        const out = await confirmBulkCapture(
-          [
-            {
-              notes: locked.notes,
-              parsed: locked.parsed,
-              mergeContactId: contactId,
-              createReminder: Boolean(locked.parsed.follow_up_recommendation),
-              relationshipScore: locked.parsed.relationship_score_suggestion || 2,
-              tagNames: locked.parsed.tags || [],
-              followUpDays: locked.parsed.follow_up_days || 14,
-              interactionDate: date || locked.interactionDate,
-              interactionType: type,
-            },
-          ],
-          {
-            sourceHash: res.sourceHash,
-            sourceText: res.sourceText,
-            anchorIso: date || res.anchorIso,
-            anchorBasis: date ? "hint" : res.anchorBasis,
-            entryPoint: "profile",
-            seedContactId: contactId,
-            commitments: (res.suggestedReminders || []).map((s) => ({
-              title: s.title,
-              description: s.description,
-              rawDatePhrase: s.rawDatePhrase,
-              dueDateIso: s.dueDateIso,
-              yearInferred: s.yearInferred,
-              personName: s.personName,
-              actionKind: s.actionKind,
-              confidenceScore: s.confidenceScore,
-              sourceExcerpt: s.sourceExcerpt,
-              dateBasis: s.dateBasis,
-              anchorIso: s.anchorIso,
-            })),
-            mentions: res.mentions || [],
-            skipped: res.suggestionsSkipped ?? {
-              relative: 0,
-              unverifiable: 0,
-              past: 0,
-            },
-          }
-        );
+  function readOnce(saveKey: string, note: Written): Promise<Reading> {
+    const earlier = readings.current.get(saveKey);
+    if (earlier) return earlier;
+    const reading = read(note);
+    readings.current.set(saveKey, reading);
+    // Nothing was saved yet, so the next try starts over.
+    reading.catch(() => readings.current.delete(saveKey));
+    return reading;
+  }
 
-        onOpenChange(false);
-        reset();
-        // `confirmBulkCapture` revalidates `/contacts/{id}` for this contact: no second render.
-        emitTourEvent("interaction.logged");
+  /** Says whether it was logged. */
+  async function saveReviewed(reading: Exclude<Reading, { plain: string }>, close: () => boolean): Promise<boolean> {
+    const again = reading.sent;
+    reading.sent = true;
+    // `confirmBulkCapture` revalidates `/contacts/{id}` for this contact: no second render.
+    const out = await confirmBulkCapture(reading.items, { ...reading.batch, again });
+    if (out.alreadyLogged) {
+      // This one saved nothing, so it doesn't make the next press a second try.
+      reading.sent = again;
+      toast.info("Those words are already logged — edit that note, or reword this one");
+      return false;
+    }
+    close();
 
-        const batchId = out.batchId;
-        toast.success(
-          out.remindersCreated > 0
-            ? `Logged — ${out.remindersCreated} reminder${out.remindersCreated === 1 ? "" : "s"} set`
-            : "Logged and summarized",
-          {
-            action: {
-              label: "Undo",
-              onClick: () => {
-                endReminderSaves("any");
-                void undoNoteBatch(batchId)
-                  .then(() => {
-                    toast.success("Undone");
-                    router.refresh();
-                  })
-                  .catch(() => toast.error(TOAST_COPY.undoFailed));
-              },
-            },
-          }
-        );
-
-        if (others > 0) {
-          toast.info(
-            `${others} other ${others === 1 ? "person was" : "people were"} named — add them in Capture`
-          );
-        }
-      } catch (err) {
-        toast.error(
-          friendlyError(err, "Couldn’t log that — try again?")
-        );
-      } finally {
-        setStage("idle");
+    const batchId = out.batchId;
+    toast.success(
+      out.remindersCreated > 0
+        ? `Logged — ${out.remindersCreated} reminder${out.remindersCreated === 1 ? "" : "s"} set`
+        : "Logged and summarized",
+      {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            endReminderSaves("any");
+            void undoNoteBatch(batchId)
+              .then(() => {
+                toast.success("Undone");
+                router.refresh();
+              })
+              .catch(() => toast.error(TOAST_COPY.undoFailed));
+          },
+        },
       }
+    );
+
+    if (reading.others > 0) {
+      toast.info(
+        `${reading.others} other ${reading.others === 1 ? "person was" : "people were"} named — add them in Capture`
+      );
+    }
+    return true;
+  }
+
+  function save() {
+    if (!text) return;
+    const { card, saveKey, saved } = newNote.start(written);
+    /** Unless it holds something written since. */
+    const close = () => {
+      if (!saved()) return false;
+      onOpenChange(false);
+      reset();
+      return true;
+    };
+    setStage(hasApiKey && !readings.current.has(saveKey) ? "reading" : "saving");
+    start(async () => {
+      await runEdit({
+        key: card,
+        failure: "Couldn’t log that — try again?",
+        save: async () => {
+          const reading = await readOnce(saveKey, written);
+          setStage("saving");
+          if ("plain" in reading) await savePlain(written, reading.plain, saveKey, close);
+          else if (!(await saveReviewed(reading, close))) return;
+          emitTourEvent("interaction.logged");
+        },
+      });
     });
   }
 
@@ -429,11 +488,11 @@ export function LogInteractionSheet({
             disabled={pending || !notes.trim()}
             onClick={save}
           >
-            {stage === "reading"
-              ? "Reading your notes…"
-              : stage === "saving"
-                ? "Saving…"
-                : "Log interaction"}
+            {!pending
+              ? "Log interaction"
+              : stage === "reading"
+                ? "Reading your notes…"
+                : "Saving…"}
           </Button>
         </div>
       </SheetContent>

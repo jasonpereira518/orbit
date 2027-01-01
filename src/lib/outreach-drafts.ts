@@ -4,6 +4,7 @@ import { z } from "zod";
 import { completeJson } from "@/lib/ai";
 import { AI_INCOMPLETE_MESSAGE } from "@/lib/errors";
 import { classifyAiError } from "@/lib/errors";
+import { firstFault, reportError } from "@/lib/report-error";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { fenceUntrusted } from "@/lib/ai-security";
 import { guardDraftOutput } from "@/lib/draft-output";
@@ -248,7 +249,7 @@ export async function generateOutreachDraftsBatch(
   const timeWindows = inputs.some((i) => i.channel === "email") ? await freeWindows(userId) : null;
   let index = 0;
   let halted = false;
-  let firstError: unknown = null;
+  const failures: unknown[] = [];
 
   async function worker() {
     while (!halted && index < inputs.length) {
@@ -263,7 +264,7 @@ export async function generateOutreachDraftsBatch(
       try {
         results[current] = await draftOutreachMessage(userId, input);
       } catch (err) {
-        firstError ??= err;
+        failures.push(err);
         const kind = classifyAiError(err);
         if (kind === "auth" || kind === "quota" || kind === "rate_limit") halted = true;
       }
@@ -275,6 +276,14 @@ export async function generateOutreachDraftsBatch(
     () => worker()
   );
   await Promise.all(workers);
-  if (inputs.length > 0 && firstError && results.every((r) => r === null)) throw firstError;
+  const missing = results.filter((r) => r === null).length;
+  const thrown = failures.length > 0 && missing === inputs.length;
+  const fault = firstFault(failures);
+  // With some written, the campaign shows people without a message and no reason. With none, the
+  // caller reports the error it is thrown, and only a fault behind that one is left for here.
+  if (fault && !(thrown && fault === failures[0])) {
+    reportError(fault, { where: "outreach.drafts", level: "warning", userId, extra: { missing, asked: inputs.length } });
+  }
+  if (thrown) throw failures[0];
   return results;
 }

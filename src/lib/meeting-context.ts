@@ -23,6 +23,7 @@ import { resolveTimeZone, ymdInZone } from "@/lib/reminder-due-bucket";
 import { lastSeriesMeeting, loadMeetingSelf } from "@/lib/meeting-sessions";
 import { matchContactsByName } from "@/lib/chat-lanes";
 import { updateContactForUser } from "@/lib/contact-writes";
+import { reportAndContinue } from "@/lib/report-error";
 import {
   loadResearchedPeople,
   personResearchKey,
@@ -317,7 +318,9 @@ export async function getMeetingContext(
         .filter((n) => !pairedFirst.has(n.toLowerCase()))
         .slice(0, 2)
         .map(async (n) => {
-          const { strong } = await matchContactsByName(userId, n).catch(() => ({ strong: [] as { id: string; name: string }[] }));
+          const { strong } = await matchContactsByName(userId, n).catch(
+            reportAndContinue({ where: "prep.guests", userId }, { strong: [] as { id: string; name: string }[] })
+          );
           const hits = strong.filter((h) => h.name.split(/\s+/)[0].toLowerCase() === n.toLowerCase());
           return hits.length === 1 && !onInvite.has(hits[0].id) ? hits[0].id : null;
         })
@@ -336,7 +339,7 @@ export async function getMeetingContext(
   ].slice(0, 8);
   const strangers = event.attendees.filter((a) => !a.contactId).slice(0, 10);
   // Read beside everything below; a failure only means no event block on the prep.
-  const linkedEventP = linkedEventFor(userId, event).catch(() => null);
+  const linkedEventP = linkedEventFor(userId, event).catch(reportAndContinue({ where: "prep.linked-event", userId }, null));
   const notInOrbit: GuestNotInOrbit[] = strangers.map((a) => ({
     name: isHandle(a.name, a.email) ? "" : a.name,
     email: a.email,

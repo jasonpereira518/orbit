@@ -1,6 +1,6 @@
 import { AI_PROVIDERS, DEFAULT_MODELS, type AiProvider } from "@/lib/ai-providers";
 import { JEV_MODEL } from "@/lib/ai-models";
-import { isAiKeyRejectedError } from "@/lib/errors";
+import { aiRefusal, isAiKeyRejectedError } from "@/lib/errors";
 import { systemOneRequest } from "@/lib/typesafe-api";
 
 /**
@@ -29,6 +29,17 @@ export function looksLikeApiKey(key: string): boolean {
 export type KeyProbe = (apiKey: string, signal: AbortSignal) => Promise<void>;
 
 export const KEY_CHECK_TIMEOUT_MS = 6_000;
+
+type KeyProvider = AiProvider | "typesafe";
+
+const providerLabel = (provider: KeyProvider): string =>
+  provider === "typesafe" ? "TypeSafe" : (AI_PROVIDERS.find((p) => p.id === provider)?.label ?? "Your AI provider");
+
+type KeyCheckOptions = {
+  timeoutMs?: number;
+  /** Told what a "rejected" key was refused with: the provider, its status and code (`aiRefusal`). */
+  onRejected?: (refusal: Error) => void;
+};
 
 export const KEY_PROBES: Record<AiProvider, KeyProbe> = {
   // Metadata for one model that exists: authenticated, free, a few hundred bytes.
@@ -78,9 +89,9 @@ export function isKeyRejection(err: unknown): boolean {
 export async function checkAiKey(
   provider: AiProvider,
   apiKey: string,
-  opts: { probes?: Record<AiProvider, KeyProbe>; timeoutMs?: number } = {}
+  opts: KeyCheckOptions & { probes?: Record<AiProvider, KeyProbe> } = {}
 ): Promise<KeyCheckVerdict> {
-  return runKeyProbe((opts.probes ?? KEY_PROBES)[provider], apiKey, opts.timeoutMs);
+  return runKeyProbe((opts.probes ?? KEY_PROBES)[provider], apiKey, provider, opts);
 }
 
 /**
@@ -102,12 +113,17 @@ export const TYPESAFE_KEY_PROBE: KeyProbe = async (apiKey, signal) => {
 /** The decision model's key (TypeSafe), checked the same way as a chat provider's. */
 export function checkDecisionKey(
   apiKey: string,
-  opts: { probe?: KeyProbe; timeoutMs?: number } = {}
+  opts: KeyCheckOptions & { probe?: KeyProbe } = {}
 ): Promise<KeyCheckVerdict> {
-  return runKeyProbe(opts.probe ?? TYPESAFE_KEY_PROBE, apiKey, opts.timeoutMs);
+  return runKeyProbe(opts.probe ?? TYPESAFE_KEY_PROBE, apiKey, "typesafe", opts);
 }
 
-async function runKeyProbe(probe: KeyProbe, apiKey: string, timeoutMs?: number): Promise<KeyCheckVerdict> {
+async function runKeyProbe(
+  probe: KeyProbe,
+  apiKey: string,
+  provider: KeyProvider,
+  { timeoutMs, onRejected }: KeyCheckOptions
+): Promise<KeyCheckVerdict> {
   if (!looksLikeApiKey(apiKey)) return "malformed";
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -121,7 +137,9 @@ async function runKeyProbe(probe: KeyProbe, apiKey: string, timeoutMs?: number):
     await Promise.race([probe(apiKey, controller.signal), deadline]);
     return "accepted";
   } catch (err) {
-    return isKeyRejection(err) ? "rejected" : "unverified";
+    if (!isKeyRejection(err)) return "unverified";
+    onRejected?.(aiRefusal(err, providerLabel(provider)));
+    return "rejected";
   } finally {
     clearTimeout(timer);
   }
@@ -129,11 +147,8 @@ async function runKeyProbe(probe: KeyProbe, apiKey: string, timeoutMs?: number):
 
 export type KeyCheckOutcome = { save: true; note: string | null } | { save: false; error: string };
 
-export function keyCheckOutcome(verdict: KeyCheckVerdict, provider: AiProvider | "typesafe"): KeyCheckOutcome {
-  const label =
-    provider === "typesafe"
-      ? "TypeSafe"
-      : (AI_PROVIDERS.find((p) => p.id === provider)?.label ?? "Your AI provider");
+export function keyCheckOutcome(verdict: KeyCheckVerdict, provider: KeyProvider): KeyCheckOutcome {
+  const label = providerLabel(provider);
   if (verdict === "rejected") {
     return { save: false, error: `${label} didn’t accept that key — check it and try again` };
   }

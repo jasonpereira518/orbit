@@ -72,6 +72,7 @@ import type { TouchSnapshot } from "@/lib/follow-up-touch";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { buildLinkedInUrl, buildSmsUrl } from "@/lib/outreach-channels";
 import { useGuardedTransition, useSingleFlight } from "@/lib/single-flight";
+import { plainErrorRead } from "@/lib/plain-error";
 import { endReminderSaves, toast } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { tourAnchor } from "@/lib/tour/tour-anchors";
@@ -395,13 +396,14 @@ export function ComposeDialog({
       reminderId: request.reminderId,
       ...(reuse ? { reuse } : {}),
       ...(revise ? { revise: { ...revise, subject: now.subject, body: now.body } } : {}),
-    }).catch((err) => ({ ok: false as const, message: friendlyError(err, revise ? REVISE_FAILED : DRAFT_FAILED) }));
+    }).catch((err) => ({ ok: false as const, message: friendlyError(err, revise ? REVISE_FAILED : DRAFT_FAILED), ref: undefined }));
     inFlight.current.delete(tab);
     setBusy((b) => ({ ...b, [tab]: undefined }));
     // The window has moved on: replaced by another, or now addressed to someone else.
     if (live?.change !== change || (!request.contactId && personId.current !== contactId)) return false;
     if (!res.ok) {
       setDraftProblem((p) => ({ ...p, [tab]: res.message }));
+      plainErrorRead({ error: res.message, ref: res.ref });
       return false;
     }
     if (revise) {
@@ -502,6 +504,7 @@ export function ComposeDialog({
           // The conversation went away: fall back to a new email, keeping what was written.
           if (res.reason === "reply_gone") setReplyKey(null);
           setProblem(res.message);
+          plainErrorRead({ error: res.message, ref: res.ref });
           return;
         }
         const restore = finish("email", sent);
@@ -516,7 +519,9 @@ export function ComposeDialog({
           onUndone: restore,
         });
       } catch (err) {
-        setProblem(friendlyError(err, "Couldn’t send that — nothing was sent. Try again?"));
+        const words = friendlyError(err, "Couldn’t send that — nothing was sent. Try again?");
+        setProblem(words);
+        plainErrorRead({ error: words });
       }
     });
   }
@@ -593,7 +598,9 @@ export function ComposeDialog({
         const restore = finish(channel, sent);
         offerUndo(n ? `Marked as sent — ${n} ${n === 1 ? "reminder" : "reminders"} closed` : "Marked as sent", snapshot, restore);
       } catch (err) {
-        setProblem(friendlyError(err, "Couldn’t mark that as sent — try again?"));
+        const words = friendlyError(err, "Couldn’t mark that as sent — try again?");
+        setProblem(words);
+        plainErrorRead({ error: words });
       }
     });
   }

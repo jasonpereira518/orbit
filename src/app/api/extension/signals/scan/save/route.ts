@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
  */
 export const POST = extensionRoute<ScanSaveRequest, ScanSaveResponse>({
   schema: scanSaveRequestSchema,
+  shown: "Couldn't scan this page. Try again.",
   action: "scan_activity",
   handler: async ({ userId, settings, input }) => {
     if (settings.radarCaptureLinkedinActivity !== 1) {

@@ -5,6 +5,7 @@ import { pageVisibilityGate } from "@/components/coming-soon/page-gate";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EventHero } from "@/components/events/event-hero";
 import { AttendeeRoster, type RosterMatch } from "@/components/events/attendee-roster";
+import { RosterFailed } from "@/components/events/roster-failed";
 import { RosterImportPanel } from "@/components/events/roster-import-panel";
 import { EventCompaniesPanel } from "@/components/events/event-companies-panel";
 import { WhoToTalkToCard } from "@/components/events/who-to-talk-to-card";
@@ -26,6 +27,7 @@ import { userTimeZone } from "@/lib/meeting-context";
 import { ymdInZone } from "@/lib/reminder-due-bucket";
 import { eventDay } from "@/lib/events/wall-clock";
 import { eventThemeVars } from "@/lib/events/theme";
+import { reportAndContinue, reportUnlessQuiet } from "@/lib/report-error";
 
 /** Request-memoized so `generateMetadata` and the page share one read. */
 const loadEvent = cache((id: string) => getEvent(id));
@@ -56,9 +58,11 @@ async function Companies({ eventId }: { eventId: string }) {
   return <EventCompaniesPanel eventId={eventId} rows={rows} />;
 }
 
+const ROSTER_FAILED = "The guest list could not be loaded just now. Refresh to try again — nothing has been lost.";
+
 type RosterResult =
   | { ok: true; rows: Awaited<ReturnType<typeof getRoster>> }
-  | { ok: false };
+  | { ok: false; code: string | null };
 
 async function Roster({
   eventId,
@@ -74,12 +78,7 @@ async function Roster({
   const result = await rosterPromise;
 
   if (!result.ok) {
-    return (
-      <p className="rounded-xl border border-border/70 bg-card px-4 py-3 text-sm text-muted-foreground">
-        The guest list could not be loaded just now. Refresh to try again — nothing has been
-        lost.
-      </p>
-    );
+    return <RosterFailed words={ROSTER_FAILED} code={result.code} />;
   }
 
   const preview = await matchesPromise;
@@ -117,22 +116,26 @@ export default async function EventDetailPage({
   const { id } = await params;
   // Before the roster reads start: a malformed id would reject them into the error page.
   if (!isUuid(id)) notFound();
+  const userId = await requireUserId();
 
   const rosterPromise: Promise<RosterResult> = getRoster(id).then(
     (rows) => ({ ok: true as const, rows }),
-    () => ({ ok: false as const })
+    (err: unknown) => ({
+      ok: false as const,
+      code: reportUnlessQuiet(err, { where: "page.event.get-roster", userId, words: ROSTER_FAILED }),
+    })
   );
   // The same count as the events list: a guest is known once their row points at a contact.
   const guestCounts = rosterPromise.then((r) =>
     r.ok ? { guests: r.rows.length, known: r.rows.filter((row) => row.contactId).length } : null
   );
-  const matchesPromise = matchRosterToNetwork(id).catch(() => []);
-  const historyPromise = getRosterHistory(id).catch(() => []);
+  const matchesPromise = matchRosterToNetwork(id).catch(reportAndContinue({ where: "page.event.match-roster-to-network", userId }, []));
+  const historyPromise = getRosterHistory(id).catch(reportAndContinue({ where: "page.event.get-roster-history", userId }, []));
 
   const event = await loadEvent(id);
   if (!event) notFound();
 
-  const zone = await userTimeZone(await requireUserId());
+  const zone = await userTimeZone(userId);
   const day = eventDay(event.startsAt, event.timezone, zone);
   const past = !day || day <= ymdInZone(new Date(), zone);
   const accent = event.themeColor ?? "#6366f1";

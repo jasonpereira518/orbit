@@ -32,12 +32,17 @@ Object.assign(page.window, { setTimeout, clearTimeout, sessionStorage });
 
 /** The product events sent, as the server would read them. */
 const events: { name: string; props: Record<string, string> }[] = [];
+/** And which errors it was told a person read. */
+const reads: { code: string; words: string; path: string }[] = [];
 const browser = {
   onLine: true,
   userAgent: "smoke",
   webdriver: false,
   sendBeacon: (_url: string, blob: Blob) => {
-    void blob.text().then((text) => events.push(JSON.parse(text)));
+    void blob.text().then((text) => {
+      const body = JSON.parse(text);
+      (body.kind === "read" ? reads : events).push(body);
+    });
     return true;
   },
 };
@@ -71,8 +76,11 @@ function plant(id: string, exports: Record<string, unknown>) {
 
 /** The code behind a press on Tell Jason, which is downloaded then: does it come? */
 let download: "comes" | "fails" | "hangs" = "comes";
+/** How often the code behind Details, an admin's alone, was asked for. */
+let detailsAsked = 0;
 registerHooks({
   resolve(id, context, next) {
+    if (id === "@/components/admin/error-details") detailsAsked++;
     if (id !== "@/lib/error-card" || download === "comes") return next(id, context);
     if (download === "fails") throw new Error("Loading chunk 7 failed.");
     return { url: "data:text/javascript,await new Promise(() => {})", format: "module", shortCircuit: true };
@@ -94,6 +102,7 @@ const { AppRouterContext } = nodeRequire("next/dist/shared/lib/app-router-contex
 const { PathnameContext } = nodeRequire("next/dist/shared/lib/hooks-client-context.shared-runtime") as typeof import("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const { DATABASE_OUTAGE_DIGEST } = nodeRequire("../src/lib/errors") as typeof import("../src/lib/errors");
 const { setFeedbackWidgetMounted, takeFeedbackOpenRequest } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
+const { setAdminViewer } = nodeRequire("../src/lib/admin-viewer") as typeof import("../src/lib/admin-viewer");
 const { openVoice, closeVoice } = nodeRequire("../src/lib/voice/dock-store") as typeof import("../src/lib/voice/dock-store");
 
 let failures = 0;
@@ -154,7 +163,7 @@ async function open(file: string, answers: Answer[], { whole = false, skeleton =
   unmount();
   await settle();
   focused = []; toSentry = []; steps = []; active = null;
-  events.length = 0;
+  events.length = reads.length = 0;
   route(() => new Response(null, { status: 200 }));
   if (whole) {
     container = page.document as unknown as Document;
@@ -216,13 +225,15 @@ async function wait() {
   check("…with Sentry told", toSentry.length === 1, toSentry.length);
   await pass(1_000);
   check("a retry that works leaves the page", said() === "The page" && steps.join() === "refresh", { said: said(), steps });
-  check("…and no trace", focused.length === 0 && events.length === 0 && toSentry.length === 1, { focused, events, toSentry });
+  check("…and no trace", focused.length === 0 && events.length === 0 && reads.length === 0 && toSentry.length === 1, { focused, events, reads, toSentry });
 
   await open(APP, [server(), server()]);
   await pass(1_000);
   check("one that doesn’t shows the screen", find("h1")?.textContent === "This page didn’t load", said());
   check("…with focus on its heading, once", focused.join() === "This page didn’t load", focused);
   check("…counted once", events.length === 1 && events[0].props.where === "boundary.app" && events[0].props.error_kind === "server", events);
+  check("…and the server told once which error it was, in which words and where",
+    reads.length === 1 && reads[0].code === DIGEST && reads[0].words === "This page didn’t load" && reads[0].path === "/contacts", reads);
   check("…and the same failure isn’t sent to Sentry again", toSentry.length === 1, toSentry.length);
 
   await open(APP, [server(), server("99")]);
@@ -260,7 +271,7 @@ async function lateAnswer() {
     await pass(1_000);
     await pass(9_000);
   };
-  const alone = () => ({ said: said(), focused, events: events.length, alert: find("[role=alert]")?.textContent });
+  const alone = () => ({ said: said(), focused, events: events.length, reads: reads.length, alert: find("[role=alert]")?.textContent });
 
   await wait();
   const first = find("h1");
@@ -268,7 +279,7 @@ async function lateAnswer() {
   arrive();
   await settle();
   check("then the answer swaps it for one saying the same", find("h1") !== first && said().startsWith("This page didn’t loadOrbit already tried twice."), alone());
-  check("…which isn’t read out or counted again", find("[role=alert]") === null && events.length === 1 && toSentry.length === 1, alone());
+  check("…which isn’t read out or counted again", find("[role=alert]") === null && events.length === 1 && reads.length === 1 && toSentry.length === 1, alone());
   check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, alone());
   await pass(60_000);
   check("…and isn’t followed by another retry", steps.join() === "refresh", steps);
@@ -403,6 +414,7 @@ async function words() {
   await open(APP, [() => new Error("Cannot read properties of undefined")]);
   check("an error that isn’t a failed load shows at once, not claiming a second try",
     said() === "This page didn’t loadYour contacts and notes are safe.Try againGo to dashboardTell Jason" && steps.length === 0, said());
+  check("…and has no code to tell the server", events.length === 1 && reads.length === 0, { events, reads });
   for (const thrown of [null, undefined, "boom", {}]) {
     await open(APP, [() => thrown]);
     check(`so does ${JSON.stringify(thrown)} when that is what was thrown`, said().startsWith("This page didn’t loadYour contacts and notes are safe."), said());
@@ -424,6 +436,7 @@ async function unchanged() {
     said() === "Temporarily unavailableOrbit is down right nowThis is on our side, not yours. Try again in a little while.Try againGo to dashboard", said());
   await pass(20_000);
   check("…and isn’t retried", steps.length === 0, steps);
+  check("…nor told as an error of Orbit’s that someone read", events.length === 1 && reads.length === 0, { events, reads });
 
   await open(APP, [() => new TypeError("Failed to fetch")]);
   const offline = "No connectionYou’re offlineThis page needs a connection to load. It’ll try again on its own as soon as you’re back.Try againGo to dashboard";
@@ -436,6 +449,7 @@ async function unchanged() {
   page.window.dispatchEvent(new page.window.Event("offline"));
   await settle();
   check("losing the connection while it waits shows the offline screen", said() === offline, said());
+  check("…with nothing to tell the server, as the words are about the connection", reads.length === 0, reads);
   await pass(20_000);
   check("…and drops the retry", steps.length === 0, steps);
   browser.onLine = true;
@@ -565,6 +579,71 @@ async function tellJason() {
   setFeedbackWidgetMounted(false);
 }
 
+async function details() {
+  console.log("Details, for an admin");
+  setFeedbackWidgetMounted(true);
+  const line = () => find("[data-slot=error-details]");
+  const toggle = () => line()?.querySelector("button") ?? null;
+  const says = () => (line()?.textContent ?? "").replace("DetailsOnly admins see this", "");
+  const pressLine = async () => {
+    toggle()!.dispatchEvent(Object.assign(new page.window.Event("click", { bubbles: true, cancelable: true }), { button: 0 }) as unknown as Event);
+    await settle();
+  };
+  const lookups: string[] = [];
+  let reply: () => Response | Promise<Response> = () => Response.json({ found: false });
+  const fail = async (...answers: Answer[]) => {
+    await open(APP, answers.length ? answers : [server(), server()]);
+    await pass(1_000);
+    lookups.length = 0;
+    const rest = g.fetch as (url: string, init?: unknown) => Promise<Response>;
+    g.fetch = async (url: string, init?: unknown) => {
+      if (!String(url).startsWith("/api/admin/")) return rest(url, init);
+      lookups.push(url);
+      return reply();
+    };
+  };
+
+  await fail();
+  const plain = (container as Element).innerHTML;
+  check("nobody else has the line, or downloads its code", line() === null && detailsAsked === 0, { plain, detailsAsked });
+
+  setAdminViewer(true);
+  await skeletonOver();
+  await fail();
+  check("it is under the buttons, closed, and the rest is what it was", (line()?.textContent ?? "") === "DetailsOnly admins see this" && (container as Element).innerHTML.replace(line()!.outerHTML, "") === plain, (container as Element).innerHTML);
+  check("…outside what is read out, and nothing is asked yet", line()?.closest("[role=alert]") === null && line()?.getAttribute("aria-live") === "off" && lookups.length === 0, lookups);
+  await pressLine();
+  check("open, it asks by the digest and says what it hears, without Next’s line for any error",
+    lookups.join() === `/api/admin/error-details?code=${DIGEST}` && says() === "No record of this oneCopy", { lookups, says: says() });
+  check("…with no code on screen", !said().includes(DIGEST), said());
+
+  reply = () => new Promise<Response>(() => {});
+  await fail();
+  await pressLine();
+  check("while the answer is out it says so", says() === "Loading…", says());
+  await pass(15_000);
+  check("…but not for good", says() === "Couldn’t load the detailsCopy", says());
+
+  await fail(server(DATABASE_OUTAGE_DIGEST));
+  await pressLine();
+  check("in an outage nothing was saved, so nothing is asked", lookups.length === 0 && says() === "No record of this oneCopy", { lookups, says: says() });
+  for (const [thrown, says_] of [
+    [new TypeError("Failed to fetch"), "No record of this one. The browser says: TypeError: Failed to fetchCopy"],
+    ["boom", "No record of this one. The browser says: boomCopy"],
+    [null, "No record of this oneCopy"],
+    [undefined, "No record of this oneCopy"],
+    [{}, "No record of this oneCopy"],
+  ] as const) {
+    await fail(() => thrown);
+    await pressLine();
+    check(`${thrown instanceof Error ? thrown.name : JSON.stringify(thrown)}: it has only what the browser knows`, lookups.length === 0 && says() === says_, { lookups, says: says() });
+  }
+  setAdminViewer(false);
+  await settle();
+  check("it goes when the admin looks at the app as a user", line() === null, said());
+  setFeedbackWidgetMounted(false);
+}
+
 async function everyBoundary() {
   console.log("every boundary");
   check("the root layout has the screen, or each boundary brings its own copy to every page (12 KB)", readFileSync("src/app/layout.tsx", "utf8").includes("<SharedErrorScreen />"));
@@ -588,7 +667,7 @@ async function globalError() {
   await open("global-error.tsx", [server()], { whole: true });
   check("is an empty page while it waits", page.document.body.textContent === "" && page.document.title === "Contacts · Orbit", page.document.toString());
   await pass(1_000);
-  check("…and leaves no trace of a retry that works", page.document.body.textContent === "The page" && focused.length === 0 && events.length === 0 && toSentry.length === 1,
+  check("…and leaves no trace of a retry that works", page.document.body.textContent === "The page" && focused.length === 0 && events.length === 0 && reads.length === 0 && toSentry.length === 1,
     page.document.toString());
 
   await open("global-error.tsx", [server(), server()], { whole: true });
@@ -599,6 +678,7 @@ async function globalError() {
   check("…no code", !page.document.toString().includes(DIGEST));
   check("…focus on its heading, one event and one report", focused.join() === "This page didn’t load" && events.length === 1 && events[0].props.where === "boundary.global" && toSentry.length === 1,
     { focused, events, toSentry });
+  check("…and the server told once which error it was", reads.length === 1 && reads[0].code === DIGEST && reads[0].words === "This page didn’t load", reads);
   await press("Try again");
   check("Try again loads the page", page.document.body.textContent === "The page", page.document.body.textContent);
 
@@ -607,7 +687,7 @@ async function globalError() {
   await pass(9_000);
   arrive();
   await settle();
-  check("an answer after the screen isn’t counted again", find("h1") !== null && events.length === 1 && toSentry.length === 1 && steps.join() === "refresh", { events, toSentry, steps });
+  check("an answer after the screen isn’t counted again", find("h1") !== null && events.length === 1 && reads.length === 1 && toSentry.length === 1 && steps.join() === "refresh", { events, reads, toSentry, steps });
   check("…and takes back the focus that the swap lost", active === find("h1") && focused.length === 2, focused);
 
   await open("global-error.tsx", [chunk], { whole: true });
@@ -616,7 +696,7 @@ async function globalError() {
   check("…and isn’t retried", steps.length === 0, steps);
 
   await open("global-error.tsx", [() => null], { whole: true });
-  check("so does null, if that is what was thrown", find("h1")?.textContent === "This page didn’t load");
+  check("so does null, if that is what was thrown", find("h1")?.textContent === "This page didn’t load" && reads.length === 0, reads);
 
   browser.onLine = false;
   await open("global-error.tsx", [server()], { whole: true });
@@ -636,6 +716,7 @@ async function main() {
   await heldBack();
   await unchanged();
   await tellJason();
+  await details();
   await everyBoundary();
   unmount();
   check("React has nothing to say about any of it", complaints.length === 0, complaints);

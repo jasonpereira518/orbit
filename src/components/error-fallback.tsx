@@ -3,16 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { AdminDetails } from "@/components/ui/admin-details";
 import { buttonVariants } from "@/components/ui/button";
 import { downloaded } from "@/lib/async";
 import { getConnectivity, onReconnect, retryConnectionNow, useConnectivity } from "@/lib/connectivity-store";
 import { createExternalStore, type ExternalStore } from "@/lib/create-external-store";
-import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError } from "@/lib/errors";
+import { DATABASE_OUTAGE_SCREEN, isDatabaseOutage, isNetworkError, thrownText } from "@/lib/errors";
 import { reportProblem, useFeedbackAvailable } from "@/lib/feedback-events";
 import { useQuietRetry } from "@/lib/quiet-retry";
 import { cn } from "@/lib/utils";
 import { reportClientError } from "@/lib/sentry-lazy";
-import { reportErrorShown } from "@/lib/client-events";
+import { reportErrorShown, sendErrorRead } from "@/lib/client-events";
 import type { CardView } from "@/lib/error-card";
 
 // Loaded only when an error screen shows: this boundary is in every page's first load. If the
@@ -117,7 +118,10 @@ export function ErrorFallback({
   }, [error]);
   useEffect(() => {
     // The product event: a fixed boundary name and a coarse kind, never the message or stack.
-    if (!waiting && !late) reportErrorShown(where, error, offline);
+    if (waiting || late) return;
+    reportErrorShown(where, error, offline);
+    // Which of the errors the server saved this was. The other two screens are about the connection.
+    if (error?.digest && !offline && !outage) sendErrorRead({ code: error.digest, words: title });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [error, waiting]);
 
@@ -180,6 +184,15 @@ export function ErrorFallback({
         </Link>
         {canTell && <TellJason showing={showing} digest={error?.digest} hadFocus={tellHadFocus} />}
       </div>
+      {/* No height of its own, or opening it would move the centered screen under the pointer. So
+          it brings the room that a page leaves for the bar at the bottom. */}
+      <AdminDetails
+        // Nothing is saved while the database is down, so there is nothing to ask for.
+        code={(!outage && error?.digest) || null}
+        words={title}
+        thrown={thrownText(error)}
+        className="relative top-4 -mt-4 h-0 items-center self-stretch *:shrink-0 after:h-[calc(var(--orbit-bottom-nav)+5rem)] after:w-px after:shrink-0"
+      />
     </div>
   );
 }

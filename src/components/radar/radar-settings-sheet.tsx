@@ -185,7 +185,7 @@ function PushRow() {
       const result = await saveRadarPushSubscription(sub.toJSON());
       if (!result.ok) {
         await sub.unsubscribe().catch(() => false);
-        toast.error(result.message);
+        toast.failure({ error: result.message, ref: result.ref });
         return;
       }
       setState("on");
@@ -254,7 +254,7 @@ export function RadarSettingsSheet({ settings }: { settings: RadarSettingsView }
         const result = await run();
         if (!result.ok) {
           setState(before);
-          toast.error("error" in result ? result.error : result.message);
+          toast.failure({ error: "error" in result ? result.error : result.message, ref: result.ref });
           return;
         }
         if (result.message) toast.success(result.message);

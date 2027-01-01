@@ -23,6 +23,8 @@ const STATUS_LABEL: Record<SiteInviteRow["status"], string> = {
   expired: "Expired",
 };
 
+const LIST_FAILED = "Couldn’t load invitations from Clerk. Reload to try again.";
+
 /**
  * The invitations that let new people past stealth (the switch itself is in the shared Access
  * header). See `src/lib/site-access.ts` for what stealth does and `src/lib/site-invites.ts`
@@ -37,7 +39,7 @@ export default async function AdminAccessPage() {
   const [mode, invites] = await Promise.all([
     getSiteMode({ fresh: true }),
     listSiteInvites().catch((err: unknown) => {
-      reportError(err, { where: "admin.access.invites", level: "warning" });
+      reportError(err, { where: "admin.access.invites", level: "warning", words: LIST_FAILED, seen: true });
       return null;
     }),
   ]);
@@ -60,7 +62,7 @@ export default async function AdminAccessPage() {
 
         <AdminPanel title="Invitations">
           {invites === null ? (
-            <EmptyState>Couldn’t load invitations from Clerk. Reload to try again.</EmptyState>
+            <EmptyState>{LIST_FAILED}</EmptyState>
           ) : invites.length === 0 ? (
             <EmptyState>{clerkOn ? "No invitations yet." : "No Clerk keys on this server."}</EmptyState>
           ) : (

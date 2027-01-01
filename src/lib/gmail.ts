@@ -14,7 +14,7 @@ import {
 
 export { hasGmailReadScope } from "@/lib/google-scopes";
 import { googleFetchWithRetry as gmailFetchWithRetry } from "@/lib/google-fetch";
-import { readUpstream } from "@/lib/http/parse-response";
+import { readUpstream, refusal } from "@/lib/http/parse-response";
 import {
   gmailMessageListSchema,
   gmailMessageSchema,
@@ -202,7 +202,7 @@ export async function exchangeCodeForTokens(code: string): Promise<TokenResponse
 
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`Token exchange failed: ${text.slice(0, 200)}`);
+    throw new Error(`Token exchange failed: ${refusal(res.status, text)}`);
   }
   return res.json();
 }
@@ -231,9 +231,9 @@ async function refreshAccessToken(refreshToken: string): Promise<TokenResponse> 
     // A dead grant means reconnect; anything else is transient and must NOT mark the
     // connection, or a provider outage would flag every account at once.
     if (isRefreshRejection(res.status, text)) {
-      throw new ReauthRequiredError(`Token refresh rejected: ${text.slice(0, 200)}`);
+      throw new ReauthRequiredError(`Token refresh rejected: ${refusal(res.status, text)}`);
     }
-    throw new Error(`Token refresh failed: ${text.slice(0, 200)}`);
+    throw new Error(`Token refresh failed: ${refusal(res.status, text)}`);
   }
   return res.json();
 }
@@ -476,7 +476,7 @@ export async function getValidAccessToken(
   } catch (err) {
     if (err instanceof ReauthRequiredError) {
       await markNeedsReauth(userId);
-      throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED);
+      throw new ReauthRequiredError(GMAIL_SESSION_EXPIRED, { cause: err });
     }
     throw err;
   }
@@ -536,7 +536,7 @@ export async function fetchGooglePeopleContacts(
     });
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Google Contacts fetch failed: ${text.slice(0, 200)}`);
+      throw new Error(`Google Contacts fetch failed: ${refusal(res.status, text)}`);
     }
     const data = await readUpstream(res, googlePeoplePageSchema, "Google People connections");
 
@@ -738,7 +738,7 @@ export async function listGmailMessagePage(
     timeoutMs: 30_000,
   });
   if (!res.ok) {
-    throw new Error(`Gmail list failed: ${(await res.text()).slice(0, 200)}`);
+    throw new Error(`Gmail list failed: ${refusal(res.status, await res.text())}`);
   }
   const data = await readUpstream(res, gmailMessageListSchema, "Gmail message list");
   return {
@@ -1053,7 +1053,7 @@ async function batchGetJson(
   });
   if (res.status === 401) throw new ReauthRequiredError("Gmail session expired — reconnect");
   if (!res.ok) {
-    throw new Error(`Gmail batch failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    throw new Error(`Gmail batch failed: ${refusal(res.status, await res.text())}`);
   }
 
   const responseBoundary = res.headers

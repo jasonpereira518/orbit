@@ -298,7 +298,8 @@ export function MessyNotesCapture({
       if (!plans.length) return;
       const oversized = oversizedUploads(plans, CAPTURE_MAX_UPLOAD_BYTES);
       if (oversized.length) {
-        toast.error(`${oversized[0].label} is over ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} — remove it and try again`);
+        const why = `is over ${formatUploadSize(CAPTURE_MAX_UPLOAD_BYTES)} — remove it and try again`;
+        toast.error(`${oversized[0].label} ${why}`, { record: `That note ${why}` });
         return;
       }
       fanout.start(plans, (id) => byId.get(id));

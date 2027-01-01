@@ -14,6 +14,7 @@ import { driveReadinessReason } from "@/lib/drive-picker-token";
 import type { PickedDriveFile } from "@/lib/imports/drive-triage";
 import { drivePicksInputSchema } from "@/lib/imports/drive-input";
 import { parseInput } from "@/lib/action";
+import { actionFailure } from "@/lib/action-failure";
 import { isDemoWorkspace } from "@/lib/demo-workspace";
 import { recordDemoDriveImport } from "@/lib/demo-workspace-actions";
 
@@ -27,10 +28,18 @@ import { recordDemoDriveImport } from "@/lib/demo-workspace-actions";
  * browser knows, before it opens anything, whether to send the person through Google's
  * consent first. Returned as data, never thrown: a thrown message is replaced by a digest in
  * production.
+ *
+ * `pressed` is the button itself. The check also runs when the pointer only passes over it, and
+ * nobody reads what comes of that, so it saves nothing.
  */
-export async function checkDriveReadiness(): Promise<
+export async function checkDriveReadiness(pressed = false): Promise<
   | { ok: true }
-  | { ok: false; reason: "needs_consent" | "not_connected" | "needs_reconnect" | "error"; error?: string }
+  | {
+      ok: false;
+      reason: "needs_consent" | "not_connected" | "needs_reconnect" | "error";
+      error?: string;
+      ref?: string | null;
+    }
 > {
   const userId = await requireSyncUser();
   if (await isDemoWorkspace(userId)) return { ok: true };
@@ -50,7 +59,9 @@ export async function checkDriveReadiness(): Promise<
     // consent) even though the row still read `active` a moment ago — same fix as a lapsed
     // row: send the person to reconnect rather than a transient-sounding "try again".
     if (err instanceof ReauthRequiredError) return { ok: false, reason: "needs_reconnect" };
-    return { ok: false, reason: "error", error: friendlyError(err, "Couldn’t reach Google — try again in a moment") };
+    const words = "Couldn’t reach Google — try again in a moment";
+    if (pressed === true) return { ok: false, reason: "error", ...(await actionFailure(err, words, "drive.readiness")) };
+    return { ok: false, reason: "error", error: friendlyError(err, words) };
   }
 }
 

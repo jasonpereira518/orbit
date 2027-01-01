@@ -153,7 +153,7 @@ export function ContactOpportunitiesSection({
             dueDateIso: draft.dueDateIso || null,
           });
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         return;
       }
       toast.success(draft.id ? "Opportunity updated" : "Opportunity added");
@@ -165,7 +165,7 @@ export function ContactOpportunitiesSection({
     start(async () => {
       const res = await setOpportunityStatus(row.id, status);
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         return;
       }
     });
@@ -180,7 +180,7 @@ export function ContactOpportunitiesSection({
     start(async () => {
       const res = await deleteOpportunity(row.id);
       if (!res.ok) {
-        toast.error(res.error);
+        toast.failure(res);
         return;
       }
       const deleted = res.opportunity;
@@ -190,7 +190,7 @@ export function ContactOpportunitiesSection({
           onClick: () => {
             void restoreOpportunity(deleted).then((restored) => {
               if (restored.ok) return;
-              toast.error(restored.error);
+              toast.failure(restored);
               router.refresh();
             });
           },
