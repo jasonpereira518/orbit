@@ -1,5 +1,6 @@
 import { AdminPanel } from "@/components/admin/primitives";
 import { SurfaceToggles } from "@/components/admin/surface-toggles";
+import { requireAdminPage } from "@/lib/admin";
 import { getHiddenSurfaceKeys } from "@/lib/surface-visibility";
 import { surfacesOfKind } from "@/lib/surfaces";
 import { ProductHeader } from "../product-header";
@@ -8,6 +9,7 @@ export const metadata = { title: "Admin · Product · Dashboard" };
 
 /** Dashboard cards, widgets and features: everything smaller than a page that can be hidden. */
 export default async function AdminProductDashboardPage() {
+  await requireAdminPage();
   const hidden = [...(await getHiddenSurfaceKeys())];
 
   return (

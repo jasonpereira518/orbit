@@ -3,6 +3,7 @@ import { getDb } from "@/db";
 import { userSettings } from "@/db/schema";
 import { AdminPanel } from "@/components/admin/primitives";
 import { PlanFeatureRules, PlanLimitRules } from "@/components/admin/plan-rules-panel";
+import { requireAdminPage } from "@/lib/admin";
 import { resolvePlan } from "@/lib/entitlements";
 import { PLANS, PLAN_CONFIG, type Plan } from "@/lib/plans/plan-config";
 import { getEffectivePlanConfig, getPlanRules } from "@/lib/plans/plan-rules";
@@ -40,6 +41,7 @@ async function payingAccountsByPlan(): Promise<Record<Plan, number>> {
  * overrides of the code table (`PLAN_CONFIG`), so "Default" means the code's own answer.
  */
 export default async function AdminProductPlansPage() {
+  await requireAdminPage();
   const [config, rules, paying] = await Promise.all([
     getEffectivePlanConfig(),
     getPlanRules(),

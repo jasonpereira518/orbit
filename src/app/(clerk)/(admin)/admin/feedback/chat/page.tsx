@@ -11,6 +11,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/primitives";
+import { requireAdminPage } from "@/lib/admin";
 import {
   CHAT_FEEDBACK_PAGE_SIZE,
   getChatFeedbackSummary,
@@ -33,6 +34,7 @@ export default async function AdminChatRatingsPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const requestedPage = Number.parseInt(params.page ?? "1", 10);
 

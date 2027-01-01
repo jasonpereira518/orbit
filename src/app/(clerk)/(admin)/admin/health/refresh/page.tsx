@@ -5,6 +5,7 @@ import { RelativeTime } from "@/components/admin/relative-time";
 import { RefreshJobCard } from "@/components/admin/refresh-job-card";
 import { getDb } from "@/db";
 import { adminAuditLog } from "@/db/schema";
+import { requireAdminPage } from "@/lib/admin";
 import { getCronHealth } from "@/lib/admin-system";
 import { REFRESH_JOBS } from "@/lib/admin-refresh-jobs";
 import { OpsShell } from "../_ops/ops-shell";
@@ -33,6 +34,7 @@ async function recentRefreshes() {
  * The jobs and their routes live in `src/lib/admin-refresh-jobs.ts`.
  */
 export default async function AdminOpsRefreshPage() {
+  await requireAdminPage();
   const [health, recent] = await Promise.all([
     Promise.all(
       REFRESH_JOBS.map(async (j) => (j.cronJob ? getCronHealth(j.cronJob).catch(() => null) : null))

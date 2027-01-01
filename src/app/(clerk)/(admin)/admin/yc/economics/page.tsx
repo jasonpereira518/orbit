@@ -4,6 +4,7 @@ import {
   EstimatedChurnForm,
   LogAcquisitionSpendForm,
 } from "@/components/admin/yc/economics-forms";
+import { requireAdminPage } from "@/lib/admin";
 import { loadUnitEconomics } from "@/lib/admin-yc-metrics";
 import { formatCents } from "@/lib/format-money";
 
@@ -20,6 +21,7 @@ const MONTH = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", t
  * back to the typed churn estimate and says so, in words, on the tile.
  */
 export default async function UnitEconomicsPage() {
+  await requireAdminPage();
   const e = await loadUnitEconomics();
   const { ltv } = e;
   const windowLabel = `${MONTH.format(e.cacWindow.since)} to now (${e.cacWindow.months} months, this one so far)`;

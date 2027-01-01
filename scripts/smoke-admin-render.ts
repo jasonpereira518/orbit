@@ -12,12 +12,13 @@
  * the roster's props are well-formed but not that `CopyId` copies or that `LiveDot` pulses.
  * Those were verified in the browser against the app shell.
  *
- * `AdminUsersPage` is callable here precisely because it does not gate itself — the gate
- * lives in `(admin)/layout.tsx`. `scripts/smoke-admin-gate.ts` owns that half.
+ * The page asks for an admin itself, so it is called as one (`asAdmin`). Who counts as an admin
+ * is `scripts/smoke-admin-gate.ts`, and that every page asks is `src/lib/admin-pages.test.ts`.
  *
  * Run: npx tsx scripts/smoke-admin-render.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -105,9 +106,9 @@ async function main() {
     "../src/app/(clerk)/(admin)/admin/users/page"
   );
 
-  const tree = await AdminUsersPage({
+  const tree = await asAdmin(() => AdminUsersPage({
     searchParams: Promise.resolve({ q: PREFIX }),
-  });
+  }));
   const text = textOf(tree).join(" | ");
 
   // The presence dots are painted client-side, so what the server owes them is the
@@ -144,9 +145,9 @@ async function main() {
 
   /* ------------------------------------------- filters the new columns introduced */
 
-  const liveOnly = await AdminUsersPage({
+  const liveOnly = await asAdmin(() => AdminUsersPage({
     searchParams: Promise.resolve({ q: PREFIX, state: "live" }),
-  });
+  }));
   const liveText = textOf(liveOnly).join(" | ");
   check("the 'active now' filter keeps the live account", liveText.includes("Rosalind"));
   check(
@@ -157,9 +158,9 @@ async function main() {
 
   // Sorting by Account must not throw on rows where the name is null — the SQL coalesces
   // through name → email → id, and a null in the middle arm is the case that breaks it.
-  const sorted = await AdminUsersPage({
+  const sorted = await asAdmin(() => AdminUsersPage({
     searchParams: Promise.resolve({ q: PREFIX, sort: "email", dir: "asc" }),
-  });
+  }));
   check("sorting by Account survives null names and emails", sorted != null);
 
   await cleanup();

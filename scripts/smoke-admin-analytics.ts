@@ -10,6 +10,7 @@
  * Run: npx tsx scripts/smoke-admin-analytics.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -120,7 +121,8 @@ for (const route of routes) {
 
 // --- 1b. Every /admin page sits under the admin gate ---------------------------------
 //
-// The gate is `requireAdminPage()` in the admin group's layout, not in each page. When #158
+// This is the admin group's layout, which asks with `requireAdminPage()`. Each page asks for
+// itself too, which src/lib/admin-pages.test.ts checks. When #158
 // moved every route group ((admin) -> (clerk)/(admin)), git carried existing admin pages
 // along but left this branch's NEW pages in the old folder — which no longer had a layout.
 // They still served /admin/analytics, to any signed-in user, emails and all, and nothing
@@ -1042,8 +1044,7 @@ async function main() {
   // limits, as scripts/smoke-admin-render.ts: client components appear as elements rather
   // than DOM, so this catches a throwing loader or a bad prop shape, not a broken hover.
   //
-  // Both pages are callable here precisely because neither gates itself — the gate lives in
-  // (admin)/layout.tsx, and smoke-admin-gate.ts owns that half.
+  // Both pages ask for an admin themselves, so they are called as one (`asAdmin`).
 
   console.log("\npage render");
 
@@ -1092,7 +1093,7 @@ async function main() {
     { ...base, id: randomUUID(), visitorHash: visitorA, sessionId: s1, route: "/dashboard", createdAt: ago(6), userId: "render_acct" },
   ]);
 
-  const traffic = await TrafficPage({ searchParams: Promise.resolve({}) });
+  const traffic = await asAdmin(() => TrafficPage({ searchParams: Promise.resolve({}) }));
   const trafficText = textOf(traffic).join(" | ");
   check("the traffic page renders without throwing", traffic != null);
   check("it labels the count as visitor-days, never as people", trafficText.includes("Visitor-days"), trafficText.slice(0, 400));
@@ -1107,12 +1108,12 @@ async function main() {
   check("it lists a referrer", trafficText.includes("news.ycombinator.com"));
 
 
-  const ranged = await TrafficPage({ searchParams: Promise.resolve({ range: "7d" }) });
+  const ranged = await asAdmin(() => TrafficPage({ searchParams: Promise.resolve({ range: "7d" }) }));
   check("an explicit range renders", ranged != null);
-  const bogus = await TrafficPage({ searchParams: Promise.resolve({ range: "../../etc" }) });
+  const bogus = await asAdmin(() => TrafficPage({ searchParams: Promise.resolve({ range: "../../etc" }) }));
   check("an unrecognised range falls back rather than reaching SQL", bogus != null);
 
-  const funnelPage = await FunnelPage({ searchParams: Promise.resolve({}) });
+  const funnelPage = await asAdmin(() => FunnelPage({ searchParams: Promise.resolve({}) }));
   const funnelText = textOf(funnelPage).join(" | ");
   check("the funnel page renders without throwing", funnelPage != null);
   check("it names every stage", funnelText.includes("Visitor-days") && funnelText.includes("Paid"));
@@ -1124,7 +1125,7 @@ async function main() {
   );
   check("it explains the Lifetime caveat", funnelText.includes("Lifetime included, net of"));
 
-  const engagementPage = await EngagementPage({ searchParams: Promise.resolve({}) });
+  const engagementPage = await asAdmin(() => EngagementPage({ searchParams: Promise.resolve({}) }));
   const engagementText = textOf(engagementPage).join(" | ");
   check("the engagement page renders without throwing", engagementPage != null);
   check(
@@ -1151,7 +1152,7 @@ async function main() {
   // With the salt removed the page must say so, rather than showing an empty table that
   // looks identical to "nobody visited".
   delete process.env.ANALYTICS_SALT;
-  const offPage = await TrafficPage({ searchParams: Promise.resolve({}) });
+  const offPage = await asAdmin(() => TrafficPage({ searchParams: Promise.resolve({}) }));
   const offText = textOf(offPage).join(" | ");
   check(
     "with no salt the page says tracking is off, not that traffic is zero",

@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/primitives";
 import { GrowthTabs } from "@/components/admin/admin-tabs";
 import { FunnelParkingPanel } from "@/components/admin/product-health-panels";
+import { requireAdminPage } from "@/lib/admin";
 import { describeActivation } from "@/lib/activity";
 import { activationTrend, firstSignupAt } from "@/lib/admin-trends";
 import { formatRate } from "@/lib/format-rate";
@@ -47,6 +48,7 @@ export default async function AdminActivationPage({
 }: {
   searchParams: Promise<{ range?: string; grain?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const now = new Date();
   const first = await firstSignupAt().catch(() => null);

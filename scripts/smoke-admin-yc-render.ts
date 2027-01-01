@@ -13,6 +13,7 @@
  * Run: npx tsx scripts/smoke-admin-yc-render.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { eq, like } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -167,7 +168,7 @@ async function main() {
   const { default: RunwayPage } = await import("../src/app/(clerk)/(admin)/admin/yc/runway/page");
   const { default: RevenuePage } = await import("../src/app/(clerk)/(admin)/admin/yc/revenue/page");
 
-  const funding = textOf(await FundingPage());
+  const funding = textOf(await asAdmin(() => FundingPage()));
   check("Funding renders the banked total", funding.includes("$235,000"), funding.slice(0, 40).join("|"));
   check("Funding renders total capital in", funding.includes("$245,000"));
   check("Funding shows the derivation, not just the headline", funding.includes("= In the bank"));
@@ -175,7 +176,7 @@ async function main() {
   check("Funding reconciles against cash on hand", funding.includes("Reconciliation"));
 
   // Runway with no cash snapshot at all: the page must render rather than divide by null.
-  const runwayEmpty = textOf(await RunwayPage());
+  const runwayEmpty = textOf(await asAdmin(() => RunwayPage()));
   check("Runway renders with no cash snapshot", runwayEmpty.includes("Runway"));
   check(
     "...and says infrastructure was never entered rather than showing $0",
@@ -187,11 +188,11 @@ async function main() {
     .insert(cashSnapshots)
     .values({ balanceUsd: 120_000, asOf: now })
     .returning();
-  const runway = textOf(await RunwayPage());
+  const runway = textOf(await asAdmin(() => RunwayPage()));
   check("Runway picks up the cash snapshot", runway.includes("$120,000"));
   check("Runway breaks burn into its parts", runway.includes("= Monthly burn"));
 
-  const revenue = textOf(await RevenuePage());
+  const revenue = textOf(await asAdmin(() => RevenuePage()));
   check("Revenue renders the movement waterfall", revenue.includes("MRR movement (30d)"));
   check(
     "...and says so when there is no ledger yet, instead of showing a confident zero",

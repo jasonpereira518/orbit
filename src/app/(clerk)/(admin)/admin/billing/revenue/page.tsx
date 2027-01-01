@@ -13,6 +13,7 @@ import {
 } from "@/components/admin/primitives";
 import { MoneyTabs } from "@/components/admin/admin-tabs";
 import { RankedBars } from "@/components/admin/charts";
+import { requireAdminPage } from "@/lib/admin";
 import { formatCents } from "@/lib/format-money";
 import { FREE_CONTACT_LIMIT } from "@/lib/plan-limits";
 import { annualMonthlyEquivalentCents, PLAN_CONFIG } from "@/lib/plans/plan-config";
@@ -78,6 +79,7 @@ const GATE_LABELS: Record<string, string> = {
  * happened" where an autoscaled shape would read as a dramatic month.
  */
 export default async function MoneyRevenuePage() {
+  await requireAdminPage();
   const [movements, lifetime, lifetimeHolders, comps, comped, demand] = await Promise.all([
     mrrMovementSeries("month", 6),
     lifetimeSales(),

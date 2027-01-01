@@ -9,6 +9,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/primitives";
+import { requireAdminPage } from "@/lib/admin";
 import { cacFor, cacWindow } from "@/lib/admin-yc-metrics";
 import { USAGE_EVENT_RETENTION_DAYS } from "@/lib/admin-health";
 import { MIN_RATE_DENOMINATOR } from "@/lib/format-rate";
@@ -54,6 +55,7 @@ const planLabel = (plan: EconomicsPlan) => (plan === "comped" ? "Comped" : PLAN_
  * — while the tiles, the chart and unit economics count only Orbit's.
  */
 export default async function MoneyCostsPage() {
+  await requireAdminPage();
   const now = new Date();
   const since = new Date(now.getTime() - 30 * 86_400_000);
   // THE CAC window, shared with /admin/yc/economics: month-aligned, because acquisition spend

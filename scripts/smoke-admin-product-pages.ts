@@ -7,6 +7,7 @@
  * Run: npx tsx scripts/smoke-admin-product-pages.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 import { run } from "./smoke/_env";
 import { sql } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -56,7 +57,7 @@ async function render(page: () => Promise<unknown>): Promise<string> {
   const original = console.error;
   console.error = () => {};
   try {
-    return textOf(await page()).join(" ");
+    return textOf(await asAdmin(page)).join(" ");
   } finally {
     console.error = original;
   }

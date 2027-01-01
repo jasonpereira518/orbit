@@ -9,6 +9,7 @@
  * Run: npx tsx scripts/smoke-broadcasts.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 
 import { eq, like } from "drizzle-orm";
 import { getDb } from "../src/db";
@@ -160,7 +161,7 @@ async function main() {
 
   // --- page renders
   const { default: Page } = await import("../src/app/(clerk)/(admin)/admin/access/broadcasts/page");
-  const tree = await Page();
+  const tree = await asAdmin(() => Page());
   check("the broadcasts page renders", tree != null);
 
   await cleanup();

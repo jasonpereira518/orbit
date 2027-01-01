@@ -13,6 +13,7 @@
  * Run: npx tsx scripts/smoke-radar-metrics.ts
  */
 import "./smoke/_env";
+import { asAdmin } from "./smoke/session";
 import { run } from "./smoke/_env";
 
 import { eq } from "drizzle-orm";
@@ -213,9 +214,9 @@ async function main() {
   console.log("\nthe admin page");
   {
     const { default: AdminRadarPage } = await import("../src/app/(clerk)/(admin)/admin/growth/radar/page");
-    const page = await AdminRadarPage({ searchParams: Promise.resolve({ window: "7" }) });
+    const page = await asAdmin(() => AdminRadarPage({ searchParams: Promise.resolve({ window: "7" }) }));
     check("renders without throwing", page != null);
-    const bogus = await AdminRadarPage({ searchParams: Promise.resolve({ window: "9999" }) });
+    const bogus = await asAdmin(() => AdminRadarPage({ searchParams: Promise.resolve({ window: "9999" }) }));
     check("and falls back to the default window on a bad parameter", bogus != null);
   }
 

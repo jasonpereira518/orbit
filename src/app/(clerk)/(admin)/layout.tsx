@@ -15,7 +15,8 @@ import "./admin-console.css";
  * confirm the route exists, and there is no access-request flow to justify saying so.
  *
  * This gate is necessary but NOT sufficient — layouts do not re-run for Server Action
- * POSTs, so every action in `src/actions/admin.ts` re-asserts it independently.
+ * POSTs, so every action in `src/actions/admin.ts` re-asserts it independently. So does every
+ * page below, before it reads anything: `src/lib/admin-pages.test.ts` fails for one that doesn't.
  */
 export const dynamic = "force-dynamic";
 

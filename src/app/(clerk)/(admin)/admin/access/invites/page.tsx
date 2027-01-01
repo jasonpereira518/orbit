@@ -1,3 +1,4 @@
+import { requireAdminPage } from "@/lib/admin";
 import { reportError } from "@/lib/report-error";
 import {
   AdminPanel,
@@ -33,6 +34,7 @@ const STATUS_LABEL: Record<SiteInviteRow["status"], string> = {
  * says so, never 500s the switch above it.
  */
 export default async function AdminAccessPage() {
+  await requireAdminPage();
   const clerkOn = isClerkConfigured();
   const [mode, invites] = await Promise.all([
     getSiteMode({ fresh: true }),

@@ -9,6 +9,7 @@ import {
   Th,
 } from "@/components/admin/primitives";
 import { LogExpenseForm, UpdateCashForm } from "@/components/admin/yc/runway-forms";
+import { requireAdminPage } from "@/lib/admin";
 import { loadRunwayMetrics } from "@/lib/admin-yc-metrics";
 
 export const metadata = { title: "Admin · Runway" };
@@ -17,6 +18,7 @@ const usd = (value: number) => `$${Math.round(value).toLocaleString()}`;
 const MONTH = new Intl.DateTimeFormat("en", { month: "short", year: "numeric", timeZone: "UTC" });
 
 export default async function RunwayPage() {
+  await requireAdminPage();
   const {
     cashBalanceUsd,
     monthlyBurnUsd,

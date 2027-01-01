@@ -20,6 +20,7 @@ import {
   RepaymentForm,
   RoundStatusButton,
 } from "@/components/admin/yc/fundraising-forms";
+import { requireAdminPage } from "@/lib/admin";
 import { loadFundingTotals } from "@/lib/admin-yc-metrics";
 
 export const metadata = { title: "Admin · Funding" };
@@ -52,6 +53,7 @@ const KIND_LABELS: Record<string, string> = {
 };
 
 export default async function FundingPage() {
+  await requireAdminPage();
   const { totals, rounds, nonDilutive, cash } = await loadFundingTotals();
 
   const hasDebt = totals.debtOutstandingUsd > 0;

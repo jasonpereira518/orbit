@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/primitives";
 import { GrowthTabs } from "@/components/admin/admin-tabs";
 import { InternalBrowserToggle } from "@/components/admin/internal-browser-toggle";
+import { requireAdminPage } from "@/lib/admin";
 import {
   ENGAGED_SECONDS,
   MIN_RATE_DENOMINATOR,
@@ -72,6 +73,7 @@ export default async function AdminAcquisitionPage({
 }: {
   searchParams: Promise<{ range?: string }>;
 }) {
+  await requireAdminPage();
   const params = await searchParams;
   const range: Range = RANGES.includes(params.range as Range)
     ? (params.range as Range)
