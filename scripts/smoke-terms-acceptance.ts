@@ -46,9 +46,10 @@ run(async () => {
   check("a second write-once record is refused", !(await recordTermsAcceptance(USER, { acceptedAt: later, version: "later" }, { onlyIfUnset: true })));
   let row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
   check("…and the first acceptance stands", row?.termsAcceptedAt?.getTime() === first.getTime() && row?.termsVersion === TERMS_VERSION);
-  await recordTermsAcceptance(USER, { acceptedAt: later, version: "2027-01-01" });
+  const newer = `${TERMS_VERSION}+1`;
+  await recordTermsAcceptance(USER, { acceptedAt: later, version: newer });
   row = await db.query.userSettings.findFirst({ where: eq(userSettings.userId, USER) });
-  check("an explicit acceptance of a new version overwrites", row?.termsVersion === "2027-01-01" && row?.termsAcceptedAt?.getTime() === later.getTime());
+  check("an explicit acceptance of a new version overwrites", row?.termsVersion === newer && row?.termsAcceptedAt?.getTime() === later.getTime());
 
   await db.delete(userSettings).where(eq(userSettings.userId, USER));
   console.log("\nThe in-app notice for accounts that never accepted the current Terms");

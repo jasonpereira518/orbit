@@ -896,10 +896,12 @@ export default function PrivacyPage() {
           </p>
           <p>
             Records of AI calls (which operation ran, on which model, whether it worked, never what
-            you sent or got back) are deleted after 180 days, and error records after 30. Product
-            events, described under cookies and analytics, are deleted after 400 days and with your
-            account, as are the records of limits you hit. Logs of scheduled jobs and incoming
-            webhooks are deleted after 90 days, and the recipient address in an email-delivery log
+            you sent or got back) are deleted after 180 days, and error records after 30. The
+            record of an error you saw holds its message, the page you were on, the technical cause,
+            when and how often it happened, and your account, never your notes. Product events,
+            described under cookies and analytics, are deleted after 400 days and with your account,
+            as are the records of limits you hit. Logs of scheduled jobs and incoming webhooks are
+            deleted after 90 days, and the recipient address in an email-delivery log
             after 30. If you joined the waitlist before creating an account, your email address and
             name leave that entry 30 days after you accept your invite, and at once if you delete
             your account.
@@ -954,6 +956,10 @@ export default function PrivacyPage() {
               location, notes, AI summary, key facts, and the notes on its recent interactions.
             </li>
             <li>
+              <strong>Error records</strong>, as <a href="#retention">described above</a>, with the
+              account they happened to.
+            </li>
+            <li>
               <strong>Never:</strong> API keys, account tokens, webhook secrets or the calendar feed
               link; chat messages; conversations imported from WhatsApp or iMessage (the console
               shows that one was logged, never what it said); the original text of your captures;
@@ -961,9 +967,9 @@ export default function PrivacyPage() {
               display them even by mistake.
             </li>
             <li>
-              <strong>Feedback you send</strong> through the in-app feedback button, including any
-              screenshot you attach, is read by the operator. Its text, the area of Orbit it is
-              about and the page you were on are also read by an AI model on Orbit&rsquo;s own
+              <strong>Feedback you send</strong> through the in-app feedback button or Tell Jason,
+              including any screenshot you attach, is read by the operator. Its text, the area of
+              Orbit it is about and the page you were on are also read by an AI model on Orbit&rsquo;s own
               account with Google Gemini, OpenAI or Anthropic, which writes a one-line summary,
               sorts it by kind and urgency, and notes when it repeats an earlier report. This
               never uses your AI credits or your own key, and screenshots are not sent.

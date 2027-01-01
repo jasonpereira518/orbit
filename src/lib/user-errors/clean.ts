@@ -1,6 +1,6 @@
 /**
  * What an error may say once it is saved for Jason to read. The privacy page promises that no
- * note, name or address is saved with it.
+ * note is saved with it, and names and addresses are kept out as well.
  *
  * Two layers keep that. This one hides what can be recognised: a failed statement's values,
  * anything in quotes, addresses, numbers that could be a phone's, keys. It can't tell a name in

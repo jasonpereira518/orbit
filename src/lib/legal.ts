@@ -110,8 +110,10 @@ import { GOOGLE_SCOPES } from "@/lib/google-scopes";
 // 2026-12-21 (free automatic photo lookups): Libravatar (one-way SHA-256 email hash),
 // Bluesky, Mastodon, GitHub profile URLs, personal website JSON-LD Person metadata, and
 // Unavatar X handle fallback. Social/website and extension photos stay strictly per-account.
-export const TERMS_VERSION = "2026-12-21";
-export const LEGAL_LAST_UPDATED = "December 21, 2026";
+// 2027-01-01: what the record of an error you saw holds, that the operator sees those records with
+// the account they happened to, and Tell Jason beside the feedback button.
+export const TERMS_VERSION = "2027-01-01";
+export const LEGAL_LAST_UPDATED = "January 1, 2027";
 
 /**
  * Clerk's `legal_accepted_at` from a user.created payload, as an acceptance to record.
