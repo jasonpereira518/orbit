@@ -29,10 +29,11 @@ import type { AnswerSegment, ChatBlocks } from "@/lib/chat-directives";
 import { companyBrandText } from "@/lib/company-brand";
 import { companyMarkSpec } from "@/lib/company-mark";
 import { formatDay, formatMonth, formatTime } from "@/lib/dates";
-import { friendlyError } from "@/lib/errors";
+import { UserFacingError, friendlyError } from "@/lib/errors";
 import { TEXT_LIMITS } from "@/lib/input/text";
 import { daysBetweenYmd, dueDayOf, dueLabelFor } from "@/lib/reminder-due-bucket";
-import { endReminderSaves, toast } from "@/lib/toast";
+import { endReminderSaves, runEdit, toast } from "@/lib/toast";
+import { useNewSave } from "@/lib/use-new-save";
 import { cn } from "@/lib/utils";
 
 /**
@@ -191,6 +192,8 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<"note" | "undo" | null>(null);
   const [logged, setLogged] = useState<{ ids: string[]; count: number } | null>(null);
+  const written = { meetingId: m.id, text: note.trim() };
+  const newNotes = useNewSave(written);
 
   const soon = soonText(m, now);
   const guests = guestsText(m);
@@ -208,20 +211,24 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
 
   async function saveNote(e: FormEvent) {
     e.preventDefault();
-    const text = note.trim();
-    if (!text || busy) return;
+    if (!written.text || busy) return;
     setBusy("note");
-    try {
-      const { interactionIds } = await logChatMeetingNotes(m.id, text);
-      if (!interactionIds.length) throw new Error("No guests to log notes for");
-      setLogged({ ids: interactionIds, count: interactionIds.length });
-      setNote("");
-      setNoteOpen(false);
-    } catch (err) {
-      toast.error(friendlyError(err, "Couldn’t save those notes — try again?"));
-    } finally {
-      setBusy(null);
-    }
+    const failure = "Couldn’t save those notes — try again?";
+    const { card, saveKey, saved } = newNotes.start(written);
+    await runEdit({
+      key: card,
+      failure,
+      save: async () => {
+        const { interactionIds } = await logChatMeetingNotes(written.meetingId, written.text, saveKey);
+        // No guest is a contact any more. That is the server's answer, which it would only give again.
+        if (!interactionIds.length) throw new UserFacingError(failure);
+        setLogged({ ids: interactionIds, count: interactionIds.length });
+        if (!saved()) return;
+        setNote("");
+        setNoteOpen(false);
+      },
+    });
+    setBusy(null);
   }
 
   async function undo() {
@@ -269,7 +276,8 @@ function MeetingRow({ meeting: m, now }: { meeting: ChatMeetingCard; now: number
             <PrepBrief prep={prep.prep} eventId={m.id} className="mt-3 pt-3 text-sm" />
           )}
           {prep.kind === "error" && <p className="mt-3 text-sm text-destructive">{prep.message}</p>}
-          {noteOpen && canLog && (
+          {/* Open after they were logged too, while it holds something written since. */}
+          {noteOpen && over && (
             <form onSubmit={saveNote} className="mt-3 space-y-2">
               <Textarea
                 autoFocus

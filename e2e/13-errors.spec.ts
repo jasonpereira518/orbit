@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { createContact, ensureOnboarded } from "./helpers";
+import { createContact, ensureOnboarded, untilHydrated } from "./helpers";
 
 // A save that fails says so on a quiet card, with one thing to do about it: Try again, and
 // Tell Jason once trying again hasn't worked. The save is failed here, at the browser's edge.
@@ -25,6 +25,23 @@ async function failCadenceSaves(page: Page, days: number, times: number): Promis
     await route.fallback();
   });
   return () => failed;
+}
+
+/**
+ * Loses the answer to the first save whose arguments `isIt` knows: a 500 comes back, whatever
+ * became of it. Saved by then when it `landed`, as when a server dies on its way back.
+ */
+async function loseAnswer(page: Page, isIt: (body: string) => boolean, { landed = true } = {}): Promise<() => number> {
+  let asked = 0;
+  await page.route("**/*", async (route) => {
+    const request = route.request();
+    if (!request.headers()["next-action"] || !isIt(request.postData() ?? "")) return route.fallback();
+    asked += 1;
+    if (asked > 1) return route.fallback();
+    if (landed) expect((await route.fetch()).ok()).toBe(true);
+    await route.fulfill({ status: 500, contentType: "text/plain", body: CRASH });
+  });
+  return () => asked;
 }
 
 /** The pop-ups on screen. */
@@ -152,4 +169,109 @@ test("only an admin gets Details, and it leaves the row above it alone", async (
   expect(await rowOf(card)).toEqual(row);
   expect(lookups).toHaveLength(0);
   for (const text of await cards(page).allInnerTexts()) expect(text).not.toContain("a1b2c3d4");
+});
+
+/** The New reminder form, open on /reminders with a title in it. */
+async function writeReminder(page: Page, title: string) {
+  await page.goto("/reminders");
+  const form = page.getByLabel("Title");
+  await untilHydrated(
+    async () => {
+      if (!(await form.isVisible())) await page.getByRole("button", { name: "New reminder", exact: true }).click({ timeout: 5_000 });
+    },
+    () => expect(form).toBeVisible({ timeout: 5_000 })
+  );
+  await form.fill(title);
+  return form;
+}
+
+/** How many reminders there are by this name, on a fresh page. */
+async function expectReminders(page: Page, title: string, count: number) {
+  await page.goto("/reminders?view=all");
+  await expect(page.getByRole("button", { name: "New reminder", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByText(title, { exact: true })).toHaveCount(count);
+}
+
+test("a new reminder whose answer is lost is set once by Try again", async ({ page }) => {
+  await ensureOnboarded(page);
+  const title = `Call Mae Brill ${Date.now()}`;
+  const asked = await loseAnswer(page, (body) => body.includes(title));
+  const form = await writeReminder(page, title);
+
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  const card = cards(page).filter({ hasText: "create that reminder" });
+  await expect(card.getByText("Couldn’t create that reminder", { exact: true })).toBeVisible();
+  await expectNoCodes(page);
+  await expect(form).toHaveValue(title);
+
+  await card.getByRole("button", { name: "Try again" }).click();
+  await expect(cards(page).getByText("Reminder set", { exact: true })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  expect(asked()).toBe(2);
+  await expectReminders(page, title, 1);
+});
+
+test("a note whose answer is lost is logged once by Try again", async ({ page }) => {
+  await ensureOnboarded(page);
+  const person = `Ida Marsh ${Date.now()}`;
+  await createContact(page, person);
+  // The notes are read first, and only the saving of them has their hash.
+  const asked = await loseAnswer(page, (body) => body.includes("Plays the viola") && body.includes("sourceHash"));
+  const sheet = page.getByRole("dialog");
+  await untilHydrated(
+    () => page.getByRole("button", { name: "Log interaction", exact: true }).first().click({ timeout: 5_000 }),
+    () => expect(sheet.getByRole("heading", { name: "Log interaction" })).toBeVisible({ timeout: 5_000 })
+  );
+  const notes = sheet.getByLabel("Notes");
+  await notes.fill(`Plays the viola. ${person} will send the recording.`);
+  await sheet.getByRole("button", { name: "Log interaction", exact: true }).click();
+
+  const card = cards(page).filter({ hasText: "log that" });
+  await expect(card.getByText("Couldn’t log that", { exact: true })).toBeVisible({ timeout: 60_000 });
+  await expectNoCodes(page);
+  await expect(notes).toHaveValue(/^Plays the viola/);
+
+  await card.getByRole("button", { name: "Try again" }).click();
+  await expect(cards(page).getByText(/^Logged/)).toBeVisible();
+  await expect(notes).toHaveCount(0);
+  expect(asked()).toBe(2);
+  await page.reload();
+  await expect(page.locator('li[id^="interaction-"]')).toHaveCount(1, { timeout: 90_000 });
+});
+
+test("changed words take the old card down, and both are saved", async ({ page }) => {
+  await ensureOnboarded(page);
+  const title = `Write to Otto Lind ${Date.now()}`;
+  await loseAnswer(page, (body) => body.includes(title));
+  const form = await writeReminder(page, title);
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  const card = cards(page).filter({ hasText: "create that reminder" });
+  await expect(card).toBeVisible();
+
+  await form.fill(`${title} about the boat`);
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  // Long before it would have gone by itself.
+  await expect(card).toHaveCount(0, { timeout: 2_000 });
+  await expect(cards(page).getByText("Reminder set", { exact: true })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  // The first had been saved, and the changed one is another reminder rather than lost in it.
+  await expectReminders(page, title, 1);
+  await expectReminders(page, `${title} about the boat`, 1);
+});
+
+test("a form closed while its card is up is still saved by Try again", async ({ page }) => {
+  await ensureOnboarded(page);
+  const title = `Ask Wren Hollis ${Date.now()}`;
+  await loseAnswer(page, (body) => body.includes(title), { landed: false });
+  const form = await writeReminder(page, title);
+  await page.getByRole("button", { name: "Add reminder" }).click();
+  const card = cards(page).filter({ hasText: "create that reminder" });
+  await expect(card).toBeVisible();
+
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(form).toHaveCount(0);
+  await card.getByRole("button", { name: "Try again" }).click();
+  await expect(cards(page).getByText("Reminder set", { exact: true })).toBeVisible();
+  await expectReminders(page, title, 1);
 });

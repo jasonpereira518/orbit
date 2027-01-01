@@ -51,6 +51,7 @@ import {
 } from "@/lib/command-palette";
 import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen, useFeedbackAvailable } from "@/lib/feedback-events";
 import { parseReminderPhrase } from "@/lib/reminder-phrase";
+import { createSaveKey } from "@/lib/save-key";
 import { runToastAction } from "@/lib/toast";
 import { TOAST_COPY } from "@/lib/toast-copy";
 import { COMPOSE_SURFACE_KEY } from "@/lib/surfaces";
@@ -136,6 +137,7 @@ export function CommandPaletteDialog({
   const [peopleTerm, setPeopleTerm] = useState("");
   const [searching, setSearching] = useState(false);
   const [lastQuery, setLastQuery] = useState(query);
+  const [reminderKeys] = useState(createSaveKey);
 
   // Back to the first row whenever the text changes — derived during render rather than
   // in an effect, so the highlight never paints one frame on a row that just moved.
@@ -304,8 +306,17 @@ export function CommandPaletteDialog({
           icon: <CommandIcon icon={BellPlus} />,
           run: () => {
             close();
+            const wanted = { title: reminder.title, dueDate: reminder.due ?? undefined };
+            const saveKey = reminderKeys.for(wanted);
             void runToastAction({
-              run: () => createReminder({ title: reminder.title, dueDate: reminder.due ?? undefined }),
+              // A card for each. The next one typed here is another reminder, not this one changed,
+              // and by then only the card still has this one's words.
+              key: `new:${saveKey}`,
+              run: async () => {
+                const row = await createReminder({ ...wanted, saveKey });
+                reminderKeys.done();
+                return row;
+              },
               success: `${TOAST_COPY.reminderSet}: \u201c${reminder.title}\u201d${dueText ? ` \u00b7 ${dueText}` : ""}`,
               failure: "Couldn’t set that reminder — try again?",
               refresh: () => router.refresh(),
@@ -512,6 +523,7 @@ export function CommandPaletteDialog({
         if (!next) {
           setQuery("");
           setActiveIndex(0);
+          reminderKeys.done();
         }
       }}
     >
@@ -527,7 +539,12 @@ export function CommandPaletteDialog({
             ref={inputRef}
             aria-label="Search Orbit"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              // The palette is never gone, so the same words can come back days later, for a reminder
+              // of their own.
+              reminderKeys.done();
+            }}
             onKeyDown={onKeyDown}
             placeholder={
               askMode ? "Find someone, go somewhere, or ask a question" : "Find someone or go somewhere"

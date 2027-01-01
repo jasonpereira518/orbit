@@ -4,7 +4,7 @@ import { tourAnchor } from "@/lib/tour/tour-anchors";
 import { useEffect, useRef, useState } from "react";
 import { useGuardedTransition } from "@/lib/single-flight";
 import { X } from "lucide-react";
-import { endReminderSaves, toast } from "@/lib/toast";
+import { endReminderSaves, runToastAction, toast } from "@/lib/toast";
 import { createReminder, updateReminder } from "@/actions/reminders";
 import type { ReminderActionKind } from "@/db/schema";
 import {
@@ -36,6 +36,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { friendlyError } from "@/lib/errors";
 import { TOAST_COPY } from "@/lib/toast-copy";
+import { useNewSave } from "@/lib/use-new-save";
 
 export type ReminderFormValues = {
   id?: string;
@@ -100,13 +101,37 @@ export function ReminderFormFields({
     "auto"
   );
 
+  const trimmed = title.trim();
+  const kind =
+    actionKind === "auto"
+      ? inferReminderActionKind({
+          title: trimmed,
+          description,
+          contactId: contact?.id ?? null,
+        })
+      : actionKind;
+  // What a new one is made from, which is also what its key stands for: nothing else may be sent.
+  const reminder = {
+    title: trimmed,
+    description: description.trim() || undefined,
+    dueDate: dueDate || undefined,
+    listId: selectedListId || undefined,
+    contactId: contact?.id || undefined,
+    actionKind: kind,
+  };
+  const newSave = useNewSave(reminder);
+  // The list itself is new each time the page is drawn, which a save causes, and filling the form
+  // again then would lose what has been written since.
+  const firstListId = lists[0]?.id;
+
   useEffect(() => {
     if (!open) return;
+    newSave.startOver();
     setTitle(initial?.title ?? "");
     setTitleError(null);
     setDescription(initial?.description?.trim() || "");
     setDueDate(dueToInput(initial?.dueDate));
-    setSelectedListId(initial?.listId || defaultListId || lists[0]?.id || "");
+    setSelectedListId(initial?.listId || defaultListId || firstListId || "");
     setContact(
       initial?.contactId
         ? { id: initial.contactId, name: initial.contactName?.trim() || "Linked contact" }
@@ -119,10 +144,9 @@ export function ReminderFormFields({
           : "task"
         : "auto"
     );
-  }, [open, initial, defaultListId, lists, mode]);
+  }, [open, initial, defaultListId, firstListId, mode, newSave]);
 
   function submit() {
-    const trimmed = title.trim();
     if (!trimmed) {
       // Inline and focused rather than a toast: the message sits on the field that needs it,
       // and a screen reader hears it there.
@@ -131,50 +155,37 @@ export function ReminderFormFields({
       return;
     }
     start(async () => {
+      if (mode === "create") {
+        const { card, saveKey, saved } = newSave.start(reminder);
+        const close = () => {
+          if (saved()) onClose();
+        };
+        const row = await runToastAction({
+          key: card,
+          run: () => createReminder({ ...reminder, saveKey }),
+          success: TOAST_COPY.reminderSet,
+          failure: "Couldn’t create that reminder — try again?",
+          afterRetry: close,
+        });
+        if (row) close();
+        return;
+      }
       try {
-        const kind =
-          actionKind === "auto"
-            ? inferReminderActionKind({
-                title: trimmed,
-                description,
-                contactId: contact?.id ?? null,
-              })
-            : actionKind;
-
-        if (mode === "edit") {
-          if (!initial?.id) throw new Error("Reminder not found");
-          endReminderSaves([initial.id]);
-          await updateReminder(initial.id, {
-            title: trimmed,
-            description: description.trim() || null,
-            dueDate: dueDate || null,
-            ...(lists.length > 0 ? { listId: selectedListId || null } : {}),
-            contactId: contact?.id ?? null,
-            actionKind: kind,
-          });
-          toast.success("Reminder updated");
-        } else {
-          await createReminder({
-            title: trimmed,
-            description: description.trim() || undefined,
-            dueDate: dueDate || undefined,
-            listId: selectedListId || undefined,
-            contactId: contact?.id || undefined,
-            actionKind: kind,
-          });
-          toast.success(TOAST_COPY.reminderSet);
-        }
+        if (!initial?.id) throw new Error("Reminder not found");
+        endReminderSaves([initial.id]);
+        await updateReminder(initial.id, {
+          title: trimmed,
+          description: description.trim() || null,
+          dueDate: dueDate || null,
+          ...(lists.length > 0 ? { listId: selectedListId || null } : {}),
+          contactId: contact?.id ?? null,
+          actionKind: kind,
+        });
+        toast.success("Reminder updated");
         // The action revalidated the page, so its own response carried the fresh render.
         onClose();
       } catch (err) {
-        toast.error(
-          friendlyError(
-            err,
-            mode === "edit"
-              ? "Couldn’t update that reminder — try again?"
-              : "Couldn’t create that reminder — try again?"
-          )
-        );
+        toast.error(friendlyError(err, "Couldn’t update that reminder — try again?"));
       }
     });
   }

@@ -13,6 +13,7 @@ import { formatDay, formatDayTime } from "@/lib/dates";
 import { timelineDayLabel } from "@/lib/timeline-date";
 import { useHydrated } from "@/lib/use-hydrated";
 import {
+  Bell,
   BookUser,
   Calendar as CalendarIcon,
   Contact,
@@ -55,7 +56,8 @@ import type {
 } from "@/lib/imports/import-people";
 import type { ImportStats } from "@/db/schema";
 import { friendlyError } from "@/lib/errors";
-import { toast } from "@/lib/toast";
+import { createSaveKey } from "@/lib/save-key";
+import { runEdit, toast } from "@/lib/toast";
 
 // Re-exported: `import-hub.tsx` has always imported this type from here, and the row shape is
 // now owned by the action that narrows it.
@@ -613,35 +615,39 @@ function WorthALook({
 }) {
   const [flags, setFlags] = useState(flaggedCommitments);
   const [busyFlag, setBusyFlag] = useState<string | null>(null);
+  // One for each flag. Never `done()`: a flag goes once its reminder is made, and the others still need theirs.
+  const [keys] = useState(createSaveKey);
 
   if (!flags.length) return null;
 
   async function remind(f: Flag) {
-    setBusyFlag(f.id);
-    try {
-      await createReminder({
-        contactId: f.contactId ?? undefined,
-        title: f.title,
-        description: f.sourceExcerpt,
-        dueDate: new Date().toISOString(),
-        actionKind: f.actionKind,
-      });
-    } catch (err) {
-      toast.error(friendlyError(err, "Couldn’t make that reminder — try again"));
-      setBusyFlag(null);
-      return;
-    }
-    // The reminder exists now. Clearing the flag is housekeeping: if that part doesn't land,
-    // the flag still goes from this view, and the toast says what actually happened.
-    setFlags((xs) => xs.filter((x) => x.id !== f.id));
-    try {
-      await dismissDriveFlag(importId, f.id);
-      toast.success("Reminder made for today");
-    } catch {
-      toast.success("Reminder made for today — this one may show up here again later");
-    } finally {
-      setBusyFlag(null);
-    }
+    const saveKey = keys.for(f.id);
+    const save = async () => {
+      setBusyFlag(f.id);
+      try {
+        await createReminder({
+          contactId: f.contactId ?? undefined,
+          title: f.title,
+          description: f.sourceExcerpt,
+          dueDate: new Date().toISOString(),
+          actionKind: f.actionKind,
+          saveKey,
+        });
+        // The reminder exists now. Clearing the flag is housekeeping: if that part doesn't land,
+        // the flag still goes from this view, and the toast says what actually happened.
+        setFlags((xs) => xs.filter((x) => x.id !== f.id));
+        const cleared = await dismissDriveFlag(importId, f.id).then(() => true, () => false);
+        toast.success(cleared ? "Reminder made for today" : "Reminder made for today — this one may show up here again later");
+      } finally {
+        setBusyFlag(null);
+      }
+    };
+    await runEdit({
+      key: `new:${saveKey}`,
+      icon: <Bell className="size-4" />,
+      save,
+      failure: "Couldn’t make that reminder — try again",
+    });
   }
 
   async function dismiss(flagId: string) {

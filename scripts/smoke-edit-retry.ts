@@ -8,6 +8,10 @@
  * And a snooze's Try again must be gone before the same reminder is changed in a place that isn't
  * about reminders: a note's page, the list of notes, the pop-up after logging one, or a spoken yes.
  *
+ * A new note or reminder is saved under a key, and the server gives back what that key already made,
+ * whatever else is sent with it. So each part about a new one also checks that other words never go
+ * out under a key that was used, which would lose them without a sound.
+ *
  * The real components, rendered by real React into linkedom. Their Server Actions, the router and
  * the frames they open in (dialog, sheet, popover) are stand-ins planted in `require.cache`
  * before anything loads, as in smoke-extension-auth.ts. That a press on the card leaves a real
@@ -70,7 +74,7 @@ function check(name: string, cond: boolean, extra?: unknown) {
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
 // --- The server: every action waits here until the test says how it went. ------------------------
-type Asked = { action: string; args: unknown[]; works: (value?: unknown) => Promise<void>; fails: () => Promise<void> };
+type Asked = { action: string; args: unknown[]; works: (value?: unknown) => Promise<void>; fails: (err?: Error) => Promise<void> };
 const asked: Asked[] = [];
 /**
  * How many times the page was drawn again: by `router.refresh()`, or by the answer to an action
@@ -91,7 +95,7 @@ const server = (action: string) => (...args: unknown[]) =>
         resolve(value);
         await wait();
       },
-      fails: async () => { waiting = false; reject(new Error("An unexpected response was received from the server.")); await wait(); },
+      fails: async (err = new Error("An unexpected response was received from the server.")) => { waiting = false; reject(err); await wait(); },
     });
   });
 const lastAsked = (action?: string) => {
@@ -100,14 +104,19 @@ const lastAsked = (action?: string) => {
   return found;
 };
 const actions = (...names: string[]) => Object.fromEntries(names.map((name) => [name, server(name)]));
-plant("../src/actions/contacts", actions(
-  "updateContact", "reviewContactName", "setConstellationPin", "updateInteraction", "getInteractionDetail", "deleteInteraction",
-  "resummarizeInteraction", "reorderSameDayInteractions", "listContactTimelineInteractions", "removeContactRelationshipKind", "regenerateContactSummary"
-));
+plant("../src/actions/contacts", {
+  ...actions(
+    "updateContact", "reviewContactName", "setConstellationPin", "updateInteraction", "getInteractionDetail", "deleteInteraction", "logInteraction",
+    "resummarizeInteraction", "reorderSameDayInteractions", "listContactTimelineInteractions", "removeContactRelationshipKind", "regenerateContactSummary"
+  ),
+  searchContactsForPicker: async () => [],
+});
 plant("../src/actions/reminders", actions(
   "updateReminder", "setKeepInTouchCadence", "markReminderDone", "snoozeReminderAction", "reopenReminderAction", "unsnoozeReminderAction",
-  "clearContactFollowUp", "scheduleContactFollowUp", "scheduleContactFollowUpAt"
+  "clearContactFollowUp", "scheduleContactFollowUp", "scheduleContactFollowUpAt", "createReminder", "deleteReminderAction",
+  "completeFollowUpWithTouch", "undoFollowUpTouchAction", "rescheduleReminderAction"
 ));
+plant("../src/actions/chat-cards", actions("getChatMeetingCards", "logChatMeetingNotes", "undoChatMeetingNotes", "getChatReminderCards", "getChatCompanyCard"));
 plant("../src/actions/action-items", actions("setActionItemStatus"));
 
 plant("next/navigation", {
@@ -117,13 +126,18 @@ plant("next/navigation", {
 });
 
 // --- Everything else, loaded after the stand-ins are in place. -----------------------------------
-const { createElement, Fragment } = nodeRequire("react") as typeof import("react");
+const { createElement, Fragment, useEffect, useState } = nodeRequire("react") as typeof import("react");
 const { createRoot } = nodeRequire("react-dom/client") as typeof import("react-dom/client");
 const { toast: sonnerToast } = nodeRequire("sonner") as typeof import("sonner");
 
 type FrameProps = { open?: boolean; onOpenChange?: (open: boolean) => void; children?: ReactNode };
+/** Close the frame that is open, as its own close button does. */
+let leave = async () => {};
 /** A frame that is there exactly while its owner says it is open. */
-const Frame = ({ open, children }: FrameProps) => (open ? createElement("section", null, children) : null);
+const Frame = ({ open, onOpenChange, children }: FrameProps) => {
+  if (open) leave = async () => { onOpenChange?.(false); await wait(); };
+  return open ? createElement("section", null, children) : null;
+};
 const Part = ({ children }: { children?: ReactNode }) => createElement(Fragment, null, children);
 plant("../src/components/ui/dialog", { Dialog: Frame, DialogContent: Part, DialogDescription: Part, DialogFooter: Part, DialogHeader: Part, DialogTitle: Part });
 plant("../src/components/ui/sheet", { Sheet: Frame, SheetContent: Part, SheetDescription: Part, SheetFooter: Part, SheetHeader: Part, SheetTitle: Part });
@@ -139,7 +153,7 @@ plant("../src/components/ui/popover", {
 });
 plant("../src/components/ui/confirm-dialog", { ConfirmDialog: () => null });
 plant("../src/components/ui/dropdown-menu", { DropdownMenu: () => null, DropdownMenuContent: Part, DropdownMenuItem: Part, DropdownMenuSeparator: Part, DropdownMenuTrigger: Part });
-plant("../src/components/ui/date-picker", { DatePickerButton: () => null, toLocalYmd: () => "2026-12-30" });
+plant("../src/components/ui/date-picker", { DatePickerButton: () => null, MonthCalendar: () => null, toLocalYmd: () => "2026-12-30" });
 // Base UI's checkbox measures itself; the box itself is not what is tested here.
 plant("../src/components/ui/checkbox", {
   Checkbox: ({ checked, disabled, onCheckedChange }: { checked?: boolean; disabled?: boolean; onCheckedChange?: () => void }) =>
@@ -199,7 +213,7 @@ async function draw(element: ReactElement) {
 const body = () => main.textContent ?? "";
 const all = (selector: string) => [...main.querySelectorAll(selector)] as unknown as HTMLElement[];
 const button = (label: string) => {
-  const found = all("button").find((b) => b.textContent === label || b.getAttribute("aria-label") === label);
+  const found = all("button").find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
   if (!found) throw new Error(`no button “${label}” in: ${body()}`);
   return found;
 };
@@ -221,6 +235,16 @@ async function type(selector: string, value: string) {
   await wait();
 }
 const isOpen = (selector: string) => main.querySelector(selector) !== null;
+/** linkedom doesn't submit a form when its button is pressed. */
+async function submit(label: string) {
+  if ((button(label) as HTMLButtonElement).disabled) throw new Error(`“${label}” can’t be pressed`);
+  all("form")[0].dispatchEvent(new page.window.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+  await wait();
+}
+/** Everything one action was asked for, each time as the server would get it. */
+const sent = (action: string) => asked.filter((a) => a.action === action).map((a) => a.args as never[]);
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const isKey = (key: unknown) => typeof key === "string" && /^[0-9a-f-]{36}$/.test(key);
 
 async function reminderNote() {
   const { ContactRemindersSection } = nodeRequire("../src/components/contacts/contact-reminders-section") as typeof import("../src/components/contacts/contact-reminders-section");
@@ -639,6 +663,497 @@ async function reminderChangedElsewhere() {
   wentBefore("a spoken yes", snooze, "confirm");
 }
 
+async function newReminder() {
+  plant("../src/components/ui/select", { Select: Part, SelectContent: () => null, SelectItem: Part, SelectTrigger: () => null, SelectValue: () => null });
+  const { ReminderFormFields } = nodeRequire("../src/components/reminders/reminder-form-dialog") as typeof import("../src/components/reminders/reminder-form-dialog");
+  let closed = 0;
+  // Its frame is a popover, which takes the form away while it is closed. The page makes the lists
+  // anew each time it is drawn.
+  const form = (open = true, initial: { title: string } | null = null) =>
+    createElement(Frame, { open }, createElement(ReminderFormFields, {
+      open, onClose: () => { closed++; }, mode: "create", lists: [{ id: "l1", name: "Inbox" }], defaultListId: "l1", initial,
+    }));
+  const title = "#reminder-title";
+  const asks = () => sent("createReminder").map(([input]) => input as { title: string; description?: string; listId?: string; saveKey: string });
+  const failOnce = async () => {
+    closed = 0;
+    const redraw = await draw(form());
+    await type(title, "Call Ada");
+    await type("textarea", "About the boat");
+    await press("Add reminder");
+    await lastAsked().fails();
+    return redraw;
+  };
+
+  console.log("a new reminder");
+  let redraw = await failOnce();
+  check("the form stays open after a failure, with what was written", closed === 0 && field(title).value === "Call Ada", field(title).value);
+  check("…and the card offers Try again", card().view().title === "Couldn’t create that reminder" && card().view().button?.kind === "retry", card().view());
+  await tryAgain();
+  check("Try again sends the same one, under the same key", asks().length === 2 && same(asks()[0], asks()[1]) && isKey(asks()[0].saveKey) && asks()[1].description === "About the boat", asks());
+  await lastAsked().works({ id: "r9" });
+  check("…closes the form and says what Save would have", closed === 1 && said().join() === "Reminder set", [closed, said()]);
+
+  await failOnce();
+  await press("Add reminder");
+  check("Save pressed again unchanged sends the same key too, and takes the card down", asks().length === 2 && same(asks()[0], asks()[1]) && gone.length === 1, [asks(), gone]);
+  await lastAsked().works({ id: "r9" });
+  check("…and closes the form", closed === 1 && said().join() === "Reminder set", closed);
+
+  await failOnce();
+  await type(title, "Call Ada on Friday");
+  await press("Add reminder");
+  check("changed words go out under another key, and the old card goes", asks()[1].title === "Call Ada on Friday" && isKey(asks()[1].saveKey) && asks()[1].saveKey !== asks()[0].saveKey && gone.length === 1, [asks(), gone]);
+  await lastAsked().fails();
+  await type(title, "Call Ada");
+  await press("Add reminder");
+  check("…and the first words again under the first one", same(asks()[2], asks()[0]), asks());
+
+  redraw = await failOnce();
+  await type(title, "Call Ada on Friday");
+  await tryAgain();
+  check("with the title changed since, Try again sends what was written at the press", same(asks()[1], asks()[0]), asks());
+  await lastAsked().works({ id: "r9" });
+  await redraw(form()); // the answer carried the page
+  check("…and the form stays open with the new words", closed === 0 && field(title).value === "Call Ada on Friday" && field("textarea").value === "About the boat", [closed, field(title).value]);
+  check("…while it says that the first is set", said().join() === "Reminder set", said());
+  await press("Add reminder");
+  check("…which are then a second reminder", asks()[2].title === "Call Ada on Friday" && asks()[2].saveKey !== asks()[0].saveKey, asks());
+
+  await failOnce();
+  await tryAgain();
+  const first = lastAsked();
+  await type(title, "Call Ada on Friday");
+  await press("Add reminder");
+  const changed = lastAsked();
+  await first.works({ id: "r9" });
+  await changed.fails();
+  await press("Add reminder");
+  check("the first one’s Try again working doesn’t make the changed one forget its key", asks()[2].title === "Call Ada on Friday" && same(asks()[2], asks()[3]), asks());
+
+  redraw = await failOnce();
+  await redraw(form(true, { title: "Write to Bo" })); // the palette, while the form is open
+  check("the form can be filled anew for another reminder", field(title).value === "Write to Bo", field(title).value);
+  await press("Add reminder");
+  check("…which leaves the first one’s card up", gone.length === 0 && asks()[1].saveKey !== asks()[0].saveKey, gone);
+
+  redraw = await failOnce();
+  await redraw(form(false));
+  await redraw(form());
+  check("closed and opened again, the form is empty", field(title).value === "", field(title).value);
+  await type(title, "Write to Bo");
+  await press("Add reminder");
+  check("another reminder leaves the first one’s card up, and has a key of its own", gone.length === 0 && asks()[1].saveKey !== asks()[0].saveKey, [gone, asks()]);
+  const second = lastAsked();
+  await tryAgain();
+  check("…whose Try again still sends the first", same(asks()[2], asks()[0]), asks());
+  await lastAsked().works({ id: "r9" });
+  check("…and leaves the form alone", closed === 0 && field(title).value === "Write to Bo", closed);
+  await second.works({ id: "r10" });
+  check("…which closes when its own is saved", closed === 1, closed);
+
+  redraw = await failOnce();
+  await redraw(form(false));
+  await redraw(form());
+  await type(title, "Call Ada");
+  await type("textarea", "About the boat");
+  await tryAgain();
+  await lastAsked().works({ id: "r9" });
+  check("even the same words written again in a new form are left in it", closed === 0 && field(title).value === "Call Ada", closed);
+  await press("Add reminder");
+  check("…and are a reminder of their own", asks()[2].saveKey !== asks()[0].saveKey, asks());
+
+  await draw(form());
+  closed = 0;
+  await type(title, "Call Ada");
+  await press("Add reminder");
+  await type(title, "Call Ada and Bo");
+  await lastAsked().works({ id: "r9" });
+  check("words added while it was being saved are not closed away", closed === 0 && field(title).value === "Call Ada and Bo", closed);
+  await press("Add reminder");
+  check("…and go out under another key", asks()[1].saveKey !== asks()[0].saveKey, asks());
+  await lastAsked().works({ id: "r10" });
+  check("…closing the form this time", closed === 1, closed);
+  await type(title, "Call Ada");
+  await press("Add reminder");
+  check("the same words once more are a new reminder", new Set(asks().map((a) => a.saveKey)).size === 3, asks());
+
+  const { UserFacingError } = nodeRequire("../src/lib/errors") as typeof import("../src/lib/errors");
+  await draw(form());
+  await type(title, "Call Ada");
+  await press("Add reminder");
+  await lastAsked().fails(new UserFacingError("You’ve reached today’s limit"));
+  check("a refusal in Orbit’s own words has no Try again", card().view().title === "You’ve reached today’s limit" && card().view().button?.kind === "tell", card().view());
+}
+
+async function newNote() {
+  const { LogInteractionSheet } = nodeRequire("../src/components/contacts/log-interaction-sheet") as typeof import("../src/components/contacts/log-interaction-sheet");
+  let show!: (open: boolean) => void;
+  const Host = ({ contactId = "c1", hasApiKey = true }: { contactId?: string; hasApiKey?: boolean }) => {
+    const [open, setOpen] = useState(true);
+    useEffect(() => { show = setOpen; }, []);
+    return createElement(LogInteractionSheet, { contactId, contactName: "Ada", hasApiKey, open, onOpenChange: setOpen });
+  };
+  const notes = (text: string) => ({ ok: true, sourceHash: `hash of ${text}`, sourceText: text, anchorIso: "2026-12-30", items: [{ key: "k", parsed: { name: "Ada" }, duplicates: [{ id: "c1" }], notes: text }] });
+  const write = async (text = "Likes trains") => { await type("textarea", text); await press("Log interaction"); };
+  const read = async (text = "Likes trains") => lastAsked("parseBulkCaptureNotes").works(notes(text));
+  const reads = () => sent("parseBulkCaptureNotes").length;
+  const confirms = () => sent("confirmBulkCapture").map(([items, batch]) => ({ items, batch: batch as { sourceText: string; again?: boolean } }));
+  const plain = () => sent("logInteraction").map(([input]) => input as { contactId: string; interactionType: string; rawNotes: string; saveKey: string });
+
+  console.log("a new note, read first");
+  await draw(createElement(Host));
+  await write();
+  await lastAsked().fails();
+  check("a failure while reading leaves the words there", field("textarea").value === "Likes trains" && card().view().title === "Couldn’t log that", field("textarea").value);
+  await tryAgain();
+  check("…and Try again reads them again", reads() === 2, reads());
+  await read();
+  check("…then saves them, as a first try", confirms().length === 1 && !confirms()[0].batch.again, confirms());
+  await lastAsked().works({ batchId: "b1", remindersCreated: 0 });
+  check("…closes the sheet and says so, with Undo", !isOpen("textarea") && said().join() === "Logged and summarized" && popups.at(-1)?.action?.label === "Undo", said());
+
+  const doing = () => all("button").at(-1)!.textContent;
+  await draw(createElement(Host));
+  await write();
+  const words = [doing()];
+  await read();
+  words.push(doing());
+  await lastAsked("confirmBulkCapture").fails();
+  words.push(doing());
+  await tryAgain();
+  words.push(doing());
+  check("its button says what it is doing, and is the sheet’s own again while the card tries", words.join() === "Reading your notes…,Saving…,Log interaction,Log interaction", words);
+
+  const failSaving = async () => {
+    await draw(createElement(Host));
+    await write();
+    await read();
+    await lastAsked("confirmBulkCapture").fails();
+  };
+  const secondOfTheSame = () => {
+    const [first, again] = confirms();
+    return confirms().length === 2 && same(first.items, again.items) && same({ ...first.batch, again: true }, { ...again.batch, again: true }) && !first.batch.again && again.batch.again === true;
+  };
+  await failSaving();
+  await tryAgain();
+  check("a failure while saving sends the same notes again without reading them, and says it is again", reads() === 1 && secondOfTheSame(), confirms());
+  await lastAsked().works({ batchId: "b1", remindersCreated: 1 });
+  check("…which closes the sheet and says what Save would have", !isOpen("textarea") && said().join() === "Logged — 1 reminder set", said());
+
+  await failSaving();
+  await press("Log interaction");
+  check("so does pressing Save again unchanged", reads() === 1 && secondOfTheSame() && gone.length === 1, [reads(), confirms(), gone]);
+  await lastAsked().works({ batchId: "b1", remindersCreated: 0 });
+  check("…and closes the sheet", !isOpen("textarea"));
+
+  await failSaving();
+  await write("Likes trains and boats");
+  check("changed notes are read, and the old card goes", reads() === 2 && gone.length === 1, [reads(), gone]);
+  await read("Likes trains and boats");
+  check("…and saved as new ones", confirms()[1].batch.sourceText === "Likes trains and boats" && !confirms()[1].batch.again, confirms());
+
+  await failSaving();
+  await type("textarea", "Likes trains and boats");
+  await tryAgain();
+  check("with more written since, Try again sends what was written at the press", secondOfTheSame(), confirms());
+  await lastAsked().works({ batchId: "b1", remindersCreated: 0 });
+  check("…and the sheet stays open with the new words", isOpen("textarea") && field("textarea").value === "Likes trains and boats" && said().join() === "Logged and summarized", said());
+
+  await draw(createElement(Host));
+  await write();
+  await read();
+  await type("textarea", "Likes trains and boats");
+  await lastAsked("confirmBulkCapture").works({ batchId: "b1", remindersCreated: 0 });
+  check("nor are words added while it was being saved closed away", isOpen("textarea") && field("textarea").value === "Likes trains and boats");
+
+  await failSaving();
+  await leave();
+  check("the sheet can be closed while the card is up", !isOpen("textarea"));
+  show(true);
+  await wait();
+  check("…and is empty when it is opened again", field("textarea").value === "", field("textarea").value);
+  await type("textarea", "Plays chess");
+  await tryAgain();
+  check("…when Try again still sends the first notes", secondOfTheSame(), confirms());
+  await lastAsked().works({ batchId: "b1", remindersCreated: 0 });
+  check("…and leaves the new ones in the sheet", isOpen("textarea") && field("textarea").value === "Plays chess");
+  await press("Log interaction");
+  await read("Plays chess");
+  check("…which are then saved as their own", confirms()[2].batch.sourceText === "Plays chess" && !confirms()[2].batch.again, confirms());
+
+  await failSaving();
+  await leave();
+  show(true);
+  await wait();
+  await write("Plays chess");
+  check("saving other notes leaves the first one’s card up", gone.length === 0, gone);
+
+  await draw(createElement(Host));
+  await write();
+  await lastAsked().fails();
+  await tryAgain();
+  await press("Log interaction");
+  check("Save pressed while Try again reads them waits for that reading", reads() === 2, reads());
+
+  console.log("a new note, saved as written");
+  const failPlain = async () => {
+    const redraw = await draw(createElement(Host, { hasApiKey: false }));
+    await write();
+    await lastAsked("logInteraction").fails();
+    return redraw;
+  };
+  await failPlain();
+  await tryAgain();
+  check("Try again sends the same note, under the same key", plain().length === 2 && same(plain()[0], plain()[1]) && isKey(plain()[0].saveKey), plain());
+  await lastAsked().works({ id: "i9" });
+  check("…closes the sheet and says what Save would have", !isOpen("textarea") && said().length === 1 && said()[0].startsWith("Logged — add an AI key"), said());
+  show(true);
+  await wait();
+  await write();
+  check("the same words afterwards are a new note", plain()[2].rawNotes === "Likes trains" && plain()[2].saveKey !== plain()[0].saveKey, plain());
+
+  let redraw = await failPlain();
+  await redraw(createElement(Host));
+  await press("Log interaction");
+  check("with a key added since, Save unchanged still sends it as it may have been saved", reads() === 0 && same(plain()[0], plain()[1]), plain());
+
+  await failPlain();
+  await write("Likes trains and boats");
+  check("changed notes go out under another key", plain()[1].saveKey !== plain()[0].saveKey && gone.length === 1, plain());
+
+  await failPlain();
+  await press("Call");
+  await press("Log interaction");
+  check("…as do the same ones about something else that happened", plain()[1].interactionType !== plain()[0].interactionType && plain()[1].saveKey !== plain()[0].saveKey, plain());
+
+  redraw = await failPlain();
+  await redraw(createElement(Host, { contactId: "c2", hasApiKey: false }));
+  await press("Log interaction");
+  check("…or about somebody else", plain()[1].contactId === "c2" && plain()[1].saveKey !== plain()[0].saveKey, plain());
+
+  await draw(createElement(Host));
+  await write();
+  await lastAsked().works({ ok: false, error: "The notes couldn’t be read" });
+  await lastAsked("logInteraction").fails();
+  await tryAgain();
+  check("one that couldn’t be read isn’t read again, when the first may have been saved as written", reads() === 1 && plain().length === 2 && same(plain()[0], plain()[1]), [reads(), plain()]);
+}
+
+async function chatCard() {
+  const { PersonActions } = nodeRequire("../src/components/chat/cards/contact-quick-actions") as typeof import("../src/components/chat/cards/contact-quick-actions");
+  const Host = () => {
+    const [mode, setMode] = useState<import("../src/components/chat/cards/contact-quick-actions").PersonMode>("idle");
+    return createElement(PersonActions, { contactId: "c1", name: "Ada", suggestedAction: "Ask about the boat", mode, setMode, draftButton: null, draft: null });
+  };
+  const lines = () => all("li").map((l) => l.textContent?.replace("· Undo", "").trim());
+  const notes = () => sent("logInteraction").map(([input]) => input as { rawNotes: string; saveKey: string });
+  const openNote = async () => { await press("More for Ada"); await press("Add a note"); };
+  const failNote = async () => {
+    await draw(createElement(Host));
+    await openNote();
+    await type("textarea", "Likes trains");
+    await submit("Save note");
+    await lastAsked().fails();
+  };
+
+  console.log("a note from a person’s card in chat");
+  await failNote();
+  check("the words stay after a failure", field("textarea").value === "Likes trains" && lines().length === 0);
+  await tryAgain();
+  check("Try again sends the same note, under the same key", notes().length === 2 && same(notes()[0], notes()[1]) && isKey(notes()[0].saveKey), notes());
+  await lastAsked().works({ id: "i9" });
+  check("…and leaves the card as Save would have", !isOpen("textarea") && lines().join() === "Note saved", lines());
+  await openNote();
+  check("…its words gone from the box", field("textarea").value === "", field("textarea").value);
+  await type("textarea", "Likes trains");
+  await submit("Save note");
+  check("…where the same ones are a new note", notes()[2].saveKey !== notes()[0].saveKey, notes());
+
+  await failNote();
+  await type("textarea", "Likes trains and boats");
+  await tryAgain();
+  await lastAsked().works({ id: "i9" });
+  check("with more written since, the box stays open with it", field("textarea").value === "Likes trains and boats" && lines().join() === "Note saved", lines());
+  await submit("Save note");
+  check("…and it goes out under another key", notes()[2].rawNotes === "Likes trains and boats" && notes()[2].saveKey !== notes()[0].saveKey, notes());
+
+  await failNote();
+  await type("textarea", "Likes trains and boats");
+  await tryAgain();
+  await lastAsked().works({ id: "i9" });
+  await type("textarea", "Likes trains");
+  await submit("Save note");
+  check("the first words, written again once they are saved, are a new note", same(notes()[2].rawNotes, "Likes trains") && notes()[2].saveKey !== notes()[0].saveKey, notes());
+
+  await failNote();
+  await press("Cancel");
+  await press("Remind me");
+  await tryAgain();
+  await lastAsked().works({ id: "i9" });
+  check("closed since, it is still saved, and what they are doing now stays", lines().join() === "Note saved" && body().includes("Tomorrow"), body());
+
+  await failNote();
+  await tryAgain();
+  const retried = lastAsked();
+  await submit("Save note");
+  await retried.works({ id: "i9" });
+  await lastAsked().works({ id: "i9" });
+  check("Save pressed while it is tried again is one note, and one line", same(notes()[1], notes()[2]) && lines().join() === "Note saved", lines());
+
+  console.log("a reminder from a person’s card in chat");
+  const reminders = () => sent("createReminder").map(([input]) => input as { dueDate: string; saveKey: string });
+  const failReminder = async () => {
+    await draw(createElement(Host));
+    await press("Remind me");
+    await press("Tomorrow");
+    await lastAsked().fails();
+  };
+  await failReminder();
+  await tryAgain();
+  check("Try again sends the same one, under the same key", reminders().length === 2 && same(reminders()[0], reminders()[1]) && isKey(reminders()[0].saveKey), reminders());
+  await lastAsked().works({ id: "r9" });
+  check("…and leaves the card as the button would have", !body().includes("Tomorrow") && lines().length === 1 && lines()[0]!.startsWith("Reminder set for"), lines());
+  await press("Undo");
+  await lastAsked("deleteReminderAction").works();
+  check("…with an Undo that takes it back", same(sent("deleteReminderAction"), [["r9"]]) && lines().length === 0, lines());
+
+  await failReminder();
+  await press("Next week");
+  check("another day goes out under another key, and the old card goes", reminders()[1].dueDate !== reminders()[0].dueDate && reminders()[1].saveKey !== reminders()[0].saveKey && gone.length === 1, reminders());
+
+  await draw(createElement(Host));
+  await press("More for Ada");
+  await press("We talked");
+  await lastAsked().fails();
+  check("logging that they talked isn’t safe to do twice, so it has no Try again", card().view().button?.kind === "tell", card().view());
+}
+
+async function meetingNotes() {
+  plant("../src/components/calendar/meeting-prep-card", { PrepBrief: () => null });
+  plant("../src/components/reminders/reminder-snooze-menu", { ReminderSnoozeMenu: () => null });
+  const { ChatThingBlock } = nodeRequire("../src/components/chat/cards/thing-cards") as typeof import("../src/components/chat/cards/thing-cards");
+  const meeting = {
+    id: "m1", title: "Lunch", startAt: "2026-12-01T12:00:00.000Z", endAt: "2026-12-01T13:00:00.000Z", allDay: false, joinUrl: null, noted: false, others: 0, lastTime: null,
+    attendees: [{ id: "c1", name: "Ada", photoUrl: null }, { id: "c2", name: "Bo", photoUrl: null }],
+  };
+  const open = async () => {
+    await draw(createElement(ChatThingBlock, { segment: { kind: "meeting", ids: ["m1"] } }));
+    await lastAsked("getChatMeetingCards").works([meeting]);
+    await press("Add notes");
+    await type("textarea", "Both like trains");
+    await submit("Save notes");
+  };
+  const asks = () => sent("logChatMeetingNotes") as unknown as [string, string, string][];
+
+  console.log("notes from a meeting’s card in chat");
+  await open();
+  await lastAsked().fails();
+  await tryAgain();
+  check("Try again sends the same notes, under the same key", asks().length === 2 && same(asks()[0], asks()[1]) && same(asks()[0].slice(0, 2), ["m1", "Both like trains"]) && isKey(asks()[0][2]), asks());
+  await lastAsked().works({ interactionIds: ["i1", "i2"] });
+  check("…and leaves the card as Save would have", !isOpen("textarea") && body().includes("Notes added for 2 people"), body());
+  await press("Undo");
+  check("…with an Undo for every guest", same(sent("undoChatMeetingNotes"), [[["i1", "i2"]]]), sent("undoChatMeetingNotes"));
+
+  await open();
+  await lastAsked().fails();
+  await type("textarea", "Both like trains and boats");
+  await tryAgain();
+  await lastAsked().works({ interactionIds: ["i1", "i2"] });
+  check("with more written since, the box stays open with it", field("textarea").value === "Both like trains and boats" && body().includes("Notes added for 2 people"), body());
+  await submit("Save notes");
+  check("…and it goes out under another key", asks()[2][1] === "Both like trains and boats" && asks()[2][2] !== asks()[0][2], asks());
+
+  await open();
+  await lastAsked().works({ interactionIds: [] });
+  check("a meeting with nobody left to write about is a no, not a lost answer", card().view().title === "Couldn’t save those notes" && card().view().button?.kind === "tell" && isOpen("textarea"), card().view());
+}
+
+async function palette() {
+  g.CSS = { escape: (s: string) => s };
+  Object.assign(page.window.HTMLElement.prototype, { scrollIntoView() {} });
+  const { CommandPaletteDialog } = nodeRequire("../src/components/layout/command-palette-dialog") as typeof import("../src/components/layout/command-palette-dialog");
+  let reopen!: () => Promise<void>;
+  const Host = () => {
+    const [open, setOpen] = useState(true);
+    useEffect(() => { reopen = async () => { setOpen(true); await wait(); }; }, []);
+    return createElement(CommandPaletteDialog, { open, onOpenChange: setOpen, hidden: new Set<string>(), comingSoon: new Set<string>(), askMode: null });
+  };
+  const set = async (phrase: string) => {
+    await type("input", phrase);
+    await press(all('[data-row-id="reminder-this"]')[0]);
+  };
+  const asks = () => sent("createReminder").map(([input]) => input as { title: string; saveKey: string });
+
+  console.log("a reminder from the command palette");
+  await draw(createElement(Host));
+  await set("remind me to call Ada");
+  await lastAsked().fails();
+  await tryAgain();
+  check("Try again sends the same one, under the same key", asks().length === 2 && same(asks()[0], asks()[1]) && asks()[0].title === "Call Ada" && isKey(asks()[0].saveKey), asks());
+  await lastAsked().works({ id: "r9" });
+  check("…and says so, with Undo", said().join() === "Reminder set: “Call Ada”" && popups.at(-1)?.action?.label === "Undo" && refreshes === 1, said());
+  await reopen();
+  await set("remind me to call Ada");
+  check("the same words afterwards are a new one", asks()[2].saveKey !== asks()[0].saveKey, asks());
+
+  await draw(createElement(Host));
+  await set("remind me to call Ada");
+  await lastAsked().fails();
+  await reopen();
+  await set("remind me to call Ada");
+  check("the same words before that are not", same(asks()[1], asks()[0]) && gone.length === 1, asks());
+  await lastAsked().fails();
+  gone.length = 0;
+  await reopen();
+  await set("remind me to write to Bo");
+  check("another reminder has a key of its own, and leaves the first one’s card up", asks()[2].title === "Write to Bo" && asks()[2].saveKey !== asks()[0].saveKey && gone.length === 0, [asks(), gone]);
+  await tryAgain();
+  check("…whose Try again still sends the first", same(asks()[3], asks()[0]), asks());
+  await lastAsked().fails();
+  await reopen();
+  await set("remind me to call Ada");
+  check("the first words, typed again after others, are a new one: the old one may be done by now", asks()[4].title === "Call Ada" && asks()[4].saveKey !== asks()[0].saveKey, asks());
+}
+
+async function importedFlag() {
+  plant("../src/actions/imports", actions("getImportDetail", "getImportPeople"));
+  plant("../src/actions/drive", actions("dismissDriveFlag"));
+  plant("../src/actions/linkedin-export-files", actions("deleteLinkedInExportFiles", "listLinkedInExportFiles"));
+  plant("../src/components/imports/import-finish-card", { ImportUndoButton: () => null });
+  const { ImportDetailBody } = nodeRequire("../src/components/imports/import-history") as typeof import("../src/components/imports/import-history");
+  const flag = (id: string) => ({ id, title: `Send ${id}`, dueDateIso: "2026-12-01", docName: "Plan", sourceExcerpt: "I’ll send it", contactId: "c1", personName: "Ada", actionKind: "task" });
+  const detail = {
+    item: { id: "im1", importType: "drive_docs", status: "completed", fileName: "Plan", createdAt: "2026-12-30T09:00:00.000Z", errorMessage: null, stats: { flaggedCommitments: [flag("f1"), flag("f2")] } },
+    counts: { done: 0, skipped: 0, failed: 0, pending: 0 }, problems: [], moreProblems: 0, people: { added: 0, existing: 0 },
+  } as never;
+  const asks = () => sent("createReminder").map(([input]) => input as { title: string; saveKey: string });
+  const make = (index: number) => press(all("button").filter((b) => b.textContent === "Make a reminder")[index]);
+
+  console.log("a reminder for a date an import found");
+  await draw(createElement(ImportDetailBody, { detail, loading: false }));
+  await make(0);
+  await lastAsked().fails();
+  check("a failure leaves it on the list", body().includes("Send f1") && card().view().title === "Couldn’t make that reminder", body());
+  await make(1);
+  check("another one’s has a key of its own, and leaves the card up", asks()[1].title === "Send f2" && asks()[1].saveKey !== asks()[0].saveKey && gone.length === 0, asks());
+  await lastAsked().works({ id: "r8" });
+  await lastAsked("dismissDriveFlag").works();
+  await tryAgain();
+  check("Try again makes the same one, under the same key", asks()[2].title === "Send f1" && asks()[2].saveKey === asks()[0].saveKey && isKey(asks()[0].saveKey), asks());
+  await lastAsked().works({ id: "r9" });
+  check("…and takes it off the list", same(lastAsked().args, ["im1", "f1"]) && !body().includes("Send f1"), lastAsked().args);
+  await lastAsked("dismissDriveFlag").fails();
+  check("…saying so, and that it may come back when that part didn’t work", said().at(-1) === "Reminder made for today — this one may show up here again later", said());
+
+  await draw(createElement(ImportDetailBody, { detail, loading: false }));
+  await make(0);
+  await lastAsked().fails();
+  await make(0);
+  check("the button pressed again sends the same key too", asks()[1].saveKey === asks()[0].saveKey && gone.length === 1, asks());
+}
+
 async function popover() {
   console.log("a press on the card while a popover is open");
   type Details = { reason: string; event: { target?: unknown; relatedTarget?: unknown }; cancel: () => void };
@@ -680,7 +1195,7 @@ async function popover() {
 async function run() {
   const { setFeedbackWidgetMounted } = nodeRequire("../src/lib/feedback-events") as typeof import("../src/lib/feedback-events");
   setFeedbackWidgetMounted(true);
-  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order, reminderChangedElsewhere, popover]) {
+  for (const part of [reminderNote, factList, contactName, interaction, shownAtOnce, theRest, order, reminderChangedElsewhere, newReminder, newNote, chatCard, meetingNotes, palette, importedFlag, popover]) {
     // One part that can't go on must not hide the others.
     await part().catch((err) => check(`${part.name} ran to the end`, false, err instanceof Error ? err.message : err));
   }
