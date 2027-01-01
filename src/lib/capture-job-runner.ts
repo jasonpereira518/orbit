@@ -20,7 +20,7 @@ import { openEngines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/db";
-import { captureJobs, contacts, noteBatches, type CaptureSourceKind } from "@/db/schema";
+import { captureJobs, contacts, type CaptureSourceKind } from "@/db/schema";
 import { runCaptureParse } from "@/lib/capture-parse";
 import {
   claimCaptureJob,
@@ -59,6 +59,7 @@ import { meetingExtrasFromDigest } from "@/lib/meeting-extras";
 import { captureSourceKinds } from "@/lib/note-batches";
 import { attachCapturePhotos } from "@/lib/capture-photos";
 import {
+  failAbandonedBatch,
   findBatchForCorpus,
   saveNoteBatch,
   summarizeExistingBatch,
@@ -301,23 +302,19 @@ async function runSave(id: string, deps: CaptureRunnerDeps): Promise<CaptureJobR
     //     attempt that threw part-way and is RESUMED, never reported as the result — that
     //     is how a save that lost people on participant two used to read as "saved" with
     //     one person (audit H-05). A `saving` batch belongs to a runner still writing; the
-    //     claim above is what rules that out, so it is treated as an attempt to resume.
-    const existing = row.noteBatchId
+    //     claim above is what rules that out, so its writer died and it is resumed as well.
+    const found = row.noteBatchId
       ? await getNoteBatchForUser(userId, row.noteBatchId)
       : await findBatchForCorpus(userId, row.sourceHash, row.createdAt);
+    const existing = found?.status === "saving" ? await failAbandonedBatch(found) : found;
 
     let out: SaveNoteBatchOutput;
     // Who this save pulled from LinkedIn. Empty on the resumed path: that batch's first
     // attempt already kicked them, and the Experience section's button covers a miss.
     let linkedInContactIds: string[] = [];
-    if (existing && existing.status === "saved") {
+    if (existing?.status === "saved") {
       out = summarizeExistingBatch(existing);
-    } else if (existing && (existing.status === "failed" || existing.status === "saving")) {
-      if (existing.status === "saving") {
-        // Nobody else holds the job, so the writer died. Mark it so the resume path applies.
-        const db = await getDb();
-        await db.update(noteBatches).set({ status: "failed" }).where(eq(noteBatches.id, existing.id));
-      }
+    } else if (existing?.status === "failed") {
       const input = await buildSaveInput(row);
       out = await save(userId, input, { resumeBatchId: existing.id });
     } else {

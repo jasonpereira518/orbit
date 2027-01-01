@@ -1,6 +1,5 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
 import { requirePageUser } from "@/lib/plan-guards";
 import { RATE_LIMITS, consumeBucket } from "@/lib/rate-limit";
 import { revalidatePath } from "next/cache";
@@ -40,8 +39,10 @@ import { resolveLinkedInPhotoCached } from "@/lib/shared-avatars";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickWorkHistoryResearch, linkedInCaptureContactIds } from "@/lib/work-history-research";
 import {
+  failAbandonedBatch,
   findBatchForCorpus,
   saveNoteBatch,
+  STILL_SAVING_LOOK_MS,
   summarizeExistingBatch,
   type MeetingExtraReminderInput,
   type NoteBatchCommitmentInput,
@@ -58,8 +59,9 @@ import {
   markMeetingSessionSaved,
   toNoteBatchMeeting,
 } from "@/lib/meeting-sessions";
-import { noteBatches, type NoteBatchMeeting } from "@/db/schema";
+import type { NoteBatchMeeting } from "@/db/schema";
 import { actionFailure } from "@/lib/action-failure";
+import { sleep } from "@/lib/async";
 import { reportAndContinue } from "@/lib/report-error";
 import { parseInput } from "@/lib/action";
 import { UserFacingError } from "@/lib/errors";
@@ -208,6 +210,28 @@ export async function parseBulkCaptureNotes(
 
 /** How long after a save the same one can be sent again and find it. */
 const AGAIN_WINDOW_MS = 60 * 60 * 1000;
+/** Looks at one that is still being written before giving up on it: about 20 seconds of them. */
+const STILL_SAVING_LOOKS = 13;
+
+/**
+ * The batch an earlier try of this save left: saved, or stopped part-way. Or none. One still being
+ * written is waited for here, because in production the browser can't read why it was refused and
+ * would only say that it couldn't be saved. A save of one person takes seconds.
+ */
+async function batchOfEarlierTry(userId: string, sourceHash: string, seedContactId: string | null) {
+  const since = new Date(Date.now() - AGAIN_WINDOW_MS);
+  const look = () => findBatchForCorpus(userId, sourceHash, since, seedContactId);
+  // No save runs longer than this, so the writer died.
+  const abandoned = (b: { createdAt: Date }) => Date.now() - b.createdAt.getTime() >= CAPTURE_CLAIM_STALE_MS;
+  let batch = await look();
+  for (let looks = 0; looks < STILL_SAVING_LOOKS && batch?.status === "saving" && !abandoned(batch); looks++) {
+    await sleep(STILL_SAVING_LOOK_MS);
+    batch = await look();
+  }
+  if (batch?.status === "saving" && abandoned(batch)) batch = await failAbandonedBatch(batch);
+  if (batch?.status === "saving") throw new UserFacingError("That’s still being saved — try again in a minute");
+  return batch;
+}
 
 export async function confirmBulkCapture(
   rawItems: NoteBatchParticipantInput[],
@@ -227,7 +251,11 @@ export async function confirmBulkCapture(
     sources?: string[];
     /** A recorded meeting being saved: which one, and the digest items ticked as reminders. */
     meeting?: { sessionId: string; extraReminders: MeetingExtraReminderInput[] } | null;
-    /** The same save, sent again because its answer was lost: it finds its batch, not makes another. */
+    /**
+     * The same save, sent again because its answer was lost: it finds its batch, not makes another.
+     * Only when everyone in it is already a contact: a try that died may have added a new person, and
+     * this one would add them a second time.
+     */
     again?: boolean;
   }
 ) {
@@ -265,22 +293,7 @@ export async function confirmBulkCapture(
     meetingSummary = toNoteBatchMeeting(session);
   }
 
-  // The first try may have saved it, stopped part-way, or still be at it. Or never have begun.
-  const earlier = batch.again
-    ? await findBatchForCorpus(userId, sourceHash, new Date(Date.now() - AGAIN_WINDOW_MS), batch.seedContactId ?? null)
-    : null;
-  if (earlier?.status === "saving") {
-    // Before this it may still be writing. No save runs longer, so after it the writer died, and
-    // its batch is carried on with as one that failed (`runSave` does the same).
-    if (Date.now() - earlier.createdAt.getTime() < CAPTURE_CLAIM_STALE_MS) {
-      throw new UserFacingError("That’s still being saved — try again in a minute");
-    }
-    const db = await getDb();
-    await db
-      .update(noteBatches)
-      .set({ status: "failed" })
-      .where(and(eq(noteBatches.id, earlier.id), eq(noteBatches.status, "saving")));
-  }
+  const earlier = batch.again ? await batchOfEarlierTry(userId, sourceHash, batch.seedContactId ?? null) : null;
   const alreadySaved = earlier?.status === "saved" ? summarizeExistingBatch(earlier) : null;
 
   const input: SaveNoteBatchInput = {
@@ -303,7 +316,7 @@ export async function confirmBulkCapture(
         ? { summary: meetingSummary, extraReminders: batch.meeting.extraReminders.slice(0, 40) }
         : null,
   };
-  const out = alreadySaved ?? (await saveNoteBatch(userId, input, { resumeBatchId: earlier?.id }));
+  const out = alreadySaved ?? (await saveNoteBatch(userId, input, { resumeBatchId: earlier?.status === "failed" ? earlier.id : undefined }));
 
   // The reviewed-and-confirmed path has no capture job, so the batch id stands in for it: one
   // `capture_saved` per batch, however many times the action is reached.

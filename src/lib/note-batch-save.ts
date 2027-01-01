@@ -968,6 +968,28 @@ export async function findBatchForCorpus(userId: string, sourceHash: string, sin
   return row ?? null;
 }
 
+/**
+ * Marks a batch its writer left in `saving` as `failed`, so that a save can carry on with it. Only for
+ * a caller who knows that the writer is gone. Comes back as the batch is now: one that was finished
+ * after all is a save, not something to carry on with.
+ */
+export async function failAbandonedBatch(batch: typeof noteBatches.$inferSelect) {
+  const db = await getDb();
+  const [failed] = await db
+    .update(noteBatches)
+    .set({ status: "failed" })
+    .where(and(eq(noteBatches.id, batch.id), eq(noteBatches.userId, batch.userId), eq(noteBatches.status, "saving")))
+    .returning();
+  if (failed) return failed;
+  const now = await db.query.noteBatches.findFirst({
+    where: and(eq(noteBatches.id, batch.id), eq(noteBatches.userId, batch.userId)),
+  });
+  return now ?? null;
+}
+
+/** How long a save sent again waits between two looks at a batch that is still being written. */
+export const STILL_SAVING_LOOK_MS = 1_500;
+
 /** What saving this batch answered, read back from what it kept. */
 export function summarizeExistingBatch(batch: typeof noteBatches.$inferSelect): SaveNoteBatchOutput {
   const result = batch.result;

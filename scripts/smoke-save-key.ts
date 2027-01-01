@@ -5,7 +5,7 @@
  * tries at the same moment one wins and both get its row; a key is one account's own; without one
  * every save makes a row, as before; a reminder deleted in between is made anew. Then the same
  * through the actions, for a meeting's guests, and for notes saved through the review, where a repeat
- * finds its batch, and carries on with one whose writer died.
+ * finds its batch: it waits for one still being written, and carries on with one whose writer died.
  *
  * The actions run as `demo-user` (no Clerk keys). Writes to local PGlite.
  * Run: npx tsx scripts/smoke-save-key.ts
@@ -24,7 +24,7 @@ import { logChatMeetingNotes, undoChatMeetingNotes } from "../src/actions/chat-c
 import { logInteraction } from "../src/actions/contacts";
 import { createReminder } from "../src/actions/reminders";
 import { getDb, rowsOf } from "../src/db";
-import { actionItems, calendarEvents, calendarSources, capturePhotos, contactOpportunities, contacts, interactions, noteBatches, productEvents, reminders } from "../src/db/schema";
+import { actionItems, calendarEvents, calendarSources, capturePhotos, contactOpportunities, contacts, interactions, meetingSessions, noteBatches, productEvents, reminders } from "../src/db/schema";
 import { INVALID_INPUT_MESSAGE } from "../src/lib/action";
 import { intentionalActionsSince } from "../src/lib/activity";
 import { depthTrend } from "../src/lib/admin-trends";
@@ -32,7 +32,7 @@ import { noteParseSchema } from "../src/lib/ai";
 import { sleep } from "../src/lib/async";
 import { logInteractionForUser, logNoteInteractionForUser, moveLastTouch } from "../src/lib/contact-writes";
 import { emptyNoteBatchResult } from "../src/lib/note-batches";
-import { undoNoteBatchForUser } from "../src/lib/note-batch-save";
+import { STILL_SAVING_LOOK_MS, undoNoteBatchForUser } from "../src/lib/note-batch-save";
 import { RATE_LIMITS, bucketCount, consumeBucket, releaseBucket } from "../src/lib/rate-limit";
 import { createReminderForUser } from "../src/lib/reminder-writes";
 import { dismissReminder, restoreDismissedReminder } from "../src/lib/reminders";
@@ -73,15 +73,24 @@ async function startOver(db: Db, userId: string) {
   await ensureUserSettings(userId);
 }
 
-/** `save` looks for its key and finds nothing; then, before it can insert, `winner` is saved. */
-async function beatenTo<T>(db: Db, winner: () => Promise<{ id: string }>, save: () => Promise<T>): Promise<{ winnerId: string | null; got: T }> {
+/**
+ * `save` looks for its key and finds nothing; then, before it can insert, `winner` is saved. With
+ * `theLook`, it happens after the first look that found such a row.
+ */
+async function beatenTo<T>(
+  db: Db,
+  winner: () => Promise<{ id: string }>,
+  save: () => Promise<T>,
+  theLook: (found: unknown) => boolean = () => true
+): Promise<{ winnerId: string | null; got: T }> {
   // `getDb()` builds a new wrapper for every call here, so the look is caught on what they share.
   const shared = Object.getPrototypeOf(db.query.interactions) as { findFirst: (...args: unknown[]) => unknown };
   const look = shared.findFirst;
   let winnerId: string | null = null;
   shared.findFirst = async function (this: unknown, ...args) {
-    shared.findFirst = look;
     const found = await look.apply(this, args);
+    if (!theLook(found)) return found;
+    shared.findFirst = look;
     winnerId = (await winner()).id;
     return found;
   };
@@ -375,6 +384,27 @@ const sheetFor = (contactId: string) => (text: string, over: Record<string, unkn
     } as never
   );
 
+/** Runs `save` with its waits for a batch still being written over at once, and `meanwhile` done before the third look. */
+async function withoutWaiting<T>(save: () => Promise<T>, meanwhile: () => Promise<unknown> = async () => {}): Promise<{ waited: number; got: T }> {
+  const real = globalThis.setTimeout;
+  let waits = 0;
+  const quick = (fn: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== STILL_SAVING_LOOK_MS) return real(fn, ms, ...rest);
+    waits += 1;
+    return real(async () => {
+      if (waits === 2) await meanwhile();
+      fn();
+    }, 0);
+  };
+  globalThis.setTimeout = quick as never;
+  try {
+    const got = await save();
+    return { waited: waits * STILL_SAVING_LOOK_MS, got };
+  } finally {
+    globalThis.setTimeout = real;
+  }
+}
+
 async function reviewedNotes(db: Db) {
   console.log("\nReviewed notes, sent again");
   await startOver(db, DEMO);
@@ -455,15 +485,75 @@ async function reviewedNotes(db: Db) {
   const statusOf = async (id: string) => (await db.select().from(noteBatches).where(eq(noteBatches.id, id)))[0].status;
   t.check("the newest counts, and one that stopped part-way is carried on with", resumed.batchId === stopped && (await statusOf(stopped)) === "saved" && same(resumed.contactIds, [ada.id]));
 
+  const notesNow = async () => (await notesOf(db, DEMO)).length;
+  const remindersNow = async () => (await remindersOf(db, DEMO)).length;
+  const setTo = (id: string, over: Partial<typeof noteBatches.$inferInsert>) => db.update(noteBatches).set(over).where(eq(noteBatches.id, id));
   text = "Still being written.";
   const writing = await left(text, { status: "saving" });
-  const had = (await notesOf(db, DEMO)).length;
-  await t.rejects("one still being written is left alone, and says so", () => send(text, { again: true }), (e) => (e as Error).name === "UserFacingError" && /still being saved/.test((e as Error).message));
-  t.check("with nothing written beside it", (await statusOf(writing)) === "saving" && (await batchesFor(text)).length === 1 && (await notesOf(db, DEMO)).length === had);
+  let had = await notesNow();
+  const person = { contactId: ada.id, interactionId: null, name: "Ada Lovelace", created: false, duplicate: false };
+  const finished = await withoutWaiting(
+    () => send(text, { again: true }).catch((e: Error) => e),
+    () => setTo(writing, { status: "saved", result: { ...emptyNoteBatchResult(), participants: [person] } })
+  );
+  t.check("one still being written is waited for, and is the answer once it is saved", "batchId" in finished.got && finished.got.batchId === writing && same(finished.got.contactIds, [ada.id]), refusal(finished.got));
+  t.check("with nothing written beside it", (await batchesFor(text)).length === 1 && (await notesNow()) === had, `${await notesNow()} notes, not ${had}`);
+  text = "Stops while it is waited for.";
+  const stops = await left(text, { status: "saving" });
+  const carriedOn = await withoutWaiting(() => send(text, { again: true }).catch((e: Error) => e), () => setTo(stops, { status: "failed" }));
+  t.check("one that stops in the meantime is carried on with", "batchId" in carriedOn.got && carriedOn.got.batchId === stops && (await statusOf(stops)) === "saved", refusal(carriedOn.got));
+  for (const [what, gone] of [
+    ["undone", (id: string) => setTo(id, { status: "undone" })],
+    ["gone", (id: string) => db.delete(noteBatches).where(eq(noteBatches.id, id))],
+  ] as const) {
+    text = `Is ${what} while it is waited for.`;
+    const id = await left(text, { status: "saving" });
+    const { got } = await withoutWaiting(() => send(text, { again: true }).catch((e: Error) => e), () => gone(id));
+    t.check(`one that is ${what} by then is saved anew`, "batchId" in got && got.batchId !== id && (await statusOf(got.batchId)) === "saved", refusal(got));
+  }
+  text = "Still being written after that.";
+  const stuck = await left(text, { status: "saving" });
+  had = await notesNow();
+  const { waited, got: refused } = await withoutWaiting(() => send(text, { again: true }).catch((e: Error) => e));
+  t.check("one that stays so is left alone after about 20 seconds, and says so", refused instanceof Error && refused.name === "UserFacingError" && /still being saved/.test(refused.message) && waited >= 15_000 && waited <= 25_000, `${waited} ms: ${refusal(refused)}`);
+  t.check("with nothing written beside it", (await statusOf(stuck)) === "saving" && (await batchesFor(text)).length === 1 && (await notesNow()) === had);
   text = "Its writer is gone.";
   const dead = await left(text, { status: "saving" }, 6);
-  const taken = await send(text, { again: true });
-  t.check("past the time a save can take, its writer is gone and it is carried on with", taken.batchId === dead && (await statusOf(dead)) === "saved" && (await notesOf(db, DEMO)).length === had + 1);
+  const taken = await withoutWaiting(() => send(text, { again: true }));
+  t.check("past the time a save can take, its writer is gone and it is carried on with at once", taken.got.batchId === dead && taken.waited === 0 && (await statusOf(dead)) === "saved" && (await notesNow()) === had + 1);
+  text = "Its writer wasn't gone.";
+  const slow = await left(text, { status: "saving" }, 6);
+  had = await remindersNow();
+  const { winnerId, got: late } = await beatenTo(
+    db,
+    async () => {
+      await setTo(slow, { status: "saved", result: { ...emptyNoteBatchResult(), participants: [person] } });
+      return { id: slow };
+    },
+    () => send(text, { again: true }).catch((e: Error) => e),
+    (found) => (found as { status?: string } | undefined)?.status === "saving"
+  );
+  t.check("unless it finishes just then: that is the save", winnerId === slow && "batchId" in late && late.batchId === slow && (await statusOf(slow)) === "saved", refusal(late));
+  t.check("with nothing added to it", (await remindersNow()) === had, `${await remindersNow()} reminders, not ${had}`);
+
+  console.log("\nA recorded meeting, sent again");
+  text = "Ada walked us through the plan.";
+  const [meeting] = await db
+    .insert(meetingSessions)
+    .values({
+      userId: DEMO,
+      status: "analyzed",
+      digest: { title: "Planning", summary: text, keyPoints: [], decisions: [], actionItems: [], blockers: [], openQuestions: [], participants: [], datedQuotes: [], notes: text },
+    })
+    .returning();
+  const meetingNow = async () => (await db.select().from(meetingSessions).where(eq(meetingSessions.id, meeting.id)))[0];
+  const recorded = { meeting: { sessionId: meeting.id, extraReminders: [] } };
+  const held = await send(text, recorded);
+  // The first try was cut off before it told the meeting.
+  await db.update(meetingSessions).set({ status: "analyzed", noteBatchId: null }).where(eq(meetingSessions.id, meeting.id));
+  const heldAgain = await send(text, { ...recorded, again: true });
+  t.check("finds its batch too", heldAgain.batchId === held.batchId && (await batchesFor(text)).length === 1);
+  t.check("and the meeting is told", (await meetingNow()).status === "saved" && (await meetingNow()).noteBatchId === held.batchId, (await meetingNow()).status);
 }
 
 /**
