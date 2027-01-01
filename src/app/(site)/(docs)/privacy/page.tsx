@@ -295,6 +295,11 @@ export default function PrivacyPage() {
               Integrations → AI provider.
             </li>
             <li>
+              <strong>Error records</strong> — when something goes wrong, whether you saw it or not:
+              what it was, where in Orbit it happened and the technical cause, with your account. The
+              operator can read them. See <a href="#retention">Retention</a>.
+            </li>
+            <li>
               <strong>Page views</strong> — which pages are opened, when and for how long; how quickly
               each loaded; device type; the referring site and campaign tags; and approximate location
               looked up from the IP address. Linked to your account while you are signed in. See{" "}
@@ -896,8 +901,8 @@ export default function PrivacyPage() {
           </p>
           <p>
             Records of AI calls (which operation ran, on which model, whether it worked, never what
-            you sent or got back) are deleted after 180 days, and error records after 30. The
-            record of an error you saw holds its message, the page you were on, the technical cause,
+            you sent or got back) are deleted after 180 days, and error records after 30. An
+            error record holds the message, the page you were on if you saw it, the technical cause,
             when and how often it happened, and your account, never your notes. Product events,
             described under cookies and analytics, are deleted after 400 days and with your account,
             as are the records of limits you hit. Logs of scheduled jobs and incoming webhooks are

@@ -111,6 +111,8 @@ check("the way to remove a relationship kind is named", privacy.includes("Not ri
 check("connected assistants are said to get the relationship description", privacy.includes("how you met, the kind of relationship"));
 check("…including what they are working on (the block sends it)", privacy.includes("what they are working on"));
 check("no Undo is promised for the LinkedIn read", !/LinkedIn[^.]*\bUndo\b/.test(privacy));
+check("error records are among what is collected, seen or not", /id="collect"(?:(?!<\/DocSection>)[\s\S])*<strong>Error records<\/strong>[^<]*whether you saw it or not/.test(privacy));
+check("…and what they hold isn't said only of those seen", !privacy.includes("record of an error you saw"));
 check("the date comes from legal.ts", privacy.includes("LEGAL_LAST_UPDATED"));
 
 console.log("Terms");
