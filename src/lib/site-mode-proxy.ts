@@ -11,25 +11,30 @@
  *
  * CACHED per instance, stale-while-revalidate. Only an instance's FIRST read waits on the
  * database (at most `READ_TIMEOUT_MS`); after that every request answers from memory at once,
- * and a read older than `TTL_MS` is refreshed in the background (`after`) for the next one.
- * So a toggle reaches every instance within `TTL_MS` plus one request. A read that fails or
- * runs long answers with the last value this instance saw, else the env default — a database
- * hiccup never decides who can see the site on its own.
+ * and the first one after each scheduler mark (:00, :30) refreshes it in the background
+ * (`after`) for the next one. So a toggle reaches every instance within half an hour plus one
+ * request, or at once with a redeploy. A read that fails or runs long answers with the last
+ * value this instance saw, else the env default — a database hiccup never decides who can see
+ * the site on its own — and a failed one is tried again after `RETRY_MS`.
  *
- * WHY 5 MINUTES: Neon Free suspends its compute after 5 idle minutes, and any request on the
- * app host (a crawler's included) used to re-read this every 10 s, so steady bot traffic alone
- * kept it awake. At 5 minutes a quiet site lets it sleep. ponytail: per-instance staleness; an
- * instant toggle everywhere needs a shared store (Global Config, or an ISR route the toggle
- * revalidates).
+ * WHY THE SCHEDULER'S MARKS: Neon Free suspends its compute after 5 idle minutes, so anything
+ * read every 5 minutes or faster keeps it awake all month, about 186 compute-hours of the 100
+ * the plan has. A monitor loading `/` once a minute did that, with a 10 s cache and again with
+ * a 5-minute one. Just after a mark the scheduled jobs have the database awake anyway.
+ * ponytail: per-instance staleness; an instant toggle everywhere needs a shared store (Global
+ * Config, or an ISR route the toggle revalidates).
  */
 import { after } from "next/server";
 import { neon } from "@neondatabase/serverless";
+import { TICK_MINUTES } from "@/lib/schedules";
 import { resolveStealth } from "@/lib/waitlist-host";
 
-export const TTL_MS = 5 * 60_000;
+const TICK_MS = TICK_MINUTES * 60_000;
+export const RETRY_MS = 5 * 60_000;
 const READ_TIMEOUT_MS = 1_500;
 
-type ProxyStealthCache = { value: boolean; at: number; inflight?: Promise<boolean> };
+/** `refreshAt` is when the answer is next due a read; 0 until this instance has one. */
+type ProxyStealthCache = { value: boolean; refreshAt: number; inflight?: Promise<boolean> };
 
 const globalForProxy = globalThis as unknown as {
   orbitProxyStealth?: ProxyStealthCache;
@@ -49,16 +54,20 @@ function refresh(databaseUrl: string, read: typeof readStored): Promise<boolean>
   const cached = globalForProxy.orbitProxyStealth;
   if (cached?.inflight) return cached.inflight;
   const fallback = cached?.value ?? resolveStealth(null);
-  const entry: ProxyStealthCache = cached ?? { value: fallback, at: 0 };
+  const entry: ProxyStealthCache = cached ?? { value: fallback, refreshAt: 0 };
   entry.inflight = read(databaseUrl)
-    .then((stored) => resolveStealth(stored))
+    .then((stored) => {
+      entry.value = resolveStealth(stored);
+      entry.refreshAt = (Math.floor(Date.now() / TICK_MS) + 1) * TICK_MS;
+    })
     // A missing table (a deploy whose migration has not run yet) lands here too.
-    .catch(() => fallback)
-    .then((value) => {
-      entry.value = value;
-      entry.at = Date.now();
+    .catch(() => {
+      entry.value = fallback;
+      entry.refreshAt = Date.now() + RETRY_MS;
+    })
+    .then(() => {
       entry.inflight = undefined;
-      return value;
+      return entry.value;
     });
   globalForProxy.orbitProxyStealth = entry;
   return entry.inflight;
@@ -69,8 +78,8 @@ export async function readStealthForProxy(read: typeof readStored = readStored):
   if (!databaseUrl) return resolveStealth(null);
 
   const cached = globalForProxy.orbitProxyStealth;
-  if (cached && cached.at > 0) {
-    if (Date.now() - cached.at >= TTL_MS && !cached.inflight) {
+  if (cached && cached.refreshAt > 0) {
+    if (Date.now() >= cached.refreshAt && !cached.inflight) {
       const pending = refresh(databaseUrl, read);
       try {
         after(pending); // keeps the invocation alive until the read lands

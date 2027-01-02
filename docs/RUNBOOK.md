@@ -24,8 +24,13 @@ how production went down in November 2026 (a monitor on the waitlist root, once 
   re-checked against the database only just after each scheduler tick, while the tick has it
   awake anyway (`healthCacheControl` in `src/lib/health.ts`).
 - **Waitlist host:** poll `/waitlist/icon.png`, a static file.
-- **Never** a page: `/`, the waitlist root, `/sign-in`. On the app host every page request reads
-  the stealth switch from the database, and the waitlist page reads the poll.
+- **Never** a page: `/`, the waitlist root, `/sign-in`. A page request can start a cold server, which
+  reads the stealth switch from the database, and the waitlist page reads the poll. A warm server
+  reads the switch only just after each tick (`src/lib/site-mode-proxy.ts`), so turning stealth on or
+  off in `/admin` takes up to half an hour to reach every server; redeploy to apply it at once.
+- The one exception: Sentry checks `/` on the app host once a minute (Sentry can set such a
+  monitor up by itself). `/` is static and its rebuild never reaches the database (`scripts/smoke-server-graph.ts`),
+  and once a minute keeps the server warm, so it costs about one short read beside each tick.
 - Between ticks the probe can read `ok` for up to 32 minutes after the database dies. The sweep's
   heartbeat (below) is what catches a dead database or a dead scheduler.
 

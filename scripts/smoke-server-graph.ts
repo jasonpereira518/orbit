@@ -93,6 +93,14 @@ for (const page of pages("src/app/(clerk)/(app)")) {
   }
 }
 
+// `/` is rebuilt every ten minutes, usually on a cold instance, and `@/db` queries as it loads. One
+// import that reaches it wakes the database for five minutes each time: the page took
+// `isClerkConfigured` from `auth.ts`, about 85 of Neon Free's 100 compute-hours a month by itself.
+const LANDING = "src/app/(site)/page.tsx";
+const landing = serverImportGraph(LANDING);
+const landingDb = [...landing.keys()].find((f) => DATABASE.test(f));
+check(`${LANDING} never reaches the database`, !landingDb, landingDb && chainTo(landing, landingDb).join("\n        → "));
+
 if (failures) {
   console.error(`\nsmoke-server-graph: ${failures} failure(s)`);
   process.exit(1);
