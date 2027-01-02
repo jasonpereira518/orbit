@@ -754,6 +754,7 @@ const MANIFEST: Record<string, Tier> = {
   "smoke-radar-reach": "pglite",
   "smoke-radar-scan": "pglite",
   "smoke-radar-activation": "pglite",
+  "smoke-radar-unlock": "pglite",
   "smoke-radar-discovery-cleanup": "pglite",
   "smoke-radar-email-signals": "pglite",
   "smoke-radar-email-run": "pglite",

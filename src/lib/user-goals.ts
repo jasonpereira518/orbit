@@ -94,7 +94,7 @@ export async function addGoalForUser(
       active: 1,
     })
     .returning();
-  if (row) await markRadarDirty(userId);
+  if (row) await markRadarDirty(userId, { unlock: true });
   return row;
 }
 
@@ -189,6 +189,6 @@ export async function restoreGoalForUser(userId: string, snapshot: GoalSnapshot)
     })
     .onConflictDoNothing()
     .returning();
-  if (inserted.length > 0) await markRadarDirty(userId);
+  if (inserted.length > 0) await markRadarDirty(userId, { unlock: true });
   return { restored: inserted.length > 0 };
 }

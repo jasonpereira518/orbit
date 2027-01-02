@@ -4,6 +4,7 @@ import { RenderStamp } from "@/components/layout/render-stamp";
 import { RadarPageSkeleton } from "@/components/loading/page-skeletons";
 import { RadarActivation } from "@/components/radar/activation/radar-activation";
 import { RadarHeader } from "@/components/radar/radar-header";
+import { RadarLocked } from "@/components/radar/radar-locked";
 import { RadarView } from "@/components/radar/radar-view";
 import { fetchRadar, fetchRadarActivation } from "@/actions/radar";
 
@@ -13,12 +14,14 @@ type Params = { focus?: string | string[] };
 
 async function RadarBody({ searchParams }: { searchParams: Promise<Params> }) {
   // Radar is off by default: until it is turned on, the page is the Turn on screen and loads
-  // nothing else (`fetchRadar` would build a list).
+  // nothing else (`fetchRadar` would build a list). Until the account has enough in it for that,
+  // the page says what is missing.
   const activation = await fetchRadarActivation();
+  if (activation.locked) return <RadarLocked counts={activation.locked} />;
   if (!activation.on) {
     return (
       <div className="mx-auto max-w-4xl">
-        <RadarActivation faces={activation.faces} />
+        <RadarActivation faces={activation.faces} unseen={activation.unseen} />
       </div>
     );
   }

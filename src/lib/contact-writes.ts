@@ -68,6 +68,7 @@ import {
   rebuildContactEmbedding,
   rebuildContactEmbeddingsBatch,
 } from "@/lib/search";
+import { checkRadarUnlock, radarLockedSql } from "@/lib/radar/unlock";
 import { reportAndContinue } from "@/lib/report-error";
 import { giveBackOffers, takeBackOffers } from "@/lib/stale-offers";
 import {
@@ -1681,15 +1682,16 @@ export async function logInteractionForUser(
   // bare `.returning()` shipped the whole row — notes, enrichment blobs, an inline base64
   // avatar — on every logged note. Raw SQL because an explicit `.returning({ … })` does not
   // type-check against the union `Db` (see contact-identity.ts); the timestamps are bound
-  // as `toISOString()`, which is exactly what the columns' own mapper sends.
-  const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string }>(
+  // as `toISOString()`, which is exactly what the columns' own mapper sends. `radar_locked`
+  // rides along so only an account Radar is still locked for is ever counted below.
+  const ownedRows = rowsOf<{ preferred_name: string | null; full_name: string; radar_locked: boolean }>(
     await db.execute(sql`
       update ${contacts}
          set last_interaction_at = ${lastTouchWith(userId, input.contactId, when)},
              updated_at = ${new Date().toISOString()}::timestamptz
        where ${contacts.id} = ${input.contactId}
          and ${contacts.userId} = ${userId}
-      returning ${contacts.preferredName}, ${contacts.fullName}
+      returning ${contacts.preferredName}, ${contacts.fullName}, ${radarLockedSql(userId)} as radar_locked
     `)
   );
   const owned = ownedRows[0]
@@ -1783,8 +1785,15 @@ export async function logInteractionForUser(
 
   // Recency and cadence are the two components an interaction actually moves, so this is
   // the write most likely to change a contact's ring. Beside the indexing, which reads and
-  // writes nothing it uses; neither ever rejects.
-  await Promise.all([indexing, scoreAfterWrite(userId, input.contactId, options)]);
+  // writes nothing it uses; neither ever rejects. A capture checks Radar's unlock once, after
+  // its last note (`saveNoteBatch`).
+  await Promise.all([
+    indexing,
+    scoreAfterWrite(userId, input.contactId, options),
+    ownedRows[0].radar_locked && !input.noteBatchId
+      ? checkRadarUnlock(userId).catch(reportAndContinue({ where: "job.radar.unlock", userId }, null))
+      : null,
+  ]);
 
   if (!options?.skipRevalidate) {
     revalidatePath(`/contacts/${input.contactId}`);

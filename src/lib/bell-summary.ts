@@ -12,6 +12,8 @@ export type BellParts = {
   /** Feedback replies not yet cleared: due, but neither a reminder nor a follow-up. */
   replies: number;
   radarToday: number;
+  /** Radar can now be turned on. One row, until it is seen or cleared. */
+  radarReady: boolean;
   inProgress: number;
   missed: number;
 };
@@ -21,13 +23,14 @@ const some = (n: number, one: string, many = one) => (n > 0 ? `${n} ${n === 1 ? 
 export function bellSummary(p: BellParts): { count: number; line: string } {
   const due = p.reminders + p.followUps + p.replies;
   return {
-    count: due + p.radarToday + p.inProgress + p.missed,
+    count: due + p.radarToday + (p.radarReady ? 1 : 0) + p.inProgress + p.missed,
     line: [
       some(due, "due"),
       some(p.reminders, "reminder", "reminders"),
       some(p.followUps, "follow-up", "follow-ups"),
       some(p.replies, "reply", "replies"),
       some(p.radarToday, "on Radar today"),
+      p.radarReady ? "Radar is ready" : null,
       some(p.inProgress, "in progress"),
       some(p.missed, "missed"),
     ]

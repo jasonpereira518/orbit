@@ -61,7 +61,7 @@ export const ANCHOR_PAGES: Record<TourAnchorId, VoicePage | null> = {
   "graph.clusters": "constellation",
   "knowledge.search": "knowledge",
   "knowledge.row": null,
-  // One or the other: Turn on while Radar is off, Refresh once it is on.
+  // One or the other: Turn on while Radar is off, Refresh once it is on. Neither while it is locked.
   "radar.turn-on": "radar",
   "radar.refresh": "radar",
   "radar.draft": null,

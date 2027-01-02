@@ -15,6 +15,7 @@ import { BRIEFING_TOP, draftsReady, whatChanged, type BriefingLanes, type Change
 import { openRadarAi } from "@/lib/radar/explain";
 import { loadRadarState, RADAR_LEASE_MS } from "@/lib/radar/run";
 import { RADAR_CAPS } from "@/lib/radar/score";
+import { checkRadarUnlock, radarReadyUnseen, type RadarUnlockCounts } from "@/lib/radar/unlock";
 import {
   listAutopilotActions,
   listPendingRecommendations,
@@ -279,7 +280,11 @@ export type ActivationFace = { contactId: string; name: string; photo: string | 
 
 export type RadarActivation = {
   on: boolean;
-  /** Closest people first; empty when Radar is on (the scene is not drawn). */
+  /** Set while the account is still locked: what it has so far, against `RADAR_UNLOCK_BAR`. */
+  locked: RadarUnlockCounts | null;
+  /** Just became ready and not seen yet: opening the page is what clears the bell and the nav. */
+  unseen: boolean;
+  /** Closest people first; empty when Radar is on or locked (the scene is not drawn). */
   faces: ActivationFace[];
 };
 
@@ -287,13 +292,24 @@ export type RadarActivation = {
 export const ACTIVATION_FACES = 27;
 
 /**
- * Is Radar on, and if not, who the turn-on scene draws. Two statements at most, and the
- * photo is decided in Postgres (`clientAvatarUrlSql`), so no photo bytes or paid lookups.
+ * Is Radar on, and if not, what is still missing or who the turn-on scene draws. A locked
+ * account is counted here, and becomes ready here if it has enough. The photo is decided in
+ * Postgres (`clientAvatarUrlSql`), so no photo bytes or paid lookups.
  */
 export async function loadRadarActivation(userId: string): Promise<RadarActivation> {
   const state = await loadRadarState(userId);
   const on = state ? !state.paused : false;
-  if (on) return { on, faces: [] };
+  if (on) return { on, locked: null, unseen: false, faces: [] };
+  let unseen = radarReadyUnseen({
+    radarReadyAt: state?.readyAt,
+    radarEnabledAt: state?.enabledAt,
+    radarOpenedAt: state?.openedAt,
+  });
+  if (!state?.readyAt && !state?.enabledAt) {
+    const { ready, counts } = await checkRadarUnlock(userId);
+    if (!ready) return { on, locked: counts, unseen: false, faces: [] };
+    unseen = true;
+  }
   const db = await getDb();
   const rows = await db
     .select({ contactId: contacts.id, name: contacts.fullName, photo: clientAvatarUrlSql.as("photo") })
@@ -301,7 +317,7 @@ export async function loadRadarActivation(userId: string): Promise<RadarActivati
     .where(eq(contacts.userId, userId))
     .orderBy(sql`${contacts.closeness} DESC NULLS LAST`, sql`${contacts.lastInteractionAt} DESC NULLS LAST`, desc(contacts.id))
     .limit(ACTIVATION_FACES);
-  return { on, faces: rows.map((r) => ({ contactId: r.contactId, name: r.name, photo: r.photo ?? null })) };
+  return { on, locked: null, unseen, faces: rows.map((r) => ({ contactId: r.contactId, name: r.name, photo: r.photo ?? null })) };
 }
 
 export type RadarRunProgress = {

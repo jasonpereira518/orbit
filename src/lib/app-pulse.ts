@@ -10,6 +10,7 @@ import type { Plan } from "@/lib/plan-limits";
 import { lastUnloggedEvent, lastUnloggedMeeting, nextKnownMeeting } from "@/lib/meeting-context";
 import { radarIsOn } from "@/lib/radar/run";
 import { countNewRadarSuggestions } from "@/lib/radar/store";
+import { radarReadyUnseen } from "@/lib/radar/unlock";
 
 /**
  * The one periodic read every authenticated tab makes.
@@ -51,6 +52,8 @@ export type AppPulse = {
   unloggedEvent: Awaited<ReturnType<typeof lastUnloggedEvent>>;
   /** Radar suggestions created since /radar was last opened: the nav icon pulses while > 0. */
   radarNew: number;
+  /** Radar can now be turned on and the person has not seen that yet: a bell row and the nav icon. */
+  radarReady: boolean;
 };
 
 /** Far enough ahead that the prep card (15 minutes out) never waits a whole pulse for it. */
@@ -123,5 +126,7 @@ export async function loadAppPulse(
     unloggedMeeting,
     unloggedEvent,
     radarNew,
+    // Read off the settings row already in hand, so it costs the pulse nothing.
+    radarReady: live("page.radar") && radarReadyUnseen(settings),
   };
 }

@@ -47,7 +47,7 @@ import { FEEDBACK_ANCHOR_FALLBACK, requestFeedbackOpen } from "@/lib/feedback-ev
 import { ExtensionPromo } from "@/components/notifications/extension-promo";
 import { AccountAlerts } from "@/components/notifications/account-alerts";
 import { RowBubble } from "@/components/notifications/row-bubble";
-import { panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
+import { RADAR_READY_KEY, panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
 import {
   dismissBackgroundJob,
   useBackgroundJobs,
@@ -149,6 +149,9 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   // neither counts toward the badge nor lives under "Due now".
   const radar =
     data?.radar && !panelDismissals.isDismissed(radarKey(data.radar)) ? data.radar : null;
+  // Shown instead of the list: an account that has not turned Radar on has none.
+  const radarReady = Boolean(pulse?.radarReady) && !panelDismissals.isDismissed(RADAR_READY_KEY);
+  const radarRow = radarReady || radar !== null;
   // Account alerts deliberately do NOT count here. They live in the pinned footer, so an
   // alert-only account should still see the scroll area say there is nothing due rather
   // than render an empty region with no explanation.
@@ -156,7 +159,7 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   const hasAnything =
     shownDue.length > 0 ||
     captureItems.length > 0 ||
-    radar !== null ||
+    radarRow ||
     jobs.length > 0 ||
     kept.length > 0;
 
@@ -167,13 +170,13 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
   // stays is what is being asked of you now: due reminders and follow-ups (clearing one would
   // mean marking it done), running jobs, and account alerts.
   const finishedJobs = jobs.filter((j) => j.status !== "running");
-  const clearable = kept.length + finishedJobs.length + captureItems.length + (radar ? 1 : 0) > 0;
+  const clearable = kept.length + finishedJobs.length + captureItems.length + (radarRow ? 1 : 0) > 0;
   // Each row clears itself when its fold ends (see the rows below), in render order.
   function clearAll() {
     fold(
       [
         ...captureItems.map((i) => i.id),
-        ...(radar ? [RADAR_KEY] : []),
+        ...(radarRow ? [RADAR_KEY] : []),
         ...finishedJobs.map((j) => jobKey(j.id)),
         ...kept.map((k) => keptKey(k.id)),
       ],
@@ -338,10 +341,21 @@ export function NotificationsPanelBody({ onClose }: { onClose: () => void }) {
 
           <Section
             title="Radar"
-            count={radar ? 1 : 0}
-            foldDelayMs={sectionFold(radar ? [RADAR_KEY] : [])}
+            count={radarRow ? 1 : 0}
+            foldDelayMs={sectionFold(radarRow ? [RADAR_KEY] : [])}
           >
-            {radar &&
+            {radarReady &&
+              foldRow(
+                RADAR_KEY,
+                () => panelDismissals.dismiss(RADAR_READY_KEY),
+                <RadarLine
+                  headline="Radar is ready"
+                  detail="Turn it on to see your first opportunities."
+                  onNavigate={onClose}
+                />
+              )}
+            {!radarReady &&
+              radar &&
               foldRow(
                 RADAR_KEY,
                 () => panelDismissals.dismiss(radarKey(radar)),
@@ -709,6 +723,10 @@ function RadarRow({
     today > 0
       ? `${count > today ? `Plus ${count - today} more on this week’s plan` : "On Radar today"}${drafts > 0 ? ` · ${drafts} ${drafts === 1 ? "draft" : "drafts"} ready` : ""}`
       : `${shown.join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+  return <RadarLine headline={headline} detail={detail} onNavigate={onNavigate} />;
+}
+
+function RadarLine({ headline, detail, onNavigate }: { headline: string; detail: string; onNavigate: () => void }) {
   return (
     <div className={cn(ROW, "bg-popover")}>
       <IconDisc>

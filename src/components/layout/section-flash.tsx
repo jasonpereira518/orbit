@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 
 /**
- * Briefly glows the element named by the URL hash.
+ * Briefly glows the element named by the URL hash, and scrolls to it on arrival.
  *
  * Following an account alert drops the reader onto a long page of near-identical cards
  * with nothing to say which one they were sent to. The glow answers that and gets out of
@@ -53,8 +53,8 @@ export function flashSection(id: string) {
 /** Must outlast the CSS animation, which is the same duration. */
 const FLASH_MS = 1600;
 
-/** How long to keep looking for the target before giving up. */
-const RESOLVE_TIMEOUT_MS = 2000;
+/** How long to keep looking for the target before giving up: a slow page's rows arrive late. */
+const RESOLVE_TIMEOUT_MS = 10_000;
 
 /** Gap between attempts while waiting for it to render. */
 const RETRY_INTERVAL_MS = 32;
@@ -76,6 +76,10 @@ export function SectionFlash() {
     }
 
     let requested: string | null = null;
+    // Arriving from another page: `ScrollRestoration` has just put the page at the top, over
+    // any scroll to the hash, so the target has to be scrolled to here. Not once the person
+    // has scrolled, which they may have while a slow page was still filling in.
+    let arriving = true;
 
     function attempt() {
       const id = requested ?? window.location.hash.slice(1);
@@ -93,6 +97,8 @@ export function SectionFlash() {
       }
 
       clear();
+      if (arriving && !document.getElementById("app-main-scroll")?.scrollTop) el.scrollIntoView({ block: "start" });
+      arriving = false;
       // Remove-reflow-set, so arriving at the same target twice restarts the animation
       // rather than doing nothing because the attribute is already there.
       el.removeAttribute(FLASH_ATTR);

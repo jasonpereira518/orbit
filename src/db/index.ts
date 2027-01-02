@@ -164,6 +164,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
   radar_moment_email_enabled integer NOT NULL DEFAULT 1,
   radar_enabled_at timestamptz,
   radar_opened_at timestamptz,
+  radar_ready_at timestamptz,
   radar_dirty_at timestamptz,
   radar_dirty_contact_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   radar_steering jsonb NOT NULL DEFAULT '{}'::jsonb
@@ -3323,7 +3324,10 @@ CREATE TABLE IF NOT EXISTS metrics_daily (
 // in the person's own words), interactions.own_words, email_sends.own_words,
 // user_settings.own_words_since and user_settings.writing_style_profile_auto. Scanned every remote
 // ref on Dec 24 2026: main holds 263 and codex/orbit-network-strategy 264, so this takes 265.
-export const SCHEMA_VERSION = 265;
+// 271 = Radar's unlock: user_settings.radar_ready_at, when the account first had enough notes,
+// people and a goal for Radar to be worth turning on. Scanned every remote ref on Jan 2 2027:
+// main holds 265, open branches go up to 270 (claude/email-engine), so this takes 271.
+export const SCHEMA_VERSION = 271;
 // outbound_webhook_deliveries.claimed_by / claimed_until (the drain's claim, M-03) and
 // interest_list_signups.referral_tier_mailed (the highest referral tier a referrer has been
 // mailed, claimed with a conditional update so a tier two concurrent joins cross is mailed once,
@@ -6037,6 +6041,8 @@ const alters = [
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_enabled_at timestamptz`,
   // Schema v228: when the person last opened /radar (the nav pulse's "new since").
   `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_opened_at timestamptz`,
+  // Schema v271: when the account first had enough in it to turn Radar on (null = not yet).
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS radar_ready_at timestamptz`,
   // Schema v231: how far a Radar run is (Refresh now's progress bar).
   `ALTER TABLE radar_runs ADD COLUMN IF NOT EXISTS stage text`,
   `ALTER TABLE radar_runs ADD COLUMN IF NOT EXISTS progress integer NOT NULL DEFAULT 0`,
