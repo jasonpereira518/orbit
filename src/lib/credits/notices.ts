@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { getDb, rowsOf } from "@/db";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { hashIdToken, signIdToken, verifyIdToken, type SignedIdTokenSpec } from "@/lib/signed-id-token";
@@ -195,7 +196,7 @@ const resendDeliver: CreditEmailDeliver = async (message) => {
   if (!apiKey || !from) return { ok: false, error: "Resend is not configured." };
   try {
     const { Resend } = await import("resend");
-    const { error } = await new Resend(apiKey).emails.send({
+    const { error } = await withEmailDeadline(new Resend(apiKey).emails.send({
       from,
       to: message.to,
       subject: message.subject,
@@ -205,7 +206,7 @@ const resendDeliver: CreditEmailDeliver = async (message) => {
         "List-Unsubscribe": `<${message.unsubscribeUrl}>`,
         "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
-    });
+    }));
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Send threw." };

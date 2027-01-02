@@ -1,4 +1,5 @@
 import { ERROR_SOURCES, recordErrorEvent } from "@/lib/error-events";
+import { withEmailDeadline } from "@/lib/email-deadline";
 import { getAppBaseUrl } from "@/lib/app-url";
 import { ACCENT, BG, FAINT, FONT_STACK, MUTED, TEXT, escapeHtml } from "@/lib/interest-list-email";
 import { PLAN_LABELS } from "@/lib/plans/plan-config";
@@ -301,7 +302,7 @@ export async function sendSiteInviteEmail(
 
   try {
     const { Resend } = await import("resend");
-    const { error } = await new Resend(apiKey).emails.send({
+    const { error } = await withEmailDeadline(new Resend(apiKey).emails.send({
       from,
       to,
       subject: message.subject,
@@ -309,7 +310,7 @@ export async function sendSiteInviteEmail(
       text: message.text,
       // Signed "— Jason", so a reply should reach him rather than a no-reply box.
       replyTo: process.env.WAITLIST_REPLY_TO?.trim() || undefined,
-    });
+    }));
     if (error) {
       reportError(resendRejection(error), { where: "site.invite.email.rejected", level: "error" });
       await recordErrorEvent({
