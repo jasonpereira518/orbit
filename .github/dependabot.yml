@@ -2,13 +2,19 @@
 # two critical advisories (and a Proxy bypass) sat in production until an audit found it.
 #
 # Minor and patch bumps are grouped into one PR per ecosystem per week so this stays a
-# weekly review rather than a daily stream; majors come one at a time, as they need reading.
+# weekly review rather than a daily stream. Majors are ignored (see below): upgrade them by hand.
 # Security updates are separate: turn on "Dependabot security updates" in
 # Settings → Code security so an advisory opens a PR without waiting for the schedule.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    # Majors never compile as-is (Nov 2026: @anthropic-ai/sdk 1.x, @sentry/nextjs 11,
+    # @xyflow/react 13 failed CI every week; openai 7 merged and broke main). Upgrade
+    # a major on purpose, in its own PR.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
@@ -18,6 +24,9 @@ updates:
 
   - package-ecosystem: npm
     directory: /extension
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
@@ -27,6 +36,9 @@ updates:
 
   - package-ecosystem: npm
     directory: /scripts/ts7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
