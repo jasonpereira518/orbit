@@ -7,17 +7,19 @@ import { useAppPulse } from "@/lib/app-pulse-store";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 /**
- * Whether Radar has suggestions created since /radar was last opened (the app pulse's
- * `radarNew`). Never true on /radar itself, where you are already looking at them.
+ * What Radar has to say: it can now be turned on (`radarReady`), or it has suggestions created
+ * since /radar was last opened (`radarNew`). Never anything on /radar itself, where you are
+ * already looking at it.
  */
-export function useRadarHasNew(): boolean {
+export function useRadarNews(): "ready" | "new" | null {
   const { pulse } = useAppPulse();
   const pathname = usePathname();
-  return Boolean(pulse && pulse.radarNew > 0 && !pathname.startsWith("/radar"));
+  if (!pulse || pathname.startsWith("/radar")) return null;
+  return pulse.radarReady ? "ready" : pulse.radarNew > 0 ? "new" : null;
 }
 
 /**
- * A nav icon that, while Radar has new suggestions, turns green with a glint of light sweeping
+ * A nav icon that, while Radar has news, turns green with a glint of light sweeping
  * across its lines (Jason, Nov 11: a shimmer on the icon, no pulse around it). `radar` says
  * whether this icon speaks for Radar: the Radar link itself, or More while Radar sits behind it.
  *
@@ -25,10 +27,10 @@ export function useRadarHasNew(): boolean {
  * crosses the whole radar as one sweep. Reduced motion keeps it green and still.
  */
 export function RadarShimmerIcon({ icon: Icon, radar, className }: { icon: LucideIcon; radar: boolean; className?: string }) {
-  const hasNew = useRadarHasNew();
+  const news = useRadarNews();
   const reduced = usePrefersReducedMotion();
   const id = `radar-shimmer-${useId().replace(/[^a-zA-Z0-9-]/g, "")}`;
-  if (!radar || !hasNew) return <Icon className={className} aria-hidden />;
+  if (!radar || !news) return <Icon className={className} aria-hidden />;
   return (
     <>
       <svg width="0" height="0" aria-hidden className="absolute">
@@ -60,5 +62,6 @@ export function RadarShimmerIcon({ icon: Icon, radar, className }: { icon: Lucid
 
 /** Put after the link's label, so a screen reader hears "Radar, new suggestions". */
 export function RadarNewText() {
-  return useRadarHasNew() ? <span className="sr-only">, new suggestions</span> : null;
+  const news = useRadarNews();
+  return news ? <span className="sr-only">{news === "ready" ? ", ready to turn on" : ", new suggestions"}</span> : null;
 }

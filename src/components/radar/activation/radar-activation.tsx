@@ -6,9 +6,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Radar } from "lucide-react";
-import { turnOnRadar } from "@/actions/radar";
+import { markRadarReadySeen, turnOnRadar } from "@/actions/radar";
 import { ActivationHeroCanvas } from "@/components/radar/activation/activation-canvas";
 import { Button } from "@/components/ui/button";
+import { clearRadarNew } from "@/lib/app-pulse-store";
 import { friendlyError } from "@/lib/errors";
 import { prefersReducedMotion } from "@/lib/motion-preference";
 import { MIN_REAL_FACES, placeNodes, type SceneFace } from "@/lib/radar/activation-scene";
@@ -24,7 +25,7 @@ type Phase = "off" | "playing" | "landing";
  * dim, around you, and one button. Pressing it plays the full-screen scene while `turnOnRadar` saves the switch and starts the first plan.
  * Reduced motion skips the scene: the page just swaps to "Building your first plan".
  */
-export function RadarActivation({ faces }: { faces: SceneFace[] }) {
+export function RadarActivation({ faces, unseen = false }: { faces: SceneFace[]; unseen?: boolean }) {
   const router = useRouter();
   const nodes = useMemo(() => placeNodes(faces), [faces]);
   const heroRef = useRef<HTMLDivElement | null>(null);
@@ -36,6 +37,13 @@ export function RadarActivation({ faces }: { faces: SceneFace[] }) {
   useEffect(() => {
     void loadStage();
   }, []);
+
+  // Seeing this is what clears "Radar is ready" from the bell and the nav icon.
+  useEffect(() => {
+    if (!unseen) return;
+    clearRadarNew();
+    void markRadarReadySeen().catch(() => undefined);
+  }, [unseen]);
 
   const settle = async () => {
     try {

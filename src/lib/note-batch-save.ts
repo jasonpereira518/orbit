@@ -932,7 +932,7 @@ export async function saveNoteBatch(
     await db.update(contacts).set({ embeddingStaleAt: new Date() }).where(and(eq(contacts.userId, userId), inArray(contacts.id, needStamp)));
   }
   await db.update(noteBatches).set({ result, status: "saved" }).where(eq(noteBatches.id, batchId));
-  await markRadarDirty(userId, { contactIds });
+  await markRadarDirty(userId, { contactIds, unlock: true });
   return { batchId, created, updated, contactIds, remindersCreated, result };
 }
 

@@ -936,6 +936,7 @@ const PRESERVED_SETTINGS_COLUMNS = {
   radarPaused: true,
   radarEnabledAt: true,
   radarOpenedAt: true,
+  radarReadyAt: true,
   radarAutopilot: true,
   radarCaptureLinkedinActivity: true,
   radarDigestEnabled: true,

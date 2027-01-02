@@ -107,6 +107,14 @@ export async function skipConnectIfShown(page: Page, next: Locator) {
   await skip.click();
 }
 
+/**
+ * Unlock Radar for the shared e2e account, which never holds the notes that do it for real
+ * (`scripts/smoke-radar-unlock.ts` covers those), or lock it again as if it were new.
+ */
+export async function setRadarUnlocked(page: Page, ready: boolean) {
+  expect((await page.request.post("/api/e2e/seed-radar-unlock", { data: { ready } })).ok()).toBe(true);
+}
+
 /** Press "Turn on Radar". A click before React attaches does nothing, and a press that lands disables the button. */
 export async function turnRadarOn(page: Page) {
   const ready = page.getByRole("button", { name: "Turn on Radar", disabled: false });
@@ -123,6 +131,7 @@ export async function turnRadarOn(page: Page) {
  * Turn on screen whatever an earlier run (or a timed-out attempt of this one) left behind.
  */
 export async function radarOff(page: Page) {
+  await setRadarUnlocked(page, true);
   await page.goto("/radar", { waitUntil: "domcontentloaded" });
   const turnOn = page.getByRole("button", { name: "Turn on Radar" });
   const settings = page.getByRole("button", { name: "Settings" });

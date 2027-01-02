@@ -49,6 +49,8 @@ async function main() {
   const db = await getDb();
   await reset();
   await ensureUserSettings(USER);
+  // Past the unlock (smoke-radar-unlock covers it): this is about the switch itself.
+  await db.update(userSettings).set({ radarReadyAt: new Date() }).where(eq(userSettings.userId, USER));
   await db.insert(contacts).values([
     { userId: USER, fullName: "Close Cara", closeness: 90, profileImageUrl: "https://example.com/cara.jpg" },
     { userId: USER, fullName: "Middle Mo", closeness: 50 },

@@ -81,7 +81,7 @@ export async function upsertProjectForUser(
       .where(and(eq(userProjects.id, matched.id), eq(userProjects.userId, userId)))
       .returning();
 
-    await markRadarDirty(userId);
+    await markRadarDirty(userId, { unlock: true });
     return updated;
   }
 
@@ -100,7 +100,7 @@ export async function upsertProjectForUser(
     })
     .returning();
 
-  await markRadarDirty(userId);
+  await markRadarDirty(userId, { unlock: true });
   return inserted;
 }
 

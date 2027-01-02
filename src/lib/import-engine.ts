@@ -30,6 +30,7 @@ import { NO_ENGINES, openEngines, type Engines } from "@/lib/decisions/engine";
 import { nameMergeVetoes, personCard } from "@/lib/decisions/duplicates";
 import { kickEmbeddingBackfill } from "@/lib/embedding-backfill";
 import { kickFreeAvatarSweep } from "@/lib/avatar-free-sweep";
+import { checkRadarUnlock, radarLockedSql, type LockedReturning } from "@/lib/radar/unlock";
 import { refreshOutreachSuggestions } from "@/lib/reminders";
 import {
   DUPLICATE_MERGE_CONFIDENCE,
@@ -1436,7 +1437,7 @@ export async function runImportJob(importId: string): Promise<void> {
       return;
     }
 
-    await db
+    const completed = db
       .update(imports)
       .set({
         status: "completed",
@@ -1459,6 +1460,13 @@ export async function runImportJob(importId: string): Promise<void> {
         updatedAt: new Date(),
       })
       .where(and(eq(imports.id, importId), eq(imports.claimToken, claimToken)));
+    const [done] = await (completed as unknown as LockedReturning).returning({ locked: radarLockedSql(importRow.userId) });
+    // Imported messages can be what opens Radar. Checked before the slow steps below.
+    if (done?.locked && interactionsLoggedTotal > 0) {
+      await checkRadarUnlock(importRow.userId).catch(
+        reportAndContinue({ where: "job.import.finalize.radar-unlock", userId: importRow.userId }, null)
+      );
+    }
 
     // The per-row confirm actions this engine replaced (Google/Outlook contacts, and before
     // them LinkedIn connections) each refreshed outreach suggestions once the import finished,

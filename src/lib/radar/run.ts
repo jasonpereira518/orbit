@@ -188,6 +188,9 @@ export type RadarState = {
   paused: boolean;
   /** When the person first pressed "Turn on Radar"; null = never. */
   enabledAt: Date | null;
+  /** When the account first had enough in it to turn Radar on; null = not yet (`unlock.ts`). */
+  readyAt: Date | null;
+  openedAt: Date | null;
 };
 
 /** Radar runs only for an account that turned it on and has not paused it since. */
@@ -203,13 +206,13 @@ export async function loadRadarState(userId: string): Promise<RadarState | null>
       nextAt: userSettings.radarNextAt,
       paused: userSettings.radarPaused,
       enabledAt: userSettings.radarEnabledAt,
+      readyAt: userSettings.radarReadyAt,
+      openedAt: userSettings.radarOpenedAt,
     })
     .from(userSettings)
     .where(eq(userSettings.userId, userId))
     .limit(1);
-  return row
-    ? { lastRunAt: row.lastRunAt, nextAt: row.nextAt, paused: !radarIsOn(row.enabledAt, row.paused), enabledAt: row.enabledAt }
-    : null;
+  return row ? { ...row, paused: !radarIsOn(row.enabledAt, row.paused) } : null;
 }
 
 function computeSteeringFit(row: RadarCandidateRow, steering: RadarSteering | null | undefined): number {
@@ -855,13 +858,20 @@ export async function triggerReactiveRadarRefresh(
   return stats.ok;
 }
 
-/** Turn Radar on: stamp the first time (never overwritten) and clear any pause. */
-export async function turnOnRadarForUser(userId: string): Promise<void> {
+/**
+ * Turn Radar on: stamp the first time (never overwritten) and clear any pause. False, and
+ * nothing written, for an account that is still locked (`unlock.ts`). This is the only writer of
+ * `radar_enabled_at`, so the rule holds however it is called.
+ */
+export async function turnOnRadarForUser(userId: string): Promise<boolean> {
   const db = await getDb();
-  await db
-    .update(userSettings)
-    .set({ radarPaused: 0, radarEnabledAt: sql`coalesce(${userSettings.radarEnabledAt}, now())` })
-    .where(eq(userSettings.userId, userId));
+  const rows = rowsOf(
+    await db.execute(sql`
+      update user_settings set radar_paused = 0, radar_enabled_at = coalesce(radar_enabled_at, now())
+       where user_id = ${userId} and (radar_ready_at is not null or radar_enabled_at is not null)
+      returning user_id`)
+  );
+  return rows.length > 0;
 }
 
 /* ------------------------------------------------------------------ the nightly pass ----- */

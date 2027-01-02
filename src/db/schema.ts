@@ -745,6 +745,12 @@ export const userSettings = pgTable("user_settings", {
    * nav's Radar icon pulses green while there are any (`countNewRadarSuggestions`).
    */
   radarOpenedAt: timestamp("radar_opened_at", { withTimezone: true }),
+  /**
+   * When the account first had enough in it for Radar (`src/lib/radar/unlock.ts`). Written once
+   * and never cleared, so deleting notes does not lock Radar again. Null with
+   * `radarEnabledAt` also null = locked.
+   */
+  radarReadyAt: timestamp("radar_ready_at", { withTimezone: true }),
   /** Continuous event-driven Radar refresh triggers (`src/lib/radar/triggers.ts`). */
   radarDirtyAt: timestamp("radar_dirty_at", { withTimezone: true }),
   radarDirtyContactIds: jsonb("radar_dirty_contact_ids").$type<string[]>().default([]).notNull(),

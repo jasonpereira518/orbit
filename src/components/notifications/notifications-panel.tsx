@@ -21,7 +21,7 @@ import {
   markKeptNotificationsRead,
   useKeptNotifications,
 } from "@/lib/kept-notifications";
-import { panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
+import { RADAR_READY_KEY, panelDismissals, panelItemKey, radarKey } from "@/lib/panel-dismissals";
 import { useCornerShift } from "@/lib/corner-clearance";
 import {
   PANEL_CORNER_SHIFT_PX,
@@ -113,6 +113,7 @@ export function NotificationsPanelButton({
   // They stop counting once the panel has been opened, but stay in the list.
   // Radar's Today moments (things that won't keep) count until the row is cleared from the panel.
   const radarToday = data?.radar && !panelDismissals.isDismissed(radarKey(data.radar)) ? (data.radar.today ?? 0) : 0;
+  const radarReady = Boolean(pulse?.radarReady) && !panelDismissals.isDismissed(RADAR_READY_KEY);
   // Opening marks the missed ones read, so the line under the title keeps the number the
   // badge was showing when it was pressed.
   const [missedAtOpen, setMissedAtOpen] = useState(0);
@@ -122,6 +123,7 @@ export function NotificationsPanelButton({
     ...breakdown,
     replies: Math.max(0, dueCount - breakdown.reminders - breakdown.followUps),
     radarToday,
+    radarReady,
     inProgress: activeJobCount,
     missed: unreadKeptCount,
   };
@@ -155,6 +157,7 @@ export function NotificationsPanelButton({
             ? `${dueCount + activeJobCount} due or in progress`
             : null,
           radarToday > 0 ? `${radarToday} on Radar that won’t keep` : null,
+          radarReady ? "Radar is ready" : null,
           // Counted separately from the phrase above: a missed failure is not
           // "due", and rolling it into that number would misdescribe it to a
           // screen reader even though the badge shows the two added together.

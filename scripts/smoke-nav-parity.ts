@@ -53,13 +53,15 @@ check(
 
 // ── The bell (SHELL-1): the badge showed 13 while the panel's line said 12 ──────────────
 console.log("\nThe bell badge and the line under the panel's title");
-const quiet = { reminders: 0, followUps: 0, replies: 0, radarToday: 0, inProgress: 0, missed: 0 };
+const quiet = { reminders: 0, followUps: 0, replies: 0, radarToday: 0, radarReady: false, inProgress: 0, missed: 0 };
 const busy = bellSummary({ ...quiet, reminders: 3, followUps: 9, inProgress: 1 });
 check("the badge counts every part", busy.count === 13, String(busy.count));
 check("the line names every part the badge counts", busy.line === "12 due · 3 reminders · 9 follow-ups · 1 in progress", busy.line);
 const one = bellSummary({ ...quiet, followUps: 1, replies: 1, radarToday: 2, missed: 1 });
 check("singular and plural read right", one.line === "2 due · 1 follow-up · 1 reply · 2 on Radar today · 1 missed", one.line);
 check("and still add up", one.count === 5, String(one.count));
+const ready = bellSummary({ ...quiet, radarReady: true });
+check("Radar becoming ready is one on the badge and named in the line", ready.count === 1 && ready.line === "Radar is ready", ready.line);
 check("nothing to count, nothing to say", bellSummary(quiet).count === 0 && bellSummary(quiet).line === "");
 
 if (failures > 0) {

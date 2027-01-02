@@ -592,7 +592,7 @@ export function ImportHub({
   }, [job]);
 
   // An account alert can link straight at a row. Opened synchronously in the handler rather
-  // than a tick later: `SectionFlash` only retries for two seconds while its target is still
+  // than a tick later: `SectionFlash` only retries for a while when its target is still
   // off-screen, so a row that mounted its panel late would miss the glow entirely.
   //
   // `hashchange` as well as mount, because the notifications panel is reachable FROM this

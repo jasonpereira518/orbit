@@ -52,7 +52,7 @@ export function refreshPulse(force = false): Promise<void> {
       if (id !== latest) return;
       // A read that set off before /radar's "opened" stamp landed still counts those cards
       // as new; it must not bring the nav pulse back.
-      set({ pulse: startedAt < radarClearedAt + RADAR_STAMP_GRACE_MS ? { ...pulse, radarNew: 0 } : pulse });
+      set({ pulse: startedAt < radarClearedAt + RADAR_STAMP_GRACE_MS ? withoutRadarMarks(pulse) : pulse });
     })
     .catch((err) => {
       // Network / auth blips: the next tick, the next page load, or `OfflineSync` on
@@ -130,13 +130,16 @@ function onVisible() {
 const RADAR_STAMP_GRACE_MS = 5_000;
 let radarClearedAt = 0;
 
+const withoutRadarMarks = (pulse: AppPulse): AppPulse => ({ ...pulse, radarNew: 0, radarReady: false });
+
 /**
- * The person is looking at /radar: stop the nav's green pulse now, rather than at the next
- * tick, and keep any read already under way from restarting it.
+ * The person is looking at /radar: stop the nav's green pulse (and the bell's "Radar is ready")
+ * now, rather than at the next tick, and keep any read already under way from restarting it.
  */
 export function clearRadarNew(): void {
   radarClearedAt = Date.now();
-  if (snapshot.pulse && snapshot.pulse.radarNew > 0) set({ pulse: { ...snapshot.pulse, radarNew: 0 } });
+  if (snapshot.pulse && (snapshot.pulse.radarNew > 0 || snapshot.pulse.radarReady))
+    set({ pulse: withoutRadarMarks(snapshot.pulse) });
 }
 
 const getSnapshot = () => snapshot;

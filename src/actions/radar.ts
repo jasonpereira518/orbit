@@ -65,7 +65,7 @@ function revalidateRadar() {
   revalidatePathIfRequestScoped("/dashboard");
 }
 
-/** Is Radar on for this account, and if not, the people the turn-on scene draws. Builds nothing. */
+/** Is Radar on for this account, and if not, what it still needs or who the turn-on scene draws. Builds nothing. */
 export async function fetchRadarActivation(): Promise<RadarActivation> {
   const userId = await requireUserForReleasedSurface(SURFACE);
   return loadRadarActivation(userId);
@@ -281,11 +281,12 @@ export async function setRadarAutopilot(kind: RecommendationKind, on: boolean): 
 /**
  * "Turn on Radar". Radar is off by default (schema v225): this stamps the first time it was
  * turned on (kept forever, so a later turn-on plays the short animation), clears a pause, and
- * builds the first plan with AI after the response, while the animation plays.
+ * builds the first plan with AI after the response, while the animation plays. An account that
+ * is still locked is refused here, whatever the page showed.
  */
 export async function turnOnRadar(): Promise<RadarActionResult> {
   const userId = await requireUserForReleasedSurface(SURFACE);
-  await turnOnRadarForUser(userId);
+  if (!(await turnOnRadarForUser(userId))) return refused("Radar needs more to go on first");
   after(async () => {
     if (await claimRadarLease(userId).catch(() => false)) {
       await runRadarForUser(userId, { trigger: "manual", ai: true, budgetMs: 60_000 }).catch(() => undefined);
@@ -294,6 +295,14 @@ export async function turnOnRadar(): Promise<RadarActionResult> {
   // No revalidation here on purpose: it would re-render /radar as "on" in this action's own
   // response and unmount the turn-on animation mid-play. The client refreshes when it lands.
   return { ok: true, message: "Radar is on" };
+}
+
+/**
+ * The person is looking at "Turn on Radar", so its being ready is no longer news. Called by the
+ * page once it is on screen, not while it renders: hovering the nav link renders it too.
+ */
+export async function markRadarReadySeen(): Promise<void> {
+  await stampRadarOpened(await requireUserForReleasedSurface(SURFACE));
 }
 
 export async function setRadarPaused(paused: boolean): Promise<RadarActionResult> {
